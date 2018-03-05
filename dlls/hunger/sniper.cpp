@@ -20,54 +20,127 @@
 #include "monsters.h"
 #include "player.h"
 #include "gamerules.h"
+#include "shake.h"
 
-extern int gmsgZoom;
-
-int CSniper::AddToPlayer(CBasePlayer *pPlayer)
+enum sniper_e
 {
-	if (CBasePlayerWeapon::AddToPlayer(pPlayer))
+	SNIPER_IDLE = 0,
+	SNIPER_RELOAD,
+	SNIPER_DRAW,
+	SNIPER_SHOOT1
+};
+
+LINK_ENTITY_TO_CLASS( weapon_th_sniper, CWeaponEinarSniper )
+
+int CWeaponEinarSniper::AddToPlayer( CBasePlayer *pPlayer )
+{
+	if( CBasePlayerWeapon::AddToPlayer( pPlayer ) )
 	{
-		MESSAGE_BEGIN(MSG_ONE, gmsgWeapPickup, NULL, pPlayer->pev);
-		WRITE_BYTE(m_iId);
+		MESSAGE_BEGIN( MSG_ONE, gmsgWeapPickup, NULL, pPlayer->pev );
+			WRITE_BYTE( m_iId );
 		MESSAGE_END();
 		return TRUE;
 	}
 	return FALSE;
 }
 
-void CSniper::Holster(int skiplocal /* = 0 */)
+void CWeaponEinarSniper::Holster( int skiplocal /* = 0 */ )
 {
 	m_fInReload = FALSE;// cancel any reload in progress.
 
-	if (m_fInZoom)
-	{
+	if( m_fInZoom )
 		SecondaryAttack();
-	}
 
-	m_pPlayer->m_flNextAttack = UTIL_WeaponTimeBase() + 1.0;
-	m_flTimeWeaponIdle = UTIL_SharedRandomFloat(m_pPlayer->random_seed, 10, 15);
+	m_pPlayer->m_flNextAttack = UTIL_WeaponTimeBase() + 0.5;
 }
 
-void CSniper::SniperFire(float flSpread, float flCycleTime, BOOL fUseAutoAim, int iActivity)
+int CWeaponEinarSniper::GetItemInfo( ItemInfo *p )
 {
-	// don't fire underwater
-	if (m_pPlayer->pev->waterlevel == 3)
+	p->pszName = STRING( pev->classname );
+	p->pszAmmo1 = "bullets";
+	p->iMaxAmmo1 = SNIPER_MAX_CARRY;
+	p->pszAmmo2 = NULL;
+	p->iMaxAmmo2 = -1;
+	p->iMaxClip = SNIPER_MAX_CLIP;
+	p->iFlags = 0;
+	p->iSlot = 2;
+	p->iPosition = 3;
+	p->iId = m_iId = WEAPON_SNIPER;
+	p->iWeight = SNIPER_WEIGHT;
+
+	return 1;
+}
+
+void CWeaponEinarSniper::Spawn()
+{
+	Precache();
+	m_iId = WEAPON_SNIPER;
+	SET_MODEL( ENT( pev ), "models/w_hkg36.mdl" );
+
+	m_iDefaultAmmo = SNIPER_DEFAULT_GIVE;
+
+	FallInit();// get ready to fall down.
+}
+
+void CWeaponEinarSniper::Precache()
+{
+	PRECACHE_MODEL( "models/v_hkg36.mdl" );
+	PRECACHE_MODEL( "models/w_hkg36.mdl" );
+	PRECACHE_MODEL( "models/p_hkg36.mdl" );
+
+	PRECACHE_SOUND( "items/9mmclip1.wav" );
+	PRECACHE_SOUND( "weapons/sniper.wav" );
+
+	PRECACHE_SOUND( "weapons/ap9_bolt.wav" );
+	PRECACHE_SOUND( "weapons/ap9_clipin.wav" );
+	PRECACHE_SOUND( "weapons/ap9_clipout.wav" );
+
+	m_usFireSniper = PRECACHE_EVENT( 1, "events/sniper.sc" );
+}
+
+BOOL CWeaponEinarSniper::Deploy()
+{
+	return DefaultDeploy( "models/v_hkg36.mdl", "models/p_hkg36.mdl", SNIPER_DRAW, "bow" );
+}
+
+void CWeaponEinarSniper::SecondaryAttack()
+{
+	int iFadeFlags = 0;
+
+	if( m_fInZoom )
 	{
-		PlayEmptySound();
-		m_flNextPrimaryAttack = 0.15;
-		return;
+		m_pPlayer->pev->fov = m_pPlayer->m_iFOV = 0;
+		m_fInZoom = 0;
+		SetBits( iFadeFlags, FFADE_IN );
 	}
-
-	if (m_iClip <= 0)
+	else
 	{
-		if (!m_fFireOnEmpty)
-			Reload();
-		else
-		{
-			EMIT_SOUND(ENT(m_pPlayer->pev), CHAN_WEAPON, "weapons/357_cock1.wav", 0.8, ATTN_NORM);
-			m_flNextPrimaryAttack = 0.15;
-		}
+		m_pPlayer->pev->fov = m_pPlayer->m_iFOV = 20;
+		m_fInZoom = 1;
+		SetBits( iFadeFlags, FFADE_OUT | FFADE_STAYOUT );
+	}
+#ifndef CLIENT_DLL
+	UTIL_ScreenFade( m_pPlayer, Vector( 0, 255, 0 ), 0.0, 0.0, 70, iFadeFlags );
+#endif
+	pev->nextthink = UTIL_WeaponTimeBase() + 0.11;
+	m_flNextSecondaryAttack = UTIL_WeaponTimeBase() + 0.75;
+}
 
+void CWeaponEinarSniper::PrimaryAttack()
+{
+	float flSpread;
+	int iDmg;
+
+	// don't fire underwater
+	if( m_pPlayer->pev->waterlevel == 3 || m_iClip <= 0 )
+	{
+		if( m_fFireOnEmpty )
+		{
+			PlayEmptySound();
+			m_flNextPrimaryAttack = 0.25;
+		}
+		if( m_flTimeWeaponIdle > UTIL_WeaponTimeBase() )
+			m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + UTIL_SharedRandomFloat( m_pPlayer->random_seed, 15, 20 );
 		return;
 	}
 
@@ -76,132 +149,113 @@ void CSniper::SniperFire(float flSpread, float flCycleTime, BOOL fUseAutoAim, in
 
 	m_iClip--;
 
-	m_pPlayer->pev->effects = (int)(m_pPlayer->pev->effects) | EF_MUZZLEFLASH;
+	m_pPlayer->pev->effects = (int)( m_pPlayer->pev->effects ) | EF_MUZZLEFLASH;
 
 	// player "shoot" animation
-	m_pPlayer->SetAnimation(PLAYER_ATTACK1);
+	m_pPlayer->SetAnimation( PLAYER_ATTACK1 );
 
-	UTIL_MakeVectors(m_pPlayer->pev->v_angle + m_pPlayer->pev->punchangle);
+	UTIL_MakeVectors( m_pPlayer->pev->v_angle + m_pPlayer->pev->punchangle );
 
 	Vector vecSrc = m_pPlayer->GetGunPosition();
-	Vector vecAiming;
+	Vector vecAiming = gpGlobals->v_forward;
 
-	if (fUseAutoAim)
+#ifdef CLIENT_DLL
+	if( bIsMultiplayer() )
+#else   
+	if( g_pGameRules->IsMultiplayer() )
+#endif
 	{
-		vecAiming = m_pPlayer->GetAutoaimVector(AUTOAIM_10DEGREES);
+		if( m_fInZoom )
+		{
+			flSpread = 0.002;
+			iDmg = 80;
+		}
+		else
+		{
+			flSpread = 0.07846;
+			iDmg = 40;
+		}
 	}
 	else
 	{
-		vecAiming = gpGlobals->v_forward;
+		if( m_fInZoom )
+		{
+			flSpread = 0.004;
+		}
+		else
+		{
+			flSpread = 0.08716;
+		}
+		iDmg = 0;
 	}
 
-	Vector vecDir;
-	vecDir = m_pPlayer->FireBulletsPlayer(1, vecSrc, vecAiming, Vector(flSpread, flSpread, flSpread), 8192, BULLET_PLAYER_SNIPER, 0, 0, m_pPlayer->pev, m_pPlayer->random_seed);
+	Vector vecDir = m_pPlayer->FireBulletsPlayer( 1, vecSrc, vecAiming, Vector( flSpread, flSpread, flSpread ), 8192, BULLET_PLAYER_357, 0, 0, m_pPlayer->pev, m_pPlayer->random_seed );
 
-	int flags;
+        int flags;
 #if defined( CLIENT_WEAPONS )
 	flags = FEV_NOTHOST;
 #else
 	flags = 0;
 #endif
 
-	PLAYBACK_EVENT_FULL(flags, m_pPlayer->edict(), m_usFireSniper, 0.0, (float *)&g_vecZero, (float *)&g_vecZero, vecDir.x, vecDir.y, iActivity, 0, 0, 0);
+	PLAYBACK_EVENT_FULL( flags, m_pPlayer->edict(), m_usFireSniper, 0.0, (float *)&g_vecZero, (float *)&g_vecZero, vecDir.x, vecDir.y, 0, 0, m_fInZoom, 0 );
 
-	m_flNextPrimaryAttack = m_flNextSecondaryAttack = GetNextAttackDelay(flCycleTime);
+	if( !m_iClip && m_pPlayer->m_rgAmmo[m_iPrimaryAmmoType] <= 0 )
+		// HEV suit - indicate out of ammo condition
+		m_pPlayer->SetSuitUpdate( "!HEV_AMO0", FALSE, 0 );
 
-	m_flNextPrimaryAttack = m_flNextSecondaryAttack = GetNextAttackDelay(flCycleTime);
-
-	if (m_flNextPrimaryAttack < UTIL_WeaponTimeBase())
-		m_flNextPrimaryAttack = UTIL_WeaponTimeBase() + flCycleTime;
-
-	if (m_flNextSecondaryAttack < UTIL_WeaponTimeBase())
-		m_flNextSecondaryAttack = UTIL_WeaponTimeBase() + flCycleTime;
-
-	m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + UTIL_SharedRandomFloat(m_pPlayer->random_seed, 10, 15);
-}
-
-void CSniper::SecondaryAttack(void)
-{
-	ToggleZoom();
-
-	m_flNextPrimaryAttack = m_flNextSecondaryAttack = GetNextAttackDelay(0.5);
-}
-
-void CSniper::PrimaryAttack()
-{
-	BOOL fUseAutoAim;
-	int iAnim;
-	float flSpread;
-	float flCycleTime;
-
-	fUseAutoAim		= TRUE;
-	iAnim			= m_fInZoom ? GetZoomedAttackActivity() : GetPrimaryAttackActivity();
-	flSpread		= m_fInZoom ? 0.01 : 0.03;
-	flCycleTime		= m_fInZoom ? 0.7 : 0.1;
-
-	SniperFire(flSpread, flCycleTime, fUseAutoAim, iAnim);
-}
-
-void CSniper::Reload(void)
-{
-	if (m_pPlayer->m_rgAmmo[m_iPrimaryAmmoType] <= 0)
-		return;
-
-	if (m_fInZoom)
+	if( m_fInZoom )	
 	{
-		SetZoomState(FALSE);
+		m_flNextPrimaryAttack = m_flNextSecondaryAttack = m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 0.75;
+	}
+	else
+	{
+		m_flNextPrimaryAttack = m_flNextSecondaryAttack = m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 0.11;
+		m_pPlayer->pev->punchangle.x -= ( RANDOM_FLOAT( 0, 2.0 ) + 4.0 );
+		m_pPlayer->pev->punchangle.y -= ( 1.0 - RANDOM_FLOAT( 0, 2.0 ) );
 	}
 }
 
-void CSniper::WeaponIdle(void)
+void CWeaponEinarSniper::Reload()
+{
+	if( m_pPlayer->m_rgAmmo[m_iPrimaryAmmoType] <= 0 || m_iClip == SNIPER_MAX_CLIP )
+		return;
+
+	if( m_fInZoom )
+		SecondaryAttack();
+
+	int iResult = DefaultReload( SNIPER_MAX_CLIP, SNIPER_RELOAD, 3.3 );
+}
+
+void CWeaponEinarSniper::WeaponIdle()
 {
 	ResetEmptySound();
-
-	m_pPlayer->GetAutoaimVector(AUTOAIM_10DEGREES);
+	m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 20.0;
 }
-
-void CSniper::SetZoomState(BOOL bState)
-{
-	m_fInZoom = bState;
-	m_pPlayer->pev->fov = m_pPlayer->m_iFOV = bState ? 40 : 0; // 0 means reset to default fov
-
-#ifndef CLIENT_DLL
-	// Toggle Zoom HUD.
-	MESSAGE_BEGIN(MSG_ONE, gmsgZoom, NULL, m_pPlayer->pev);
-		WRITE_BYTE( bState );
-		WRITE_BYTE( m_iId );
-	MESSAGE_END();
-#endif
-}
-
-void CSniper::ToggleZoom(void)
-{
-	SetZoomState(!m_fInZoom);
-}
-
 
 class CSniperAmmo : public CBasePlayerAmmo
 {
-	void Spawn(void)
+	void Spawn()
 	{
 		Precache();
-		SET_MODEL(ENT(pev), "models/w_antidote.mdl");
+		pev->classname = MAKE_STRING( "ammo_th_sniper" );
+		SET_MODEL( ENT( pev ), "models/w_antidote.mdl" );
 		CBasePlayerAmmo::Spawn();
 	}
-	void Precache(void)
+	void Precache()
 	{
-		PRECACHE_MODEL("models/w_antidote.mdl");
-		PRECACHE_SOUND("items/9mmclip1.wav");
+		PRECACHE_MODEL( "models/w_antidote.mdl" );
+		PRECACHE_SOUND( "items/9mmclip1.wav" );
 	}
-	BOOL AddAmmo(CBaseEntity *pOther)
+	BOOL AddAmmo( CBaseEntity *pOther )
 	{
-		if (pOther->GiveAmmo(AMMO_SNIPER_GIVE, "sniper", SNIPER_MAX_CARRY) != -1)
+		if( pOther->GiveAmmo( AMMO_SNIPER_GIVE, "bullets", SNIPER_MAX_CARRY ) != -1 )
 		{
-			EMIT_SOUND(ENT(pev), CHAN_ITEM, "items/9mmclip1.wav", 1, ATTN_NORM);
+			EMIT_SOUND( ENT( pev ), CHAN_ITEM, "items/9mmclip1.wav", 1, ATTN_NORM );
 			return TRUE;
 		}
 		return FALSE;
 	}
 };
-LINK_ENTITY_TO_CLASS(ammo_th_sniper, CSniperAmmo);
-LINK_ENTITY_TO_CLASS(ammo_einar1, CSniperAmmo);
+LINK_ENTITY_TO_CLASS( ammo_th_sniper, CSniperAmmo )
+LINK_ENTITY_TO_CLASS( ammo_einar1, CSniperAmmo )
