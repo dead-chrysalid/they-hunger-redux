@@ -194,7 +194,7 @@ void CRpgRocket::IgniteThink( void )
 	// pev->movetype = MOVETYPE_TOSS;
 
 	pev->movetype = MOVETYPE_FLY;
-	pev->effects |= EF_LIGHT;
+	// pev->effects |= EF_LIGHT;
 
 	// make rocket sound
 	EMIT_SOUND( ENT( pev ), CHAN_VOICE, "weapons/rocket1.wav", 1, 0.5f );
@@ -276,16 +276,19 @@ void CRpgRocket::FollowThink( void )
 		}
 	}
 	else
-	{
-		if( pev->effects & EF_LIGHT )
-		{
-			pev->effects = 0;
-			STOP_SOUND( ENT( pev ), CHAN_VOICE, "weapons/rocket1.wav" );
-		}
-		pev->velocity = pev->velocity * 0.2f + vecTarget * flSpeed * 0.798f;
-		if( pev->waterlevel == 0 && pev->velocity.Length() < 1500.0f )
-			Detonate();
-	}
+    {
+        // Instead of checking for EF_LIGHT, we check if the sound was already stopped
+        // by checking the ignite time.
+        if( m_flIgniteTime != 0 ) 
+        {
+            STOP_SOUND( ENT( pev ), CHAN_VOICE, "weapons/rocket1.wav" );
+            m_flIgniteTime = 0; // Mark that we've stopped the engine logic
+        }
+        
+        pev->velocity = pev->velocity * 0.2f + vecTarget * flSpeed * 0.798f;
+        if( pev->waterlevel == 0 && pev->velocity.Length() < 1500.0f )
+            Detonate();
+    }
 	// ALERT( at_console, "%.0f\n", flSpeed );
 
 	if( CRpg *pLauncher = GetLauncher())
@@ -494,7 +497,6 @@ void CRpg::PrimaryAttack()
 
 		m_flNextPrimaryAttack = UTIL_WeaponTimeBase() + 1.5f;
 		m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 1.5f;
-		m_pPlayer->pev->punchangle.x -= 5;
 
 		ResetEmptySound();
 	}

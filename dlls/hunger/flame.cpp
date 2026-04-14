@@ -43,47 +43,63 @@ CEinarFlameRocket *CEinarFlameRocket::FlameCreate( const Vector &pOrigin, const 
 
 void CEinarFlameRocket::Spawn()
 {
-	Precache();
+    Precache();
 
-	pev->movetype = MOVETYPE_FLY;
-	pev->solid = SOLID_BBOX;
-	pev->rendermode = kRenderTransTexture;
-	pev->renderamt = 0;
-	pev->effects |= EF_DIMLIGHT;
+    pev->movetype = MOVETYPE_FLY;
+    pev->solid = SOLID_BBOX;
+    pev->rendermode = kRenderTransAdd; 
+    pev->renderamt = 255;
+    // pev->effects |= EF_DIMLIGHT; // too bright in RT
 
-	SET_MODEL( ENT( pev ), "sprites/fthrow.spr" );
-	UTIL_SetSize( pev, g_vecZero, g_vecZero );
-	UTIL_SetOrigin( pev, pev->origin );
+    SET_MODEL( ENT( pev ), "sprites/fthrow.spr" );
+    UTIL_SetSize( pev, g_vecZero, g_vecZero );
+    UTIL_SetOrigin( pev, pev->origin );
 
-	pev->classname = MAKE_STRING( "einar_flame" );
-	pev->speed = g_pGameRules->IsMultiplayer() ? 500 : 400;
+    pev->classname = MAKE_STRING( "einar_flame" );
+    pev->speed = g_pGameRules->IsMultiplayer() ? 500 : 400;
 
-	SetTouch( &CEinarFlameRocket::FlameTouch );
-	SetThink( &CBaseEntity::SUB_Remove );
-	pev->nextthink = gpGlobals->time + 1.1f;
+    // --- ANIMATION LOGIC ---
+    pev->frame = 0;
+    pev->framerate = 15.0f; // Speed of animation
+    m_flDieTime = gpGlobals->time + 1.1f; // Set lifetime
 
-	UTIL_MakeVectors( pev->angles );
-	pev->velocity = gpGlobals->v_forward * pev->speed;
-	pev->gravity = 0;
-
-	int ownerIndex = 0;
-	if (pev->owner && (pev->owner->v.flags & FL_CLIENT))
+	if ( pev->owner )
 	{
-		ownerIndex = ENTINDEX(pev->owner);
+		pev->velocity = pev->velocity + pev->owner->v.velocity;
+	}
+    
+    SetThink( &CEinarFlameRocket::FlameThink );
+    pev->nextthink = gpGlobals->time + 0.05f; // Think every 0.05 seconds (~20fps)
+    // -----------------------
+
+    SetTouch( &CEinarFlameRocket::FlameTouch );
+
+    UTIL_MakeVectors( pev->angles );
+    pev->velocity = gpGlobals->v_forward * pev->speed;
+}
+
+void CEinarFlameRocket::FlameThink( void )
+{
+    // 1. Check if the flame should die
+    if ( gpGlobals->time > m_flDieTime )
+    {
+        UTIL_Remove( this );
+        return;
+    }
+
+    // 2. Advance the frame
+    pev->frame += 1;
+
+    // 3. Loop the animation if it hits the end 
+    // (You can use 15 or 20 here, or look up the exact frame count of fthrow.spr)
+    int maxFrames = MODEL_FRAMES(pev->modelindex); 
+	if ( pev->frame >= maxFrames ) 
+	{
+		pev->frame = 0;
 	}
 
-	MESSAGE_BEGIN( MSG_BROADCAST, SVC_TEMPENTITY );
-		WRITE_BYTE( TE_PROJECTILE );
-		WRITE_COORD( pev->origin.x );
-		WRITE_COORD( pev->origin.y );
-		WRITE_COORD( pev->origin.z );
-		WRITE_COORD( pev->velocity.x );
-		WRITE_COORD( pev->velocity.y );
-		WRITE_COORD( pev->velocity.z );
-		WRITE_SHORT( pev->modelindex );
-		WRITE_BYTE( 1 );
-		WRITE_BYTE( ownerIndex );
-	MESSAGE_END();	
+    // 4. Continue thinking
+    pev->nextthink = gpGlobals->time + 0.05f; 
 }
 
 void CEinarFlameRocket::FlameTouch( CBaseEntity *pOther )

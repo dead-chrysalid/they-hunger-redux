@@ -172,10 +172,10 @@ void CGlock::SecondaryAttack()
 
 void CGlock::PrimaryAttack()
 {
-	if( pev->body )
-		GlockFire( 0.01, 0.3, TRUE );
-	else
-		GlockFire( 0.1, 0.2, FALSE );
+    if( pev->body )
+        GlockFire( 0.01, 0.3, TRUE );
+    else
+        GlockFire( 0.01, 0.3, FALSE ); 
 }
 
 void CGlock::GlockFire( float flSpread, float flCycleTime, BOOL fUseAutoAim )

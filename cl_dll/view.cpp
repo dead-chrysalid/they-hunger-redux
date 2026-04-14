@@ -80,6 +80,8 @@ extern Vector   dead_viewangles;
 
 #define	CAM_MODE_RELAX		1
 #define CAM_MODE_FOCUS		2
+#define VIEWMODEL_SPRINT_TILT	14.0f
+#define VIEWMODEL_SPRINT_TILT_LERP	72.0f
 
 vec3_t v_origin, v_angles, v_cl_angles, v_sim_org, v_lastAngles;
 float v_frametime, v_lastDistance;	
@@ -413,7 +415,9 @@ void V_CalcNormalRefdef( struct ref_params_s *pparams )
 	cl_entity_t *ent, *view;
 	int i;
 	vec3_t angles;
-	float bob, waterOffset;
+	float bob, waterOffset, sprintTiltTarget;
+	qboolean sprinting;
+	static float sprintTilt = 0.0f;
 	static viewinterp_t ViewInterp;
 
 	static float oldz = 0;
@@ -442,6 +446,15 @@ void V_CalcNormalRefdef( struct ref_params_s *pparams )
 	// refresh position
 	VectorCopy( pparams->simorg, pparams->vieworg );
 	pparams->vieworg[2] += bob ;
+
+	sprinting = false;
+	if( pparams->cmd && ( pparams->cmd->buttons & IN_RUN ) && pparams->onground != -1 )
+	{
+		if( pparams->simvel[0] * pparams->simvel[0] + pparams->simvel[1] * pparams->simvel[1] > ( 120.0f * 120.0f ) )
+		{
+			sprinting = true;
+		}
+	}
 	VectorAdd( pparams->vieworg, pparams->viewheight, pparams->vieworg );
 
 	if( pparams->health <= 0 )
@@ -605,6 +618,26 @@ void V_CalcNormalRefdef( struct ref_params_s *pparams )
 	// gun a very nice 'shifting' effect when the player looks up/down. If there is a problem
 	// with view model distortion, this may be a cause. (SJB). 
 	view->origin[2] -= 1.0f;
+
+	sprintTiltTarget = sprinting ? VIEWMODEL_SPRINT_TILT : 0.0f;
+	if( sprintTilt < sprintTiltTarget )
+	{
+		sprintTilt += pparams->frametime * VIEWMODEL_SPRINT_TILT_LERP;
+		if( sprintTilt > sprintTiltTarget )
+		{
+			sprintTilt = sprintTiltTarget;
+		}
+	}
+	else if( sprintTilt > sprintTiltTarget )
+	{
+		sprintTilt -= pparams->frametime * VIEWMODEL_SPRINT_TILT_LERP;
+		if( sprintTilt < sprintTiltTarget )
+		{
+			sprintTilt = sprintTiltTarget;
+		}
+	}
+
+	view->angles[PITCH] -= sprintTilt;
 
 	// fudge position around to keep amount of weapon visible
 	// roughly equal with different FOV
@@ -1588,7 +1621,8 @@ void V_DropPunchAngle( float frametime, float *ev_punchangle )
 	float len;
 
 	len = VectorNormalize( ev_punchangle );
-	len -= ( 10.0f + len * 0.5f ) * (float)frametime;
+	// Smoothly ease back to neutral after weapon kick.
+	len -= ( 4.0f + len * 0.25f ) * (float)frametime;
 	len = Q_max( len, 0.0f );
 	VectorScale( ev_punchangle, len, ev_punchangle );
 }

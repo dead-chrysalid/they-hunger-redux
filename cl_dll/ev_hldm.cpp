@@ -45,6 +45,12 @@ extern "C" char PM_FindTextureType( char *name );
 void V_PunchAxis( int axis, float punch );
 void VectorAngles( const float *forward, float *angles );
 
+static void EV_ApplyUniformRecoilKick()
+{
+	// Keep recoil subtle and consistent across all weapon events.
+	V_PunchAxis( 0, -0.8f );
+}
+
 extern cvar_t *cl_lw;
 
 extern "C"
@@ -476,8 +482,7 @@ static void EV_FireGlock_Impl( event_args_t *args )
 	{
 		EV_MuzzleFlash();
 		gEngfuncs.pEventAPI->EV_WeaponAnimation( empty ? GLOCK_SHOOT_EMPTY : GLOCK_SHOOT, 1 );
-
-		V_PunchAxis( 0, -2.0 );
+		EV_ApplyUniformRecoilKick();
 	}
  
 	EV_GetDefaultShellInfo( args, origin, velocity, ShellVelocity, ShellOrigin, forward, right, up, 20, -12, 4 );
@@ -529,8 +534,7 @@ void EV_FireGlock2( event_args_t *args )
 		// Add muzzle flash to current weapon model
 		EV_MuzzleFlash();
 		gEngfuncs.pEventAPI->EV_WeaponAnimation( empty ? GLOCK_SHOOT_EMPTY : GLOCK_SHOOT, multiplayer );
-
-		V_PunchAxis( 0, -2.0 );
+		EV_ApplyUniformRecoilKick();
 	}
 
 	EV_GetDefaultShellInfo( args, origin, velocity, ShellVelocity, ShellOrigin, forward, right, up, 20, -12, 4 );
@@ -589,7 +593,7 @@ void EV_FireShotGunDouble( event_args_t *args )
 		// Add muzzle flash to current weapon model
 		EV_MuzzleFlash();
 		gEngfuncs.pEventAPI->EV_WeaponAnimation( SHOTGUN_FIRE2, 0 );
-		V_PunchAxis( 0, -10.0 );
+		EV_ApplyUniformRecoilKick();
 	}
 
 	for( j = 0; j < 2; j++ )
@@ -643,8 +647,7 @@ void EV_FireShotGunSingle( event_args_t *args )
 		// Add muzzle flash to current weapon model
 		EV_MuzzleFlash();
 		gEngfuncs.pEventAPI->EV_WeaponAnimation( SHOTGUN_FIRE, 0 );
-
-		V_PunchAxis( 0, -5.0 );
+		EV_ApplyUniformRecoilKick();
 	}
 
 	EV_GetDefaultShellInfo( args, origin, velocity, ShellVelocity, ShellOrigin, forward, right, up, 32, -12, 6 );
@@ -700,8 +703,7 @@ void EV_FireMP5( event_args_t *args )
 		// Add muzzle flash to current weapon model
 		EV_MuzzleFlash();
 		gEngfuncs.pEventAPI->EV_WeaponAnimation( MP5_FIRE1 + gEngfuncs.pfnRandomLong( 0, 2 ), 0 );
-
-		V_PunchAxis( 0, gEngfuncs.pfnRandomFloat( -2, 2 ) );
+		EV_ApplyUniformRecoilKick();
 	}
 
 	EV_GetDefaultShellInfo( args, origin, velocity, ShellVelocity, ShellOrigin, forward, right, up, 20, -12, 4 );
@@ -754,8 +756,7 @@ void EV_FirePython( event_args_t *args )
 		// Add muzzle flash to current weapon model
 		EV_MuzzleFlash();
 		gEngfuncs.pEventAPI->EV_WeaponAnimation( PYTHON_FIRE1, multiplayer ? 1 : 0 );
-
-		V_PunchAxis( 0, -10.0 );
+		EV_ApplyUniformRecoilKick();
 	}
 
 	switch( gEngfuncs.pfnRandomLong( 0, 1 ) )
@@ -870,7 +871,7 @@ void EV_FireGauss( event_args_t *args )
 
 	if( EV_IsLocal( idx ) )
 	{
-		V_PunchAxis( 0.0f, -2.0f );
+		EV_ApplyUniformRecoilKick();
 		gEngfuncs.pEventAPI->EV_WeaponAnimation( GAUSS_FIRE2, 0 );
 
 		if( m_fPrimaryFire == false )
@@ -1259,17 +1260,7 @@ void EV_FireAP9( event_args_t *args )
 		// Add muzzle flash to current weapon model
 		EV_MuzzleFlash();
 		gEngfuncs.pEventAPI->EV_WeaponAnimation( AP9_SHOOT1 + gEngfuncs.pfnRandomLong( 0, 2 ), 0 );
-
-		if( autoaim )
-		{
-			V_PunchAxis( 0, gEngfuncs.pfnRandomFloat( -3.5f, 2.0f ) );
-			V_PunchAxis( 1, gEngfuncs.pfnRandomFloat( -1.5f, 1.5f ) );
-		}
-		else
-		{
-			V_PunchAxis( 0, gEngfuncs.pfnRandomFloat( -3.5f, -1.5f ) );
-			V_PunchAxis( 1, gEngfuncs.pfnRandomFloat( -1.0f, 1.0f ) );
-		}
+		EV_ApplyUniformRecoilKick();
 	}
 
 	EV_GetDefaultShellInfo( args, origin, velocity, ShellVelocity, ShellOrigin, forward, right, up, 27, -10, 11 );
@@ -1337,8 +1328,7 @@ void EV_FireTaurus( event_args_t *args )
 	{
 		EV_MuzzleFlash();
 		gEngfuncs.pEventAPI->EV_WeaponAnimation( empty ? TAURUS_SHOOT_EMPTY : ( TAURUS_SHOOT + gEngfuncs.pfnRandomLong( 0, 2 ) ), 0 );
-
-		V_PunchAxis( 0, -3.0 );
+		EV_ApplyUniformRecoilKick();
 	}
 
 	gEngfuncs.pEventAPI->EV_PlaySound( idx, origin, CHAN_WEAPON, "weapons/tau_fire.wav", gEngfuncs.pfnRandomFloat(0.92, 1.0), ATTN_NORM, 0, 98 + gEngfuncs.pfnRandomLong( 0, 3 ) );
@@ -1389,17 +1379,7 @@ void EV_FireSniper( event_args_t *args )
 		EV_MuzzleFlash();
 
 		gEngfuncs.pEventAPI->EV_WeaponAnimation( SNIPER_SHOOT1, 0 );
-
-		// Substract additional pitch from already exisiting one.
-		if( scope )
-		{
-			V_PunchAxis( 0, -2.0f );
-		}
-		else
-		{
-			V_PunchAxis( 0, gEngfuncs.pfnRandomFloat( -2.0f, -4.0f ) );
-			V_PunchAxis( 1, gEngfuncs.pfnRandomFloat( -1.0f, 1.0f ) );
-		}
+		EV_ApplyUniformRecoilKick();
 	}
 
 	gEngfuncs.pEventAPI->EV_PlaySound( idx, origin, CHAN_WEAPON, "weapons/sniper.wav", gEngfuncs.pfnRandomFloat( 0.8, 0.9 ), ATTN_NORM, 0, PITCH_NORM );
@@ -1459,17 +1439,7 @@ void EV_FireSniper2( event_args_t *args )
 		EV_MuzzleFlash();
 
 		gEngfuncs.pEventAPI->EV_WeaponAnimation( scope ? TFCSNIPER_FIRE : TFCSNIPER_AUTOFIRE, 0 );
-
-		// Substract additional pitch from already exisiting one.
-		if( scope )
-		{
-			V_PunchAxis( 0, -2.0f );
-		}
-		else
-		{
-			V_PunchAxis( 0, gEngfuncs.pfnRandomFloat( -2.0f, -4.0f ) );
-			V_PunchAxis( 1, gEngfuncs.pfnRandomFloat( -1.0f, 1.0f ) );
-		}
+		EV_ApplyUniformRecoilKick();
 	}
 
 	gEngfuncs.pEventAPI->EV_PlaySound( idx, origin, CHAN_WEAPON, "weapons/sniper.wav", gEngfuncs.pfnRandomFloat( 0.8f, 0.9f ), ATTN_NORM, 0, PITCH_NORM );
@@ -1560,9 +1530,7 @@ void EV_FireChaingun2( event_args_t *args )
 		// Add muzzle flash to current weapon model
 		EV_MuzzleFlash();
 		gEngfuncs.pEventAPI->EV_WeaponAnimation( CHAINGUN_FIRE, 0 );
-
-		V_PunchAxis( 0, gEngfuncs.pfnRandomFloat( -0.5, 0.5 ) );
-		V_PunchAxis( 1, gEngfuncs.pfnRandomFloat( -0.5, 0.5 ) );
+		EV_ApplyUniformRecoilKick();
 	}
 
 	if( ( g_iEjectBrass++ ) % 2 )

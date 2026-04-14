@@ -78,6 +78,8 @@ playermove_t *pmove = NULL;
 #define DAMAGE_FOR_FALL_SPEED		(float) 100 / ( PLAYER_FATAL_FALL_SPEED - PLAYER_MAX_SAFE_FALL_SPEED )// damage per unit per second.
 #define PLAYER_MIN_BOUNCE_SPEED		200
 #define PLAYER_FALL_PUNCH_THRESHHOLD	(float)350 // won't punch player's screen/make scrape noise unless player falling at least this fast.
+#define PLAYER_DEFAULT_RUN_SPEED	210.0f
+#define PLAYER_SPRINT_SPEED_SCALE	1.55f
 
 #define PLAYER_LONGJUMP_SPEED		350 // how fast we longjump
 
@@ -2861,6 +2863,16 @@ void PM_CheckParamters( void )
 	if( maxspeed != 0.0f )
 	{
 		pmove->maxspeed = min( maxspeed, pmove->maxspeed );
+	}
+
+	if( pmove->maxspeed > PLAYER_DEFAULT_RUN_SPEED )
+	{
+		pmove->maxspeed = PLAYER_DEFAULT_RUN_SPEED;
+	}
+
+	if( ( pmove->cmd.buttons & IN_RUN ) && ( pmove->onground != -1 ) && !( pmove->flags & FL_DUCKING ) )
+	{
+		pmove->maxspeed *= PLAYER_SPRINT_SPEED_SCALE;
 	}
 
 	// Slow down, I'm pulling it! (a box maybe) but only when I'm standing on ground

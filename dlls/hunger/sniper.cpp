@@ -119,9 +119,9 @@ void CWeaponEinarSniper::SecondaryAttack()
 		m_fInZoom = 1;
 		SetBits( iFadeFlags, FFADE_OUT | FFADE_STAYOUT );
 	}
-#if !CLIENT_DLL
-	UTIL_ScreenFade( m_pPlayer, Vector( 0, 255, 0 ), 0.0, 0.0, 70, iFadeFlags );
-#endif
+// #if !CLIENT_DLL
+// 	UTIL_ScreenFade( m_pPlayer, Vector( 0, 255, 0 ), 0.0, 0.0, 70, iFadeFlags );
+// #endif
 	pev->nextthink = UTIL_WeaponTimeBase() + 0.11f;
 	m_flNextSecondaryAttack = UTIL_WeaponTimeBase() + 0.75f;
 }
@@ -211,8 +211,6 @@ void CWeaponEinarSniper::PrimaryAttack()
 	else
 	{
 		m_flNextPrimaryAttack = m_flNextSecondaryAttack = m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 0.11f;
-		m_pPlayer->pev->punchangle.x -= ( RANDOM_FLOAT( 0.0f, 2.0f ) + 4.0f );
-		m_pPlayer->pev->punchangle.y -= ( 1.0f - RANDOM_FLOAT( 0.0f, 2.0f ) );
 	}
 }
 

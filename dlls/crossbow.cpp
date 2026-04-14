@@ -492,8 +492,6 @@ void CCrossbow::FireBolt()
 		m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 5.0f;
 	else
 		m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 0.75f;
-
-	m_pPlayer->pev->punchangle.x -= 2;
 }
 
 void CCrossbow::SecondaryAttack()

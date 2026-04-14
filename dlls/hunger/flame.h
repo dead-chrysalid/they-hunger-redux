@@ -26,6 +26,8 @@ public:
 	void Precache();
 	void EXPORT FlameTouch( CBaseEntity *pOther );
 	static CEinarFlameRocket *FlameCreate( const Vector &pOrigin, const Vector &pAngles, edict_t *pevOwner );
+	void EXPORT FlameThink( void );
+	float m_flDieTime; // To keep track of when to remove the flame
 };
 
 #endif // FLAME_H

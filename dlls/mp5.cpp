@@ -238,8 +238,6 @@ void CMP5::SecondaryAttack( void )
 	if( !m_pPlayer->m_rgAmmo[m_iSecondaryAmmoType] )
 		// HEV suit - indicate out of ammo condition
 		m_pPlayer->SetSuitUpdate( "!HEV_AMO0", FALSE, 0 );
-
-	m_pPlayer->pev->punchangle.x -= 10;
 }
 
 void CMP5::Reload( void )
