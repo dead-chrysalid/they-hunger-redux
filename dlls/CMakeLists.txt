@@ -218,6 +218,14 @@ set_target_postfix_with_name(${SVDLL_LIBRARY} ${SVDLL_NAME})
 
 set_property(TARGET ${SVDLL_LIBRARY} PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
+if(WIN32)
+	set_property(TARGET ${SVDLL_LIBRARY} PROPERTY RUNTIME_OUTPUT_DIRECTORY "D:/Games/Steam/steamapps/common/Half-Life/Hunger/dlls")
+	set_property(TARGET ${SVDLL_LIBRARY} PROPERTY RUNTIME_OUTPUT_DIRECTORY_DEBUG "D:/Games/Steam/steamapps/common/Half-Life/Hunger/dlls")
+	set_property(TARGET ${SVDLL_LIBRARY} PROPERTY RUNTIME_OUTPUT_DIRECTORY_RELEASE "D:/Games/Steam/steamapps/common/Half-Life/Hunger/dlls")
+	set_property(TARGET ${SVDLL_LIBRARY} PROPERTY RUNTIME_OUTPUT_DIRECTORY_RELWITHDEBINFO "D:/Games/Steam/steamapps/common/Half-Life/Hunger/dlls")
+	set_property(TARGET ${SVDLL_LIBRARY} PROPERTY RUNTIME_OUTPUT_DIRECTORY_MINSIZEREL "D:/Games/Steam/steamapps/common/Half-Life/Hunger/dlls")
+endif()
+
 if(HAVE_LTO)
 	set_property(TARGET ${SVDLL_LIBRARY} PROPERTY INTERPROCEDURAL_OPTIMIZATION TRUE)
 endif()
