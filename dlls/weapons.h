@@ -503,6 +503,7 @@ public:
 	void GlockFire( float flSpread, float flCycleTime, BOOL fUseAutoAim );
 	BOOL Deploy( void );
 	void Reload( void );
+	void ItemPostFrame( void );
 	void WeaponIdle( void );
 
 	virtual BOOL UseDecrement( void )
@@ -517,7 +518,7 @@ public:
 	void Holster( int skiplocal = 0 );
 
 private:
-	int m_fInAttack;
+	BOOL m_fInADS;
 	int m_iShell;
 
 	unsigned short m_usFireGlock1;

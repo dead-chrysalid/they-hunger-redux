@@ -39,6 +39,8 @@ extern int g_iVisibleMouse;
 float HUD_GetFOV( void );
 
 extern cvar_t *sensitivity;
+// Camera zoom interpolation speed (degrees/second) for ADS transitions.
+#define GLOCK_ADS_CAMERA_FOV_LERP_SPEED	140.0f
 
 // Think
 void CHud::Think( void )
@@ -49,6 +51,7 @@ void CHud::Think( void )
 #endif
 
 	int newfov;
+	static float glockSmoothedFOV = 0.0f;
 	HUDLIST *pList = m_pHudList;
 
 	while( pList )
@@ -59,14 +62,38 @@ void CHud::Think( void )
 	}
 
 	newfov = HUD_GetFOV();
-	if( newfov == 0 )
+	const int defaultFov = Q_max( (int)default_fov->value, 90 );
+	const int targetFov = ( newfov == 0 ) ? defaultFov : newfov;
+
+	if( glockSmoothedFOV <= 0.0f )
 	{
-		m_iFOV = default_fov->value;
+		glockSmoothedFOV = (float)targetFov;
 	}
-	else
+
+	float flStep = GLOCK_ADS_CAMERA_FOV_LERP_SPEED * (float)m_flTimeDelta;
+	if( flStep <= 0.0f )
 	{
-		m_iFOV = newfov;
+		flStep = GLOCK_ADS_CAMERA_FOV_LERP_SPEED * ( 1.0f / 60.0f );
 	}
+
+	if( glockSmoothedFOV < (float)targetFov )
+	{
+		glockSmoothedFOV += flStep;
+		if( glockSmoothedFOV > (float)targetFov )
+		{
+			glockSmoothedFOV = (float)targetFov;
+		}
+	}
+	else if( glockSmoothedFOV > (float)targetFov )
+	{
+		glockSmoothedFOV -= flStep;
+		if( glockSmoothedFOV < (float)targetFov )
+		{
+			glockSmoothedFOV = (float)targetFov;
+		}
+	}
+
+	m_iFOV = (int)( glockSmoothedFOV + 0.5f );
 
 	// the clients fov is actually set in the client data update section of the hud
 	// Set a new sensitivity
@@ -78,7 +105,7 @@ void CHud::Think( void )
 	else
 	{
 		// set a new sensitivity that is proportional to the change from the FOV default
-		m_flMouseSensitivity = sensitivity->value * ((float)newfov / Q_max( default_fov->value, 90 )) * CVAR_GET_FLOAT("zoom_sensitivity_ratio");
+		m_flMouseSensitivity = sensitivity->value * ((float)m_iFOV / Q_max( default_fov->value, 90 )) * CVAR_GET_FLOAT("zoom_sensitivity_ratio");
 	}
 
 	// think about default fov

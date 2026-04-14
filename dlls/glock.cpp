@@ -23,11 +23,7 @@
 #include "gamerules.h"
 
 #define GLOCK_MODEL_DEFAULT	"models/w_9mmhandgun.mdl"
-#define GLOCK_MODEL_SILENCER	"models/w_silencer.mdl"
-
-#define SILENCER_GROUP		2
-#define SILENCER_OFF		0
-#define SILENCER_ON		1
+#define GLOCK_ADS_FOV		60
 
 enum glock_e
 {
@@ -39,8 +35,7 @@ enum glock_e
 	GLOCK_RELOAD,
 	GLOCK_RELOAD_NOT_EMPTY,
 	GLOCK_DRAW,
-	GLOCK_HOLSTER,
-	GLOCK_ADD_SILENCER
+	GLOCK_HOLSTER
 };
 
 LINK_ENTITY_TO_CLASS( weapon_glock, CGlock )
@@ -48,25 +43,13 @@ LINK_ENTITY_TO_CLASS( weapon_9mmhandgun, CGlock )
 
 void CGlock::Spawn()
 {
-	const char* szModel = NULL;
-
 	pev->classname = MAKE_STRING( "weapon_9mmhandgun" ); // hack to allow for old names
 	Precache();
 	m_iId = WEAPON_GLOCK;
+	m_fInADS = FALSE;
 
-#if CLIENT_DLL
-        if( bIsMultiplayer() )
-#else
-        if( g_pGameRules->IsMultiplayer() )
-#endif
-		pev->body = SILENCER_ON;	
-
-	if( pev->body == SILENCER_ON )
-		szModel = GLOCK_MODEL_SILENCER;
-	else
-		szModel = GLOCK_MODEL_DEFAULT;
-
-	SET_MODEL( ENT( pev ), szModel );
+	pev->body = 0;
+	SET_MODEL( ENT( pev ), GLOCK_MODEL_DEFAULT );
 
 	m_iDefaultAmmo = GLOCK_DEFAULT_GIVE;
 
@@ -77,7 +60,6 @@ void CGlock::Precache()
 {
 	PRECACHE_MODEL( "models/v_9mmhandgun.mdl" );
 	PRECACHE_MODEL( "models/w_9mmhandgun.mdl" );
-	PRECACHE_MODEL( "models/w_silencer.mdl" );
 	PRECACHE_MODEL( "models/p_9mmhandgun.mdl" );
 
 	m_iShell = PRECACHE_MODEL( "models/shell.mdl" );// brass shell
@@ -124,6 +106,11 @@ int CGlock::AddToPlayer( CBasePlayer *pPlayer )
 
 BOOL CGlock::Deploy()
 {
+	m_fInADS = FALSE;
+	if( m_pPlayer )
+	{
+		m_pPlayer->pev->fov = m_pPlayer->m_iFOV = 0;
+	}
 	return DefaultDeploy( "models/v_9mmhandgun.mdl", "models/p_9mmhandgun.mdl", GLOCK_DRAW, "onehanded", UseDecrement(), pev->body );
 }
 
@@ -131,51 +118,27 @@ void CGlock::Holster( int skiplocal /*= 0*/ )
 {
 	m_pPlayer->m_flNextAttack = UTIL_WeaponTimeBase() + 0.5f;
 	SendWeaponAnim( GLOCK_HOLSTER );
-
-	m_fInAttack = 0;
+	m_fInADS = FALSE;
+	m_pPlayer->pev->fov = m_pPlayer->m_iFOV = 0;
 }
 
 void CGlock::SecondaryAttack()
 {
-#if CLIENT_DLL
-        if( bIsMultiplayer() )
-#else
-        if( g_pGameRules->IsMultiplayer() )
-#endif
+	if( !m_fInADS )
 	{
-		GlockFire( 0.1, 0.2, FALSE );		
+		m_fInADS = TRUE;
+		m_pPlayer->pev->fov = m_pPlayer->m_iFOV = GLOCK_ADS_FOV;
+		// Force-stop any currently playing weapon anim when entering ADS.
+		SendWeaponAnim( GLOCK_IDLE1, UseDecrement() );
 	}
-	else if( !pev->body )
-	{
-		// Add silencer.
-		m_fInAttack = 3;
 
-		m_pPlayer->m_flNextAttack = UTIL_WeaponTimeBase() + 0.95f;
-
-		SendWeaponAnim( GLOCK_HOLSTER, UseDecrement() );
-
-		m_flNextPrimaryAttack = m_flNextSecondaryAttack = UTIL_WeaponTimeBase() + 1.9f;
-	}
-	else
-	{
-		// Remove silencer.
-		m_fInAttack = 2;
-
-		m_pPlayer->m_flNextAttack = UTIL_WeaponTimeBase() + 2.75f; // 3.3
-
-		SendWeaponAnim( GLOCK_ADD_SILENCER, UseDecrement() );
-
-		m_flNextPrimaryAttack = m_flNextSecondaryAttack = UTIL_WeaponTimeBase() + 3.7f;
-	}
-	m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + UTIL_SharedRandomFloat( m_pPlayer->random_seed, 10, 15 );
+	m_flNextSecondaryAttack = UTIL_WeaponTimeBase() + 0.1f;
+	m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 0.2f;
 }
 
 void CGlock::PrimaryAttack()
 {
-    if( pev->body )
-        GlockFire( 0.01, 0.3, TRUE );
-    else
-        GlockFire( 0.01, 0.3, FALSE ); 
+	GlockFire( m_fInADS ? 0.0f : 0.01f, m_fInADS ? 0.5f : 0.3f, FALSE );
 }
 
 void CGlock::GlockFire( float flSpread, float flCycleTime, BOOL fUseAutoAim )
@@ -203,18 +166,8 @@ void CGlock::GlockFire( float flSpread, float flCycleTime, BOOL fUseAutoAim )
 	// player "shoot" animation
 	m_pPlayer->SetAnimation( PLAYER_ATTACK1 );
 
-	// silenced
-	if( pev->body )
-	{
-		m_pPlayer->m_iWeaponVolume = QUIET_GUN_VOLUME;
-		m_pPlayer->m_iWeaponFlash = DIM_GUN_FLASH;
-	}
-	else
-	{
-		// non-silenced
-		m_pPlayer->m_iWeaponVolume = NORMAL_GUN_VOLUME;
-		m_pPlayer->m_iWeaponFlash = NORMAL_GUN_FLASH;
-	}
+	m_pPlayer->m_iWeaponVolume = NORMAL_GUN_VOLUME;
+	m_pPlayer->m_iWeaponFlash = NORMAL_GUN_FLASH;
 
 	Vector vecSrc = m_pPlayer->GetGunPosition();
 	Vector vecAiming;
@@ -244,6 +197,12 @@ void CGlock::GlockFire( float flSpread, float flCycleTime, BOOL fUseAutoAim )
 
 void CGlock::Reload()
 {
+	if( m_fInADS )
+	{
+		m_fInADS = FALSE;
+		m_pPlayer->pev->fov = m_pPlayer->m_iFOV = 0;
+	}
+
 	if( m_pPlayer->m_rgAmmo[m_iPrimaryAmmoType] <= 0 || m_iClip == GLOCK_MAX_CLIP )
                 return;
 
@@ -258,28 +217,31 @@ void CGlock::Reload()
 		m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + UTIL_SharedRandomFloat( m_pPlayer->random_seed, 10, 15 );
 }
 
+void CGlock::ItemPostFrame( void )
+{
+	if( m_pPlayer && m_fInADS && !( m_pPlayer->pev->button & IN_ATTACK2 ) )
+	{
+		m_fInADS = FALSE;
+		m_pPlayer->pev->fov = m_pPlayer->m_iFOV = 0;
+		m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 0.1f;
+	}
+
+	CBasePlayerWeapon::ItemPostFrame();
+}
+
 void CGlock::WeaponIdle( void )
 {
 	ResetEmptySound();
 
 	m_pPlayer->GetAutoaimVector( AUTOAIM_10DEGREES );
 
-	if( m_fInAttack != 0 )
+	// Keep the weapon visually steady while aiming down sights.
+	if( m_fInADS )
 	{
-		if( m_fInAttack == 3 )
-		{
-			pev->body = 1;
-		}
-		else if( m_fInAttack == 2 )
-		{
-			pev->body = 0;
-		}
-
-		SendWeaponAnim( GLOCK_DRAW, UseDecrement() );
-
-		m_fInAttack = 0;
+		m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 0.2f;
+		return;
 	}
-	
+
 	if( m_flTimeWeaponIdle > UTIL_WeaponTimeBase() )
 		return;
 

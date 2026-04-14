@@ -26,6 +26,7 @@
 #include "shake.h"
 #include "hltv.h"
 #include "view.h"
+float HUD_GetFOV( void );
 
 // Spectator Mode
 extern "C" 
@@ -82,6 +83,11 @@ extern Vector   dead_viewangles;
 #define CAM_MODE_FOCUS		2
 #define VIEWMODEL_SPRINT_TILT	14.0f
 #define VIEWMODEL_SPRINT_TILT_LERP	72.0f
+#define GLOCK_ADS_VIEWMODEL_X	-2.0f
+#define GLOCK_ADS_VIEWMODEL_Y	-2.25f
+#define GLOCK_ADS_VIEWMODEL_Z	2.25f
+// Viewmodel slide interpolation speed while entering/exiting ADS.
+#define GLOCK_ADS_VIEWMODEL_LERP_SPEED	6.0f
 
 vec3_t v_origin, v_angles, v_cl_angles, v_sim_org, v_lastAngles;
 float v_frametime, v_lastDistance;	
@@ -418,6 +424,7 @@ void V_CalcNormalRefdef( struct ref_params_s *pparams )
 	float bob, waterOffset, sprintTiltTarget;
 	qboolean sprinting;
 	static float sprintTilt = 0.0f;
+	static float glockAdsBlend = 0.0f;
 	static viewinterp_t ViewInterp;
 
 	static float oldz = 0;
@@ -618,6 +625,39 @@ void V_CalcNormalRefdef( struct ref_params_s *pparams )
 	// gun a very nice 'shifting' effect when the player looks up/down. If there is a problem
 	// with view model distortion, this may be a cause. (SJB). 
 	view->origin[2] -= 1.0f;
+
+	// ADS slide for the Glock viewmodel while zoomed in.
+	const qboolean glockAdsActive = ( HUD_GetFOV() > 0 &&
+		view->model && view->model->name &&
+		!stricmp( view->model->name, "models/v_9mmhandgun.mdl" ) );
+	const float adsBlendTarget = glockAdsActive ? 1.0f : 0.0f;
+
+	if( glockAdsBlend < adsBlendTarget )
+	{
+		glockAdsBlend += pparams->frametime * GLOCK_ADS_VIEWMODEL_LERP_SPEED;
+		if( glockAdsBlend > adsBlendTarget )
+		{
+			glockAdsBlend = adsBlendTarget;
+		}
+	}
+	else if( glockAdsBlend > adsBlendTarget )
+	{
+		glockAdsBlend -= pparams->frametime * GLOCK_ADS_VIEWMODEL_LERP_SPEED;
+		if( glockAdsBlend < adsBlendTarget )
+		{
+			glockAdsBlend = adsBlendTarget;
+		}
+	}
+
+	if( glockAdsBlend > 0.0f )
+	{
+		for( i = 0; i < 3; ++i )
+		{
+			view->origin[i] += pparams->forward[i] * GLOCK_ADS_VIEWMODEL_X * glockAdsBlend;
+			view->origin[i] += pparams->right[i] * GLOCK_ADS_VIEWMODEL_Y * glockAdsBlend;
+			view->origin[i] += pparams->up[i] * GLOCK_ADS_VIEWMODEL_Z * glockAdsBlend;
+		}
+	}
 
 	sprintTiltTarget = sprinting ? VIEWMODEL_SPRINT_TILT : 0.0f;
 	if( sprintTilt < sprintTiltTarget )
