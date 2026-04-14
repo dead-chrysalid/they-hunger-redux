@@ -24,6 +24,9 @@
 
 #define GLOCK_MODEL_DEFAULT	"models/w_9mmhandgun.mdl"
 #define GLOCK_ADS_FOV		60
+#define GLOCK_ADS_SPEED_MULTIPLIER	0.5f
+#define GLOCK_ADS_BASE_SPEED_FALLBACK	210.0f
+#define GLOCK_SPRINT_SPEED_SCALE	1.55f
 
 enum glock_e
 {
@@ -47,6 +50,8 @@ void CGlock::Spawn()
 	Precache();
 	m_iId = WEAPON_GLOCK;
 	m_fInADS = FALSE;
+	m_fADSMoveSlowApplied = FALSE;
+	m_flADSOldMaxSpeed = 0.0f;
 
 	pev->body = 0;
 	SET_MODEL( ENT( pev ), GLOCK_MODEL_DEFAULT );
@@ -110,6 +115,11 @@ BOOL CGlock::Deploy()
 	if( m_pPlayer )
 	{
 		m_pPlayer->pev->fov = m_pPlayer->m_iFOV = 0;
+		if( m_pPlayer->pev->maxspeed > 1.0f )
+		{
+			m_flADSOldMaxSpeed = m_pPlayer->pev->maxspeed;
+		}
+		m_fADSMoveSlowApplied = FALSE;
 	}
 	return DefaultDeploy( "models/v_9mmhandgun.mdl", "models/p_9mmhandgun.mdl", GLOCK_DRAW, "onehanded", UseDecrement(), pev->body );
 }
@@ -119,6 +129,12 @@ void CGlock::Holster( int skiplocal /*= 0*/ )
 	m_pPlayer->m_flNextAttack = UTIL_WeaponTimeBase() + 0.5f;
 	SendWeaponAnim( GLOCK_HOLSTER );
 	m_fInADS = FALSE;
+	if( m_fADSMoveSlowApplied )
+	{
+		m_pPlayer->pev->maxspeed = 0;
+		m_fADSMoveSlowApplied = FALSE;
+		m_flADSOldMaxSpeed = 0.0f;
+	}
 	m_pPlayer->pev->fov = m_pPlayer->m_iFOV = 0;
 }
 
@@ -128,6 +144,24 @@ void CGlock::SecondaryAttack()
 	{
 		m_fInADS = TRUE;
 		m_pPlayer->pev->fov = m_pPlayer->m_iFOV = GLOCK_ADS_FOV;
+		if( !m_fADSMoveSlowApplied )
+		{
+			float flBaseSpeed = m_pPlayer->pev->maxspeed;
+			if( flBaseSpeed <= 1.0f && m_flADSOldMaxSpeed > 1.0f )
+			{
+				flBaseSpeed = m_flADSOldMaxSpeed;
+			}
+			if( flBaseSpeed <= 1.0f )
+			{
+				// Matches the project run speed used in PM_CheckParamters.
+				flBaseSpeed = GLOCK_ADS_BASE_SPEED_FALLBACK;
+			}
+			if( flBaseSpeed > 1.0f )
+			{
+				m_flADSOldMaxSpeed = flBaseSpeed;
+				m_fADSMoveSlowApplied = TRUE;
+			}
+		}
 		// Force-stop any currently playing weapon anim when entering ADS.
 		SendWeaponAnim( GLOCK_IDLE1, UseDecrement() );
 	}
@@ -201,6 +235,12 @@ void CGlock::Reload()
 	{
 		m_fInADS = FALSE;
 		m_pPlayer->pev->fov = m_pPlayer->m_iFOV = 0;
+		if( m_fADSMoveSlowApplied )
+		{
+			m_pPlayer->pev->maxspeed = 0;
+			m_fADSMoveSlowApplied = FALSE;
+			m_flADSOldMaxSpeed = 0.0f;
+		}
 	}
 
 	if( m_pPlayer->m_rgAmmo[m_iPrimaryAmmoType] <= 0 || m_iClip == GLOCK_MAX_CLIP )
@@ -219,10 +259,47 @@ void CGlock::Reload()
 
 void CGlock::ItemPostFrame( void )
 {
+	if( m_pPlayer && m_fInADS )
+	{
+		if( !m_fADSMoveSlowApplied )
+		{
+			float flBaseSpeed = m_pPlayer->pev->maxspeed;
+			if( flBaseSpeed <= 1.0f && m_flADSOldMaxSpeed > 1.0f )
+			{
+				flBaseSpeed = m_flADSOldMaxSpeed;
+			}
+			if( flBaseSpeed <= 1.0f )
+			{
+				flBaseSpeed = GLOCK_ADS_BASE_SPEED_FALLBACK;
+			}
+
+			m_flADSOldMaxSpeed = flBaseSpeed;
+			m_fADSMoveSlowApplied = TRUE;
+		}
+
+		const BOOL bSprintActive =
+			( m_pPlayer->pev->button & IN_RUN ) &&
+			( m_pPlayer->pev->flags & FL_ONGROUND ) &&
+			!( m_pPlayer->pev->flags & FL_DUCKING );
+		const float flSprintScale = bSprintActive ? GLOCK_SPRINT_SPEED_SCALE : 1.0f;
+		const float flDesiredSpeed = m_flADSOldMaxSpeed * GLOCK_ADS_SPEED_MULTIPLIER * flSprintScale;
+
+		if( m_pPlayer->pev->maxspeed < flDesiredSpeed - 0.5f || m_pPlayer->pev->maxspeed > flDesiredSpeed + 0.5f )
+		{
+			m_pPlayer->pev->maxspeed = flDesiredSpeed;
+		}
+	}
+
 	if( m_pPlayer && m_fInADS && !( m_pPlayer->pev->button & IN_ATTACK2 ) )
 	{
 		m_fInADS = FALSE;
 		m_pPlayer->pev->fov = m_pPlayer->m_iFOV = 0;
+		if( m_fADSMoveSlowApplied )
+		{
+			m_pPlayer->pev->maxspeed = 0;
+			m_fADSMoveSlowApplied = FALSE;
+			m_flADSOldMaxSpeed = 0.0f;
+		}
 		m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 0.1f;
 	}
 

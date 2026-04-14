@@ -519,6 +519,8 @@ public:
 
 private:
 	BOOL m_fInADS;
+	BOOL m_fADSMoveSlowApplied;
+	float m_flADSOldMaxSpeed;
 	int m_iShell;
 
 	unsigned short m_usFireGlock1;

@@ -39,8 +39,9 @@ extern int g_iVisibleMouse;
 float HUD_GetFOV( void );
 
 extern cvar_t *sensitivity;
-// Camera zoom interpolation speed (degrees/second) for ADS transitions.
-#define GLOCK_ADS_CAMERA_FOV_LERP_SPEED	140.0f
+// Global camera FOV interpolation speed (degrees/second).
+// This applies to all weapon-driven FOV changes (Glock ADS, snipers, crossbow, etc.).
+#define WEAPON_FOV_LERP_SPEED	140.0f
 
 // Think
 void CHud::Think( void )
@@ -51,7 +52,7 @@ void CHud::Think( void )
 #endif
 
 	int newfov;
-	static float glockSmoothedFOV = 0.0f;
+	static float smoothedWeaponFOV = 0.0f;
 	HUDLIST *pList = m_pHudList;
 
 	while( pList )
@@ -65,35 +66,36 @@ void CHud::Think( void )
 	const int defaultFov = Q_max( (int)default_fov->value, 90 );
 	const int targetFov = ( newfov == 0 ) ? defaultFov : newfov;
 
-	if( glockSmoothedFOV <= 0.0f )
+	// Keep camera FOV transitions smooth globally for any weapon zoom state change.
+	if( smoothedWeaponFOV <= 0.0f )
 	{
-		glockSmoothedFOV = (float)targetFov;
+		smoothedWeaponFOV = (float)targetFov;
 	}
 
-	float flStep = GLOCK_ADS_CAMERA_FOV_LERP_SPEED * (float)m_flTimeDelta;
+	float flStep = WEAPON_FOV_LERP_SPEED * (float)m_flTimeDelta;
 	if( flStep <= 0.0f )
 	{
-		flStep = GLOCK_ADS_CAMERA_FOV_LERP_SPEED * ( 1.0f / 60.0f );
+		flStep = WEAPON_FOV_LERP_SPEED * ( 1.0f / 60.0f );
 	}
 
-	if( glockSmoothedFOV < (float)targetFov )
+	if( smoothedWeaponFOV < (float)targetFov )
 	{
-		glockSmoothedFOV += flStep;
-		if( glockSmoothedFOV > (float)targetFov )
+		smoothedWeaponFOV += flStep;
+		if( smoothedWeaponFOV > (float)targetFov )
 		{
-			glockSmoothedFOV = (float)targetFov;
+			smoothedWeaponFOV = (float)targetFov;
 		}
 	}
-	else if( glockSmoothedFOV > (float)targetFov )
+	else if( smoothedWeaponFOV > (float)targetFov )
 	{
-		glockSmoothedFOV -= flStep;
-		if( glockSmoothedFOV < (float)targetFov )
+		smoothedWeaponFOV -= flStep;
+		if( smoothedWeaponFOV < (float)targetFov )
 		{
-			glockSmoothedFOV = (float)targetFov;
+			smoothedWeaponFOV = (float)targetFov;
 		}
 	}
 
-	m_iFOV = (int)( glockSmoothedFOV + 0.5f );
+	m_iFOV = (int)( smoothedWeaponFOV + 0.5f );
 
 	// the clients fov is actually set in the client data update section of the hud
 	// Set a new sensitivity

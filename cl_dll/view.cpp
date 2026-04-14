@@ -85,7 +85,7 @@ extern Vector   dead_viewangles;
 #define VIEWMODEL_SPRINT_TILT_LERP	72.0f
 #define GLOCK_ADS_VIEWMODEL_X	-2.0f
 #define GLOCK_ADS_VIEWMODEL_Y	-2.25f
-#define GLOCK_ADS_VIEWMODEL_Z	2.25f
+#define GLOCK_ADS_VIEWMODEL_Z	2.55f
 // Viewmodel slide interpolation speed while entering/exiting ADS.
 #define GLOCK_ADS_VIEWMODEL_LERP_SPEED	6.0f
 
