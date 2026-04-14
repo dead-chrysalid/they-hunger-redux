@@ -217,6 +217,14 @@ set_target_postfix(${CLDLL_LIBRARY})
 
 set_property(TARGET ${CLDLL_LIBRARY} PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
+if(WIN32)
+	set_property(TARGET ${CLDLL_LIBRARY} PROPERTY RUNTIME_OUTPUT_DIRECTORY "D:/Games/Steam/steamapps/common/Half-Life/Hunger/cl_dlls")
+	set_property(TARGET ${CLDLL_LIBRARY} PROPERTY RUNTIME_OUTPUT_DIRECTORY_DEBUG "D:/Games/Steam/steamapps/common/Half-Life/Hunger/cl_dlls")
+	set_property(TARGET ${CLDLL_LIBRARY} PROPERTY RUNTIME_OUTPUT_DIRECTORY_RELEASE "D:/Games/Steam/steamapps/common/Half-Life/Hunger/cl_dlls")
+	set_property(TARGET ${CLDLL_LIBRARY} PROPERTY RUNTIME_OUTPUT_DIRECTORY_RELWITHDEBINFO "D:/Games/Steam/steamapps/common/Half-Life/Hunger/cl_dlls")
+	set_property(TARGET ${CLDLL_LIBRARY} PROPERTY RUNTIME_OUTPUT_DIRECTORY_MINSIZEREL "D:/Games/Steam/steamapps/common/Half-Life/Hunger/cl_dlls")
+endif()
+
 if(HAVE_LTO)
 	set_property(TARGET ${CLDLL_LIBRARY} PROPERTY INTERPROCEDURAL_OPTIMIZATION TRUE)
 endif()
