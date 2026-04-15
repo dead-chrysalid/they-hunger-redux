@@ -172,7 +172,7 @@ void CGlock::SecondaryAttack()
 
 void CGlock::PrimaryAttack()
 {
-	GlockFire( m_fInADS ? 0.0f : 0.03f, m_fInADS ? 0.5f : 0.3f, FALSE );
+	GlockFire( m_fInADS ? 0.0f : 0.03f, m_fInADS ? 0.4f : 0.3f, FALSE );
 }
 
 void CGlock::GlockFire( float flSpread, float flCycleTime, BOOL fUseAutoAim )
