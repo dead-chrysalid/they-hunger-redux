@@ -60,7 +60,7 @@ void CHealthKit::Spawn( void )
 void CHealthKit::Precache( void )
 {
 	PRECACHE_MODEL( "models/w_medkit.mdl" );
-	PRECACHE_SOUND( "items/smallmedkit1.wav" );
+	PRECACHE_SOUND( "items/gunpickup2.wav" );
 }
 
 BOOL CHealthKit::MyTouch( CBasePlayer *pPlayer )
@@ -70,13 +70,13 @@ BOOL CHealthKit::MyTouch( CBasePlayer *pPlayer )
 		return FALSE;
 	}
 
-	if( pPlayer->TakeHealth( pev->health ? pev->health : gSkillData.healthkitCapacity, DMG_GENERIC ) )
+	if( pPlayer->GiveAmmo( 1, "health", MEDKIT_MAX_CARRY ) != -1 )
 	{
 		MESSAGE_BEGIN( MSG_ONE, gmsgItemPickup, NULL, pPlayer->pev );
 			WRITE_STRING( STRING( pev->classname ) );
 		MESSAGE_END();
 
-		EMIT_SOUND( ENT( pPlayer->pev ), CHAN_ITEM, "items/smallmedkit1.wav", 1, ATTN_NORM );
+		EMIT_SOUND( ENT( pPlayer->pev ), CHAN_ITEM, "items/gunpickup2.wav", 1, ATTN_NORM );
 
 		if( g_pGameRules->ItemShouldRespawn( this ) )
 		{

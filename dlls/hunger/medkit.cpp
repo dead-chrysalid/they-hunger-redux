@@ -84,6 +84,12 @@ int CWeaponEinarMedkit::AddToPlayer( CBasePlayer *pPlayer )
 	return FALSE;
 }
 
+int CWeaponEinarMedkit::AddDuplicate( CBasePlayerItem *pOriginal )
+{
+	CBasePlayerWeapon *pWeapon = (CBasePlayerWeapon *)pOriginal;
+	return pWeapon->m_pPlayer->GiveAmmo( 1, (char *)pszAmmo1(), iMaxAmmo1() ) != -1;
+}
+
 BOOL CWeaponEinarMedkit::Deploy()
 {
 	return DefaultDeploy( "models/v_tfc_medkit.mdl", "models/p_tfc_medkit.mdl", MEDKIT_DRAW, "trip" );
@@ -136,10 +142,10 @@ void CWeaponEinarMedkit::Heal()
 {
 	m_pPlayer->m_rgAmmo[m_iPrimaryAmmoType]--;
 
-	m_pPlayer->TakeHealth( 25, DMG_GENERIC );
+	m_pPlayer->TakeHealth( 45, DMG_GENERIC );
 	m_pPlayer->m_iWeaponVolume = NORMAL_GUN_VOLUME;
 
-	EMIT_SOUND( ENT( m_pPlayer->pev ), CHAN_WEAPON, "items/medshot4.wav", 1.0, ATTN_NORM );
+	EMIT_SOUND( ENT( m_pPlayer->pev ), CHAN_ITEM, "items/medshot4.wav", 1.0, ATTN_NORM );
 
 	if( m_pPlayer->m_rgAmmo[m_iPrimaryAmmoType] <= 0 )
 		// HEV suit - indicate out of ammo condition

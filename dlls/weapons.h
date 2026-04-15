@@ -1251,6 +1251,7 @@ public:
 	void Precache();
 	int iItemSlot() { return 5; }
 	int AddToPlayer( CBasePlayer *pPlayer );
+	int AddDuplicate( CBasePlayerItem *pOriginal );
 	int GetItemInfo( ItemInfo *p );
 
 	void PrimaryAttack();
