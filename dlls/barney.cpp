@@ -661,16 +661,6 @@ void CBarney::TraceAttack( entvars_t *pevAttacker, float flDamage, Vector vecDir
 		}
 		break;
 	case 10:
-		if( bitsDamageType & ( DMG_BULLET | DMG_SLASH | DMG_CLUB ) )
-		{
-			flDamage -= 20.0f;
-			if( flDamage <= 0.0f )
-			{
-				UTIL_Ricochet( ptr->vecEndPos, 1.0f );
-				flDamage = 0.01f;
-			}
-		}
-
 		// always a head shot
 		ptr->iHitgroup = HITGROUP_HEAD;
 		break;
