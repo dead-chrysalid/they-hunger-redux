@@ -23,7 +23,7 @@
 #include "gamerules.h"
 
 #define GLOCK_MODEL_DEFAULT	"models/w_9mmhandgun.mdl"
-#define GLOCK_ADS_FOV		60
+#define GLOCK_ADS_FOV		65
 #define GLOCK_ADS_SPEED_MULTIPLIER	0.5f
 #define GLOCK_ADS_BASE_SPEED_FALLBACK	210.0f
 #define GLOCK_SPRINT_SPEED_SCALE	1.55f
@@ -172,7 +172,7 @@ void CGlock::SecondaryAttack()
 
 void CGlock::PrimaryAttack()
 {
-	GlockFire( m_fInADS ? 0.0f : 0.01f, m_fInADS ? 0.5f : 0.3f, FALSE );
+	GlockFire( m_fInADS ? 0.0f : 0.03f, m_fInADS ? 0.5f : 0.3f, FALSE );
 }
 
 void CGlock::GlockFire( float flSpread, float flCycleTime, BOOL fUseAutoAim )
@@ -259,6 +259,12 @@ void CGlock::Reload()
 
 void CGlock::ItemPostFrame( void )
 {
+	if( m_pPlayer && ( m_pPlayer->pev->button & IN_RUN ) )
+	{
+		// Don't allow ADS activation attempts while sprint key is held.
+		m_pPlayer->pev->button &= ~IN_ATTACK2;
+	}
+
 	if( m_pPlayer && m_fInADS )
 	{
 		if( !m_fADSMoveSlowApplied )
@@ -290,7 +296,7 @@ void CGlock::ItemPostFrame( void )
 		}
 	}
 
-	if( m_pPlayer && m_fInADS && !( m_pPlayer->pev->button & IN_ATTACK2 ) )
+	if( m_pPlayer && m_fInADS && ( !( m_pPlayer->pev->button & IN_ATTACK2 ) || ( m_pPlayer->pev->button & IN_RUN ) ) )
 	{
 		m_fInADS = FALSE;
 		m_pPlayer->pev->fov = m_pPlayer->m_iFOV = 0;

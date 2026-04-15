@@ -3970,6 +3970,22 @@ void CBasePlayer::ItemPostFrame()
 	if( !m_pActiveItem )
 		return;
 
+	// Sprinting should force-exit any weapon zoom/ADS mode.
+	if( ( pev->button & IN_RUN ) && m_iFOV != 0 )
+	{
+		CBasePlayerWeapon *pWeapon = dynamic_cast<CBasePlayerWeapon *>( m_pActiveItem );
+		if( pWeapon )
+		{
+			pWeapon->SecondaryAttack();
+		}
+
+		// Failsafe for weapons that don't maintain explicit zoom state.
+		if( m_iFOV != 0 )
+		{
+			pev->fov = m_iFOV = 0;
+		}
+	}
+
 	m_pActiveItem->ItemPostFrame();
 }
 

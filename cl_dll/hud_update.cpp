@@ -26,6 +26,7 @@ void CL_ResetButtonBits( int bits );
 
 extern float v_idlescale;
 float in_fov;
+extern float g_smoothedWeaponFOV;
 extern void HUD_SetCmdBits( int bits );
 
 int CHud::UpdateClientData( client_data_t *cdata, float time )
@@ -40,7 +41,8 @@ int CHud::UpdateClientData( client_data_t *cdata, float time )
 
 	Think();
 
-	cdata->fov = m_iFOV;
+	// Feed renderer with float-smoothed FOV to avoid integer stair-step hitching.
+	cdata->fov = ( g_smoothedWeaponFOV > 0.0f ) ? g_smoothedWeaponFOV : (float)m_iFOV;
 
 	v_idlescale = m_iConcussionEffect;
 

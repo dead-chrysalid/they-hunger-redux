@@ -37,11 +37,13 @@ int grgLogoFrame[MAX_LOGO_FRAMES] =
 extern int g_iVisibleMouse;
 
 float HUD_GetFOV( void );
+float g_smoothedWeaponFOV = 0.0f;
 
 extern cvar_t *sensitivity;
-// Global camera FOV interpolation speed (degrees/second).
+// Global camera FOV easing rate (1/seconds).
+// Higher values start faster and settle sooner (ease-out/log-like feel).
 // This applies to all weapon-driven FOV changes (Glock ADS, snipers, crossbow, etc.).
-#define WEAPON_FOV_LERP_SPEED	140.0f
+#define WEAPON_FOV_EASE_RATE	12.0f
 
 // Think
 void CHud::Think( void )
@@ -52,7 +54,6 @@ void CHud::Think( void )
 #endif
 
 	int newfov;
-	static float smoothedWeaponFOV = 0.0f;
 	HUDLIST *pList = m_pHudList;
 
 	while( pList )
@@ -67,35 +68,25 @@ void CHud::Think( void )
 	const int targetFov = ( newfov == 0 ) ? defaultFov : newfov;
 
 	// Keep camera FOV transitions smooth globally for any weapon zoom state change.
-	if( smoothedWeaponFOV <= 0.0f )
+	if( g_smoothedWeaponFOV <= 0.0f )
 	{
-		smoothedWeaponFOV = (float)targetFov;
+		g_smoothedWeaponFOV = (float)targetFov;
 	}
 
-	float flStep = WEAPON_FOV_LERP_SPEED * (float)m_flTimeDelta;
-	if( flStep <= 0.0f )
+	float flDt = (float)m_flTimeDelta;
+	if( flDt > 0.0f )
 	{
-		flStep = WEAPON_FOV_LERP_SPEED * ( 1.0f / 60.0f );
+		// Exponential ease-out that is stable under variable frametimes.
+		const float flAlpha = 1.0f - expf( -WEAPON_FOV_EASE_RATE * flDt );
+		g_smoothedWeaponFOV += ( (float)targetFov - g_smoothedWeaponFOV ) * flAlpha;
 	}
 
-	if( smoothedWeaponFOV < (float)targetFov )
+	if( fabsf( g_smoothedWeaponFOV - (float)targetFov ) < 0.01f )
 	{
-		smoothedWeaponFOV += flStep;
-		if( smoothedWeaponFOV > (float)targetFov )
-		{
-			smoothedWeaponFOV = (float)targetFov;
-		}
-	}
-	else if( smoothedWeaponFOV > (float)targetFov )
-	{
-		smoothedWeaponFOV -= flStep;
-		if( smoothedWeaponFOV < (float)targetFov )
-		{
-			smoothedWeaponFOV = (float)targetFov;
-		}
+		g_smoothedWeaponFOV = (float)targetFov;
 	}
 
-	m_iFOV = (int)( smoothedWeaponFOV + 0.5f );
+	m_iFOV = (int)( g_smoothedWeaponFOV + 0.5f );
 
 	// the clients fov is actually set in the client data update section of the hud
 	// Set a new sensitivity

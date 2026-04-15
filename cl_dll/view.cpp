@@ -83,11 +83,14 @@ extern Vector   dead_viewangles;
 #define CAM_MODE_FOCUS		2
 #define VIEWMODEL_SPRINT_TILT	14.0f
 #define VIEWMODEL_SPRINT_TILT_LERP	72.0f
+#define VIEWMODEL_SPRINT_BOB_SPEED_SCALE	1.6f
+#define VIEWMODEL_SPRINT_BOB_STRENGTH_SCALE	1.5f
 #define GLOCK_ADS_VIEWMODEL_X	-2.0f
 #define GLOCK_ADS_VIEWMODEL_Y	-2.25f
 #define GLOCK_ADS_VIEWMODEL_Z	2.55f
-// Viewmodel slide interpolation speed while entering/exiting ADS.
-#define GLOCK_ADS_VIEWMODEL_LERP_SPEED	6.0f
+// Viewmodel slide easing rate while entering/exiting ADS.
+// Higher values start faster and settle sooner (ease-out/log-like feel).
+#define GLOCK_ADS_VIEWMODEL_EASE_RATE	8.0f
 
 vec3_t v_origin, v_angles, v_cl_angles, v_sim_org, v_lastAngles;
 float v_frametime, v_lastDistance;	
@@ -189,6 +192,8 @@ float V_CalcBob( struct ref_params_s *pparams )
 	float cycle;
 	static float lasttime;
 	vec3_t	vel;
+	float flBobSpeedScale = 1.0f;
+	float flBobStrengthScale = 1.0f;
 
 	if( pparams->onground == -1 ||
 		 pparams->time == lasttime )
@@ -199,7 +204,18 @@ float V_CalcBob( struct ref_params_s *pparams )
 
 	lasttime = pparams->time;
 
-	bobtime += pparams->frametime;
+	// Sprinting increases both bob tempo and bob intensity.
+	if( pparams->cmd && ( pparams->cmd->buttons & IN_RUN ) && pparams->onground != -1 )
+	{
+		const float flXYSpeed = sqrt( pparams->simvel[0] * pparams->simvel[0] + pparams->simvel[1] * pparams->simvel[1] );
+		if( flXYSpeed > 120.0f )
+		{
+			flBobSpeedScale = VIEWMODEL_SPRINT_BOB_SPEED_SCALE;
+			flBobStrengthScale = VIEWMODEL_SPRINT_BOB_STRENGTH_SCALE;
+		}
+	}
+
+	bobtime += pparams->frametime * flBobSpeedScale;
 	cycle = bobtime - (int)( bobtime / cl_bobcycle->value ) * cl_bobcycle->value;
 	cycle /= cl_bobcycle->value;
 
@@ -217,7 +233,7 @@ float V_CalcBob( struct ref_params_s *pparams )
 	VectorCopy( pparams->simvel, vel );
 	vel[2] = 0;
 
-	bob = sqrt( vel[0] * vel[0] + vel[1] * vel[1] ) * cl_bob->value;
+	bob = sqrt( vel[0] * vel[0] + vel[1] * vel[1] ) * cl_bob->value * flBobStrengthScale;
 	bob = bob * 0.3f + bob * 0.7f * sin(cycle);
 	bob = Q_min( bob, 4.0f );
 	bob = Q_max( bob, -7.0f );
@@ -632,21 +648,16 @@ void V_CalcNormalRefdef( struct ref_params_s *pparams )
 		!stricmp( view->model->name, "models/v_9mmhandgun.mdl" ) );
 	const float adsBlendTarget = glockAdsActive ? 1.0f : 0.0f;
 
-	if( glockAdsBlend < adsBlendTarget )
+	float flDt = pparams->frametime;
+	if( flDt > 0.0f )
 	{
-		glockAdsBlend += pparams->frametime * GLOCK_ADS_VIEWMODEL_LERP_SPEED;
-		if( glockAdsBlend > adsBlendTarget )
-		{
-			glockAdsBlend = adsBlendTarget;
-		}
+		// Exponential ease-out that is stable under variable frametimes.
+		const float flAlpha = 1.0f - expf( -GLOCK_ADS_VIEWMODEL_EASE_RATE * flDt );
+		glockAdsBlend += ( adsBlendTarget - glockAdsBlend ) * flAlpha;
 	}
-	else if( glockAdsBlend > adsBlendTarget )
+	if( fabsf( glockAdsBlend - adsBlendTarget ) < 0.001f )
 	{
-		glockAdsBlend -= pparams->frametime * GLOCK_ADS_VIEWMODEL_LERP_SPEED;
-		if( glockAdsBlend < adsBlendTarget )
-		{
-			glockAdsBlend = adsBlendTarget;
-		}
+		glockAdsBlend = adsBlendTarget;
 	}
 
 	if( glockAdsBlend > 0.0f )
