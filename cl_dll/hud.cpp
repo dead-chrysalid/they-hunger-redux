@@ -386,6 +386,7 @@ void CHud::Init( void )
 	m_pCvarStealMouse = CVAR_CREATE( "hud_capturemouse", "1", FCVAR_ARCHIVE );
 	m_pCvarDraw = CVAR_CREATE( "hud_draw", "1", FCVAR_ARCHIVE );
 	m_pAllowHD = CVAR_CREATE ( "hud_allow_hd", "1", FCVAR_ARCHIVE );
+	m_pCvarHitMarker = CVAR_CREATE( "hit_markers", "1", FCVAR_ARCHIVE );
 	cl_lw = gEngfuncs.pfnGetCvarPointer( "cl_lw" );
 	cl_viewbob = CVAR_CREATE( "cl_viewbob", "1", FCVAR_ARCHIVE );
 
@@ -490,7 +491,9 @@ void CHud::VidInit( void )
 	m_hsprLogo = 0;	
 	m_hsprCursor = 0;
 	m_flHitMarkerTime = 0.0f;
-	m_iLastHitType = 0;
+	m_iLastHitGroup = 0;
+	m_iLastHitHpPercent = 0;
+	m_iLastHitFlags = 0;
 
 	// a1ba: don't break the loading order here and
 	// don't cause memory leak but check

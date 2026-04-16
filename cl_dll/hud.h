@@ -550,7 +550,9 @@ public:
 	float m_fOldTime;  // the time at which the HUD was last redrawn
 	double m_flTimeDelta; // the difference between flTime and fOldTime
 	float m_flHitMarkerTime;
-	int m_iLastHitType;
+	int m_iLastHitGroup;
+	int m_iLastHitHpPercent;
+	int m_iLastHitFlags;
 	Vector	m_vecOrigin;
 	Vector	m_vecAngles;
 	int		m_iKeyBits;
@@ -563,6 +565,7 @@ public:
 	cvar_t  *m_pCvarStealMouse;
 	cvar_t	*m_pCvarDraw;
 	cvar_t  *m_pAllowHD;
+	cvar_t  *m_pCvarHitMarker;
 
 	int m_iFontHeight;
 	int DrawHudNumber( int x, int y, int iFlags, int iNumber, int r, int g, int b );

@@ -238,31 +238,72 @@ int CHud::Redraw( float flTime, int intermission )
 	}
 	*/
 
-	if( m_flTime < m_flHitMarkerTime + 0.2f )
+	if( m_pCvarHitMarker->value && m_flTime < m_flHitMarkerTime + 0.2f )
 	{
 		const int centerX = ScreenWidth / 2;
 		const int centerY = ScreenHeight / 2;
 		int r = 255, g = 255, b = 255;
-		int lineLength = 7;
-		int offset = 8;
+		int lineLength = 8;
+		int offset = 9;
+		int thickness = 2;
 
-		if( m_iLastHitType == 2 )
+		if( m_iLastHitGroup == 1 )
 		{
+			// Headshot
 			r = 255; g = 0; b = 0;
 		}
-		else if( m_iLastHitType == 3 )
+
+		bool bOneShot = (m_iLastHitFlags & (1 << 0)) != 0;
+		bool bDead = (m_iLastHitHpPercent <= 0);
+
+		if( bOneShot )
 		{
-			r = 255; g = 220; b = 0;
-			lineLength = 9;
-			offset = 10;
+			thickness = 4;
+			lineLength = 10;
+		}
+
+		bool drawTR = false;
+		bool drawBL = false;
+		bool drawTL = false;
+		bool drawBR = false;
+
+		if( bOneShot || bDead )
+		{
+			// 4 bars for a kill
+			drawTR = drawBL = drawTL = drawBR = true;
+		}
+		else
+		{
+			if( m_iLastHitHpPercent > 66 )
+			{
+				drawTR = true;
+			}
+			else if( m_iLastHitHpPercent > 33 )
+			{
+				drawTR = true;
+				drawBL = true;
+			}
+			else
+			{
+				drawTR = true;
+				drawBL = true;
+				drawTL = true;
+			}
 		}
 
 		for( int i = 0; i < lineLength; ++i )
 		{
-			gEngfuncs.pfnFillRGBA( centerX - offset - i, centerY - offset + i, 1, 1, r, g, b, 255 );
-			gEngfuncs.pfnFillRGBA( centerX + offset + i, centerY - offset + i, 1, 1, r, g, b, 255 );
-			gEngfuncs.pfnFillRGBA( centerX - offset - i, centerY + offset - i, 1, 1, r, g, b, 255 );
-			gEngfuncs.pfnFillRGBA( centerX + offset + i, centerY + offset - i, 1, 1, r, g, b, 255 );
+			// Draw 2x2 blocks for better visibility, and apply thickness
+			for( int t = 0; t < thickness; ++t )
+			{
+				int th = t - (thickness / 2); // Horizontal/vertical offset for thickness
+				int size = 2; // Each segment is 2x2 for boldness
+
+				if( drawTR ) gEngfuncs.pfnFillRGBA( centerX + offset + i + th, centerY - offset - i, size, size, r, g, b, 255 );
+				if( drawBL ) gEngfuncs.pfnFillRGBA( centerX - offset - i + th, centerY + offset + i, size, size, r, g, b, 255 );
+				if( drawTL ) gEngfuncs.pfnFillRGBA( centerX - offset - i + th, centerY - offset - i, size, size, r, g, b, 255 );
+				if( drawBR ) gEngfuncs.pfnFillRGBA( centerX + offset + i + th, centerY + offset + i, size, size, r, g, b, 255 );
+			}
 		}
 	}
 

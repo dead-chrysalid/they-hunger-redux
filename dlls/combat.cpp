@@ -819,6 +819,8 @@ int CBaseMonster::TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, f
 		return DeadTakeDamage( pevInflictor, pevAttacker, flDamage, bitsDamageType );
 	}
 
+	float flPreDamageHealth = pev->health;
+
 	if( pev->deadflag == DEAD_NO )
 	{
 		// no pain sound during death animation.
@@ -869,6 +871,27 @@ int CBaseMonster::TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, f
 	// do the damage
 	pev->health -= flTake;
 
+	bool bIsOneShot = (flPreDamageHealth >= pev->max_health && pev->health <= 0);
+
+	if( gmsgHitMarker && !FNullEnt( pevAttacker ) && ( pevAttacker->flags & FL_CLIENT ) && pevAttacker != pev && pev->deadflag == DEAD_NO && !HasMemory( bits_MEMORY_KILLED ) )
+	{
+		MESSAGE_BEGIN( MSG_ONE, gmsgHitMarker, NULL, pevAttacker );
+			WRITE_BYTE( m_LastHitGroup );
+
+			int hpPercent = 0;
+			if( pev->health > 0 )
+			{
+				float max_hp = pev->max_health > 0 ? pev->max_health : 100.0f;
+				hpPercent = (int)((pev->health / max_hp) * 100);
+			}
+			WRITE_BYTE( hpPercent );
+
+			int flags = 0;
+			if( bIsOneShot ) flags |= (1 << 0);
+			WRITE_BYTE( flags );
+		MESSAGE_END();
+	}
+
 	// HACKHACK Don't kill monsters in a script.  Let them break their scripts first
 	if( m_MonsterState == MONSTERSTATE_SCRIPT )
 	{
@@ -878,12 +901,6 @@ int CBaseMonster::TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, f
 
 	if( pev->health <= 0 )
 	{
-		if( gmsgHitMarker && !FNullEnt( pevAttacker ) && ( pevAttacker->flags & FL_CLIENT ) && pevAttacker != pev )
-		{
-			MESSAGE_BEGIN( MSG_ONE, gmsgHitMarker, NULL, pevAttacker );
-				WRITE_BYTE( 3 );
-			MESSAGE_END();
-		}
 
 		g_pevLastInflictor = pevInflictor;
 
@@ -939,19 +956,6 @@ int CBaseMonster::TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, f
 				SetConditions( bits_COND_HEAVY_DAMAGE );
 			}
 		}
-	}
-
-	if( gmsgHitMarker && !FNullEnt( pevAttacker ) && ( pevAttacker->flags & FL_CLIENT ) && pevAttacker != pev && IsAlive() )
-	{
-		int hitType = 1;
-		if( m_LastHitGroup == HITGROUP_HEAD )
-		{
-			hitType = 2;
-		}
-
-		MESSAGE_BEGIN( MSG_ONE, gmsgHitMarker, NULL, pevAttacker );
-			WRITE_BYTE( hitType );
-		MESSAGE_END();
 	}
 
 	return 1;

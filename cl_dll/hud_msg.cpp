@@ -130,10 +130,11 @@ int CHud::MsgFunc_Concuss( const char *pszName, int iSize, void *pbuf )
 int CHud::MsgFunc_HitMarker( const char *pszName, int iSize, void *pbuf )
 {
 	BEGIN_READ( pbuf, iSize );
-	int hitType = READ_BYTE();
+	m_iLastHitGroup = READ_BYTE();
+	m_iLastHitHpPercent = READ_BYTE();
+	m_iLastHitFlags = READ_BYTE();
 
 	m_flHitMarkerTime = m_flTime;
-	m_iLastHitType = hitType;
-	gEngfuncs.Con_Printf( "HitMarker Received: Type %d at time %.2f\n", hitType, m_flTime );
+	gEngfuncs.Con_Printf( "Hit! HP: %d%%, Group: %d, Flags: %d\n", m_iLastHitHpPercent, m_iLastHitGroup, m_iLastHitFlags );
 	return 1;
 }
