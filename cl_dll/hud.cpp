@@ -492,6 +492,7 @@ void CHud::VidInit( void )
 	m_hsprLogo = 0;	
 	m_hsprCursor = 0;
 	m_flHitMarkerTime = 0.0f;
+	m_flHitMarkerAlpha = 0.0f;
 	m_iLastHitGroup = 0;
 	m_iLastHitHpPercent = 0;
 	m_iLastHitFlags = 0;

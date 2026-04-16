@@ -553,6 +553,7 @@ public:
 	int m_iLastHitGroup;
 	int m_iLastHitHpPercent;
 	int m_iLastHitFlags;
+	float m_flHitMarkerAlpha; // Current alpha state for smooth transitions
 	Vector	m_vecOrigin;
 	Vector	m_vecAngles;
 	int		m_iKeyBits;

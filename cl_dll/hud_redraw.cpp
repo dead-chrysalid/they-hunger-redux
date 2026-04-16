@@ -63,6 +63,18 @@ void CHud::Think( void )
 		pList = pList->pNext;
 	}
 
+	// Update Hit Marker Alpha
+	float flTarget = 0.0f;
+	if ( m_flTime < m_flHitMarkerTime + 0.15f )
+		flTarget = 1.0f;
+
+	float flDt = (float)m_flTimeDelta;
+	if ( flDt > 0.0f )
+	{
+		float flRate = ( flTarget > m_flHitMarkerAlpha ) ? 25.0f : 8.0f; // Rapid fade-in, slower fade-out
+		m_flHitMarkerAlpha += ( flTarget - m_flHitMarkerAlpha ) * ( 1.0f - expf( -flRate * flDt ) );
+	}
+
 	newfov = HUD_GetFOV();
 	const int defaultFov = Q_max( (int)default_fov->value, 90 );
 	const int targetFov = ( newfov == 0 ) ? defaultFov : newfov;
@@ -73,7 +85,7 @@ void CHud::Think( void )
 		g_smoothedWeaponFOV = (float)targetFov;
 	}
 
-	float flDt = (float)m_flTimeDelta;
+	flDt = (float)m_flTimeDelta;
 	if( flDt > 0.0f )
 	{
 		// Exponential ease-out that is stable under variable frametimes.
@@ -238,8 +250,11 @@ int CHud::Redraw( float flTime, int intermission )
 	}
 	*/
 
-	if( m_pCvarHitMarker->value && m_flTime < m_flHitMarkerTime + 0.2f )
+	if( m_pCvarHitMarker->value && m_flHitMarkerAlpha > 0.01f )
 	{
+		int alpha = (int)( m_flHitMarkerAlpha * 255 );
+		if( alpha <= 0 ) return 1;
+
 		const int centerX = ScreenWidth / 2;
 		const int centerY = ScreenHeight / 2;
 		int r = 255, g = 255, b = 255;
@@ -267,28 +282,15 @@ int CHud::Redraw( float flTime, int intermission )
 		bool drawTL = false;
 		bool drawBR = false;
 
-		if( bOneShot || bDead )
+		if( bDead || bOneShot )
 		{
-			// 4 bars for a kill
 			drawTR = drawBL = drawTL = drawBR = true;
 		}
 		else
 		{
-			if( m_iLastHitHpPercent > 66 )
-			{
-				drawTR = true;
-			}
-			else if( m_iLastHitHpPercent > 33 )
-			{
-				drawTR = true;
-				drawBL = true;
-			}
-			else
-			{
-				drawTR = true;
-				drawBL = true;
-				drawTL = true;
-			}
+			if( m_iLastHitHpPercent < 100 ) drawTR = true;
+			if( m_iLastHitHpPercent < 66 )  drawBL = true;
+			if( m_iLastHitHpPercent < 33 )  drawTL = true;
 		}
 
 		for( int i = 0; i < lineLength; ++i )
@@ -299,10 +301,10 @@ int CHud::Redraw( float flTime, int intermission )
 				int th = t - (thickness / 2); // Horizontal/vertical offset for thickness
 				int size = 2; // Each segment is 2x2 for boldness
 
-				if( drawTR ) gEngfuncs.pfnFillRGBA( centerX + offset + i + th, centerY - offset - i, size, size, r, g, b, 255 );
-				if( drawBL ) gEngfuncs.pfnFillRGBA( centerX - offset - i + th, centerY + offset + i, size, size, r, g, b, 255 );
-				if( drawTL ) gEngfuncs.pfnFillRGBA( centerX - offset - i + th, centerY - offset - i, size, size, r, g, b, 255 );
-				if( drawBR ) gEngfuncs.pfnFillRGBA( centerX + offset + i + th, centerY + offset + i, size, size, r, g, b, 255 );
+				if( drawTR ) gEngfuncs.pfnFillRGBA( centerX + offset + i + th, centerY - offset - i, size, size, r, g, b, alpha );
+				if( drawBL ) gEngfuncs.pfnFillRGBA( centerX - offset - i + th, centerY + offset + i, size, size, r, g, b, alpha );
+				if( drawTL ) gEngfuncs.pfnFillRGBA( centerX - offset - i + th, centerY - offset - i, size, size, r, g, b, alpha );
+				if( drawBR ) gEngfuncs.pfnFillRGBA( centerX + offset + i + th, centerY + offset + i, size, size, r, g, b, alpha );
 			}
 		}
 	}
