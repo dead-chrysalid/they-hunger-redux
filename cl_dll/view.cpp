@@ -81,8 +81,11 @@ extern Vector   dead_viewangles;
 
 #define	CAM_MODE_RELAX		1
 #define CAM_MODE_FOCUS		2
-#define VIEWMODEL_SPRINT_TILT	14.0f
-#define VIEWMODEL_SPRINT_TILT_LERP	72.0f
+#define VIEWMODEL_SPRINT_TILT	4.0f
+#define VIEWMODEL_SPRINT_X	-2.0f
+#define VIEWMODEL_SPRINT_Y	-1.5f
+#define VIEWMODEL_SPRINT_Z	-2.0f
+#define VIEWMODEL_SPRINT_LERP	4.0f // Speed of transition between normal and sprint states
 #define VIEWMODEL_SPRINT_BOB_SPEED_SCALE	1.6f
 #define VIEWMODEL_SPRINT_BOB_STRENGTH_SCALE	1.5f
 #define GLOCK_ADS_VIEWMODEL_X	-2.0f
@@ -437,9 +440,9 @@ void V_CalcNormalRefdef( struct ref_params_s *pparams )
 	cl_entity_t *ent, *view;
 	int i;
 	vec3_t angles;
-	float bob, waterOffset, sprintTiltTarget;
+	float bob, waterOffset;
 	qboolean sprinting;
-	static float sprintTilt = 0.0f;
+	static float sprintProgress = 0.0f; // 0.0 to 1.0 animation state
 	static float glockAdsBlend = 0.0f;
 	static viewinterp_t ViewInterp;
 
@@ -670,25 +673,29 @@ void V_CalcNormalRefdef( struct ref_params_s *pparams )
 		}
 	}
 
-	sprintTiltTarget = sprinting ? VIEWMODEL_SPRINT_TILT : 0.0f;
-	if( sprintTilt < sprintTiltTarget )
+	// Smooth transition for sprinting state
+	const float sprintTarget = sprinting ? 1.0f : 0.0f;
+	if( flDt > 0.0f )
 	{
-		sprintTilt += pparams->frametime * VIEWMODEL_SPRINT_TILT_LERP;
-		if( sprintTilt > sprintTiltTarget )
-		{
-			sprintTilt = sprintTiltTarget;
-		}
+		const float flAlpha = 1.0f - expf( -VIEWMODEL_SPRINT_LERP * flDt );
+		sprintProgress += ( sprintTarget - sprintProgress ) * flAlpha;
 	}
-	else if( sprintTilt > sprintTiltTarget )
+	if( fabsf( sprintProgress - sprintTarget ) < 0.001f )
 	{
-		sprintTilt -= pparams->frametime * VIEWMODEL_SPRINT_TILT_LERP;
-		if( sprintTilt < sprintTiltTarget )
-		{
-			sprintTilt = sprintTiltTarget;
-		}
+		sprintProgress = sprintTarget;
 	}
 
-	view->angles[PITCH] -= sprintTilt;
+	if( sprintProgress > 0.0f )
+	{
+		view->angles[PITCH] -= sprintProgress * VIEWMODEL_SPRINT_TILT;
+		
+		for( i = 0; i < 3; ++i )
+		{
+			view->origin[i] += pparams->forward[i] * VIEWMODEL_SPRINT_X * sprintProgress;
+			view->origin[i] += pparams->right[i] * VIEWMODEL_SPRINT_Y * sprintProgress;
+			view->origin[i] += pparams->up[i] * VIEWMODEL_SPRINT_Z * sprintProgress;
+		}
+	}
 
 	// fudge position around to keep amount of weapon visible
 	// roughly equal with different FOV

@@ -257,10 +257,10 @@ int CHud::Redraw( float flTime, int intermission )
 
 		const int centerX = ScreenWidth / 2;
 		const int centerY = ScreenHeight / 2;
-		int r = 255, g = 255, b = 255;
-		int lineLength = 8;
+		int r = 100, g = 0, b = 0;
+		int lineLength = 6;
 		int offset = 9;
-		int thickness = 6;
+		int thickness = 2;
 
 		if( m_iLastHitGroup == 1 )
 		{
@@ -273,8 +273,8 @@ int CHud::Redraw( float flTime, int intermission )
 
 		if( bOneShot )
 		{
-			thickness = 10;
-			lineLength = 14;
+			thickness = 2;
+			lineLength = 12;
 		}
 
 		bool drawTR = false;
