@@ -490,6 +490,7 @@ void CHud::VidInit( void )
 	m_hsprLogo = 0;	
 	m_hsprCursor = 0;
 	m_flHitMarkerTime = 0.0f;
+	m_iLastHitType = 0;
 
 	// a1ba: don't break the loading order here and
 	// don't cause memory leak but check

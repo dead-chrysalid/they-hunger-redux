@@ -878,6 +878,13 @@ int CBaseMonster::TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, f
 
 	if( pev->health <= 0 )
 	{
+		if( gmsgHitMarker && !FNullEnt( pevAttacker ) && ( pevAttacker->flags & FL_CLIENT ) && pevAttacker != pev )
+		{
+			MESSAGE_BEGIN( MSG_ONE, gmsgHitMarker, NULL, pevAttacker );
+				WRITE_BYTE( 3 );
+			MESSAGE_END();
+		}
+
 		g_pevLastInflictor = pevInflictor;
 
 		if( bitsDamageType & DMG_ALWAYSGIB )
@@ -936,7 +943,14 @@ int CBaseMonster::TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, f
 
 	if( gmsgHitMarker && !FNullEnt( pevAttacker ) && ( pevAttacker->flags & FL_CLIENT ) && pevAttacker != pev && IsAlive() )
 	{
+		int hitType = 1;
+		if( m_LastHitGroup == HITGROUP_HEAD )
+		{
+			hitType = 2;
+		}
+
 		MESSAGE_BEGIN( MSG_ONE, gmsgHitMarker, NULL, pevAttacker );
+			WRITE_BYTE( hitType );
 		MESSAGE_END();
 	}
 

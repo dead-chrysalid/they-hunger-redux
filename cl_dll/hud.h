@@ -550,6 +550,7 @@ public:
 	float m_fOldTime;  // the time at which the HUD was last redrawn
 	double m_flTimeDelta; // the difference between flTime and fOldTime
 	float m_flHitMarkerTime;
+	int m_iLastHitType;
 	Vector	m_vecOrigin;
 	Vector	m_vecAngles;
 	int		m_iKeyBits;

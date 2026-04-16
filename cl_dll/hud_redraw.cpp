@@ -242,15 +242,27 @@ int CHud::Redraw( float flTime, int intermission )
 	{
 		const int centerX = ScreenWidth / 2;
 		const int centerY = ScreenHeight / 2;
-		const int lineLength = 7;
-		const int offset = 8;
+		int r = 255, g = 255, b = 255;
+		int lineLength = 7;
+		int offset = 8;
+
+		if( m_iLastHitType == 2 )
+		{
+			r = 255; g = 0; b = 0;
+		}
+		else if( m_iLastHitType == 3 )
+		{
+			r = 255; g = 220; b = 0;
+			lineLength = 9;
+			offset = 10;
+		}
 
 		for( int i = 0; i < lineLength; ++i )
 		{
-			gEngfuncs.pfnFillRGBA( centerX - offset - i, centerY - offset + i, 1, 1, 255, 255, 255, 255 );
-			gEngfuncs.pfnFillRGBA( centerX + offset + i, centerY - offset + i, 1, 1, 255, 255, 255, 255 );
-			gEngfuncs.pfnFillRGBA( centerX - offset - i, centerY + offset - i, 1, 1, 255, 255, 255, 255 );
-			gEngfuncs.pfnFillRGBA( centerX + offset + i, centerY + offset - i, 1, 1, 255, 255, 255, 255 );
+			gEngfuncs.pfnFillRGBA( centerX - offset - i, centerY - offset + i, 1, 1, r, g, b, 255 );
+			gEngfuncs.pfnFillRGBA( centerX + offset + i, centerY - offset + i, 1, 1, r, g, b, 255 );
+			gEngfuncs.pfnFillRGBA( centerX - offset - i, centerY + offset - i, 1, 1, r, g, b, 255 );
+			gEngfuncs.pfnFillRGBA( centerX + offset + i, centerY + offset - i, 1, 1, r, g, b, 255 );
 		}
 	}
 
