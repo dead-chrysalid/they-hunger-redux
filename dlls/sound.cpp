@@ -1654,6 +1654,8 @@ float TEXTURETYPE_PlaySound( TraceResult *ptr,  Vector vecSrc, Vector vecEnd, in
 	case CHAR_TEX_FLESH:
 		if( iBulletType == BULLET_PLAYER_CROWBAR )
 			return 0.0; // crowbar already makes this sound
+		return 0.2; // Return standard volume bar, but play no sound here (moved to client hitmarkers)
+		/*
 		fvol = 1.0;
 		fvolbar = 0.2;
 		// Skeletons make different hit sounds.
@@ -1670,6 +1672,7 @@ float TEXTURETYPE_PlaySound( TraceResult *ptr,  Vector vecSrc, Vector vecEnd, in
 		fattn = 1.0;
 		cnt = 2;
 		break;
+		*/
 	}
 
 	// did we hit a breakable?

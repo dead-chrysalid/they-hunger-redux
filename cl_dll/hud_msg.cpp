@@ -135,6 +135,15 @@ int CHud::MsgFunc_HitMarker( const char *pszName, int iSize, void *pbuf )
 	m_iLastHitFlags = READ_BYTE();
 
 	m_flHitMarkerTime = m_flTime;
-	gEngfuncs.Con_Printf( "Hit! HP: %d%%, Group: %d, Flags: %d\n", m_iLastHitHpPercent, m_iLastHitGroup, m_iLastHitFlags );
+
+	// Play hit sound locally
+	gEngfuncs.pfnPlaySoundByName( "weapons/bullet_hit1.wav", 1.0 );
+
+	// Logging
+	if( m_pCvarHitLogs->value )
+	{
+		gEngfuncs.Con_Printf( "Hit! HP: %d%%, Group: %d, Flags: %d\n", m_iLastHitHpPercent, m_iLastHitGroup, m_iLastHitFlags );
+	}
+
 	return 1;
 }

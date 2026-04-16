@@ -566,6 +566,7 @@ public:
 	cvar_t	*m_pCvarDraw;
 	cvar_t  *m_pAllowHD;
 	cvar_t  *m_pCvarHitMarker;
+	cvar_t  *m_pCvarHitLogs;
 
 	int m_iFontHeight;
 	int DrawHudNumber( int x, int y, int iFlags, int iNumber, int r, int g, int b );
