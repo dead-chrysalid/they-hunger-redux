@@ -80,6 +80,11 @@ playermove_t *pmove = NULL;
 #define PLAYER_FALL_PUNCH_THRESHHOLD	(float)350 // won't punch player's screen/make scrape noise unless player falling at least this fast.
 #define PLAYER_DEFAULT_RUN_SPEED	210.0f
 #define PLAYER_SPRINT_SPEED_SCALE	1.55f
+// Movement feel tuning. Keep sv_friction at stock values and tune here instead.
+#define PLAYER_GROUND_FRICTION_SCALE	2.0f
+#define PLAYER_GROUND_STOPSPEED_SCALE	1.10f
+// Crouch uses reduced move input; ease friction so ducking does not become over-damped.
+#define PLAYER_DUCK_FRICTION_SCALE	0.65f
 
 #define PLAYER_LONGJUMP_SPEED		350 // how fast we longjump
 
@@ -1294,9 +1299,18 @@ void PM_Friction( void )
 
 		friction *= pmove->friction;  // player friction?
 
+		// Global movement-feel tuning lives in code-level scalars so mod gameplay
+		// is less dependent on blunt cvar changes.
+		friction *= PLAYER_GROUND_FRICTION_SCALE;
+		if( pmove->flags & FL_DUCKING )
+		{
+			friction *= PLAYER_DUCK_FRICTION_SCALE;
+		}
+
 		// Bleed off some speed, but if we have less than the bleed
 		//  threshhold, bleed the theshold amount.
-		control = ( speed < pmove->movevars->stopspeed ) ? pmove->movevars->stopspeed : speed;
+		control = ( speed < ( pmove->movevars->stopspeed * PLAYER_GROUND_STOPSPEED_SCALE ) ) ?
+			( pmove->movevars->stopspeed * PLAYER_GROUND_STOPSPEED_SCALE ) : speed;
 		// Add the amount to t'he drop amount.
 		drop += control * friction * pmove->frametime;
 	}
