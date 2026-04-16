@@ -134,6 +134,11 @@ int __MsgFunc_Concuss( const char *pszName, int iSize, void *pbuf )
 	return gHUD.MsgFunc_Concuss( pszName, iSize, pbuf );
 }
 
+int __MsgFunc_HitMarker( const char *pszName, int iSize, void *pbuf )
+{
+	return gHUD.MsgFunc_HitMarker( pszName, iSize, pbuf );
+}
+
 int __MsgFunc_GameMode( const char *pszName, int iSize, void *pbuf )
 {
 	return gHUD.MsgFunc_GameMode( pszName, iSize, pbuf );
@@ -331,6 +336,7 @@ void CHud::Init( void )
 	HOOK_MESSAGE( ViewMode );
 	HOOK_MESSAGE( SetFOV );
 	HOOK_MESSAGE( Concuss );
+	HOOK_MESSAGE( HitMarker );
 
 	// TFFree CommandMenu
 	HOOK_COMMAND( "+commandmenu", OpenCommandMenu );
@@ -483,6 +489,7 @@ void CHud::VidInit( void )
 
 	m_hsprLogo = 0;	
 	m_hsprCursor = 0;
+	m_flHitMarkerTime = 0.0f;
 
 	// a1ba: don't break the loading order here and
 	// don't cause memory leak but check

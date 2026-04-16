@@ -238,6 +238,22 @@ int CHud::Redraw( float flTime, int intermission )
 	}
 	*/
 
+	if( m_flTime < m_flHitMarkerTime + 0.2f )
+	{
+		const int centerX = ScreenWidth / 2;
+		const int centerY = ScreenHeight / 2;
+		const int lineLength = 7;
+		const int offset = 8;
+
+		for( int i = 0; i < lineLength; ++i )
+		{
+			gEngfuncs.pfnFillRGBA( centerX - offset - i, centerY - offset + i, 1, 1, 255, 255, 255, 255 );
+			gEngfuncs.pfnFillRGBA( centerX + offset + i, centerY - offset + i, 1, 1, 255, 255, 255, 255 );
+			gEngfuncs.pfnFillRGBA( centerX - offset - i, centerY + offset - i, 1, 1, 255, 255, 255, 255 );
+			gEngfuncs.pfnFillRGBA( centerX + offset + i, centerY + offset - i, 1, 1, 255, 255, 255, 255 );
+		}
+	}
+
 	return 1;
 }
 

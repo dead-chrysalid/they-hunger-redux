@@ -33,6 +33,7 @@
 
 extern DLL_GLOBAL Vector		g_vecAttackDir;
 extern DLL_GLOBAL int			g_iSkillLevel;
+extern int gmsgHitMarker;
 
 extern Vector VecBModelOrigin( entvars_t *pevBModel );
 extern entvars_t *g_pevLastInflictor;
@@ -931,6 +932,12 @@ int CBaseMonster::TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, f
 				SetConditions( bits_COND_HEAVY_DAMAGE );
 			}
 		}
+	}
+
+	if( gmsgHitMarker && !FNullEnt( pevAttacker ) && ( pevAttacker->flags & FL_CLIENT ) && pevAttacker != pev && IsAlive() )
+	{
+		MESSAGE_BEGIN( MSG_ONE, gmsgHitMarker, NULL, pevAttacker );
+		MESSAGE_END();
 	}
 
 	return 1;
