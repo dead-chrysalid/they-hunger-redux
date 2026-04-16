@@ -274,7 +274,7 @@ int CHud::Redraw( float flTime, int intermission )
 		if( bOneShot )
 		{
 			thickness = 2;
-			lineLength = 12;
+			lineLength = 9;
 		}
 
 		bool drawTR = false;
