@@ -260,7 +260,7 @@ int CHud::Redraw( float flTime, int intermission )
 		int r = 255, g = 255, b = 255;
 		int lineLength = 8;
 		int offset = 9;
-		int thickness = 2;
+		int thickness = 6;
 
 		if( m_iLastHitGroup == 1 )
 		{
@@ -273,8 +273,8 @@ int CHud::Redraw( float flTime, int intermission )
 
 		if( bOneShot )
 		{
-			thickness = 4;
-			lineLength = 10;
+			thickness = 10;
+			lineLength = 14;
 		}
 
 		bool drawTR = false;
@@ -293,18 +293,21 @@ int CHud::Redraw( float flTime, int intermission )
 			if( m_iLastHitHpPercent < 33 )  drawTL = true;
 		}
 
+		// Draw foreground markers (High overdraw to force solid color and max brightness)
 		for( int i = 0; i < lineLength; ++i )
 		{
-			// Draw 2x2 blocks for better visibility, and apply thickness
 			for( int t = 0; t < thickness; ++t )
 			{
-				int th = t - (thickness / 2); // Horizontal/vertical offset for thickness
-				int size = 2; // Each segment is 2x2 for boldness
+				int th = t - (thickness / 2);
+				int size = 2;
 
-				if( drawTR ) gEngfuncs.pfnFillRGBA( centerX + offset + i + th, centerY - offset - i, size, size, r, g, b, alpha );
-				if( drawBL ) gEngfuncs.pfnFillRGBA( centerX - offset - i + th, centerY + offset + i, size, size, r, g, b, alpha );
-				if( drawTL ) gEngfuncs.pfnFillRGBA( centerX - offset - i + th, centerY - offset - i, size, size, r, g, b, alpha );
-				if( drawBR ) gEngfuncs.pfnFillRGBA( centerX + offset + i + th, centerY + offset + i, size, size, r, g, b, alpha );
+				for ( int redraw = 0; redraw < 5; ++redraw )
+				{
+					if( drawTR ) gEngfuncs.pfnFillRGBA( centerX + offset + i + th, centerY - offset - i, size, size, r, g, b, alpha );
+					if( drawBL ) gEngfuncs.pfnFillRGBA( centerX - offset - i + th, centerY + offset + i, size, size, r, g, b, alpha );
+					if( drawTL ) gEngfuncs.pfnFillRGBA( centerX - offset - i + th, centerY - offset - i, size, size, r, g, b, alpha );
+					if( drawBR ) gEngfuncs.pfnFillRGBA( centerX + offset + i + th, centerY + offset + i, size, size, r, g, b, alpha );
+				}
 			}
 		}
 	}
