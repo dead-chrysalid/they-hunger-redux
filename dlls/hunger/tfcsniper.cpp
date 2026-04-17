@@ -22,6 +22,12 @@
 #include "gamerules.h"
 #include "shake.h"
 
+// Sniper ADS uses a tighter zoom than pistols.
+#define TFCSNIPER_ADS_FOV			20
+#define TFCSNIPER_ADS_SPEED_MULTIPLIER		0.35f
+#define TFCSNIPER_ADS_BASE_SPEED_FALLBACK	210.0f
+#define TFCSNIPER_SPRINT_SPEED_SCALE		1.55f
+
 enum tfcsniper_e
 {
 	TFCSNIPER_IDLE = 0,
@@ -72,6 +78,11 @@ void CWeaponEinarTFCSniper::Spawn()
 	m_iId = WEAPON_TFCSNIPER;
 	SET_MODEL( ENT( pev ), "models/w_isotopebox.mdl" );
 
+	m_fInADS = FALSE;
+	m_fADSMoveSlowApplied = FALSE;
+	m_flADSOldMaxSpeed = 0.0f;
+	m_fInZoom = 0;
+
 	m_iDefaultAmmo = SNIPER_DEFAULT_GIVE;
 
 	FallInit();// get ready to fall down.
@@ -92,6 +103,17 @@ void CWeaponEinarTFCSniper::Precache()
 BOOL CWeaponEinarTFCSniper::Deploy()
 {
 	m_fInSpecialReload = 0;
+	m_fInADS = FALSE;
+	m_fInZoom = 0;
+	if( m_pPlayer )
+	{
+		m_pPlayer->pev->fov = m_pPlayer->m_iFOV = 0;
+		if( m_pPlayer->pev->maxspeed > 1.0f )
+		{
+			m_flADSOldMaxSpeed = m_pPlayer->pev->maxspeed;
+		}
+		m_fADSMoveSlowApplied = FALSE;
+	}
 	return DefaultDeploy( "models/v_tfc_sniper.mdl", "models/p_sniper.mdl", TFCSNIPER_AUTODRAW, "bow" );
 }
 
@@ -99,9 +121,18 @@ void CWeaponEinarTFCSniper::Holster( int skiplocal /* = 0 */ )
 {
 	m_fInReload = FALSE;// cancel any reload in progress.
 
-	if( m_fInZoom )
+	// Cleanly exit ADS on holster.
+	if( m_fInADS )
 	{
-		SecondaryAttack();
+		m_fInADS = FALSE;
+		m_fInZoom = 0;
+		m_pPlayer->pev->fov = m_pPlayer->m_iFOV = 0;
+	}
+	if( m_fADSMoveSlowApplied )
+	{
+		m_pPlayer->pev->maxspeed = 0;
+		m_fADSMoveSlowApplied = FALSE;
+		m_flADSOldMaxSpeed = 0.0f;
 	}
 
 	m_pPlayer->m_flNextAttack = UTIL_WeaponTimeBase() + 0.5f;
@@ -200,24 +231,34 @@ void CWeaponEinarTFCSniper::PrimaryAttack()
 
 void CWeaponEinarTFCSniper::SecondaryAttack()
 {
-	int iFadeFlags = 0;
-	if( m_fInZoom )
+	if( !m_fInADS )
 	{
-		m_pPlayer->pev->fov = m_pPlayer->m_iFOV = 0;
-		m_fInZoom = 0;
-		SetBits( iFadeFlags, FFADE_IN );
-	}
-	else
-	{
-		m_pPlayer->pev->fov = m_pPlayer->m_iFOV = 20;
+		m_fInADS = TRUE;
 		m_fInZoom = 1;
-		SetBits( iFadeFlags, FFADE_OUT | FFADE_STAYOUT );
+		m_pPlayer->pev->fov = m_pPlayer->m_iFOV = TFCSNIPER_ADS_FOV;
+		if( !m_fADSMoveSlowApplied )
+		{
+			float flBaseSpeed = m_pPlayer->pev->maxspeed;
+			if( flBaseSpeed <= 1.0f && m_flADSOldMaxSpeed > 1.0f )
+			{
+				flBaseSpeed = m_flADSOldMaxSpeed;
+			}
+			if( flBaseSpeed <= 1.0f )
+			{
+				flBaseSpeed = TFCSNIPER_ADS_BASE_SPEED_FALLBACK;
+			}
+			if( flBaseSpeed > 1.0f )
+			{
+				m_flADSOldMaxSpeed = flBaseSpeed;
+				m_fADSMoveSlowApplied = TRUE;
+			}
+		}
+		SendWeaponAnim( TFCSNIPER_AUTOIDLE, UseDecrement() );
 	}
-// #if !CLIENT_DLL
-// 	UTIL_ScreenFade( m_pPlayer, Vector( 0, 255, 0 ), 0.0, 0.0, 70, iFadeFlags );
-// #endif
+
 	pev->nextthink = UTIL_WeaponTimeBase() + 0.11f;
-	m_flNextSecondaryAttack = UTIL_WeaponTimeBase() + 0.75f;
+	m_flNextSecondaryAttack = UTIL_WeaponTimeBase() + 0.1f;
+	m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 0.2f;
 }
 
 void CWeaponEinarTFCSniper::Reload()
@@ -225,15 +266,81 @@ void CWeaponEinarTFCSniper::Reload()
 	if( m_pPlayer->m_rgAmmo[m_iPrimaryAmmoType] <= 0 || m_iClip == SNIPER_MAX_CLIP )
 		return;
 
-        if( m_fInZoom )
-                SecondaryAttack();
-                
+	if( m_fInADS )
+	{
+		m_fInADS = FALSE;
+		m_fInZoom = 0;
+		m_pPlayer->pev->fov = m_pPlayer->m_iFOV = 0;
+		if( m_fADSMoveSlowApplied )
+		{
+			m_pPlayer->pev->maxspeed = 0;
+			m_fADSMoveSlowApplied = FALSE;
+			m_flADSOldMaxSpeed = 0.0f;
+		}
+	}
+
 	if( DefaultReload( SNIPER_MAX_CLIP, TFCSNIPER_AUTOHOLSTER, 0.5 ) )
 	{
 		m_fInSpecialReload = 2;
 		m_flNextPrimaryAttack = m_flNextSecondaryAttack = UTIL_WeaponTimeBase() + 2.0f;
 		m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + UTIL_SharedRandomFloat( m_pPlayer->random_seed, 5, 10 );		
 	}
+}
+
+void CWeaponEinarTFCSniper::ItemPostFrame()
+{
+	if( m_pPlayer && ( m_pPlayer->pev->button & IN_RUN ) )
+	{
+		// Don't allow ADS activation attempts while sprint key is held.
+		m_pPlayer->pev->button &= ~IN_ATTACK2;
+	}
+
+	if( m_pPlayer && m_fInADS )
+	{
+		if( !m_fADSMoveSlowApplied )
+		{
+			float flBaseSpeed = m_pPlayer->pev->maxspeed;
+			if( flBaseSpeed <= 1.0f && m_flADSOldMaxSpeed > 1.0f )
+			{
+				flBaseSpeed = m_flADSOldMaxSpeed;
+			}
+			if( flBaseSpeed <= 1.0f )
+			{
+				flBaseSpeed = TFCSNIPER_ADS_BASE_SPEED_FALLBACK;
+			}
+
+			m_flADSOldMaxSpeed = flBaseSpeed;
+			m_fADSMoveSlowApplied = TRUE;
+		}
+
+		const BOOL bSprintActive =
+			( m_pPlayer->pev->button & IN_RUN ) &&
+			( m_pPlayer->pev->flags & FL_ONGROUND ) &&
+			!( m_pPlayer->pev->flags & FL_DUCKING );
+		const float flSprintScale = bSprintActive ? TFCSNIPER_SPRINT_SPEED_SCALE : 1.0f;
+		const float flDesiredSpeed = m_flADSOldMaxSpeed * TFCSNIPER_ADS_SPEED_MULTIPLIER * flSprintScale;
+
+		if( m_pPlayer->pev->maxspeed < flDesiredSpeed - 0.5f || m_pPlayer->pev->maxspeed > flDesiredSpeed + 0.5f )
+		{
+			m_pPlayer->pev->maxspeed = flDesiredSpeed;
+		}
+	}
+
+	if( m_pPlayer && m_fInADS && ( !( m_pPlayer->pev->button & IN_ATTACK2 ) || ( m_pPlayer->pev->button & IN_RUN ) ) )
+	{
+		m_fInADS = FALSE;
+		m_fInZoom = 0;
+		m_pPlayer->pev->fov = m_pPlayer->m_iFOV = 0;
+		if( m_fADSMoveSlowApplied )
+		{
+			m_pPlayer->pev->maxspeed = 0;
+			m_fADSMoveSlowApplied = FALSE;
+			m_flADSOldMaxSpeed = 0.0f;
+		}
+		m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 0.1f;
+	}
+
+	CBasePlayerWeapon::ItemPostFrame();
 }
 
 void CWeaponEinarTFCSniper::WeaponIdle()

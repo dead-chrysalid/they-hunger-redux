@@ -236,6 +236,11 @@ void CCrossbowBolt::ExplodeThink( void )
 }
 #endif
 
+#define CROSSBOW_ADS_FOV			20
+#define CROSSBOW_ADS_SPEED_MULTIPLIER		0.35f
+#define CROSSBOW_ADS_BASE_SPEED_FALLBACK	210.0f
+#define CROSSBOW_SPRINT_SPEED_SCALE		1.55f
+
 enum crossbow_e
 {
 	CROSSBOW_IDLE1 = 0,	// full
@@ -259,6 +264,11 @@ void CCrossbow::Spawn()
 	Precache();
 	m_iId = WEAPON_CROSSBOW;
 	SET_MODEL( ENT( pev ), "models/w_crossbow.mdl" );
+
+	m_fInADS = FALSE;
+	m_fADSMoveSlowApplied = FALSE;
+	m_flADSOldMaxSpeed = 0.0f;
+	m_fInZoom = 0;
 
 	m_iDefaultAmmo = CROSSBOW_DEFAULT_GIVE;
 
@@ -307,6 +317,17 @@ int CCrossbow::GetItemInfo( ItemInfo *p )
 
 BOOL CCrossbow::Deploy()
 {
+	m_fInADS = FALSE;
+	m_fInZoom = 0;
+	if( m_pPlayer )
+	{
+		m_pPlayer->pev->fov = m_pPlayer->m_iFOV = 0;
+		if( m_pPlayer->pev->maxspeed > 1.0f )
+		{
+			m_flADSOldMaxSpeed = m_pPlayer->pev->maxspeed;
+		}
+		m_fADSMoveSlowApplied = FALSE;
+	}
 	if( m_iClip )
 		return DefaultDeploy( "models/v_crossbow.mdl", "models/p_crossbow.mdl", CROSSBOW_DRAW1, "bow" );
 	return DefaultDeploy( "models/v_crossbow.mdl", "models/p_crossbow.mdl", CROSSBOW_DRAW2, "bow" );
@@ -316,9 +337,18 @@ void CCrossbow::Holster( int skiplocal /* = 0 */ )
 {
 	m_fInReload = FALSE;// cancel any reload in progress.
 
-	if( m_pPlayer->pev->fov != 0 )
+	// Cleanly exit ADS on holster.
+	if( m_fInADS )
 	{
-		SecondaryAttack();
+		m_fInADS = FALSE;
+		m_fInZoom = 0;
+		m_pPlayer->pev->fov = m_pPlayer->m_iFOV = 0;
+	}
+	if( m_fADSMoveSlowApplied )
+	{
+		m_pPlayer->pev->maxspeed = 0;
+		m_fADSMoveSlowApplied = FALSE;
+		m_flADSOldMaxSpeed = 0.0f;
 	}
 
 	m_pPlayer->m_flNextAttack = UTIL_WeaponTimeBase() + 0.5f;
@@ -496,19 +526,37 @@ void CCrossbow::FireBolt()
 
 void CCrossbow::SecondaryAttack()
 {
-	if( m_pPlayer->pev->fov != 0 )
+	if( !m_fInADS )
 	{
-		m_pPlayer->pev->fov = m_pPlayer->m_iFOV = 0; // 0 means reset to default fov
-		m_fInZoom = 0;
-	}
-	else if( m_pPlayer->pev->fov != 20 )
-	{
-		m_pPlayer->pev->fov = m_pPlayer->m_iFOV = 20;
+		m_fInADS = TRUE;
 		m_fInZoom = 1;
+		m_pPlayer->pev->fov = m_pPlayer->m_iFOV = CROSSBOW_ADS_FOV;
+		if( !m_fADSMoveSlowApplied )
+		{
+			float flBaseSpeed = m_pPlayer->pev->maxspeed;
+			if( flBaseSpeed <= 1.0f && m_flADSOldMaxSpeed > 1.0f )
+			{
+				flBaseSpeed = m_flADSOldMaxSpeed;
+			}
+			if( flBaseSpeed <= 1.0f )
+			{
+				flBaseSpeed = CROSSBOW_ADS_BASE_SPEED_FALLBACK;
+			}
+			if( flBaseSpeed > 1.0f )
+			{
+				m_flADSOldMaxSpeed = flBaseSpeed;
+				m_fADSMoveSlowApplied = TRUE;
+			}
+		}
+		if( m_iClip )
+			SendWeaponAnim( CROSSBOW_IDLE1 );
+		else
+			SendWeaponAnim( CROSSBOW_IDLE2 );
 	}
 
 	pev->nextthink = UTIL_WeaponTimeBase() + 0.1f;
-	m_flNextSecondaryAttack = UTIL_WeaponTimeBase() + 1.0f;
+	m_flNextSecondaryAttack = UTIL_WeaponTimeBase() + 0.1f;
+	m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 0.2f;
 }
 
 void CCrossbow::Reload( void )
@@ -516,15 +564,80 @@ void CCrossbow::Reload( void )
 	if( m_pPlayer->m_rgAmmo[m_iPrimaryAmmoType] <= 0 || m_iClip == CROSSBOW_MAX_CLIP )
 		return;
 
-	if( m_pPlayer->pev->fov != 0 )
+	// Exit ADS before reloading.
+	if( m_fInADS )
 	{
-		SecondaryAttack();
+		m_fInADS = FALSE;
+		m_fInZoom = 0;
+		m_pPlayer->pev->fov = m_pPlayer->m_iFOV = 0;
+		if( m_fADSMoveSlowApplied )
+		{
+			m_pPlayer->pev->maxspeed = 0;
+			m_fADSMoveSlowApplied = FALSE;
+			m_flADSOldMaxSpeed = 0.0f;
+		}
 	}
 
 	if( DefaultReload( CROSSBOW_MAX_CLIP, CROSSBOW_RELOAD, 4.5f ) )
 	{
 		EMIT_SOUND_DYN( ENT( m_pPlayer->pev ), CHAN_ITEM, "weapons/xbow_reload1.wav", RANDOM_FLOAT( 0.95f, 1.0f ), ATTN_NORM, 0, 93 + RANDOM_LONG( 0, 0xF ) );
 	}
+}
+
+void CCrossbow::ItemPostFrame( void )
+{
+	if( m_pPlayer && ( m_pPlayer->pev->button & IN_RUN ) )
+	{
+		// Don't allow ADS activation attempts while sprint key is held.
+		m_pPlayer->pev->button &= ~IN_ATTACK2;
+	}
+
+	if( m_pPlayer && m_fInADS )
+	{
+		if( !m_fADSMoveSlowApplied )
+		{
+			float flBaseSpeed = m_pPlayer->pev->maxspeed;
+			if( flBaseSpeed <= 1.0f && m_flADSOldMaxSpeed > 1.0f )
+			{
+				flBaseSpeed = m_flADSOldMaxSpeed;
+			}
+			if( flBaseSpeed <= 1.0f )
+			{
+				flBaseSpeed = CROSSBOW_ADS_BASE_SPEED_FALLBACK;
+			}
+
+			m_flADSOldMaxSpeed = flBaseSpeed;
+			m_fADSMoveSlowApplied = TRUE;
+		}
+
+		const BOOL bSprintActive =
+			( m_pPlayer->pev->button & IN_RUN ) &&
+			( m_pPlayer->pev->flags & FL_ONGROUND ) &&
+			!( m_pPlayer->pev->flags & FL_DUCKING );
+		const float flSprintScale = bSprintActive ? CROSSBOW_SPRINT_SPEED_SCALE : 1.0f;
+		const float flDesiredSpeed = m_flADSOldMaxSpeed * CROSSBOW_ADS_SPEED_MULTIPLIER * flSprintScale;
+
+		if( m_pPlayer->pev->maxspeed < flDesiredSpeed - 0.5f || m_pPlayer->pev->maxspeed > flDesiredSpeed + 0.5f )
+		{
+			m_pPlayer->pev->maxspeed = flDesiredSpeed;
+		}
+	}
+
+	if( m_pPlayer && m_fInADS && ( !( m_pPlayer->pev->button & IN_ATTACK2 ) || ( m_pPlayer->pev->button & IN_RUN ) ) )
+	{
+		m_fInADS = FALSE;
+		m_fInZoom = 0;
+		m_pPlayer->pev->fov = m_pPlayer->m_iFOV = 0;
+		if( m_fADSMoveSlowApplied )
+		{
+			m_pPlayer->pev->maxspeed = 0;
+			m_fADSMoveSlowApplied = FALSE;
+			m_flADSOldMaxSpeed = 0.0f;
+		}
+		m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 0.1f;
+	}
+
+	CBasePlayerWeapon::ItemPostFrame();
 }
 
 void CCrossbow::WeaponIdle( void )

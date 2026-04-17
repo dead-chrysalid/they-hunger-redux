@@ -571,6 +571,7 @@ public:
 	BOOL Deploy( void );
 	void Holster( int skiplocal = 0 );
 	void Reload( void );
+	void ItemPostFrame( void );
 	void WeaponIdle( void );
 #if !CLIENT_DLL
 	int Save( CSave &save );
@@ -578,8 +579,6 @@ public:
 	static TYPEDESCRIPTION m_SaveData[];
 #endif
 	float m_flSoundDelay;
-
-	BOOL m_fInZoom;// don't save this. 
 
 	virtual BOOL UseDecrement( void )
 	{
@@ -591,6 +590,9 @@ public:
 	}
 
 private:
+	BOOL m_fInADS;
+	BOOL m_fADSMoveSlowApplied;
+	float m_flADSOldMaxSpeed;
 	unsigned short m_usFirePython;
 };
 
@@ -642,6 +644,7 @@ public:
 	BOOL Deploy( );
 	void Holster( int skiplocal = 0 );
 	void Reload( void );
+	void ItemPostFrame( void );
 	void WeaponIdle( void );
 
 	int m_fInZoom; // don't save this
@@ -654,6 +657,10 @@ public:
 		return FALSE;
 #endif
 	}
+private:
+	BOOL m_fInADS;
+	BOOL m_fADSMoveSlowApplied;
+	float m_flADSOldMaxSpeed;
 };
 
 class CShotgun : public CBasePlayerWeapon
@@ -1112,9 +1119,12 @@ public:
 	int AddToPlayer( CBasePlayer *pPlayer );
 
 	void PrimaryAttack();
+	void SecondaryAttack();
 	void TaurusFire( float flSpread, float flCycleTime, BOOL fUseAutoAim );
 	BOOL Deploy();
+	void Holster( int skiplocal = 0 );
 	void Reload();
+	void ItemPostFrame();
 	void WeaponIdle();
 
 	virtual BOOL UseDecrement()
@@ -1126,8 +1136,10 @@ public:
 #endif
 	}
 private:
+	BOOL m_fInADS;
+	BOOL m_fADSMoveSlowApplied;
+	float m_flADSOldMaxSpeed;
 	int m_iShell;
-	
 	unsigned short m_usFireTaurus;
 };
 
@@ -1145,10 +1157,11 @@ public:
 	int AddToPlayer( CBasePlayer *pPlayer );
 	void PrimaryAttack();
 	void SecondaryAttack();
-	void Holster( int skiplocal /* = 0 */ );
+	void Holster( int skiplocal = 0 );
 	int GetItemInfo( ItemInfo *p );
 	BOOL Deploy();
 	void Reload();
+	void ItemPostFrame();
 	void WeaponIdle();
 
 	virtual BOOL UseDecrement()
@@ -1160,6 +1173,9 @@ public:
 #endif
 	}
 private:
+	BOOL m_fInADS;
+	BOOL m_fADSMoveSlowApplied;
+	float m_flADSOldMaxSpeed;
 	int m_fInZoom;
 	unsigned short m_usFireSniper;
 };
@@ -1178,10 +1194,11 @@ public:
 	int AddToPlayer( CBasePlayer *pPlayer );
 	void PrimaryAttack();
 	void SecondaryAttack();
-	void Holster( int skiplocal /* = 0 */ );
+	void Holster( int skiplocal = 0 );
 	int GetItemInfo( ItemInfo *p );
 	BOOL Deploy();
 	void Reload();
+	void ItemPostFrame();
 	void WeaponIdle();
 
 	virtual BOOL UseDecrement()
@@ -1193,6 +1210,9 @@ public:
 #endif
 	}
 private:
+	BOOL m_fInADS;
+	BOOL m_fADSMoveSlowApplied;
+	float m_flADSOldMaxSpeed;
 	int m_fInZoom;
 	unsigned short m_usFireSniper;
 };
