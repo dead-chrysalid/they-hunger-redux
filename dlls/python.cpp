@@ -30,13 +30,11 @@
 enum python_e
 {
 	PYTHON_IDLE1 = 0,
-	PYTHON_FIDGET,
 	PYTHON_FIRE1,
+	PYTHON_FIRE2,
+	PYTHON_FIRE_EMPTY,
 	PYTHON_RELOAD,
-	PYTHON_HOLSTER,
-	PYTHON_DRAW,
-	PYTHON_IDLE2,
-	PYTHON_IDLE3
+	PYTHON_DRAW
 };
 
 LINK_ENTITY_TO_CLASS( weapon_python, CPython )
@@ -150,7 +148,8 @@ void CPython::Holster( int skiplocal /* = 0 */ )
 
 	m_pPlayer->m_flNextAttack = UTIL_WeaponTimeBase() + 1.0f;
 	m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + UTIL_SharedRandomFloat( m_pPlayer->random_seed, 10.0f, 15.0f );
-	SendWeaponAnim( PYTHON_HOLSTER );
+	// SendWeaponAnim( PYTHON_HOLSTER );
+	SendWeaponAnim( PYTHON_IDLE1 ); // very very bad, idk what I'm doing I just want to disable holster since the new model doesn't have it
 }
 
 void CPython::SecondaryAttack( void )
@@ -352,29 +351,6 @@ void CPython::WeaponIdle( void )
 
 	if( m_flTimeWeaponIdle > UTIL_WeaponTimeBase() )
 		return;
-
-	int iAnim;
-	float flRand = UTIL_SharedRandomFloat( m_pPlayer->random_seed, 0.0f, 1.0f );
-	if( flRand <= 0.5f )
-	{
-		iAnim = PYTHON_IDLE1;
-		m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + ( 70.0f / 30.0f );
-	}
-	else if( flRand <= 0.7f )
-	{
-		iAnim = PYTHON_IDLE2;
-		m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + ( 60.0f / 30.0f );
-	}
-	else if( flRand <= 0.9f )
-	{
-		iAnim = PYTHON_IDLE3;
-		m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + ( 88.0f / 30.0f );
-	}
-	else
-	{
-		iAnim = PYTHON_FIDGET;
-		m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + ( 170.0f / 30.0f );
-	}
 	
 	int bUseScope = FALSE;
 #if CLIENT_DLL
@@ -382,7 +358,7 @@ void CPython::WeaponIdle( void )
 #else
 	bUseScope = g_pGameRules->IsMultiplayer();
 #endif
-	SendWeaponAnim( iAnim, UseDecrement() ? 1 : 0, bUseScope );
+	SendWeaponAnim( PYTHON_IDLE1, UseDecrement() ? 1 : 0, bUseScope );
 }
 
 class CPythonAmmo : public CBasePlayerAmmo
