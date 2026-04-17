@@ -313,23 +313,7 @@ void CWeaponEinarTaurus::WeaponIdle()
 	// only idle if the slid isn't back
 	if( m_iClip != 0 )
 	{
-		int iAnim;
-		float flRand = UTIL_SharedRandomFloat( m_pPlayer->random_seed, 0.0, 1.0 );
-
-		if( flRand <= 0.3f )
-		{
-			iAnim = TAURUS_IDLE3;
-		}
-		else if( flRand <= 0.6f )
-		{
-			iAnim = TAURUS_IDLE1;
-		}
-		else
-		{
-			iAnim = TAURUS_IDLE2;
-		}
-		m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 15.0f;
-		SendWeaponAnim( iAnim, 1 );
+		SendWeaponAnim( TAURUS_IDLE1, 1 );
 	}
 }
 
