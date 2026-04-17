@@ -162,8 +162,9 @@ void CGlock::SecondaryAttack()
 				m_fADSMoveSlowApplied = TRUE;
 			}
 		}
-		// Force-stop any currently playing weapon anim when entering ADS.
-		SendWeaponAnim( GLOCK_IDLE1, UseDecrement() );
+		// Only snap to idle if no important animation (reload, fire) is in progress.
+		if( !m_fInReload )
+			SendWeaponAnim( GLOCK_IDLE1, UseDecrement() );
 	}
 
 	m_flNextSecondaryAttack = UTIL_WeaponTimeBase() + 0.1f;

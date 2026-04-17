@@ -176,8 +176,10 @@ void CPython::SecondaryAttack( void )
 				m_fADSMoveSlowApplied = TRUE;
 			}
 		}
-		// Force-stop any currently playing weapon anim when entering ADS.
-		SendWeaponAnim( PYTHON_IDLE1, UseDecrement() );
+		// Interrupt idle/inspect animations when entering ADS.
+		// Guard against interrupting a reload or a recently-fired animation.
+		if( !m_fInReload && m_flNextPrimaryAttack <= UTIL_WeaponTimeBase() )
+			SendWeaponAnim( PYTHON_IDLE1, UseDecrement() );
 	}
 
 	m_flNextSecondaryAttack = UTIL_WeaponTimeBase() + 0.1f;

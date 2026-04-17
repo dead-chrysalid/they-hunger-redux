@@ -88,12 +88,33 @@ extern Vector   dead_viewangles;
 #define VIEWMODEL_SPRINT_LERP	5.0f // Speed of transition between normal and sprint states
 #define VIEWMODEL_SPRINT_BOB_SPEED_SCALE	1.6f
 #define VIEWMODEL_SPRINT_BOB_STRENGTH_SCALE	1.5f
-#define GLOCK_ADS_VIEWMODEL_X	-2.0f
-#define GLOCK_ADS_VIEWMODEL_Y	-2.25f
-#define GLOCK_ADS_VIEWMODEL_Z	2.55f
+// ---------- Pistol ADS ----------
+// Offsets are in view-space: X=forward, Y=right, Z=up.
+// Each pistol has its own set so they can be tuned independently.
+#define GLOCK_ADS_VIEWMODEL_X		-2.0f
+#define GLOCK_ADS_VIEWMODEL_Y		-2.25f
+#define GLOCK_ADS_VIEWMODEL_Z		2.55f
+#define TAURUS_ADS_VIEWMODEL_X		-2.0f
+#define TAURUS_ADS_VIEWMODEL_Y		-5.25f
+#define TAURUS_ADS_VIEWMODEL_Z		2.55f
+#define PYTHON_ADS_VIEWMODEL_X		-0.4f
+#define PYTHON_ADS_VIEWMODEL_Y		-6.25f
+#define PYTHON_ADS_VIEWMODEL_Z		3.0f
 // Viewmodel slide easing rate while entering/exiting ADS.
 // Higher values start faster and settle sooner (ease-out/log-like feel).
-#define GLOCK_ADS_VIEWMODEL_EASE_RATE	8.0f
+#define PISTOL_ADS_VIEWMODEL_EASE_RATE	8.0f
+
+// ---------- Sniper / crossbow ADS ----------
+// Same translational displacement as pistols; the viewmodel is additionally
+// hidden around the transition mid-point to fake looking-through-scope.
+#define SNIPER_ADS_VIEWMODEL_X		-2.0f
+#define SNIPER_ADS_VIEWMODEL_Y		-2.25f
+#define SNIPER_ADS_VIEWMODEL_Z		2.55f
+#define SNIPER_ADS_VIEWMODEL_EASE_RATE	8.0f
+// Blend value below which the viewmodel is hidden (0-1 range).
+// At 0.5 the gun has slid halfway off-screen on the way in, so we
+// blank it there and let it reappear at 0.5 on the way back out.
+#define SNIPER_ADS_HIDE_THRESHOLD	0.5f
 
 vec3_t v_origin, v_angles, v_cl_angles, v_sim_org, v_lastAngles;
 float v_frametime, v_lastDistance;	
@@ -442,8 +463,9 @@ void V_CalcNormalRefdef( struct ref_params_s *pparams )
 	vec3_t angles;
 	float bob, waterOffset;
 	qboolean sprinting;
-	static float sprintProgress = 0.0f; // 0.0 to 1.0 animation state
-	static float glockAdsBlend = 0.0f;
+	static float sprintProgress = 0.0f;  // 0.0 to 1.0 animation state
+	static float pistolAdsBlend = 0.0f;  // shared blend for Glock / Taurus / Python
+	static float sniperAdsBlend = 0.0f;  // shared blend for snipers / crossbow
 	static viewinterp_t ViewInterp;
 
 	static float oldz = 0;
@@ -645,31 +667,88 @@ void V_CalcNormalRefdef( struct ref_params_s *pparams )
 	// with view model distortion, this may be a cause. (SJB). 
 	view->origin[2] -= 1.0f;
 
-	// ADS slide for the Glock viewmodel while zoomed in.
-	const qboolean glockAdsActive = ( HUD_GetFOV() > 0 &&
-		view->model && view->model->name &&
-		!stricmp( view->model->name, "models/v_9mmhandgun.mdl" ) );
-	const float adsBlendTarget = glockAdsActive ? 1.0f : 0.0f;
+	// ---- Determine which ADS group the current viewmodel belongs to ----
+	const char *pViewmodelName = ( view->model && view->model->name ) ? view->model->name : "";
+
+	// Pistols: Glock, Taurus, Python – simple viewmodel slide.
+	const qboolean pistolAdsActive = ( HUD_GetFOV() > 0 ) &&
+		( !stricmp( pViewmodelName, "models/v_9mmhandgun.mdl" ) ||
+		  !stricmp( pViewmodelName, "models/v_taurus.mdl" ) ||
+		  !stricmp( pViewmodelName, "models/v_357.mdl" ) );
+
+	// Snipers / crossbow: slide + scope hide effect.
+	const qboolean sniperAdsActive = ( HUD_GetFOV() > 0 ) &&
+		( !stricmp( pViewmodelName, "models/v_hkg36.mdl" ) ||
+		  !stricmp( pViewmodelName, "models/v_tfc_sniper.mdl" ) ||
+		  !stricmp( pViewmodelName, "models/v_crossbow.mdl" ) );
 
 	float flDt = pparams->frametime;
+
+	// ---- Pistol ADS blend ----
+	const float pistolAdsTarget = pistolAdsActive ? 1.0f : 0.0f;
 	if( flDt > 0.0f )
 	{
-		// Exponential ease-out that is stable under variable frametimes.
-		const float flAlpha = 1.0f - expf( -GLOCK_ADS_VIEWMODEL_EASE_RATE * flDt );
-		glockAdsBlend += ( adsBlendTarget - glockAdsBlend ) * flAlpha;
+		const float flAlpha = 1.0f - expf( -PISTOL_ADS_VIEWMODEL_EASE_RATE * flDt );
+		pistolAdsBlend += ( pistolAdsTarget - pistolAdsBlend ) * flAlpha;
 	}
-	if( fabsf( glockAdsBlend - adsBlendTarget ) < 0.001f )
+	if( fabsf( pistolAdsBlend - pistolAdsTarget ) < 0.001f )
+		pistolAdsBlend = pistolAdsTarget;
+
+	if( pistolAdsBlend > 0.0f )
 	{
-		glockAdsBlend = adsBlendTarget;
+		// Select per-pistol offsets so each weapon can be tuned independently.
+		float flAdsX, flAdsY, flAdsZ;
+		if( !stricmp( pViewmodelName, "models/v_taurus.mdl" ) )
+		{
+			flAdsX = TAURUS_ADS_VIEWMODEL_X;
+			flAdsY = TAURUS_ADS_VIEWMODEL_Y;
+			flAdsZ = TAURUS_ADS_VIEWMODEL_Z;
+		}
+		else if( !stricmp( pViewmodelName, "models/v_357.mdl" ) )
+		{
+			flAdsX = PYTHON_ADS_VIEWMODEL_X;
+			flAdsY = PYTHON_ADS_VIEWMODEL_Y;
+			flAdsZ = PYTHON_ADS_VIEWMODEL_Z;
+		}
+		else // Glock (v_9mmhandgun.mdl)
+		{
+			flAdsX = GLOCK_ADS_VIEWMODEL_X;
+			flAdsY = GLOCK_ADS_VIEWMODEL_Y;
+			flAdsZ = GLOCK_ADS_VIEWMODEL_Z;
+		}
+		for( i = 0; i < 3; ++i )
+		{
+			view->origin[i] += pparams->forward[i] * flAdsX * pistolAdsBlend;
+			view->origin[i] += pparams->right[i]   * flAdsY * pistolAdsBlend;
+			view->origin[i] += pparams->up[i]      * flAdsZ * pistolAdsBlend;
+		}
 	}
 
-	if( glockAdsBlend > 0.0f )
+	// ---- Sniper / crossbow ADS blend ----
+	const float sniperAdsTarget = sniperAdsActive ? 1.0f : 0.0f;
+	if( flDt > 0.0f )
+	{
+		const float flAlpha = 1.0f - expf( -SNIPER_ADS_VIEWMODEL_EASE_RATE * flDt );
+		sniperAdsBlend += ( sniperAdsTarget - sniperAdsBlend ) * flAlpha;
+	}
+	if( fabsf( sniperAdsBlend - sniperAdsTarget ) < 0.001f )
+		sniperAdsBlend = sniperAdsTarget;
+
+	if( sniperAdsBlend > 0.0f )
 	{
 		for( i = 0; i < 3; ++i )
 		{
-			view->origin[i] += pparams->forward[i] * GLOCK_ADS_VIEWMODEL_X * glockAdsBlend;
-			view->origin[i] += pparams->right[i] * GLOCK_ADS_VIEWMODEL_Y * glockAdsBlend;
-			view->origin[i] += pparams->up[i] * GLOCK_ADS_VIEWMODEL_Z * glockAdsBlend;
+			view->origin[i] += pparams->forward[i] * SNIPER_ADS_VIEWMODEL_X * sniperAdsBlend;
+			view->origin[i] += pparams->right[i]   * SNIPER_ADS_VIEWMODEL_Y * sniperAdsBlend;
+			view->origin[i] += pparams->up[i]      * SNIPER_ADS_VIEWMODEL_Z * sniperAdsBlend;
+		}
+
+		// Hide the viewmodel while the blend is near the mid-point.
+		// Entering ADS:  blend rises 0→1, hide from 0.5 upward (gun slid away).
+		// Exiting ADS:   blend falls 1→0, hide until 0.5 (gun not yet back).
+		if( sniperAdsBlend >= SNIPER_ADS_HIDE_THRESHOLD )
+		{
+			view->model = NULL;
 		}
 	}
 

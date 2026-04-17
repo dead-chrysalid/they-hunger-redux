@@ -548,10 +548,6 @@ void CCrossbow::SecondaryAttack()
 				m_fADSMoveSlowApplied = TRUE;
 			}
 		}
-		if( m_iClip )
-			SendWeaponAnim( CROSSBOW_IDLE1 );
-		else
-			SendWeaponAnim( CROSSBOW_IDLE2 );
 	}
 
 	pev->nextthink = UTIL_WeaponTimeBase() + 0.1f;
@@ -645,6 +641,13 @@ void CCrossbow::WeaponIdle( void )
 	m_pPlayer->GetAutoaimVector( AUTOAIM_2DEGREES );  // get the autoaim vector but ignore it;  used for autoaim crosshair in DM
 
 	ResetEmptySound();
+
+	// Keep the weapon visually steady while aiming down sights.
+	if( m_fInADS )
+	{
+		m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 0.2f;
+		return;
+	}
 	
 	if( m_flTimeWeaponIdle < UTIL_WeaponTimeBase() )
 	{

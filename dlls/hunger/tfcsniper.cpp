@@ -24,7 +24,7 @@
 
 // Sniper ADS uses a tighter zoom than pistols.
 #define TFCSNIPER_ADS_FOV			20
-#define TFCSNIPER_ADS_SPEED_MULTIPLIER		0.35f
+#define TFCSNIPER_ADS_SPEED_MULTIPLIER		0.5f
 #define TFCSNIPER_ADS_BASE_SPEED_FALLBACK	210.0f
 #define TFCSNIPER_SPRINT_SPEED_SCALE		1.55f
 
@@ -253,7 +253,6 @@ void CWeaponEinarTFCSniper::SecondaryAttack()
 				m_fADSMoveSlowApplied = TRUE;
 			}
 		}
-		SendWeaponAnim( TFCSNIPER_AUTOIDLE, UseDecrement() );
 	}
 
 	pev->nextthink = UTIL_WeaponTimeBase() + 0.11f;
@@ -346,6 +345,14 @@ void CWeaponEinarTFCSniper::ItemPostFrame()
 void CWeaponEinarTFCSniper::WeaponIdle()
 {
 	ResetEmptySound();
+
+	// Keep the weapon visually steady while aiming down sights.
+	if( m_fInADS )
+	{
+		m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 0.2f;
+		return;
+	}
+
 	if( m_pPlayer->m_flNextAttack < UTIL_WeaponTimeBase() )
 	{
 		if( m_fInSpecialReload == 3 )
