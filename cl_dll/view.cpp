@@ -81,11 +81,11 @@ extern Vector   dead_viewangles;
 
 #define	CAM_MODE_RELAX		1
 #define CAM_MODE_FOCUS		2
-#define VIEWMODEL_SPRINT_TILT	4.0f
-#define VIEWMODEL_SPRINT_X	-2.0f
-#define VIEWMODEL_SPRINT_Y	-1.5f
-#define VIEWMODEL_SPRINT_Z	-2.0f
-#define VIEWMODEL_SPRINT_LERP	4.0f // Speed of transition between normal and sprint states
+#define VIEWMODEL_SPRINT_TILT	-2.0f
+#define VIEWMODEL_SPRINT_X	-3.0f
+#define VIEWMODEL_SPRINT_Y	2.0f
+#define VIEWMODEL_SPRINT_Z	-0.5f
+#define VIEWMODEL_SPRINT_LERP	5.0f // Speed of transition between normal and sprint states
 #define VIEWMODEL_SPRINT_BOB_SPEED_SCALE	1.6f
 #define VIEWMODEL_SPRINT_BOB_STRENGTH_SCALE	1.5f
 #define GLOCK_ADS_VIEWMODEL_X	-2.0f
