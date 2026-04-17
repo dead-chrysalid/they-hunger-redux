@@ -657,6 +657,10 @@ void V_CalcNormalRefdef( struct ref_params_s *pparams )
 	// set up gun position
 	V_CalcGunAngle( pparams );
 
+	// Reset viewmodel render state to defaults (resets any previous ADS/scope hiding).
+	view->curstate.rendermode = kRenderNormal;
+	view->curstate.renderamt = 255;
+
 	// Use predicted origin as view origin.
 	VectorCopy( pparams->simorg, view->origin );      
 	view->origin[2] += waterOffset;
@@ -782,7 +786,11 @@ void V_CalcNormalRefdef( struct ref_params_s *pparams )
 		// Exiting ADS:   blend falls 1→0, hide until 0.5 (gun not yet back).
 		if( sniperAdsBlend >= SNIPER_ADS_HIDE_THRESHOLD )
 		{
-			view->model = NULL;
+			// Instead of clearing the model, which causes the engine to skip the pass that
+			// clears muzzeflash effects (leading to delayed flashes), we simply hide it 
+			// using render properties. This ensures the flash is "consumed" on time.
+			view->curstate.rendermode = kRenderTransTexture;
+			view->curstate.renderamt = 0;
 		}
 	}
 
