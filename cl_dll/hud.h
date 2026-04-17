@@ -139,6 +139,9 @@ private:
 	WEAPON *m_pWeapon;
 	int m_HUD_bucket0;
 	int m_HUD_selection;
+
+	HSPRITE m_hDot;
+	wrect_t m_rcDot;
 };
 
 //

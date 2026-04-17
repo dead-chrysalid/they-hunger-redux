@@ -23,6 +23,16 @@
 #include "parsemsg.h"
 #include "pm_shared.h"
 
+#ifndef WEAPON_GLOCK
+#define WEAPON_GLOCK 2
+#endif
+#ifndef WEAPON_TAURUS
+#define WEAPON_TAURUS 21
+#endif
+#ifndef WEAPON_PYTHON
+#define WEAPON_PYTHON 3
+#endif
+
 #include <string.h>
 #include <stdio.h>
 
@@ -312,6 +322,16 @@ void CHudAmmo::Reset( void )
 
 int CHudAmmo::VidInit( void )
 {
+	gWR.LoadAllWeaponSprites();
+
+	// a1ba: Force load a dot crosshair from the common crosshairs sprite.
+	// We use standard coordinates for the 357 dot as a reliable fallback.
+	m_hDot = SPR_Load( "sprites/crosshairs.spr" );
+	m_rcDot.left = 48;
+	m_rcDot.top = 0;
+	m_rcDot.right = 72;
+	m_rcDot.bottom = 24;
+
 	// Load sprites for buckets (top row of weapon menu)
 	m_HUD_bucket0 = gHUD.GetSpriteIndex( "bucket1" );
 	m_HUD_selection = gHUD.GetSpriteIndex( "selection" );
@@ -652,6 +672,17 @@ int CHudAmmo::MsgFunc_CurWeapon( const char *pszName, int iSize, void *pbuf )
 		else
 		{
 			// zoomed crosshairs
+			HSPRITE hZoom = m_pWeapon->hZoomedCrosshair;
+			wrect_t rcZoom = m_pWeapon->rcZoomedCrosshair;
+
+			// a1ba: if this is a Glock or Taurus and it doesn't have a dedicated zoom crosshair,
+			// use our forced dot crosshair instead.
+			if( ( iId == WEAPON_GLOCK || iId == WEAPON_TAURUS ) && ( hZoom == m_pWeapon->hCrosshair ) && m_hDot )
+			{
+				hZoom = m_hDot;
+				rcZoom = m_rcDot;
+			}
+
 			if( fOnTarget && m_pWeapon->hZoomedAutoaim )
 			{
 				if( gHUD.m_iHideHUDDisplay & HIDEHUD_NOHEV )
@@ -667,11 +698,11 @@ int CHudAmmo::MsgFunc_CurWeapon( const char *pszName, int iSize, void *pbuf )
 			{
 				if( gHUD.m_iHideHUDDisplay & HIDEHUD_NOHEV )
 				{
-					SetCrosshair( m_pWeapon->hZoomedCrosshair, m_pWeapon->rcZoomedCrosshair, 255, 16, 16 );
+					SetCrosshair( hZoom, rcZoom, 255, 16, 16 );
 				}
 				else
 				{
-					SetCrosshair( m_pWeapon->hZoomedCrosshair, m_pWeapon->rcZoomedCrosshair, 255, 255, 255 );
+					SetCrosshair( hZoom, rcZoom, 255, 255, 255 );
 				}
 			}
 		}
