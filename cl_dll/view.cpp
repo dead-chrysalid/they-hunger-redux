@@ -94,12 +94,23 @@ extern Vector   dead_viewangles;
 #define GLOCK_ADS_VIEWMODEL_X		-2.0f
 #define GLOCK_ADS_VIEWMODEL_Y		-2.25f
 #define GLOCK_ADS_VIEWMODEL_Z		2.55f
+#define GLOCK_ADS_VIEWMODEL_PITCH	0.0f
+#define GLOCK_ADS_VIEWMODEL_YAW		0.0f
+#define GLOCK_ADS_VIEWMODEL_ROLL	0.0f
+
 #define TAURUS_ADS_VIEWMODEL_X		-2.0f
-#define TAURUS_ADS_VIEWMODEL_Y		-5.25f
-#define TAURUS_ADS_VIEWMODEL_Z		2.55f
-#define PYTHON_ADS_VIEWMODEL_X		-0.4f
-#define PYTHON_ADS_VIEWMODEL_Y		-6.25f
-#define PYTHON_ADS_VIEWMODEL_Z		3.0f
+#define TAURUS_ADS_VIEWMODEL_Y		-6.25f
+#define TAURUS_ADS_VIEWMODEL_Z		3.25f
+#define TAURUS_ADS_VIEWMODEL_PITCH	-2.25f
+#define TAURUS_ADS_VIEWMODEL_YAW	-5.15f
+#define TAURUS_ADS_VIEWMODEL_ROLL	0.0f
+
+#define PYTHON_ADS_VIEWMODEL_X		-1.0f
+#define PYTHON_ADS_VIEWMODEL_Y		-6.5f
+#define PYTHON_ADS_VIEWMODEL_Z		4.0f
+#define PYTHON_ADS_VIEWMODEL_PITCH	0.0f
+#define PYTHON_ADS_VIEWMODEL_YAW	-0.45f
+#define PYTHON_ADS_VIEWMODEL_ROLL	0.0f
 // Viewmodel slide easing rate while entering/exiting ADS.
 // Higher values start faster and settle sooner (ease-out/log-like feel).
 #define PISTOL_ADS_VIEWMODEL_EASE_RATE	8.0f
@@ -110,6 +121,9 @@ extern Vector   dead_viewangles;
 #define SNIPER_ADS_VIEWMODEL_X		-2.0f
 #define SNIPER_ADS_VIEWMODEL_Y		-2.25f
 #define SNIPER_ADS_VIEWMODEL_Z		2.55f
+#define SNIPER_ADS_VIEWMODEL_PITCH	0.0f
+#define SNIPER_ADS_VIEWMODEL_YAW		0.0f
+#define SNIPER_ADS_VIEWMODEL_ROLL	0.0f
 #define SNIPER_ADS_VIEWMODEL_EASE_RATE	8.0f
 // Blend value below which the viewmodel is hidden (0-1 range).
 // At 0.5 the gun has slid halfway off-screen on the way in, so we
@@ -698,30 +712,46 @@ void V_CalcNormalRefdef( struct ref_params_s *pparams )
 	{
 		// Select per-pistol offsets so each weapon can be tuned independently.
 		float flAdsX, flAdsY, flAdsZ;
+		float flAdsPitch, flAdsYaw, flAdsRoll;
+
 		if( !stricmp( pViewmodelName, "models/v_taurus.mdl" ) )
 		{
 			flAdsX = TAURUS_ADS_VIEWMODEL_X;
 			flAdsY = TAURUS_ADS_VIEWMODEL_Y;
 			flAdsZ = TAURUS_ADS_VIEWMODEL_Z;
+			flAdsPitch = TAURUS_ADS_VIEWMODEL_PITCH;
+			flAdsYaw = TAURUS_ADS_VIEWMODEL_YAW;
+			flAdsRoll = TAURUS_ADS_VIEWMODEL_ROLL;
 		}
 		else if( !stricmp( pViewmodelName, "models/v_357.mdl" ) )
 		{
 			flAdsX = PYTHON_ADS_VIEWMODEL_X;
 			flAdsY = PYTHON_ADS_VIEWMODEL_Y;
 			flAdsZ = PYTHON_ADS_VIEWMODEL_Z;
+			flAdsPitch = PYTHON_ADS_VIEWMODEL_PITCH;
+			flAdsYaw = PYTHON_ADS_VIEWMODEL_YAW;
+			flAdsRoll = PYTHON_ADS_VIEWMODEL_ROLL;
 		}
 		else // Glock (v_9mmhandgun.mdl)
 		{
 			flAdsX = GLOCK_ADS_VIEWMODEL_X;
 			flAdsY = GLOCK_ADS_VIEWMODEL_Y;
 			flAdsZ = GLOCK_ADS_VIEWMODEL_Z;
+			flAdsPitch = GLOCK_ADS_VIEWMODEL_PITCH;
+			flAdsYaw = GLOCK_ADS_VIEWMODEL_YAW;
+			flAdsRoll = GLOCK_ADS_VIEWMODEL_ROLL;
 		}
+
 		for( i = 0; i < 3; ++i )
 		{
 			view->origin[i] += pparams->forward[i] * flAdsX * pistolAdsBlend;
 			view->origin[i] += pparams->right[i]   * flAdsY * pistolAdsBlend;
 			view->origin[i] += pparams->up[i]      * flAdsZ * pistolAdsBlend;
 		}
+
+		view->angles[PITCH] += flAdsPitch * pistolAdsBlend;
+		view->angles[YAW]   += flAdsYaw   * pistolAdsBlend;
+		view->angles[ROLL]  += flAdsRoll  * pistolAdsBlend;
 	}
 
 	// ---- Sniper / crossbow ADS blend ----
@@ -742,6 +772,10 @@ void V_CalcNormalRefdef( struct ref_params_s *pparams )
 			view->origin[i] += pparams->right[i]   * SNIPER_ADS_VIEWMODEL_Y * sniperAdsBlend;
 			view->origin[i] += pparams->up[i]      * SNIPER_ADS_VIEWMODEL_Z * sniperAdsBlend;
 		}
+
+		view->angles[PITCH] += SNIPER_ADS_VIEWMODEL_PITCH * sniperAdsBlend;
+		view->angles[YAW]   += SNIPER_ADS_VIEWMODEL_YAW   * sniperAdsBlend;
+		view->angles[ROLL]  += SNIPER_ADS_VIEWMODEL_ROLL  * sniperAdsBlend;
 
 		// Hide the viewmodel while the blend is near the mid-point.
 		// Entering ADS:  blend rises 0→1, hide from 0.5 upward (gun slid away).
