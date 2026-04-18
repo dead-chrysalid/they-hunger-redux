@@ -45,6 +45,8 @@ extern cvar_t *sensitivity;
 // This applies to all weapon-driven FOV changes (Glock ADS, snipers, crossbow, etc.).
 #define WEAPON_FOV_EASE_RATE	12.0f
 
+extern float g_flSniperAdsBlend;
+
 // Think
 void CHud::Think( void )
 {
@@ -308,6 +310,46 @@ int CHud::Redraw( float flTime, int intermission )
 					if( drawTL ) gEngfuncs.pfnFillRGBA( centerX - offset - i + th, centerY - offset - i, size, size, r, g, b, alpha );
 					if( drawBR ) gEngfuncs.pfnFillRGBA( centerX + offset + i + th, centerY + offset + i, size, size, r, g, b, alpha );
 				}
+			}
+		}
+	}
+
+	if( g_flSniperAdsBlend > 0.0f )
+	{
+		int alpha = (int)( g_flSniperAdsBlend * 255.0f );
+		if( alpha > 0 )
+		{
+			int cx = ScreenWidth / 2;
+			int cy = ScreenHeight / 2;
+			int radius = (int)( ScreenHeight * 0.45f ); // 90% of screen height diameter
+			int topY = cy - radius;
+			int bottomY = cy + radius;
+
+			// Top and bottom solid bars
+			if( topY > 0 )
+				gEngfuncs.pfnFillRGBABlend( 0, 0, ScreenWidth, topY, 0, 0, 0, alpha );
+			if( bottomY < ScreenHeight )
+				gEngfuncs.pfnFillRGBABlend( 0, bottomY, ScreenWidth, ScreenHeight - bottomY, 0, 0, 0, alpha );
+
+			// Middle area - left and right sides
+			int step = ( ScreenHeight >= 1080 ) ? 4 : ( ScreenHeight >= 720 ? 2 : 1 );
+			float r2 = (float)( radius * radius );
+
+			for( int y = topY; y < bottomY; y += step )
+			{
+				int h = Q_min( step, bottomY - y );
+				int dy = y + h / 2 - cy;
+				float dy2 = (float)( dy * dy );
+				float val = r2 - dy2;
+				int dx = val > 0.0f ? (int)sqrtf( val ) : 0;
+
+				int leftWidth = cx - dx;
+				if( leftWidth > 0 )
+					gEngfuncs.pfnFillRGBABlend( 0, y, leftWidth, h, 0, 0, 0, alpha );
+				
+				int rightX = cx + dx;
+				if( rightX < ScreenWidth )
+					gEngfuncs.pfnFillRGBABlend( rightX, y, ScreenWidth - rightX, h, 0, 0, 0, alpha );
 			}
 		}
 	}

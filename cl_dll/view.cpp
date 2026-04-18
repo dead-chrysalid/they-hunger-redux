@@ -130,6 +130,8 @@ extern Vector   dead_viewangles;
 // blank it there and let it reappear at 0.5 on the way back out.
 #define SNIPER_ADS_HIDE_THRESHOLD	0.5f
 
+float g_flSniperAdsBlend = 0.0f;
+
 vec3_t v_origin, v_angles, v_cl_angles, v_sim_org, v_lastAngles;
 float v_frametime, v_lastDistance;	
 float v_cameraRelaxAngle = 5.0f;
@@ -479,7 +481,7 @@ void V_CalcNormalRefdef( struct ref_params_s *pparams )
 	qboolean sprinting;
 	static float sprintProgress = 0.0f;  // 0.0 to 1.0 animation state
 	static float pistolAdsBlend = 0.0f;  // shared blend for Glock / Taurus / Python
-	static float sniperAdsBlend = 0.0f;  // shared blend for snipers / crossbow
+	// sniperAdsBlend is now global: g_flSniperAdsBlend
 	static viewinterp_t ViewInterp;
 
 	static float oldz = 0;
@@ -763,28 +765,28 @@ void V_CalcNormalRefdef( struct ref_params_s *pparams )
 	if( flDt > 0.0f )
 	{
 		const float flAlpha = 1.0f - expf( -SNIPER_ADS_VIEWMODEL_EASE_RATE * flDt );
-		sniperAdsBlend += ( sniperAdsTarget - sniperAdsBlend ) * flAlpha;
+		g_flSniperAdsBlend += ( sniperAdsTarget - g_flSniperAdsBlend ) * flAlpha;
 	}
-	if( fabsf( sniperAdsBlend - sniperAdsTarget ) < 0.001f )
-		sniperAdsBlend = sniperAdsTarget;
+	if( fabsf( g_flSniperAdsBlend - sniperAdsTarget ) < 0.001f )
+		g_flSniperAdsBlend = sniperAdsTarget;
 
-	if( sniperAdsBlend > 0.0f )
+	if( g_flSniperAdsBlend > 0.0f )
 	{
 		for( i = 0; i < 3; ++i )
 		{
-			view->origin[i] += pparams->forward[i] * SNIPER_ADS_VIEWMODEL_X * sniperAdsBlend;
-			view->origin[i] += pparams->right[i]   * SNIPER_ADS_VIEWMODEL_Y * sniperAdsBlend;
-			view->origin[i] += pparams->up[i]      * SNIPER_ADS_VIEWMODEL_Z * sniperAdsBlend;
+			view->origin[i] += pparams->forward[i] * SNIPER_ADS_VIEWMODEL_X * g_flSniperAdsBlend;
+			view->origin[i] += pparams->right[i]   * SNIPER_ADS_VIEWMODEL_Y * g_flSniperAdsBlend;
+			view->origin[i] += pparams->up[i]      * SNIPER_ADS_VIEWMODEL_Z * g_flSniperAdsBlend;
 		}
 
-		view->angles[PITCH] += SNIPER_ADS_VIEWMODEL_PITCH * sniperAdsBlend;
-		view->angles[YAW]   += SNIPER_ADS_VIEWMODEL_YAW   * sniperAdsBlend;
-		view->angles[ROLL]  += SNIPER_ADS_VIEWMODEL_ROLL  * sniperAdsBlend;
+		view->angles[PITCH] += SNIPER_ADS_VIEWMODEL_PITCH * g_flSniperAdsBlend;
+		view->angles[YAW]   += SNIPER_ADS_VIEWMODEL_YAW   * g_flSniperAdsBlend;
+		view->angles[ROLL]  += SNIPER_ADS_VIEWMODEL_ROLL  * g_flSniperAdsBlend;
 
 		// Hide the viewmodel while the blend is near the mid-point.
 		// Entering ADS:  blend rises 0→1, hide from 0.5 upward (gun slid away).
 		// Exiting ADS:   blend falls 1→0, hide until 0.5 (gun not yet back).
-		if( sniperAdsBlend >= SNIPER_ADS_HIDE_THRESHOLD )
+		if( g_flSniperAdsBlend >= SNIPER_ADS_HIDE_THRESHOLD )
 		{
 			// Instead of clearing the model, which causes the engine to skip the pass that
 			// clears muzzeflash effects (leading to delayed flashes), we simply hide it 

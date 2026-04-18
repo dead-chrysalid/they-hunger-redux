@@ -57,6 +57,7 @@ void CWeaponEinarSniper::Holster( int skiplocal /* = 0 */ )
 	// Cleanly exit ADS on holster.
 	if( m_fInADS )
 	{
+		EMIT_SOUND( ENT( m_pPlayer->pev ), CHAN_ITEM, "weapons/dial_out.wav", 1.0f, ATTN_NORM );
 		m_fInADS = FALSE;
 		m_fInZoom = 0;
 		m_pPlayer->pev->fov = m_pPlayer->m_iFOV = 0;
@@ -113,6 +114,9 @@ void CWeaponEinarSniper::Precache()
 	PRECACHE_SOUND( "items/9mmclip1.wav" );
 	PRECACHE_SOUND( "weapons/sniper.wav" );
 
+	PRECACHE_SOUND( "weapons/dial_in.wav" );
+	PRECACHE_SOUND( "weapons/dial_out.wav" );
+
 	PRECACHE_SOUND( "weapons/ap9_bolt.wav" );
 	PRECACHE_SOUND( "weapons/ap9_clipin.wav" );
 	PRECACHE_SOUND( "weapons/ap9_clipout.wav" );
@@ -140,6 +144,7 @@ void CWeaponEinarSniper::SecondaryAttack()
 {
 	if( !m_fInADS )
 	{
+		EMIT_SOUND( ENT( m_pPlayer->pev ), CHAN_ITEM, "weapons/dial_in.wav", 1.0f, ATTN_NORM );
 		m_fInADS = TRUE;
 		m_fInZoom = 1;
 		m_pPlayer->pev->fov = m_pPlayer->m_iFOV = SNIPER_ADS_FOV;
@@ -262,6 +267,7 @@ void CWeaponEinarSniper::Reload()
 
 	if( m_fInADS )
 	{
+		EMIT_SOUND( ENT( m_pPlayer->pev ), CHAN_ITEM, "weapons/dial_out.wav", 1.0f, ATTN_NORM );
 		m_fInADS = FALSE;
 		m_fInZoom = 0;
 		m_pPlayer->pev->fov = m_pPlayer->m_iFOV = 0;
@@ -317,6 +323,7 @@ void CWeaponEinarSniper::ItemPostFrame()
 
 	if( m_pPlayer && m_fInADS && ( !( m_pPlayer->pev->button & IN_ATTACK2 ) || ( m_pPlayer->pev->button & IN_RUN ) ) )
 	{
+		EMIT_SOUND( ENT( m_pPlayer->pev ), CHAN_ITEM, "weapons/dial_out.wav", 1.0f, ATTN_NORM );
 		m_fInADS = FALSE;
 		m_fInZoom = 0;
 		m_pPlayer->pev->fov = m_pPlayer->m_iFOV = 0;

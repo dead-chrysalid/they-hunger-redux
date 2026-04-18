@@ -295,6 +295,8 @@ void CCrossbow::Precache( void )
 
 	PRECACHE_SOUND( "weapons/xbow_fire1.wav" );
 	PRECACHE_SOUND( "weapons/xbow_reload1.wav" );
+	PRECACHE_SOUND( "weapons/dial_in.wav" );
+	PRECACHE_SOUND( "weapons/dial_out.wav" );
 
 	UTIL_PrecacheOther( "crossbow_bolt" );
 }
@@ -340,6 +342,7 @@ void CCrossbow::Holster( int skiplocal /* = 0 */ )
 	// Cleanly exit ADS on holster.
 	if( m_fInADS )
 	{
+		EMIT_SOUND( ENT( m_pPlayer->pev ), CHAN_ITEM, "weapons/dial_out.wav", 1.0f, ATTN_NORM );
 		m_fInADS = FALSE;
 		m_fInZoom = 0;
 		m_pPlayer->pev->fov = m_pPlayer->m_iFOV = 0;
@@ -528,6 +531,7 @@ void CCrossbow::SecondaryAttack()
 {
 	if( !m_fInADS )
 	{
+		EMIT_SOUND( ENT( m_pPlayer->pev ), CHAN_ITEM, "weapons/dial_in.wav", 1.0f, ATTN_NORM );
 		m_fInADS = TRUE;
 		m_fInZoom = 1;
 		m_pPlayer->pev->fov = m_pPlayer->m_iFOV = CROSSBOW_ADS_FOV;
@@ -563,6 +567,7 @@ void CCrossbow::Reload( void )
 	// Exit ADS before reloading.
 	if( m_fInADS )
 	{
+		EMIT_SOUND( ENT( m_pPlayer->pev ), CHAN_ITEM, "weapons/dial_out.wav", 1.0f, ATTN_NORM );
 		m_fInADS = FALSE;
 		m_fInZoom = 0;
 		m_pPlayer->pev->fov = m_pPlayer->m_iFOV = 0;
@@ -621,6 +626,7 @@ void CCrossbow::ItemPostFrame( void )
 
 	if( m_pPlayer && m_fInADS && ( !( m_pPlayer->pev->button & IN_ATTACK2 ) || ( m_pPlayer->pev->button & IN_RUN ) ) )
 	{
+		EMIT_SOUND( ENT( m_pPlayer->pev ), CHAN_ITEM, "weapons/dial_out.wav", 1.0f, ATTN_NORM );
 		m_fInADS = FALSE;
 		m_fInZoom = 0;
 		m_pPlayer->pev->fov = m_pPlayer->m_iFOV = 0;
