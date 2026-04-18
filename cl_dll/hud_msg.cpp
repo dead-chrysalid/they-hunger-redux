@@ -119,7 +119,10 @@ int CHud::MsgFunc_Concuss( const char *pszName, int iSize, void *pbuf )
 	m_iConcussionEffect = READ_BYTE();
 	if( m_iConcussionEffect )
 	{
-		UnpackRGB( r, g, b, RGB_YELLOWISH );	// Vit_amiN: fixed
+		if( m_iHideHUDDisplay & HIDEHUD_NOHEV )
+			UnpackRGB( r, g, b, RGB_REDISH );
+		else
+			UnpackRGB( r, g, b, RGB_YELLOWISH );
 		this->m_StatusIcons.EnableIcon( "dmg_concuss", r, g, b );
 	}
 	else

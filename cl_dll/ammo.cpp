@@ -1145,7 +1145,10 @@ int CHudAmmo::DrawWList( float flTime )
 	{
 		int iWidth;
 
-		UnpackRGB( r, g, b, RGB_YELLOWISH );
+		if( gHUD.m_iHideHUDDisplay & HIDEHUD_NOHEV )
+			UnpackRGB( r, g, b, RGB_REDISH );
+		else
+			UnpackRGB( r, g, b, RGB_YELLOWISH );
 
 		if( iActiveSlot == i )
 			a = 255;
@@ -1196,7 +1199,10 @@ int CHudAmmo::DrawWList( float flTime )
 				if( !p || !p->iId )
 					continue;
 
-				UnpackRGB( r, g, b, RGB_YELLOWISH );
+				if( gHUD.m_iHideHUDDisplay & HIDEHUD_NOHEV )
+					UnpackRGB( r, g, b, RGB_REDISH );
+				else
+					UnpackRGB( r, g, b, RGB_YELLOWISH );
 
 				// if active, then we must have ammo.
 				if( gpActiveSel == p )
@@ -1233,7 +1239,10 @@ int CHudAmmo::DrawWList( float flTime )
 		else
 		{
 			// Draw Row of weapons.
-			UnpackRGB( r, g, b, RGB_YELLOWISH );
+			if( gHUD.m_iHideHUDDisplay & HIDEHUD_NOHEV )
+				UnpackRGB( r, g, b, RGB_REDISH );
+			else
+				UnpackRGB( r, g, b, RGB_YELLOWISH );
 
 			for( int iPos = 0; iPos < MAX_WEAPON_POSITIONS; iPos++ )
 			{
@@ -1244,7 +1253,10 @@ int CHudAmmo::DrawWList( float flTime )
 
 				if( gWR.HasAmmo( p ) )
 				{
-					UnpackRGB( r, g, b, RGB_YELLOWISH );
+					if( gHUD.m_iHideHUDDisplay & HIDEHUD_NOHEV )
+						UnpackRGB( r, g, b, RGB_REDISH );
+					else
+						UnpackRGB( r, g, b, RGB_YELLOWISH );
 					a = 128;
 				}
 				else
