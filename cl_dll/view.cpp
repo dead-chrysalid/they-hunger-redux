@@ -105,12 +105,12 @@ extern Vector   dead_viewangles;
 #define TAURUS_ADS_VIEWMODEL_YAW	0.0f
 #define TAURUS_ADS_VIEWMODEL_ROLL	0.0f
 
-#define PYTHON_ADS_VIEWMODEL_X		0.0f
-#define PYTHON_ADS_VIEWMODEL_Y		0.0f
-#define PYTHON_ADS_VIEWMODEL_Z		0.0f
+#define PYTHON_ADS_VIEWMODEL_X		-2.0f
+#define PYTHON_ADS_VIEWMODEL_Y		-3.07f
+#define PYTHON_ADS_VIEWMODEL_Z		2.0f
 #define PYTHON_ADS_VIEWMODEL_PITCH	0.0f
-#define PYTHON_ADS_VIEWMODEL_YAW	0.0f
-#define PYTHON_ADS_VIEWMODEL_ROLL	0.0f
+#define PYTHON_ADS_VIEWMODEL_YAW	2.55f
+#define PYTHON_ADS_VIEWMODEL_ROLL	4.0f
 // Viewmodel slide easing rate while entering/exiting ADS.
 // Higher values start faster and settle sooner (ease-out/log-like feel).
 #define PISTOL_ADS_VIEWMODEL_EASE_RATE	8.0f
