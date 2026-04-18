@@ -680,6 +680,7 @@ public:
 	void PrimaryAttack( void );
 	void SecondaryAttack( void );
 	BOOL Deploy( );
+	void Holster( int skiplocal = 0 );
 	void Reload( void );
 	void WeaponIdle( void );
 	void ItemPostFrame( void );
@@ -697,6 +698,10 @@ public:
 	}
 
 private:
+	BOOL m_fInADS;
+	BOOL m_fADSMoveSlowApplied;
+	float m_flADSOldMaxSpeed;
+	
 	unsigned short m_usDoubleFire;
 	unsigned short m_usSingleFire;
 };

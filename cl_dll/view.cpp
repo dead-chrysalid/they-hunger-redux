@@ -111,6 +111,14 @@ extern Vector   dead_viewangles;
 #define PYTHON_ADS_VIEWMODEL_PITCH	0.0f
 #define PYTHON_ADS_VIEWMODEL_YAW	2.55f
 #define PYTHON_ADS_VIEWMODEL_ROLL	4.0f
+
+#define SHOTGUN_ADS_VIEWMODEL_X		0.0f
+#define SHOTGUN_ADS_VIEWMODEL_Y		-4.5f
+#define SHOTGUN_ADS_VIEWMODEL_Z		2.0f
+#define SHOTGUN_ADS_VIEWMODEL_PITCH	0.0f
+#define SHOTGUN_ADS_VIEWMODEL_YAW	0.0f
+#define SHOTGUN_ADS_VIEWMODEL_ROLL	-6.0f
+
 // Viewmodel slide easing rate while entering/exiting ADS.
 // Higher values start faster and settle sooner (ease-out/log-like feel).
 #define PISTOL_ADS_VIEWMODEL_EASE_RATE	8.0f
@@ -690,11 +698,12 @@ void V_CalcNormalRefdef( struct ref_params_s *pparams )
 	// ---- Determine which ADS group the current viewmodel belongs to ----
 	const char *pViewmodelName = ( view->model && view->model->name ) ? view->model->name : "";
 
-	// Pistols: Glock, Taurus, Python – simple viewmodel slide.
+	// Pistols: Glock, Taurus, Python, Shotgun – simple viewmodel slide.
 	const qboolean pistolAdsActive = ( HUD_GetFOV() > 0 ) &&
 		( !stricmp( pViewmodelName, "models/v_9mmhandgun.mdl" ) ||
 		  !stricmp( pViewmodelName, "models/v_taurus.mdl" ) ||
-		  !stricmp( pViewmodelName, "models/v_357.mdl" ) );
+		  !stricmp( pViewmodelName, "models/v_357.mdl" ) ||
+		  !stricmp( pViewmodelName, "models/v_shotgun.mdl" ) );
 
 	// Snipers / crossbow: slide + scope hide effect.
 	const qboolean sniperAdsActive = ( HUD_GetFOV() > 0 ) &&
@@ -737,6 +746,15 @@ void V_CalcNormalRefdef( struct ref_params_s *pparams )
 			flAdsPitch = PYTHON_ADS_VIEWMODEL_PITCH;
 			flAdsYaw = PYTHON_ADS_VIEWMODEL_YAW;
 			flAdsRoll = PYTHON_ADS_VIEWMODEL_ROLL;
+		}
+		else if( !stricmp( pViewmodelName, "models/v_shotgun.mdl" ) )
+		{
+			flAdsX = SHOTGUN_ADS_VIEWMODEL_X;
+			flAdsY = SHOTGUN_ADS_VIEWMODEL_Y;
+			flAdsZ = SHOTGUN_ADS_VIEWMODEL_Z;
+			flAdsPitch = SHOTGUN_ADS_VIEWMODEL_PITCH;
+			flAdsYaw = SHOTGUN_ADS_VIEWMODEL_YAW;
+			flAdsRoll = SHOTGUN_ADS_VIEWMODEL_ROLL;
 		}
 		else // Glock (v_9mmhandgun.mdl)
 		{
