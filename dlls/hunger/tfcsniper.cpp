@@ -203,7 +203,7 @@ void CWeaponEinarTFCSniper::PrimaryAttack()
 		}
 		else
 		{
-			flSpread = 0.08716f;
+			flSpread = 0.02f;
 		}
 		iDmg = 0;
 	}

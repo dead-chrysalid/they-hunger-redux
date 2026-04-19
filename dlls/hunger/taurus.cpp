@@ -168,7 +168,7 @@ void CWeaponEinarTaurus::SecondaryAttack()
 
 void CWeaponEinarTaurus::PrimaryAttack()
 {
-	TaurusFire( m_fInADS ? 0.0f : 0.04f, 0.25f, TRUE );
+	TaurusFire( m_fInADS ? 0.0f : 0.02f, 0.25f, TRUE );
 }
 
 void CWeaponEinarTaurus::TaurusFire( float flSpread, float flCycleTime, BOOL fUseAutoAim )
