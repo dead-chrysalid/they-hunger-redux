@@ -1219,6 +1219,7 @@ private:
 	BOOL m_fADSMoveSlowApplied;
 	float m_flADSOldMaxSpeed;
 	int m_fInZoom;
+	float m_flNextReload;
 	unsigned short m_usFireSniper;
 };
 

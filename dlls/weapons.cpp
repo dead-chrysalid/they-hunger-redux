@@ -1694,6 +1694,7 @@ IMPLEMENT_SAVERESTORE( CWeaponEinarSniper, CBasePlayerWeapon )
 TYPEDESCRIPTION CWeaponEinarTFCSniper::m_SaveData[] =
 {
 	DEFINE_FIELD( CWeaponEinarTFCSniper, m_fInZoom, FIELD_INTEGER ),
+	DEFINE_FIELD( CWeaponEinarTFCSniper, m_flNextReload, FIELD_TIME ),
 };
 
 IMPLEMENT_SAVERESTORE( CWeaponEinarTFCSniper, CBasePlayerWeapon )

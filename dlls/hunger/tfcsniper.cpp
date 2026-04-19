@@ -31,14 +31,11 @@
 enum tfcsniper_e
 {
 	TFCSNIPER_IDLE = 0,
-	TFCSNIPER_AIM,
-	TFCSNIPER_FIRE,
-	TFCSNIPER_DRAW,
-	TFCSNIPER_HOLSTER,
-	TFCSNIPER_AUTOIDLE,
-	TFCSNIPER_AUTOFIRE,
-	TFCSNIPER_AUTODRAW,
-	TFCSNIPER_AUTOHOLSTER
+	TFCSNIPER_SHOOT1,
+	TFCSNIPER_INSERT,
+	TFCSNIPER_AFTER_RELOAD,
+	TFCSNIPER_START_RELOAD,
+	TFCSNIPER_DRAW
 };
 
 LINK_ENTITY_TO_CLASS( weapon_einar1, CWeaponEinarTFCSniper )
@@ -76,12 +73,13 @@ void CWeaponEinarTFCSniper::Spawn()
 {
 	Precache();
 	m_iId = WEAPON_TFCSNIPER;
-	SET_MODEL( ENT( pev ), "models/w_isotopebox.mdl" );
+	SET_MODEL( ENT( pev ), "models/w_mosin.mdl" );
 
 	m_fInADS = FALSE;
 	m_fADSMoveSlowApplied = FALSE;
 	m_flADSOldMaxSpeed = 0.0f;
 	m_fInZoom = 0;
+	m_flNextReload = 0.0f;
 
 	m_iDefaultAmmo = SNIPER_DEFAULT_GIVE;
 
@@ -90,12 +88,14 @@ void CWeaponEinarTFCSniper::Spawn()
 
 void CWeaponEinarTFCSniper::Precache()
 {
-	PRECACHE_MODEL( "models/v_tfc_sniper.mdl" );
-	PRECACHE_MODEL( "models/w_isotopebox.mdl" );
+	PRECACHE_MODEL( "models/v_mosin.mdl" );
+	PRECACHE_MODEL( "models/w_mosin.mdl" );
 	PRECACHE_MODEL( "models/p_sniper.mdl" );
 
-	PRECACHE_SOUND( "weapons/sniper.wav" );
-	PRECACHE_SOUND( "weapons/reload3.wav" );
+	PRECACHE_SOUND( "weapons/mosin-1.wav" );
+	PRECACHE_SOUND( "weapons/mosin_insert.wav" );
+	PRECACHE_SOUND( "weapons/mosin_after_reload.wav" );
+	PRECACHE_SOUND( "weapons/mosin_start_reload.wav" );
 
 	PRECACHE_SOUND( "weapons/dial_in.wav" );
 	PRECACHE_SOUND( "weapons/dial_out.wav" );
@@ -117,7 +117,7 @@ BOOL CWeaponEinarTFCSniper::Deploy()
 		}
 		m_fADSMoveSlowApplied = FALSE;
 	}
-	return DefaultDeploy( "models/v_tfc_sniper.mdl", "models/p_sniper.mdl", TFCSNIPER_AUTODRAW, "bow" );
+	return DefaultDeploy( "models/v_mosin.mdl", "models/p_sniper.mdl", TFCSNIPER_DRAW, "bow" );
 }
 
 void CWeaponEinarTFCSniper::Holster( int skiplocal /* = 0 */ )
@@ -157,7 +157,7 @@ void CWeaponEinarTFCSniper::PrimaryAttack()
 		}
 		if( m_flTimeWeaponIdle > UTIL_WeaponTimeBase() )
 		{
-			SendWeaponAnim( TFCSNIPER_AUTOIDLE );
+			SendWeaponAnim( TFCSNIPER_IDLE );
 			m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + UTIL_SharedRandomFloat( m_pPlayer->random_seed, 15, 20 );
 		}
 		return;
@@ -223,18 +223,16 @@ void CWeaponEinarTFCSniper::PrimaryAttack()
 		// HEV suit - indicate out of ammo condition
 		m_pPlayer->SetSuitUpdate( "!HEV_AMO0", FALSE, 0 );
 
-	if( m_fInZoom )	
-	{
-		m_flNextPrimaryAttack = m_flNextSecondaryAttack = m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 0.75f;
-	}
-	else
-	{
-		m_flNextPrimaryAttack = m_flNextSecondaryAttack = m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 0.11f;
-	}
+	m_flNextPrimaryAttack = m_flNextSecondaryAttack = m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 1.75f;
+	m_fInSpecialReload = 0;
 }
 
 void CWeaponEinarTFCSniper::SecondaryAttack()
 {
+	// Block ADS toggling while reloading (any phase)
+	if( m_fInSpecialReload != 0 || m_fInReload )
+		return;
+
 	if( !m_fInADS )
 	{
 		EMIT_SOUND( ENT( m_pPlayer->pev ), CHAN_ITEM, "weapons/dial_in.wav", 1.0f, ATTN_NORM );
@@ -267,9 +265,6 @@ void CWeaponEinarTFCSniper::SecondaryAttack()
 
 void CWeaponEinarTFCSniper::Reload()
 {
-	if( m_pPlayer->m_rgAmmo[m_iPrimaryAmmoType] <= 0 || m_iClip == SNIPER_MAX_CLIP )
-		return;
-
 	if( m_fInADS )
 	{
 		EMIT_SOUND( ENT( m_pPlayer->pev ), CHAN_ITEM, "weapons/dial_out.wav", 1.0f, ATTN_NORM );
@@ -284,11 +279,46 @@ void CWeaponEinarTFCSniper::Reload()
 		}
 	}
 
-	if( DefaultReload( SNIPER_MAX_CLIP, TFCSNIPER_AUTOHOLSTER, 0.5 ) )
+	if( m_pPlayer->m_rgAmmo[m_iPrimaryAmmoType] <= 0 || m_iClip == SNIPER_MAX_CLIP )
+		return;
+
+	// don't reload until recoil is done
+	if( m_flNextPrimaryAttack > UTIL_WeaponTimeBase() )
+		return;
+
+	// Cannot interrupt finishing part of reload with another reload iteration
+	if( m_fInSpecialReload == 3 )
+		return;
+
+	// check to see if we're ready to reload
+	if( m_fInSpecialReload == 0 )
 	{
+		SendWeaponAnim( TFCSNIPER_START_RELOAD );
+		m_fInSpecialReload = 1;
+		m_pPlayer->m_flNextAttack = UTIL_WeaponTimeBase() + 0.15f;
+		m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 0.15f;
+		m_flNextPrimaryAttack = UTIL_WeaponTimeBase() + 1.0f;
+		m_flNextSecondaryAttack = UTIL_WeaponTimeBase() + 1.0f;
+		return;
+	}
+	else if( m_fInSpecialReload == 1 )
+	{
+		if( m_flTimeWeaponIdle > UTIL_WeaponTimeBase() )
+			return;
+		// was waiting for gun to move to side
 		m_fInSpecialReload = 2;
-		m_flNextPrimaryAttack = m_flNextSecondaryAttack = UTIL_WeaponTimeBase() + 2.0f;
-		m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + UTIL_SharedRandomFloat( m_pPlayer->random_seed, 5, 10 );		
+
+		SendWeaponAnim( TFCSNIPER_INSERT );
+
+		m_flNextReload = UTIL_WeaponTimeBase() + 0.5f;
+		m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 0.5f;
+	}
+	else if( m_fInSpecialReload == 2 )
+	{
+		// Add them to the clip
+		m_iClip += 1;
+		m_pPlayer->m_rgAmmo[m_iPrimaryAmmoType] -= 1;
+		m_fInSpecialReload = 1;
 	}
 }
 
@@ -360,22 +390,38 @@ void CWeaponEinarTFCSniper::WeaponIdle()
 		return;
 	}
 
-	if( m_pPlayer->m_flNextAttack < UTIL_WeaponTimeBase() )
+	if( m_flTimeWeaponIdle < UTIL_WeaponTimeBase() )
 	{
-		if( m_fInSpecialReload == 3 )
+		if( m_iClip == 0 && m_fInSpecialReload == 0 && m_pPlayer->m_rgAmmo[m_iPrimaryAmmoType] )
 		{
-			SendWeaponAnim( TFCSNIPER_AUTODRAW, 0 );
-			m_fInSpecialReload = 1;
+			Reload();
 		}
-		if( m_fInSpecialReload == 2 )
+		else if( m_fInSpecialReload != 0 )
 		{
-			EMIT_SOUND_DYN( ENT( m_pPlayer->pev ), CHAN_ITEM, "weapons/reload3.wav", RANDOM_FLOAT( 0.8, 0.9 ), ATTN_NORM, 0, 93 + RANDOM_LONG( 0, 0x1f ) );
-			m_pPlayer->m_flNextAttack = UTIL_WeaponTimeBase() + 1.0f;
-			m_fInSpecialReload = 3;
+			if( m_fInSpecialReload != 3 && m_iClip != SNIPER_MAX_CLIP && m_pPlayer->m_rgAmmo[m_iPrimaryAmmoType] )
+			{
+				Reload();
+			}
+			else
+			{
+				if( m_fInSpecialReload != 3 )
+				{
+					// reload debounce has timed out
+					SendWeaponAnim( TFCSNIPER_AFTER_RELOAD );
+					m_fInSpecialReload = 3;
+					m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 0.6f;
+				}
+				else
+				{
+					// After reload animation has finished
+					m_fInSpecialReload = 0;
+					m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 0.5f;
+				}
+			}
 		}
-		if( m_flTimeWeaponIdle <= UTIL_WeaponTimeBase() )
+		else
 		{
-			SendWeaponAnim( TFCSNIPER_AUTOIDLE, 1 );
+			SendWeaponAnim( TFCSNIPER_IDLE, 1 );
 			m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + UTIL_SharedRandomFloat( m_pPlayer->random_seed, 15, 20 );
 		}
 	}

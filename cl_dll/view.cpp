@@ -708,7 +708,7 @@ void V_CalcNormalRefdef( struct ref_params_s *pparams )
 	// Snipers / crossbow: slide + scope hide effect.
 	const qboolean sniperAdsActive = ( HUD_GetFOV() > 0 ) &&
 		( !stricmp( pViewmodelName, "models/v_hkg36.mdl" ) ||
-		  !stricmp( pViewmodelName, "models/v_tfc_sniper.mdl" ) ||
+		  !stricmp( pViewmodelName, "models/v_mosin.mdl" ) ||
 		  !stricmp( pViewmodelName, "models/v_crossbow.mdl" ) );
 
 	float flDt = pparams->frametime;
