@@ -126,9 +126,9 @@ extern Vector   dead_viewangles;
 // ---------- Sniper / crossbow ADS ----------
 // Same translational displacement as pistols; the viewmodel is additionally
 // hidden around the transition mid-point to fake looking-through-scope.
-#define SNIPER_ADS_VIEWMODEL_X		-2.0f
-#define SNIPER_ADS_VIEWMODEL_Y		-2.25f
-#define SNIPER_ADS_VIEWMODEL_Z		2.55f
+#define SNIPER_ADS_VIEWMODEL_X		-3.0f
+#define SNIPER_ADS_VIEWMODEL_Y		-4.75f
+#define SNIPER_ADS_VIEWMODEL_Z		2.75f
 #define SNIPER_ADS_VIEWMODEL_PITCH	0.0f
 #define SNIPER_ADS_VIEWMODEL_YAW		0.0f
 #define SNIPER_ADS_VIEWMODEL_ROLL	0.0f
