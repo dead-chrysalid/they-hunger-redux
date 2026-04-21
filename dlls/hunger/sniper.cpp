@@ -117,9 +117,9 @@ void CWeaponEinarSniper::Precache()
 	PRECACHE_SOUND( "weapons/dial_in.wav" );
 	PRECACHE_SOUND( "weapons/dial_out.wav" );
 
-	PRECACHE_SOUND( "weapons/ap9_bolt.wav" );
-	PRECACHE_SOUND( "weapons/ap9_clipin.wav" );
-	PRECACHE_SOUND( "weapons/ap9_clipout.wav" );
+	PRECACHE_SOUND( "weapons/stenmk2_boltpull.wav" );
+	PRECACHE_SOUND( "weapons/stenmk2_clipin.wav" );
+	PRECACHE_SOUND( "weapons/stenmk2_clipout.wav" );
 
 	m_usFireSniper = PRECACHE_EVENT( 1, "events/sniper.sc" );
 }

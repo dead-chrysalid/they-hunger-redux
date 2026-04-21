@@ -58,9 +58,9 @@ void CWeaponEinarAP9::Precache()
 	PRECACHE_MODEL( "models/w_ap9clip.mdl" );
 	PRECACHE_SOUND( "items/9mmclip1.wav" );
 
-	PRECACHE_SOUND( "weapons/ap9_bolt.wav" );
-	PRECACHE_SOUND( "weapons/ap9_clipin.wav" );
-	PRECACHE_SOUND( "weapons/ap9_clipout.wav" );
+	PRECACHE_SOUND( "weapons/stenmk2_boltpull.wav" );
+	PRECACHE_SOUND( "weapons/stenmk2_clipin.wav" );
+	PRECACHE_SOUND( "weapons/stenmk2_clipout.wav" );
 	PRECACHE_SOUND( "weapons/ap9_fire.wav" );
 
 	m_usFireAP9 = PRECACHE_EVENT( 1, "events/ap9.sc" );
