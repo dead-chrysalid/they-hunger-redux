@@ -193,7 +193,7 @@ static void CrosshairDrawDynamicBars( WEAPON *pWeapon, float flSpread, const Wea
 	const float flPixelSpread = flSpread * ( ( flPixelsPerUnitX + flPixelsPerUnitY ) * 0.20f );
 	const float flGap = flPixelSpread;
 	const int iLength = iBaseLength + (int)( WeaponSpreadClamp( flPixelSpread * 0.12f, 0.0f, ( ScreenHeight >= 1080 ) ? 8.0f : 6.0f ) + 0.5f );
-	const bool bDrawDotOnly = flPixelSpread <= 1.0f || tuning.maxSpread <= 0.0f;
+	const bool bDrawDotOnly = flSpread <= 0.002f || tuning.maxSpread <= 0.0f;
 	int r, g, b;
 
 	if( gHUD.m_iHideHUDDisplay & HIDEHUD_NOHEV )

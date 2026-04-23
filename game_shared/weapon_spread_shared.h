@@ -103,7 +103,7 @@ inline WeaponSpreadTuning WeaponSpreadGetTuning( int iWeaponId )
 		return WeaponSpreadMakeTuning(
 			0.030f, 0.060f, 0.016f, 0.015f,
 			WeaponSpreadMakeModifier( 0.030f, 0.030f, -0.006f, 0.020f ),
-			WeaponSpreadMakeModifier( -0.028f, -0.030f, 0.010f, 0.015f ),
+			WeaponSpreadMakeModifier( -0.027f, -0.030f, 0.010f, 0.015f ),
 			WEAPON_SPREAD_DYNAMIC_CROSSHAIR );
 
 	case WEAPON_PYTHON:
@@ -115,7 +115,7 @@ inline WeaponSpreadTuning WeaponSpreadGetTuning( int iWeaponId )
 
 	case WEAPON_MP5:
 		return WeaponSpreadMakeTuning(
-			0.02618f, 0.050f, 0.022f, 0.0045f,
+			0.025, 0.050f, 0.022f, 0.008f,
 			WeaponSpreadMakeModifier( 0.008f, 0.020f, -0.008f, 0.018f ),
 			noModifier,
 			WEAPON_SPREAD_DYNAMIC_CROSSHAIR );
@@ -158,7 +158,7 @@ inline WeaponSpreadTuning WeaponSpreadGetTuning( int iWeaponId )
 
 	case WEAPON_CHAINGUN:
 		return WeaponSpreadMakeTuning(
-			0.100f, 0.150f, 0.015f, 0.004f,
+			0.040f, 0.150f, 0.015f, 0.004f,
 			WeaponSpreadMakeModifier( 0.010f, 0.015f, -0.004f, 0.010f ),
 			noModifier,
 			WEAPON_SPREAD_DYNAMIC_CROSSHAIR );
