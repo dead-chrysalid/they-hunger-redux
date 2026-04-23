@@ -1116,7 +1116,7 @@ BOOL CBasePlayerWeapon::IsSpreadSprinting( void ) const
 	if( !( m_pPlayer->pev->button & IN_RUN ) )
 		return FALSE;
 
-	if( !( m_pPlayer->pev->flags & FL_ONGROUND ) || ( m_pPlayer->pev->flags & FL_DUCKING ) )
+	if( !( m_pPlayer->pev->flags & FL_ONGROUND ) || ( m_pPlayer->pev->flags & FL_DUCKING ) || m_pPlayer->pev->waterlevel != 0 )
 		return FALSE;
 
 	return TRUE;
@@ -1132,8 +1132,10 @@ void CBasePlayerWeapon::ResetSpread( float flBaseSpread )
 		return;
 
 	const WeaponSpreadTuning& tuning = GetSpreadTuning();
-	const float flBaseMinSpread = WeaponSpreadMax( tuning.minSpread, 0.0f );
-	const float flBaseMaxSpread = WeaponSpreadMax( tuning.maxSpread, flBaseMinSpread );
+	const bool bInADS = IsSpreadAiming() != FALSE;
+	const bool bSprinting = IsSpreadSprinting() != FALSE;
+	const float flBaseMinSpread = WeaponSpreadGetBaseMinForState( tuning, bInADS, bSprinting );
+	const float flBaseMaxSpread = WeaponSpreadGetBaseMaxForState( tuning, bInADS, bSprinting );
 
 	if( flBaseSpread < 0.0f )
 		flBaseSpread = flBaseMinSpread;
@@ -1196,7 +1198,7 @@ void CBasePlayerWeapon::ApplyShotSpreadKick( float flSpreadAdd )
 	const bool bSprinting = IsSpreadSprinting() != FALSE;
 
 	if( flSpreadAdd < 0.0f )
-		flSpreadAdd = tuning.shotSpreadAdd;
+		flSpreadAdd = WeaponSpreadGetEffectiveShotSpreadAdd( tuning, bInADS, bSprinting );
 
 	pRuntime->flBase[m_iId] = WeaponSpreadApplyShotKickToBase( pRuntime->flBase[m_iId], flSpreadAdd, tuning, bInADS, bSprinting );
 }

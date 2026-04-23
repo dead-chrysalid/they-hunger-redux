@@ -67,7 +67,7 @@ The intended rules are:
 
 - spread naturally recovers toward the current state's minimum at `focusRate`
 - shot kick cannot push spread past the current state's max
-- sprint and ADS can change min/max/focus/bias
+- sprint and ADS can change min/max/focus/shot-kick
 - state transitions should feel smooth, not snap abruptly
 
 Important detail:

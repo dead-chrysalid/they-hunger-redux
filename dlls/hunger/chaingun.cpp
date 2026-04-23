@@ -212,8 +212,9 @@ void CWeaponEinarChaingun::Fire( float flSpread, float flCycleTime, BOOL fUseAut
 	flSpread = GetCurrentSpread();
 	m_pPlayer->FireBulletsPlayer( iClipNotEmpty ? 4 : 2, vecSrc, vecAiming, Vector( flSpread, flSpread, flSpread ), 8192, BULLET_PLAYER_MP5, 0, 0, m_pPlayer->pev, m_pPlayer->random_seed );
 	ApplyShotSpreadKick();
+	const float flPostShotSpread = GetCurrentSpread();
 
-	PLAYBACK_EVENT_FULL( 0, m_pPlayer->edict(), m_usFireChaingun2, 0.0, g_vecZero, g_vecZero, flSpread, flSpread, 0, 0, iClipNotEmpty, 0 );
+	PLAYBACK_EVENT_FULL( 0, m_pPlayer->edict(), m_usFireChaingun2, 0.0, g_vecZero, g_vecZero, flSpread, flPostShotSpread, 0, 0, iClipNotEmpty, 0 );
 
 	m_flNextPrimaryAttack = UTIL_WeaponTimeBase() + flCycleTime;
 

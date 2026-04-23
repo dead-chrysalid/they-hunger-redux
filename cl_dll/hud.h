@@ -117,7 +117,7 @@ public:
 	int MsgFunc_WeapPickup( const char *pszName, int iSize, void *pbuf );
 	int MsgFunc_ItemPickup( const char *pszName, int iSize, void *pbuf );
 	int MsgFunc_HideWeapon( const char *pszName, int iSize, void *pbuf );
-	void NotifyWeaponFired( int iWeaponId, float flShotSpread );
+	void NotifyWeaponFired( int iWeaponId, float flPreShotSpread, float flPostShotSpread );
 	void DrawCrosshairOverlay( void );
 
 	void SlotInput( int iSlot );

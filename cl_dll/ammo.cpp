@@ -91,7 +91,7 @@ static bool CrosshairIsSprintActive()
 	if( !( CL_ButtonBits( 0 ) & IN_RUN ) )
 		return false;
 
-	if( pPlayer->curstate.onground <= 0 || pPlayer->curstate.usehull == 1 )
+	if( pPlayer->curstate.onground == -1 || pPlayer->curstate.usehull == 1 )
 		return false;
 
 	return true;
@@ -590,7 +590,10 @@ void CHudAmmo::UpdateWeaponSpread( int iWeaponId, float flNow )
 
 	if( m_flSpreadLastUpdate[iWeaponId] <= 0.0f || m_flSpreadLastUpdate[iWeaponId] > flNow )
 	{
-		m_flSpreadBase[iWeaponId] = WeaponSpreadMax( tuning.minSpread, 0.0f );
+		m_flSpreadBase[iWeaponId] = WeaponSpreadGetBaseMinForState(
+			tuning,
+			CrosshairIsADSActive(),
+			CrosshairIsSprintActive() );
 		m_flSpreadLastUpdate[iWeaponId] = flNow;
 		return;
 	}
@@ -615,7 +618,7 @@ float CHudAmmo::GetWeaponSpread( int iWeaponId, float flNow )
 		CrosshairIsSprintActive() );
 }
 
-void CHudAmmo::NotifyWeaponFired( int iWeaponId, float flShotSpread )
+void CHudAmmo::NotifyWeaponFired( int iWeaponId, float flPreShotSpread, float flPostShotSpread )
 {
 	if( !CrosshairWeaponUsesDynamicSpread( iWeaponId ) )
 		return;
@@ -624,12 +627,18 @@ void CHudAmmo::NotifyWeaponFired( int iWeaponId, float flShotSpread )
 	const WeaponSpreadTuning tuning = WeaponSpreadGetTuning( iWeaponId );
 	const bool bInADS = CrosshairIsADSActive();
 	const bool bSprinting = CrosshairIsSprintActive();
-	const float flSpreadBias = WeaponSpreadGetStateBias( tuning, bInADS, bSprinting );
-	const float flBaseMinSpread = WeaponSpreadGetBaseMinForState( tuning, bInADS, bSprinting );
 
 	UpdateWeaponSpread( iWeaponId, flNow );
-	m_flSpreadBase[iWeaponId] = WeaponSpreadMax( flShotSpread - flSpreadBias, flBaseMinSpread );
-	m_flSpreadBase[iWeaponId] = WeaponSpreadApplyShotKickToBase( m_flSpreadBase[iWeaponId], tuning.shotSpreadAdd, tuning, bInADS, bSprinting );
+
+	const float flBaseFromPreShot = WeaponSpreadGetBaseForCurrent( flPreShotSpread, tuning, bInADS, bSprinting );
+	const float flBaseAfterShot = WeaponSpreadApplyShotKickToBase(
+		flBaseFromPreShot,
+		WeaponSpreadGetEffectiveShotSpreadAdd( tuning, bInADS, bSprinting ),
+		tuning,
+		bInADS,
+		bSprinting );
+	(void)flPostShotSpread;
+	m_flSpreadBase[iWeaponId] = flBaseAfterShot;
 	m_flSpreadLastUpdate[iWeaponId] = flNow;
 }
 

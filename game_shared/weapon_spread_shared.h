@@ -41,7 +41,7 @@ struct WeaponSpreadStateModifier
 	float minSpreadAdd;
 	float maxSpreadAdd;
 	float focusRateAdd;
-	float spreadBias;
+	float shotSpreadAddAdd;
 };
 
 struct WeaponSpreadTuning
@@ -55,13 +55,13 @@ struct WeaponSpreadTuning
 	int flags;
 };
 
-inline WeaponSpreadStateModifier WeaponSpreadMakeModifier( float flMinSpreadAdd, float flMaxSpreadAdd, float flFocusRateAdd, float flSpreadBias )
+inline WeaponSpreadStateModifier WeaponSpreadMakeModifier( float flMinSpreadAdd, float flMaxSpreadAdd, float flFocusRateAdd, float flShotSpreadAddAdd )
 {
 	WeaponSpreadStateModifier modifier;
 	modifier.minSpreadAdd = flMinSpreadAdd;
 	modifier.maxSpreadAdd = flMaxSpreadAdd;
 	modifier.focusRateAdd = flFocusRateAdd;
-	modifier.spreadBias = flSpreadBias;
+	modifier.shotSpreadAddAdd = flShotSpreadAddAdd;
 	return modifier;
 }
 
@@ -101,9 +101,9 @@ inline WeaponSpreadTuning WeaponSpreadGetTuning( int iWeaponId )
 	{
 	case WEAPON_GLOCK:
 		return WeaponSpreadMakeTuning(
-			0.030f, 0.060f, 0.016f, 0.007f,
-			WeaponSpreadMakeModifier( 0.0f, 0.015f, -0.006f, 0.020f ),
-			WeaponSpreadMakeModifier( -0.030f, -0.042f, 0.010f, 0.0f ),
+			0.030f, 0.060f, 0.016f, 0.015f,
+			WeaponSpreadMakeModifier( 0.030f, 0.030f, -0.006f, 0.020f ),
+			WeaponSpreadMakeModifier( -0.028f, -0.030f, 0.010f, 0.015f ),
 			WEAPON_SPREAD_DYNAMIC_CROSSHAIR );
 
 	case WEAPON_PYTHON:
@@ -152,8 +152,8 @@ inline WeaponSpreadTuning WeaponSpreadGetTuning( int iWeaponId )
 	case WEAPON_TAURUS:
 		return WeaponSpreadMakeTuning(
 			0.020f, 0.045f, 0.012f, 0.006f,
-			WeaponSpreadMakeModifier( 0.0f, 0.015f, -0.004f, 0.018f ),
-			WeaponSpreadMakeModifier( -0.020f, -0.030f, 0.008f, 0.0f ),
+			WeaponSpreadMakeModifier( 0.020f, 0.045f, -0.004f, 0.024f ),
+			WeaponSpreadMakeModifier( -0.020f, -0.025f, 0.008f, 0.014f ),
 			WEAPON_SPREAD_DYNAMIC_CROSSHAIR );
 
 	case WEAPON_CHAINGUN:
@@ -208,24 +208,22 @@ inline float WeaponSpreadGetEffectiveFocusRate( const WeaponSpreadTuning& tuning
 	return WeaponSpreadMax( flFocusRate, 0.0f );
 }
 
-inline float WeaponSpreadGetStateBias( const WeaponSpreadTuning& tuning, bool bInADS, bool bSprinting )
+inline float WeaponSpreadGetEffectiveShotSpreadAdd( const WeaponSpreadTuning& tuning, bool bInADS, bool bSprinting )
 {
-	float flSpreadBias = 0.0f;
+	float flShotSpreadAdd = tuning.shotSpreadAdd;
 
 	if( bSprinting )
-		flSpreadBias += tuning.sprint.spreadBias;
+		flShotSpreadAdd += tuning.sprint.shotSpreadAddAdd;
 
 	if( bInADS )
-		flSpreadBias += tuning.ads.spreadBias;
+		flShotSpreadAdd += tuning.ads.shotSpreadAddAdd;
 
-	return flSpreadBias;
+	return WeaponSpreadMax( flShotSpreadAdd, 0.0f );
 }
 
 inline float WeaponSpreadGetBaseMinForState( const WeaponSpreadTuning& tuning, bool bInADS, bool bSprinting )
 {
-	const float flEffectiveMinSpread = WeaponSpreadGetEffectiveMin( tuning, bInADS, bSprinting );
-	const float flSpreadBias = WeaponSpreadGetStateBias( tuning, bInADS, bSprinting );
-	return WeaponSpreadMax( flEffectiveMinSpread - flSpreadBias, 0.0f );
+	return WeaponSpreadGetEffectiveMin( tuning, bInADS, bSprinting );
 }
 
 inline float WeaponSpreadRecoverBase( float flBaseSpread, float flDeltaTime, const WeaponSpreadTuning& tuning, bool bInADS, bool bSprinting )
@@ -242,10 +240,7 @@ inline float WeaponSpreadRecoverBase( float flBaseSpread, float flDeltaTime, con
 
 inline float WeaponSpreadGetBaseMaxForState( const WeaponSpreadTuning& tuning, bool bInADS, bool bSprinting )
 {
-	const float flBaseMinSpread = WeaponSpreadGetBaseMinForState( tuning, bInADS, bSprinting );
-	const float flEffectiveMaxSpread = WeaponSpreadGetEffectiveMax( tuning, bInADS, bSprinting );
-	const float flSpreadBias = WeaponSpreadGetStateBias( tuning, bInADS, bSprinting );
-	return WeaponSpreadMax( flBaseMinSpread, flEffectiveMaxSpread - flSpreadBias );
+	return WeaponSpreadGetEffectiveMax( tuning, bInADS, bSprinting );
 }
 
 inline float WeaponSpreadApplyShotKickToBase( float flBaseSpread, float flSpreadAdd, const WeaponSpreadTuning& tuning, bool bInADS, bool bSprinting )
@@ -265,7 +260,10 @@ inline float WeaponSpreadApplyShotKickToBase( float flBaseSpread, float flSpread
 
 inline float WeaponSpreadGetCurrent( float flBaseSpread, const WeaponSpreadTuning& tuning, bool bInADS, bool bSprinting )
 {
-	const float flEffectiveMinSpread = WeaponSpreadGetEffectiveMin( tuning, bInADS, bSprinting );
-	const float flSpreadBias = WeaponSpreadGetStateBias( tuning, bInADS, bSprinting );
-	return WeaponSpreadMax( flBaseSpread + flSpreadBias, flEffectiveMinSpread );
+	return WeaponSpreadMax( flBaseSpread, WeaponSpreadGetEffectiveMin( tuning, bInADS, bSprinting ) );
+}
+
+inline float WeaponSpreadGetBaseForCurrent( float flCurrentSpread, const WeaponSpreadTuning& tuning, bool bInADS, bool bSprinting )
+{
+	return WeaponSpreadMax( flCurrentSpread, WeaponSpreadGetEffectiveMin( tuning, bInADS, bSprinting ) );
 }
