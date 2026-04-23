@@ -64,6 +64,7 @@ void CWeaponEinarTaurus::Spawn()
 	m_fInADS = FALSE;
 	m_fADSMoveSlowApplied = FALSE;
 	m_flADSOldMaxSpeed = 0.0f;
+	ResetSpread();
 
 	m_iDefaultAmmo = TAURUS_DEFAULT_GIVE;
 
@@ -123,6 +124,9 @@ BOOL CWeaponEinarTaurus::Deploy()
 
 void CWeaponEinarTaurus::Holster( int skiplocal /*= 0*/ )
 {
+	if( !m_pPlayer )
+		return;
+
 	m_fInADS = FALSE;
 	if( m_fADSMoveSlowApplied )
 	{
@@ -168,7 +172,7 @@ void CWeaponEinarTaurus::SecondaryAttack()
 
 void CWeaponEinarTaurus::PrimaryAttack()
 {
-	TaurusFire( m_fInADS ? 0.0f : 0.02f, 0.25f, TRUE );
+	TaurusFire( 0.0f, 0.25f, TRUE );
 }
 
 void CWeaponEinarTaurus::TaurusFire( float flSpread, float flCycleTime, BOOL fUseAutoAim )
@@ -203,9 +207,11 @@ void CWeaponEinarTaurus::TaurusFire( float flSpread, float flCycleTime, BOOL fUs
 	Vector vecSrc = m_pPlayer->GetGunPosition();
 	Vector vecAiming = gpGlobals->v_forward;
 
-	Vector vecDir = m_pPlayer->FireBulletsPlayer( 1, vecSrc, vecAiming, Vector( flSpread, flSpread, flSpread ), 8192, BULLET_PLAYER_9MM, 0, 0, m_pPlayer->pev, m_pPlayer->random_seed );
+	flSpread = GetCurrentSpread();
+	m_pPlayer->FireBulletsPlayer( 1, vecSrc, vecAiming, Vector( flSpread, flSpread, flSpread ), 8192, BULLET_PLAYER_9MM, 0, 0, m_pPlayer->pev, m_pPlayer->random_seed );
+	ApplyShotSpreadKick();
 
-	PLAYBACK_EVENT_FULL( flags, m_pPlayer->edict(), m_usFireTaurus, 0.0, g_vecZero, g_vecZero, vecDir.x, vecDir.y, 0, 0, ( m_iClip == 0 ) ? 1 : 0, 0 );
+	PLAYBACK_EVENT_FULL( flags, m_pPlayer->edict(), m_usFireTaurus, 0.0, g_vecZero, g_vecZero, flSpread, flSpread, 0, 0, ( m_iClip == 0 ) ? 1 : 0, 0 );
 
 	if( !m_iClip && m_pPlayer->m_rgAmmo[m_iPrimaryAmmoType] <= 0 )
 		// HEV suit - indicate out of ammo condition

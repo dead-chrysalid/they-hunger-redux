@@ -43,6 +43,7 @@ void CWeaponEinarAP9::Spawn()
 	m_iDefaultAmmo = AP9_DEFAULT_GIVE;
 
 	m_iBurstShots = 0;
+	ResetSpread();
 
 	FallInit();// get ready to fall down.
 }
@@ -109,7 +110,7 @@ void CWeaponEinarAP9::SecondaryAttack()
 
 void CWeaponEinarAP9::PrimaryAttack()
 {
-	AP9Fire( 0.07f, 0.125f, TRUE );
+	AP9Fire( 0.0f, 0.125f, TRUE );
 }
 
 void CWeaponEinarAP9::AP9Fire( float flSpread, float flCycleTime, BOOL fUseAutoAim )
@@ -164,9 +165,11 @@ void CWeaponEinarAP9::AP9Fire( float flSpread, float flCycleTime, BOOL fUseAutoA
 		iBulletType = BULLET_PLAYER_9MM;
 	else
 		iBulletType = BULLET_PLAYER_MP5;
-	Vector vecDir = m_pPlayer->FireBulletsPlayer( 1, vecSrc, vecAiming, Vector( flSpread, flSpread, flSpread ), 8192, iBulletType, 0, 0, m_pPlayer->pev, m_pPlayer->random_seed );
+	flSpread = GetCurrentSpread();
+	m_pPlayer->FireBulletsPlayer( 1, vecSrc, vecAiming, Vector( flSpread, flSpread, flSpread ), 8192, iBulletType, 0, 0, m_pPlayer->pev, m_pPlayer->random_seed );
+	ApplyShotSpreadKick();
 
-	PLAYBACK_EVENT_FULL( flags, m_pPlayer->edict(), m_usFireAP9, 0.0, g_vecZero, g_vecZero, vecDir.x, vecDir.y, 0, 0, fUseAutoAim, 0 );
+	PLAYBACK_EVENT_FULL( flags, m_pPlayer->edict(), m_usFireAP9, 0.0, g_vecZero, g_vecZero, flSpread, flSpread, 0, 0, fUseAutoAim, 0 );
 
 	if( !m_iClip && m_pPlayer->m_rgAmmo[m_iPrimaryAmmoType] <= 0 )
 		// HEV suit - indicate out of ammo condition

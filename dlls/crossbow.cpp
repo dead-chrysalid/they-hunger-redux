@@ -339,6 +339,9 @@ void CCrossbow::Holster( int skiplocal /* = 0 */ )
 {
 	m_fInReload = FALSE;// cancel any reload in progress.
 
+	if( !m_pPlayer )
+		return;
+
 	// Cleanly exit ADS on holster.
 	if( m_fInADS )
 	{

@@ -80,6 +80,7 @@ void CWeaponEinarTFCSniper::Spawn()
 	m_flADSOldMaxSpeed = 0.0f;
 	m_fInZoom = 0;
 	m_flNextReload = 0.0f;
+	ResetSpread();
 
 	m_iDefaultAmmo = SNIPER_DEFAULT_GIVE;
 
@@ -123,6 +124,9 @@ BOOL CWeaponEinarTFCSniper::Deploy()
 void CWeaponEinarTFCSniper::Holster( int skiplocal /* = 0 */ )
 {
 	m_fInReload = FALSE;// cancel any reload in progress.
+
+	if( !m_pPlayer )
+		return;
 
 	// Cleanly exit ADS on holster.
 	if( m_fInADS )
@@ -184,31 +188,16 @@ void CWeaponEinarTFCSniper::PrimaryAttack()
 	if( g_pGameRules->IsMultiplayer() )
 #endif
 	{
-		if( m_fInZoom )
-		{
-			flSpread = 0.002f;
-			iDmg = 80;
-		}
-		else
-		{
-			flSpread = 0.07846f;
-			iDmg = 40;
-		}
+		iDmg = m_fInZoom ? 80 : 40;
 	}
 	else
 	{
-		if( m_fInZoom )
-		{
-			flSpread = 0.004f;
-		}
-		else
-		{
-			flSpread = 0.02f;
-		}
 		iDmg = 0;
 	}
 
-	Vector vecDir = m_pPlayer->FireBulletsPlayer( 1, vecSrc, vecAiming, Vector( flSpread, flSpread, flSpread ), 8192, BULLET_PLAYER_357, 0, 0, m_pPlayer->pev, m_pPlayer->random_seed );
+	flSpread = GetCurrentSpread();
+	m_pPlayer->FireBulletsPlayer( 1, vecSrc, vecAiming, Vector( flSpread, flSpread, flSpread ), 8192, BULLET_PLAYER_357, 0, 0, m_pPlayer->pev, m_pPlayer->random_seed );
+	ApplyShotSpreadKick();
 
         int flags;
 #if CLIENT_WEAPONS
@@ -217,7 +206,7 @@ void CWeaponEinarTFCSniper::PrimaryAttack()
 	flags = 0;
 #endif
 
-	PLAYBACK_EVENT_FULL( flags, m_pPlayer->edict(), m_usFireSniper, 0.0, g_vecZero, g_vecZero, vecDir.x, vecDir.y, 0, 0, m_fInZoom, 0 );
+	PLAYBACK_EVENT_FULL( flags, m_pPlayer->edict(), m_usFireSniper, 0.0, g_vecZero, g_vecZero, flSpread, flSpread, 0, 0, m_fInZoom, 0 );
 
 	if( !m_iClip && m_pPlayer->m_rgAmmo[m_iPrimaryAmmoType] <= 0 )
 		// HEV suit - indicate out of ammo condition

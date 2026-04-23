@@ -354,6 +354,8 @@ int CHud::Redraw( float flTime, int intermission )
 		}
 	}
 
+	gHUD.m_Ammo.DrawCrosshairOverlay();
+
 	return 1;
 }
 

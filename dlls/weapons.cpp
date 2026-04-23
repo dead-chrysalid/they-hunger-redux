@@ -54,6 +54,32 @@ extern int gmsgCurWeapon;
 MULTIDAMAGE gMultiDamage;
 
 #define TRACER_FREQ		4			// Tracers fire every fourth bullet
+#define WEAPON_SPREAD_RUNTIME_PLAYERS 33
+
+struct WeaponSpreadRuntimeState
+{
+	float flBase[MAX_WEAPONS];
+	float flLastUpdate[MAX_WEAPONS];
+};
+
+static WeaponSpreadRuntimeState g_WeaponSpreadRuntime[WEAPON_SPREAD_RUNTIME_PLAYERS];
+
+static WeaponSpreadRuntimeState *WeaponSpreadGetRuntimeState( const CBasePlayer *pPlayer )
+{
+	if( !pPlayer )
+		return NULL;
+
+	const int iPlayerIndex = ENTINDEX( ENT( pPlayer->pev ) );
+	if( iPlayerIndex < 1 || iPlayerIndex >= WEAPON_SPREAD_RUNTIME_PLAYERS )
+		return NULL;
+
+	return &g_WeaponSpreadRuntime[iPlayerIndex];
+}
+
+void WeaponSpreadResetAllRuntimeState( void )
+{
+	memset( g_WeaponSpreadRuntime, 0, sizeof( g_WeaponSpreadRuntime ) );
+}
 
 //=========================================================
 // MaxAmmoCarry - pass in a name and this function will tell
@@ -648,6 +674,8 @@ BOOL CanAttack( float attack_time, float curtime, BOOL isPredicted )
 
 void CBasePlayerWeapon::ItemPostFrame( void )
 {
+	UpdateSpreadRecovery();
+
 	if( ( m_fInReload ) && ( m_pPlayer->m_flNextAttack <= UTIL_WeaponTimeBase() ) )
 	{
 		// complete the reload. 
@@ -1055,6 +1083,122 @@ BOOL CBasePlayerWeapon::PlayEmptySound( void )
 void CBasePlayerWeapon::ResetEmptySound( void )
 {
 	m_iPlayEmptySound = 1;
+}
+
+const WeaponSpreadTuning& CBasePlayerWeapon::GetSpreadTuning( void ) const
+{
+	static const WeaponSpreadTuning s_NoTuning = WeaponSpreadGetTuning( WEAPON_NONE );
+	static WeaponSpreadTuning s_CurrentTuning = WeaponSpreadGetTuning( WEAPON_NONE );
+	const WeaponSpreadTuning tuning = WeaponSpreadGetTuning( m_iId );
+
+	if( tuning.flags == 0 )
+		return s_NoTuning;
+
+	s_CurrentTuning = tuning;
+	return s_CurrentTuning;
+}
+
+BOOL CBasePlayerWeapon::UsesDynamicCrosshair( void ) const
+{
+	return ( GetSpreadTuning().flags & WEAPON_SPREAD_DYNAMIC_CROSSHAIR ) != 0;
+}
+
+BOOL CBasePlayerWeapon::IsSpreadAiming( void ) const
+{
+	return m_pPlayer && m_pPlayer->m_iFOV != 0;
+}
+
+BOOL CBasePlayerWeapon::IsSpreadSprinting( void ) const
+{
+	if( !m_pPlayer )
+		return FALSE;
+
+	if( !( m_pPlayer->pev->button & IN_RUN ) )
+		return FALSE;
+
+	if( !( m_pPlayer->pev->flags & FL_ONGROUND ) || ( m_pPlayer->pev->flags & FL_DUCKING ) )
+		return FALSE;
+
+	return TRUE;
+}
+
+void CBasePlayerWeapon::ResetSpread( float flBaseSpread )
+{
+	if( !UsesDynamicCrosshair() )
+		return;
+
+	WeaponSpreadRuntimeState *pRuntime = WeaponSpreadGetRuntimeState( m_pPlayer );
+	if( !pRuntime || m_iId <= 0 || m_iId >= MAX_WEAPONS )
+		return;
+
+	const WeaponSpreadTuning& tuning = GetSpreadTuning();
+	const float flBaseMinSpread = WeaponSpreadMax( tuning.minSpread, 0.0f );
+	const float flBaseMaxSpread = WeaponSpreadMax( tuning.maxSpread, flBaseMinSpread );
+
+	if( flBaseSpread < 0.0f )
+		flBaseSpread = flBaseMinSpread;
+
+	pRuntime->flBase[m_iId] = WeaponSpreadClamp( flBaseSpread, flBaseMinSpread, flBaseMaxSpread );
+	pRuntime->flLastUpdate[m_iId] = gpGlobals ? gpGlobals->time : 0.0f;
+}
+
+void CBasePlayerWeapon::UpdateSpreadRecovery( void )
+{
+	if( !UsesDynamicCrosshair() || !gpGlobals )
+		return;
+
+	WeaponSpreadRuntimeState *pRuntime = WeaponSpreadGetRuntimeState( m_pPlayer );
+	if( !pRuntime || m_iId <= 0 || m_iId >= MAX_WEAPONS )
+		return;
+
+	const float flNow = gpGlobals->time;
+	float& flSpreadBase = pRuntime->flBase[m_iId];
+	float& flSpreadLastUpdate = pRuntime->flLastUpdate[m_iId];
+
+	if( flSpreadLastUpdate <= 0.0f || flSpreadLastUpdate > flNow )
+	{
+		ResetSpread( flSpreadBase );
+		return;
+	}
+
+	const WeaponSpreadTuning& tuning = GetSpreadTuning();
+	const float flDeltaTime = flNow - flSpreadLastUpdate;
+	flSpreadLastUpdate = flNow;
+	flSpreadBase = WeaponSpreadRecoverBase( flSpreadBase, flDeltaTime, tuning, IsSpreadAiming() != FALSE, IsSpreadSprinting() != FALSE );
+}
+
+float CBasePlayerWeapon::GetCurrentSpread( void )
+{
+	if( !UsesDynamicCrosshair() )
+		return 0.0f;
+
+	WeaponSpreadRuntimeState *pRuntime = WeaponSpreadGetRuntimeState( m_pPlayer );
+	if( !pRuntime || m_iId <= 0 || m_iId >= MAX_WEAPONS )
+		return 0.0f;
+
+	UpdateSpreadRecovery();
+	return WeaponSpreadGetCurrent( pRuntime->flBase[m_iId], GetSpreadTuning(), IsSpreadAiming() != FALSE, IsSpreadSprinting() != FALSE );
+}
+
+void CBasePlayerWeapon::ApplyShotSpreadKick( float flSpreadAdd )
+{
+	if( !UsesDynamicCrosshair() )
+		return;
+
+	WeaponSpreadRuntimeState *pRuntime = WeaponSpreadGetRuntimeState( m_pPlayer );
+	if( !pRuntime || m_iId <= 0 || m_iId >= MAX_WEAPONS )
+		return;
+
+	UpdateSpreadRecovery();
+
+	const WeaponSpreadTuning& tuning = GetSpreadTuning();
+	const bool bInADS = IsSpreadAiming() != FALSE;
+	const bool bSprinting = IsSpreadSprinting() != FALSE;
+
+	if( flSpreadAdd < 0.0f )
+		flSpreadAdd = tuning.shotSpreadAdd;
+
+	pRuntime->flBase[m_iId] = WeaponSpreadApplyShotKickToBase( pRuntime->flBase[m_iId], flSpreadAdd, tuning, bInADS, bSprinting );
 }
 
 //=========================================================

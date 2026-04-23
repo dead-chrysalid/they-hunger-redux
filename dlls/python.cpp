@@ -82,6 +82,7 @@ void CPython::Spawn()
 	m_fADSMoveSlowApplied = FALSE;
 	m_flADSOldMaxSpeed = 0.0f;
 	m_flSoundDelay = 0;
+	ResetSpread();
 
 	FallInit();// get ready to fall down.
 }
@@ -136,6 +137,9 @@ BOOL CPython::Deploy()
 void CPython::Holster( int skiplocal /* = 0 */ )
 {
 	m_fInReload = FALSE;// cancel any reload in progress.
+
+	if( !m_pPlayer )
+		return;
 
 	m_fInADS = FALSE;
 	if( m_fADSMoveSlowApplied )
@@ -223,11 +227,9 @@ void CPython::PrimaryAttack()
 	Vector vecSrc = m_pPlayer->GetGunPosition();
 	Vector vecAiming = m_pPlayer->GetAutoaimVector( AUTOAIM_10DEGREES );
 
-	// Tighter cone when ADS
-	Vector vecCone = m_fInADS ? VECTOR_CONE_1DEGREES : Vector( 0.00873f, 0.00873f, 0.00873f );
-
-	Vector vecDir;
-	vecDir = m_pPlayer->FireBulletsPlayer( 1, vecSrc, vecAiming, vecCone, 8192, BULLET_PLAYER_357, 0, 0, m_pPlayer->pev, m_pPlayer->random_seed );
+	const float flSpread = GetCurrentSpread();
+	m_pPlayer->FireBulletsPlayer( 1, vecSrc, vecAiming, Vector( flSpread, flSpread, flSpread ), 8192, BULLET_PLAYER_357, 0, 0, m_pPlayer->pev, m_pPlayer->random_seed );
+	ApplyShotSpreadKick();
 
 	int flags;
 #if CLIENT_WEAPONS
@@ -235,7 +237,7 @@ void CPython::PrimaryAttack()
 #else
 	flags = 0;
 #endif
-	PLAYBACK_EVENT_FULL( flags, m_pPlayer->edict(), m_usFirePython, 0.0, g_vecZero, g_vecZero, vecDir.x, vecDir.y, 0, 0, 0, 0 );
+	PLAYBACK_EVENT_FULL( flags, m_pPlayer->edict(), m_usFirePython, 0.0, g_vecZero, g_vecZero, flSpread, flSpread, 0, 0, 0, 0 );
 
 	if( !m_iClip && m_pPlayer->m_rgAmmo[m_iPrimaryAmmoType] <= 0 )
 		// HEV suit - indicate out of ammo condition

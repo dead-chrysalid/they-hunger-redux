@@ -51,6 +51,7 @@ void CShotgun::Spawn()
 	m_fInADS = FALSE;
 	m_fADSMoveSlowApplied = FALSE;
 	m_flADSOldMaxSpeed = 0.0f;
+	ResetSpread();
 	SET_MODEL( ENT( pev ), "models/w_shotgun.mdl" );
 
 	m_iDefaultAmmo = SHOTGUN_DEFAULT_GIVE;
@@ -130,6 +131,9 @@ BOOL CShotgun::Deploy()
 
 void CShotgun::Holster( int skiplocal /*= 0*/ )
 {
+	if( !m_pPlayer )
+		return;
+
 	m_pPlayer->m_flNextAttack = UTIL_WeaponTimeBase() + 0.5f;
 	m_fInADS = FALSE;
 	if( m_fADSMoveSlowApplied )
@@ -177,24 +181,11 @@ void CShotgun::PrimaryAttack()
 
 	Vector vecSrc = m_pPlayer->GetGunPosition();
 	Vector vecAiming = m_pPlayer->GetAutoaimVector( AUTOAIM_5DEGREES );
+	const float flSpread = GetCurrentSpread();
+	m_pPlayer->FireBulletsPlayer( 6, vecSrc, vecAiming, Vector( flSpread, flSpread, flSpread ), 2048, BULLET_PLAYER_BUCKSHOT, 0, 0, m_pPlayer->pev, m_pPlayer->random_seed );
+	ApplyShotSpreadKick();
 
-	Vector vecDir;
-
-#if CLIENT_DLL
-	if( bIsMultiplayer() )
-#else
-	if( g_pGameRules->IsMultiplayer() )
-#endif
-	{
-		vecDir = m_pPlayer->FireBulletsPlayer( 4, vecSrc, vecAiming, m_fInADS ? VECTOR_CONE_5DEGREES : VECTOR_CONE_DM_SHOTGUN, 2048, BULLET_PLAYER_BUCKSHOT, 0, 0, m_pPlayer->pev, m_pPlayer->random_seed );
-	}
-	else
-	{
-		// regular old, untouched spread. 
-		vecDir = m_pPlayer->FireBulletsPlayer( 6, vecSrc, vecAiming, m_fInADS ? VECTOR_CONE_5DEGREES : VECTOR_CONE_10DEGREES, 2048, BULLET_PLAYER_BUCKSHOT, 0, 0, m_pPlayer->pev, m_pPlayer->random_seed );
-	}
-
-	PLAYBACK_EVENT_FULL( flags, m_pPlayer->edict(), m_usSingleFire, 0.0, g_vecZero, g_vecZero, vecDir.x, vecDir.y, 0, 0, 0, 0 );
+	PLAYBACK_EVENT_FULL( flags, m_pPlayer->edict(), m_usSingleFire, 0.0, g_vecZero, g_vecZero, flSpread, flSpread, 0, 0, 0, 0 );
 
 	if( !m_iClip && m_pPlayer->m_rgAmmo[m_iPrimaryAmmoType] <= 0 )
 		// HEV suit - indicate out of ammo condition

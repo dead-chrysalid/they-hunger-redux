@@ -704,6 +704,7 @@ void ClientUserInfoChanged( edict_t *pEntity, char *infobuffer )
 }
 
 static int g_serveractive = 0;
+extern void WeaponSpreadResetAllRuntimeState( void );
 
 void ServerDeactivate( void )
 {
@@ -720,6 +721,7 @@ void ServerDeactivate( void )
 
 	// Peform any shutdown operations here...
 	//
+	WeaponSpreadResetAllRuntimeState();
 }
 
 void ServerActivate( edict_t *pEdictList, int edictCount, int clientMax )
@@ -731,6 +733,7 @@ void ServerActivate( edict_t *pEdictList, int edictCount, int clientMax )
 
 	// Every call to ServerActivate should be matched by a call to ServerDeactivate
 	g_serveractive = 1;
+	WeaponSpreadResetAllRuntimeState();
 
 	// Clients have not been initialized yet
 	for( i = 0; i < edictCount; i++ )

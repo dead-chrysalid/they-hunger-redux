@@ -52,6 +52,7 @@ void CGlock::Spawn()
 	m_fInADS = FALSE;
 	m_fADSMoveSlowApplied = FALSE;
 	m_flADSOldMaxSpeed = 0.0f;
+	ResetSpread();
 
 	pev->body = 0;
 	SET_MODEL( ENT( pev ), GLOCK_MODEL_DEFAULT );
@@ -126,6 +127,9 @@ BOOL CGlock::Deploy()
 
 void CGlock::Holster( int skiplocal /*= 0*/ )
 {
+	if( !m_pPlayer )
+		return;
+
 	m_pPlayer->m_flNextAttack = UTIL_WeaponTimeBase() + 0.5f;
 	SendWeaponAnim( GLOCK_HOLSTER );
 	m_fInADS = FALSE;
@@ -173,7 +177,7 @@ void CGlock::SecondaryAttack()
 
 void CGlock::PrimaryAttack()
 {
-	GlockFire( m_fInADS ? 0.0f : 0.03f, m_fInADS ? 0.4f : 0.3f, FALSE );
+	GlockFire( 0.0f, m_fInADS ? 0.4f : 0.3f, FALSE );
 }
 
 void CGlock::GlockFire( float flSpread, float flCycleTime, BOOL fUseAutoAim )
@@ -216,10 +220,11 @@ void CGlock::GlockFire( float flSpread, float flCycleTime, BOOL fUseAutoAim )
 		vecAiming = gpGlobals->v_forward;
 	}
 
-	Vector vecDir;
-	vecDir = m_pPlayer->FireBulletsPlayer( 1, vecSrc, vecAiming, Vector( flSpread, flSpread, flSpread ), 8192, BULLET_PLAYER_9MM, 0, 0, m_pPlayer->pev, m_pPlayer->random_seed );
+	flSpread = GetCurrentSpread();
+	m_pPlayer->FireBulletsPlayer( 1, vecSrc, vecAiming, Vector( flSpread, flSpread, flSpread ), 8192, BULLET_PLAYER_9MM, 0, 0, m_pPlayer->pev, m_pPlayer->random_seed );
+	ApplyShotSpreadKick();
 
-	PLAYBACK_EVENT_FULL( flags, m_pPlayer->edict(), fUseAutoAim ? m_usFireGlock1 : m_usFireGlock2, 0.0, g_vecZero, g_vecZero, vecDir.x, vecDir.y, 0, 0, ( m_iClip == 0 ) ? 1 : 0, 0 );
+	PLAYBACK_EVENT_FULL( flags, m_pPlayer->edict(), fUseAutoAim ? m_usFireGlock1 : m_usFireGlock2, 0.0, g_vecZero, g_vecZero, flSpread, flSpread, 0, 0, ( m_iClip == 0 ) ? 1 : 0, 0 );
 
 	m_flNextPrimaryAttack = m_flNextSecondaryAttack = UTIL_WeaponTimeBase() + flCycleTime;
 

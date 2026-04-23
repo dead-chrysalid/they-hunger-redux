@@ -30,6 +30,7 @@
 #include "event_api.h"
 #include "event_args.h"
 #include "in_defs.h"
+#include "../game_shared/weapon_spread_shared.h"
 
 #include <string.h>
 
@@ -496,6 +497,9 @@ static void EV_FireGlock_Impl( event_args_t *args )
 	VectorCopy( forward, vecAiming );
 
 	EV_HLDM_FireBullets( idx, forward, right, up, 1, vecSrc, vecAiming, 8192, BULLET_PLAYER_9MM, 0, &g_tracerCount[idx - 1], args->fparam1, args->fparam2 );
+
+	if( EV_IsLocal( idx ) )
+		gHUD.m_Ammo.NotifyWeaponFired( WEAPON_GLOCK, args->fparam1 );
 }
 
 void EV_FireGlock1( event_args_t *args )
@@ -555,6 +559,9 @@ void EV_FireGlock2( event_args_t *args )
 	VectorCopy( forward, vecAiming );
 
 	EV_HLDM_FireBullets( idx, forward, right, up, 1, vecSrc, vecAiming, 8192, BULLET_PLAYER_9MM, 0, &g_tracerCount[idx - 1], args->fparam1, args->fparam2 );
+
+	if( EV_IsLocal( idx ) )
+		gHUD.m_Ammo.NotifyWeaponFired( WEAPON_GLOCK, args->fparam1 );
 }
 //======================
 //	   GLOCK END
@@ -610,12 +617,15 @@ void EV_FireShotGunDouble( event_args_t *args )
 
 	if( gEngfuncs.GetMaxClients() > 1 )
 	{
-		EV_HLDM_FireBullets( idx, forward, right, up, 8, vecSrc, vecAiming, 2048, BULLET_PLAYER_BUCKSHOT, 0, &g_tracerCount[idx - 1], 0.17365, 0.04362 );
+		EV_HLDM_FireBullets( idx, forward, right, up, 8, vecSrc, vecAiming, 2048, BULLET_PLAYER_BUCKSHOT, 0, &g_tracerCount[idx - 1], args->fparam1, args->fparam2 );
 	}
 	else
 	{
-		EV_HLDM_FireBullets( idx, forward, right, up, 12, vecSrc, vecAiming, 2048, BULLET_PLAYER_BUCKSHOT, 0, &g_tracerCount[idx - 1], 0.08716, 0.08716 );
+		EV_HLDM_FireBullets( idx, forward, right, up, 12, vecSrc, vecAiming, 2048, BULLET_PLAYER_BUCKSHOT, 0, &g_tracerCount[idx - 1], args->fparam1, args->fparam2 );
 	}
+
+	if( EV_IsLocal( idx ) )
+		gHUD.m_Ammo.NotifyWeaponFired( WEAPON_SHOTGUN, args->fparam1 );
 }
 
 void EV_FireShotGunSingle( event_args_t *args )
@@ -661,12 +671,15 @@ void EV_FireShotGunSingle( event_args_t *args )
 
 	if( gEngfuncs.GetMaxClients() > 1 )
 	{
-		EV_HLDM_FireBullets( idx, forward, right, up, 4, vecSrc, vecAiming, 2048, BULLET_PLAYER_BUCKSHOT, 0, &g_tracerCount[idx - 1], 0.08716, 0.04362 );
+		EV_HLDM_FireBullets( idx, forward, right, up, 4, vecSrc, vecAiming, 2048, BULLET_PLAYER_BUCKSHOT, 0, &g_tracerCount[idx - 1], args->fparam1, args->fparam2 );
 	}
 	else
 	{
-		EV_HLDM_FireBullets( idx, forward, right, up, 6, vecSrc, vecAiming, 2048, BULLET_PLAYER_BUCKSHOT, 0, &g_tracerCount[idx - 1], 0.08716, 0.08716 );
+		EV_HLDM_FireBullets( idx, forward, right, up, 6, vecSrc, vecAiming, 2048, BULLET_PLAYER_BUCKSHOT, 0, &g_tracerCount[idx - 1], args->fparam1, args->fparam2 );
 	}
+
+	if( EV_IsLocal( idx ) )
+		gHUD.m_Ammo.NotifyWeaponFired( WEAPON_SHOTGUN, args->fparam1 );
 }
 //======================
 //	   SHOTGUN END
@@ -724,6 +737,9 @@ void EV_FireMP5( event_args_t *args )
 	VectorCopy( forward, vecAiming );
 
 	EV_HLDM_FireBullets( idx, forward, right, up, 1, vecSrc, vecAiming, 8192, BULLET_PLAYER_MP5, 2, &g_tracerCount[idx - 1], args->fparam1, args->fparam2 );
+
+	if( EV_IsLocal( idx ) )
+		gHUD.m_Ammo.NotifyWeaponFired( WEAPON_MP5, args->fparam1 );
 }
 
 //======================
@@ -774,6 +790,9 @@ void EV_FirePython( event_args_t *args )
 	VectorCopy( forward, vecAiming );
 
 	EV_HLDM_FireBullets( idx, forward, right, up, 1, vecSrc, vecAiming, 8192, BULLET_PLAYER_357, 0, &g_tracerCount[idx - 1], args->fparam1, args->fparam2 );
+
+	if( EV_IsLocal( idx ) )
+		gHUD.m_Ammo.NotifyWeaponFired( WEAPON_PYTHON, args->fparam1 );
 }
 //======================
 //	    PHYTON END 
@@ -1243,9 +1262,6 @@ void EV_FireAP9( event_args_t *args )
 	int shell;
 	vec3_t vecSrc, vecAiming;
 	vec3_t up, right, forward;
-	float flSpread;
-	int autoaim = args->bparam1;
-
 	idx = args->entindex;
 	VectorCopy( args->origin, origin );
 	VectorCopy( args->angles, angles );
@@ -1272,16 +1288,17 @@ void EV_FireAP9( event_args_t *args )
 	EV_GetGunPosition( args, vecSrc, origin );
 	VectorCopy( forward, vecAiming );
 
-	flSpread = autoaim ? 0.07f : 0.035f;
-
 	if( gEngfuncs.GetMaxClients() > 1 )
 	{
-		EV_HLDM_FireBullets( idx, forward, right, up, 1, vecSrc, vecAiming, 8192, BULLET_PLAYER_9MM, 0, &g_tracerCount[idx-1], flSpread, flSpread );
+		EV_HLDM_FireBullets( idx, forward, right, up, 1, vecSrc, vecAiming, 8192, BULLET_PLAYER_9MM, 0, &g_tracerCount[idx-1], args->fparam1, args->fparam2 );
 	}
 	else
 	{
-		EV_HLDM_FireBullets( idx, forward, right, up, 1, vecSrc, vecAiming, 8192, BULLET_PLAYER_MP5, 0, &g_tracerCount[idx-1], flSpread, flSpread );
+		EV_HLDM_FireBullets( idx, forward, right, up, 1, vecSrc, vecAiming, 8192, BULLET_PLAYER_MP5, 0, &g_tracerCount[idx-1], args->fparam1, args->fparam2 );
 	}
+
+	if( EV_IsLocal( idx ) )
+		gHUD.m_Ammo.NotifyWeaponFired( WEAPON_AP9, args->fparam1 );
 }
 //======================
 //	    AP9 END
@@ -1338,6 +1355,9 @@ void EV_FireTaurus( event_args_t *args )
 	VectorCopy( forward, vecAiming );
 
 	EV_HLDM_FireBullets( idx, forward, right, up, 1, vecSrc, vecAiming, 8192, BULLET_PLAYER_9MM, 0, 0, args->fparam1, args->fparam2 );
+
+	if( EV_IsLocal( idx ) )
+		gHUD.m_Ammo.NotifyWeaponFired( WEAPON_TAURUS, args->fparam1 );
 }
 //======================
 //	    TAURUS END
@@ -1360,8 +1380,6 @@ void EV_FireSniper( event_args_t *args )
 	vec3_t origin;
 	vec3_t angles;
 	vec3_t velocity;
-	float flSpread;
-
 	vec3_t vecSrc, vecAiming;
 	vec3_t up, right, forward;
 
@@ -1369,8 +1387,6 @@ void EV_FireSniper( event_args_t *args )
 	VectorCopy( args->origin, origin );
 	VectorCopy( args->angles, angles );
 	VectorCopy( args->velocity, velocity );
-	int scope = args->bparam1;
-
 	AngleVectors( angles, forward, right, up );
 
 	if( EV_IsLocal( idx ) )
@@ -1388,11 +1404,10 @@ void EV_FireSniper( event_args_t *args )
 
 	VectorCopy( forward, vecAiming );
 
-	if( gEngfuncs.GetMaxClients() > 1 )
-		flSpread = scope ? 0.002 : 0.07846;
-	else
-		flSpread = scope ? 0.004 : 0.08716;
-	EV_HLDM_FireBullets( idx, forward, right, up, 1, vecSrc, vecAiming, 8192, BULLET_PLAYER_357, 0, 0, flSpread, flSpread );
+	EV_HLDM_FireBullets( idx, forward, right, up, 1, vecSrc, vecAiming, 8192, BULLET_PLAYER_357, 0, 0, args->fparam1, args->fparam2 );
+
+	if( EV_IsLocal( idx ) )
+		gHUD.m_Ammo.NotifyWeaponFired( WEAPON_SNIPER, args->fparam1 );
 }
 //======================
 //	SNIPER END
@@ -1420,8 +1435,6 @@ void EV_FireSniper2( event_args_t *args )
 	vec3_t origin;
 	vec3_t angles;
 	vec3_t velocity;
-	float flSpread;
-
 	vec3_t vecSrc, vecAiming;
 	vec3_t up, right, forward;
 
@@ -1429,8 +1442,6 @@ void EV_FireSniper2( event_args_t *args )
 	VectorCopy( args->origin, origin );
 	VectorCopy( args->angles, angles );
 	VectorCopy( args->velocity, velocity );
-	int scope = args->bparam1;
-
 	AngleVectors( angles, forward, right, up );
 
 	if( EV_IsLocal( idx ) )
@@ -1448,11 +1459,10 @@ void EV_FireSniper2( event_args_t *args )
 
 	VectorCopy( forward, vecAiming );
 
-	if( gEngfuncs.GetMaxClients() > 1 )
-		flSpread = scope ? 0.002f : 0.07846f;
-	else
-		flSpread = scope ? 0.004f : 0.08716f;
-	EV_HLDM_FireBullets( idx, forward, right, up, 1, vecSrc, vecAiming, 8192, BULLET_PLAYER_357, 0, 0, flSpread, flSpread );
+	EV_HLDM_FireBullets( idx, forward, right, up, 1, vecSrc, vecAiming, 8192, BULLET_PLAYER_357, 0, 0, args->fparam1, args->fparam2 );
+
+	if( EV_IsLocal( idx ) )
+		gHUD.m_Ammo.NotifyWeaponFired( WEAPON_TFCSNIPER, args->fparam1 );
 }
 
 //======================
@@ -1511,7 +1521,6 @@ void EV_FireChaingun2( event_args_t *args )
 	vec3_t ShellVelocity;
 	vec3_t ShellOrigin;
 	int shell, iClipNotEmpty;
-	float flSpread;
 	int iBulletsCount;
 	vec3_t vecSrc, vecAiming;
 	vec3_t up, right, forward;
@@ -1545,8 +1554,10 @@ void EV_FireChaingun2( event_args_t *args )
 	VectorCopy( forward, vecAiming );
 
 	iBulletsCount = iClipNotEmpty ? 4 : 2;
-	flSpread = ( gEngfuncs.GetMaxClients() > 1 ) ? 0.15 : 0.1;
-	EV_HLDM_FireBullets( idx, forward, right, up, iBulletsCount, vecSrc, vecAiming, 8192, BULLET_PLAYER_MP5, 0, &g_tracerCount[idx - 1], flSpread, flSpread );
+	EV_HLDM_FireBullets( idx, forward, right, up, iBulletsCount, vecSrc, vecAiming, 8192, BULLET_PLAYER_MP5, 0, &g_tracerCount[idx - 1], args->fparam1, args->fparam2 );
+
+	if( EV_IsLocal( idx ) )
+		gHUD.m_Ammo.NotifyWeaponFired( WEAPON_CHAINGUN, args->fparam1 );
 }
 //======================
 //	 CHAINGUN END

@@ -17,6 +17,7 @@
 #define WEAPONS_H
 
 #include "effects.h"
+#include "../game_shared/weapon_spread_shared.h"
 
 class CBasePlayer;
 extern int gmsgWeapPickup;
@@ -357,6 +358,15 @@ public:
 	virtual BOOL ShouldWeaponIdle( void ) {return FALSE; };
 	virtual void Holster( int skiplocal = 0 );
 	virtual BOOL UseDecrement( void ) { return FALSE; };
+
+	void UpdateSpreadRecovery( void );
+	void ResetSpread( float flBaseSpread = -1.0f );
+	void ApplyShotSpreadKick( float flSpreadAdd = -1.0f );
+	float GetCurrentSpread( void );
+	const WeaponSpreadTuning& GetSpreadTuning( void ) const;
+	BOOL UsesDynamicCrosshair( void ) const;
+	BOOL IsSpreadAiming( void ) const;
+	BOOL IsSpreadSprinting( void ) const;
 
 	int	PrimaryAmmoIndex(); 
 	int	SecondaryAmmoIndex(); 

@@ -117,6 +117,8 @@ public:
 	int MsgFunc_WeapPickup( const char *pszName, int iSize, void *pbuf );
 	int MsgFunc_ItemPickup( const char *pszName, int iSize, void *pbuf );
 	int MsgFunc_HideWeapon( const char *pszName, int iSize, void *pbuf );
+	void NotifyWeaponFired( int iWeaponId, float flShotSpread );
+	void DrawCrosshairOverlay( void );
 
 	void SlotInput( int iSlot );
 	void _cdecl UserCmd_Slot1( void );
@@ -134,6 +136,8 @@ public:
 	void _cdecl UserCmd_PrevWeapon( void );
 
 private:
+	void UpdateWeaponSpread( int iWeaponId, float flNow );
+	float GetWeaponSpread( int iWeaponId, float flNow );
 	float m_fFade;
 	RGBA  m_rgba;
 	WEAPON *m_pWeapon;
@@ -142,6 +146,8 @@ private:
 
 	HSPRITE m_hDot;
 	wrect_t m_rcDot;
+	float m_flSpreadBase[MAX_WEAPONS];
+	float m_flSpreadLastUpdate[MAX_WEAPONS];
 };
 
 //

@@ -47,6 +47,7 @@ void CWeaponEinarChaingun::Spawn()
 
 	m_fInAttack = 0;
 	m_fInSpecialReload = 0;
+	ResetSpread();
 
 	FallInit();// get ready to fall down.
 }
@@ -148,13 +149,11 @@ void CWeaponEinarChaingun::PrimaryAttack()
 			if( !g_pGameRules->IsMultiplayer() )
 #endif
 			{
-				// single player spread
-				Fire( 0.1, 0.1, FALSE );
+				Fire( 0.0f, 0.1f, FALSE );
 			}
 			else
 			{
-				// optimized multiplayer. Widened to make it easier to hit a moving player
-				Fire( 0.15, 0.15, FALSE );
+				Fire( 0.0f, 0.15f, FALSE );
 			}
 		}
 	}
@@ -210,9 +209,11 @@ void CWeaponEinarChaingun::Fire( float flSpread, float flCycleTime, BOOL fUseAut
 
 	Vector vecSrc = m_pPlayer->GetGunPosition();
 	Vector vecAiming = gpGlobals->v_forward;
-	Vector vecDir = m_pPlayer->FireBulletsPlayer( iClipNotEmpty ? 4 : 2, vecSrc, vecAiming, Vector( flSpread, flSpread, flSpread ), 8192, BULLET_PLAYER_MP5, 0, 0, m_pPlayer->pev, m_pPlayer->random_seed );
+	flSpread = GetCurrentSpread();
+	m_pPlayer->FireBulletsPlayer( iClipNotEmpty ? 4 : 2, vecSrc, vecAiming, Vector( flSpread, flSpread, flSpread ), 8192, BULLET_PLAYER_MP5, 0, 0, m_pPlayer->pev, m_pPlayer->random_seed );
+	ApplyShotSpreadKick();
 
-	PLAYBACK_EVENT_FULL( 0, m_pPlayer->edict(), m_usFireChaingun2, 0.0, g_vecZero, g_vecZero, vecDir.x, vecDir.y, 0, 0, iClipNotEmpty, 0 );
+	PLAYBACK_EVENT_FULL( 0, m_pPlayer->edict(), m_usFireChaingun2, 0.0, g_vecZero, g_vecZero, flSpread, flSpread, 0, 0, iClipNotEmpty, 0 );
 
 	m_flNextPrimaryAttack = UTIL_WeaponTimeBase() + flCycleTime;
 
