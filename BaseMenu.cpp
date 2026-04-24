@@ -34,6 +34,9 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 cvar_t		*ui_showmodels;
 cvar_t		*ui_show_window_stack;
+
+static bool uiBackgroundMapPending = true;
+static bool uiStartupMusicPending = true;
 cvar_t		*ui_borderclip;
 cvar_t		*ui_language;
 
@@ -58,7 +61,7 @@ const char	*uiSounds[] = {
 	"media/launch_deny2.wav",
 	"media/launch_select1.wav",
 	"media/launch_deny1.wav",
-	"",
+	"media/launch_glow1.wav",
 	""
 };
 
@@ -565,11 +568,10 @@ UI_StartBackGroundMap
 */
 bool UI_StartBackGroundMap( void )
 {
-	static bool	first = TRUE;
+	if( !uiBackgroundMapPending )
+		return FALSE;
 
-	if( !first ) return FALSE;
-
-	first = FALSE;
+	uiBackgroundMapPending = false;
 
 	// some map is already running
 	if( !uiStatic.bgmapcount || CL_IsActive() || gpGlobals->demoplayback )
@@ -585,6 +587,13 @@ bool UI_StartBackGroundMap( void )
 	EngFuncs::ClientCmd( FALSE, cmd );
 
 	return TRUE;
+}
+
+void UI_ResetTitleScreenStartup( void )
+{
+	uiStatic.firstDraw = true;
+	uiBackgroundMapPending = true;
+	uiStartupMusicPending = true;
 }
 
 // =====================================================================
@@ -669,15 +678,12 @@ void UI_UpdateMenu( float flTime )
 		if( UI_StartBackGroundMap( )) return;
 
 		uiStatic.firstDraw = false;
-		static int first = TRUE;
-                    
-		if( first )
-		{
-			// if game was launched with commandline e.g. +map or +load ignore the music
-			if( !CL_IsActive( ))
-				EngFuncs::PlayBackgroundTrack( "gamestartup", "gamestartup" );
-			first = FALSE;
-		}
+
+		// if game was launched with commandline e.g. +map or +load ignore the music
+		if( uiStartupMusicPending && !CL_IsActive( ))
+			EngFuncs::PlayBackgroundTrack( "gamestartup", "gamestartup" );
+
+		uiStartupMusicPending = false;
 	}
 
 	// draw cursor

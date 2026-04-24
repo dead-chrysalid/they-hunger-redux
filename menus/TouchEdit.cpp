@@ -88,7 +88,6 @@ bool CMenuTouchEdit::KeyDown( int key )
 	if( UI::Key::IsEscape( key ) )
 	{
 		Hide();
-		PlayLocalSound( uiStatic.sounds[SND_OUT] );
 		return true;
 	}
 	return false;

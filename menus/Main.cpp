@@ -48,15 +48,6 @@ public:
 
 	bool KeyDown( int key ) override;
 
-#if XASH_RAYTRACING
-    void Draw() override
-    {
-        rt_isdrawing_main = true;
-		CMenuFramework::Draw();
-        rt_isdrawing_main = false;
-    }
-#endif
-
 private:
 	void _Init() override;
 	void _VidInit( ) override;
@@ -125,13 +116,17 @@ void CMenuMain::QuitDialog(void *pExtra)
 void CMenuMain::DisconnectCb()
 {
 	EngFuncs::ClientCmd( FALSE, "disconnect\n" );
+	UI_ResetTitleScreenStartup();
 	VidInit( false );
 }
 
 void CMenuMain::DisconnectDialogCb()
 {
 	dialog.onPositive = VoidCb( &CMenuMain::DisconnectCb );
-	dialog.SetMessage( L( "Really disconnect?" ) );
+	if( gpGlobals->maxClients < 2 )
+		dialog.SetMessage( L( "Quit to title?" ) );
+	else
+		dialog.SetMessage( L( "Really disconnect?" ) );
 	dialog.Show();
 }
 
@@ -263,10 +258,15 @@ void CMenuMain::VidInit( bool connected )
     bool isSingle = gpGlobals->maxClients < 2;
 
     bool showResume     = connected;
-    bool showDisconnect = connected && !isSingle;
+    bool showDisconnect = connected;
 
     resumeGame.SetVisibility( showResume );
     disconnect.SetVisibility( showDisconnect );
+
+	if( isSingle )
+		disconnect.SetNameAndStatus( L( "Quit to Title" ), L( "" ) );
+	else
+		disconnect.SetNameAndStatus( L( "GameUI_GameMenu_Disconnect" ), L( "" ) );
 
 	struct Offset
     {
