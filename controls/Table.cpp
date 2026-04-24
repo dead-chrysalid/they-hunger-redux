@@ -611,7 +611,6 @@ void CMenuTable::DrawLine( Point p, int line, uint textColor, bool forceCol, uin
 void CMenuTable::Draw()
 {
 	int i, y;
-	int selColor = PackRGB( 80, 56, 24 );
 	int upFocus, downFocus, scrollbarFocus;
 
 	// HACKHACK: recalc iNumRows, to be not greater than iNumItems
@@ -766,11 +765,11 @@ void CMenuTable::Draw()
 				else if( eFocusAnimation == QM_PULSEIFFOCUS )
 					color = PackAlpha( colorBase, 255 * (0.5f + 0.5f * sin( (float)uiStatic.realTime / UI_PULSE_DIVISOR )));
 
-				fillColor = selColor;
+				fillColor = uiTableSelectionColor;
 			}
 			else if( i == iHighlight )
 			{
-				fillColor = 0x80383838;
+				fillColor = uiTableHighlightColor;
 			}
 		}
 

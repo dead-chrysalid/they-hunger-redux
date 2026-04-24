@@ -73,10 +73,12 @@ unsigned int		uiInputFgColor      = 0xFF555555;	// 85,  85,  85,  255	// field, 
 unsigned int		uiColorWhite        = 0xFFFFFFFF;	// 255, 255, 255, 255	// useful for bitmaps
 unsigned int		uiColorDkGrey       = 0x80404040;	// 64,  64,  64,  255	// shadow and grayed items
 unsigned int		uiColorBlack        = 0x80000000;	//  0,   0,   0,  255	// some controls background
+unsigned int		uiTableSelectionColor = 0xFF503818;	// selected row fill for CMenuTable
+unsigned int		uiTableHighlightColor = 0x80383838;	// hovered row fill for CMenuTable
 unsigned int		uiColorConsole      = 0xFFF0B418;	// just for reference
 
 // color presets (this is nasty hack to allow color presets to part of text)
-const unsigned int g_iColorTable[8] =
+unsigned int g_iColorTable[8] =
 {
 0xFF000000, // black
 0xFFFF0000, // red
@@ -888,19 +890,97 @@ void UI_Precache( void )
 	}
 }
 
-void UI_ParseColor( char *&pfile, unsigned int *outColor )
+static bool UI_NextToken( char *&pfile, char *token, const size_t size, bool &hasPendingToken, char *pendingToken )
 {
-	int color[3] = { 0xFF, 0xFF, 0xFF };
+	if( hasPendingToken )
+	{
+		Q_strncpy( token, pendingToken, size );
+		hasPendingToken = false;
+		return true;
+	}
+
+	pfile = EngFuncs::COM_ParseFile( pfile, token, size );
+	return pfile != NULL;
+}
+
+static bool UI_IsNumericToken( const char *token )
+{
+	if( !token || !token[0] )
+		return false;
+
+	if( token[0] == '+' || token[0] == '-' )
+		token++;
+
+	if( !token[0] )
+		return false;
+
+	while( *token )
+	{
+		if( *token < '0' || *token > '9' )
+			return false;
+		token++;
+	}
+
+	return true;
+}
+
+static int UI_ParseColorTableIndex( const char *token )
+{
+	const char *num = NULL;
+
+	if( !strnicmp( token, "COLOR", 5 ))
+	{
+		num = token + 5;
+		if( *num == '_' )
+			num++;
+	}
+	else if( !strnicmp( token, "INLINE_COLOR_", 13 ))
+	{
+		num = token + 13;
+	}
+
+	if( !num || num[0] < '0' || num[0] > '7' || num[1] != '\0' )
+		return -1;
+
+	return num[0] - '0';
+}
+
+void UI_ParseColor( char *&pfile, unsigned int *outColor, bool &hasPendingToken, char *pendingToken )
+{
+	int color[4];
 	char token[1024];
+
+	UnpackRGBA( color[0], color[1], color[2], color[3], *outColor );
 
 	for( int i = 0; i < 3; i++ )
 	{
-		pfile = EngFuncs::COM_ParseFile( pfile, token, sizeof( token ));
-		if( !pfile ) break;
-		color[i] = atoi( token );
+		if( !UI_NextToken( pfile, token, sizeof( token ), hasPendingToken, pendingToken ))
+			return;
+
+		if( !UI_IsNumericToken( token ))
+		{
+			Q_strncpy( pendingToken, token, 1024 );
+			hasPendingToken = true;
+			return;
+		}
+
+		color[i] = bound( 0, atoi( token ), 255 );
 	}
 
-	*outColor = PackRGB( color[0], color[1], color[2] );
+	if( UI_NextToken( pfile, token, sizeof( token ), hasPendingToken, pendingToken ))
+	{
+		if( UI_IsNumericToken( token ))
+		{
+			color[3] = bound( 0, atoi( token ), 255 );
+		}
+		else
+		{
+			Q_strncpy( pendingToken, token, 1024 );
+			hasPendingToken = true;
+		}
+	}
+
+	*outColor = PackRGBA( color[0], color[1], color[2], color[3] );
 }
 
 void UI_ApplyCustomColors( void )
@@ -908,6 +988,9 @@ void UI_ApplyCustomColors( void )
 	char *afile = (char *)EngFuncs::COM_LoadFile( "gfx/shell/colors.lst" );
 	char *pfile = afile;
 	char token[1024];
+	char pendingToken[1024];
+	bool hasPendingToken = false;
+	bool colorTableOverride[8] = { false };
 
 	if( !afile )
 	{
@@ -916,41 +999,78 @@ void UI_ApplyCustomColors( void )
 		return;
 	}
 
-	while(( pfile = EngFuncs::COM_ParseFile( pfile, token, sizeof( token ))) != NULL )
+	while( UI_NextToken( pfile, token, sizeof( token ), hasPendingToken, pendingToken ))
 	{
 		if( !stricmp( token, "HELP_COLOR" ))
 		{
-			UI_ParseColor( pfile, &uiColorHelp );
+			UI_ParseColor( pfile, &uiColorHelp, hasPendingToken, pendingToken );
 		}
 		else if( !stricmp( token, "PROMPT_BG_COLOR" ))
 		{
-			UI_ParseColor( pfile, &uiPromptBgColor );
+			UI_ParseColor( pfile, &uiPromptBgColor, hasPendingToken, pendingToken );
 		}
 		else if( !stricmp( token, "PROMPT_TEXT_COLOR" ))
 		{
-			UI_ParseColor( pfile, &uiPromptTextColor );
+			UI_ParseColor( pfile, &uiPromptTextColor, hasPendingToken, pendingToken );
 		}
 		else if( !stricmp( token, "PROMPT_FOCUS_COLOR" ))
 		{
-			UI_ParseColor( pfile, &uiPromptFocusColor );
+			UI_ParseColor( pfile, &uiPromptFocusColor, hasPendingToken, pendingToken );
 		}
 		else if( !stricmp( token, "INPUT_TEXT_COLOR" ))
 		{
-			UI_ParseColor( pfile, &uiInputTextColor );
+			UI_ParseColor( pfile, &uiInputTextColor, hasPendingToken, pendingToken );
 		}
 		else if( !stricmp( token, "INPUT_BG_COLOR" ))
 		{
-			UI_ParseColor( pfile, &uiInputBgColor );
+			UI_ParseColor( pfile, &uiInputBgColor, hasPendingToken, pendingToken );
 		}
 		else if( !stricmp( token, "INPUT_FG_COLOR" ))
 		{
-			UI_ParseColor( pfile, &uiInputFgColor );
+			UI_ParseColor( pfile, &uiInputFgColor, hasPendingToken, pendingToken );
+		}
+		else if( !stricmp( token, "WHITE_COLOR" ))
+		{
+			UI_ParseColor( pfile, &uiColorWhite, hasPendingToken, pendingToken );
+		}
+		else if( !stricmp( token, "DKGREY_COLOR" ) || !stricmp( token, "DARK_GREY_COLOR" ))
+		{
+			UI_ParseColor( pfile, &uiColorDkGrey, hasPendingToken, pendingToken );
+		}
+		else if( !stricmp( token, "BLACK_COLOR" ))
+		{
+			UI_ParseColor( pfile, &uiColorBlack, hasPendingToken, pendingToken );
+		}
+		else if( !stricmp( token, "TABLE_SELECTION_COLOR" ))
+		{
+			UI_ParseColor( pfile, &uiTableSelectionColor, hasPendingToken, pendingToken );
+		}
+		else if( !stricmp( token, "TABLE_HIGHLIGHT_COLOR" ))
+		{
+			UI_ParseColor( pfile, &uiTableHighlightColor, hasPendingToken, pendingToken );
 		}
 		else if( !stricmp( token, "CON_TEXT_COLOR" ))
 		{
-			UI_ParseColor( pfile, &uiColorConsole );
+			UI_ParseColor( pfile, &uiColorConsole, hasPendingToken, pendingToken );
+		}
+		else
+		{
+			const int colorTableIndex = UI_ParseColorTableIndex( token );
+
+			if( colorTableIndex != -1 )
+			{
+				UI_ParseColor( pfile, &g_iColorTable[colorTableIndex], hasPendingToken, pendingToken );
+				colorTableOverride[colorTableIndex] = true;
+			}
 		}
 	}
+
+	if( !colorTableOverride[0] )
+		g_iColorTable[0] = PackRGBA( Red( uiColorBlack ), Green( uiColorBlack ), Blue( uiColorBlack ), 0xFF );
+	if( !colorTableOverride[6] )
+		g_iColorTable[6] = PackRGBA( Red( uiPromptTextColor ), Green( uiPromptTextColor ), Blue( uiPromptTextColor ), 0xFF );
+	if( !colorTableOverride[7] )
+		g_iColorTable[7] = PackRGBA( Red( uiColorWhite ), Green( uiColorWhite ), Blue( uiColorWhite ), 0xFF );
 
 	int	r, g, b;
 

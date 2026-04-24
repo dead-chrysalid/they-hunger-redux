@@ -166,6 +166,8 @@ extern unsigned int	uiInputFgColor;
 extern unsigned int	uiColorWhite;
 extern unsigned int	uiColorDkGrey;
 extern unsigned int	uiColorBlack;
+extern unsigned int	uiTableSelectionColor;
+extern unsigned int	uiTableHighlightColor;
 
 // TODO: Move it under namespace?
 
