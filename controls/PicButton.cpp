@@ -43,6 +43,7 @@ CMenuPicButton::CMenuPicButton() : BaseClass()
 	iOldState = BUTTON_NOFOCUS;
 	m_iLastFocusTime = -512;
 	bPulse = false;
+	bShadowOnIdle = false;
 
 	SetSize( UI_BUTTONS_WIDTH, UI_BUTTONS_HEIGHT );
 
@@ -258,86 +259,9 @@ void CMenuPicButton::Draw( )
 	else if( !uiStatic.lowmemory )
 	{
 		uint textflags = ETF_NOSIZELIMIT | ETF_FORCECOL;
-
-		SetBits( textflags, ETF_ADDITIVE );
-
-#if XASH_RAYTRACING
-		// draw solid background only in main menu with dynamic background
-        if( rt_isdrawing_main && EngFuncs::GetCvarFloat( "cl_background" ) )
-        {
-            int strWidth   = 0;
-            int charHeight = m_scChSize;
-
-            if( szName && szName[ 0 ] != '\0' )
-            {
-                int i = 0;
-                while( char c = szName[ i++ ] )
-                {
-                    // unicode
-                    int uch       = EngFuncs::UtfProcessChar( static_cast< unsigned char >( c ) );
-                    int charWidth = g_FontMgr->GetCharacterWidthScaled( font, uch, charHeight );
-
-                    strWidth += charWidth;
-                }
-            }
-
-            if( strWidth > 0 )
-            {
-                int pad = 8;
-
-                int cx = m_scPos.x - pad;
-                int cy = m_scPos.y - pad;
-
-                int cw = pad + strWidth + pad;
-                int ch = pad + charHeight + pad;
-
-                EngFuncs::engfuncs.pfnFillRGBA( cx, cy, cw, ch, 0, 0, 0, 235 );
-            }
-        }
-#endif
-
-		if( iFlags & QMF_GRAYED )
-		{
-			if( a > 0 )
-			{
-				UI_DrawString( uiStatic.hHeavyBlur, m_scPos, m_scSize, szName,
-					InterpColor( uiColorBlack, uiColorDkGrey, a / 255.0f ), m_scChSize, eTextAlignment, textflags );
-			}
-			UI_DrawString( uiStatic.hLightBlur, m_scPos, m_scSize, szName, uiColorDkGrey, m_scChSize, eTextAlignment, textflags );
-		} else if( this != m_pParent->ItemAtCursor() )
-		{
-			if( a > 0 )
-			{
-				UI_DrawString( uiStatic.hHeavyBlur, m_scPos, m_scSize, szName,
-					InterpColor( uiColorBlack, colorBase, a / 255.0f ), m_scChSize, eTextAlignment, textflags );
-			}
-			UI_DrawString( uiStatic.hLightBlur, m_scPos, m_scSize, szName, colorBase, m_scChSize, eTextAlignment, textflags );
-		}
-		else if( m_bPressed )
-		{
-			UI_DrawString( uiStatic.hHeavyBlur, m_scPos, m_scSize, szName, colorBase, m_scChSize, eTextAlignment, textflags );
-			ClearBits( textflags, ETF_ADDITIVE );
-			UI_DrawString( uiStatic.hLightBlur, m_scPos, m_scSize, szName, 0xFF000000, m_scChSize, eTextAlignment, textflags );
-		}
-		else if( eFocusAnimation == QM_HIGHLIGHTIFFOCUS )
-		{
-			UI_DrawString( uiStatic.hHeavyBlur, m_scPos, m_scSize, szName, colorBase, m_scChSize, eTextAlignment, textflags );
-			UI_DrawString( uiStatic.hLightBlur, m_scPos, m_scSize, szName, colorBase, m_scChSize, eTextAlignment, textflags );
-		}
-		else if( eFocusAnimation == QM_PULSEIFFOCUS )
-		{
-			float pulsar = 0.5f + 0.5f * sin( (float)uiStatic.realTime / UI_PULSE_DIVISOR );
-
-			UI_DrawString( uiStatic.hHeavyBlur, m_scPos, m_scSize, szName,
-				InterpColor( uiColorBlack, colorBase, pulsar ), m_scChSize, eTextAlignment, textflags );
-			UI_DrawString( uiStatic.hLightBlur, m_scPos, m_scSize, szName, colorBase, m_scChSize, eTextAlignment, textflags );
-		}
-	}
-	else
-	{
-		uint textflags = ETF_NOSIZELIMIT | ETF_FORCECOL;
-
-		SetBits( textflags, (iFlags & QMF_DROPSHADOW) ? ETF_SHADOW : 0 );
+		uint shadowTextFlags = textflags | ETF_SHADOW;
+		uint idleTextFlags = bShadowOnIdle ? shadowTextFlags : textflags;
+		uint focusTextFlags = bShadowOnIdle ? textflags : shadowTextFlags;
 
 		if( iFlags & QMF_GRAYED )
 		{
@@ -345,18 +269,51 @@ void CMenuPicButton::Draw( )
 		}
 		else if( this != m_pParent->ItemAtCursor() )
 		{
-			UI_DrawString( font, m_scPos, m_scSize, szName, colorBase, m_scChSize, eTextAlignment, textflags );
+			UI_DrawString( font, m_scPos, m_scSize, szName, colorBase, m_scChSize, eTextAlignment, idleTextFlags );
+		}
+		else if( m_bPressed )
+		{
+			UI_DrawString( font, m_scPos, m_scSize, szName, colorFocus, m_scChSize, eTextAlignment, focusTextFlags );
 		}
 		else if( eFocusAnimation == QM_HIGHLIGHTIFFOCUS )
 		{
-			UI_DrawString( font, m_scPos, m_scSize, szName, colorFocus, m_scChSize, eTextAlignment, textflags );
+			UI_DrawString( font, m_scPos, m_scSize, szName, colorFocus, m_scChSize, eTextAlignment, focusTextFlags );
+		}
+		else if( eFocusAnimation == QM_PULSEIFFOCUS )
+		{
+			float pulsar = 0.5f + 0.5f * sin( (float)uiStatic.realTime / UI_PULSE_DIVISOR );
+			unsigned int color = InterpColor( colorBase, colorFocus, pulsar );
+
+			UI_DrawString( font, m_scPos, m_scSize, szName, color, m_scChSize, eTextAlignment, focusTextFlags );
+		}
+	}
+	else
+	{
+		uint textflags = ETF_NOSIZELIMIT | ETF_FORCECOL;
+		uint shadowTextFlags = textflags;
+		if( iFlags & QMF_DROPSHADOW )
+			SetBits( shadowTextFlags, ETF_SHADOW );
+		uint idleTextFlags = bShadowOnIdle ? shadowTextFlags : textflags;
+		uint focusTextFlags = bShadowOnIdle ? textflags : shadowTextFlags;
+
+		if( iFlags & QMF_GRAYED )
+		{
+			UI_DrawString( font, m_scPos, m_scSize, szName, uiColorDkGrey, m_scChSize, eTextAlignment, textflags );
+		}
+		else if( this != m_pParent->ItemAtCursor() )
+		{
+			UI_DrawString( font, m_scPos, m_scSize, szName, colorBase, m_scChSize, eTextAlignment, idleTextFlags );
+		}
+		else if( eFocusAnimation == QM_HIGHLIGHTIFFOCUS )
+		{
+			UI_DrawString( font, m_scPos, m_scSize, szName, colorFocus, m_scChSize, eTextAlignment, focusTextFlags );
 		}
 		else if( eFocusAnimation == QM_PULSEIFFOCUS )
 		{
 			float pulsar = 0.5f + 0.5f * sin( (float)uiStatic.realTime / UI_PULSE_DIVISOR );
 
 			UI_DrawString( font, m_scPos, m_scSize, szName,
-				InterpColor( colorBase, colorFocus, pulsar ), m_scChSize, eTextAlignment, textflags );
+				InterpColor( colorBase, colorFocus, pulsar ), m_scChSize, eTextAlignment, focusTextFlags );
 		}
 	}
 

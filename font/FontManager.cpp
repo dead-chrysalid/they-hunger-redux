@@ -23,7 +23,9 @@ GNU General Public License for more details.
 #include "FreeTypeFont.h"
 #elif defined(MAINUI_USE_STB)
 #include "StbFont.h"
-#elif defined(_WIN32)
+#endif
+
+#if defined(_WIN32) && defined(MAINUI_USE_CUSTOM_FONT_RENDER)
 #include "WinAPIFont.h"
 #endif
 
@@ -61,8 +63,12 @@ CFontManager::~CFontManager()
 void CFontManager::VidInit( void )
 {
 	static float prevScale = 0;
+	const char *menuFont = uiMenuFont[0] ? uiMenuFont : DEFAULT_MENUFONT;
+	const char *consoleFont = uiConsoleFont[0] ? uiConsoleFont : DEFAULT_CONFONT;
 
 	float scale = uiStatic.scaleY;
+	float menuScale = scale * uiMenuFontScale;
+	float consoleScale = scale * uiConsoleFontScale;
 
 	if( !prevScale
 #ifndef SCALE_FONTS // complete disables font re-rendering
@@ -71,31 +77,31 @@ void CFontManager::VidInit( void )
 	)
 	{
 		DeleteAllFonts();
-		uiStatic.hDefaultFont = CFontBuilder( DEFAULT_MENUFONT, UI_MED_CHAR_HEIGHT * scale, DEFAULT_WEIGHT )
+		uiStatic.hDefaultFont = CFontBuilder( menuFont, UI_MED_CHAR_HEIGHT * menuScale, DEFAULT_WEIGHT )
 			.SetHandleNum( QM_DEFAULTFONT )
 			.Create();
-		uiStatic.hSmallFont   = CFontBuilder( DEFAULT_MENUFONT, UI_SMALL_CHAR_HEIGHT * scale, DEFAULT_WEIGHT )
+		uiStatic.hSmallFont   = CFontBuilder( menuFont, UI_SMALL_CHAR_HEIGHT * menuScale, DEFAULT_WEIGHT )
 			.SetHandleNum( QM_SMALLFONT )
 			.Create();
-		uiStatic.hBigFont     = CFontBuilder( DEFAULT_MENUFONT, UI_BIG_CHAR_HEIGHT * scale, DEFAULT_WEIGHT )
+		uiStatic.hBigFont     = CFontBuilder( menuFont, UI_BIG_CHAR_HEIGHT * menuScale, DEFAULT_WEIGHT )
 			.SetHandleNum( QM_BIGFONT )
 			.Create();
-		uiStatic.hBoldFont = CFontBuilder( DEFAULT_MENUFONT, UI_MED_CHAR_HEIGHT * scale, 1000 )
+		uiStatic.hBoldFont = CFontBuilder( menuFont, UI_MED_CHAR_HEIGHT * menuScale, 1000 )
 			.SetHandleNum( QM_BOLDFONT )
 			.Create();
 
 		if( !uiStatic.lowmemory )
 		{
-			uiStatic.hLightBlur = CFontBuilder( DEFAULT_MENUFONT, UI_MED_CHAR_HEIGHT * scale, 1000 )
+			uiStatic.hLightBlur = CFontBuilder( menuFont, UI_MED_CHAR_HEIGHT * menuScale, 1000 )
 				.SetBlurParams( 2, 1.0f )
 				.Create();
 
-			uiStatic.hHeavyBlur = CFontBuilder( DEFAULT_MENUFONT, UI_MED_CHAR_HEIGHT * scale, 1000 )
+			uiStatic.hHeavyBlur = CFontBuilder( menuFont, UI_MED_CHAR_HEIGHT * menuScale, 1000 )
 				.SetBlurParams( 8, 1.75f )
 				.Create();
 		}
 
-		uiStatic.hConsoleFont = CFontBuilder( DEFAULT_CONFONT, UI_CONSOLE_CHAR_HEIGHT * scale, 500 )
+		uiStatic.hConsoleFont = CFontBuilder( consoleFont, UI_CONSOLE_CHAR_HEIGHT * consoleScale, 500 )
 			.SetOutlineSize()
 			.Create();
 		prevScale = scale;
@@ -495,6 +501,11 @@ HFont CFontBuilder::Create()
 #if defined(MAINUI_USE_FREETYPE)
 	font = new CFreeTypeFont();
 #elif defined(MAINUI_USE_STB)
+#if defined(_WIN32) && defined(MAINUI_USE_CUSTOM_FONT_RENDER)
+	if( UIFontLooksLikeGamePath( m_szName ) )
+		font = new CWinAPIFont();
+	else
+#endif
 	font = new CStbFont();
 #elif defined(_WIN32) && defined(MAINUI_USE_CUSTOM_FONT_RENDER)
 	font = new CWinAPIFont();

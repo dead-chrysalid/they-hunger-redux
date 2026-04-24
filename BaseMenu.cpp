@@ -65,6 +65,7 @@ const char	*uiSounds[] = {
 // they match default WON colors.lst now, except alpha
 unsigned int		uiColorHelp         = 0xFF7F7F7F;	// 127, 127, 127, 255	// hint letters color
 unsigned int		uiPromptBgColor     = 0xFF383838;	// 56,  56,  56,  255	// dialog background color
+unsigned int		uiPromptBorderColor = 0xFF555555;	// dialog border color
 unsigned int		uiPromptTextColor   = 0xFFF0B418;	// 240, 180, 24,  255	// dialog or button letters color
 unsigned int		uiPromptFocusColor  = 0xFFFFFF00;	// 255, 255,  0,  255	// dialog or button focus letters color
 unsigned int		uiInputTextColor    = 0xFFF0B418;	// 240, 180, 24, 255
@@ -76,6 +77,10 @@ unsigned int		uiColorBlack        = 0x80000000;	//  0,   0,   0,  255	// some co
 unsigned int		uiTableSelectionColor = 0xFF503818;	// selected row fill for CMenuTable
 unsigned int		uiTableHighlightColor = 0x80383838;	// hovered row fill for CMenuTable
 unsigned int		uiColorConsole      = 0xFFF0B418;	// just for reference
+char			uiMenuFont[256]   = "";
+char			uiConsoleFont[256] = "";
+float			uiMenuFontScale = 1.0f;
+float			uiConsoleFontScale = 1.0f;
 
 // color presets (this is nasty hack to allow color presets to part of text)
 unsigned int g_iColorTable[8] =
@@ -945,6 +950,26 @@ static int UI_ParseColorTableIndex( const char *token )
 	return num[0] - '0';
 }
 
+static void UI_ParseStringValue( char *&pfile, char *out, const size_t size, bool &hasPendingToken, char *pendingToken )
+{
+	char token[1024];
+
+	if( !UI_NextToken( pfile, token, sizeof( token ), hasPendingToken, pendingToken ))
+		return;
+
+	Q_strncpy( out, token, size );
+}
+
+static void UI_ParseFloatValue( char *&pfile, float *out, bool &hasPendingToken, char *pendingToken )
+{
+	char token[1024];
+
+	if( !UI_NextToken( pfile, token, sizeof( token ), hasPendingToken, pendingToken ))
+		return;
+
+	*out = (float)atof( token );
+}
+
 void UI_ParseColor( char *&pfile, unsigned int *outColor, bool &hasPendingToken, char *pendingToken )
 {
 	int color[4];
@@ -1009,6 +1034,10 @@ void UI_ApplyCustomColors( void )
 		{
 			UI_ParseColor( pfile, &uiPromptBgColor, hasPendingToken, pendingToken );
 		}
+		else if( !stricmp( token, "PROMPT_BORDER_COLOR" ))
+		{
+			UI_ParseColor( pfile, &uiPromptBorderColor, hasPendingToken, pendingToken );
+		}
 		else if( !stricmp( token, "PROMPT_TEXT_COLOR" ))
 		{
 			UI_ParseColor( pfile, &uiPromptTextColor, hasPendingToken, pendingToken );
@@ -1052,6 +1081,24 @@ void UI_ApplyCustomColors( void )
 		else if( !stricmp( token, "CON_TEXT_COLOR" ))
 		{
 			UI_ParseColor( pfile, &uiColorConsole, hasPendingToken, pendingToken );
+		}
+		else if( !stricmp( token, "MENU_FONT" ))
+		{
+			UI_ParseStringValue( pfile, uiMenuFont, sizeof( uiMenuFont ), hasPendingToken, pendingToken );
+		}
+		else if( !stricmp( token, "CONSOLE_FONT" ))
+		{
+			UI_ParseStringValue( pfile, uiConsoleFont, sizeof( uiConsoleFont ), hasPendingToken, pendingToken );
+		}
+		else if( !stricmp( token, "MENU_FONT_SCALE" ))
+		{
+			UI_ParseFloatValue( pfile, &uiMenuFontScale, hasPendingToken, pendingToken );
+			uiMenuFontScale = bound( 0.25f, uiMenuFontScale, 4.0f );
+		}
+		else if( !stricmp( token, "CONSOLE_FONT_SCALE" ))
+		{
+			UI_ParseFloatValue( pfile, &uiConsoleFontScale, hasPendingToken, pendingToken );
+			uiConsoleFontScale = bound( 0.25f, uiConsoleFontScale, 4.0f );
 		}
 		else
 		{

@@ -38,17 +38,25 @@ GNU General Public License for more details.
 #include "Utils.h"
 
 CStbFont::CStbFont() : CBaseFont(),
-	m_szRealFontFile(), m_pFontData( NULL )
+	m_szRealFontFile(), m_pFontData( NULL ), m_bLoadedFromGameFS( false )
 {
 }
 
 CStbFont::~CStbFont()
 {
-	delete [] m_pFontData;
+	if( m_bLoadedFromGameFS )
+		EngFuncs::COM_FreeFile( m_pFontData );
+	else delete [] m_pFontData;
 }
 
 bool CStbFont::FindFontDataFile(const char *name, int tall, int weight, int flags, char *dataFile, int dataFileChars)
 {
+	if( UIFontLooksLikeGamePath( name ))
+	{
+		Q_strncpy( dataFile, name, dataFileChars );
+		return true;
+	}
+
 #if defined(__ANDROID__)
 	const char *fontFileName, *fontFileNamePost = NULL;
 
@@ -233,6 +241,59 @@ bool CStbFont::FindFontDataFile(const char *name, int tall, int weight, int flag
 #endif
 }
 
+bool CStbFont::LoadFontData( const char *name )
+{
+	if( UIFontLooksLikeGamePath( name ) && EngFuncs::FileExists( name ))
+	{
+		int len = 0;
+		m_pFontData = EngFuncs::COM_LoadFile( name, &len );
+		if( !m_pFontData || len <= 0 )
+		{
+			Con_DPrintf( "Unable to load game font %s\n", name );
+			return false;
+		}
+
+		m_bLoadedFromGameFS = true;
+		Q_strncpy( m_szRealFontFile, name, sizeof( m_szRealFontFile ));
+		return true;
+	}
+
+	if( !FindFontDataFile( name, m_iTall, m_iWeight, m_iFlags, m_szRealFontFile, 4096 ) )
+	{
+		Con_DPrintf( "Unable to find font named %s\n", name );
+		m_szName[0] = 0;
+		return false;
+	}
+
+	FILE *fd = fopen( m_szRealFontFile, "rb" );
+	if( !fd )
+	{
+		Con_DPrintf( "Unable to open font %s!\n", m_szRealFontFile );
+		return false;
+	}
+
+	fseek( fd, 0, SEEK_END );
+	size_t len = ftell( fd );
+	fseek( fd, 0, SEEK_SET );
+
+	m_pFontData = new byte[len + 1];
+	size_t red = fread( m_pFontData, 1, len, fd );
+	fclose( fd );
+	if( red != len )
+	{
+		Con_DPrintf( "Unable to read font file %s!\n", m_szRealFontFile );
+		return false;
+	}
+
+	m_bLoadedFromGameFS = false;
+	return true;
+}
+
+bool CStbFont::IsValidGlyphIndex( int glyphId ) const
+{
+	return glyphId > 0 && glyphId < m_fontInfo.numGlyphs;
+}
+
 bool CStbFont::Create(const char *name, int tall, int weight, int blur, float brighten, int outlineSize, int scanlineOffset, float scanlineScale, int flags)
 {
 	Q_strncpy( m_szName, name, sizeof( m_szName ) );
@@ -248,37 +309,11 @@ bool CStbFont::Create(const char *name, int tall, int weight, int blur, float br
 	m_iScanlineOffset = scanlineOffset;
 	m_fScanlineScale = scanlineScale;
 
-
-	if( !FindFontDataFile( name, tall, weight, flags, m_szRealFontFile, 4096 ) )
-	{
-		Con_DPrintf( "Unable to find font named %s\n", name );
-		m_szName[0] = 0;
+	if( !LoadFontData( name ))
 		return false;
-	}
 
-
-	// EngFuncs::COM_LoadFile does not allow open files from /
-	FILE *fd = fopen( m_szRealFontFile, "rb" );
-	if( !fd )
-	{
-		Con_DPrintf( "Unable to open font %s!\n", m_szRealFontFile );
-		return false;
-	}
-
-	fseek( fd, 0, SEEK_END );
-	size_t len = ftell( fd );
-	fseek( fd, 0, SEEK_SET );
-
-	m_pFontData = new byte[len+1];
-	size_t red = fread( m_pFontData, 1, len, fd );
-	fclose( fd );
-	if( red != len )
-	{
-		Con_DPrintf( "Unable to read font file %s!\n", m_szRealFontFile );
-		return false;
-	}
-
-	if( !stbtt_InitFont( &m_fontInfo, m_pFontData, 0 ) )
+	const int fontOffset = stbtt_GetFontOffsetForIndex( m_pFontData, 0 );
+	if( fontOffset < 0 || !stbtt_InitFont( &m_fontInfo, m_pFontData, fontOffset ) )
 	{
 		Con_DPrintf( "Unable to create font %s!\n", m_szRealFontFile );
 		m_szName[0] = 0;
@@ -301,6 +336,13 @@ bool CStbFont::Create(const char *name, int tall, int weight, int blur, float br
 
 void CStbFont::GetCharRGBA(int ch, Point pt, Size sz, unsigned char *rgba, Size &drawSize )
 {
+	if( !HasChar( ch ))
+	{
+		drawSize.w = 0;
+		drawSize.h = 0;
+		return;
+	}
+
 	byte *buf, *dst;
 	int a, b, c;
 
@@ -369,8 +411,20 @@ void CStbFont::GetCharABCWidthsNoCache(int ch, int &a, int &b, int &c)
 	int x0, x1;
 	int width, horiBearingX, horiAdvance;
 
-	stbtt_GetGlyphBox( &m_fontInfo, glyphId, &x0, NULL, &x1, NULL );
-	stbtt_GetCodepointHMetrics( &m_fontInfo, ch, &horiAdvance, &horiBearingX );
+	a = b = c = 0;
+
+	if( !IsValidGlyphIndex( glyphId ) )
+	{
+		return;
+	}
+
+	if( !stbtt_GetGlyphBox( &m_fontInfo, glyphId, &x0, NULL, &x1, NULL ))
+	{
+		x0 = 0;
+		x1 = 0;
+	}
+
+	stbtt_GetGlyphHMetrics( &m_fontInfo, glyphId, &horiAdvance, &horiBearingX );
 	width = x1 - x0;
 
 	a = horiBearingX * scale;
@@ -385,7 +439,10 @@ void CStbFont::GetCharABCWidthsNoCache(int ch, int &a, int &b, int &c)
 
 bool CStbFont::HasChar(int ch) const
 {
-	return true;
+	if( ch == ' ' )
+		return true;
+
+	return IsValidGlyphIndex( stbtt_FindGlyphIndex( &m_fontInfo, ch ) );
 }
 
 #endif // WIN32 && MAINUI_USE_FREETYPE

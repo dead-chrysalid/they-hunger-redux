@@ -31,7 +31,7 @@ class CWinAPIFont : public CBaseFont
 {
 public:
 	CWinAPIFont( );
-	~CWinAPIFont( );
+	~CWinAPIFont( ) override;
 
 	bool Create( const char *name,
 		int tall, int weight,
@@ -49,6 +49,10 @@ private:
 	HFONT m_hFont;
 	HDC m_hDC;
 	HBITMAP m_hDIB;
+	HGDIOBJ m_hPrevFont;
+	HGDIOBJ m_hPrevBitmap;
+	HANDLE m_hFontResource;
+	byte *m_pPrivateFontData;
 
 	int m_rgiBitmapSize[2];
 

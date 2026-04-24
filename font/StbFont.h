@@ -40,8 +40,11 @@ public:
 private:
 	char m_szRealFontFile[4096];
 	bool FindFontDataFile(const char *name, int tall, int weight, int flags, char *dataFile, int dataFileChars);
+	bool LoadFontData( const char *name );
+	bool IsValidGlyphIndex( int glyphId ) const;
 
 	byte *m_pFontData;
+	bool m_bLoadedFromGameFS;
 	stbtt_fontinfo m_fontInfo;
 
 	float scale;

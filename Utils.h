@@ -129,6 +129,21 @@ inline unsigned int UnpackAlpha( const unsigned int ulRGBA )
 	return ((ulRGBA & 0xFF000000) >> 24);	
 }
 
+inline bool UIFontLooksLikeGamePath( const char *name )
+{
+	if( !name || !name[0] )
+		return false;
+
+	if( strchr( name, '/' ) || strchr( name, '\\' ))
+		return true;
+
+	const char *ext = strrchr( name, '.' );
+	if( !ext )
+		return false;
+
+	return !stricmp( ext, ".ttf" ) || !stricmp( ext, ".otf" );
+}
+
 inline float InterpVal( const float from, const float to, const float frac )
 {
 	return from + (to - from) * frac;

@@ -116,6 +116,9 @@ void CBaseFont::UploadGlyphsForRanges(charRange_t *range, int rangeSize)
 		{
 			int ch = range[iRange].Character( i );
 
+			if( !HasChar( ch ) )
+				continue;
+
 			// clear temporary buffer
 			memset( temp, 0, tempSize );
 

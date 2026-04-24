@@ -158,6 +158,7 @@ extern uiStatic_t		uiStatic;
 
 extern unsigned int	uiColorHelp;
 extern unsigned int	uiPromptBgColor;
+extern unsigned int	uiPromptBorderColor;
 extern unsigned int	uiPromptTextColor;
 extern unsigned int	uiPromptFocusColor;
 extern unsigned int	uiInputTextColor;
@@ -168,6 +169,10 @@ extern unsigned int	uiColorDkGrey;
 extern unsigned int	uiColorBlack;
 extern unsigned int	uiTableSelectionColor;
 extern unsigned int	uiTableHighlightColor;
+extern char		uiMenuFont[256];
+extern char		uiConsoleFont[256];
+extern float		uiMenuFontScale;
+extern float		uiConsoleFontScale;
 
 // TODO: Move it under namespace?
 

@@ -42,6 +42,8 @@ CMenuYesNoMessageBox::CMenuYesNoMessageBox( bool alert ) : BaseClass( "YesNoMess
 
 	yes.onReleased.pExtra = no.onReleased.pExtra = this;
 	yes.bEnableTransitions = no.bEnableTransitions = false;
+	yes.eTextAlignment = no.eTextAlignment = QM_CENTER;
+	yes.bShadowOnIdle = no.bShadowOnIdle = true;
 
 	SET_EVENT_MULTI( yes.onReleased,
 	{
@@ -87,6 +89,7 @@ void CMenuYesNoMessageBox::_Init( void )
 
 	background.bForceColor = true;
 	background.colorBase = uiPromptBgColor;
+	background.bDrawStroke = false;
 	AddItem( background );
 	AddItem( dlgMessage1 );
 	AddItem( yes );
@@ -103,14 +106,67 @@ CMenuYesNoMessageBox::VidInit
 */
 void CMenuYesNoMessageBox::_VidInit( void )
 {
-	SetRect( DLG_X + 192, 256, 640, 256 );
+	const int charHeight = UI_MED_CHAR_HEIGHT;
+	const int buttonHeight = UI_BUTTONS_HEIGHT;
+	const int buttonBaseWidth = UI_BUTTONS_WIDTH / 2;
+	const int contentPaddingX = 36;
+	const int contentPaddingTop = 24;
+	const int contentPaddingBottom = 28;
+	const int buttonGap = 18;
+	const int buttonTopGap = 20;
+	const int minDialogWidth = 320;
+	const int maxDialogWidth = 640;
+
+	int yesWidth = buttonBaseWidth;
+	int noWidth = m_bIsAlert ? 0 : buttonBaseWidth;
+
+	if( yes.szName && yes.szName[0] )
+		yesWidth = Q_max( yesWidth, g_FontMgr->GetTextWideScaled( yes.font, yes.szName, charHeight ) + 48 );
+	if( !m_bIsAlert && no.szName && no.szName[0] )
+		noWidth = Q_max( noWidth, g_FontMgr->GetTextWideScaled( no.font, no.szName, charHeight ) + 48 );
+
+	int buttonsWidth = yesWidth;
+	if( !m_bIsAlert )
+		buttonsWidth += buttonGap + noWidth;
+
+	int dialogWidth = Q_max( minDialogWidth, buttonsWidth + contentPaddingX * 2 );
+
+	if( dlgMessage1.szName && dlgMessage1.szName[0] )
+	{
+		int naturalMessageWidth = g_FontMgr->GetTextWideScaled( dlgMessage1.font, dlgMessage1.szName, charHeight );
+		dialogWidth = Q_max( dialogWidth, Q_min( maxDialogWidth, naturalMessageWidth + contentPaddingX * 2 ) );
+	}
+
+	dialogWidth = bound( minDialogWidth, dialogWidth, maxDialogWidth );
+
+	int messageWidth = dialogWidth - contentPaddingX * 2;
+	int messageHeight = g_FontMgr->GetTextHeightExt( dlgMessage1.font, dlgMessage1.szName, charHeight, messageWidth );
+	if( messageHeight <= 0 )
+		messageHeight = charHeight;
+
+	int dialogHeight = contentPaddingTop + messageHeight + buttonTopGap + buttonHeight + contentPaddingBottom;
+	int dialogX = ( uiStatic.width - dialogWidth ) / 2;
+	int dialogY = ( 768 - dialogHeight ) / 2;
+
+	SetRect( dialogX, dialogY, dialogWidth, dialogHeight );
 	pos.x += uiStatic.xOffset;
 	pos.y += uiStatic.yOffset;
 	CalcPosition();
 	CalcSizes();
 
-	dlgMessage1.SetRect( 0, 24, 640, 256 - 24 );
+	dlgMessage1.SetRect( contentPaddingX, contentPaddingTop, messageWidth, messageHeight );
 	dlgMessage1.SetCharSize( QM_DEFAULTFONT );
+
+	const int buttonsY = contentPaddingTop + messageHeight + buttonTopGap;
+	if( m_bIsAlert )
+	{
+		yes.SetRect( ( dialogWidth - yesWidth ) / 2, buttonsY, yesWidth, buttonHeight );
+	}
+	else
+	{
+		yes.SetRect( contentPaddingX, buttonsY, yesWidth, buttonHeight );
+		no.SetRect( dialogWidth - contentPaddingX - noWidth, buttonsY, noWidth, buttonHeight );
+	}
 
 }
 
@@ -123,6 +179,7 @@ void CMenuYesNoMessageBox::Draw( void )
 {
 	UI_FillRect( 0,0, gpGlobals->scrWidth, gpGlobals->scrHeight, 0x40000000 );
 	CMenuBaseWindow::Draw();
+	UI_DrawRectangle( m_scPos, m_scSize, uiPromptBorderColor );
 }
 
 /*

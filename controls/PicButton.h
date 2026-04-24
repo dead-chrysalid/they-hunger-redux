@@ -43,6 +43,7 @@ public:
 
 	bool bEnableTransitions;
 	bool bPulse;
+	bool bShadowOnIdle;
 private:
 	bool bRollOver;
 

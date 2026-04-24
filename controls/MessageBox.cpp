@@ -28,6 +28,7 @@ void CMenuMessageBox::_Init()
 {
 	background.bForceColor = true;
 	background.colorBase = uiPromptBgColor;
+	background.bDrawStroke = false;
 
 	dlgMessage.eTextAlignment = QM_CENTER; // center
 	dlgMessage.iFlags = QMF_INACTIVE|QMF_DROPSHADOW;

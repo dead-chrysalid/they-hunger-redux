@@ -27,13 +27,15 @@ FT_Library CFreeTypeFont::m_Library;
 
 
 CFreeTypeFont::CFreeTypeFont() : CBaseFont(),
-	face(), m_szRealFontFile()
+	face(), m_szRealFontFile(), m_pFontData( NULL )
 {
 
 }
 
 CFreeTypeFont::~CFreeTypeFont()
 {
+	if( m_pFontData )
+		EngFuncs::COM_FreeFile( m_pFontData );
 }
 
 /**
@@ -89,6 +91,12 @@ static FcPattern* FontMatch(const char* type, ...)
 
 bool CFreeTypeFont::FindFontDataFile( const char *name, int tall, int weight, int flags, char *dataFile, int dataFileChars )
 {
+	if( UIFontLooksLikeGamePath( name ))
+	{
+		Q_strncpy( dataFile, name, dataFileChars );
+		return true;
+	}
+
 	int nFcWeight = weight / 5;
 	FcPattern *pattern;
 	FcChar8 *filename;
@@ -147,7 +155,17 @@ bool CFreeTypeFont::Create(const char *name, int tall, int weight, int blur, flo
 		return false;
 	}
 
-	if( FT_New_Face( m_Library, m_szRealFontFile, 0, &face ))
+	if( UIFontLooksLikeGamePath( name ))
+	{
+		int len = 0;
+		m_pFontData = EngFuncs::COM_LoadFile( name, &len );
+		if( !m_pFontData || len <= 0 )
+			return false;
+
+		if( FT_New_Memory_Face( m_Library, m_pFontData, len, 0, &face ))
+			return false;
+	}
+	else if( FT_New_Face( m_Library, m_szRealFontFile, 0, &face ))
 	{
 		return false;
 	}
