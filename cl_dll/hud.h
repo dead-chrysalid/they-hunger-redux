@@ -550,6 +550,7 @@ private:
 	client_sprite_t				*m_pSpriteList;
 	int							m_iSpriteCount;
 	int							m_iSpriteCountAllRes;
+	wrect_t						m_rcMissingSprite;
 	float						m_flMouseSensitivity;
 	int							m_iConcussionEffect; 
 
@@ -586,12 +587,23 @@ public:
 	int GetNumWidth( int iNumber, int iFlags );
 	int DrawHudStringLen( const char *szIt );
 	void DrawDarkRectangle( int x, int y, int wide, int tall );
+	int GetSpriteLogicalWidth( int index ) const;
+	int GetSpriteLogicalHeight( int index ) const;
+	int GetSpriteDrawMode( int index ) const;
+	bool GetSpritePreserveColor( int index ) const;
+	void DrawSprite( int index, int x, int y, int r, int g, int b );
+	void DrawSpriteScaled( int index, int x, int y, int width, int height, int r, int g, int b );
+	void DrawAdditiveSprite( int index, int x, int y, int r, int g, int b );
+	void DrawAdditiveSpriteScaled( int index, int x, int y, int width, int height, int r, int g, int b );
 
 private:
 	// the memory for these arrays are allocated in the first call to CHud::VidInit(), when the hud.txt and associated sprites are loaded.
 	// freed in ~CHud()
 	HSPRITE *m_rghSprites;	/*[HUD_SPRITE_COUNT]*/			// the sprites loaded from hud.txt
 	wrect_t *m_rgrcRects;	/*[HUD_SPRITE_COUNT]*/
+	wrect_t *m_rgrcLogicalRects;	/*[HUD_SPRITE_COUNT]*/
+	int *m_rgiSpriteDrawModes;	/*[HUD_SPRITE_COUNT]*/
+	int *m_rgiSpritePreserveColor;	/*[HUD_SPRITE_COUNT]*/
 	char *m_rgszSpriteNames; /*[HUD_SPRITE_COUNT][MAX_SPRITE_NAME_LENGTH]*/
 
 	struct cvar_s *default_fov;
@@ -603,7 +615,16 @@ public:
 
 	wrect_t& GetSpriteRect( int index )
 	{
+		if( index < 0 || index >= m_iSpriteCount || !m_rgrcRects )
+			return m_rcMissingSprite;
 		return m_rgrcRects[index];
+	}
+
+	wrect_t& GetSpriteLogicalRect( int index )
+	{
+		if( index < 0 || index >= m_iSpriteCount || !m_rgrcLogicalRects )
+			return m_rcMissingSprite;
+		return m_rgrcLogicalRects[index];
 	}
 
 	inline bool IsHL25( void )
@@ -643,7 +664,17 @@ public:
 	int Redraw( float flTime, int intermission );
 	int UpdateClientData( client_data_t *cdata, float time );
 
-	CHud() : m_iSpriteCount(0), m_pHudList(NULL) {}  
+	CHud() : m_iSpriteCount(0), m_iSpriteCountAllRes(0), m_pHudList(NULL)
+	{
+		memset( &m_rcMissingSprite, 0, sizeof( m_rcMissingSprite ) );
+		m_rghSprites = NULL;
+		m_rgrcRects = NULL;
+		m_rgrcLogicalRects = NULL;
+		m_rgiSpriteDrawModes = NULL;
+		m_rgiSpritePreserveColor = NULL;
+		m_rgszSpriteNames = NULL;
+		m_pSpriteList = NULL;
+	}
 	~CHud();			// destructor, frees allocated memory
 
 	// user messages

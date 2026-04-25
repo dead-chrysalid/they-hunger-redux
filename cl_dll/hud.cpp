@@ -12,6 +12,10 @@
 *   without written permission from Valve LLC.
 *
 ****/
+#if defined(_WIN32) && !defined(NOMINMAX)
+#define NOMINMAX
+#endif
+
 //
 // hud.cpp
 //
@@ -19,6 +23,7 @@
 //
 
 #include "hud.h"
+#include "hud_asset_manifest.h"
 #include "cl_util.h"
 #include <string.h>
 #include <stdio.h>
@@ -99,6 +104,156 @@ cvar_t *cl_lw = NULL;
 cvar_t *cl_viewbob = NULL;
 
 void ShutdownInput( void );
+
+namespace
+{
+struct LoadedHudSprite
+{
+	HSPRITE sprite;
+	wrect_t rect;
+	wrect_t logicalRect;
+	int drawMode;
+	int preserveColor;
+	char name[MAX_SPRITE_NAME_LENGTH];
+};
+
+bool HasLoadedHudSprite( const LoadedHudSprite *sprites, int count, const char *name )
+{
+	if( !name || !name[0] )
+	{
+		return false;
+	}
+
+	for( int i = 0; i < count; ++i )
+	{
+		if( !stricmp( sprites[i].name, name ) )
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+void AppendLoadedHudSprite( LoadedHudSprite *sprites, int maxCount, int& count, const char *name, HSPRITE sprite, const wrect_t& rect, const wrect_t& logicalRect, int drawMode, int preserveColor )
+{
+	if( !sprites || maxCount <= 0 || !name || !name[0] || !sprite || count >= maxCount || HasLoadedHudSprite( sprites, count, name ) )
+	{
+		return;
+	}
+
+	sprites[count].sprite = sprite;
+	sprites[count].rect = rect;
+	sprites[count].logicalRect = logicalRect;
+	sprites[count].drawMode = drawMode;
+	sprites[count].preserveColor = preserveColor;
+	memset( sprites[count].name, 0, sizeof( sprites[count].name ) );
+	strlcpy( sprites[count].name, name, sizeof( sprites[count].name ) );
+	count++;
+}
+
+void AppendManifestHudSprites( LoadedHudSprite *sprites, int maxCount, int& count, const HudAssetEntry *entries, int entryCount )
+{
+	if( !entries || entryCount <= 0 )
+	{
+		return;
+	}
+
+	for( int i = 0; i < entryCount; ++i )
+	{
+		HSPRITE sprite = 0;
+		wrect_t rect;
+		wrect_t logicalRect;
+		memset( &rect, 0, sizeof( rect ) );
+		memset( &logicalRect, 0, sizeof( logicalRect ) );
+
+		if( !Hud_LoadManifestSpriteById( entries, entryCount, entries[i].id, &sprite, &rect ) )
+		{
+			continue;
+		}
+
+		logicalRect.left = 0;
+		logicalRect.top = 0;
+		logicalRect.right = entries[i].logicalWidth > 0 ? entries[i].logicalWidth : ( rect.right - rect.left );
+		logicalRect.bottom = entries[i].logicalHeight > 0 ? entries[i].logicalHeight : ( rect.bottom - rect.top );
+
+		AppendLoadedHudSprite( sprites, maxCount, count, entries[i].id, sprite, rect, logicalRect, entries[i].drawMode, entries[i].preserveColor );
+	}
+}
+
+client_sprite_t *FindBestLegacyHudSprite( client_sprite_t *legacyList, int legacyCount, const char *name, int preferredRes )
+{
+	if( !legacyList || legacyCount <= 0 || !name || !name[0] )
+	{
+		return NULL;
+	}
+
+	client_sprite_t *best = NULL;
+
+	for( int i = 0; i < legacyCount; ++i )
+	{
+		client_sprite_t *candidate = &legacyList[i];
+		if( stricmp( candidate->szName, name ) )
+		{
+			continue;
+		}
+
+		if( candidate->iRes == preferredRes )
+		{
+			return candidate;
+		}
+
+		if( !best || candidate->iRes > best->iRes )
+		{
+			best = candidate;
+		}
+	}
+
+	return best;
+}
+
+void AppendLegacyHudSprites( LoadedHudSprite *sprites, int maxCount, int& count, client_sprite_t *legacyList, int legacyCount, int legacyRes )
+{
+	if( !legacyList || legacyCount <= 0 )
+	{
+		return;
+	}
+
+	for( int i = 0; i < legacyCount; ++i )
+	{
+		client_sprite_t& sprite = legacyList[i];
+
+		if( HasLoadedHudSprite( sprites, count, sprite.szName ) )
+		{
+			continue;
+		}
+
+		client_sprite_t *selected = FindBestLegacyHudSprite( legacyList, legacyCount, sprite.szName, legacyRes );
+		if( !selected )
+		{
+			continue;
+		}
+
+		char spritePath[256];
+		sprintf( spritePath, "sprites/%s.spr", selected->szSprite );
+
+		HSPRITE handle = SPR_Load( spritePath );
+		if( !handle )
+		{
+			gEngfuncs.Con_Printf( "HUD asset fallback: failed to load legacy sprite %s from %s\n", selected->szName, spritePath );
+			continue;
+		}
+
+		wrect_t logicalRect;
+		logicalRect.left = 0;
+		logicalRect.top = 0;
+		logicalRect.right = selected->rc.right - selected->rc.left;
+		logicalRect.bottom = selected->rc.bottom - selected->rc.top;
+
+		AppendLoadedHudSprite( sprites, maxCount, count, selected->szName, handle, selected->rc, logicalRect, HUD_SPRITE_DRAW_ADDITIVE, 0 );
+	}
+}
+}
 
 //DECLARE_MESSAGE( m_Logo, Logo )
 int __MsgFunc_Logo( const char *pszName, int iSize, void *pbuf )
@@ -447,6 +602,9 @@ CHud::~CHud()
 {
 	delete[] m_rghSprites;
 	delete[] m_rgrcRects;
+	delete[] m_rgrcLogicalRects;
+	delete[] m_rgiSpriteDrawModes;
+	delete[] m_rgiSpritePreserveColor;
 	delete[] m_rgszSpriteNames;
 
 	if( m_pHudList )
@@ -480,7 +638,6 @@ int CHud::GetSpriteIndex( const char *SpriteName )
 
 void CHud::VidInit( void )
 {
-	int j;
 	m_scrinfo.iSize = sizeof(m_scrinfo);
 	GetScreenInfo( &m_scrinfo );
 
@@ -497,12 +654,10 @@ void CHud::VidInit( void )
 	m_iLastHitHpPercent = 0;
 	m_iLastHitFlags = 0;
 
-	// a1ba: don't break the loading order here and
-	// don't cause memory leak but check
-	// maximum HUD sprite resolution we have
+	// Keep the legacy hud.txt list available as a temporary fallback while the
+	// manifest-based asset library is being populated.
 	m_iMaxRes = 640;
-	client_sprite_t *pSpriteList = m_pSpriteList ? m_pSpriteList :
-		SPR_GetList( "sprites/hud.txt", &m_iSpriteCountAllRes );
+	client_sprite_t *pSpriteList = m_pSpriteList ? m_pSpriteList : SPR_GetList( "sprites/hud.txt", &m_iSpriteCountAllRes );
 	if( pSpriteList )
 	{
 		for( int i = 0; i < m_iSpriteCountAllRes; i++ )
@@ -513,89 +668,58 @@ void CHud::VidInit( void )
 	}
 
 	m_iRes = GetSpriteRes( ScreenWidth, ScreenHeight );
+	m_pSpriteList = pSpriteList;
 
-	// Only load this once
-	if( !m_pSpriteList )
+	HudAssetEntry *manifestEntries = NULL;
+	const int manifestCount = Hud_LoadAssetManifestFile( "sprites/hud.json", &manifestEntries );
+
+	const int maxLoadedSprites = Q_max( manifestCount, 0 ) + Q_max( m_iSpriteCountAllRes, 0 );
+	LoadedHudSprite *loadedSprites = maxLoadedSprites > 0 ? new LoadedHudSprite[maxLoadedSprites] : NULL;
+	int loadedSpriteCount = 0;
+
+	AppendManifestHudSprites( loadedSprites, maxLoadedSprites, loadedSpriteCount, manifestEntries, manifestCount );
+	AppendLegacyHudSprites( loadedSprites, maxLoadedSprites, loadedSpriteCount, m_pSpriteList, m_iSpriteCountAllRes, m_iRes );
+	Hud_FreeAssetManifestEntries( manifestEntries );
+
+	delete[] m_rghSprites;
+	delete[] m_rgrcRects;
+	delete[] m_rgrcLogicalRects;
+	delete[] m_rgiSpriteDrawModes;
+	delete[] m_rgiSpritePreserveColor;
+	delete[] m_rgszSpriteNames;
+
+	m_iSpriteCount = loadedSpriteCount;
+
+	if( m_iSpriteCount > 0 )
 	{
-		// we need to load the hud.txt, and all sprites within
-		m_pSpriteList = pSpriteList;
+		m_rghSprites = new HSPRITE[m_iSpriteCount];
+		m_rgrcRects = new wrect_t[m_iSpriteCount];
+		m_rgrcLogicalRects = new wrect_t[m_iSpriteCount];
+		m_rgiSpriteDrawModes = new int[m_iSpriteCount];
+		m_rgiSpritePreserveColor = new int[m_iSpriteCount];
+		m_rgszSpriteNames = new char[m_iSpriteCount * MAX_SPRITE_NAME_LENGTH];
 
-		if( m_pSpriteList )
+		for( int i = 0; i < m_iSpriteCount; ++i )
 		{
-			// count the number of sprites of the appropriate res
-			m_iSpriteCount = 0;
-			client_sprite_t *p = m_pSpriteList;
-			for( j = 0; j < m_iSpriteCountAllRes; j++ )
-			{
-				if( p->iRes == m_iRes )
-					m_iSpriteCount++;
-				p++;
-			}
-
-			// allocated memory for sprite handle arrays
- 			m_rghSprites = new HSPRITE[m_iSpriteCount];
-			m_rgrcRects = new wrect_t[m_iSpriteCount];
-			m_rgszSpriteNames = new char[m_iSpriteCount * MAX_SPRITE_NAME_LENGTH];
-
-			p = m_pSpriteList;
-			int index = 0;
-			for( j = 0; j < m_iSpriteCountAllRes; j++ )
-			{
-				if( p->iRes == m_iRes )
-				{
-					char sz[256];
-					sprintf( sz, "sprites/%s.spr", p->szSprite );
-					m_rghSprites[index] = SPR_Load( sz );
-					m_rgrcRects[index] = p->rc;
-					strlcpy( &m_rgszSpriteNames[index * MAX_SPRITE_NAME_LENGTH], p->szName, MAX_SPRITE_NAME_LENGTH );
-					index++;
-				}
-
-				p++;
-			}
+			m_rghSprites[i] = loadedSprites[i].sprite;
+			m_rgrcRects[i] = loadedSprites[i].rect;
+			m_rgrcLogicalRects[i] = loadedSprites[i].logicalRect;
+			m_rgiSpriteDrawModes[i] = loadedSprites[i].drawMode;
+			m_rgiSpritePreserveColor[i] = loadedSprites[i].preserveColor;
+			strlcpy( &m_rgszSpriteNames[i * MAX_SPRITE_NAME_LENGTH], loadedSprites[i].name, MAX_SPRITE_NAME_LENGTH );
 		}
 	}
 	else
 	{
-		// we have already have loaded the sprite reference from hud.txt, but
-		// we need to make sure all the sprites have been loaded (we've gone through a transition, or loaded a save game)
-		client_sprite_t *p = m_pSpriteList;
-
-		// count the number of sprites of the appropriate res
-		m_iSpriteCount = 0;
-		for( j = 0; j < m_iSpriteCountAllRes; j++ )
-		{
-			if( p->iRes == m_iRes )
-				m_iSpriteCount++;
-			p++;
-		}
-
-		delete[] m_rghSprites;
-		delete[] m_rgrcRects;
-		delete[] m_rgszSpriteNames;
-
-		// allocated memory for sprite handle arrays
- 		m_rghSprites = new HSPRITE[m_iSpriteCount];
-		m_rgrcRects = new wrect_t[m_iSpriteCount];
-		m_rgszSpriteNames = new char[m_iSpriteCount * MAX_SPRITE_NAME_LENGTH];
-
-		p = m_pSpriteList;
-		int index = 0;
-		for( j = 0; j < m_iSpriteCountAllRes; j++ )
-		{
-			if( p->iRes == m_iRes )
-			{
-				char sz[256];
-				sprintf( sz, "sprites/%s.spr", p->szSprite );
-				m_rghSprites[index] = SPR_Load( sz );
-				m_rgrcRects[index] = p->rc;
-				strlcpy( &m_rgszSpriteNames[index * MAX_SPRITE_NAME_LENGTH], p->szName, MAX_SPRITE_NAME_LENGTH );
-				index++;
-			}
-
-			p++;
-		}
+		m_rghSprites = NULL;
+		m_rgrcRects = NULL;
+		m_rgrcLogicalRects = NULL;
+		m_rgiSpriteDrawModes = NULL;
+		m_rgiSpritePreserveColor = NULL;
+		m_rgszSpriteNames = NULL;
 	}
+
+	delete[] loadedSprites;
 
 	// assumption: number_1, number_2, etc, are all listed and loaded sequentially
 	m_HUD_number_0 = GetSpriteIndex( "number_0" );

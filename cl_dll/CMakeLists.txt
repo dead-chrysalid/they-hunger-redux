@@ -83,6 +83,7 @@ set (CLDLL_SOURCES
 	GameStudioModelRenderer.cpp
 	geiger.cpp
 	health.cpp
+	hud_asset_manifest.cpp
 	hud.cpp
 	hud_msg.cpp
 	hud_redraw.cpp
@@ -223,6 +224,13 @@ if(WIN32)
 	set_property(TARGET ${CLDLL_LIBRARY} PROPERTY RUNTIME_OUTPUT_DIRECTORY_RELEASE "D:/Games/Steam/steamapps/common/Half-Life/Hunger/cl_dlls")
 	set_property(TARGET ${CLDLL_LIBRARY} PROPERTY RUNTIME_OUTPUT_DIRECTORY_RELWITHDEBINFO "D:/Games/Steam/steamapps/common/Half-Life/Hunger/cl_dlls")
 	set_property(TARGET ${CLDLL_LIBRARY} PROPERTY RUNTIME_OUTPUT_DIRECTORY_MINSIZEREL "D:/Games/Steam/steamapps/common/Half-Life/Hunger/cl_dlls")
+endif()
+
+if(EXISTS "${CMAKE_SOURCE_DIR}/sprites")
+	add_custom_command(TARGET ${CLDLL_LIBRARY}
+		POST_BUILD
+		COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:${CLDLL_LIBRARY}>/../sprites"
+		COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/sprites" "$<TARGET_FILE_DIR:${CLDLL_LIBRARY}>/../sprites")
 endif()
 
 if(HAVE_LTO)

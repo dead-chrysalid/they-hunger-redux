@@ -222,14 +222,14 @@ int CHudHealth::Draw( float flTime )
 	// Only draw health if we have the suit.
 	if( gHUD.m_iWeaponBits & ( 1 << ( WEAPON_SUIT ) ) )
 	{
-		HealthWidth = gHUD.GetSpriteRect( gHUD.m_HUD_number_0 ).right - gHUD.GetSpriteRect( gHUD.m_HUD_number_0 ).left;
-		int CrossWidth = gHUD.GetSpriteRect( m_HUD_cross ).right - gHUD.GetSpriteRect( m_HUD_cross ).left;
+		HealthWidth = gHUD.GetSpriteLogicalWidth( gHUD.m_HUD_number_0 );
+		int CrossWidth = gHUD.GetSpriteLogicalWidth( m_HUD_cross );
+		int CrossHeight = gHUD.GetSpriteLogicalHeight( m_HUD_cross );
 
 		y = ScreenHeight - gHUD.m_iFontHeight - gHUD.m_iFontHeight / 2;
 		x = CrossWidth / 2;
 
-		SPR_Set( gHUD.GetSprite( m_HUD_cross ), r, g, b );
-		SPR_DrawAdditive( 0, x, y, &gHUD.GetSpriteRect( m_HUD_cross ) );
+		gHUD.DrawSpriteScaled( m_HUD_cross, x, y, CrossWidth, CrossHeight, r, g, b );
 
 		x = CrossWidth + HealthWidth / 2;
 

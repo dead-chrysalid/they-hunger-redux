@@ -19,6 +19,7 @@
 //
 
 #include "hud.h"
+#include "hud_asset_manifest.h"
 #include "cl_util.h"
 #include "parsemsg.h"
 #include "pm_shared.h"
@@ -217,6 +218,79 @@ static void CrosshairDrawDynamicBars( WEAPON *pWeapon, float flSpread, const Wea
 	}
 }
 
+static void UpdateWeaponHistoryGap( const wrect_t& rect )
+{
+	const int height = rect.bottom - rect.top;
+	if( height > 0 )
+	{
+		gHR.iHistoryGap = Q_max( gHR.iHistoryGap, height );
+	}
+}
+
+static int LoadWeaponManifestEntries( const char *weaponName, HudAssetEntry **outEntries )
+{
+	if( outEntries )
+	{
+		*outEntries = NULL;
+	}
+
+	if( !weaponName || !weaponName[0] || !outEntries )
+	{
+		return 0;
+	}
+
+	char manifestPath[256];
+	sprintf( manifestPath, "sprites/hud/weapons/%s.json", weaponName );
+
+	int count = Hud_LoadAssetManifestFile( manifestPath, outEntries );
+	if( count > 0 )
+	{
+		return count;
+	}
+
+	sprintf( manifestPath, "sprites/%s.json", weaponName );
+	return Hud_LoadAssetManifestFile( manifestPath, outEntries );
+}
+
+static void TryLoadWeaponManifestSprite( const HudAssetEntry *entries, int count, const char *id, HSPRITE& sprite, wrect_t& rect )
+{
+	if( sprite )
+	{
+		return;
+	}
+
+	HSPRITE loadedSprite = 0;
+	wrect_t loadedRect;
+	memset( &loadedRect, 0, sizeof( loadedRect ) );
+
+	if( Hud_LoadManifestSpriteById( entries, count, id, &loadedSprite, &loadedRect ) )
+	{
+		sprite = loadedSprite;
+		rect = loadedRect;
+		UpdateWeaponHistoryGap( rect );
+	}
+}
+
+static void TryLoadLegacyWeaponSprite( client_sprite_t *pList, int iRes, int iCount, const char *name, HSPRITE& sprite, wrect_t& rect )
+{
+	if( sprite )
+	{
+		return;
+	}
+
+	client_sprite_t *p = GetSpriteList( pList, name, iRes, iCount );
+	if( !p )
+	{
+		return;
+	}
+
+	char path[256];
+	sprintf( path, "sprites/%s.spr", p->szSprite );
+	sprite = SPR_Load( path );
+	rect = p->rc;
+	UpdateWeaponHistoryGap( rect );
+}
+
 void WeaponsResource::LoadAllWeaponSprites( void )
 {
 	for( int i = 0; i < MAX_WEAPONS; i++ )
@@ -249,7 +323,7 @@ int WeaponsResource::HasAmmo( WEAPON *p )
 
 void WeaponsResource::LoadWeaponSprites( WEAPON *pWeapon )
 {
-	int i, iRes;
+	int iRes;
 
 	iRes = GetSpriteRes( ScreenWidth, ScreenHeight );
 
@@ -262,110 +336,59 @@ void WeaponsResource::LoadWeaponSprites( WEAPON *pWeapon )
 	memset( &pWeapon->rcInactive, 0, sizeof(wrect_t) );
 	memset( &pWeapon->rcAmmo, 0, sizeof(wrect_t) );
 	memset( &pWeapon->rcAmmo2, 0, sizeof(wrect_t) );
+	memset( &pWeapon->rcCrosshair, 0, sizeof(wrect_t) );
+	memset( &pWeapon->rcAutoaim, 0, sizeof(wrect_t) );
+	memset( &pWeapon->rcZoomedCrosshair, 0, sizeof(wrect_t) );
+	memset( &pWeapon->rcZoomedAutoaim, 0, sizeof(wrect_t) );
 	pWeapon->hInactive = 0;
 	pWeapon->hActive = 0;
 	pWeapon->hAmmo = 0;
 	pWeapon->hAmmo2 = 0;
+	pWeapon->hCrosshair = 0;
+	pWeapon->hAutoaim = 0;
+	pWeapon->hZoomedCrosshair = 0;
+	pWeapon->hZoomedAutoaim = 0;
+
+	HudAssetEntry *manifestEntries = NULL;
+	const int manifestCount = LoadWeaponManifestEntries( pWeapon->szName, &manifestEntries );
+
+	TryLoadWeaponManifestSprite( manifestEntries, manifestCount, "crosshair", pWeapon->hCrosshair, pWeapon->rcCrosshair );
+	TryLoadWeaponManifestSprite( manifestEntries, manifestCount, "autoaim", pWeapon->hAutoaim, pWeapon->rcAutoaim );
+	TryLoadWeaponManifestSprite( manifestEntries, manifestCount, "zoom", pWeapon->hZoomedCrosshair, pWeapon->rcZoomedCrosshair );
+	TryLoadWeaponManifestSprite( manifestEntries, manifestCount, "zoom_autoaim", pWeapon->hZoomedAutoaim, pWeapon->rcZoomedAutoaim );
+	TryLoadWeaponManifestSprite( manifestEntries, manifestCount, "weapon", pWeapon->hInactive, pWeapon->rcInactive );
+	TryLoadWeaponManifestSprite( manifestEntries, manifestCount, "weapon_s", pWeapon->hActive, pWeapon->rcActive );
+	TryLoadWeaponManifestSprite( manifestEntries, manifestCount, "ammo", pWeapon->hAmmo, pWeapon->rcAmmo );
+	TryLoadWeaponManifestSprite( manifestEntries, manifestCount, "ammo2", pWeapon->hAmmo2, pWeapon->rcAmmo2 );
+	Hud_FreeAssetManifestEntries( manifestEntries );
 
 	sprintf( sz, "sprites/%s.txt", pWeapon->szName );
-	client_sprite_t *pList = SPR_GetList( sz, &i );
+	int legacyCount = 0;
+	client_sprite_t *pList = SPR_GetList( sz, &legacyCount );
 
-	if( !pList )
-		return;
-
-	client_sprite_t *p;
-
-	p = GetSpriteList( pList, "crosshair", iRes, i );
-	if( p )
+	if( pList )
 	{
-		sprintf( sz, "sprites/%s.spr", p->szSprite );
-		pWeapon->hCrosshair = SPR_Load( sz );
-		pWeapon->rcCrosshair = p->rc;
+		TryLoadLegacyWeaponSprite( pList, iRes, legacyCount, "crosshair", pWeapon->hCrosshair, pWeapon->rcCrosshair );
+		TryLoadLegacyWeaponSprite( pList, iRes, legacyCount, "autoaim", pWeapon->hAutoaim, pWeapon->rcAutoaim );
+		TryLoadLegacyWeaponSprite( pList, iRes, legacyCount, "zoom", pWeapon->hZoomedCrosshair, pWeapon->rcZoomedCrosshair );
+		TryLoadLegacyWeaponSprite( pList, iRes, legacyCount, "zoom_autoaim", pWeapon->hZoomedAutoaim, pWeapon->rcZoomedAutoaim );
+		TryLoadLegacyWeaponSprite( pList, iRes, legacyCount, "weapon", pWeapon->hInactive, pWeapon->rcInactive );
+		TryLoadLegacyWeaponSprite( pList, iRes, legacyCount, "weapon_s", pWeapon->hActive, pWeapon->rcActive );
+		TryLoadLegacyWeaponSprite( pList, iRes, legacyCount, "ammo", pWeapon->hAmmo, pWeapon->rcAmmo );
+		TryLoadLegacyWeaponSprite( pList, iRes, legacyCount, "ammo2", pWeapon->hAmmo2, pWeapon->rcAmmo2 );
 	}
-	else
-		pWeapon->hCrosshair = 0;
 
-	p = GetSpriteList( pList, "autoaim", iRes, i );
-	if( p )
-	{
-		sprintf( sz, "sprites/%s.spr", p->szSprite );
-		pWeapon->hAutoaim = SPR_Load( sz );
-		pWeapon->rcAutoaim = p->rc;
-	}
-	else
-		pWeapon->hAutoaim = 0;
-
-	p = GetSpriteList( pList, "zoom", iRes, i );
-	if( p )
-	{
-		sprintf( sz, "sprites/%s.spr", p->szSprite );
-		pWeapon->hZoomedCrosshair = SPR_Load( sz );
-		pWeapon->rcZoomedCrosshair = p->rc;
-	}
-	else
+	if( !pWeapon->hZoomedCrosshair )
 	{
 		pWeapon->hZoomedCrosshair = pWeapon->hCrosshair; //default to non-zoomed crosshair
 		pWeapon->rcZoomedCrosshair = pWeapon->rcCrosshair;
 	}
 
-	p = GetSpriteList( pList, "zoom_autoaim", iRes, i );
-	if( p )
-	{
-		sprintf( sz, "sprites/%s.spr", p->szSprite );
-		pWeapon->hZoomedAutoaim = SPR_Load( sz );
-		pWeapon->rcZoomedAutoaim = p->rc;
-	}
-	else
+	if( !pWeapon->hZoomedAutoaim )
 	{
 		pWeapon->hZoomedAutoaim = pWeapon->hZoomedCrosshair;  //default to zoomed crosshair
 		pWeapon->rcZoomedAutoaim = pWeapon->rcZoomedCrosshair;
 	}
-
-	p = GetSpriteList( pList, "weapon", iRes, i );
-	if( p )
-	{
-		sprintf( sz, "sprites/%s.spr", p->szSprite );
-		pWeapon->hInactive = SPR_Load( sz );
-		pWeapon->rcInactive = p->rc;
-
-		gHR.iHistoryGap = Q_max( gHR.iHistoryGap, pWeapon->rcActive.bottom - pWeapon->rcActive.top );
-	}
-	else
-		pWeapon->hInactive = 0;
-
-	p = GetSpriteList( pList, "weapon_s", iRes, i );
-	if( p )
-	{
-		sprintf( sz, "sprites/%s.spr", p->szSprite );
-		pWeapon->hActive = SPR_Load( sz );
-		pWeapon->rcActive = p->rc;
-	}
-	else
-		pWeapon->hActive = 0;
-
-	p = GetSpriteList( pList, "ammo", iRes, i );
-	if( p )
-	{
-		sprintf( sz, "sprites/%s.spr", p->szSprite );
-		pWeapon->hAmmo = SPR_Load( sz );
-		pWeapon->rcAmmo = p->rc;
-
-		gHR.iHistoryGap = Q_max( gHR.iHistoryGap, pWeapon->rcActive.bottom - pWeapon->rcActive.top );
-	}
-	else
-		pWeapon->hAmmo = 0;
-
-	p = GetSpriteList( pList, "ammo2", iRes, i );
-	if( p )
-	{
-		sprintf( sz, "sprites/%s.spr", p->szSprite );
-		pWeapon->hAmmo2 = SPR_Load( sz );
-		pWeapon->rcAmmo2 = p->rc;
-
-		gHR.iHistoryGap = Q_max( gHR.iHistoryGap, pWeapon->rcActive.bottom - pWeapon->rcActive.top );
-	}
-	else
-		pWeapon->hAmmo2 = 0;
 }
 
 // Returns the first weapon for a given slot.
@@ -1453,15 +1476,26 @@ client_sprite_t *GetSpriteList( client_sprite_t *pList, const char *psz, int iRe
 	if( !pList )
 		return NULL;
 
-	int i = iCount;
-	client_sprite_t *p = pList;
+	client_sprite_t *pBest = NULL;
+	client_sprite_t *pExact = NULL;
 
-	while( i-- )
+	for( int i = 0; i < iCount; ++i )
 	{
-		if( p->iRes == iRes && !strcmp( psz, p->szName ))
-			return p;
-		p++;
+		client_sprite_t *p = &pList[i];
+		if( strcmp( psz, p->szName ) )
+			continue;
+
+		if( p->iRes == iRes )
+		{
+			pExact = p;
+			break;
+		}
+
+		if( !pBest || p->iRes > pBest->iRes )
+		{
+			pBest = p;
+		}
 	}
 
-	return NULL;
+	return pExact ? pExact : pBest;
 }
