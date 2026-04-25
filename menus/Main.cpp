@@ -48,6 +48,15 @@ public:
 
 	bool KeyDown( int key ) override;
 
+#if XASH_RAYTRACING
+	void Draw() override
+	{
+		rt_isdrawing_main = true;
+		CMenuFramework::Draw();
+		rt_isdrawing_main = false;
+	}
+#endif
+
 private:
 	void _Init() override;
 	void _VidInit( ) override;
