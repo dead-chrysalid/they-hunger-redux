@@ -1,0 +1,11 @@
+- rework ap9 (ADS and burst firing only)
+- finish rework of healing: adding tfc_medkit on forst pickup, UI for number of medkits over HP value
+- investigate decals from damage, potentially increase them for weak body shots
+- maybe a .bat file for building and immediately booting into a save
+- potentially rework of melee weapons, though that would require new animations
+- red glowing eyes for rats
+- investigate menu colors in Xash-rt repo
+- new keybinds for assignement in keybinds menu (sprint, heal)
+- potentially new sound for glock? or ap9
+- investigate menu sounds in Xash-rt repo
+- rework hitmarkers visuals
