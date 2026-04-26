@@ -589,12 +589,9 @@ public:
 	void DrawDarkRectangle( int x, int y, int wide, int tall );
 	int GetSpriteLogicalWidth( int index ) const;
 	int GetSpriteLogicalHeight( int index ) const;
-	int GetSpriteDrawMode( int index ) const;
 	bool GetSpritePreserveColor( int index ) const;
-	void DrawSprite( int index, int x, int y, int r, int g, int b );
-	void DrawSpriteScaled( int index, int x, int y, int width, int height, int r, int g, int b );
-	void DrawAdditiveSprite( int index, int x, int y, int r, int g, int b );
-	void DrawAdditiveSpriteScaled( int index, int x, int y, int width, int height, int r, int g, int b );
+	void DrawSprite( int index, int x, int y, int r, int g, int b, int a = 255 );
+	void DrawSpriteScaled( int index, int x, int y, int width, int height, int r, int g, int b, int a = 255 );
 
 private:
 	// the memory for these arrays are allocated in the first call to CHud::VidInit(), when the hud.txt and associated sprites are loaded.
@@ -602,7 +599,6 @@ private:
 	HSPRITE *m_rghSprites;	/*[HUD_SPRITE_COUNT]*/			// the sprites loaded from hud.txt
 	wrect_t *m_rgrcRects;	/*[HUD_SPRITE_COUNT]*/
 	wrect_t *m_rgrcLogicalRects;	/*[HUD_SPRITE_COUNT]*/
-	int *m_rgiSpriteDrawModes;	/*[HUD_SPRITE_COUNT]*/
 	int *m_rgiSpritePreserveColor;	/*[HUD_SPRITE_COUNT]*/
 	char *m_rgszSpriteNames; /*[HUD_SPRITE_COUNT][MAX_SPRITE_NAME_LENGTH]*/
 
@@ -670,7 +666,6 @@ public:
 		m_rghSprites = NULL;
 		m_rgrcRects = NULL;
 		m_rgrcLogicalRects = NULL;
-		m_rgiSpriteDrawModes = NULL;
 		m_rgiSpritePreserveColor = NULL;
 		m_rgszSpriteNames = NULL;
 		m_pSpriteList = NULL;

@@ -112,7 +112,6 @@ struct LoadedHudSprite
 	HSPRITE sprite;
 	wrect_t rect;
 	wrect_t logicalRect;
-	int drawMode;
 	int preserveColor;
 	char name[MAX_SPRITE_NAME_LENGTH];
 };
@@ -135,7 +134,7 @@ bool HasLoadedHudSprite( const LoadedHudSprite *sprites, int count, const char *
 	return false;
 }
 
-void AppendLoadedHudSprite( LoadedHudSprite *sprites, int maxCount, int& count, const char *name, HSPRITE sprite, const wrect_t& rect, const wrect_t& logicalRect, int drawMode, int preserveColor )
+void AppendLoadedHudSprite( LoadedHudSprite *sprites, int maxCount, int& count, const char *name, HSPRITE sprite, const wrect_t& rect, const wrect_t& logicalRect, int preserveColor )
 {
 	if( !sprites || maxCount <= 0 || !name || !name[0] || !sprite || count >= maxCount || HasLoadedHudSprite( sprites, count, name ) )
 	{
@@ -145,7 +144,6 @@ void AppendLoadedHudSprite( LoadedHudSprite *sprites, int maxCount, int& count, 
 	sprites[count].sprite = sprite;
 	sprites[count].rect = rect;
 	sprites[count].logicalRect = logicalRect;
-	sprites[count].drawMode = drawMode;
 	sprites[count].preserveColor = preserveColor;
 	memset( sprites[count].name, 0, sizeof( sprites[count].name ) );
 	strlcpy( sprites[count].name, name, sizeof( sprites[count].name ) );
@@ -177,7 +175,7 @@ void AppendManifestHudSprites( LoadedHudSprite *sprites, int maxCount, int& coun
 		logicalRect.right = entries[i].logicalWidth > 0 ? entries[i].logicalWidth : ( rect.right - rect.left );
 		logicalRect.bottom = entries[i].logicalHeight > 0 ? entries[i].logicalHeight : ( rect.bottom - rect.top );
 
-		AppendLoadedHudSprite( sprites, maxCount, count, entries[i].id, sprite, rect, logicalRect, entries[i].drawMode, entries[i].preserveColor );
+		AppendLoadedHudSprite( sprites, maxCount, count, entries[i].id, sprite, rect, logicalRect, entries[i].preserveColor );
 	}
 }
 
@@ -250,7 +248,7 @@ void AppendLegacyHudSprites( LoadedHudSprite *sprites, int maxCount, int& count,
 		logicalRect.right = selected->rc.right - selected->rc.left;
 		logicalRect.bottom = selected->rc.bottom - selected->rc.top;
 
-		AppendLoadedHudSprite( sprites, maxCount, count, selected->szName, handle, selected->rc, logicalRect, HUD_SPRITE_DRAW_ADDITIVE, 0 );
+		AppendLoadedHudSprite( sprites, maxCount, count, selected->szName, handle, selected->rc, logicalRect, 0 );
 	}
 }
 }
@@ -603,7 +601,6 @@ CHud::~CHud()
 	delete[] m_rghSprites;
 	delete[] m_rgrcRects;
 	delete[] m_rgrcLogicalRects;
-	delete[] m_rgiSpriteDrawModes;
 	delete[] m_rgiSpritePreserveColor;
 	delete[] m_rgszSpriteNames;
 
@@ -684,7 +681,6 @@ void CHud::VidInit( void )
 	delete[] m_rghSprites;
 	delete[] m_rgrcRects;
 	delete[] m_rgrcLogicalRects;
-	delete[] m_rgiSpriteDrawModes;
 	delete[] m_rgiSpritePreserveColor;
 	delete[] m_rgszSpriteNames;
 
@@ -695,7 +691,6 @@ void CHud::VidInit( void )
 		m_rghSprites = new HSPRITE[m_iSpriteCount];
 		m_rgrcRects = new wrect_t[m_iSpriteCount];
 		m_rgrcLogicalRects = new wrect_t[m_iSpriteCount];
-		m_rgiSpriteDrawModes = new int[m_iSpriteCount];
 		m_rgiSpritePreserveColor = new int[m_iSpriteCount];
 		m_rgszSpriteNames = new char[m_iSpriteCount * MAX_SPRITE_NAME_LENGTH];
 
@@ -704,7 +699,6 @@ void CHud::VidInit( void )
 			m_rghSprites[i] = loadedSprites[i].sprite;
 			m_rgrcRects[i] = loadedSprites[i].rect;
 			m_rgrcLogicalRects[i] = loadedSprites[i].logicalRect;
-			m_rgiSpriteDrawModes[i] = loadedSprites[i].drawMode;
 			m_rgiSpritePreserveColor[i] = loadedSprites[i].preserveColor;
 			strlcpy( &m_rgszSpriteNames[i * MAX_SPRITE_NAME_LENGTH], loadedSprites[i].name, MAX_SPRITE_NAME_LENGTH );
 		}
@@ -714,7 +708,6 @@ void CHud::VidInit( void )
 		m_rghSprites = NULL;
 		m_rgrcRects = NULL;
 		m_rgrcLogicalRects = NULL;
-		m_rgiSpriteDrawModes = NULL;
 		m_rgiSpritePreserveColor = NULL;
 		m_rgszSpriteNames = NULL;
 	}

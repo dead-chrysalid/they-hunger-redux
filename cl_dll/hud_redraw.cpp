@@ -18,10 +18,8 @@
 #include <cmath>
 
 #include "hud.h"
-#include "hud_asset_manifest.h"
 #include "cl_util.h"
 #include "const.h"
-#include "triangleapi.h"
 
 #if USE_VGUI
 #include "vgui_TeamFortressViewport.h"
@@ -48,69 +46,6 @@ extern cvar_t *sensitivity;
 #define WEAPON_FOV_EASE_RATE	12.0f
 
 extern float g_flSniperAdsBlend;
-
-namespace
-{
-bool DrawSpriteScaledTriAPI( int spriteIndex, int x, int y, int width, int height, int r, int g, int b, int drawMode, bool preserveColor )
-{
-	if( !gEngfuncs.pTriAPI )
-	{
-		return false;
-	}
-
-	const HSPRITE spriteHandle = gHUD.GetSprite( spriteIndex );
-	if( !spriteHandle )
-	{
-		return false;
-	}
-
-	model_s *pSpriteModel = (model_s *)gEngfuncs.GetSpritePointer( spriteHandle );
-	if( !pSpriteModel || !gEngfuncs.pTriAPI->SpriteTexture( pSpriteModel, 0 ) )
-	{
-		return false;
-	}
-
-	const int textureWidth = Q_max( SPR_Width( spriteHandle, 0 ), 1 );
-	const int textureHeight = Q_max( SPR_Height( spriteHandle, 0 ), 1 );
-	const wrect_t& rect = gHUD.GetSpriteRect( spriteIndex );
-	const float u0 = (float)rect.left / (float)textureWidth;
-	const float v0 = (float)rect.top / (float)textureHeight;
-	const float u1 = (float)rect.right / (float)textureWidth;
-	const float v1 = (float)rect.bottom / (float)textureHeight;
-	const int renderMode = ( drawMode == HUD_SPRITE_DRAW_ADDITIVE ) ? kRenderTransAdd :
-		( drawMode == HUD_SPRITE_DRAW_HOLES ) ? kRenderTransTexture : kRenderNormal;
-	const int rawWidth = gEngfuncs.GetWindowCenterX ? gEngfuncs.GetWindowCenterX() * 2 : ScreenWidth;
-	const int rawHeight = gEngfuncs.GetWindowCenterY ? gEngfuncs.GetWindowCenterY() * 2 : ScreenHeight;
-	const float scaleX = ( ScreenWidth > 0 ) ? ( (float)rawWidth / (float)ScreenWidth ) : 1.0f;
-	const float scaleY = ( ScreenHeight > 0 ) ? ( (float)rawHeight / (float)ScreenHeight ) : 1.0f;
-	const float x0 = (float)x * scaleX;
-	const float y0 = (float)y * scaleY;
-	const float x1 = (float)( x + width ) * scaleX;
-	const float y1 = (float)( y + height ) * scaleY;
-
-	gEngfuncs.pTriAPI->RenderMode( renderMode );
-	gEngfuncs.pTriAPI->CullFace( TRI_NONE );
-	if( preserveColor )
-	{
-		r = g = b = 255;
-	}
-
-	gEngfuncs.pTriAPI->Color4ub( (unsigned char)r, (unsigned char)g, (unsigned char)b, 255 );
-	gEngfuncs.pTriAPI->Brightness( 1.0f );
-	gEngfuncs.pTriAPI->Begin( TRI_QUADS );
-	gEngfuncs.pTriAPI->TexCoord2f( u0, v0 );
-	gEngfuncs.pTriAPI->Vertex3f( x0, y0, 0.0f );
-	gEngfuncs.pTriAPI->TexCoord2f( u1, v0 );
-	gEngfuncs.pTriAPI->Vertex3f( x1, y0, 0.0f );
-	gEngfuncs.pTriAPI->TexCoord2f( u1, v1 );
-	gEngfuncs.pTriAPI->Vertex3f( x1, y1, 0.0f );
-	gEngfuncs.pTriAPI->TexCoord2f( u0, v1 );
-	gEngfuncs.pTriAPI->Vertex3f( x0, y1, 0.0f );
-	gEngfuncs.pTriAPI->End();
-	gEngfuncs.pTriAPI->RenderMode( kRenderNormal );
-	return true;
-}
-}
 
 // Think
 void CHud::Think( void )
@@ -651,16 +586,6 @@ int CHud::GetSpriteLogicalHeight( int index ) const
 	return m_rgrcLogicalRects[index].bottom - m_rgrcLogicalRects[index].top;
 }
 
-int CHud::GetSpriteDrawMode( int index ) const
-{
-	if( index < 0 || index >= m_iSpriteCount || !m_rgiSpriteDrawModes )
-	{
-		return HUD_SPRITE_DRAW_ADDITIVE;
-	}
-
-	return m_rgiSpriteDrawModes[index];
-}
-
 bool CHud::GetSpritePreserveColor( int index ) const
 {
 	if( index < 0 || index >= m_iSpriteCount || !m_rgiSpritePreserveColor )
@@ -671,35 +596,20 @@ bool CHud::GetSpritePreserveColor( int index ) const
 	return m_rgiSpritePreserveColor[index] != 0;
 }
 
-void CHud::DrawSprite( int index, int x, int y, int r, int g, int b )
+void CHud::DrawSprite( int index, int x, int y, int r, int g, int b, int a )
 {
 	if( index < 0 || index >= m_iSpriteCount )
 	{
 		return;
 	}
 
-	if( GetSpritePreserveColor( index ) )
-	{
-		r = g = b = 255;
-	}
-
-	SPR_Set( GetSprite( index ), r, g, b );
-
-	switch( GetSpriteDrawMode( index ) )
-	{
-	case HUD_SPRITE_DRAW_NORMAL:
-		SPR_Draw( 0, x, y, &GetSpriteRect( index ) );
-		break;
-	case HUD_SPRITE_DRAW_HOLES:
-		SPR_DrawHoles( 0, x, y, &GetSpriteRect( index ) );
-		break;
-	default:
-		SPR_DrawAdditive( 0, x, y, &GetSpriteRect( index ) );
-		break;
-	}
+	const wrect_t& rect = GetSpriteRect( index );
+	const int width = rect.right - rect.left;
+	const int height = rect.bottom - rect.top;
+	DrawSpriteScaled( index, x, y, width, height, r, g, b, a );
 }
 
-void CHud::DrawSpriteScaled( int index, int x, int y, int width, int height, int r, int g, int b )
+void CHud::DrawSpriteScaled( int index, int x, int y, int width, int height, int r, int g, int b, int a )
 {
 	if( index < 0 || index >= m_iSpriteCount )
 	{
@@ -729,52 +639,13 @@ void CHud::DrawSpriteScaled( int index, int x, int y, int width, int height, int
 		r = g = b = 255;
 	}
 
-	SPR_Set( GetSprite( index ), r, g, b );
-
-	if( ( width == sourceWidth && height == sourceHeight ) || !gEngfuncs.pfnSPR_DrawGeneric )
+	if( width == sourceWidth && height == sourceHeight )
 	{
-		DrawSprite( index, x, y, r, g, b );
-		return;
+		width = 0;
+		height = 0;
 	}
 
-	if( DrawSpriteScaledTriAPI( index, x, y, width, height, r, g, b, GetSpriteDrawMode( index ), GetSpritePreserveColor( index ) ) )
-	{
-		return;
-	}
-
-	DrawSprite( index, x, y, r, g, b );
-}
-
-void CHud::DrawAdditiveSprite( int index, int x, int y, int r, int g, int b )
-{
-	if( index < 0 || index >= m_iSpriteCount )
-	{
-		return;
-	}
-
-	SPR_Set( GetSprite( index ), r, g, b );
-	SPR_DrawAdditive( 0, x, y, &GetSpriteRect( index ) );
-}
-
-void CHud::DrawAdditiveSpriteScaled( int index, int x, int y, int width, int height, int r, int g, int b )
-{
-	if( index < 0 || index >= m_iSpriteCount )
-	{
-		return;
-	}
-
-	const int oldMode = GetSpriteDrawMode( index );
-	if( m_rgiSpriteDrawModes )
-	{
-		m_rgiSpriteDrawModes[index] = HUD_SPRITE_DRAW_ADDITIVE;
-	}
-
-	DrawSpriteScaled( index, x, y, width, height, r, g, b );
-
-	if( m_rgiSpriteDrawModes )
-	{
-		m_rgiSpriteDrawModes[index] = oldMode;
-	}
+	SPR_DrawTrans( GetSprite( index ), 0, x, y, width, height, &GetSpriteRect( index ), r, g, b, a );
 }
 
 void CHud::DrawDarkRectangle( int x, int y, int wide, int tall )

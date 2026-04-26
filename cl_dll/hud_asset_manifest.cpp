@@ -111,7 +111,6 @@ bool ParseString( JsonCursor& cursor, char *out, size_t outSize )
 
 bool SkipValue( JsonCursor& cursor );
 bool ParseInt( JsonCursor& cursor, int& out );
-bool ParseDrawMode( JsonCursor& cursor, int& out );
 bool ParseBool( JsonCursor& cursor, int& out );
 
 bool SkipObject( JsonCursor& cursor )
@@ -242,36 +241,6 @@ bool ParseInt( JsonCursor& cursor, int& out )
 	return true;
 }
 
-bool ParseDrawMode( JsonCursor& cursor, int& out )
-{
-	char mode[32];
-
-	if( !ParseString( cursor, mode, sizeof( mode ) ) )
-	{
-		return false;
-	}
-
-	if( !stricmp( mode, "normal" ) )
-	{
-		out = HUD_SPRITE_DRAW_NORMAL;
-		return true;
-	}
-
-	if( !stricmp( mode, "holes" ) )
-	{
-		out = HUD_SPRITE_DRAW_HOLES;
-		return true;
-	}
-
-	if( !stricmp( mode, "additive" ) )
-	{
-		out = HUD_SPRITE_DRAW_ADDITIVE;
-		return true;
-	}
-
-	return false;
-}
-
 bool ParseBool( JsonCursor& cursor, int& out )
 {
 	SkipWhitespace( cursor );
@@ -326,7 +295,6 @@ bool ParseEntryObject( JsonCursor& cursor, HudAssetEntry& entry )
 	path[0] = '\0';
 	entry.logicalWidth = 0;
 	entry.logicalHeight = 0;
-	entry.drawMode = HUD_SPRITE_DRAW_ADDITIVE;
 	entry.preserveColor = 0;
 
 	if( !Consume( cursor, '{' ) )
@@ -377,13 +345,6 @@ bool ParseEntryObject( JsonCursor& cursor, HudAssetEntry& entry )
 				return false;
 			}
 		}
-		else if( !strcmp( key, "draw_mode" ) )
-		{
-			if( !ParseDrawMode( cursor, entry.drawMode ) )
-			{
-				return false;
-			}
-		}
 		else if( !strcmp( key, "preserve_color" ) )
 		{
 			if( !ParseBool( cursor, entry.preserveColor ) )
@@ -415,14 +376,12 @@ bool ParseEntryObject( JsonCursor& cursor, HudAssetEntry& entry )
 
 	const int logicalWidth = entry.logicalWidth;
 	const int logicalHeight = entry.logicalHeight;
-	const int drawMode = entry.drawMode;
 	const int preserveColor = entry.preserveColor;
 	memset( &entry, 0, sizeof( entry ) );
 	strlcpy( entry.id, id, sizeof( entry.id ) );
 	strlcpy( entry.path, path, sizeof( entry.path ) );
 	entry.logicalWidth = logicalWidth;
 	entry.logicalHeight = logicalHeight;
-	entry.drawMode = drawMode;
 	entry.preserveColor = preserveColor;
 	return true;
 }

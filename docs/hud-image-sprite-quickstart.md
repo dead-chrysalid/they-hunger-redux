@@ -45,6 +45,35 @@ Client usage:
 gEngfuncs.pfnSPR_DrawTrans( cross, 0, 32, 32, 0, 0, NULL, 255, 255, 255, 255 );
 ```
 
+## `hud.json` Shared Asset Entries
+
+The shared HUD manifest is now just asset lookup plus optional default size metadata:
+
+```json
+{
+  "id": "cross",
+  "path": "sprites/HUD/cross.tga",
+  "logical_width": 32,
+  "logical_height": 32,
+  "preserve_color": true
+}
+```
+
+Fields:
+
+- `id`: logical sprite name used by widget code
+- `path`: file loaded through `SPR_Load`
+- `logical_width`, `logical_height`: optional default HUD-space size for widgets that want legacy-style layout sizing
+- `preserve_color`: when `true`, shared HUD helpers draw with white tint so the source image colors stay unchanged
+
+What is no longer in the manifest:
+
+- no `draw_mode`
+- no per-entry opacity
+- no per-entry transform settings
+
+Opacity, tint, cropping, and final draw size should be controlled by widget code through `pfnSPR_DrawTrans`.
+
 ## Parameters
 
 - `hPic`: sprite handle returned by `SPR_Load`
