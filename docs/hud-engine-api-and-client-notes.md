@@ -88,6 +88,7 @@ void (*pfnSPR_Set)( HSPRITE hPic, int r, int g, int b );
 void (*pfnSPR_Draw)( int frame, int x, int y, const wrect_t *prc );
 void (*pfnSPR_DrawHoles)( int frame, int x, int y, const wrect_t *prc );
 void (*pfnSPR_DrawAdditive)( int frame, int x, int y, const wrect_t *prc );
+void (*pfnSPR_DrawTrans)( HSPRITE hPic, int frame, int x, int y, int width, int height, const wrect_t *prc, int r, int g, int b, int a );
 void (*pfnSPR_EnableScissor)( int x, int y, int width, int height );
 void (*pfnSPR_DisableScissor)( void );
 client_sprite_t *(*pfnSPR_GetList)( char *psz, int *piCount );
@@ -101,6 +102,7 @@ What this means in practice:
 - the client can draw either full sprites or sub-rectangles
 - the client can clip sprite drawing to a scissor region
 - the client can still use old-style sprite list parsing through `pfnSPR_GetList`
+- the client can draw migrated HUD images with explicit size and alpha through `pfnSPR_DrawTrans`
 
 Important observation:
 
