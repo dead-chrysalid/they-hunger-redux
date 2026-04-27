@@ -39,21 +39,53 @@ struct WEAPON
 
 	HSPRITE hActive;
 	wrect_t rcActive;
+	wrect_t rcActiveLogical;
+	int bActivePreserveColor;
 	HSPRITE hInactive;
 	wrect_t rcInactive;
+	wrect_t rcInactiveLogical;
+	int bInactivePreserveColor;
+	HSPRITE hMenuIcon;
+	wrect_t rcMenuIcon;
+	wrect_t rcMenuIconLogical;
+	int bMenuIconPreserveColor;
 	HSPRITE	hAmmo;
 	wrect_t rcAmmo;
+	wrect_t rcAmmoLogical;
+	int bAmmoPreserveColor;
 	HSPRITE hAmmo2;
 	wrect_t rcAmmo2;
+	wrect_t rcAmmo2Logical;
+	int bAmmo2PreserveColor;
 	HSPRITE hCrosshair;
 	wrect_t rcCrosshair;
+	wrect_t rcCrosshairLogical;
+	int bCrosshairPreserveColor;
 	HSPRITE hAutoaim;
 	wrect_t rcAutoaim;
+	wrect_t rcAutoaimLogical;
+	int bAutoaimPreserveColor;
 	HSPRITE hZoomedCrosshair;
 	wrect_t rcZoomedCrosshair;
+	wrect_t rcZoomedCrosshairLogical;
+	int bZoomedCrosshairPreserveColor;
 	HSPRITE hZoomedAutoaim;
 	wrect_t rcZoomedAutoaim;
+	wrect_t rcZoomedAutoaimLogical;
+	int bZoomedAutoaimPreserveColor;
 };
 
 typedef int AMMO;
+
+inline int WeaponHudSpriteWidth( const wrect_t& rect, const wrect_t& logicalRect )
+{
+	const int logicalWidth = logicalRect.right - logicalRect.left;
+	return logicalWidth > 0 ? logicalWidth : ( rect.right - rect.left );
+}
+
+inline int WeaponHudSpriteHeight( const wrect_t& rect, const wrect_t& logicalRect )
+{
+	const int logicalHeight = logicalRect.bottom - logicalRect.top;
+	return logicalHeight > 0 ? logicalHeight : ( rect.bottom - rect.top );
+}
 #endif

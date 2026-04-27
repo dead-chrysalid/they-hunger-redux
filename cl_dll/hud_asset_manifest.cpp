@@ -287,15 +287,36 @@ bool SkipValue( JsonCursor& cursor )
 	}
 }
 
-bool ParseEntryObject( JsonCursor& cursor, HudAssetEntry& entry )
+bool FinalizeEntry( HudAssetEntry& entry, const char *id, const char *path, int logicalWidth, int logicalHeight, int preserveColor )
+{
+	if( !id || !id[0] || !path || !path[0] )
+	{
+		return false;
+	}
+
+	memset( &entry, 0, sizeof( entry ) );
+	strlcpy( entry.id, id, sizeof( entry.id ) );
+	strlcpy( entry.path, path, sizeof( entry.path ) );
+	entry.logicalWidth = logicalWidth;
+	entry.logicalHeight = logicalHeight;
+	entry.preserveColor = preserveColor;
+	return true;
+}
+
+bool ParseEntryObject( JsonCursor& cursor, HudAssetEntry& entry, const char *defaultId = NULL, bool requireId = true )
 {
 	char id[sizeof( entry.id )];
 	char path[sizeof( entry.path )];
 	id[0] = '\0';
 	path[0] = '\0';
-	entry.logicalWidth = 0;
-	entry.logicalHeight = 0;
-	entry.preserveColor = 0;
+	int logicalWidth = 0;
+	int logicalHeight = 0;
+	int preserveColor = 0;
+
+	if( defaultId && defaultId[0] )
+	{
+		strlcpy( id, defaultId, sizeof( id ) );
+	}
 
 	if( !Consume( cursor, '{' ) )
 	{
@@ -333,21 +354,21 @@ bool ParseEntryObject( JsonCursor& cursor, HudAssetEntry& entry )
 		}
 		else if( !strcmp( key, "logical_width" ) )
 		{
-			if( !ParseInt( cursor, entry.logicalWidth ) )
+			if( !ParseInt( cursor, logicalWidth ) )
 			{
 				return false;
 			}
 		}
 		else if( !strcmp( key, "logical_height" ) )
 		{
-			if( !ParseInt( cursor, entry.logicalHeight ) )
+			if( !ParseInt( cursor, logicalHeight ) )
 			{
 				return false;
 			}
 		}
 		else if( !strcmp( key, "preserve_color" ) )
 		{
-			if( !ParseBool( cursor, entry.preserveColor ) )
+			if( !ParseBool( cursor, preserveColor ) )
 			{
 				return false;
 			}
@@ -369,21 +390,12 @@ bool ParseEntryObject( JsonCursor& cursor, HudAssetEntry& entry )
 		}
 	}
 
-	if( !id[0] || !path[0] )
+	if( ( requireId && !id[0] ) || !path[0] )
 	{
 		return false;
 	}
 
-	const int logicalWidth = entry.logicalWidth;
-	const int logicalHeight = entry.logicalHeight;
-	const int preserveColor = entry.preserveColor;
-	memset( &entry, 0, sizeof( entry ) );
-	strlcpy( entry.id, id, sizeof( entry.id ) );
-	strlcpy( entry.path, path, sizeof( entry.path ) );
-	entry.logicalWidth = logicalWidth;
-	entry.logicalHeight = logicalHeight;
-	entry.preserveColor = preserveColor;
-	return true;
+	return FinalizeEntry( entry, id, path, logicalWidth, logicalHeight, preserveColor );
 }
 
 HudAssetEntry *GrowEntries( HudAssetEntry *entries, int oldCapacity, int newCapacity )
@@ -399,24 +411,35 @@ HudAssetEntry *GrowEntries( HudAssetEntry *entries, int oldCapacity, int newCapa
 	return grown;
 }
 
-bool ParseManifestArray( JsonCursor& cursor, HudAssetEntry **outEntries, int *outCount )
+bool AppendEntry( HudAssetEntry **entries, int *count, int *capacity, const HudAssetEntry& entry )
 {
-	if( !outEntries || !outCount || !Consume( cursor, '[' ) )
+	if( !entries || !count || !capacity )
 	{
 		return false;
 	}
 
-	*outEntries = NULL;
-	*outCount = 0;
+	if( *count >= *capacity )
+	{
+		const int newCapacity = *capacity > 0 ? *capacity * 2 : 8;
+		*entries = GrowEntries( *entries, *capacity, newCapacity );
+		*capacity = newCapacity;
+	}
 
-	int capacity = 0;
-	HudAssetEntry *entries = NULL;
+	( *entries )[*count] = entry;
+	( *count )++;
+	return true;
+}
+
+bool ParseManifestArray( JsonCursor& cursor, HudAssetEntry **entries, int *count, int *capacity )
+{
+	if( !entries || !count || !capacity || !Consume( cursor, '[' ) )
+	{
+		return false;
+	}
 
 	SkipWhitespace( cursor );
 	if( Consume( cursor, ']' ) )
 	{
-		*outEntries = NULL;
-		*outCount = 0;
 		return true;
 	}
 
@@ -425,30 +448,146 @@ bool ParseManifestArray( JsonCursor& cursor, HudAssetEntry **outEntries, int *ou
 		HudAssetEntry entry;
 		if( !ParseEntryObject( cursor, entry ) )
 		{
-			delete[] entries;
 			return false;
 		}
 
-		if( *outCount >= capacity )
+		if( !AppendEntry( entries, count, capacity, entry ) )
 		{
-			const int newCapacity = capacity > 0 ? capacity * 2 : 8;
-			entries = GrowEntries( entries, capacity, newCapacity );
-			capacity = newCapacity;
+			return false;
 		}
-
-		entries[*outCount] = entry;
-		( *outCount )++;
 
 		SkipWhitespace( cursor );
 		if( Consume( cursor, ']' ) )
 		{
-			*outEntries = entries;
 			return true;
 		}
 
 		if( !Consume( cursor, ',' ) )
 		{
-			delete[] entries;
+			return false;
+		}
+	}
+}
+
+bool ParseWeaponsObject( JsonCursor& cursor, HudAssetEntry **entries, int *count, int *capacity )
+{
+	if( !entries || !count || !capacity || !Consume( cursor, '{' ) )
+	{
+		return false;
+	}
+
+	SkipWhitespace( cursor );
+	if( Consume( cursor, '}' ) )
+	{
+		return true;
+	}
+
+	for( ;; )
+	{
+		char weaponName[128];
+		if( !ParseString( cursor, weaponName, sizeof( weaponName ) ) || !Consume( cursor, ':' ) || !Consume( cursor, '{' ) )
+		{
+			return false;
+		}
+
+		SkipWhitespace( cursor );
+		if( !Consume( cursor, '}' ) )
+		{
+			for( ;; )
+			{
+				char assetName[64];
+				char entryId[sizeof( HudAssetEntry().id )];
+				HudAssetEntry entry;
+
+				if( !ParseString( cursor, assetName, sizeof( assetName ) ) || !Consume( cursor, ':' ) )
+				{
+					return false;
+				}
+
+				snprintf( entryId, sizeof( entryId ), "weapon/%s/%s", weaponName, assetName );
+				if( !ParseEntryObject( cursor, entry, entryId, false ) || !AppendEntry( entries, count, capacity, entry ) )
+				{
+					return false;
+				}
+
+				SkipWhitespace( cursor );
+				if( Consume( cursor, '}' ) )
+				{
+					break;
+				}
+
+				if( !Consume( cursor, ',' ) )
+				{
+					return false;
+				}
+			}
+		}
+
+		SkipWhitespace( cursor );
+		if( Consume( cursor, '}' ) )
+		{
+			return true;
+		}
+
+		if( !Consume( cursor, ',' ) )
+		{
+			return false;
+		}
+	}
+}
+
+bool ParseManifestObject( JsonCursor& cursor, HudAssetEntry **entries, int *count, int *capacity )
+{
+	if( !entries || !count || !capacity || !Consume( cursor, '{' ) )
+	{
+		return false;
+	}
+
+	SkipWhitespace( cursor );
+	if( Consume( cursor, '}' ) )
+	{
+		return true;
+	}
+
+	for( ;; )
+	{
+		char key[128];
+		if( !ParseString( cursor, key, sizeof( key ) ) || !Consume( cursor, ':' ) )
+		{
+			return false;
+		}
+
+		if( !strcmp( key, "weapons" ) )
+		{
+			if( !ParseWeaponsObject( cursor, entries, count, capacity ) )
+			{
+				return false;
+			}
+		}
+		else if( !strcmp( key, "assets" ) )
+		{
+			if( !ParseManifestArray( cursor, entries, count, capacity ) )
+			{
+				return false;
+			}
+		}
+		else
+		{
+			HudAssetEntry entry;
+			if( !ParseEntryObject( cursor, entry, key, false ) || !AppendEntry( entries, count, capacity, entry ) )
+			{
+				return false;
+			}
+		}
+
+		SkipWhitespace( cursor );
+		if( Consume( cursor, '}' ) )
+		{
+			return true;
+		}
+
+		if( !Consume( cursor, ',' ) )
+		{
 			return false;
 		}
 	}
@@ -501,12 +640,23 @@ int Hud_LoadAssetManifestFile( const char *path, HudAssetEntry **outEntries )
 
 	HudAssetEntry *entries = NULL;
 	int parsedCount = 0;
-	const bool ok = ParseManifestArray( cursor, &entries, &parsedCount );
+	int capacity = 0;
+	SkipWhitespace( cursor );
+	bool ok = false;
+	if( cursor.ptr < cursor.end && *cursor.ptr == '[' )
+	{
+		ok = ParseManifestArray( cursor, &entries, &parsedCount, &capacity );
+	}
+	else if( cursor.ptr < cursor.end && *cursor.ptr == '{' )
+	{
+		ok = ParseManifestObject( cursor, &entries, &parsedCount, &capacity );
+	}
 
 	gEngfuncs.COM_FreeFile( fileData );
 
 	if( !ok )
 	{
+		delete[] entries;
 		gEngfuncs.Con_Printf( "HUD asset manifest parse error: %s\n", path );
 		return 0;
 	}
@@ -526,6 +676,24 @@ void Hud_FreeAssetManifestEntries( HudAssetEntry *entries )
 	delete[] entries;
 }
 
+const HudAssetEntry *Hud_FindAssetManifestEntryById( const HudAssetEntry *entries, int count, const char *id )
+{
+	if( !entries || count <= 0 || !id || !id[0] )
+	{
+		return NULL;
+	}
+
+	for( int i = 0; i < count; ++i )
+	{
+		if( !stricmp( entries[i].id, id ) )
+		{
+			return &entries[i];
+		}
+	}
+
+	return NULL;
+}
+
 bool Hud_LoadManifestSpriteById( const HudAssetEntry *entries, int count, const char *id, HSPRITE *outSprite, wrect_t *outRect )
 {
 	if( outSprite )
@@ -538,24 +706,22 @@ bool Hud_LoadManifestSpriteById( const HudAssetEntry *entries, int count, const 
 		memset( outRect, 0, sizeof( *outRect ) );
 	}
 
-	if( !entries || count <= 0 || !id || !id[0] || !outSprite || !outRect )
+	if( !outSprite || !outRect )
 	{
 		return false;
 	}
 
-	for( int i = 0; i < count; ++i )
+	const HudAssetEntry *entry = Hud_FindAssetManifestEntryById( entries, count, id );
+	if( !entry )
 	{
-		if( !stricmp( entries[i].id, id ) )
-		{
-			if( LoadSpriteFromPath( entries[i].path, outSprite, outRect ) )
-			{
-				return true;
-			}
-
-			gEngfuncs.Con_Printf( "HUD asset fallback: failed to load %s from %s\n", id, entries[i].path );
-			return false;
-		}
+		return false;
 	}
 
+	if( LoadSpriteFromPath( entry->path, outSprite, outRect ) )
+	{
+		return true;
+	}
+
+	gEngfuncs.Con_Printf( "HUD asset fallback: failed to load %s from %s\n", id, entry->path );
 	return false;
 }

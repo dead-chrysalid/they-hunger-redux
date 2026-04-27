@@ -45,26 +45,64 @@ Client usage:
 gEngfuncs.pfnSPR_DrawTrans( cross, 0, 32, 32, 0, 0, NULL, 255, 255, 255, 255 );
 ```
 
-## `hud.json` Shared Asset Entries
+## `hud.json` Manifest Format
 
-The shared HUD manifest is now just asset lookup plus optional default size metadata:
+The preferred manifest format is now an object.
+
+Shared HUD assets can be top-level keys:
 
 ```json
 {
-  "id": "cross",
-  "path": "sprites/HUD/cross.tga",
-  "logical_width": 32,
-  "logical_height": 32,
-  "preserve_color": true
+  "cross": {
+    "path": "sprites/HUD/cross.tga",
+    "logical_width": 32,
+    "logical_height": 32,
+    "preserve_color": true
+  }
 }
 ```
 
-Fields:
+Weapon HUD assets live under a nested `weapons` object:
 
-- `id`: logical sprite name used by widget code
+```json
+{
+  "weapons": {
+    "weapon_einar1": {
+      "icon": {
+        "path": "sprites/HUD/einar1_icon.png",
+        "preserve_color": true
+      },
+      "zoom": {
+        "path": "sprites/HUD/einar1_zoom.png"
+      }
+    }
+  }
+}
+```
+
+Supported weapon asset names:
+
+- `icon`
+- `crosshair`
+- `autoaim`
+- `zoom`
+- `zoom_autoaim`
+- `weapon`
+- `weapon_s`
+- `ammo`
+- `ammo2`
+
+Fields inside each asset object:
+
 - `path`: file loaded through `SPR_Load`
 - `logical_width`, `logical_height`: optional default HUD-space size for widgets that want legacy-style layout sizing
 - `preserve_color`: when `true`, shared HUD helpers draw with white tint so the source image colors stay unchanged
+
+Legacy compatibility:
+
+- old flat array manifests are still accepted
+- flat ids such as `weapon/weapon_einar1/icon` are still accepted if present
+- nested `weapons` entries are now the preferred format
 
 What is no longer in the manifest:
 

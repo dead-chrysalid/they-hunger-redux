@@ -639,12 +639,6 @@ void CHud::DrawSpriteScaled( int index, int x, int y, int width, int height, int
 		r = g = b = 255;
 	}
 
-	if( width == sourceWidth && height == sourceHeight )
-	{
-		width = 0;
-		height = 0;
-	}
-
 	SPR_DrawTrans( GetSprite( index ), 0, x, y, width, height, &GetSpriteRect( index ), r, g, b, a );
 }
 

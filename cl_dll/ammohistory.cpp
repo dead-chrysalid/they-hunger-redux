@@ -122,7 +122,9 @@ int HistoryResource::DrawAmmoHistory( float flTime )
 			else if( rgAmmoHistory[i].type == HISTSLOT_AMMO )
 			{
 				wrect_t rcPic;
-				HSPRITE *spr = gWR.GetAmmoPicFromWeapon( rgAmmoHistory[i].iId, rcPic );
+				wrect_t rcPicLogical;
+				int bPreserveColor = 0;
+				HSPRITE *spr = gWR.GetAmmoPicFromWeapon( rgAmmoHistory[i].iId, rcPic, &rcPicLogical, &bPreserveColor );
 
 				int r, g, b;
 				if( gHUD.m_iHideHUDDisplay & HIDEHUD_NOHEV )
@@ -134,12 +136,24 @@ int HistoryResource::DrawAmmoHistory( float flTime )
 
 				// Draw the pic
 				int ypos = ScreenHeight - (AMMO_PICKUP_PICK_HEIGHT + (AMMO_PICKUP_GAP * i));
-				int xpos = ScreenWidth - (rcPic.right - rcPic.left);
+				int xpos = ScreenWidth - WeaponHudSpriteWidth( rcPic, rcPicLogical );
 				if( spr && *spr )    // weapon isn't loaded yet so just don't draw the pic
 				{
-					// the dll has to make sure it has sent info the weapons you need
-					SPR_Set( *spr, r, g, b );
-					SPR_DrawAdditive( 0, xpos, ypos, &rcPic );
+					int iconR = r;
+					int iconG = g;
+					int iconB = b;
+					int iconA = 255;
+
+					if( bPreserveColor )
+					{
+						const int derivedAlpha = Q_max( iconR, Q_max( iconG, iconB ) );
+						iconA = derivedAlpha > 0 ? derivedAlpha : 255;
+						iconR = iconG = iconB = 255;
+					}
+
+					int width = WeaponHudSpriteWidth( rcPic, rcPicLogical );
+					int height = WeaponHudSpriteHeight( rcPic, rcPicLogical );
+					SPR_DrawTrans( *spr, 0, xpos, ypos, width, height, &rcPic, iconR, iconG, iconB, iconA );
 				}
 
 				// do not draw black console string
@@ -167,9 +181,21 @@ int HistoryResource::DrawAmmoHistory( float flTime )
 				ScaleColors( r, g, b, Q_min( scale, 255 ) );
 
 				int ypos = ScreenHeight - ( AMMO_PICKUP_PICK_HEIGHT + ( AMMO_PICKUP_GAP * i ) );
-				int xpos = ScreenWidth - ( weap->rcInactive.right - weap->rcInactive.left );
-				SPR_Set( weap->hInactive, r, g, b );
-				SPR_DrawAdditive( 0, xpos, ypos, &weap->rcInactive );
+				int xpos = ScreenWidth - WeaponHudSpriteWidth( weap->rcInactive, weap->rcInactiveLogical );
+				int iconR = r;
+				int iconG = g;
+				int iconB = b;
+				int iconA = 255;
+				if( weap->bInactivePreserveColor )
+				{
+					const int derivedAlpha = Q_max( iconR, Q_max( iconG, iconB ) );
+					iconA = derivedAlpha > 0 ? derivedAlpha : 255;
+					iconR = iconG = iconB = 255;
+				}
+
+				int width = WeaponHudSpriteWidth( weap->rcInactive, weap->rcInactiveLogical );
+				int height = WeaponHudSpriteHeight( weap->rcInactive, weap->rcInactiveLogical );
+				SPR_DrawTrans( weap->hInactive, 0, xpos, ypos, width, height, &weap->rcInactive, iconR, iconG, iconB, iconA );
 			}
 			else if( rgAmmoHistory[i].type == HISTSLOT_ITEM )
 			{

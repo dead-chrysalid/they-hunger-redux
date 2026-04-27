@@ -143,6 +143,9 @@ private:
 	WEAPON *m_pWeapon;
 	int m_HUD_bucket0;
 	int m_HUD_selection;
+	int m_HUD_weaponSlotBg;
+	int m_HUD_bucketTop;
+	int m_HUD_bucketBottom;
 
 	HSPRITE m_hDot;
 	wrect_t m_rcDot;

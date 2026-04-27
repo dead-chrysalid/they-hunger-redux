@@ -92,7 +92,7 @@ public:
 
 	int CountAmmo( int iId );
 
-	HSPRITE* GetAmmoPicFromWeapon( int iAmmoId, wrect_t& rect );
+	HSPRITE* GetAmmoPicFromWeapon( int iAmmoId, wrect_t& rect, wrect_t *logicalRect = NULL, int *preserveColor = NULL );
 };
 
 extern WeaponsResource gWR;
