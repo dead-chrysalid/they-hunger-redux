@@ -575,6 +575,7 @@ public:
 	int		m_Teamplay;
 	int		m_iRes;
 	int		m_iMaxRes;
+	int		m_HUD_hitmarkers[4];
 	int		m_iHudNumbersYOffset;
 	cvar_t  *m_pCvarStealMouse;
 	cvar_t	*m_pCvarDraw;
@@ -595,6 +596,7 @@ public:
 	bool GetSpritePreserveColor( int index ) const;
 	void DrawSprite( int index, int x, int y, int r, int g, int b, int a = 255 );
 	void DrawSpriteScaled( int index, int x, int y, int width, int height, int r, int g, int b, int a = 255 );
+	void DrawSpriteTransformed( int index, int x, int y, int width, int height, int flags, int r, int g, int b, int a = 255 );
 
 private:
 	// the memory for these arrays are allocated in the first call to CHud::VidInit(), when the hud.txt and associated sprites are loaded.
@@ -672,6 +674,8 @@ public:
 		m_rgiSpritePreserveColor = NULL;
 		m_rgszSpriteNames = NULL;
 		m_pSpriteList = NULL;
+		for( int i = 0; i < 4; ++i )
+			m_HUD_hitmarkers[i] = -1;
 	}
 	~CHud();			// destructor, frees allocated memory
 

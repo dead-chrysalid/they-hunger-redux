@@ -20,6 +20,8 @@
 #include <assert.h>
 #include "exportdef.h"
 #include "cvardef.h"
+#include "const.h"
+#include "triangleapi.h"
 
 #if !defined(TRUE)
 #define TRUE 1
@@ -65,6 +67,19 @@ inline struct cvar_s *CVAR_CREATE( const char *cv, const char *val, const int fl
 #define SPR_DisableScissor ( *gEngfuncs.pfnSPR_DisableScissor )
 //
 #define FillRGBA ( *gEngfuncs.pfnFillRGBA )
+
+inline void HUD_ResetRenderState( void )
+{
+	SPR_DisableScissor();
+
+	if( gEngfuncs.pTriAPI )
+	{
+		gEngfuncs.pTriAPI->RenderMode( kRenderNormal );
+		gEngfuncs.pTriAPI->CullFace( TRI_FRONT );
+		gEngfuncs.pTriAPI->Color4f( 1.0f, 1.0f, 1.0f, 1.0f );
+		gEngfuncs.pTriAPI->Brightness( 1.0f );
+	}
+}
 
 // ScreenHeight returns the height of the screen, in pixels
 #define ScreenHeight ( gHUD.m_scrinfo.iHeight )

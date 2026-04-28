@@ -153,7 +153,8 @@ int HistoryResource::DrawAmmoHistory( float flTime )
 
 					int width = WeaponHudSpriteWidth( rcPic, rcPicLogical );
 					int height = WeaponHudSpriteHeight( rcPic, rcPicLogical );
-					SPR_DrawTrans( *spr, 0, xpos, ypos, width, height, &rcPic, iconR, iconG, iconB, iconA );
+					SPR_DrawTrans( *spr, 0, xpos, ypos, width, height, &rcPic, HUDSPR_ROT_0, iconR, iconG, iconB, iconA );
+					HUD_ResetRenderState();
 				}
 
 				// do not draw black console string
@@ -195,7 +196,8 @@ int HistoryResource::DrawAmmoHistory( float flTime )
 
 				int width = WeaponHudSpriteWidth( weap->rcInactive, weap->rcInactiveLogical );
 				int height = WeaponHudSpriteHeight( weap->rcInactive, weap->rcInactiveLogical );
-				SPR_DrawTrans( weap->hInactive, 0, xpos, ypos, width, height, &weap->rcInactive, iconR, iconG, iconB, iconA );
+				SPR_DrawTrans( weap->hInactive, 0, xpos, ypos, width, height, &weap->rcInactive, HUDSPR_ROT_0, iconR, iconG, iconB, iconA );
+				HUD_ResetRenderState();
 			}
 			else if( rgAmmoHistory[i].type == HISTSLOT_ITEM )
 			{

@@ -716,6 +716,10 @@ void CHud::VidInit( void )
 
 	// assumption: number_1, number_2, etc, are all listed and loaded sequentially
 	m_HUD_number_0 = GetSpriteIndex( "number_0" );
+	m_HUD_hitmarkers[0] = GetSpriteIndex( "hitmarker_1" );
+	m_HUD_hitmarkers[1] = GetSpriteIndex( "hitmarker_2" );
+	m_HUD_hitmarkers[2] = GetSpriteIndex( "hitmarker_3" );
+	m_HUD_hitmarkers[3] = GetSpriteIndex( "hitmarker_4" );
 
 	if( m_HUD_number_0 == -1 )
 	{

@@ -306,10 +306,17 @@ typedef struct cl_enginefuncs_s
 
 	// added in 2019 update, not documented yet
 	int             (*pfnFilteredClientCmd)( const char *cmd );
-	void		(*pfnSPR_DrawTrans)( HSPRITE hPic, int frame, int x, int y, int width, int height, const wrect_t *prc, int r, int g, int b, int a );
+	void		(*pfnSPR_DrawTrans)( HSPRITE hPic, int frame, int x, int y, int width, int height, const wrect_t *prc, int flags, int r, int g, int b, int a );
 } cl_enginefunc_t;
 
-#define CLDLL_INTERFACE_VERSION	9
+#define HUDSPR_ROT_0	0
+#define HUDSPR_ROT_90	1
+#define HUDSPR_ROT_180	2
+#define HUDSPR_ROT_270	3
+#define HUDSPR_FLIP_X	4
+#define HUDSPR_FLIP_Y	8
+
+#define CLDLL_INTERFACE_VERSION	10
 
 #if __cplusplus
 }

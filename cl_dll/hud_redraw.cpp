@@ -68,7 +68,11 @@ void CHud::Think( void )
 	// Update Hit Marker Alpha
 	float flTarget = 0.0f;
 	if ( m_flTime < m_flHitMarkerTime + 0.15f )
-		flTarget = 1.0f;
+	{
+		const bool bHeadshot = ( m_iLastHitGroup == 1 );
+		const bool bKillshot = ( m_iLastHitHpPercent <= 0 ) || ( ( m_iLastHitFlags & ( 1 << 0 ) ) != 0 );
+		flTarget = ( bHeadshot || bKillshot ) ? 0.75f : 0.45f;
+	}
 
 	float flDt = (float)m_flTimeDelta;
 	if ( flDt > 0.0f )
@@ -259,58 +263,26 @@ int CHud::Redraw( float flTime, int intermission )
 
 		const int centerX = ScreenWidth / 2;
 		const int centerY = ScreenHeight / 2;
-		int r = 100, g = 0, b = 0;
-		int lineLength = 6;
-		int offset = 9;
-		int thickness = 2;
+		const bool bKillshot = ( m_iLastHitHpPercent <= 0 ) || ( ( m_iLastHitFlags & ( 1 << 0 ) ) != 0 );
+		int markerSlot = 0;
 
-		if( m_iLastHitGroup == 1 )
+		if( bKillshot )
+			markerSlot = 3;
+		else if( m_iLastHitHpPercent < 33 )
+			markerSlot = 2;
+		else if( m_iLastHitHpPercent < 66 )
+			markerSlot = 1;
+
+		const int marker = m_HUD_hitmarkers[markerSlot];
+		if( marker >= 0 )
 		{
-			// Headshot
-			r = 255; g = 0; b = 0;
-		}
-
-		bool bOneShot = (m_iLastHitFlags & (1 << 0)) != 0;
-		bool bDead = (m_iLastHitHpPercent <= 0);
-
-		if( bOneShot )
-		{
-			thickness = 2;
-			lineLength = 9;
-		}
-
-		bool drawTR = false;
-		bool drawBL = false;
-		bool drawTL = false;
-		bool drawBR = false;
-
-		if( bDead || bOneShot )
-		{
-			drawTR = drawBL = drawTL = drawBR = true;
-		}
-		else
-		{
-			if( m_iLastHitHpPercent < 100 ) drawTR = true;
-			if( m_iLastHitHpPercent < 66 )  drawBL = true;
-			if( m_iLastHitHpPercent < 33 )  drawTL = true;
-		}
-
-		// Draw foreground markers (High overdraw to force solid color and max brightness)
-		for( int i = 0; i < lineLength; ++i )
-		{
-			for( int t = 0; t < thickness; ++t )
-			{
-				int th = t - (thickness / 2);
-				int size = 2;
-
-				for ( int redraw = 0; redraw < 5; ++redraw )
-				{
-					if( drawTR ) gEngfuncs.pfnFillRGBA( centerX + offset + i + th, centerY - offset - i, size, size, r, g, b, alpha );
-					if( drawBL ) gEngfuncs.pfnFillRGBA( centerX - offset - i + th, centerY + offset + i, size, size, r, g, b, alpha );
-					if( drawTL ) gEngfuncs.pfnFillRGBA( centerX - offset - i + th, centerY - offset - i, size, size, r, g, b, alpha );
-					if( drawBR ) gEngfuncs.pfnFillRGBA( centerX + offset + i + th, centerY + offset + i, size, size, r, g, b, alpha );
-				}
-			}
+			const int width = 14;
+			const int height = 14;
+			const int offset = 7;
+			DrawSpriteTransformed( marker, centerX + offset, centerY - offset - height, width, height, HUDSPR_ROT_0, 255, 255, 255, alpha );
+			DrawSpriteTransformed( marker, centerX + offset, centerY + offset, width, height, HUDSPR_ROT_90, 255, 255, 255, alpha );
+			DrawSpriteTransformed( marker, centerX - offset - width, centerY + offset, width, height, HUDSPR_ROT_180, 255, 255, 255, alpha );
+			DrawSpriteTransformed( marker, centerX - offset - width, centerY - offset - height, width, height, HUDSPR_ROT_270, 255, 255, 255, alpha );
 		}
 	}
 
@@ -611,6 +583,11 @@ void CHud::DrawSprite( int index, int x, int y, int r, int g, int b, int a )
 
 void CHud::DrawSpriteScaled( int index, int x, int y, int width, int height, int r, int g, int b, int a )
 {
+	DrawSpriteTransformed( index, x, y, width, height, HUDSPR_ROT_0, r, g, b, a );
+}
+
+void CHud::DrawSpriteTransformed( int index, int x, int y, int width, int height, int flags, int r, int g, int b, int a )
+{
 	if( index < 0 || index >= m_iSpriteCount )
 	{
 		return;
@@ -639,7 +616,8 @@ void CHud::DrawSpriteScaled( int index, int x, int y, int width, int height, int
 		r = g = b = 255;
 	}
 
-	SPR_DrawTrans( GetSprite( index ), 0, x, y, width, height, &GetSpriteRect( index ), r, g, b, a );
+	SPR_DrawTrans( GetSprite( index ), 0, x, y, width, height, &GetSpriteRect( index ), flags, r, g, b, a );
+	HUD_ResetRenderState();
 }
 
 void CHud::DrawDarkRectangle( int x, int y, int wide, int tall )

@@ -360,7 +360,8 @@ static void DrawWeaponHudSprite( HSPRITE sprite, const wrect_t& rect, const wrec
 	int width = forcedWidth > 0 ? forcedWidth : WeaponHudSpriteWidth( rect, logicalRect );
 	int height = forcedHeight > 0 ? forcedHeight : WeaponHudSpriteHeight( rect, logicalRect );
 
-	SPR_DrawTrans( sprite, 0, x, y, width, height, &rect, r, g, b, a );
+	SPR_DrawTrans( sprite, 0, x, y, width, height, &rect, HUDSPR_ROT_0, r, g, b, a );
+	HUD_ResetRenderState();
 }
 
 static int ComputeScaledSpriteHeightForWidth( int spriteWidth, int spriteHeight, int targetWidth )
