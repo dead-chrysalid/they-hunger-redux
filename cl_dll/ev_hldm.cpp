@@ -52,6 +52,101 @@ static void EV_ApplyUniformRecoilKick()
 	V_PunchAxis( 0, -0.8f );
 }
 
+static void EV_HLDM_GetFallbackPlayerTracerStart( float *vecSrc, float *forward, float *right, float *vecTracerSrc )
+{
+	vec3_t offset( 0, 0, -4 );
+
+	for( int i = 0; i < 3; i++ )
+	{
+		vecTracerSrc[i] = vecSrc[i] + offset[i] + right[i] * 2 + forward[i] * 16;
+	}
+}
+
+struct EV_HLDM_TracerViewmodelOffset
+{
+	const char *pszViewmodel;
+	float flForward;
+	float flRight;
+	float flUp;
+};
+
+static const EV_HLDM_TracerViewmodelOffset g_TracerViewmodelOffsets[] =
+{
+	// Per-weapon manual tracer origin tuning from viewmodel attachment 0.
+	// Values are local view axes: forward, right, up.
+	{ "models/v_9mmAR.mdl",      0.0f, 3.0f, -3.0f }, // MP5
+	{ "models/v_9mmhandgun.mdl", 0.0f, 4.0f, -5.0f }, // Glock
+	{ "models/v_ap9.mdl",        0.0f, 6.0f, -6.0f }, // AP9
+	{ "models/v_357.mdl",        0.0f, 0.0f, 0.0f }, // Python
+	{ "models/v_taurus.mdl",     0.0f, 0.0f, 0.0f }, // Taurus
+	{ "models/v_shotgun.mdl",    0.0f, 0.0f, 0.0f }, // Shotgun
+	{ "models/v_hkg36.mdl",      0.0f, 0.0f, 0.0f }, // Sniper
+	{ "models/v_mosin.mdl",      0.0f, 0.0f, 0.0f }, // TFC Sniper
+	{ "models/v_tfac.mdl",       0.0f, 0.0f, 0.0f }, // Chaingun
+};
+
+static const EV_HLDM_TracerViewmodelOffset *EV_HLDM_FindTracerViewmodelOffset( const char *pszViewmodel )
+{
+	if( !pszViewmodel )
+		return NULL;
+
+	for( int i = 0; i < (int)( sizeof( g_TracerViewmodelOffsets ) / sizeof( g_TracerViewmodelOffsets[0] ) ); i++ )
+	{
+		if( !stricmp( pszViewmodel, g_TracerViewmodelOffsets[i].pszViewmodel ) )
+			return &g_TracerViewmodelOffsets[i];
+	}
+
+	return NULL;
+}
+
+static void EV_HLDM_ApplyTracerViewmodelOffset( float *vecTracerSrc, float *forward, float *right, float *up, const EV_HLDM_TracerViewmodelOffset *pOffset )
+{
+	if( !pOffset )
+		return;
+
+	for( int i = 0; i < 3; i++ )
+	{
+		vecTracerSrc[i] += forward[i] * pOffset->flForward;
+		vecTracerSrc[i] += right[i] * pOffset->flRight;
+		vecTracerSrc[i] += up[i] * pOffset->flUp;
+	}
+}
+
+static qboolean EV_HLDM_GetViewmodelTracerStart( int idx, float *vecSrc, float *forward, float *right, float *up, float *vecTracerSrc )
+{
+	if( !EV_IsLocal( idx ) )
+		return false;
+
+	cl_entity_t *view = GetViewEntity();
+	if( !view || !view->model )
+		return false;
+
+	const EV_HLDM_TracerViewmodelOffset *pOffset = EV_HLDM_FindTracerViewmodelOffset( view->model->name );
+	if( !pOffset )
+		return false;
+
+	vec3_t delta;
+	VectorSubtract( view->attachment[0], vecSrc, delta );
+
+	// Studio attachments can be unset before the viewmodel has rendered. Keep the
+	// old synthetic muzzle if the attachment is missing or obviously stale.
+	const float flDistance = Length( delta );
+	if( flDistance < 1.0f || flDistance > 96.0f )
+		return false;
+
+	VectorCopy( view->attachment[0], vecTracerSrc );
+	EV_HLDM_ApplyTracerViewmodelOffset( vecTracerSrc, forward, right, up, pOffset );
+	return true;
+}
+
+static void EV_HLDM_GetPlayerTracerStart( int idx, float *vecSrc, float *forward, float *right, float *up, float *vecTracerSrc )
+{
+	if( EV_HLDM_GetViewmodelTracerStart( idx, vecSrc, forward, right, up, vecTracerSrc ) )
+		return;
+
+	EV_HLDM_GetFallbackPlayerTracerStart( vecSrc, forward, right, vecTracerSrc );
+}
+
 extern cvar_t *cl_lw;
 
 extern "C"
@@ -333,10 +428,9 @@ void EV_HLDM_DecalGunshot( pmtrace_t *pTrace, int iBulletType )
 	}
 }
 
-int EV_HLDM_CheckTracer( int idx, float *vecSrc, float *end, float *forward, float *right, int iBulletType, int iTracerFreq, int *tracerCount )
+int EV_HLDM_CheckTracer( int idx, float *vecSrc, float *end, float *forward, float *right, float *up, int iBulletType, int iTracerFreq, int *tracerCount )
 {
 	int tracer = 0;
-	int i;
 	qboolean player = idx >= 1 && idx <= gEngfuncs.GetMaxClients() ? true : false;
 
 	if( iTracerFreq != 0 && ( (*tracerCount)++ % iTracerFreq ) == 0 )
@@ -345,13 +439,7 @@ int EV_HLDM_CheckTracer( int idx, float *vecSrc, float *end, float *forward, flo
 
 		if( player )
 		{
-			vec3_t offset( 0, 0, -4 );
-
-			// adjust tracer position for player
-			for( i = 0; i < 3; i++ )
-			{
-				vecTracerSrc[i] = vecSrc[i] + offset[i] + right[i] * 2 + forward[i] * 16;
-			}
+			EV_HLDM_GetPlayerTracerStart( idx, vecSrc, forward, right, up, vecTracerSrc );
 		}
 		else
 		{
@@ -418,7 +506,7 @@ void EV_HLDM_FireBullets( int idx, float *forward, float *right, float *up, int 
 		gEngfuncs.pEventAPI->EV_SetTraceHull( 2 );
 		gEngfuncs.pEventAPI->EV_PlayerTrace( vecSrc, vecEnd, PM_NORMAL, -1, &tr );
 
-		tracer = EV_HLDM_CheckTracer( idx, vecSrc, tr.endpos, forward, right, iBulletType, iTracerFreq, tracerCount );
+		tracer = EV_HLDM_CheckTracer( idx, vecSrc, tr.endpos, forward, right, up, iBulletType, iTracerFreq, tracerCount );
 
 		// do damage, paint decals
 		if( tr.fraction != 1.0f )
@@ -496,7 +584,7 @@ static void EV_FireGlock_Impl( event_args_t *args )
 
 	VectorCopy( forward, vecAiming );
 
-	EV_HLDM_FireBullets( idx, forward, right, up, 1, vecSrc, vecAiming, 8192, BULLET_PLAYER_9MM, 0, &g_tracerCount[idx - 1], args->fparam1, args->fparam1 );
+	EV_HLDM_FireBullets( idx, forward, right, up, 1, vecSrc, vecAiming, 8192, BULLET_PLAYER_9MM, 1, &g_tracerCount[idx - 1], args->fparam1, args->fparam1 );
 
 	if( EV_IsLocal( idx ) )
 		gHUD.m_Ammo.NotifyWeaponFired( WEAPON_GLOCK, args->fparam1, args->fparam2 );
@@ -558,7 +646,7 @@ void EV_FireGlock2( event_args_t *args )
 
 	VectorCopy( forward, vecAiming );
 
-	EV_HLDM_FireBullets( idx, forward, right, up, 1, vecSrc, vecAiming, 8192, BULLET_PLAYER_9MM, 0, &g_tracerCount[idx - 1], args->fparam1, args->fparam1 );
+	EV_HLDM_FireBullets( idx, forward, right, up, 1, vecSrc, vecAiming, 8192, BULLET_PLAYER_9MM, 1, &g_tracerCount[idx - 1], args->fparam1, args->fparam1 );
 
 	if( EV_IsLocal( idx ) )
 		gHUD.m_Ammo.NotifyWeaponFired( WEAPON_GLOCK, args->fparam1, args->fparam2 );
@@ -617,11 +705,11 @@ void EV_FireShotGunDouble( event_args_t *args )
 
 	if( gEngfuncs.GetMaxClients() > 1 )
 	{
-		EV_HLDM_FireBullets( idx, forward, right, up, 8, vecSrc, vecAiming, 2048, BULLET_PLAYER_BUCKSHOT, 0, &g_tracerCount[idx - 1], args->fparam1, args->fparam1 );
+		EV_HLDM_FireBullets( idx, forward, right, up, 8, vecSrc, vecAiming, 2048, BULLET_PLAYER_BUCKSHOT, 1, &g_tracerCount[idx - 1], args->fparam1, args->fparam1 );
 	}
 	else
 	{
-		EV_HLDM_FireBullets( idx, forward, right, up, 12, vecSrc, vecAiming, 2048, BULLET_PLAYER_BUCKSHOT, 0, &g_tracerCount[idx - 1], args->fparam1, args->fparam1 );
+		EV_HLDM_FireBullets( idx, forward, right, up, 12, vecSrc, vecAiming, 2048, BULLET_PLAYER_BUCKSHOT, 1, &g_tracerCount[idx - 1], args->fparam1, args->fparam1 );
 	}
 
 	if( EV_IsLocal( idx ) )
@@ -671,11 +759,11 @@ void EV_FireShotGunSingle( event_args_t *args )
 
 	if( gEngfuncs.GetMaxClients() > 1 )
 	{
-		EV_HLDM_FireBullets( idx, forward, right, up, 4, vecSrc, vecAiming, 2048, BULLET_PLAYER_BUCKSHOT, 0, &g_tracerCount[idx - 1], args->fparam1, args->fparam1 );
+		EV_HLDM_FireBullets( idx, forward, right, up, 4, vecSrc, vecAiming, 2048, BULLET_PLAYER_BUCKSHOT, 1, &g_tracerCount[idx - 1], args->fparam1, args->fparam1 );
 	}
 	else
 	{
-		EV_HLDM_FireBullets( idx, forward, right, up, 6, vecSrc, vecAiming, 2048, BULLET_PLAYER_BUCKSHOT, 0, &g_tracerCount[idx - 1], args->fparam1, args->fparam1 );
+		EV_HLDM_FireBullets( idx, forward, right, up, 6, vecSrc, vecAiming, 2048, BULLET_PLAYER_BUCKSHOT, 1, &g_tracerCount[idx - 1], args->fparam1, args->fparam1 );
 	}
 
 	if( EV_IsLocal( idx ) )
@@ -736,7 +824,7 @@ void EV_FireMP5( event_args_t *args )
 	EV_GetGunPosition( args, vecSrc, origin );
 	VectorCopy( forward, vecAiming );
 
-	EV_HLDM_FireBullets( idx, forward, right, up, 1, vecSrc, vecAiming, 8192, BULLET_PLAYER_MP5, 2, &g_tracerCount[idx - 1], args->fparam1, args->fparam1 );
+	EV_HLDM_FireBullets( idx, forward, right, up, 1, vecSrc, vecAiming, 8192, BULLET_PLAYER_MP5, 1, &g_tracerCount[idx - 1], args->fparam1, args->fparam1 );
 
 	if( EV_IsLocal( idx ) )
 		gHUD.m_Ammo.NotifyWeaponFired( WEAPON_MP5, args->fparam1, args->fparam2 );
@@ -789,7 +877,7 @@ void EV_FirePython( event_args_t *args )
 
 	VectorCopy( forward, vecAiming );
 
-	EV_HLDM_FireBullets( idx, forward, right, up, 1, vecSrc, vecAiming, 8192, BULLET_PLAYER_357, 0, &g_tracerCount[idx - 1], args->fparam1, args->fparam1 );
+	EV_HLDM_FireBullets( idx, forward, right, up, 1, vecSrc, vecAiming, 8192, BULLET_PLAYER_357, 1, &g_tracerCount[idx - 1], args->fparam1, args->fparam1 );
 
 	if( EV_IsLocal( idx ) )
 		gHUD.m_Ammo.NotifyWeaponFired( WEAPON_PYTHON, args->fparam1, args->fparam2 );
@@ -1290,11 +1378,11 @@ void EV_FireAP9( event_args_t *args )
 
 	if( gEngfuncs.GetMaxClients() > 1 )
 	{
-		EV_HLDM_FireBullets( idx, forward, right, up, 1, vecSrc, vecAiming, 8192, BULLET_PLAYER_9MM, 0, &g_tracerCount[idx-1], args->fparam1, args->fparam1 );
+		EV_HLDM_FireBullets( idx, forward, right, up, 1, vecSrc, vecAiming, 8192, BULLET_PLAYER_9MM, 1, &g_tracerCount[idx-1], args->fparam1, args->fparam1 );
 	}
 	else
 	{
-		EV_HLDM_FireBullets( idx, forward, right, up, 1, vecSrc, vecAiming, 8192, BULLET_PLAYER_MP5, 0, &g_tracerCount[idx-1], args->fparam1, args->fparam1 );
+		EV_HLDM_FireBullets( idx, forward, right, up, 1, vecSrc, vecAiming, 8192, BULLET_PLAYER_MP5, 1, &g_tracerCount[idx-1], args->fparam1, args->fparam1 );
 	}
 
 	if( EV_IsLocal( idx ) )
@@ -1354,7 +1442,7 @@ void EV_FireTaurus( event_args_t *args )
 
 	VectorCopy( forward, vecAiming );
 
-	EV_HLDM_FireBullets( idx, forward, right, up, 1, vecSrc, vecAiming, 8192, BULLET_PLAYER_9MM, 0, 0, args->fparam1, args->fparam1 );
+	EV_HLDM_FireBullets( idx, forward, right, up, 1, vecSrc, vecAiming, 8192, BULLET_PLAYER_9MM, 1, &g_tracerCount[idx - 1], args->fparam1, args->fparam1 );
 
 	if( EV_IsLocal( idx ) )
 		gHUD.m_Ammo.NotifyWeaponFired( WEAPON_TAURUS, args->fparam1, args->fparam2 );
@@ -1404,7 +1492,7 @@ void EV_FireSniper( event_args_t *args )
 
 	VectorCopy( forward, vecAiming );
 
-	EV_HLDM_FireBullets( idx, forward, right, up, 1, vecSrc, vecAiming, 8192, BULLET_PLAYER_357, 0, 0, args->fparam1, args->fparam1 );
+	EV_HLDM_FireBullets( idx, forward, right, up, 1, vecSrc, vecAiming, 8192, BULLET_PLAYER_357, 1, &g_tracerCount[idx - 1], args->fparam1, args->fparam1 );
 
 	if( EV_IsLocal( idx ) )
 		gHUD.m_Ammo.NotifyWeaponFired( WEAPON_SNIPER, args->fparam1, args->fparam2 );
@@ -1459,7 +1547,7 @@ void EV_FireSniper2( event_args_t *args )
 
 	VectorCopy( forward, vecAiming );
 
-	EV_HLDM_FireBullets( idx, forward, right, up, 1, vecSrc, vecAiming, 8192, BULLET_PLAYER_357, 0, 0, args->fparam1, args->fparam1 );
+	EV_HLDM_FireBullets( idx, forward, right, up, 1, vecSrc, vecAiming, 8192, BULLET_PLAYER_357, 1, &g_tracerCount[idx - 1], args->fparam1, args->fparam1 );
 
 	if( EV_IsLocal( idx ) )
 		gHUD.m_Ammo.NotifyWeaponFired( WEAPON_TFCSNIPER, args->fparam1, args->fparam2 );
@@ -1554,7 +1642,7 @@ void EV_FireChaingun2( event_args_t *args )
 	VectorCopy( forward, vecAiming );
 
 	iBulletsCount = iClipNotEmpty ? 4 : 2;
-	EV_HLDM_FireBullets( idx, forward, right, up, iBulletsCount, vecSrc, vecAiming, 8192, BULLET_PLAYER_MP5, 0, &g_tracerCount[idx - 1], args->fparam1, args->fparam1 );
+	EV_HLDM_FireBullets( idx, forward, right, up, iBulletsCount, vecSrc, vecAiming, 8192, BULLET_PLAYER_MP5, 1, &g_tracerCount[idx - 1], args->fparam1, args->fparam1 );
 
 	if( EV_IsLocal( idx ) )
 		gHUD.m_Ammo.NotifyWeaponFired( WEAPON_CHAINGUN, args->fparam1, args->fparam2 );
