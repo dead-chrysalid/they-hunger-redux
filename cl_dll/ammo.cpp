@@ -1269,6 +1269,8 @@ void CHudAmmo::UserCmd_NextWeapon( void )
 	if( gHUD.m_fPlayerDead || ( gHUD.m_iHideHUDDisplay & ( HIDEHUD_WEAPONS | HIDEHUD_ALL ) ) )
 		return;
 
+	const bool bWasSelecting = gpActiveSel && gpActiveSel != (WEAPON*)1;
+
 	if( !gpActiveSel || gpActiveSel == (WEAPON*)1 )
 		gpActiveSel = m_pWeapon;
 
@@ -1291,6 +1293,7 @@ void CHudAmmo::UserCmd_NextWeapon( void )
 				if( wsp && gWR.HasAmmo( wsp ) )
 				{
 					gpActiveSel = wsp;
+					PlaySound( bWasSelecting ? "common/wpn_moveselect.wav" : "common/wpn_hudon.wav", 1 );
 					return;
 				}
 			}
@@ -1309,6 +1312,8 @@ void CHudAmmo::UserCmd_PrevWeapon( void )
 {
 	if( gHUD.m_fPlayerDead || ( gHUD.m_iHideHUDDisplay & ( HIDEHUD_WEAPONS | HIDEHUD_ALL ) ) )
 		return;
+
+	const bool bWasSelecting = gpActiveSel && gpActiveSel != (WEAPON*)1;
 
 	if( !gpActiveSel || gpActiveSel == (WEAPON*) 1 )
 		gpActiveSel = m_pWeapon;
@@ -1332,6 +1337,7 @@ void CHudAmmo::UserCmd_PrevWeapon( void )
 				if( wsp && gWR.HasAmmo( wsp ) )
 				{
 					gpActiveSel = wsp;
+					PlaySound( bWasSelecting ? "common/wpn_moveselect.wav" : "common/wpn_hudon.wav", 1 );
 					return;
 				}
 			}

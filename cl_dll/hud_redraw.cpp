@@ -71,7 +71,7 @@ void CHud::Think( void )
 	{
 		const bool bHeadshot = ( m_iLastHitGroup == 1 );
 		const bool bKillshot = ( m_iLastHitHpPercent <= 0 ) || ( ( m_iLastHitFlags & ( 1 << 0 ) ) != 0 );
-		flTarget = ( bHeadshot || bKillshot ) ? 0.75f : 0.45f;
+		flTarget = ( bHeadshot || bKillshot ) ? 1.0f : 0.75f;
 	}
 
 	float flDt = (float)m_flTimeDelta;
