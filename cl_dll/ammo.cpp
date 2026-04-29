@@ -660,6 +660,11 @@ WEAPON* WeaponsResource::GetNextActivePos( int iSlot, int iSlotPos )
 }
 
 int giBucketHeight, giBucketWidth, giABHeight, giABWidth; // Ammo Bar width and height
+static const int WEAPON_BUCKET_BUTTON_SIZE = 29;
+static const int WEAPON_BUCKET_GAP = 6;
+static const int WEAPON_BUCKET_TOP_MARGIN = 12;
+static const int WEAPON_CARD_WIDTH = 204;
+static const int WEAPON_CARD_HEIGHT = 54;
 
 HSPRITE ghsprBuckets;					// Sprite for top row of weapons menu
 
@@ -763,6 +768,13 @@ int CHudAmmo::VidInit( void )
 
 	// Load sprites for buckets (top row of weapon menu)
 	m_HUD_bucket0 = gHUD.GetSpriteIndex( "bucket1" );
+	for( int i = 0; i < MAX_WEAPON_SLOTS; ++i )
+	{
+		char bucketName[16];
+		snprintf( bucketName, sizeof( bucketName ), "bucket%d", i + 1 );
+		m_HUD_buckets[i] = gHUD.GetSpriteIndex( bucketName );
+	}
+
 	m_HUD_selection = gHUD.GetSpriteIndex( "selection" );
 	m_HUD_weaponSlotBg = gHUD.GetSpriteIndex( "weapon_slot_bg" );
 	m_HUD_bucketTop = gHUD.GetSpriteIndex( "bucket_top" );
@@ -777,8 +789,8 @@ int CHudAmmo::VidInit( void )
 	// If we've already loaded weapons, let's get new sprites
 	gWR.LoadAllWeaponSprites();
 
-	giABWidth = Q_max( 6, giBucketWidth / 4 );
-	giABHeight = Q_max( 2, giBucketHeight / 10 );
+	giABWidth = Q_max( 7, WEAPON_BUCKET_BUTTON_SIZE / 4 );
+	giABHeight = Q_max( 2, WEAPON_BUCKET_BUTTON_SIZE / 10 );
 
 	return 1;
 }
@@ -1558,8 +1570,8 @@ int CHudAmmo::DrawWList( float flTime )
 	x = 10; //!!!
 	y = 10; //!!!
 
-	const int iCardWidth = 170;
-	const int iCardHeight = 45;
+	const int iCardWidth = WEAPON_CARD_WIDTH;
+	const int iCardHeight = WEAPON_CARD_HEIGHT;
 
 	// Ensure that there are available choices in the active slot
 	if( iActiveSlot > 0 )
@@ -1584,20 +1596,21 @@ int CHudAmmo::DrawWList( float flTime )
 		if( iActiveSlot == i )
 			a = 255;
 		else
-			a = 192;
-
-		ScaleColors( r, g, b, 255 );
-		SPR_Set( gHUD.GetSprite( m_HUD_bucket0 + i ), r, g, b );
+			a = 255;
 
 		// make active slot wide enough to accomodate gun pictures
 		if( i == iActiveSlot )
 			iWidth = iCardWidth;
 		else
-			iWidth = giBucketWidth;
+			iWidth = WEAPON_BUCKET_BUTTON_SIZE;
 
-		SPR_DrawAdditive( 0, x, y, &gHUD.GetSpriteRect( m_HUD_bucket0 + i ) );
+		if( i != iActiveSlot )
+		{
+			const int bucketSprite = m_HUD_buckets[i] >= 0 ? m_HUD_buckets[i] : ( m_HUD_bucket0 >= 0 ? m_HUD_bucket0 + i : -1 );
+			gHUD.DrawSpriteScaled( bucketSprite, x, y, WEAPON_BUCKET_BUTTON_SIZE, WEAPON_BUCKET_BUTTON_SIZE, r, g, b, a );
+		}
 		
-		x += iWidth + 5;
+		x += iWidth + WEAPON_BUCKET_GAP;
 	}
 
 	a = 128; //!!!
@@ -1606,10 +1619,9 @@ int CHudAmmo::DrawWList( float flTime )
 	// Draw all of the buckets
 	for( i = 0; i < MAX_WEAPON_SLOTS; i++ )
 	{
-		y = giBucketHeight + 10;
+		y = WEAPON_BUCKET_BUTTON_SIZE + WEAPON_BUCKET_TOP_MARGIN;
 
-		// If this is the active slot, draw the bigger pictures,
-		// otherwise just draw boxes
+		// If this is the active slot, draw the bigger weapon pictures.
 		if( i == iActiveSlot )
 		{
 			WEAPON *p = gWR.GetFirstPos( i );
@@ -1688,43 +1700,11 @@ int CHudAmmo::DrawWList( float flTime )
 				}
 			}
 
-			x += iWidth + 5;
+			x += iWidth + WEAPON_BUCKET_GAP;
 		}
 		else
 		{
-			// Draw Row of weapons.
-			if( gHUD.m_iHideHUDDisplay & HIDEHUD_NOHEV )
-				UnpackRGB( r, g, b, RGB_REDISH );
-			else
-				UnpackRGB( r, g, b, RGB_YELLOWISH );
-
-			for( int iPos = 0; iPos < MAX_WEAPON_POSITIONS; iPos++ )
-			{
-				WEAPON *p = gWR.GetWeaponSlot( i, iPos );
-
-				if( !p || !p->iId )
-					continue;
-
-				if( gWR.HasAmmo( p ) )
-				{
-					if( gHUD.m_iHideHUDDisplay & HIDEHUD_NOHEV )
-						UnpackRGB( r, g, b, RGB_REDISH );
-					else
-						UnpackRGB( r, g, b, RGB_YELLOWISH );
-					a = 128;
-				}
-				else
-				{
-					UnpackRGB( r, g, b, RGB_REDISH );
-					a = 96;
-				}
-
-				FillRGBA( x, y, giBucketWidth, giBucketHeight, r, g, b, a );
-
-				y += giBucketHeight;
-			}
-
-			x += giBucketWidth + 5;
+			x += WEAPON_BUCKET_BUTTON_SIZE + WEAPON_BUCKET_GAP;
 		}
 	}
 
