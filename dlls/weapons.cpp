@@ -163,7 +163,8 @@ SpawnBlood
 */
 void SpawnBlood( Vector vecSpot, int bloodColor, float flDamage )
 {
-	UTIL_BloodDrips( vecSpot, g_vecAttackDir, bloodColor, (int)flDamage );
+	int bloodAmount = (int)( flDamage * 2.0f ) + 20;
+	UTIL_BloodDrips( vecSpot, g_vecAttackDir, bloodColor, bloodAmount );
 }
 
 int DamageDecal( CBaseEntity *pEntity, int bitsDamageType )
