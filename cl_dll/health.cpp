@@ -123,22 +123,41 @@ void GetHeartrateColor( int health, int& r, int& g, int& b )
 	}
 }
 
-int GetHeartrateEffectX( float time )
+float GetHealthUrgency( int health )
+{
+	if( health < 0 )
+	{
+		health = 0;
+	}
+
+	if( health > 100 )
+	{
+		health = 100;
+	}
+
+	return (float)( 100 - health ) / 100.0f;
+}
+
+int GetHeartrateEffectX( float time, int health )
 {
 	if( HEALTH_HEARTRATE_EFFECT_PERIOD <= 0.0f )
 	{
 		return HEALTH_HEARTRATE_EFFECT_START_X;
 	}
 
-	const float totalPeriod = HEALTH_HEARTRATE_EFFECT_PERIOD + Q_max( HEALTH_HEARTRATE_EFFECT_RESET_WAIT, 0.0f );
+	const float urgency = GetHealthUrgency( health );
+	const float speedScale = 1.0f + urgency * 2.0f;
+	const float slidePeriod = HEALTH_HEARTRATE_EFFECT_PERIOD / speedScale;
+	const float resetWait = Q_max( HEALTH_HEARTRATE_EFFECT_RESET_WAIT, 0.0f ) / speedScale;
+	const float totalPeriod = slidePeriod + resetWait;
 	const float cycle = time / totalPeriod;
 	const float cycleTime = ( cycle - floorf( cycle ) ) * totalPeriod;
-	if( cycleTime >= HEALTH_HEARTRATE_EFFECT_PERIOD )
+	if( cycleTime >= slidePeriod )
 	{
 		return HEALTH_HEARTRATE_EFFECT_END_X;
 	}
 
-	const float phase = cycleTime / HEALTH_HEARTRATE_EFFECT_PERIOD;
+	const float phase = cycleTime / slidePeriod;
 	const float x = (float)HEALTH_HEARTRATE_EFFECT_START_X + (float)( HEALTH_HEARTRATE_EFFECT_END_X - HEALTH_HEARTRATE_EFFECT_START_X ) * phase;
 	return (int)( x + 0.5f );
 }
@@ -396,7 +415,7 @@ int CHudHealth::Draw( float flTime )
 
 		DrawHudSpriteTinted(
 			m_HUD_healthDeviceHeartrateEffect,
-			x + GetHeartrateEffectX( flTime ),
+			x + GetHeartrateEffectX( flTime, m_iHealth ),
 			y + HEALTH_HEARTRATE_EFFECT_Y,
 			HEALTH_HEARTRATE_EFFECT_WIDTH,
 			HEALTH_HEARTRATE_EFFECT_HEIGHT,
