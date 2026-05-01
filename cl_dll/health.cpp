@@ -34,6 +34,8 @@ DECLARE_MESSAGE( m_Health, Damage )
 
 #define PAIN_NAME "sprites/%d_pain.spr"
 #define DAMAGE_NAME "sprites/%d_dmg.spr"
+#define HEALTH_DEVICE_WIDTH 148
+#define HEALTH_DEVICE_HEIGHT 111
 
 int giDmgHeight, giDmgWidth;
 
@@ -89,7 +91,7 @@ int CHudHealth::VidInit( void )
 	m_hSprite = 0;
 
 	m_HUD_dmg_bio = gHUD.GetSpriteIndex( "dmg_bio" ) + 1;
-	m_HUD_cross = gHUD.GetSpriteIndex( "cross" );
+	m_HUD_healthDevice = gHUD.GetSpriteIndex( "health_device" );
 
 	giDmgHeight = gHUD.GetSpriteRect( m_HUD_dmg_bio ).right - gHUD.GetSpriteRect( m_HUD_dmg_bio ).left;
 	giDmgWidth = gHUD.GetSpriteRect( m_HUD_dmg_bio ).bottom - gHUD.GetSpriteRect( m_HUD_dmg_bio ).top;
@@ -223,27 +225,19 @@ int CHudHealth::Draw( float flTime )
 	if( gHUD.m_iWeaponBits & ( 1 << ( WEAPON_SUIT ) ) )
 	{
 		HealthWidth = gHUD.GetSpriteLogicalWidth( gHUD.m_HUD_number_0 );
-		int CrossWidth = gHUD.GetSpriteLogicalWidth( m_HUD_cross );
-		int CrossHeight = gHUD.GetSpriteLogicalHeight( m_HUD_cross );
+		const int HealthDeviceWidth = HEALTH_DEVICE_WIDTH;
+		const int HealthDeviceHeight = HEALTH_DEVICE_HEIGHT;
+		const int HealthDigits = gHUD.GetNumWidth( m_iHealth, DHN_3DIGITS | DHN_DRAWZERO );
+		const int HealthNumberWidth = HealthWidth * HealthDigits;
 
-		y = ScreenHeight - gHUD.m_iFontHeight - gHUD.m_iFontHeight / 2;
-		x = CrossWidth / 2;
+		y = ScreenHeight - HealthDeviceHeight - gHUD.m_iFontHeight / 2;
+		x = HealthWidth / 2;
 
-		gHUD.DrawSpriteScaled( m_HUD_cross, x, y, CrossWidth, CrossHeight, r, g, b );
+		gHUD.DrawSpriteScaled( m_HUD_healthDevice, x, y, HealthDeviceWidth, HealthDeviceHeight, r, g, b );
 
-		x = CrossWidth + HealthWidth / 2;
-
-		x = gHUD.DrawHudNumber( x, y + gHUD.m_iHudNumbersYOffset, DHN_3DIGITS | DHN_DRAWZERO, m_iHealth, r, g, b );
-
-		if( !( gHUD.m_iHideHUDDisplay & HIDEHUD_NOHEV ) )
-		{
-			x += HealthWidth / 2;
-
-			int iHeight = gHUD.m_iFontHeight;
-			int iWidth = HealthWidth / 10;
-			UnpackRGB( r, g, b, RGB_YELLOWISH );
-			FillRGBA( x, y + gHUD.m_iHudNumbersYOffset, iWidth, iHeight, r, g, b, a );
-		}
+		x += ( HealthDeviceWidth - HealthNumberWidth ) / 2;
+		y += ( HealthDeviceHeight - gHUD.m_iFontHeight ) / 2;
+		gHUD.DrawHudNumber( x, y + gHUD.m_iHudNumbersYOffset, DHN_3DIGITS | DHN_DRAWZERO, m_iHealth, r, g, b );
 	}
 
 	DrawDamage( flTime );

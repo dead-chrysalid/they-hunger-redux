@@ -660,11 +660,13 @@ WEAPON* WeaponsResource::GetNextActivePos( int iSlot, int iSlotPos )
 }
 
 int giBucketHeight, giBucketWidth, giABHeight, giABWidth; // Ammo Bar width and height
-static const int WEAPON_BUCKET_BUTTON_SIZE = 29;
-static const int WEAPON_BUCKET_GAP = 6;
-static const int WEAPON_BUCKET_TOP_MARGIN = 12;
-static const int WEAPON_CARD_WIDTH = 204;
-static const int WEAPON_CARD_HEIGHT = 54;
+static const int WEAPON_BUCKET_BUTTON_SIZE = 24;
+static const int WEAPON_BUCKET_GAP = 5;
+static const int WEAPON_BUCKET_TOP_MARGIN = 10;
+static const int WEAPON_CARD_WIDTH = 170;
+static const int WEAPON_CARD_HEIGHT = 45;
+static const int WEAPON_BUCKET_BELT_PAD = 8;
+static const int WEAPON_BUCKET_BELT_RIGHT_EXTRA = 24;
 
 HSPRITE ghsprBuckets;					// Sprite for top row of weapons menu
 
@@ -775,6 +777,7 @@ int CHudAmmo::VidInit( void )
 		m_HUD_buckets[i] = gHUD.GetSpriteIndex( bucketName );
 	}
 
+	m_HUD_bucketBelt = gHUD.GetSpriteIndex( "bucket_belt" );
 	m_HUD_selection = gHUD.GetSpriteIndex( "selection" );
 	m_HUD_weaponSlotBg = gHUD.GetSpriteIndex( "weapon_slot_bg" );
 	m_HUD_bucketTop = gHUD.GetSpriteIndex( "bucket_top" );
@@ -789,7 +792,7 @@ int CHudAmmo::VidInit( void )
 	// If we've already loaded weapons, let's get new sprites
 	gWR.LoadAllWeaponSprites();
 
-	giABWidth = Q_max( 7, WEAPON_BUCKET_BUTTON_SIZE / 4 );
+	giABWidth = Q_max( 6, WEAPON_BUCKET_BUTTON_SIZE / 4 );
 	giABHeight = Q_max( 2, WEAPON_BUCKET_BUTTON_SIZE / 10 );
 
 	return 1;
@@ -1581,6 +1584,21 @@ int CHudAmmo::DrawWList( float flTime )
 			gpActiveSel = (WEAPON *) 1;
 			iActiveSlot = -1;
 		}
+	}
+
+	if( m_HUD_bucketBelt >= 0 )
+	{
+		const int beltWidth = iCardWidth + ( ( MAX_WEAPON_SLOTS - 1 ) * WEAPON_BUCKET_BUTTON_SIZE ) +
+			( ( MAX_WEAPON_SLOTS - 1 ) * WEAPON_BUCKET_GAP ) + ( WEAPON_BUCKET_BELT_PAD * 2 ) +
+			WEAPON_BUCKET_BELT_RIGHT_EXTRA;
+		const int beltHeight = ComputeScaledSpriteHeightForWidth(
+			gHUD.GetSpriteLogicalWidth( m_HUD_bucketBelt ),
+			gHUD.GetSpriteLogicalHeight( m_HUD_bucketBelt ),
+			beltWidth );
+		const int beltX = x - WEAPON_BUCKET_BELT_PAD;
+		const int beltY = y + ( WEAPON_BUCKET_BUTTON_SIZE - beltHeight ) / 2;
+
+		gHUD.DrawSpriteScaled( m_HUD_bucketBelt, beltX, beltY, beltWidth, beltHeight, 255, 255, 255, 255 );
 	}
 
 	// Draw top line

@@ -143,6 +143,7 @@ private:
 	WEAPON *m_pWeapon;
 	int m_HUD_bucket0;
 	int m_HUD_buckets[MAX_WEAPON_SLOTS];
+	int m_HUD_bucketBelt;
 	int m_HUD_selection;
 	int m_HUD_weaponSlotBg;
 	int m_HUD_bucketTop;
