@@ -119,6 +119,7 @@ public:
 	int MsgFunc_HideWeapon( const char *pszName, int iSize, void *pbuf );
 	void NotifyWeaponFired( int iWeaponId, float flPreShotSpread, float flPostShotSpread );
 	void DrawCrosshairOverlay( void );
+	int GetCrosshairLeafSpriteIndex( void ) const { return m_HUD_crosshairLeaf; }
 
 	void SlotInput( int iSlot );
 	void _cdecl UserCmd_Slot1( void );
@@ -148,6 +149,7 @@ private:
 	int m_HUD_weaponSlotBg;
 	int m_HUD_bucketTop;
 	int m_HUD_bucketBottom;
+	int m_HUD_crosshairLeaf;
 
 	HSPRITE m_hDot;
 	wrect_t m_rcDot;

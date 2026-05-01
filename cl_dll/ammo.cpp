@@ -67,6 +67,39 @@ WeaponsResource gWR;
 
 int g_weaponselect = 0;
 
+#define CROSSHAIR_BAR_MIN_LENGTH_DEFAULT "10"
+#define CROSSHAIR_BAR_MAX_LENGTH_DEFAULT "24"
+#define CROSSHAIR_BAR_THICKNESS_DEFAULT "4"
+#define CROSSHAIR_BAR_OPACITY_DEFAULT "255"
+#define CROSSHAIR_BAR_MIN_LENGTH_DEFAULT_INT 10
+#define CROSSHAIR_BAR_MAX_LENGTH_DEFAULT_INT 24
+#define CROSSHAIR_BAR_THICKNESS_DEFAULT_INT 4
+#define CROSSHAIR_BAR_OPACITY_DEFAULT_INT 255
+
+static int CrosshairGetCvarPositiveInt( const char *pszCvarName, int iDefaultValue )
+{
+	const float flValue = CVAR_GET_FLOAT( pszCvarName );
+	const int iValue = (int)( flValue + 0.5f );
+
+	return Q_max( 1, iValue > 0 ? iValue : iDefaultValue );
+}
+
+static int CrosshairGetCvarAlpha( const char *pszCvarName, int iDefaultValue )
+{
+	const float flValue = CVAR_GET_FLOAT( pszCvarName );
+	const int iValue = (int)( flValue + 0.5f );
+	int iAlpha = iValue;
+
+	if( iAlpha < 0 )
+		iAlpha = iDefaultValue;
+	if( iAlpha < 0 )
+		iAlpha = 0;
+	if( iAlpha > 255 )
+		iAlpha = 255;
+
+	return iAlpha;
+}
+
 static float CrosshairGetTime()
 {
 	return gEngfuncs.GetClientTime();
@@ -132,57 +165,31 @@ static void CrosshairUpdateEngineOverlay( WEAPON *pWeapon )
 	SetCrosshair( pWeapon->hZoomedCrosshair, pWeapon->rcZoomedCrosshair, 255, iColor, iColor );
 }
 
-static void CrosshairFillRectOverdraw( int x, int y, int w, int h, int r, int g, int b, int a )
+static int CrosshairComputeDynamicBarLength( float flSpread )
 {
-	if( w <= 0 || h <= 0 || a <= 0 )
-		return;
+	const int iMinLength = CrosshairGetCvarPositiveInt( "hud_crosshair_bar_min_length", CROSSHAIR_BAR_MIN_LENGTH_DEFAULT_INT );
+	int iMaxLength = CrosshairGetCvarPositiveInt( "hud_crosshair_bar_max_length", CROSSHAIR_BAR_MAX_LENGTH_DEFAULT_INT );
+	const float flMinLengthSpread = 0.0f;
+	const float flMaxLengthSpread = 0.15f;
+	const float flRange = flMaxLengthSpread - flMinLengthSpread;
+	const float flSpreadFraction = WeaponSpreadClamp( ( flSpread - flMinLengthSpread ) / flRange, 0.0f, 1.0f );
 
-	const int iPassCount = 4;
+	if( iMaxLength < iMinLength )
+		iMaxLength = iMinLength;
 
-	for( int iPass = 0; iPass < iPassCount; ++iPass )
-	{
-		FillRGBA( x, y, w, h, r, g, b, a );
-	}
+	return iMinLength + (int)( (float)( iMaxLength - iMinLength ) * flSpreadFraction + 0.5f );
 }
 
-static void CrosshairDrawHorizontalBarSubpixel( float flX, int iY, int iLength, int iThickness, int r, int g, int b, int a )
-{
-	const int iBaseX = (int)floorf( flX );
-	const float flFrac = flX - (float)iBaseX;
-	const int iPrimaryAlpha = (int)( (float)a * ( 1.0f - flFrac ) + 0.5f );
-	const int iSecondaryAlpha = a - iPrimaryAlpha;
-
-	CrosshairFillRectOverdraw( iBaseX, iY, iLength, iThickness, r, g, b, iPrimaryAlpha );
-	if( iSecondaryAlpha > 0 )
-	{
-		CrosshairFillRectOverdraw( iBaseX + 1, iY, iLength, iThickness, r, g, b, iSecondaryAlpha );
-	}
-}
-
-static void CrosshairDrawVerticalBarSubpixel( int iX, float flY, int iThickness, int iLength, int r, int g, int b, int a )
-{
-	const int iBaseY = (int)floorf( flY );
-	const float flFrac = flY - (float)iBaseY;
-	const int iPrimaryAlpha = (int)( (float)a * ( 1.0f - flFrac ) + 0.5f );
-	const int iSecondaryAlpha = a - iPrimaryAlpha;
-
-	CrosshairFillRectOverdraw( iX, iBaseY, iThickness, iLength, r, g, b, iPrimaryAlpha );
-	if( iSecondaryAlpha > 0 )
-	{
-		CrosshairFillRectOverdraw( iX, iBaseY + 1, iThickness, iLength, r, g, b, iSecondaryAlpha );
-	}
-}
-
-static void CrosshairDrawDynamicBars( WEAPON *pWeapon, float flSpread, const WeaponSpreadTuning& tuning )
+static void CrosshairDrawDynamicBars( CHudAmmo *pAmmo, WEAPON *pWeapon, float flSpread )
 {
 	if( !pWeapon || !CrosshairWeaponUsesDynamicSpread( pWeapon->iId ) || CrosshairShouldUseScopeOverlay( pWeapon ) )
 		return;
 
+	if( !pAmmo || pAmmo->GetCrosshairLeafSpriteIndex() < 0 )
+		return;
+
 	const int iCenterX = ScreenWidth / 2;
 	const int iCenterY = ScreenHeight / 2;
-	const int iThickness = ( ScreenHeight >= 1080 ) ? 2 : 1;
-	const int iBaseLength = ( ScreenHeight >= 1080 ) ? 5 : 4;
-	const int iDotSize = ( ScreenHeight >= 1080 ) ? 3 : 2;
 	const float flDegToRad = 0.01745329252f;
 	const int iReferenceFOV = CrosshairGetDefaultFOV();
 	const float flFovX = (float)( iReferenceFOV * flDegToRad );
@@ -193,8 +200,11 @@ static void CrosshairDrawDynamicBars( WEAPON *pWeapon, float flSpread, const Wea
 	const float flPixelsPerUnitY = ( ScreenHeight * 0.5f ) / WeaponSpreadMax( tanf( flFovY * 0.5f ), 0.001f );
 	const float flPixelSpread = flSpread * ( ( flPixelsPerUnitX + flPixelsPerUnitY ) * 0.20f );
 	const float flGap = flPixelSpread;
-	const int iLength = iBaseLength + (int)( WeaponSpreadClamp( flPixelSpread * 0.12f, 0.0f, ( ScreenHeight >= 1080 ) ? 8.0f : 6.0f ) + 0.5f );
-	const bool bDrawDotOnly = flSpread <= 0.002f || tuning.maxSpread <= 0.0f;
+	const int iLength = CrosshairComputeDynamicBarLength( flSpread );
+	const int iCrosshairLeaf = pAmmo->GetCrosshairLeafSpriteIndex();
+	const int iThickness = CrosshairGetCvarPositiveInt( "hud_crosshair_bar_thickness", CROSSHAIR_BAR_THICKNESS_DEFAULT_INT );
+	const int iAlpha = CrosshairGetCvarAlpha( "hud_crosshair_bar_opacity", CROSSHAIR_BAR_OPACITY_DEFAULT_INT );
+	const int iHalfThickness = iThickness / 2;
 	int r, g, b;
 
 	if( gHUD.m_iHideHUDDisplay & HIDEHUD_NOHEV )
@@ -202,20 +212,10 @@ static void CrosshairDrawDynamicBars( WEAPON *pWeapon, float flSpread, const Wea
 	else
 		UnpackRGB( r, g, b, RGB_YELLOWISH );
 
-	if( !bDrawDotOnly && flGap > 0.0f )
-	{
-		const int iBarY = iCenterY - ( iThickness / 2 );
-		const int iBarX = iCenterX - ( iThickness / 2 );
-		CrosshairDrawHorizontalBarSubpixel( (float)iCenterX - flGap - (float)iLength, iBarY, iLength, iThickness, r, g, b, 255 );
-		CrosshairDrawHorizontalBarSubpixel( (float)iCenterX + flGap + 1.0f, iBarY, iLength, iThickness, r, g, b, 255 );
-		CrosshairDrawVerticalBarSubpixel( iBarX, (float)iCenterY - flGap - (float)iLength, iThickness, iLength, r, g, b, 255 );
-		CrosshairDrawVerticalBarSubpixel( iBarX, (float)iCenterY + flGap + 1.0f, iThickness, iLength, r, g, b, 255 );
-	}
-
-	if( bDrawDotOnly )
-	{
-		CrosshairFillRectOverdraw( iCenterX - ( iDotSize / 2 ), iCenterY - ( iDotSize / 2 ), iDotSize, iDotSize, r, g, b, 255 );
-	}
+	gHUD.DrawSpriteTransformed( iCrosshairLeaf, (int)( (float)iCenterX - flGap - (float)iLength + 0.5f ), iCenterY - iHalfThickness, iLength, iThickness, HUDSPR_ROT_180, r, g, b, iAlpha );
+	gHUD.DrawSpriteTransformed( iCrosshairLeaf, (int)( (float)iCenterX + flGap + 0.5f ), iCenterY - iHalfThickness, iLength, iThickness, HUDSPR_ROT_0, r, g, b, iAlpha );
+	gHUD.DrawSpriteTransformed( iCrosshairLeaf, iCenterX - iHalfThickness, (int)( (float)iCenterY - flGap - (float)iLength + 0.5f ), iThickness, iLength, HUDSPR_ROT_270, r, g, b, iAlpha );
+	gHUD.DrawSpriteTransformed( iCrosshairLeaf, iCenterX - iHalfThickness, (int)( (float)iCenterY + flGap + 0.5f ), iThickness, iLength, HUDSPR_ROT_90, r, g, b, iAlpha );
 }
 
 static void UpdateWeaponHistoryGap( const wrect_t& rect )
@@ -724,10 +724,15 @@ int CHudAmmo::Init( void )
 	HOOK_COMMAND( "invnext", NextWeapon );
 	HOOK_COMMAND( "invprev", PrevWeapon );
 
+	m_HUD_crosshairLeaf = -1;
 	Reset();
 
 	CVAR_CREATE( "hud_drawhistory_time", HISTORY_DRAW_TIME, 0 );
 	CVAR_CREATE( "hud_fastswitch", "0", FCVAR_ARCHIVE );		// controls whether or not weapons can be selected in one keypress
+	CVAR_CREATE( "hud_crosshair_bar_min_length", CROSSHAIR_BAR_MIN_LENGTH_DEFAULT, FCVAR_ARCHIVE );
+	CVAR_CREATE( "hud_crosshair_bar_max_length", CROSSHAIR_BAR_MAX_LENGTH_DEFAULT, FCVAR_ARCHIVE );
+	CVAR_CREATE( "hud_crosshair_bar_thickness", CROSSHAIR_BAR_THICKNESS_DEFAULT, FCVAR_ARCHIVE );
+	CVAR_CREATE( "hud_crosshair_bar_opacity", CROSSHAIR_BAR_OPACITY_DEFAULT, FCVAR_ARCHIVE );
 
 	m_iFlags |= HUD_ACTIVE; //!!!
 
@@ -782,6 +787,7 @@ int CHudAmmo::VidInit( void )
 	m_HUD_weaponSlotBg = gHUD.GetSpriteIndex( "weapon_slot_bg" );
 	m_HUD_bucketTop = gHUD.GetSpriteIndex( "bucket_top" );
 	m_HUD_bucketBottom = gHUD.GetSpriteIndex( "bucket_bottom" );
+	m_HUD_crosshairLeaf = gHUD.GetSpriteIndex( "crosshair_leaf" );
 
 	ghsprBuckets = gHUD.GetSprite( m_HUD_bucket0 );
 	giBucketWidth = gHUD.GetSpriteLogicalWidth( m_HUD_bucket0 );
@@ -923,9 +929,8 @@ void CHudAmmo::DrawCrosshairOverlay( void )
 	if( CrosshairWeaponUsesDynamicSpread( m_pWeapon->iId ) && !CrosshairShouldUseScopeOverlay( m_pWeapon ) )
 	{
 		const float flNow = CrosshairGetTime();
-		const WeaponSpreadTuning tuning = WeaponSpreadGetTuning( m_pWeapon->iId );
 		const float flSpread = GetWeaponSpread( m_pWeapon->iId, flNow );
-		CrosshairDrawDynamicBars( m_pWeapon, flSpread, tuning );
+		CrosshairDrawDynamicBars( this, m_pWeapon, flSpread );
 	}
 }
 
