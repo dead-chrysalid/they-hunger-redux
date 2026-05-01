@@ -34,8 +34,157 @@ DECLARE_MESSAGE( m_Health, Damage )
 
 #define PAIN_NAME "sprites/%d_pain.spr"
 #define DAMAGE_NAME "sprites/%d_dmg.spr"
+#define HEALTH_DEVICE_OFFSET_X 0
+#define HEALTH_DEVICE_OFFSET_Y 0
 #define HEALTH_DEVICE_WIDTH 148
 #define HEALTH_DEVICE_HEIGHT 111
+#define HEALTH_DEVICE_BACKGROUND_ALPHA 255
+#define HEALTH_HEARTRATE_ALPHA 255
+#define HEALTH_HEARTRATE_EFFECT_START_X 5
+#define HEALTH_HEARTRATE_EFFECT_END_X 110
+#define HEALTH_HEARTRATE_EFFECT_Y 22
+#define HEALTH_HEARTRATE_EFFECT_WIDTH 31
+#define HEALTH_HEARTRATE_EFFECT_HEIGHT 37
+#define HEALTH_HEARTRATE_EFFECT_ALPHA 255
+#define HEALTH_HEARTRATE_EFFECT_PERIOD 1.75f
+#define HEALTH_HEARTRATE_EFFECT_RESET_WAIT 1.0f
+#define HEALTH_FLASHLIGHT_X -2
+#define HEALTH_FLASHLIGHT_Y 0
+#define HEALTH_FLASHLIGHT_WIDTH 0
+#define HEALTH_FLASHLIGHT_HEIGHT 0
+#define HEALTH_FLASHLIGHT_ALPHA 96
+#define HEALTH_DIGIT_100_X 79
+#define HEALTH_DIGIT_100_Y 61
+#define HEALTH_DIGIT_100_WIDTH 13
+#define HEALTH_DIGIT_100_HEIGHT 22
+#define HEALTH_DIGIT_100_ALPHA 128
+#define HEALTH_DIGIT_10_X 94
+#define HEALTH_DIGIT_10_Y 61
+#define HEALTH_DIGIT_10_WIDTH 13
+#define HEALTH_DIGIT_10_HEIGHT 22
+#define HEALTH_DIGIT_10_ALPHA 128
+#define HEALTH_DIGIT_1_X 108
+#define HEALTH_DIGIT_1_Y 61
+#define HEALTH_DIGIT_1_WIDTH 13
+#define HEALTH_DIGIT_1_HEIGHT 22
+#define HEALTH_DIGIT_1_ALPHA 128
+
+namespace
+{
+int GetHudSpriteWidth( int spriteIndex )
+{
+	int width = gHUD.GetSpriteLogicalWidth( spriteIndex );
+	if( width <= 0 )
+	{
+		const wrect_t& rect = gHUD.GetSpriteRect( spriteIndex );
+		width = rect.right - rect.left;
+	}
+
+	return width;
+}
+
+int GetHudSpriteHeight( int spriteIndex )
+{
+	int height = gHUD.GetSpriteLogicalHeight( spriteIndex );
+	if( height <= 0 )
+	{
+		const wrect_t& rect = gHUD.GetSpriteRect( spriteIndex );
+		height = rect.bottom - rect.top;
+	}
+
+	return height;
+}
+
+void GetHeartrateColor( int health, int& r, int& g, int& b )
+{
+	if( health < 0 )
+	{
+		health = 0;
+	}
+
+	if( health > 100 )
+	{
+		health = 100;
+	}
+
+	if( health >= 50 )
+	{
+		const int t = 100 - health;
+		r = ( 255 * t ) / 50;
+		g = 255;
+		b = 0;
+	}
+	else
+	{
+		const int t = 50 - health;
+		r = 255;
+		g = 255 - ( 255 * t ) / 50;
+		b = 0;
+	}
+}
+
+int GetHeartrateEffectX( float time )
+{
+	if( HEALTH_HEARTRATE_EFFECT_PERIOD <= 0.0f )
+	{
+		return HEALTH_HEARTRATE_EFFECT_START_X;
+	}
+
+	const float totalPeriod = HEALTH_HEARTRATE_EFFECT_PERIOD + Q_max( HEALTH_HEARTRATE_EFFECT_RESET_WAIT, 0.0f );
+	const float cycle = time / totalPeriod;
+	const float cycleTime = ( cycle - floorf( cycle ) ) * totalPeriod;
+	if( cycleTime >= HEALTH_HEARTRATE_EFFECT_PERIOD )
+	{
+		return HEALTH_HEARTRATE_EFFECT_END_X;
+	}
+
+	const float phase = cycleTime / HEALTH_HEARTRATE_EFFECT_PERIOD;
+	const float x = (float)HEALTH_HEARTRATE_EFFECT_START_X + (float)( HEALTH_HEARTRATE_EFFECT_END_X - HEALTH_HEARTRATE_EFFECT_START_X ) * phase;
+	return (int)( x + 0.5f );
+}
+
+void DrawHudSpriteTinted( int spriteIndex, int x, int y, int width, int height, int r, int g, int b, int alpha )
+{
+	if( spriteIndex < 0 || width <= 0 || height <= 0 || alpha <= 0 )
+	{
+		return;
+	}
+
+	SPR_DrawTrans( gHUD.GetSprite( spriteIndex ), 0, x, y, width, height, &gHUD.GetSpriteRect( spriteIndex ), HUDSPR_ROT_0, r, g, b, alpha );
+	HUD_ResetRenderState();
+}
+
+void DrawHealthDigitSlot( int widgetX, int widgetY, int digit, int slotX, int slotY, int slotWidth, int slotHeight, int alpha )
+{
+	if( digit < 0 || digit > 9 || slotWidth <= 0 || slotHeight <= 0 || alpha <= 0 )
+	{
+		return;
+	}
+
+	gHUD.DrawSpriteScaled( gHUD.m_HUD_number_0 + digit, widgetX + slotX, widgetY + slotY, slotWidth, slotHeight, 255, 255, 255, alpha );
+}
+
+void DrawHealthDigits( int widgetX, int widgetY, int health )
+{
+	if( health < 0 )
+	{
+		health = 0;
+	}
+
+	if( health > 999 )
+	{
+		health = 999;
+	}
+
+	if( health >= 100 )
+	{
+		DrawHealthDigitSlot( widgetX, widgetY, ( health / 100 ) % 10, HEALTH_DIGIT_100_X, HEALTH_DIGIT_100_Y, HEALTH_DIGIT_100_WIDTH, HEALTH_DIGIT_100_HEIGHT, HEALTH_DIGIT_100_ALPHA );
+	}
+
+	DrawHealthDigitSlot( widgetX, widgetY, ( health / 10 ) % 10, HEALTH_DIGIT_10_X, HEALTH_DIGIT_10_Y, HEALTH_DIGIT_10_WIDTH, HEALTH_DIGIT_10_HEIGHT, HEALTH_DIGIT_10_ALPHA );
+	DrawHealthDigitSlot( widgetX, widgetY, health % 10, HEALTH_DIGIT_1_X, HEALTH_DIGIT_1_Y, HEALTH_DIGIT_1_WIDTH, HEALTH_DIGIT_1_HEIGHT, HEALTH_DIGIT_1_ALPHA );
+}
+}
 
 int giDmgHeight, giDmgWidth;
 
@@ -91,7 +240,15 @@ int CHudHealth::VidInit( void )
 	m_hSprite = 0;
 
 	m_HUD_dmg_bio = gHUD.GetSpriteIndex( "dmg_bio" ) + 1;
-	m_HUD_healthDevice = gHUD.GetSpriteIndex( "health_device" );
+	m_HUD_healthDevice = gHUD.GetSpriteIndex( "health_device_body" );
+	if( m_HUD_healthDevice < 0 )
+	{
+		m_HUD_healthDevice = gHUD.GetSpriteIndex( "health_device" );
+	}
+	m_HUD_healthDeviceBackground = gHUD.GetSpriteIndex( "health_device_background" );
+	m_HUD_healthDeviceHeartrate = gHUD.GetSpriteIndex( "health_device_heartrate" );
+	m_HUD_healthDeviceHeartrateEffect = gHUD.GetSpriteIndex( "health_device_heartrate_effect" );
+	m_HUD_healthDeviceFlashlight = gHUD.GetSpriteIndex( "health_device_flashlight" );
 
 	giDmgHeight = gHUD.GetSpriteRect( m_HUD_dmg_bio ).right - gHUD.GetSpriteRect( m_HUD_dmg_bio ).left;
 	giDmgWidth = gHUD.GetSpriteRect( m_HUD_dmg_bio ).bottom - gHUD.GetSpriteRect( m_HUD_dmg_bio ).top;
@@ -190,7 +347,6 @@ int CHudHealth::Draw( float flTime )
 {
 	int r, g, b;
 	int a = 0, x, y;
-	int HealthWidth;
 
 	if( ( gHUD.m_iHideHUDDisplay & HIDEHUD_HEALTH ) || gEngfuncs.IsSpectateOnly() )
 		return 1;
@@ -224,20 +380,42 @@ int CHudHealth::Draw( float flTime )
 	// Only draw health if we have the suit.
 	if( gHUD.m_iWeaponBits & ( 1 << ( WEAPON_SUIT ) ) )
 	{
-		HealthWidth = gHUD.GetSpriteLogicalWidth( gHUD.m_HUD_number_0 );
-		const int HealthDeviceWidth = HEALTH_DEVICE_WIDTH;
-		const int HealthDeviceHeight = HEALTH_DEVICE_HEIGHT;
-		const int HealthDigits = gHUD.GetNumWidth( m_iHealth, DHN_3DIGITS | DHN_DRAWZERO );
-		const int HealthNumberWidth = HealthWidth * HealthDigits;
+		const int HealthDeviceWidth = GetHudSpriteWidth( m_HUD_healthDevice );
+		const int HealthDeviceHeight = GetHudSpriteHeight( m_HUD_healthDevice );
 
-		y = ScreenHeight - HealthDeviceHeight - gHUD.m_iFontHeight / 2;
-		x = HealthWidth / 2;
+		const int WidgetWidth = HEALTH_DEVICE_WIDTH > 0 ? HEALTH_DEVICE_WIDTH : HealthDeviceWidth;
+		const int WidgetHeight = HEALTH_DEVICE_HEIGHT > 0 ? HEALTH_DEVICE_HEIGHT : HealthDeviceHeight;
 
-		gHUD.DrawSpriteScaled( m_HUD_healthDevice, x, y, HealthDeviceWidth, HealthDeviceHeight, r, g, b );
+		x = HEALTH_DEVICE_OFFSET_X;
+		y = ScreenHeight - WidgetHeight - HEALTH_DEVICE_OFFSET_Y;
 
-		x += ( HealthDeviceWidth - HealthNumberWidth ) / 2;
-		y += ( HealthDeviceHeight - gHUD.m_iFontHeight ) / 2;
-		gHUD.DrawHudNumber( x, y + gHUD.m_iHudNumbersYOffset, DHN_3DIGITS | DHN_DRAWZERO, m_iHealth, r, g, b );
+		int heartrateR, heartrateG, heartrateB;
+		GetHeartrateColor( m_iHealth, heartrateR, heartrateG, heartrateB );
+
+		DrawHudSpriteTinted( m_HUD_healthDeviceBackground, x, y, WidgetWidth, WidgetHeight, heartrateR, heartrateG, heartrateB, HEALTH_DEVICE_BACKGROUND_ALPHA );
+
+		DrawHudSpriteTinted(
+			m_HUD_healthDeviceHeartrateEffect,
+			x + GetHeartrateEffectX( flTime ),
+			y + HEALTH_HEARTRATE_EFFECT_Y,
+			HEALTH_HEARTRATE_EFFECT_WIDTH,
+			HEALTH_HEARTRATE_EFFECT_HEIGHT,
+			heartrateR,
+			heartrateG,
+			heartrateB,
+			HEALTH_HEARTRATE_EFFECT_ALPHA );
+
+		gHUD.DrawSpriteScaled( m_HUD_healthDevice, x, y, WidgetWidth, WidgetHeight, 255, 255, 255 );
+		DrawHudSpriteTinted( m_HUD_healthDeviceHeartrate, x, y, WidgetWidth, WidgetHeight, heartrateR, heartrateG, heartrateB, HEALTH_HEARTRATE_ALPHA );
+
+		if( gHUD.m_Flash.IsOn() )
+		{
+			const int FlashlightWidth = HEALTH_FLASHLIGHT_WIDTH > 0 ? HEALTH_FLASHLIGHT_WIDTH : WidgetWidth;
+			const int FlashlightHeight = HEALTH_FLASHLIGHT_HEIGHT > 0 ? HEALTH_FLASHLIGHT_HEIGHT : WidgetHeight;
+			gHUD.DrawSpriteScaled( m_HUD_healthDeviceFlashlight, x + HEALTH_FLASHLIGHT_X, y + HEALTH_FLASHLIGHT_Y, FlashlightWidth, FlashlightHeight, 255, 255, 255, HEALTH_FLASHLIGHT_ALPHA );
+		}
+
+		DrawHealthDigits( x, y, m_iHealth );
 	}
 
 	DrawDamage( flTime );

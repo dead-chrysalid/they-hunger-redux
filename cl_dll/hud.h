@@ -421,6 +421,7 @@ public:
 	void Reset( void );
 	int MsgFunc_Flashlight( const char *pszName,  int iSize, void *pbuf );
 	int MsgFunc_FlashBat( const char *pszName,  int iSize, void *pbuf );
+	bool IsOn( void ) const { return m_fOn != 0; }
 
 private:
 	HSPRITE m_hSprite1;
@@ -509,7 +510,7 @@ private:
 //
 //-----------------------------------------------------
 //
-#define MAX_SPRITE_NAME_LENGTH	24
+#define MAX_SPRITE_NAME_LENGTH	64
 
 class CHudStatusIcons : public CHudBase
 {

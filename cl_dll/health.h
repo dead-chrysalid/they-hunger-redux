@@ -110,6 +110,10 @@ public:
 	int m_iHealth;
 	int m_HUD_dmg_bio;
 	int m_HUD_healthDevice;
+	int m_HUD_healthDeviceBackground;
+	int m_HUD_healthDeviceHeartrate;
+	int m_HUD_healthDeviceHeartrateEffect;
+	int m_HUD_healthDeviceFlashlight;
 	float m_fAttackFront, m_fAttackRear, m_fAttackLeft, m_fAttackRight;
 	void GetPainColor( int &r, int &g, int &b );
 	float m_fFade;
