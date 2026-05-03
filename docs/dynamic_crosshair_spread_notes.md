@@ -61,13 +61,16 @@ Each weapon can define:
 - `maxSpread`
 - `focusRate`
 - `shotSpreadAdd`
-- state modifiers for sprint and ADS
+- a sprint max-spread percentage modifier
+- state modifiers for ADS
 
 The intended rules are:
 
 - spread naturally recovers toward the current state's minimum at `focusRate`
 - shot kick cannot push spread past the current state's max
-- sprint and ADS can change min/max/focus/shot-kick
+- sprint increases max spread by a percentage of the weapon's hipfire `maxSpread`
+- sprint disables normal spread recovery and instead grows spread toward the sprint max
+- ADS can change min/max/focus/shot-kick
 - state transitions should feel smooth, not snap abruptly
 
 Important detail:

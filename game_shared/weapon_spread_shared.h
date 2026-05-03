@@ -50,7 +50,7 @@ struct WeaponSpreadTuning
 	float maxSpread;
 	float focusRate;
 	float shotSpreadAdd;
-	WeaponSpreadStateModifier sprint;
+	float sprintMaxSpreadAddFraction;
 	WeaponSpreadStateModifier ads;
 	int flags;
 };
@@ -66,14 +66,14 @@ inline WeaponSpreadStateModifier WeaponSpreadMakeModifier( float flMinSpreadAdd,
 }
 
 inline WeaponSpreadTuning WeaponSpreadMakeTuning( float flMinSpread, float flMaxSpread, float flFocusRate, float flShotSpreadAdd,
-	const WeaponSpreadStateModifier& sprintModifier, const WeaponSpreadStateModifier& adsModifier, int iFlags )
+	float flSprintMaxSpreadAddFraction, const WeaponSpreadStateModifier& adsModifier, int iFlags )
 {
 	WeaponSpreadTuning tuning;
 	tuning.minSpread = flMinSpread;
 	tuning.maxSpread = flMaxSpread;
 	tuning.focusRate = flFocusRate;
 	tuning.shotSpreadAdd = flShotSpreadAdd;
-	tuning.sprint = sprintModifier;
+	tuning.sprintMaxSpreadAddFraction = flSprintMaxSpreadAddFraction;
 	tuning.ads = adsModifier;
 	tuning.flags = iFlags;
 	return tuning;
@@ -96,48 +96,49 @@ inline float WeaponSpreadClamp( float value, float minValue, float maxValue )
 inline WeaponSpreadTuning WeaponSpreadGetTuning( int iWeaponId )
 {
 	const WeaponSpreadStateModifier noModifier = WeaponSpreadMakeModifier( 0.0f, 0.0f, 0.0f, 0.0f );
+	const float flDefaultSprintMaxSpreadAddFraction = 0.5f;
 
 	switch( iWeaponId )
 	{
 	case WEAPON_GLOCK:
 		return WeaponSpreadMakeTuning(
 			0.030f, 0.060f, 0.016f, 0.015f,
-			WeaponSpreadMakeModifier( 0.030f, 0.030f, -0.006f, 0.020f ),
+			flDefaultSprintMaxSpreadAddFraction,
 			WeaponSpreadMakeModifier( -0.027f, -0.030f, 0.010f, 0.015f ),
 			WEAPON_SPREAD_DYNAMIC_CROSSHAIR );
 
 	case WEAPON_PYTHON:
 		return WeaponSpreadMakeTuning(
 			0.00873f, 0.022f, 0.008f, 0.006f,
-			WeaponSpreadMakeModifier( 0.0f, 0.010f, -0.003f, 0.020f ),
+			flDefaultSprintMaxSpreadAddFraction,
 			WeaponSpreadMakeModifier( 0.0f, 0.0f, 0.004f, 0.0f ),
 			WEAPON_SPREAD_DYNAMIC_CROSSHAIR );
 
 	case WEAPON_MP5:
 		return WeaponSpreadMakeTuning(
 			0.025, 0.050f, 0.022f, 0.008f,
-			WeaponSpreadMakeModifier( 0.008f, 0.020f, -0.008f, 0.018f ),
+			flDefaultSprintMaxSpreadAddFraction,
 			noModifier,
 			WEAPON_SPREAD_DYNAMIC_CROSSHAIR );
 
 	case WEAPON_CROSSBOW:
 		return WeaponSpreadMakeTuning(
 			0.0f, 0.0f, 0.0f, 0.0f,
-			noModifier,
+			flDefaultSprintMaxSpreadAddFraction,
 			noModifier,
 			WEAPON_SPREAD_DYNAMIC_CROSSHAIR );
 
 	case WEAPON_SHOTGUN:
 		return WeaponSpreadMakeTuning(
 			0.08716f, 0.115f, 0.018f, 0.010f,
-			WeaponSpreadMakeModifier( 0.0f, 0.018f, -0.006f, 0.022f ),
+			flDefaultSprintMaxSpreadAddFraction,
 			WeaponSpreadMakeModifier( -0.04354f, -0.050f, 0.008f, 0.0f ),
 			WEAPON_SPREAD_DYNAMIC_CROSSHAIR );
 
 	case WEAPON_AP9:
 		return WeaponSpreadMakeTuning(
 			0.070f, 0.100f, 0.022f, 0.006f,
-			WeaponSpreadMakeModifier( 0.010f, 0.018f, -0.008f, 0.020f ),
+			flDefaultSprintMaxSpreadAddFraction,
 			noModifier,
 			WEAPON_SPREAD_DYNAMIC_CROSSHAIR );
 
@@ -145,35 +146,32 @@ inline WeaponSpreadTuning WeaponSpreadGetTuning( int iWeaponId )
 	case WEAPON_TFCSNIPER:
 		return WeaponSpreadMakeTuning(
 			0.020f, 0.055f, 0.010f, 0.008f,
-			WeaponSpreadMakeModifier( 0.0f, 0.025f, -0.004f, 0.030f ),
+			flDefaultSprintMaxSpreadAddFraction,
 			WeaponSpreadMakeModifier( -0.016f, -0.047f, 0.006f, 0.0f ),
 			WEAPON_SPREAD_DYNAMIC_CROSSHAIR );
 
 	case WEAPON_TAURUS:
 		return WeaponSpreadMakeTuning(
 			0.020f, 0.045f, 0.012f, 0.006f,
-			WeaponSpreadMakeModifier( 0.020f, 0.045f, -0.004f, 0.024f ),
+			flDefaultSprintMaxSpreadAddFraction,
 			WeaponSpreadMakeModifier( -0.020f, -0.025f, 0.008f, 0.014f ),
 			WEAPON_SPREAD_DYNAMIC_CROSSHAIR );
 
 	case WEAPON_CHAINGUN:
 		return WeaponSpreadMakeTuning(
 			0.040f, 0.150f, 0.015f, 0.004f,
-			WeaponSpreadMakeModifier( 0.010f, 0.015f, -0.004f, 0.010f ),
+			flDefaultSprintMaxSpreadAddFraction,
 			noModifier,
 			WEAPON_SPREAD_DYNAMIC_CROSSHAIR );
 
 	default:
-		return WeaponSpreadMakeTuning( 0.0f, 0.0f, 0.0f, 0.0f, noModifier, noModifier, 0 );
+		return WeaponSpreadMakeTuning( 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, noModifier, 0 );
 	}
 }
 
 inline float WeaponSpreadGetEffectiveMin( const WeaponSpreadTuning& tuning, bool bInADS, bool bSprinting )
 {
 	float flMinSpread = tuning.minSpread;
-
-	if( bSprinting )
-		flMinSpread += tuning.sprint.minSpreadAdd;
 
 	if( bInADS )
 		flMinSpread += tuning.ads.minSpreadAdd;
@@ -186,11 +184,11 @@ inline float WeaponSpreadGetEffectiveMax( const WeaponSpreadTuning& tuning, bool
 	float flMinSpread = WeaponSpreadGetEffectiveMin( tuning, bInADS, bSprinting );
 	float flMaxSpread = tuning.maxSpread;
 
-	if( bSprinting )
-		flMaxSpread += tuning.sprint.maxSpreadAdd;
-
 	if( bInADS )
 		flMaxSpread += tuning.ads.maxSpreadAdd;
+
+	if( bSprinting )
+		flMaxSpread += tuning.maxSpread * tuning.sprintMaxSpreadAddFraction;
 
 	return WeaponSpreadMax( flMaxSpread, flMinSpread );
 }
@@ -198,9 +196,6 @@ inline float WeaponSpreadGetEffectiveMax( const WeaponSpreadTuning& tuning, bool
 inline float WeaponSpreadGetEffectiveFocusRate( const WeaponSpreadTuning& tuning, bool bInADS, bool bSprinting )
 {
 	float flFocusRate = tuning.focusRate;
-
-	if( bSprinting )
-		flFocusRate += tuning.sprint.focusRateAdd;
 
 	if( bInADS )
 		flFocusRate += tuning.ads.focusRateAdd;
@@ -211,9 +206,6 @@ inline float WeaponSpreadGetEffectiveFocusRate( const WeaponSpreadTuning& tuning
 inline float WeaponSpreadGetEffectiveShotSpreadAdd( const WeaponSpreadTuning& tuning, bool bInADS, bool bSprinting )
 {
 	float flShotSpreadAdd = tuning.shotSpreadAdd;
-
-	if( bSprinting )
-		flShotSpreadAdd += tuning.sprint.shotSpreadAddAdd;
 
 	if( bInADS )
 		flShotSpreadAdd += tuning.ads.shotSpreadAddAdd;
@@ -232,7 +224,19 @@ inline float WeaponSpreadRecoverBase( float flBaseSpread, float flDeltaTime, con
 
 	if( flDeltaTime > 0.0f )
 	{
-		flBaseSpread -= WeaponSpreadGetEffectiveFocusRate( tuning, bInADS, bSprinting ) * flDeltaTime;
+		const float flFocusAmount = WeaponSpreadGetEffectiveFocusRate( tuning, bInADS, bSprinting ) * flDeltaTime;
+
+		if( bSprinting )
+		{
+			const float flBaseMaxSpread = WeaponSpreadGetEffectiveMax( tuning, bInADS, bSprinting );
+
+			if( flBaseSpread < flBaseMaxSpread )
+				flBaseSpread = WeaponSpreadClamp( flBaseSpread + flFocusAmount, flBaseMinSpread, flBaseMaxSpread );
+		}
+		else
+		{
+			flBaseSpread -= flFocusAmount;
+		}
 	}
 
 	return WeaponSpreadMax( flBaseSpread, flBaseMinSpread );
