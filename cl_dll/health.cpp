@@ -23,6 +23,7 @@
 #include <cmath>
 
 #include "hud.h"
+#include "ammohistory.h"
 #include "cl_util.h"
 #include "parsemsg.h"
 #include <string.h>
@@ -57,17 +58,26 @@ DECLARE_MESSAGE( m_Health, Damage )
 #define HEALTH_DIGIT_100_Y 61
 #define HEALTH_DIGIT_100_WIDTH 13
 #define HEALTH_DIGIT_100_HEIGHT 22
-#define HEALTH_DIGIT_100_ALPHA 128
+#define HEALTH_DIGIT_100_ALPHA 96
 #define HEALTH_DIGIT_10_X 94
 #define HEALTH_DIGIT_10_Y 61
 #define HEALTH_DIGIT_10_WIDTH 13
 #define HEALTH_DIGIT_10_HEIGHT 22
-#define HEALTH_DIGIT_10_ALPHA 128
+#define HEALTH_DIGIT_10_ALPHA 96
 #define HEALTH_DIGIT_1_X 108
 #define HEALTH_DIGIT_1_Y 61
 #define HEALTH_DIGIT_1_WIDTH 13
 #define HEALTH_DIGIT_1_HEIGHT 22
-#define HEALTH_DIGIT_1_ALPHA 128
+#define HEALTH_DIGIT_1_ALPHA 96
+#define HEALTHKIT_AMMO_DIGIT_X 62
+#define HEALTHKIT_AMMO_DIGIT_Y 61
+#define HEALTHKIT_AMMO_DIGIT_WIDTH 13
+#define HEALTHKIT_AMMO_DIGIT_HEIGHT 22
+#define HEALTHKIT_AMMO_DIGIT_ALPHA 96
+
+#ifndef WEAPON_MEDKIT
+#define WEAPON_MEDKIT 23
+#endif
 
 namespace
 {
@@ -203,6 +213,40 @@ void DrawHealthDigits( int widgetX, int widgetY, int health )
 	DrawHealthDigitSlot( widgetX, widgetY, ( health / 10 ) % 10, HEALTH_DIGIT_10_X, HEALTH_DIGIT_10_Y, HEALTH_DIGIT_10_WIDTH, HEALTH_DIGIT_10_HEIGHT, HEALTH_DIGIT_10_ALPHA );
 	DrawHealthDigitSlot( widgetX, widgetY, health % 10, HEALTH_DIGIT_1_X, HEALTH_DIGIT_1_Y, HEALTH_DIGIT_1_WIDTH, HEALTH_DIGIT_1_HEIGHT, HEALTH_DIGIT_1_ALPHA );
 }
+
+int GetMedkitAmmoCount()
+{
+	WEAPON *pMedkit = gWR.GetWeapon( WEAPON_MEDKIT );
+	if( !pMedkit || pMedkit->iId != WEAPON_MEDKIT || pMedkit->iAmmoType <= 0 || pMedkit->iAmmoType >= MAX_AMMO_TYPES )
+	{
+		return 0;
+	}
+
+	return gWR.CountAmmo( pMedkit->iAmmoType );
+}
+
+void DrawHealthkitAmmoDigit( int widgetX, int widgetY, int ammo )
+{
+	if( ammo <= 0 )
+	{
+		return;
+	}
+
+	if( ammo > 9 )
+	{
+		ammo = 9;
+	}
+
+	DrawHealthDigitSlot(
+		widgetX,
+		widgetY,
+		ammo,
+		HEALTHKIT_AMMO_DIGIT_X,
+		HEALTHKIT_AMMO_DIGIT_Y,
+		HEALTHKIT_AMMO_DIGIT_WIDTH,
+		HEALTHKIT_AMMO_DIGIT_HEIGHT,
+		HEALTHKIT_AMMO_DIGIT_ALPHA );
+}
 }
 
 int giDmgHeight, giDmgWidth;
@@ -267,7 +311,11 @@ int CHudHealth::VidInit( void )
 	m_HUD_healthDeviceBackground = gHUD.GetSpriteIndex( "health_device_background" );
 	m_HUD_healthDeviceHeartrate = gHUD.GetSpriteIndex( "health_device_heartrate" );
 	m_HUD_healthDeviceHeartrateEffect = gHUD.GetSpriteIndex( "health_device_heartrate_effect" );
-	m_HUD_healthDeviceFlashlight = gHUD.GetSpriteIndex( "health_device_flashlight" );
+	m_HUD_healthDeviceFlashlightKnobOff = gHUD.GetSpriteIndex( "health_device_flashlight_knob_off" );
+	m_HUD_healthDeviceFlashlightKnobOn = gHUD.GetSpriteIndex( "health_device_flashlight_knob_on" );
+	m_HUD_healthDeviceFlashlightLight = gHUD.GetSpriteIndex( "health_device_flashlight_light" );
+	m_HUD_healthkitOff = gHUD.GetSpriteIndex( "healthkit_off" );
+	m_HUD_healthkitOn = gHUD.GetSpriteIndex( "healthkit_on" );
 
 	giDmgHeight = gHUD.GetSpriteRect( m_HUD_dmg_bio ).right - gHUD.GetSpriteRect( m_HUD_dmg_bio ).left;
 	giDmgWidth = gHUD.GetSpriteRect( m_HUD_dmg_bio ).bottom - gHUD.GetSpriteRect( m_HUD_dmg_bio ).top;
@@ -427,14 +475,23 @@ int CHudHealth::Draw( float flTime )
 		gHUD.DrawSpriteScaled( m_HUD_healthDevice, x, y, WidgetWidth, WidgetHeight, 255, 255, 255 );
 		DrawHudSpriteTinted( m_HUD_healthDeviceHeartrate, x, y, WidgetWidth, WidgetHeight, heartrateR, heartrateG, heartrateB, HEALTH_HEARTRATE_ALPHA );
 
-		if( gHUD.m_Flash.IsOn() )
+		const int FlashlightWidth = HEALTH_FLASHLIGHT_WIDTH > 0 ? HEALTH_FLASHLIGHT_WIDTH : WidgetWidth;
+		const int FlashlightHeight = HEALTH_FLASHLIGHT_HEIGHT > 0 ? HEALTH_FLASHLIGHT_HEIGHT : WidgetHeight;
+		const bool bFlashlightOn = gHUD.m_Flash.IsOn();
+		gHUD.DrawSpriteScaled( bFlashlightOn ? m_HUD_healthDeviceFlashlightKnobOn : m_HUD_healthDeviceFlashlightKnobOff, x + HEALTH_FLASHLIGHT_X, y + HEALTH_FLASHLIGHT_Y, FlashlightWidth, FlashlightHeight, 255, 255, 255 );
+		if( bFlashlightOn )
 		{
-			const int FlashlightWidth = HEALTH_FLASHLIGHT_WIDTH > 0 ? HEALTH_FLASHLIGHT_WIDTH : WidgetWidth;
-			const int FlashlightHeight = HEALTH_FLASHLIGHT_HEIGHT > 0 ? HEALTH_FLASHLIGHT_HEIGHT : WidgetHeight;
-			gHUD.DrawSpriteScaled( m_HUD_healthDeviceFlashlight, x + HEALTH_FLASHLIGHT_X, y + HEALTH_FLASHLIGHT_Y, FlashlightWidth, FlashlightHeight, 255, 255, 255, HEALTH_FLASHLIGHT_ALPHA );
+			gHUD.DrawSpriteScaled( m_HUD_healthDeviceFlashlightLight, x + HEALTH_FLASHLIGHT_X, y + HEALTH_FLASHLIGHT_Y, FlashlightWidth, FlashlightHeight, 255, 255, 255, HEALTH_FLASHLIGHT_ALPHA );
 		}
 
 		DrawHealthDigits( x, y, m_iHealth );
+
+		if( gHUD.m_iWeaponBits & ( 1 << WEAPON_MEDKIT ) )
+		{
+			const int iMedkitAmmo = GetMedkitAmmoCount();
+			gHUD.DrawSpriteScaled( iMedkitAmmo > 0 ? m_HUD_healthkitOn : m_HUD_healthkitOff, x, y, WidgetWidth, WidgetHeight, 255, 255, 255 );
+			DrawHealthkitAmmoDigit( x, y, iMedkitAmmo );
+		}
 	}
 
 	DrawDamage( flTime );

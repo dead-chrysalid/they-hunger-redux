@@ -134,7 +134,7 @@ public:
 #define TAURUS_MAX_CARRY		80
 #define SNIPER_MAX_CARRY		50
 #define CHAINGUN_MAX_CARRY		250
-#define MEDKIT_MAX_CARRY		12
+#define MEDKIT_MAX_CARRY		9
 
 // the maximum amount of ammo each weapon's clip can hold
 #define WEAPON_NOCLIP			-1
