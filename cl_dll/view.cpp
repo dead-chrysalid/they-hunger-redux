@@ -182,6 +182,9 @@ cvar_t	*cl_viewmodel_sway_ang;
 cvar_t	*cl_viewmodel_sway_speed;
 cvar_t	*cl_viewmodel_sway_limit;
 cvar_t	*cl_viewmodel_sway_ads;
+cvar_t	*cl_viewmodel_sway_move;
+cvar_t	*cl_viewmodel_sway_move_speed;
+cvar_t	*cl_viewmodel_sway_move_limit;
 
 // These cvars are not registered (so users can't cheat), so set the ->value field directly
 // Register these cvars in V_Init() if needed for easy tweaking
@@ -430,16 +433,16 @@ static float V_GetViewModelSwayScale( const cl_entity_t *view )
 	const char *pViewmodelName = ( view && view->model && view->model->name ) ? view->model->name : "";
 
 	if( !stricmp( pViewmodelName, "models/v_9mmhandgun.mdl" ) )
-		return 0.45f;
+		return 0.6f;
 	if( !stricmp( pViewmodelName, "models/v_taurus.mdl" ) ||
 		!stricmp( pViewmodelName, "models/v_357.mdl" ) )
 		return 0.7f;
 	if( !stricmp( pViewmodelName, "models/v_ap9.mdl" ) )
 		return 0.6f;
 	if( !stricmp( pViewmodelName, "models/v_tommy.mdl" ) )
-		return 1.6f;
+		return 1.35f;
 	if( !stricmp( pViewmodelName, "models/v_shotgun.mdl" ) )
-		return 1.6f;
+		return 1.5f;
 	if( !stricmp( pViewmodelName, "models/v_hkg36.mdl" ) ||
 		!stricmp( pViewmodelName, "models/v_mosin.mdl" ) ||
 		!stricmp( pViewmodelName, "models/v_crossbow.mdl" ) )
@@ -447,14 +450,14 @@ static float V_GetViewModelSwayScale( const cl_entity_t *view )
 	if( !stricmp( pViewmodelName, "models/v_crowbar.mdl" ) ||
 		!stricmp( pViewmodelName, "models/v_shovel.mdl" ) ||
 		!stricmp( pViewmodelName, "models/v_tfc_spanner.mdl" ) )
-		return 0.85f;
+		return 1.0f;
 	if( !stricmp( pViewmodelName, "models/v_grenade.mdl" ) ||
 		!stricmp( pViewmodelName, "models/v_satchel.mdl" ) ||
 		!stricmp( pViewmodelName, "models/v_satchel_radio.mdl" ) ||
 		!stricmp( pViewmodelName, "models/v_squeak.mdl" ) ||
 		!stricmp( pViewmodelName, "models/v_tripmine.mdl" ) ||
 		!stricmp( pViewmodelName, "models/v_tnt.mdl" ) )
-		return 0.9f;
+		return 1.0f;
 	if( !stricmp( pViewmodelName, "models/v_rpg.mdl" ) ||
 		!stricmp( pViewmodelName, "models/v_gauss.mdl" ) ||
 		!stricmp( pViewmodelName, "models/v_egon.mdl" ) ||
@@ -470,7 +473,9 @@ static float V_GetViewModelSwayScale( const cl_entity_t *view )
 static void V_AddViewModelSway( struct ref_params_s *pparams, cl_entity_t *view, float adsBlend )
 {
 	static vec3_t lastFacing;
+	static vec3_t lagOrigin;
 	static vec3_t swayOffset;
+	static vec3_t moveOffset;
 	static vec3_t swayAng;
 	static qboolean initialized = false;
 	vec3_t viewAngles, forward, right, up;
@@ -479,7 +484,9 @@ static void V_AddViewModelSway( struct ref_params_s *pparams, cl_entity_t *view,
 	{
 		initialized = false;
 		VectorClear( lastFacing );
+		VectorClear( lagOrigin );
 		VectorClear( swayOffset );
+		VectorClear( moveOffset );
 		VectorClear( swayAng );
 		return;
 	}
@@ -490,7 +497,9 @@ static void V_AddViewModelSway( struct ref_params_s *pparams, cl_entity_t *view,
 	if( !initialized || pparams->frametime <= 0.0f )
 	{
 		VectorCopy( forward, lastFacing );
+		VectorCopy( pparams->simorg, lagOrigin );
 		VectorClear( swayOffset );
+		VectorClear( moveOffset );
 		VectorClear( swayAng );
 		initialized = true;
 		return;
@@ -504,7 +513,7 @@ static void V_AddViewModelSway( struct ref_params_s *pparams, cl_entity_t *view,
 	const float flAdsScale = cl_viewmodel_sway_ads ? cl_viewmodel_sway_ads->value : 0.35f;
 	const float flScale = V_GetViewModelSwayScale( view ) * ( 1.0f - ( V_ClampFloat( adsBlend, 0.0f, 1.0f ) * ( 1.0f - flAdsScale ) ) );
 	float flCatchupSpeed = flSpeed;
-	vec3_t difference, targetOffset, targetAng;
+	vec3_t difference, originDifference, targetOffset, targetMoveOffset, targetAng;
 
 	for( int i = 0; i < 3; ++i )
 		difference[i] = forward[i] - lastFacing[i];
@@ -537,7 +546,41 @@ static void V_AddViewModelSway( struct ref_params_s *pparams, cl_entity_t *view,
 	}
 
 	for( int i = 0; i < 3; ++i )
+		originDifference[i] = lagOrigin[i] - pparams->simorg[i];
+
+	const float flOriginDiff = V_VectorLength( originDifference );
+	if( flOriginDiff > 128.0f )
+	{
+		VectorCopy( pparams->simorg, lagOrigin );
+		VectorClear( moveOffset );
+		VectorClear( originDifference );
+	}
+
+	const float flMoveScale = cl_viewmodel_sway_move ? cl_viewmodel_sway_move->value : 0.08f;
+	const float flMoveSpeed = cl_viewmodel_sway_move_speed ? cl_viewmodel_sway_move_speed->value : 7.0f;
+	const float flMoveLimit = cl_viewmodel_sway_move_limit ? cl_viewmodel_sway_move_limit->value : 18.0f;
+	const float flMoveAlpha = 1.0f - expf( -flMoveSpeed * flDt );
+	float flForwardMove = V_DotProduct( originDifference, forward );
+	float flRightMove = V_DotProduct( originDifference, right );
+	float flUpMove = V_DotProduct( originDifference, up );
+
+	flForwardMove = V_ClampFloat( flForwardMove, -flMoveLimit, flMoveLimit );
+	flRightMove = V_ClampFloat( flRightMove, -flMoveLimit, flMoveLimit );
+	flUpMove = V_ClampFloat( flUpMove, -flMoveLimit, flMoveLimit );
+
+	for( int i = 0; i < 3; ++i )
+	{
+		targetMoveOffset[i] = forward[i] * ( flForwardMove * flMoveScale * flScale );
+		targetMoveOffset[i] += right[i] * ( flRightMove * flMoveScale * flScale );
+		targetMoveOffset[i] += up[i] * ( flUpMove * flMoveScale * 0.35f * flScale );
+		moveOffset[i] += ( targetMoveOffset[i] - moveOffset[i] ) * flMoveAlpha;
+	}
+
+	for( int i = 0; i < 3; ++i )
+	{
 		view->origin[i] += swayOffset[i];
+		view->origin[i] += moveOffset[i];
+	}
 
 	view->angles[PITCH] += swayAng[PITCH];
 	view->angles[YAW] += swayAng[YAW];
@@ -547,6 +590,9 @@ static void V_AddViewModelSway( struct ref_params_s *pparams, cl_entity_t *view,
 		lastFacing[i] += difference[i] * flLagAlpha;
 
 	V_NormalizeVector( lastFacing );
+
+	for( int i = 0; i < 3; ++i )
+		lagOrigin[i] += ( pparams->simorg[i] - lagOrigin[i] ) * flMoveAlpha;
 }
 
 /*
@@ -2060,6 +2106,9 @@ void V_Init( void )
 	cl_viewmodel_sway_speed = gEngfuncs.pfnRegisterVariable( "cl_viewmodel_sway_speed","5", FCVAR_ARCHIVE );
 	cl_viewmodel_sway_limit = gEngfuncs.pfnRegisterVariable( "cl_viewmodel_sway_limit","1.5", FCVAR_ARCHIVE );
 	cl_viewmodel_sway_ads = gEngfuncs.pfnRegisterVariable( "cl_viewmodel_sway_ads","0.35", FCVAR_ARCHIVE );
+	cl_viewmodel_sway_move = gEngfuncs.pfnRegisterVariable( "cl_viewmodel_sway_move","0.08", FCVAR_ARCHIVE );
+	cl_viewmodel_sway_move_speed = gEngfuncs.pfnRegisterVariable( "cl_viewmodel_sway_move_speed","7", FCVAR_ARCHIVE );
+	cl_viewmodel_sway_move_limit = gEngfuncs.pfnRegisterVariable( "cl_viewmodel_sway_move_limit","18", FCVAR_ARCHIVE );
 }
 
 //#define TRACE_TEST	1
