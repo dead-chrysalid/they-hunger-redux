@@ -22,6 +22,11 @@
 #include "soundent.h"
 #include "gamerules.h"
 
+#define AP9_ADS_FOV				65
+#define AP9_ADS_SPEED_MULTIPLIER		0.5f
+#define AP9_ADS_BASE_SPEED_FALLBACK		210.0f
+#define AP9_SPRINT_SPEED_SCALE			1.55f
+
 enum ap9_e
 {
 	AP9_IDLE = 0,
@@ -43,6 +48,9 @@ void CWeaponEinarAP9::Spawn()
 	m_iDefaultAmmo = AP9_DEFAULT_GIVE;
 
 	m_iBurstShots = 0;
+	m_fInADS = FALSE;
+	m_fADSMoveSlowApplied = FALSE;
+	m_flADSOldMaxSpeed = 0.0f;
 	ResetSpread();
 
 	FallInit();// get ready to fall down.
@@ -98,19 +106,87 @@ int CWeaponEinarAP9::AddToPlayer( CBasePlayer *pPlayer )
 
 BOOL CWeaponEinarAP9::Deploy()
 {
+	m_iBurstShots = 0;
+	m_fInADS = FALSE;
+	if( m_pPlayer )
+	{
+		m_pPlayer->pev->fov = m_pPlayer->m_iFOV = 0;
+		if( m_pPlayer->pev->maxspeed > 1.0f )
+		{
+			m_flADSOldMaxSpeed = m_pPlayer->pev->maxspeed;
+		}
+		m_fADSMoveSlowApplied = FALSE;
+	}
 	return DefaultDeploy( "models/v_ap9.mdl", "models/p_ap9.mdl", AP9_DRAW, "onehanded" );
+}
+
+void CWeaponEinarAP9::Holster( int skiplocal /*= 0*/ )
+{
+	if( !m_pPlayer )
+		return;
+
+	m_pPlayer->m_flNextAttack = UTIL_WeaponTimeBase() + 0.5f;
+	m_iBurstShots = 0;
+	m_fInADS = FALSE;
+	if( m_fADSMoveSlowApplied )
+	{
+		m_pPlayer->pev->maxspeed = 0;
+		m_fADSMoveSlowApplied = FALSE;
+		m_flADSOldMaxSpeed = 0.0f;
+	}
+	m_pPlayer->pev->fov = m_pPlayer->m_iFOV = 0;
 }
 
 void CWeaponEinarAP9::SecondaryAttack()
 {
-	m_iBurstShots += 2;
-	AP9Fire( 0.035f, 0.6f, FALSE );
-	m_pPlayer->m_flNextAttack = UTIL_WeaponTimeBase() + 0.04f;
+	if( !m_fInADS )
+	{
+		m_fInADS = TRUE;
+		m_pPlayer->pev->fov = m_pPlayer->m_iFOV = AP9_ADS_FOV;
+		if( !m_fADSMoveSlowApplied )
+		{
+			float flBaseSpeed = m_pPlayer->pev->maxspeed;
+			if( flBaseSpeed <= 1.0f && m_flADSOldMaxSpeed > 1.0f )
+			{
+				flBaseSpeed = m_flADSOldMaxSpeed;
+			}
+			if( flBaseSpeed <= 1.0f )
+			{
+				flBaseSpeed = AP9_ADS_BASE_SPEED_FALLBACK;
+			}
+			if( flBaseSpeed > 1.0f )
+			{
+				m_flADSOldMaxSpeed = flBaseSpeed;
+				m_fADSMoveSlowApplied = TRUE;
+			}
+		}
+		if( !m_fInReload && m_flNextPrimaryAttack <= UTIL_WeaponTimeBase() )
+			SendWeaponAnim( AP9_IDLE, UseDecrement() );
+	}
+
+	m_flNextSecondaryAttack = UTIL_WeaponTimeBase() + 0.1f;
+	if( !m_fInReload && m_flNextPrimaryAttack <= UTIL_WeaponTimeBase() )
+		m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 0.2f;
 }
 
 void CWeaponEinarAP9::PrimaryAttack()
 {
-	AP9Fire( 0.0f, 0.125f, TRUE );
+	if( m_fInADS )
+	{
+		if( m_iClip <= 0 )
+		{
+			m_iBurstShots = 0;
+			AP9Fire( 0.035f, 0.6f, FALSE );
+			return;
+		}
+
+		m_iBurstShots += 2;
+		AP9Fire( 0.035f, 0.6f, FALSE );
+		m_pPlayer->m_flNextAttack = UTIL_WeaponTimeBase() + 0.0625f;
+		return;
+	}
+
+	AP9Fire( 0.0f, 0.0625f, TRUE );
 }
 
 void CWeaponEinarAP9::AP9Fire( float flSpread, float flCycleTime, BOOL fUseAutoAim )
@@ -183,6 +259,19 @@ void CWeaponEinarAP9::AP9Fire( float flSpread, float flCycleTime, BOOL fUseAutoA
 
 void CWeaponEinarAP9::Reload()
 {
+	if( m_fInADS )
+	{
+		m_iBurstShots = 0;
+		m_fInADS = FALSE;
+		m_pPlayer->pev->fov = m_pPlayer->m_iFOV = 0;
+		if( m_fADSMoveSlowApplied )
+		{
+			m_pPlayer->pev->maxspeed = 0;
+			m_fADSMoveSlowApplied = FALSE;
+			m_flADSOldMaxSpeed = 0.0f;
+		}
+	}
+
 	if( m_pPlayer->m_rgAmmo[m_iPrimaryAmmoType] <= 0 || m_iClip == AP9_MAX_CLIP )
 		return;
 
@@ -198,6 +287,60 @@ void CWeaponEinarAP9::Reload()
 	}
 }
 
+void CWeaponEinarAP9::ItemPostFrame()
+{
+	if( m_pPlayer && ( m_pPlayer->pev->button & IN_RUN ) )
+	{
+		m_pPlayer->pev->button &= ~IN_ATTACK2;
+	}
+
+	if( m_pPlayer && m_fInADS )
+	{
+		if( !m_fADSMoveSlowApplied )
+		{
+			float flBaseSpeed = m_pPlayer->pev->maxspeed;
+			if( flBaseSpeed <= 1.0f && m_flADSOldMaxSpeed > 1.0f )
+			{
+				flBaseSpeed = m_flADSOldMaxSpeed;
+			}
+			if( flBaseSpeed <= 1.0f )
+			{
+				flBaseSpeed = AP9_ADS_BASE_SPEED_FALLBACK;
+			}
+
+			m_flADSOldMaxSpeed = flBaseSpeed;
+			m_fADSMoveSlowApplied = TRUE;
+		}
+
+		const BOOL bSprintActive =
+			( m_pPlayer->pev->button & IN_RUN ) &&
+			( m_pPlayer->pev->flags & FL_ONGROUND ) &&
+			!( m_pPlayer->pev->flags & FL_DUCKING );
+		const float flSprintScale = bSprintActive ? AP9_SPRINT_SPEED_SCALE : 1.0f;
+		const float flDesiredSpeed = m_flADSOldMaxSpeed * AP9_ADS_SPEED_MULTIPLIER * flSprintScale;
+
+		if( m_pPlayer->pev->maxspeed < flDesiredSpeed - 0.5f || m_pPlayer->pev->maxspeed > flDesiredSpeed + 0.5f )
+		{
+			m_pPlayer->pev->maxspeed = flDesiredSpeed;
+		}
+	}
+
+	if( m_pPlayer && m_fInADS && ( !( m_pPlayer->pev->button & IN_ATTACK2 ) || ( m_pPlayer->pev->button & IN_RUN ) ) )
+	{
+		m_iBurstShots = 0;
+		m_fInADS = FALSE;
+		m_pPlayer->pev->fov = m_pPlayer->m_iFOV = 0;
+		if( m_fADSMoveSlowApplied )
+		{
+			m_pPlayer->pev->maxspeed = 0;
+			m_fADSMoveSlowApplied = FALSE;
+			m_flADSOldMaxSpeed = 0.0f;
+		}
+	}
+
+	CBasePlayerWeapon::ItemPostFrame();
+}
+
 void CWeaponEinarAP9::WeaponIdle()
 {
 	ResetEmptySound();
@@ -208,9 +351,22 @@ void CWeaponEinarAP9::WeaponIdle()
 	{
 		if( m_pPlayer->m_flNextAttack > UTIL_WeaponTimeBase() )
 			return;
-		SecondaryAttack();
+		if( m_iClip <= 0 )
+		{
+			m_iBurstShots = 0;
+			return;
+		}
+		m_iBurstShots += 2;
+		AP9Fire( 0.035f, 0.6f, FALSE );
+		m_pPlayer->m_flNextAttack = UTIL_WeaponTimeBase() + 0.0625f;
 		if( m_iBurstShots >= 6 )
 			m_iBurstShots = 0;
+	}
+
+	if( m_fInADS )
+	{
+		m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 0.2f;
+		return;
 	}
 
 	if( m_flTimeWeaponIdle > UTIL_WeaponTimeBase() )

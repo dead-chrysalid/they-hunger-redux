@@ -233,7 +233,8 @@ void CShotgun::SecondaryAttack( void )
 	}
 
 	m_flNextSecondaryAttack = UTIL_WeaponTimeBase() + 0.1f;
-	m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 0.2f;
+	if( !m_fInSpecialReload && !m_fInReload )
+		m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 5.0f;
 }
 
 void CShotgun::Reload( void )
@@ -253,8 +254,9 @@ void CShotgun::Reload( void )
 	if( m_pPlayer->m_rgAmmo[m_iPrimaryAmmoType] <= 0 || m_iClip == SHOTGUN_MAX_CLIP )
 		return;
 
-	// don't reload until recoil is done
-	if( m_flNextPrimaryAttack > UTIL_WeaponTimeBase() )
+	// don't start reloading until recoil is done. Once the special reload
+	// sequence has begun, m_flTimeWeaponIdle controls shell insertion timing.
+	if( m_fInSpecialReload == 0 && m_flNextPrimaryAttack > UTIL_WeaponTimeBase() )
 		return;
 
 	// Cannot interrupt finishing part of reload with another reload iteration
@@ -266,8 +268,8 @@ void CShotgun::Reload( void )
 	{
 		SendWeaponAnim( SHOTGUN_START_RELOAD );
 		m_fInSpecialReload = 1;
-		m_pPlayer->m_flNextAttack = UTIL_WeaponTimeBase() + 0.15f;
-		m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 0.15f;
+		m_pPlayer->m_flNextAttack = UTIL_WeaponTimeBase() + 0.6f;
+		m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 0.6f;
 		m_flNextPrimaryAttack = UTIL_WeaponTimeBase() + 1.0f;
 		m_flNextSecondaryAttack = UTIL_WeaponTimeBase() + 1.0f;
 		return;
@@ -281,8 +283,8 @@ void CShotgun::Reload( void )
 
 		SendWeaponAnim( SHOTGUN_RELOAD );
 
-		m_flNextReload = UTIL_WeaponTimeBase() + 0.5f;
-		m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 0.5f;
+		m_flNextReload = UTIL_WeaponTimeBase() + 0.67f;
+		m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 0.67f;
 	}
 	else if( m_fInSpecialReload == 2 )
 	{
@@ -342,7 +344,6 @@ void CShotgun::ItemPostFrame( void )
 			m_fADSMoveSlowApplied = FALSE;
 			m_flADSOldMaxSpeed = 0.0f;
 		}
-		m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 0.1f;
 	}
 
 	CBasePlayerWeapon::ItemPostFrame();

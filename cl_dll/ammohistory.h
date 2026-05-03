@@ -22,6 +22,8 @@
 // this is the max number of items in each bucket
 #define MAX_WEAPON_POSITIONS		MAX_WEAPON_SLOTS
 
+struct HudAssetEntry;
+
 class WeaponsResource
 {
 private:
@@ -31,11 +33,13 @@ private:
 	// counts of weapons * ammo
 	WEAPON*		rgSlots[MAX_WEAPON_SLOTS + 1][MAX_WEAPON_POSITIONS + 1];	// The slots currently in use by weapons.  The value is a pointer to the weapon;  if it's NULL, no weapon is there
 	int			riAmmo[MAX_AMMO_TYPES];					// count of each ammo type
+	AMMO_SPRITE	rgAmmoSprites[MAX_AMMO_TYPES];
 
 public:
 	void Init( void )
 	{
 		memset( rgWeapons, 0, sizeof rgWeapons );
+		memset( rgAmmoSprites, 0, sizeof rgAmmoSprites );
 		Reset();
 	}
 
@@ -79,6 +83,9 @@ public:
 
 	void LoadWeaponSprites( WEAPON* wp );
 	void LoadAllWeaponSprites( void );
+	void LoadAmmoSprites( const HudAssetEntry *entries, int count );
+	void RegisterAmmoSpriteName( int iAmmoId, const char *name );
+	void AssignAmmoSpriteToWeapon( WEAPON *wp );
 	WEAPON* GetFirstPos( int iSlot );
 	void SelectSlot( int iSlot, int fAdvance, int iDirection );
 	WEAPON* GetNextActivePos( int iSlot, int iSlotPos );

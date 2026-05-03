@@ -23,16 +23,23 @@
 #include "soundent.h"
 #include "gamerules.h"
 
+#define MP5_VIEW_MODEL	"models/v_tommy.mdl"
+#define MP5_WORLD_MODEL	"models/w_9mmAR.mdl"
+#define MP5_PLAYER_MODEL	"models/p_9mmAR.mdl"
+#define MP5_ADS_FOV		65
+#define MP5_ADS_SPEED_MULTIPLIER	0.5f
+#define MP5_ADS_BASE_SPEED_FALLBACK	210.0f
+#define MP5_SPRINT_SPEED_SCALE	1.55f
+
 enum mp5_e
 {
-	MP5_LONGIDLE = 0,
-	MP5_IDLE1,
-	MP5_LAUNCH,
+	MP5_IDLE = 0,
 	MP5_RELOAD,
 	MP5_DEPLOY,
 	MP5_FIRE1,
 	MP5_FIRE2,
-	MP5_FIRE3
+	MP5_EMPTY_IDLE,
+	MP5_HOLSTER
 };
 
 LINK_ENTITY_TO_CLASS( weapon_mp5, CMP5 )
@@ -42,17 +49,20 @@ LINK_ENTITY_TO_CLASS( weapon_9mmAR, CMP5 )
 //=========================================================
 int CMP5::SecondaryAmmoIndex( void )
 {
-	return m_iSecondaryAmmoType;
+	return -1;
 }
 
 void CMP5::Spawn()
 {
 	pev->classname = MAKE_STRING( "weapon_9mmAR" ); // hack to allow for old names
 	Precache();
-	SET_MODEL( ENT( pev ), "models/w_9mmAR.mdl" );
+	SET_MODEL( ENT( pev ), MP5_WORLD_MODEL );
 	m_iId = WEAPON_MP5;
 
 	m_iDefaultAmmo = MP5_DEFAULT_GIVE;
+	m_fInADS = FALSE;
+	m_fADSMoveSlowApplied = FALSE;
+	m_flADSOldMaxSpeed = 0.0f;
 
 #if CLIENT_DLL
 	if( bIsMultiplayer() )
@@ -68,26 +78,21 @@ void CMP5::Spawn()
 
 void CMP5::Precache( void )
 {
-	PRECACHE_MODEL( "models/v_9mmAR.mdl" );
-	PRECACHE_MODEL( "models/w_9mmAR.mdl" );
-	PRECACHE_MODEL( "models/p_9mmAR.mdl" );
+	PRECACHE_MODEL( MP5_VIEW_MODEL );
+	PRECACHE_MODEL( MP5_WORLD_MODEL );
+	PRECACHE_MODEL( MP5_PLAYER_MODEL );
 
 	m_iShell = PRECACHE_MODEL( "models/shell.mdl" );// brass shellTE_MODEL
-
-	PRECACHE_MODEL( "models/grenade.mdl" );	// grenade
 
 	PRECACHE_MODEL( "models/w_9mmARclip.mdl" );
 	PRECACHE_SOUND( "items/9mmclip1.wav" );
 
-	PRECACHE_SOUND( "items/clipinsert1.wav" );
-	PRECACHE_SOUND( "items/cliprelease1.wav" );
+	PRECACHE_SOUND( "weapons/tommy_reload_clipin.wav" );
+	PRECACHE_SOUND( "weapons/tommy_reload_clipout.wav" );
 
 	PRECACHE_SOUND( "weapons/hks1.wav" );// H to the K
 	PRECACHE_SOUND( "weapons/hks2.wav" );// H to the K
 	PRECACHE_SOUND( "weapons/hks3.wav" );// H to the K
-
-	PRECACHE_SOUND( "weapons/glauncher.wav" );
-	PRECACHE_SOUND( "weapons/glauncher2.wav" );
 
 	PRECACHE_SOUND( "weapons/357_cock1.wav" );
 
@@ -100,8 +105,8 @@ int CMP5::GetItemInfo( ItemInfo *p )
 	p->pszName = STRING( pev->classname );
 	p->pszAmmo1 = "9mm";
 	p->iMaxAmmo1 = _9MM_MAX_CARRY;
-	p->pszAmmo2 = "ARgrenades";
-	p->iMaxAmmo2 = M203_GRENADE_MAX_CARRY;
+	p->pszAmmo2 = NULL;
+	p->iMaxAmmo2 = -1;
 	p->iMaxClip = MP5_MAX_CLIP;
 	p->iSlot = 2;
 	p->iPosition = 0;
@@ -126,7 +131,34 @@ int CMP5::AddToPlayer( CBasePlayer *pPlayer )
 
 BOOL CMP5::Deploy()
 {
-	return DefaultDeploy( "models/v_9mmAR.mdl", "models/p_9mmAR.mdl", MP5_DEPLOY, "mp5" );
+	m_fInADS = FALSE;
+	if( m_pPlayer )
+	{
+		m_pPlayer->pev->fov = m_pPlayer->m_iFOV = 0;
+		if( m_pPlayer->pev->maxspeed > 1.0f )
+		{
+			m_flADSOldMaxSpeed = m_pPlayer->pev->maxspeed;
+		}
+		m_fADSMoveSlowApplied = FALSE;
+	}
+	return DefaultDeploy( MP5_VIEW_MODEL, MP5_PLAYER_MODEL, MP5_DEPLOY, "mp5", UseDecrement() );
+}
+
+void CMP5::Holster( int skiplocal /*= 0*/ )
+{
+	if( !m_pPlayer )
+		return;
+
+	m_pPlayer->m_flNextAttack = UTIL_WeaponTimeBase() + 0.5f;
+	SendWeaponAnim( MP5_HOLSTER );
+	m_fInADS = FALSE;
+	if( m_fADSMoveSlowApplied )
+	{
+		m_pPlayer->pev->maxspeed = 0;
+		m_fADSMoveSlowApplied = FALSE;
+		m_flADSOldMaxSpeed = 0.0f;
+	}
+	m_pPlayer->pev->fov = m_pPlayer->m_iFOV = 0;
 }
 
 void CMP5::PrimaryAttack()
@@ -185,50 +217,34 @@ void CMP5::PrimaryAttack()
 
 void CMP5::SecondaryAttack( void )
 {
-	// don't fire underwater
-	if( m_pPlayer->pev->waterlevel == 3 )
+	if( !m_fInADS )
 	{
-		PlayEmptySound( );
-		m_flNextPrimaryAttack = UTIL_WeaponTimeBase() + 0.15f;
-		return;
+		m_fInADS = TRUE;
+		m_pPlayer->pev->fov = m_pPlayer->m_iFOV = MP5_ADS_FOV;
+		if( !m_fADSMoveSlowApplied )
+		{
+			float flBaseSpeed = m_pPlayer->pev->maxspeed;
+			if( flBaseSpeed <= 1.0f && m_flADSOldMaxSpeed > 1.0f )
+			{
+				flBaseSpeed = m_flADSOldMaxSpeed;
+			}
+			if( flBaseSpeed <= 1.0f )
+			{
+				flBaseSpeed = MP5_ADS_BASE_SPEED_FALLBACK;
+			}
+			if( flBaseSpeed > 1.0f )
+			{
+				m_flADSOldMaxSpeed = flBaseSpeed;
+				m_fADSMoveSlowApplied = TRUE;
+			}
+		}
+		if( !m_fInReload && m_flNextPrimaryAttack <= UTIL_WeaponTimeBase() )
+			SendWeaponAnim( MP5_EMPTY_IDLE, UseDecrement() );
 	}
 
-	if( m_pPlayer->m_rgAmmo[m_iSecondaryAmmoType] == 0 )
-	{
-		PlayEmptySound();
-		return;
-	}
-
-	m_pPlayer->m_iWeaponVolume = NORMAL_GUN_VOLUME;
-	m_pPlayer->m_iWeaponFlash = BRIGHT_GUN_FLASH;
-
-	m_pPlayer->m_iExtraSoundTypes = bits_SOUND_DANGER;
-	m_pPlayer->m_flStopExtraSoundTime = UTIL_WeaponTimeBase() + 0.2f;
-
-	m_pPlayer->m_rgAmmo[m_iSecondaryAmmoType]--;
-
-	SendWeaponAnim( MP5_LAUNCH );
-
-	// player "shoot" animation
-	m_pPlayer->SetAnimation( PLAYER_ATTACK1 );
-
-	// play this sound through BODY channel so we can hear it if player didn't stop firing MP3
-	EMIT_SOUND( ENT( m_pPlayer->pev ), CHAN_WEAPON, RANDOM_LONG( 0, 1 ) ? "weapons/glauncher.wav" : "weapons/glauncher2.wav", 0.8, ATTN_NORM );
-
- 	UTIL_MakeVectors( m_pPlayer->pev->v_angle + m_pPlayer->pev->punchangle );
-
-	// we don't add in player velocity anymore.
-	CGrenade::ShootContact( m_pPlayer->pev,
-					m_pPlayer->pev->origin + m_pPlayer->pev->view_ofs + gpGlobals->v_forward * 16.0f,
-					gpGlobals->v_forward * 800.0f );
-
-	m_flNextPrimaryAttack = UTIL_WeaponTimeBase() + 1.0f;
-	m_flNextSecondaryAttack = UTIL_WeaponTimeBase() + 1.0f;
-	m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 5.0f;// idle pretty soon after shooting.
-
-	if( !m_pPlayer->m_rgAmmo[m_iSecondaryAmmoType] )
-		// HEV suit - indicate out of ammo condition
-		m_pPlayer->SetSuitUpdate( "!HEV_AMO0", FALSE, 0 );
+	m_flNextSecondaryAttack = UTIL_WeaponTimeBase() + 0.1f;
+	if( !m_fInReload && m_flNextPrimaryAttack <= UTIL_WeaponTimeBase() )
+		m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 10.0f;
 }
 
 void CMP5::Reload( void )
@@ -236,7 +252,73 @@ void CMP5::Reload( void )
 	if( m_pPlayer->m_rgAmmo[m_iPrimaryAmmoType] <= 0 || m_iClip == MP5_MAX_CLIP )
 		return;
 
+	if( m_fInADS )
+	{
+		m_fInADS = FALSE;
+		m_pPlayer->pev->fov = m_pPlayer->m_iFOV = 0;
+		if( m_fADSMoveSlowApplied )
+		{
+			m_pPlayer->pev->maxspeed = 0;
+			m_fADSMoveSlowApplied = FALSE;
+			m_flADSOldMaxSpeed = 0.0f;
+		}
+	}
+
 	DefaultReload( MP5_MAX_CLIP, MP5_RELOAD, 1.5f );
+}
+
+void CMP5::ItemPostFrame( void )
+{
+	if( m_pPlayer && ( m_pPlayer->pev->button & IN_RUN ) )
+	{
+		// Don't allow ADS activation attempts while sprint key is held.
+		m_pPlayer->pev->button &= ~IN_ATTACK2;
+	}
+
+	if( m_pPlayer && m_fInADS )
+	{
+		if( !m_fADSMoveSlowApplied )
+		{
+			float flBaseSpeed = m_pPlayer->pev->maxspeed;
+			if( flBaseSpeed <= 1.0f && m_flADSOldMaxSpeed > 1.0f )
+			{
+				flBaseSpeed = m_flADSOldMaxSpeed;
+			}
+			if( flBaseSpeed <= 1.0f )
+			{
+				flBaseSpeed = MP5_ADS_BASE_SPEED_FALLBACK;
+			}
+
+			m_flADSOldMaxSpeed = flBaseSpeed;
+			m_fADSMoveSlowApplied = TRUE;
+		}
+
+		const BOOL bSprintActive =
+			( m_pPlayer->pev->button & IN_RUN ) &&
+			( m_pPlayer->pev->flags & FL_ONGROUND ) &&
+			!( m_pPlayer->pev->flags & FL_DUCKING );
+		const float flSprintScale = bSprintActive ? MP5_SPRINT_SPEED_SCALE : 1.0f;
+		const float flDesiredSpeed = m_flADSOldMaxSpeed * MP5_ADS_SPEED_MULTIPLIER * flSprintScale;
+
+		if( m_pPlayer->pev->maxspeed < flDesiredSpeed - 0.5f || m_pPlayer->pev->maxspeed > flDesiredSpeed + 0.5f )
+		{
+			m_pPlayer->pev->maxspeed = flDesiredSpeed;
+		}
+	}
+
+	if( m_pPlayer && m_fInADS && ( !( m_pPlayer->pev->button & IN_ATTACK2 ) || ( m_pPlayer->pev->button & IN_RUN ) ) )
+	{
+		m_fInADS = FALSE;
+		m_pPlayer->pev->fov = m_pPlayer->m_iFOV = 0;
+		if( m_fADSMoveSlowApplied )
+		{
+			m_pPlayer->pev->maxspeed = 0;
+			m_fADSMoveSlowApplied = FALSE;
+			m_flADSOldMaxSpeed = 0.0f;
+		}
+	}
+
+	CBasePlayerWeapon::ItemPostFrame();
 }
 
 void CMP5::WeaponIdle( void )
@@ -245,24 +327,22 @@ void CMP5::WeaponIdle( void )
 
 	m_pPlayer->GetAutoaimVector( AUTOAIM_5DEGREES );
 
+	if( m_fInADS )
+	{
+		if( m_flTimeWeaponIdle <= UTIL_WeaponTimeBase() )
+		{
+			SendWeaponAnim( MP5_EMPTY_IDLE, UseDecrement() );
+			m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 10.0f;
+		}
+		return;
+	}
+
 	if( m_flTimeWeaponIdle > UTIL_WeaponTimeBase() )
 		return;
 
-	int iAnim;
-	switch( RANDOM_LONG( 0, 1 ) )
-	{
-	case 0:	
-		iAnim = MP5_LONGIDLE;	
-		break;
-	default:
-	case 1:
-		iAnim = MP5_IDLE1;
-		break;
-	}
+	SendWeaponAnim( MP5_EMPTY_IDLE );
 
-	SendWeaponAnim( iAnim );
-
-	m_flTimeWeaponIdle = UTIL_SharedRandomFloat( m_pPlayer->random_seed, 10, 15 ); // how long till we do this again.
+	m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + UTIL_SharedRandomFloat( m_pPlayer->random_seed, 10, 15 ); // how long till we do this again.
 }
 
 class CMP5AmmoClip : public CBasePlayerAmmo

@@ -619,7 +619,9 @@ public:
 	void SecondaryAttack( void );
 	int SecondaryAmmoIndex( void );
 	BOOL Deploy( void );
+	void Holster( int skiplocal = 0 );
 	void Reload( void );
+	void ItemPostFrame( void );
 	void WeaponIdle( void );
 	float m_flNextAnimTime;
 	int m_iShell;
@@ -634,6 +636,9 @@ public:
 	}
 
 private:
+	BOOL m_fInADS;
+	BOOL m_fADSMoveSlowApplied;
+	float m_flADSOldMaxSpeed;
 	unsigned short m_usMP5;
 	unsigned short m_usMP52;
 };
@@ -1106,7 +1111,9 @@ public:
 	void SecondaryAttack();
 	void AP9Fire( float flSpread, float flCycleTime, BOOL fUseAutoAim );
 	BOOL Deploy();
+	void Holster( int skiplocal = 0 );
 	void Reload();
+	void ItemPostFrame();
 	void WeaponIdle();
 	BOOL ShouldWeaponIdle() { return TRUE; }
 	int m_iShell;
@@ -1120,6 +1127,9 @@ public:
 #endif
 	}
 private:
+	BOOL m_fInADS;
+	BOOL m_fADSMoveSlowApplied;
+	float m_flADSOldMaxSpeed;
 	int		m_iBurstShots;
 	unsigned short m_usFireAP9;
 };

@@ -71,10 +71,41 @@ int g_weaponselect = 0;
 #define CROSSHAIR_BAR_MAX_LENGTH_DEFAULT "24"
 #define CROSSHAIR_BAR_THICKNESS_DEFAULT "4"
 #define CROSSHAIR_BAR_OPACITY_DEFAULT "255"
+#define CROSSHAIR_DOT_GAP_THRESHOLD_DEFAULT "2"
+#define CROSSHAIR_DOT_SIZE_DEFAULT "2"
 #define CROSSHAIR_BAR_MIN_LENGTH_DEFAULT_INT 10
 #define CROSSHAIR_BAR_MAX_LENGTH_DEFAULT_INT 24
 #define CROSSHAIR_BAR_THICKNESS_DEFAULT_INT 4
 #define CROSSHAIR_BAR_OPACITY_DEFAULT_INT 255
+#define CROSSHAIR_DOT_GAP_THRESHOLD_DEFAULT_INT 2
+#define CROSSHAIR_DOT_SIZE_DEFAULT_INT 2
+
+#define AMMO_COUNTER_OFFSET_X 10
+#define AMMO_COUNTER_OFFSET_Y 10
+#define AMMO_COUNTER_WIDTH 220
+#define AMMO_COUNTER_HEIGHT 76
+#define AMMO_COUNTER_BACKGROUND_ALPHA 245
+#define AMMO_COUNTER_DIGIT_WIDTH 15
+#define AMMO_COUNTER_DIGIT_HEIGHT 26
+#define AMMO_COUNTER_CURRENT_X 40
+#define AMMO_COUNTER_CURRENT_Y 20
+#define AMMO_COUNTER_CURRENT_SCALE 1.33f
+#define AMMO_COUNTER_CURRENT_ALPHA 220
+#define AMMO_COUNTER_CURRENT_RED 196
+#define	AMMO_COUNTER_CURRENT_GREEN 196
+#define	AMMO_COUNTER_CURRENT_BLUE 196
+#define AMMO_COUNTER_TOTAL_X 110
+#define AMMO_COUNTER_TOTAL_Y 18
+#define AMMO_COUNTER_TOTAL_SCALE 0.75f
+#define AMMO_COUNTER_TOTAL_ALPHA 220
+#define AMMO_COUNTER_TOTAL_RED 196
+#define	AMMO_COUNTER_TOTAL_GREEN 196
+#define	AMMO_COUNTER_TOTAL_BLUE 196
+#define AMMO_COUNTER_ICON_X 150
+#define AMMO_COUNTER_ICON_Y 20
+#define AMMO_COUNTER_ICON_WIDTH 40
+#define AMMO_COUNTER_ICON_HEIGHT 40
+#define AMMO_COUNTER_ICON_ALPHA 255
 
 static int CrosshairGetCvarPositiveInt( const char *pszCvarName, int iDefaultValue )
 {
@@ -180,6 +211,30 @@ static int CrosshairComputeDynamicBarLength( float flSpread )
 	return iMinLength + (int)( (float)( iMaxLength - iMinLength ) * flSpreadFraction + 0.5f );
 }
 
+static int CrosshairGetSpriteWidth( int iSprite )
+{
+	int iWidth = gHUD.GetSpriteLogicalWidth( iSprite );
+	if( iWidth <= 0 )
+	{
+		const wrect_t& rect = gHUD.GetSpriteRect( iSprite );
+		iWidth = rect.right - rect.left;
+	}
+
+	return iWidth;
+}
+
+static int CrosshairGetSpriteHeight( int iSprite )
+{
+	int iHeight = gHUD.GetSpriteLogicalHeight( iSprite );
+	if( iHeight <= 0 )
+	{
+		const wrect_t& rect = gHUD.GetSpriteRect( iSprite );
+		iHeight = rect.bottom - rect.top;
+	}
+
+	return iHeight;
+}
+
 static void CrosshairDrawDynamicBars( CHudAmmo *pAmmo, WEAPON *pWeapon, float flSpread )
 {
 	if( !pWeapon || !CrosshairWeaponUsesDynamicSpread( pWeapon->iId ) || CrosshairShouldUseScopeOverlay( pWeapon ) )
@@ -202,8 +257,10 @@ static void CrosshairDrawDynamicBars( CHudAmmo *pAmmo, WEAPON *pWeapon, float fl
 	const float flGap = flPixelSpread;
 	const int iLength = CrosshairComputeDynamicBarLength( flSpread );
 	const int iCrosshairLeaf = pAmmo->GetCrosshairLeafSpriteIndex();
+	const int iCrosshairDot = pAmmo->GetCrosshairDotSpriteIndex();
 	const int iThickness = CrosshairGetCvarPositiveInt( "hud_crosshair_bar_thickness", CROSSHAIR_BAR_THICKNESS_DEFAULT_INT );
 	const int iAlpha = CrosshairGetCvarAlpha( "hud_crosshair_bar_opacity", CROSSHAIR_BAR_OPACITY_DEFAULT_INT );
+	const int iDotGapThreshold = CrosshairGetCvarPositiveInt( "hud_crosshair_dot_gap_threshold", CROSSHAIR_DOT_GAP_THRESHOLD_DEFAULT_INT );
 	const int iHalfThickness = iThickness / 2;
 	int r, g, b;
 
@@ -211,6 +268,16 @@ static void CrosshairDrawDynamicBars( CHudAmmo *pAmmo, WEAPON *pWeapon, float fl
 		UnpackRGB( r, g, b, RGB_REDISH );
 	else
 		UnpackRGB( r, g, b, RGB_YELLOWISH );
+
+	if( iCrosshairDot >= 0 && flGap <= (float)iDotGapThreshold )
+	{
+		const int iDotSize = CrosshairGetCvarPositiveInt( "hud_crosshair_dot_size", CROSSHAIR_DOT_SIZE_DEFAULT_INT );
+		const int iDotWidth = iDotSize;
+		const int iDotHeight = iDotSize;
+
+		gHUD.DrawSpriteScaled( iCrosshairDot, iCenterX - ( iDotWidth / 2 ), iCenterY - ( iDotHeight / 2 ), iDotWidth, iDotHeight, r, g, b, iAlpha );
+		return;
+	}
 
 	gHUD.DrawSpriteTransformed( iCrosshairLeaf, (int)( (float)iCenterX - flGap - (float)iLength + 0.5f ), iCenterY - iHalfThickness, iLength, iThickness, HUDSPR_ROT_180, r, g, b, iAlpha );
 	gHUD.DrawSpriteTransformed( iCrosshairLeaf, (int)( (float)iCenterX + flGap + 0.5f ), iCenterY - iHalfThickness, iLength, iThickness, HUDSPR_ROT_0, r, g, b, iAlpha );
@@ -244,6 +311,23 @@ static void BuildWeaponManifestId( const char *weaponName, const char *assetName
 	snprintf( outId, outIdSize, "weapon/%s/%s", weaponName, assetName );
 }
 
+static void BuildAmmoManifestId( const char *ammoName, char *outId, size_t outIdSize )
+{
+	if( !outId || outIdSize == 0 )
+	{
+		return;
+	}
+
+	outId[0] = '\0';
+
+	if( !ammoName || !ammoName[0] )
+	{
+		return;
+	}
+
+	snprintf( outId, outIdSize, "ammo/%s", ammoName );
+}
+
 static void FillWeaponLogicalRect( const wrect_t& rect, const HudAssetEntry *entry, wrect_t& logicalRect )
 {
 	logicalRect.left = 0;
@@ -259,6 +343,11 @@ static void UpdateWeaponHistoryGap( const wrect_t& rect, const wrect_t& logicalR
 	{
 		gHR.iHistoryGap = Q_max( gHR.iHistoryGap, height );
 	}
+}
+
+static void FillAmmoLogicalRect( const wrect_t& rect, const HudAssetEntry *entry, wrect_t& logicalRect )
+{
+	FillWeaponLogicalRect( rect, entry, logicalRect );
 }
 
 static void TryLoadWeaponSharedManifestSprite( const HudAssetEntry *entries, int count, const char *weaponName, const char *assetName, HSPRITE& sprite, wrect_t& rect, wrect_t& logicalRect, int& preserveColor )
@@ -288,6 +377,36 @@ static void TryLoadWeaponSharedManifestSprite( const HudAssetEntry *entries, int
 		FillWeaponLogicalRect( rect, entry, logicalRect );
 		preserveColor = entry->preserveColor;
 		UpdateWeaponHistoryGap( rect, logicalRect );
+	}
+}
+
+static void TryLoadAmmoManifestSprite( const HudAssetEntry *entries, int count, AMMO_SPRITE& ammoSprite )
+{
+	if( ammoSprite.hSprite || !entries || count <= 0 || !ammoSprite.szName[0] )
+	{
+		return;
+	}
+
+	char manifestId[256];
+	BuildAmmoManifestId( ammoSprite.szName, manifestId, sizeof( manifestId ) );
+
+	const HudAssetEntry *entry = Hud_FindAssetManifestEntryById( entries, count, manifestId );
+	if( !entry )
+	{
+		return;
+	}
+
+	HSPRITE loadedSprite = 0;
+	wrect_t loadedRect;
+	memset( &loadedRect, 0, sizeof( loadedRect ) );
+
+	if( Hud_LoadManifestSpriteById( entries, count, manifestId, &loadedSprite, &loadedRect ) )
+	{
+		ammoSprite.hSprite = loadedSprite;
+		ammoSprite.rc = loadedRect;
+		FillAmmoLogicalRect( loadedRect, entry, ammoSprite.rcLogical );
+		ammoSprite.bPreserveColor = entry->preserveColor;
+		UpdateWeaponHistoryGap( ammoSprite.rc, ammoSprite.rcLogical );
 	}
 }
 
@@ -374,6 +493,30 @@ static int ComputeScaledSpriteHeightForWidth( int spriteWidth, int spriteHeight,
 	return Q_max( 1, ( spriteHeight * targetWidth + ( spriteWidth / 2 ) ) / spriteWidth );
 }
 
+static int GetHudSpriteWidth( int spriteIndex )
+{
+	int width = gHUD.GetSpriteLogicalWidth( spriteIndex );
+	if( width <= 0 )
+	{
+		const wrect_t& rect = gHUD.GetSpriteRect( spriteIndex );
+		width = rect.right - rect.left;
+	}
+
+	return width;
+}
+
+static int GetHudSpriteHeight( int spriteIndex )
+{
+	int height = gHUD.GetSpriteLogicalHeight( spriteIndex );
+	if( height <= 0 )
+	{
+		const wrect_t& rect = gHUD.GetSpriteRect( spriteIndex );
+		height = rect.bottom - rect.top;
+	}
+
+	return height;
+}
+
 static void ComputeContainedRect( int contentWidth, int contentHeight, int boundsX, int boundsY, int boundsWidth, int boundsHeight, float scale, int& outX, int& outY, int& outWidth, int& outHeight )
 {
 	outX = boundsX;
@@ -403,6 +546,151 @@ static void ComputeContainedRect( int contentWidth, int contentHeight, int bound
 	outHeight = height;
 	outX = boundsX + ( boundsWidth - width ) / 2;
 	outY = boundsY + ( boundsHeight - height ) / 2;
+}
+
+static void DrawAmmoCounterDigitSlot( const int *digitSprites, int widgetX, int widgetY, int digit, int slotX, int slotY, int width, int height, int r, int g, int b, int alpha )
+{
+	if( !digitSprites || digit < 0 || digit > 9 || width <= 0 || height <= 0 || alpha <= 0 )
+	{
+		return;
+	}
+
+	const int spriteIndex = digitSprites[digit];
+	if( spriteIndex < 0 )
+	{
+		return;
+	}
+
+	SPR_DrawTrans(
+		gHUD.GetSprite( spriteIndex ),
+		0,
+		widgetX + slotX,
+		widgetY + slotY,
+		width,
+		height,
+		&gHUD.GetSpriteRect( spriteIndex ),
+		HUDSPR_ROT_0,
+		r,
+		g,
+		b,
+		alpha );
+	HUD_ResetRenderState();
+}
+
+static void DrawAmmoCounterDigits(
+	const int *digitSprites,
+	int widgetX,
+	int widgetY,
+	int value,
+	int groupX,
+	int groupY,
+	float scale,
+	int r,
+	int g,
+	int b,
+	int alpha,
+	bool centerInBox = false )
+{
+	if( value < 0 )
+	{
+		return;
+	}
+
+	if( value > 999 )
+	{
+		value = 999;
+	}
+
+	if( scale <= 0.0f )
+	{
+		return;
+	}
+
+	const int digitWidth = Q_max( 1, (int)( (float)AMMO_COUNTER_DIGIT_WIDTH * scale + 0.5f ) );
+	const int digitHeight = Q_max( 1, (int)( (float)AMMO_COUNTER_DIGIT_HEIGHT * scale + 0.5f ) );
+	const int digitCount = value >= 100 ? 3 : 2;
+	const int boxWidth = digitWidth * 3;
+	const int textWidth = digitWidth * digitCount;
+	const int centeredOffset = centerInBox ? ( boxWidth - textWidth ) / 2 : 0;
+	const int slot100X = groupX + centeredOffset;
+	const int slot10X = centerInBox ? ( groupX + centeredOffset + ( value >= 100 ? digitWidth : 0 ) ) : ( groupX + digitWidth );
+	const int slot1X = centerInBox ? ( slot10X + digitWidth ) : ( groupX + ( digitWidth * 2 ) );
+
+	if( value >= 100 )
+	{
+		DrawAmmoCounterDigitSlot( digitSprites, widgetX, widgetY, ( value / 100 ) % 10, slot100X, groupY, digitWidth, digitHeight, r, g, b, alpha );
+	}
+
+	DrawAmmoCounterDigitSlot( digitSprites, widgetX, widgetY, ( value / 10 ) % 10, slot10X, groupY, digitWidth, digitHeight, r, g, b, alpha );
+	DrawAmmoCounterDigitSlot( digitSprites, widgetX, widgetY, value % 10, slot1X, groupY, digitWidth, digitHeight, r, g, b, alpha );
+}
+
+static void DrawAmmoCounterSprite( int spriteIndex, int x, int y, int width, int height )
+{
+	if( spriteIndex < 0 || width <= 0 || height <= 0 )
+	{
+		return;
+	}
+
+	SPR_DrawTrans(
+		gHUD.GetSprite( spriteIndex ),
+		0,
+		x,
+		y,
+		width,
+		height,
+		&gHUD.GetSpriteRect( spriteIndex ),
+		HUDSPR_ROT_0,
+		255,
+		255,
+		255,
+		AMMO_COUNTER_BACKGROUND_ALPHA );
+	HUD_ResetRenderState();
+}
+
+static void DrawAmmoCounterIcon( WEAPON *pWeapon, int widgetX, int widgetY )
+{
+	if( !pWeapon || !pWeapon->hAmmo )
+	{
+		return;
+	}
+
+	const int sourceWidth = WeaponHudSpriteWidth( pWeapon->rcAmmo, pWeapon->rcAmmoLogical );
+	const int sourceHeight = WeaponHudSpriteHeight( pWeapon->rcAmmo, pWeapon->rcAmmoLogical );
+	int iconX, iconY, iconWidth, iconHeight;
+
+	ComputeContainedRect(
+		sourceWidth,
+		sourceHeight,
+		widgetX + AMMO_COUNTER_ICON_X,
+		widgetY + AMMO_COUNTER_ICON_Y,
+		AMMO_COUNTER_ICON_WIDTH,
+		AMMO_COUNTER_ICON_HEIGHT,
+		1.0f,
+		iconX,
+		iconY,
+		iconWidth,
+		iconHeight );
+
+	if( iconWidth <= 0 || iconHeight <= 0 )
+	{
+		return;
+	}
+
+	SPR_DrawTrans(
+		pWeapon->hAmmo,
+		0,
+		iconX,
+		iconY,
+		iconWidth,
+		iconHeight,
+		&pWeapon->rcAmmo,
+		HUDSPR_ROT_0,
+		255,
+		255,
+		255,
+		AMMO_COUNTER_ICON_ALPHA );
+	HUD_ResetRenderState();
 }
 
 static void DrawWeaponMenuIcon( WEAPON *pWeapon, int x, int y, int cardWidth, int cardHeight, bool bSelected )
@@ -466,10 +754,69 @@ static bool AssignWeaponMissingDummy( const char *weaponName, const char *assetN
 
 void WeaponsResource::LoadAllWeaponSprites( void )
 {
+	HudAssetEntry *sharedManifestEntries = NULL;
+	const int sharedManifestCount = Hud_LoadAssetManifestFile( "sprites/hud.json", &sharedManifestEntries );
+
+	LoadAmmoSprites( sharedManifestEntries, sharedManifestCount );
+	Hud_FreeAssetManifestEntries( sharedManifestEntries );
+
 	for( int i = 0; i < MAX_WEAPONS; i++ )
 	{
 		if( rgWeapons[i].iId )
 			LoadWeaponSprites( &rgWeapons[i] );
+	}
+}
+
+void WeaponsResource::RegisterAmmoSpriteName( int iAmmoId, const char *name )
+{
+	if( iAmmoId <= 0 || iAmmoId >= MAX_AMMO_TYPES || !name || !name[0] )
+	{
+		return;
+	}
+
+	if( !rgAmmoSprites[iAmmoId].szName[0] )
+	{
+		strlcpy( rgAmmoSprites[iAmmoId].szName, name, sizeof( rgAmmoSprites[iAmmoId].szName ) );
+	}
+}
+
+void WeaponsResource::LoadAmmoSprites( const HudAssetEntry *entries, int count )
+{
+	for( int i = 0; i < MAX_AMMO_TYPES; ++i )
+	{
+		TryLoadAmmoManifestSprite( entries, count, rgAmmoSprites[i] );
+	}
+}
+
+void WeaponsResource::AssignAmmoSpriteToWeapon( WEAPON *wp )
+{
+	if( !wp )
+	{
+		return;
+	}
+
+	if( wp->iAmmoType > 0 && wp->iAmmoType < MAX_AMMO_TYPES )
+	{
+		AMMO_SPRITE& ammoSprite = rgAmmoSprites[wp->iAmmoType];
+		if( ammoSprite.hSprite )
+		{
+			wp->hAmmo = ammoSprite.hSprite;
+			wp->rcAmmo = ammoSprite.rc;
+			wp->rcAmmoLogical = ammoSprite.rcLogical;
+			wp->bAmmoPreserveColor = ammoSprite.bPreserveColor;
+		}
+	}
+
+	if( wp->iAmmo2Type > 0 && wp->iAmmo2Type < MAX_AMMO_TYPES )
+	{
+		AMMO_SPRITE& ammoSprite = rgAmmoSprites[wp->iAmmo2Type];
+		if( ammoSprite.hSprite )
+		{
+			wp->hAmmo2 = ammoSprite.hSprite;
+			wp->rcAmmo2 = ammoSprite.rc;
+			wp->rcAmmo2Logical = ammoSprite.rcLogical;
+			wp->bAmmo2PreserveColor = ammoSprite.bPreserveColor;
+		}
 	}
 }
 
@@ -539,6 +886,7 @@ void WeaponsResource::LoadWeaponSprites( WEAPON *pWeapon )
 	HudAssetEntry *sharedManifestEntries = NULL;
 	const int sharedManifestCount = Hud_LoadAssetManifestFile( "sprites/hud.json", &sharedManifestEntries );
 
+	LoadAmmoSprites( sharedManifestEntries, sharedManifestCount );
 	TryLoadWeaponSharedManifestSprite( sharedManifestEntries, sharedManifestCount, pWeapon->szName, "crosshair", pWeapon->hCrosshair, pWeapon->rcCrosshair, pWeapon->rcCrosshairLogical, pWeapon->bCrosshairPreserveColor );
 	TryLoadWeaponSharedManifestSprite( sharedManifestEntries, sharedManifestCount, pWeapon->szName, "autoaim", pWeapon->hAutoaim, pWeapon->rcAutoaim, pWeapon->rcAutoaimLogical, pWeapon->bAutoaimPreserveColor );
 	TryLoadWeaponSharedManifestSprite( sharedManifestEntries, sharedManifestCount, pWeapon->szName, "zoom", pWeapon->hZoomedCrosshair, pWeapon->rcZoomedCrosshair, pWeapon->rcZoomedCrosshairLogical, pWeapon->bZoomedCrosshairPreserveColor );
@@ -546,8 +894,7 @@ void WeaponsResource::LoadWeaponSprites( WEAPON *pWeapon )
 	TryLoadWeaponSharedManifestSprite( sharedManifestEntries, sharedManifestCount, pWeapon->szName, "weapon", pWeapon->hInactive, pWeapon->rcInactive, pWeapon->rcInactiveLogical, pWeapon->bInactivePreserveColor );
 	TryLoadWeaponSharedManifestSprite( sharedManifestEntries, sharedManifestCount, pWeapon->szName, "weapon_s", pWeapon->hActive, pWeapon->rcActive, pWeapon->rcActiveLogical, pWeapon->bActivePreserveColor );
 	TryLoadWeaponSharedManifestSprite( sharedManifestEntries, sharedManifestCount, pWeapon->szName, "icon", pWeapon->hMenuIcon, pWeapon->rcMenuIcon, pWeapon->rcMenuIconLogical, pWeapon->bMenuIconPreserveColor );
-	TryLoadWeaponSharedManifestSprite( sharedManifestEntries, sharedManifestCount, pWeapon->szName, "ammo", pWeapon->hAmmo, pWeapon->rcAmmo, pWeapon->rcAmmoLogical, pWeapon->bAmmoPreserveColor );
-	TryLoadWeaponSharedManifestSprite( sharedManifestEntries, sharedManifestCount, pWeapon->szName, "ammo2", pWeapon->hAmmo2, pWeapon->rcAmmo2, pWeapon->rcAmmo2Logical, pWeapon->bAmmo2PreserveColor );
+	AssignAmmoSpriteToWeapon( pWeapon );
 	Hud_FreeAssetManifestEntries( sharedManifestEntries );
 
 	HudAssetEntry *legacyManifestEntries = NULL;
@@ -560,8 +907,6 @@ void WeaponsResource::LoadWeaponSprites( WEAPON *pWeapon )
 	TryLoadWeaponLegacyManifestSprite( legacyManifestEntries, legacyManifestCount, "weapon", pWeapon->hInactive, pWeapon->rcInactive, pWeapon->rcInactiveLogical, pWeapon->bInactivePreserveColor );
 	TryLoadWeaponLegacyManifestSprite( legacyManifestEntries, legacyManifestCount, "weapon_s", pWeapon->hActive, pWeapon->rcActive, pWeapon->rcActiveLogical, pWeapon->bActivePreserveColor );
 	TryLoadWeaponLegacyManifestSprite( legacyManifestEntries, legacyManifestCount, "icon", pWeapon->hMenuIcon, pWeapon->rcMenuIcon, pWeapon->rcMenuIconLogical, pWeapon->bMenuIconPreserveColor );
-	TryLoadWeaponLegacyManifestSprite( legacyManifestEntries, legacyManifestCount, "ammo", pWeapon->hAmmo, pWeapon->rcAmmo, pWeapon->rcAmmoLogical, pWeapon->bAmmoPreserveColor );
-	TryLoadWeaponLegacyManifestSprite( legacyManifestEntries, legacyManifestCount, "ammo2", pWeapon->hAmmo2, pWeapon->rcAmmo2, pWeapon->rcAmmo2Logical, pWeapon->bAmmo2PreserveColor );
 	Hud_FreeAssetManifestEntries( legacyManifestEntries );
 
 	// Intentionally stop short of legacy weapon .txt fallback here.
@@ -609,8 +954,6 @@ void WeaponsResource::LoadWeaponSprites( WEAPON *pWeapon )
 	AssignWeaponMissingDummy( pWeapon->szName, "weapon", pWeapon->hInactive, pWeapon->rcInactive, pWeapon->rcInactiveLogical, pWeapon->bInactivePreserveColor );
 	AssignWeaponMissingDummy( pWeapon->szName, "weapon_s", pWeapon->hActive, pWeapon->rcActive, pWeapon->rcActiveLogical, pWeapon->bActivePreserveColor );
 	AssignWeaponMissingDummy( pWeapon->szName, "icon", pWeapon->hMenuIcon, pWeapon->rcMenuIcon, pWeapon->rcMenuIconLogical, pWeapon->bMenuIconPreserveColor );
-	AssignWeaponMissingDummy( pWeapon->szName, "ammo", pWeapon->hAmmo, pWeapon->rcAmmo, pWeapon->rcAmmoLogical, pWeapon->bAmmoPreserveColor );
-	AssignWeaponMissingDummy( pWeapon->szName, "ammo2", pWeapon->hAmmo2, pWeapon->rcAmmo2, pWeapon->rcAmmo2Logical, pWeapon->bAmmo2PreserveColor );
 
 	if( !pWeapon->hZoomedCrosshair )
 	{
@@ -725,6 +1068,7 @@ int CHudAmmo::Init( void )
 	HOOK_COMMAND( "invprev", PrevWeapon );
 
 	m_HUD_crosshairLeaf = -1;
+	m_HUD_crosshairDot = -1;
 	Reset();
 
 	CVAR_CREATE( "hud_drawhistory_time", HISTORY_DRAW_TIME, 0 );
@@ -733,6 +1077,8 @@ int CHudAmmo::Init( void )
 	CVAR_CREATE( "hud_crosshair_bar_max_length", CROSSHAIR_BAR_MAX_LENGTH_DEFAULT, FCVAR_ARCHIVE );
 	CVAR_CREATE( "hud_crosshair_bar_thickness", CROSSHAIR_BAR_THICKNESS_DEFAULT, FCVAR_ARCHIVE );
 	CVAR_CREATE( "hud_crosshair_bar_opacity", CROSSHAIR_BAR_OPACITY_DEFAULT, FCVAR_ARCHIVE );
+	CVAR_CREATE( "hud_crosshair_dot_gap_threshold", CROSSHAIR_DOT_GAP_THRESHOLD_DEFAULT, FCVAR_ARCHIVE );
+	CVAR_CREATE( "hud_crosshair_dot_size", CROSSHAIR_DOT_SIZE_DEFAULT, FCVAR_ARCHIVE );
 
 	m_iFlags |= HUD_ACTIVE; //!!!
 
@@ -788,6 +1134,14 @@ int CHudAmmo::VidInit( void )
 	m_HUD_bucketTop = gHUD.GetSpriteIndex( "bucket_top" );
 	m_HUD_bucketBottom = gHUD.GetSpriteIndex( "bucket_bottom" );
 	m_HUD_crosshairLeaf = gHUD.GetSpriteIndex( "crosshair_leaf" );
+	m_HUD_crosshairDot = gHUD.GetSpriteIndex( "crosshair_dot" );
+	m_HUD_ammoCounterBackground = gHUD.GetSpriteIndex( "ammo_counter_background" );
+	for( int i = 0; i < 10; ++i )
+	{
+		char digitName[32];
+		snprintf( digitName, sizeof( digitName ), "ammo_digit_%d", i );
+		m_HUD_ammoCounterDigits[i] = gHUD.GetSpriteIndex( digitName );
+	}
 
 	ghsprBuckets = gHUD.GetSprite( m_HUD_bucket0 );
 	giBucketWidth = gHUD.GetSpriteLogicalWidth( m_HUD_bucket0 );
@@ -939,6 +1293,16 @@ void CHudAmmo::DrawCrosshairOverlay( void )
 //
 HSPRITE* WeaponsResource::GetAmmoPicFromWeapon( int iAmmoId, wrect_t& rect, wrect_t *logicalRect, int *preserveColor )
 {
+	if( iAmmoId > 0 && iAmmoId < MAX_AMMO_TYPES && rgAmmoSprites[iAmmoId].hSprite )
+	{
+		rect = rgAmmoSprites[iAmmoId].rc;
+		if( logicalRect )
+			*logicalRect = rgAmmoSprites[iAmmoId].rcLogical;
+		if( preserveColor )
+			*preserveColor = rgAmmoSprites[iAmmoId].bPreserveColor;
+		return &rgAmmoSprites[iAmmoId].hSprite;
+	}
+
 	for( int i = 0; i < MAX_WEAPONS; i++ )
 	{
 		if( rgWeapons[i].iAmmoType == iAmmoId )
@@ -1185,6 +1549,8 @@ int CHudAmmo::MsgFunc_WeaponList( const char *pszName, int iSize, void *pbuf )
 	Weapon.iId = READ_CHAR();
 	Weapon.iFlags = READ_BYTE();
 	Weapon.iClip = 0;
+	strlcpy( Weapon.szAmmo1Name, READ_STRING(), sizeof( Weapon.szAmmo1Name ) );
+	strlcpy( Weapon.szAmmo2Name, READ_STRING(), sizeof( Weapon.szAmmo2Name ) );
 
 	if( Weapon.iId < 0 || Weapon.iId >= MAX_WEAPONS )
 		return 0;
@@ -1201,6 +1567,8 @@ int CHudAmmo::MsgFunc_WeaponList( const char *pszName, int iSize, void *pbuf )
 	if( Weapon.iAmmo2Type >= 0 && Weapon.iMax2 == 0 )
 		return 0;
 
+	gWR.RegisterAmmoSpriteName( Weapon.iAmmoType, Weapon.szAmmo1Name );
+	gWR.RegisterAmmoSpriteName( Weapon.iAmmo2Type, Weapon.szAmmo2Name );
 	gWR.AddWeapon( &Weapon );
 
 	return 1;
@@ -1376,8 +1744,7 @@ void CHudAmmo::UserCmd_PrevWeapon( void )
 //-------------------------------------------------------------------------
 int CHudAmmo::Draw( float flTime )
 {
-	int a, x, y, r, g, b;
-	int AmmoWidth;
+	int x, y;
 
 	if( !( gHUD.m_iWeaponBits & ( 1 << ( WEAPON_SUIT ) ) ) )
 		return 1;
@@ -1403,98 +1770,50 @@ int CHudAmmo::Draw( float flTime )
 	if( ( pw->iAmmoType < 0 ) && ( pw->iAmmo2Type < 0 ) )
 		return 0;
 
-	int iFlags = DHN_DRAWZERO; // draw 0 values
-
-	AmmoWidth = gHUD.GetSpriteRect( gHUD.m_HUD_number_0 ).right - gHUD.GetSpriteRect( gHUD.m_HUD_number_0 ).left;
-
-	a = (int)Q_max( MIN_ALPHA, m_fFade );
-
 	if( m_fFade > 0 )
 		m_fFade -= ( (float)gHUD.m_flTimeDelta * 20.0f );
 
-	if( gHUD.m_iHideHUDDisplay & HIDEHUD_NOHEV )
-	{
-		UnpackRGB( r, g, b, RGB_REDISH );
-	}
-	else
-	{
-		UnpackRGB( r, g, b, RGB_YELLOWISH );
-	}
-
-	ScaleColors( r, g, b, a );
-
-	// Does this weapon have a clip?
-	y = ScreenHeight - gHUD.m_iFontHeight - gHUD.m_iFontHeight / 2;
-	y += gHUD.m_iHudNumbersYOffset; // a1ba: fix HL25 HUD vertical inconsistensy
-
-	// Does weapon have any ammo at all?
 	if( m_pWeapon->iAmmoType > 0 )
 	{
-		int iIconWidth = WeaponHudSpriteWidth( m_pWeapon->rcAmmo, m_pWeapon->rcAmmoLogical );
+		const int BackgroundWidth = GetHudSpriteWidth( m_HUD_ammoCounterBackground );
+		const int BackgroundHeight = GetHudSpriteHeight( m_HUD_ammoCounterBackground );
+		const int WidgetWidth = AMMO_COUNTER_WIDTH > 0 ? AMMO_COUNTER_WIDTH : BackgroundWidth;
+		const int WidgetHeight = AMMO_COUNTER_HEIGHT > 0 ? AMMO_COUNTER_HEIGHT : BackgroundHeight;
+		const int iCurrentAmmo = pw->iClip >= 0 ? pw->iClip : gWR.CountAmmo( pw->iAmmoType );
+		const int iTotalAmmo = pw->iClip >= 0 ? gWR.CountAmmo( pw->iAmmoType ) : -1;
 
-		if( pw->iClip >= 0 )
-		{
-			// room for the number and the '|' and the current ammo
-			x = ScreenWidth - ( 8 * AmmoWidth ) - iIconWidth;
-			x = gHUD.DrawHudNumber( x, y, iFlags | DHN_3DIGITS, pw->iClip, r, g, b );
+		x = ScreenWidth - WidgetWidth - AMMO_COUNTER_OFFSET_X;
+		y = ScreenHeight - WidgetHeight - AMMO_COUNTER_OFFSET_Y;
 
-			/*wrect_t rc;
-			rc.top = 0;
-			rc.left = 0;
-			rc.right = AmmoWidth;
-			rc.bottom = 100;*/
-
-			int iBarWidth =  AmmoWidth / 10;
-
-			x += AmmoWidth / 2;
-
-			if( gHUD.m_iHideHUDDisplay & HIDEHUD_NOHEV )
-			{
-				UnpackRGB( r, g, b, RGB_REDISH );
-			}
-			else
-			{
-				UnpackRGB( r, g, b, RGB_YELLOWISH );
-			}
-
-			// draw the | bar
-			FillRGBA( x, y, iBarWidth, gHUD.m_iFontHeight, r, g, b, a );
-
-			x += iBarWidth + AmmoWidth / 2;
-
-			// GL Seems to need this
-			ScaleColors( r, g, b, a );
-			x = gHUD.DrawHudNumber( x, y, iFlags | DHN_3DIGITS, gWR.CountAmmo( pw->iAmmoType ), r, g, b );
-		}
-		else
-		{
-			// SPR_Draw a bullets only line
-			x = ScreenWidth - 4 * AmmoWidth - iIconWidth;
-			x = gHUD.DrawHudNumber( x, y, iFlags | DHN_3DIGITS, gWR.CountAmmo( pw->iAmmoType ), r, g, b );
-		}
-
-		// Draw the ammo Icon
-		int iOffset = WeaponHudSpriteHeight( m_pWeapon->rcAmmo, m_pWeapon->rcAmmoLogical ) / 8;
-		DrawWeaponHudSprite( m_pWeapon->hAmmo, m_pWeapon->rcAmmo, m_pWeapon->rcAmmoLogical, m_pWeapon->bAmmoPreserveColor, x, y - iOffset, r, g, b, 255 );
+		DrawAmmoCounterSprite( m_HUD_ammoCounterBackground, x, y, WidgetWidth, WidgetHeight );
+		DrawAmmoCounterDigits(
+			m_HUD_ammoCounterDigits,
+			x,
+			y,
+			iCurrentAmmo,
+			AMMO_COUNTER_CURRENT_X,
+			AMMO_COUNTER_CURRENT_Y,
+			AMMO_COUNTER_CURRENT_SCALE,
+			AMMO_COUNTER_CURRENT_RED,
+			AMMO_COUNTER_CURRENT_GREEN,
+			AMMO_COUNTER_CURRENT_BLUE,
+			AMMO_COUNTER_CURRENT_ALPHA );
+		DrawAmmoCounterDigits(
+			m_HUD_ammoCounterDigits,
+			x,
+			y,
+			iTotalAmmo,
+			AMMO_COUNTER_TOTAL_X,
+			AMMO_COUNTER_TOTAL_Y,
+			AMMO_COUNTER_TOTAL_SCALE,
+			AMMO_COUNTER_TOTAL_RED,
+			AMMO_COUNTER_TOTAL_GREEN,
+			AMMO_COUNTER_TOTAL_BLUE,
+			AMMO_COUNTER_TOTAL_ALPHA,
+			true );
+		DrawAmmoCounterIcon( m_pWeapon, x, y );
 	}
 
-	// Does weapon have seconday ammo?
-	if( pw->iAmmo2Type > 0 )
-	{
-		int iIconWidth = WeaponHudSpriteWidth( m_pWeapon->rcAmmo2, m_pWeapon->rcAmmo2Logical );
-
-		// Do we have secondary ammo?
-		if( ( pw->iAmmo2Type != 0 ) && ( gWR.CountAmmo( pw->iAmmo2Type ) > 0 ) )
-		{
-			y -= gHUD.m_iFontHeight + gHUD.m_iFontHeight / 4;
-			x = ScreenWidth - 4 * AmmoWidth - iIconWidth;
-			x = gHUD.DrawHudNumber( x, y, iFlags | DHN_3DIGITS, gWR.CountAmmo( pw->iAmmo2Type ), r, g, b );
-
-			// Draw the ammo Icon
-			int iOffset = WeaponHudSpriteHeight( m_pWeapon->rcAmmo2, m_pWeapon->rcAmmo2Logical ) / 8;
-			DrawWeaponHudSprite( m_pWeapon->hAmmo2, m_pWeapon->rcAmmo2, m_pWeapon->rcAmmo2Logical, m_pWeapon->bAmmo2PreserveColor, x, y - iOffset, r, g, b, 255 );
-		}
-	}
 	return 1;
 }
 

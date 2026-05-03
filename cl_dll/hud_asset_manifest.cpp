@@ -536,6 +536,49 @@ bool ParseWeaponsObject( JsonCursor& cursor, HudAssetEntry **entries, int *count
 	}
 }
 
+bool ParseAmmoObject( JsonCursor& cursor, HudAssetEntry **entries, int *count, int *capacity )
+{
+	if( !entries || !count || !capacity || !Consume( cursor, '{' ) )
+	{
+		return false;
+	}
+
+	SkipWhitespace( cursor );
+	if( Consume( cursor, '}' ) )
+	{
+		return true;
+	}
+
+	for( ;; )
+	{
+		char ammoName[64];
+		char entryId[sizeof( HudAssetEntry().id )];
+		HudAssetEntry entry;
+
+		if( !ParseString( cursor, ammoName, sizeof( ammoName ) ) || !Consume( cursor, ':' ) )
+		{
+			return false;
+		}
+
+		snprintf( entryId, sizeof( entryId ), "ammo/%s", ammoName );
+		if( !ParseEntryObject( cursor, entry, entryId, false ) || !AppendEntry( entries, count, capacity, entry ) )
+		{
+			return false;
+		}
+
+		SkipWhitespace( cursor );
+		if( Consume( cursor, '}' ) )
+		{
+			return true;
+		}
+
+		if( !Consume( cursor, ',' ) )
+		{
+			return false;
+		}
+	}
+}
+
 bool ParseManifestObject( JsonCursor& cursor, HudAssetEntry **entries, int *count, int *capacity )
 {
 	if( !entries || !count || !capacity || !Consume( cursor, '{' ) )
@@ -560,6 +603,13 @@ bool ParseManifestObject( JsonCursor& cursor, HudAssetEntry **entries, int *coun
 		if( !strcmp( key, "weapons" ) )
 		{
 			if( !ParseWeaponsObject( cursor, entries, count, capacity ) )
+			{
+				return false;
+			}
+		}
+		else if( !strcmp( key, "ammo" ) )
+		{
+			if( !ParseAmmoObject( cursor, entries, count, capacity ) )
 			{
 				return false;
 			}

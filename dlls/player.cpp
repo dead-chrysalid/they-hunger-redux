@@ -4272,6 +4272,8 @@ void CBasePlayer::UpdateClientData( void )
 				WRITE_BYTE( II.iPosition );				// byte		bucket pos
 				WRITE_BYTE( II.iId );						// byte		id (bit index into pev->weapons)
 				WRITE_BYTE( II.iFlags );					// byte		Flags
+				WRITE_STRING( II.pszAmmo1 ? II.pszAmmo1 : "" );	// string	primary ammo name
+				WRITE_STRING( II.pszAmmo2 ? II.pszAmmo2 : "" );	// string	secondary ammo name
 			MESSAGE_END();
 		}
 	}

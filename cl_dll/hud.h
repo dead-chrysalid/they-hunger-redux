@@ -120,6 +120,7 @@ public:
 	void NotifyWeaponFired( int iWeaponId, float flPreShotSpread, float flPostShotSpread );
 	void DrawCrosshairOverlay( void );
 	int GetCrosshairLeafSpriteIndex( void ) const { return m_HUD_crosshairLeaf; }
+	int GetCrosshairDotSpriteIndex( void ) const { return m_HUD_crosshairDot; }
 
 	void SlotInput( int iSlot );
 	void _cdecl UserCmd_Slot1( void );
@@ -150,6 +151,9 @@ private:
 	int m_HUD_bucketTop;
 	int m_HUD_bucketBottom;
 	int m_HUD_crosshairLeaf;
+	int m_HUD_crosshairDot;
+	int m_HUD_ammoCounterBackground;
+	int m_HUD_ammoCounterDigits[10];
 
 	HSPRITE m_hDot;
 	wrect_t m_rcDot;

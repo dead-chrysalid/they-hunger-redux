@@ -112,12 +112,26 @@ extern Vector   dead_viewangles;
 #define PYTHON_ADS_VIEWMODEL_YAW	2.55f
 #define PYTHON_ADS_VIEWMODEL_ROLL	4.0f
 
-#define SHOTGUN_ADS_VIEWMODEL_X		0.0f
-#define SHOTGUN_ADS_VIEWMODEL_Y		-4.5f
+#define SHOTGUN_ADS_VIEWMODEL_X		1.0f
+#define SHOTGUN_ADS_VIEWMODEL_Y		-5.5f
 #define SHOTGUN_ADS_VIEWMODEL_Z		2.0f
 #define SHOTGUN_ADS_VIEWMODEL_PITCH	0.0f
 #define SHOTGUN_ADS_VIEWMODEL_YAW	0.0f
 #define SHOTGUN_ADS_VIEWMODEL_ROLL	-6.0f
+
+#define MP5_ADS_VIEWMODEL_X		-1.0f
+#define MP5_ADS_VIEWMODEL_Y		-7.25f
+#define MP5_ADS_VIEWMODEL_Z		3.8f
+#define MP5_ADS_VIEWMODEL_PITCH	0.0f
+#define MP5_ADS_VIEWMODEL_YAW		-0.1f
+#define MP5_ADS_VIEWMODEL_ROLL		0.0f
+
+#define AP9_ADS_VIEWMODEL_X		-1.5f
+#define AP9_ADS_VIEWMODEL_Y		-2.95f
+#define AP9_ADS_VIEWMODEL_Z		2.75f
+#define AP9_ADS_VIEWMODEL_PITCH	0.0f
+#define AP9_ADS_VIEWMODEL_YAW		1.5f
+#define AP9_ADS_VIEWMODEL_ROLL		0.0f
 
 // Viewmodel slide easing rate while entering/exiting ADS.
 // Higher values start faster and settle sooner (ease-out/log-like feel).
@@ -703,7 +717,9 @@ void V_CalcNormalRefdef( struct ref_params_s *pparams )
 		( !stricmp( pViewmodelName, "models/v_9mmhandgun.mdl" ) ||
 		  !stricmp( pViewmodelName, "models/v_taurus.mdl" ) ||
 		  !stricmp( pViewmodelName, "models/v_357.mdl" ) ||
-		  !stricmp( pViewmodelName, "models/v_shotgun.mdl" ) );
+		  !stricmp( pViewmodelName, "models/v_shotgun.mdl" ) ||
+		  !stricmp( pViewmodelName, "models/v_tommy.mdl" ) ||
+		  !stricmp( pViewmodelName, "models/v_ap9.mdl" ) );
 
 	// Snipers / crossbow: slide + scope hide effect.
 	const qboolean sniperAdsActive = ( HUD_GetFOV() > 0 ) &&
@@ -755,6 +771,24 @@ void V_CalcNormalRefdef( struct ref_params_s *pparams )
 			flAdsPitch = SHOTGUN_ADS_VIEWMODEL_PITCH;
 			flAdsYaw = SHOTGUN_ADS_VIEWMODEL_YAW;
 			flAdsRoll = SHOTGUN_ADS_VIEWMODEL_ROLL;
+		}
+		else if( !stricmp( pViewmodelName, "models/v_tommy.mdl" ) )
+		{
+			flAdsX = MP5_ADS_VIEWMODEL_X;
+			flAdsY = MP5_ADS_VIEWMODEL_Y;
+			flAdsZ = MP5_ADS_VIEWMODEL_Z;
+			flAdsPitch = MP5_ADS_VIEWMODEL_PITCH;
+			flAdsYaw = MP5_ADS_VIEWMODEL_YAW;
+			flAdsRoll = MP5_ADS_VIEWMODEL_ROLL;
+		}
+		else if( !stricmp( pViewmodelName, "models/v_ap9.mdl" ) )
+		{
+			flAdsX = AP9_ADS_VIEWMODEL_X;
+			flAdsY = AP9_ADS_VIEWMODEL_Y;
+			flAdsZ = AP9_ADS_VIEWMODEL_Z;
+			flAdsPitch = AP9_ADS_VIEWMODEL_PITCH;
+			flAdsYaw = AP9_ADS_VIEWMODEL_YAW;
+			flAdsRoll = AP9_ADS_VIEWMODEL_ROLL;
 		}
 		else // Glock (v_9mmhandgun.mdl)
 		{
@@ -1564,7 +1598,7 @@ int V_FindViewModelByWeaponModel( int weaponindex )
 		{ "models/p_9mmhandgun.mdl",	"models/v_9mmhandgun.mdl" },
 		{ "models/p_grenade.mdl",	"models/v_grenade.mdl" },
 		{ "models/p_hgun.mdl",		"models/v_hgun.mdl" },
-		{ "models/p_9mmAR.mdl",		"models/v_9mmAR.mdl" },
+		{ "models/p_9mmAR.mdl",		"models/v_tommy.mdl" },
 		{ "models/p_357.mdl",		"models/v_357.mdl" },
 		{ "models/p_rpg.mdl",		"models/v_rpg.mdl" },
 		{ "models/p_shotgun.mdl",	"models/v_shotgun.mdl" },

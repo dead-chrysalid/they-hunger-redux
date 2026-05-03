@@ -323,7 +323,6 @@ void CWeaponEinarSniper::ItemPostFrame()
 			m_fADSMoveSlowApplied = FALSE;
 			m_flADSOldMaxSpeed = 0.0f;
 		}
-		m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 0.1f;
 	}
 
 	CBasePlayerWeapon::ItemPostFrame();

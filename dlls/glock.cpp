@@ -172,7 +172,8 @@ void CGlock::SecondaryAttack()
 	}
 
 	m_flNextSecondaryAttack = UTIL_WeaponTimeBase() + 0.1f;
-	m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 0.2f;
+	if( !m_fInReload && m_flNextPrimaryAttack <= UTIL_WeaponTimeBase() )
+		m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 60.0f / 16.0f;
 }
 
 void CGlock::PrimaryAttack()
@@ -313,7 +314,6 @@ void CGlock::ItemPostFrame( void )
 			m_fADSMoveSlowApplied = FALSE;
 			m_flADSOldMaxSpeed = 0.0f;
 		}
-		m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 0.1f;
 	}
 
 	CBasePlayerWeapon::ItemPostFrame();

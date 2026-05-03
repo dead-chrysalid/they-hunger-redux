@@ -74,7 +74,7 @@ static const EV_HLDM_TracerViewmodelOffset g_TracerViewmodelOffsets[] =
 {
 	// Per-weapon manual tracer origin tuning from viewmodel attachment 0.
 	// Values are local view axes: forward, right, up.
-	{ "models/v_9mmAR.mdl",      0.0f, 3.0f, -3.0f }, // MP5
+	{ "models/v_tommy.mdl",      0.0f, 0.0f, 0.0f }, // MP5
 	{ "models/v_9mmhandgun.mdl", 0.0f, 4.0f, -5.0f }, // Glock
 	{ "models/v_ap9.mdl",        0.0f, 6.0f, -6.0f }, // AP9
 	{ "models/v_357.mdl",        0.0f, 0.0f, 0.0f }, // Python
@@ -803,7 +803,7 @@ void EV_FireMP5( event_args_t *args )
 	{
 		// Add muzzle flash to current weapon model
 		EV_MuzzleFlash();
-		gEngfuncs.pEventAPI->EV_WeaponAnimation( MP5_FIRE1 + gEngfuncs.pfnRandomLong( 0, 2 ), 0 );
+		gEngfuncs.pEventAPI->EV_WeaponAnimation( MP5_FIRE1 + gEngfuncs.pfnRandomLong( 0, 1 ), 0 );
 		EV_ApplyUniformRecoilKick();
 	}
 
@@ -1641,7 +1641,7 @@ void EV_FireChaingun2( event_args_t *args )
 	EV_GetGunPosition( args, vecSrc, origin );
 	VectorCopy( forward, vecAiming );
 
-	iBulletsCount = iClipNotEmpty ? 4 : 2;
+	iBulletsCount = args->iparam1 > 0 ? args->iparam1 : ( iClipNotEmpty ? 4 : 2 );
 	EV_HLDM_FireBullets( idx, forward, right, up, iBulletsCount, vecSrc, vecAiming, 8192, BULLET_PLAYER_MP5, 1, &g_tracerCount[idx - 1], args->fparam1, args->fparam1 );
 
 	if( EV_IsLocal( idx ) )
