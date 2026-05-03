@@ -176,6 +176,12 @@ cvar_t	*cl_bob;
 cvar_t	*cl_bobup;
 cvar_t	*cl_waterdist;
 cvar_t	*cl_chasedist;
+cvar_t	*cl_viewmodel_sway;
+cvar_t	*cl_viewmodel_sway_pos;
+cvar_t	*cl_viewmodel_sway_ang;
+cvar_t	*cl_viewmodel_sway_speed;
+cvar_t	*cl_viewmodel_sway_limit;
+cvar_t	*cl_viewmodel_sway_ads;
 
 // These cvars are not registered (so users can't cheat), so set the ->value field directly
 // Register these cvars in V_Init() if needed for easy tweaking
@@ -386,6 +392,161 @@ void V_CalcGunAngle( struct ref_params_s *pparams )
 		VectorCopy( viewent->angles, viewent->curstate.angles );
 		VectorCopy( viewent->angles, viewent->latched.prevangles );
 	}
+}
+
+static float V_ClampFloat( float value, float minValue, float maxValue )
+{
+	if( value < minValue )
+		return minValue;
+	if( value > maxValue )
+		return maxValue;
+	return value;
+}
+
+static float V_DotProduct( const float *a, const float *b )
+{
+	return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+}
+
+static float V_VectorLength( const float *v )
+{
+	return sqrtf( V_DotProduct( v, v ) );
+}
+
+static void V_NormalizeVector( float *v )
+{
+	const float length = V_VectorLength( v );
+	if( length <= 0.0001f )
+		return;
+
+	const float invLength = 1.0f / length;
+	v[0] *= invLength;
+	v[1] *= invLength;
+	v[2] *= invLength;
+}
+
+static float V_GetViewModelSwayScale( const cl_entity_t *view )
+{
+	const char *pViewmodelName = ( view && view->model && view->model->name ) ? view->model->name : "";
+
+	if( !stricmp( pViewmodelName, "models/v_9mmhandgun.mdl" ) )
+		return 0.45f;
+	if( !stricmp( pViewmodelName, "models/v_taurus.mdl" ) ||
+		!stricmp( pViewmodelName, "models/v_357.mdl" ) )
+		return 0.7f;
+	if( !stricmp( pViewmodelName, "models/v_ap9.mdl" ) )
+		return 0.6f;
+	if( !stricmp( pViewmodelName, "models/v_tommy.mdl" ) )
+		return 1.6f;
+	if( !stricmp( pViewmodelName, "models/v_shotgun.mdl" ) )
+		return 1.6f;
+	if( !stricmp( pViewmodelName, "models/v_hkg36.mdl" ) ||
+		!stricmp( pViewmodelName, "models/v_mosin.mdl" ) ||
+		!stricmp( pViewmodelName, "models/v_crossbow.mdl" ) )
+		return 1.25f;
+	if( !stricmp( pViewmodelName, "models/v_crowbar.mdl" ) ||
+		!stricmp( pViewmodelName, "models/v_shovel.mdl" ) ||
+		!stricmp( pViewmodelName, "models/v_tfc_spanner.mdl" ) )
+		return 0.85f;
+	if( !stricmp( pViewmodelName, "models/v_grenade.mdl" ) ||
+		!stricmp( pViewmodelName, "models/v_satchel.mdl" ) ||
+		!stricmp( pViewmodelName, "models/v_satchel_radio.mdl" ) ||
+		!stricmp( pViewmodelName, "models/v_squeak.mdl" ) ||
+		!stricmp( pViewmodelName, "models/v_tripmine.mdl" ) ||
+		!stricmp( pViewmodelName, "models/v_tnt.mdl" ) )
+		return 0.9f;
+	if( !stricmp( pViewmodelName, "models/v_rpg.mdl" ) ||
+		!stricmp( pViewmodelName, "models/v_gauss.mdl" ) ||
+		!stricmp( pViewmodelName, "models/v_egon.mdl" ) ||
+		!stricmp( pViewmodelName, "models/v_hgun.mdl" ) ||
+		!stricmp( pViewmodelName, "models/v_tfc_sniper.mdl" ) ||
+		!stricmp( pViewmodelName, "models/v_tfac.mdl" ) ||
+		!stricmp( pViewmodelName, "models/v_tfc_medkit.mdl" ) )
+		return 1.0f;
+
+	return 1.0f;
+}
+
+static void V_AddViewModelSway( struct ref_params_s *pparams, cl_entity_t *view, float adsBlend )
+{
+	static vec3_t lastFacing;
+	static vec3_t swayOffset;
+	static vec3_t swayAng;
+	static qboolean initialized = false;
+	vec3_t viewAngles, forward, right, up;
+
+	if( !view || !cl_viewmodel_sway || cl_viewmodel_sway->value <= 0.0f )
+	{
+		initialized = false;
+		VectorClear( lastFacing );
+		VectorClear( swayOffset );
+		VectorClear( swayAng );
+		return;
+	}
+
+	VectorCopy( pparams->cl_viewangles, viewAngles );
+	AngleVectors( viewAngles, forward, right, up );
+
+	if( !initialized || pparams->frametime <= 0.0f )
+	{
+		VectorCopy( forward, lastFacing );
+		VectorClear( swayOffset );
+		VectorClear( swayAng );
+		initialized = true;
+		return;
+	}
+
+	const float flDt = V_ClampFloat( pparams->frametime, 0.0f, 0.1f );
+	const float flPosScale = cl_viewmodel_sway_pos ? cl_viewmodel_sway_pos->value : 3.0f;
+	const float flAngScale = cl_viewmodel_sway_ang ? cl_viewmodel_sway_ang->value : 0.0f;
+	const float flLimit = cl_viewmodel_sway_limit ? cl_viewmodel_sway_limit->value : 1.5f;
+	const float flSpeed = cl_viewmodel_sway_speed ? cl_viewmodel_sway_speed->value : 5.0f;
+	const float flAdsScale = cl_viewmodel_sway_ads ? cl_viewmodel_sway_ads->value : 0.35f;
+	const float flScale = V_GetViewModelSwayScale( view ) * ( 1.0f - ( V_ClampFloat( adsBlend, 0.0f, 1.0f ) * ( 1.0f - flAdsScale ) ) );
+	float flCatchupSpeed = flSpeed;
+	vec3_t difference, targetOffset, targetAng;
+
+	for( int i = 0; i < 3; ++i )
+		difference[i] = forward[i] - lastFacing[i];
+
+	const float flDiff = V_VectorLength( difference );
+	if( flDiff > flLimit && flLimit > 0.0f )
+		flCatchupSpeed *= flDiff / flLimit;
+
+	const float flLagAlpha = 1.0f - expf( -flCatchupSpeed * flDt );
+	const float flVisualAlpha = 1.0f - expf( -( flSpeed * 0.75f ) * flDt );
+	const float flRightLag = V_DotProduct( difference, right );
+	const float flUpLag = V_DotProduct( difference, up );
+	const float flForwardLag = V_DotProduct( difference, forward );
+
+	for( int i = 0; i < 3; ++i )
+	{
+		targetOffset[i] = right[i] * ( -flRightLag * flPosScale * flScale );
+		targetOffset[i] += up[i] * ( -flUpLag * flPosScale * 0.25f * flScale );
+		targetOffset[i] += forward[i] * ( -flForwardLag * flPosScale * 0.15f * flScale );
+	}
+
+	targetAng[PITCH] = flUpLag * flAngScale * flScale;
+	targetAng[YAW] = -flRightLag * flAngScale * flScale;
+	targetAng[ROLL] = -flRightLag * flAngScale * 0.5f * flScale;
+
+	for( int i = 0; i < 3; ++i )
+	{
+		swayOffset[i] += ( targetOffset[i] - swayOffset[i] ) * flVisualAlpha;
+		swayAng[i] += ( targetAng[i] - swayAng[i] ) * flVisualAlpha;
+	}
+
+	for( int i = 0; i < 3; ++i )
+		view->origin[i] += swayOffset[i];
+
+	view->angles[PITCH] += swayAng[PITCH];
+	view->angles[YAW] += swayAng[YAW];
+	view->angles[ROLL] += swayAng[ROLL];
+
+	for( int i = 0; i < 3; ++i )
+		lastFacing[i] += difference[i] * flLagAlpha;
+
+	V_NormalizeVector( lastFacing );
 }
 
 /*
@@ -871,6 +1032,8 @@ void V_CalcNormalRefdef( struct ref_params_s *pparams )
 			view->origin[i] += pparams->up[i] * VIEWMODEL_SPRINT_Z * sprintProgress;
 		}
 	}
+
+	V_AddViewModelSway( pparams, view, ( pistolAdsBlend > g_flSniperAdsBlend ) ? pistolAdsBlend : g_flSniperAdsBlend );
 
 	// fudge position around to keep amount of weapon visible
 	// roughly equal with different FOV
@@ -1891,6 +2054,12 @@ void V_Init( void )
 	cl_bobup = gEngfuncs.pfnRegisterVariable( "cl_bobup","0.5", 0 );
 	cl_waterdist = gEngfuncs.pfnRegisterVariable( "cl_waterdist","4", 0 );
 	cl_chasedist = gEngfuncs.pfnRegisterVariable( "cl_chasedist","112", 0 );
+	cl_viewmodel_sway = gEngfuncs.pfnRegisterVariable( "cl_viewmodel_sway","1", FCVAR_ARCHIVE );
+	cl_viewmodel_sway_pos = gEngfuncs.pfnRegisterVariable( "cl_viewmodel_sway_pos","3", FCVAR_ARCHIVE );
+	cl_viewmodel_sway_ang = gEngfuncs.pfnRegisterVariable( "cl_viewmodel_sway_ang","0", FCVAR_ARCHIVE );
+	cl_viewmodel_sway_speed = gEngfuncs.pfnRegisterVariable( "cl_viewmodel_sway_speed","5", FCVAR_ARCHIVE );
+	cl_viewmodel_sway_limit = gEngfuncs.pfnRegisterVariable( "cl_viewmodel_sway_limit","1.5", FCVAR_ARCHIVE );
+	cl_viewmodel_sway_ads = gEngfuncs.pfnRegisterVariable( "cl_viewmodel_sway_ads","0.35", FCVAR_ARCHIVE );
 }
 
 //#define TRACE_TEST	1
