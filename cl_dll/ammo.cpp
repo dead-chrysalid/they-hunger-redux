@@ -1072,6 +1072,9 @@ int CHudAmmo::Init( void )
 	Reset();
 
 	CVAR_CREATE( "hud_drawhistory_time", HISTORY_DRAW_TIME, 0 );
+	CVAR_CREATE( "hud_pickuphistory_x_offset", "90", 0 );
+	CVAR_CREATE( "hud_pickuphistory_y_offset", "0", 0 );
+	CVAR_CREATE( "hud_pickuphistory_clear_interval", "0.5", 0 );
 	CVAR_CREATE( "hud_fastswitch", "0", FCVAR_ARCHIVE );		// controls whether or not weapons can be selected in one keypress
 	CVAR_CREATE( "hud_crosshair_bar_min_length", CROSSHAIR_BAR_MIN_LENGTH_DEFAULT, FCVAR_ARCHIVE );
 	CVAR_CREATE( "hud_crosshair_bar_max_length", CROSSHAIR_BAR_MAX_LENGTH_DEFAULT, FCVAR_ARCHIVE );

@@ -104,7 +104,7 @@ public:
 
 extern WeaponsResource gWR;
 
-#define MAX_HISTORY 12
+#define MAX_HISTORY 6
 enum {
 	HISTSLOT_EMPTY,
 	HISTSLOT_AMMO,
@@ -117,14 +117,51 @@ class HistoryResource
 private:
 	struct HIST_ITEM {
 		int type;
-		float DisplayTime;  // the time at which this item should be removed from the history
+		float CreateTime;
+		float MoveStartTime;
+		float MoveFromY;
 		int iCount;
 		int iId;
 	};
 
 	HIST_ITEM rgAmmoHistory[MAX_HISTORY];
+	HIST_ITEM m_LeavingHistory;
+	HIST_ITEM *m_PendingHistory;
+	int m_iPendingHistoryCount;
+	int m_iPendingHistoryCapacity;
+	float m_flNextHistoryClearTime;
+	bool m_bHistoryClearing;
+
+	int GetRecordHeight( const HIST_ITEM& item ) const;
+	int GetRecordTop( int index ) const;
+	void ClearRecord( HIST_ITEM& item );
+	bool EnsurePendingCapacity( int capacity );
+	void QueueRecord( const HIST_ITEM& item );
+	bool PopQueuedRecord( HIST_ITEM& item );
+	void InsertVisibleRecord( const HIST_ITEM& item );
+	void FillVisibleFromQueue( bool delayClear );
+	void ClearBottomRecord( void );
+	void AdvanceHistory( float flTime );
+	void DrawRecord( const HIST_ITEM& item, int x, int y, int alpha );
 
 public:
+	HistoryResource() :
+		m_PendingHistory( NULL ),
+		m_iPendingHistoryCount( 0 ),
+		m_iPendingHistoryCapacity( 0 ),
+		m_flNextHistoryClearTime( 0.0f ),
+		m_bHistoryClearing( false )
+	{
+		memset( rgAmmoHistory, 0, sizeof rgAmmoHistory );
+		memset( &m_LeavingHistory, 0, sizeof m_LeavingHistory );
+		iHistoryGap = 0;
+		iCurrentHistorySlot = 0;
+	}
+
+	~HistoryResource()
+	{
+		delete[] m_PendingHistory;
+	}
 
 	void Init( void )
 	{
@@ -134,6 +171,10 @@ public:
 	void Reset( void )
 	{
 		memset( rgAmmoHistory, 0, sizeof rgAmmoHistory );
+		memset( &m_LeavingHistory, 0, sizeof m_LeavingHistory );
+		m_iPendingHistoryCount = 0;
+		m_flNextHistoryClearTime = 0.0f;
+		m_bHistoryClearing = false;
 		iCurrentHistorySlot = 0;
 	}
 
