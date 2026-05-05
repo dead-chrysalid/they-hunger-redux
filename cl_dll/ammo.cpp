@@ -235,6 +235,52 @@ static int CrosshairGetSpriteHeight( int iSprite )
 	return iHeight;
 }
 
+static void CrosshairDrawSpriteWeighted( int iSprite, int iX, int iY, int iWidth, int iHeight, int iFlags, int r, int g, int b, int iAlpha, float flWeight )
+{
+	if( flWeight <= 0.0f || iAlpha <= 0 )
+		return;
+
+	if( flWeight > 1.0f )
+		flWeight = 1.0f;
+
+	const int iWeightedAlpha = (int)( (float)iAlpha * flWeight + 0.5f );
+
+	if( iWeightedAlpha <= 0 )
+		return;
+
+	gHUD.DrawSpriteTransformed( iSprite, iX, iY, iWidth, iHeight, iFlags, r, g, b, iWeightedAlpha );
+}
+
+static void CrosshairDrawSpriteSubpixelX( int iSprite, float flX, int iY, int iWidth, int iHeight, int iFlags, int r, int g, int b, int iAlpha )
+{
+	const int iBaseX = (int)floorf( flX );
+	const float flFrac = flX - (float)iBaseX;
+
+	if( flFrac <= 0.001f )
+	{
+		CrosshairDrawSpriteWeighted( iSprite, iBaseX, iY, iWidth, iHeight, iFlags, r, g, b, iAlpha, 1.0f );
+		return;
+	}
+
+	CrosshairDrawSpriteWeighted( iSprite, iBaseX, iY, iWidth, iHeight, iFlags, r, g, b, iAlpha, 1.0f - flFrac );
+	CrosshairDrawSpriteWeighted( iSprite, iBaseX + 1, iY, iWidth, iHeight, iFlags, r, g, b, iAlpha, flFrac );
+}
+
+static void CrosshairDrawSpriteSubpixelY( int iSprite, int iX, float flY, int iWidth, int iHeight, int iFlags, int r, int g, int b, int iAlpha )
+{
+	const int iBaseY = (int)floorf( flY );
+	const float flFrac = flY - (float)iBaseY;
+
+	if( flFrac <= 0.001f )
+	{
+		CrosshairDrawSpriteWeighted( iSprite, iX, iBaseY, iWidth, iHeight, iFlags, r, g, b, iAlpha, 1.0f );
+		return;
+	}
+
+	CrosshairDrawSpriteWeighted( iSprite, iX, iBaseY, iWidth, iHeight, iFlags, r, g, b, iAlpha, 1.0f - flFrac );
+	CrosshairDrawSpriteWeighted( iSprite, iX, iBaseY + 1, iWidth, iHeight, iFlags, r, g, b, iAlpha, flFrac );
+}
+
 static void CrosshairDrawDynamicBars( CHudAmmo *pAmmo, WEAPON *pWeapon, float flSpread )
 {
 	if( !pWeapon || !CrosshairWeaponUsesDynamicSpread( pWeapon->iId ) || CrosshairShouldUseScopeOverlay( pWeapon ) )
@@ -279,10 +325,10 @@ static void CrosshairDrawDynamicBars( CHudAmmo *pAmmo, WEAPON *pWeapon, float fl
 		return;
 	}
 
-	gHUD.DrawSpriteTransformed( iCrosshairLeaf, (int)( (float)iCenterX - flGap - (float)iLength + 0.5f ), iCenterY - iHalfThickness, iLength, iThickness, HUDSPR_ROT_180, r, g, b, iAlpha );
-	gHUD.DrawSpriteTransformed( iCrosshairLeaf, (int)( (float)iCenterX + flGap + 0.5f ), iCenterY - iHalfThickness, iLength, iThickness, HUDSPR_ROT_0, r, g, b, iAlpha );
-	gHUD.DrawSpriteTransformed( iCrosshairLeaf, iCenterX - iHalfThickness, (int)( (float)iCenterY - flGap - (float)iLength + 0.5f ), iThickness, iLength, HUDSPR_ROT_270, r, g, b, iAlpha );
-	gHUD.DrawSpriteTransformed( iCrosshairLeaf, iCenterX - iHalfThickness, (int)( (float)iCenterY + flGap + 0.5f ), iThickness, iLength, HUDSPR_ROT_90, r, g, b, iAlpha );
+	CrosshairDrawSpriteSubpixelX( iCrosshairLeaf, (float)iCenterX - flGap - (float)iLength, iCenterY - iHalfThickness, iLength, iThickness, HUDSPR_ROT_180, r, g, b, iAlpha );
+	CrosshairDrawSpriteSubpixelX( iCrosshairLeaf, (float)iCenterX + flGap, iCenterY - iHalfThickness, iLength, iThickness, HUDSPR_ROT_0, r, g, b, iAlpha );
+	CrosshairDrawSpriteSubpixelY( iCrosshairLeaf, iCenterX - iHalfThickness, (float)iCenterY - flGap - (float)iLength, iThickness, iLength, HUDSPR_ROT_270, r, g, b, iAlpha );
+	CrosshairDrawSpriteSubpixelY( iCrosshairLeaf, iCenterX - iHalfThickness, (float)iCenterY + flGap, iThickness, iLength, HUDSPR_ROT_90, r, g, b, iAlpha );
 }
 
 static void UpdateWeaponHistoryGap( const wrect_t& rect )
