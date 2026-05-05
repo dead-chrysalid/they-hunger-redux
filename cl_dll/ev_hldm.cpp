@@ -74,7 +74,7 @@ static const EV_HLDM_TracerViewmodelOffset g_TracerViewmodelOffsets[] =
 {
 	// Per-weapon manual tracer origin tuning from viewmodel attachment 0.
 	// Values are local view axes: forward, right, up.
-	{ "models/v_tommy.mdl",      0.0f, 0.0f, 0.0f }, // MP5
+	{ "models/v_9mmar.mdl",      0.0f, 0.0f, 0.0f }, // MP5
 	{ "models/v_9mmhandgun.mdl", 0.0f, 4.0f, -5.0f }, // Glock
 	{ "models/v_ap9.mdl",        0.0f, 6.0f, -6.0f }, // AP9
 	{ "models/v_357.mdl",        0.0f, 0.0f, 0.0f }, // Python
@@ -803,7 +803,7 @@ void EV_FireMP5( event_args_t *args )
 	{
 		// Add muzzle flash to current weapon model
 		EV_MuzzleFlash();
-		gEngfuncs.pEventAPI->EV_WeaponAnimation( MP5_FIRE1 + gEngfuncs.pfnRandomLong( 0, 1 ), 0 );
+		gEngfuncs.pEventAPI->EV_WeaponAnimation( MP5_FIRE1 + gEngfuncs.pfnRandomLong( 0, 2 ), 0 );
 		EV_ApplyUniformRecoilKick();
 	}
 

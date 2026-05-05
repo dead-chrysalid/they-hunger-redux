@@ -433,16 +433,16 @@ static float V_GetViewModelSwayScale( const cl_entity_t *view )
 	const char *pViewmodelName = ( view && view->model && view->model->name ) ? view->model->name : "";
 
 	if( !stricmp( pViewmodelName, "models/v_9mmhandgun.mdl" ) )
-		return 0.6f;
+		return 0.7f;
 	if( !stricmp( pViewmodelName, "models/v_taurus.mdl" ) ||
 		!stricmp( pViewmodelName, "models/v_357.mdl" ) )
 		return 0.7f;
 	if( !stricmp( pViewmodelName, "models/v_ap9.mdl" ) )
 		return 0.6f;
-	if( !stricmp( pViewmodelName, "models/v_tommy.mdl" ) )
-		return 1.35f;
+	if( !stricmp( pViewmodelName, "models/v_9mmar.mdl" ) )
+		return 1.0f;
 	if( !stricmp( pViewmodelName, "models/v_shotgun.mdl" ) )
-		return 1.5f;
+		return 1.6f;
 	if( !stricmp( pViewmodelName, "models/v_hkg36.mdl" ) ||
 		!stricmp( pViewmodelName, "models/v_mosin.mdl" ) ||
 		!stricmp( pViewmodelName, "models/v_crossbow.mdl" ) )
@@ -925,7 +925,7 @@ void V_CalcNormalRefdef( struct ref_params_s *pparams )
 		  !stricmp( pViewmodelName, "models/v_taurus.mdl" ) ||
 		  !stricmp( pViewmodelName, "models/v_357.mdl" ) ||
 		  !stricmp( pViewmodelName, "models/v_shotgun.mdl" ) ||
-		  !stricmp( pViewmodelName, "models/v_tommy.mdl" ) ||
+		  !stricmp( pViewmodelName, "models/v_9mmar.mdl" ) ||
 		  !stricmp( pViewmodelName, "models/v_ap9.mdl" ) );
 
 	// Snipers / crossbow: slide + scope hide effect.
@@ -979,7 +979,7 @@ void V_CalcNormalRefdef( struct ref_params_s *pparams )
 			flAdsYaw = SHOTGUN_ADS_VIEWMODEL_YAW;
 			flAdsRoll = SHOTGUN_ADS_VIEWMODEL_ROLL;
 		}
-		else if( !stricmp( pViewmodelName, "models/v_tommy.mdl" ) )
+		else if( !stricmp( pViewmodelName, "models/v_9mmar.mdl" ) )
 		{
 			flAdsX = MP5_ADS_VIEWMODEL_X;
 			flAdsY = MP5_ADS_VIEWMODEL_Y;
@@ -1807,7 +1807,7 @@ int V_FindViewModelByWeaponModel( int weaponindex )
 		{ "models/p_9mmhandgun.mdl",	"models/v_9mmhandgun.mdl" },
 		{ "models/p_grenade.mdl",	"models/v_grenade.mdl" },
 		{ "models/p_hgun.mdl",		"models/v_hgun.mdl" },
-		{ "models/p_9mmAR.mdl",		"models/v_tommy.mdl" },
+		{ "models/p_9mmAR.mdl",		"models/v_9mmar.mdl" },
 		{ "models/p_357.mdl",		"models/v_357.mdl" },
 		{ "models/p_rpg.mdl",		"models/v_rpg.mdl" },
 		{ "models/p_shotgun.mdl",	"models/v_shotgun.mdl" },

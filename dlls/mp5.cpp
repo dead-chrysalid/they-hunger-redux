@@ -23,13 +23,15 @@
 #include "soundent.h"
 #include "gamerules.h"
 
-#define MP5_VIEW_MODEL	"models/v_tommy.mdl"
+#define MP5_VIEW_MODEL	"models/v_9mmar.mdl"
 #define MP5_WORLD_MODEL	"models/w_9mmAR.mdl"
 #define MP5_PLAYER_MODEL	"models/p_9mmAR.mdl"
 #define MP5_ADS_FOV		65
 #define MP5_ADS_SPEED_MULTIPLIER	0.5f
 #define MP5_ADS_BASE_SPEED_FALLBACK	210.0f
 #define MP5_SPRINT_SPEED_SCALE	1.55f
+#define MP5_DRAW_TIME	1.03f
+#define MP5_RELOAD_TIME	3.7f
 
 enum mp5_e
 {
@@ -38,8 +40,7 @@ enum mp5_e
 	MP5_DEPLOY,
 	MP5_FIRE1,
 	MP5_FIRE2,
-	MP5_EMPTY_IDLE,
-	MP5_HOLSTER
+	MP5_FIRE3
 };
 
 LINK_ENTITY_TO_CLASS( weapon_mp5, CMP5 )
@@ -87,8 +88,9 @@ void CMP5::Precache( void )
 	PRECACHE_MODEL( "models/w_9mmARclip.mdl" );
 	PRECACHE_SOUND( "items/9mmclip1.wav" );
 
-	PRECACHE_SOUND( "weapons/tommy_reload_clipin.wav" );
-	PRECACHE_SOUND( "weapons/tommy_reload_clipout.wav" );
+	PRECACHE_SOUND( "weapons/thompsongold_clipin.wav" );
+	PRECACHE_SOUND( "weapons/thompsongold_clipout.wav" );
+	PRECACHE_SOUND( "weapons/thompsongold_draw.wav" );
 
 	PRECACHE_SOUND( "weapons/hks1.wav" );// H to the K
 	PRECACHE_SOUND( "weapons/hks2.wav" );// H to the K
@@ -141,7 +143,14 @@ BOOL CMP5::Deploy()
 		}
 		m_fADSMoveSlowApplied = FALSE;
 	}
-	return DefaultDeploy( MP5_VIEW_MODEL, MP5_PLAYER_MODEL, MP5_DEPLOY, "mp5", UseDecrement() );
+	const BOOL result = DefaultDeploy( MP5_VIEW_MODEL, MP5_PLAYER_MODEL, MP5_DEPLOY, "mp5", UseDecrement() );
+	if( result )
+	{
+		m_pPlayer->m_flNextAttack = UTIL_WeaponTimeBase() + MP5_DRAW_TIME;
+		m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + MP5_DRAW_TIME;
+	}
+
+	return result;
 }
 
 void CMP5::Holster( int skiplocal /*= 0*/ )
@@ -150,7 +159,6 @@ void CMP5::Holster( int skiplocal /*= 0*/ )
 		return;
 
 	m_pPlayer->m_flNextAttack = UTIL_WeaponTimeBase() + 0.5f;
-	SendWeaponAnim( MP5_HOLSTER );
 	m_fInADS = FALSE;
 	if( m_fADSMoveSlowApplied )
 	{
@@ -239,7 +247,7 @@ void CMP5::SecondaryAttack( void )
 			}
 		}
 		if( !m_fInReload && m_flNextPrimaryAttack <= UTIL_WeaponTimeBase() )
-			SendWeaponAnim( MP5_EMPTY_IDLE, UseDecrement() );
+			SendWeaponAnim( MP5_IDLE, UseDecrement() );
 	}
 
 	m_flNextSecondaryAttack = UTIL_WeaponTimeBase() + 0.1f;
@@ -264,7 +272,7 @@ void CMP5::Reload( void )
 		}
 	}
 
-	DefaultReload( MP5_MAX_CLIP, MP5_RELOAD, 1.5f );
+	DefaultReload( MP5_MAX_CLIP, MP5_RELOAD, MP5_RELOAD_TIME );
 }
 
 void CMP5::ItemPostFrame( void )
@@ -331,7 +339,7 @@ void CMP5::WeaponIdle( void )
 	{
 		if( m_flTimeWeaponIdle <= UTIL_WeaponTimeBase() )
 		{
-			SendWeaponAnim( MP5_EMPTY_IDLE, UseDecrement() );
+			SendWeaponAnim( MP5_IDLE, UseDecrement() );
 			m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 10.0f;
 		}
 		return;
@@ -340,7 +348,7 @@ void CMP5::WeaponIdle( void )
 	if( m_flTimeWeaponIdle > UTIL_WeaponTimeBase() )
 		return;
 
-	SendWeaponAnim( MP5_EMPTY_IDLE );
+	SendWeaponAnim( MP5_IDLE );
 
 	m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + UTIL_SharedRandomFloat( m_pPlayer->random_seed, 10, 15 ); // how long till we do this again.
 }
