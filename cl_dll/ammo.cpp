@@ -1191,6 +1191,7 @@ int CHudAmmo::VidInit( void )
 		snprintf( digitName, sizeof( digitName ), "ammo_digit_%d", i );
 		m_HUD_ammoCounterDigits[i] = gHUD.GetSpriteIndex( digitName );
 	}
+	gHR.VidInit();
 
 	ghsprBuckets = gHUD.GetSprite( m_HUD_bucket0 );
 	giBucketWidth = gHUD.GetSpriteLogicalWidth( m_HUD_bucket0 );

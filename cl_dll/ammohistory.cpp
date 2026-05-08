@@ -23,6 +23,7 @@
 
 #include <string.h>
 #include <stdio.h>
+#include <ctype.h>
 
 #include "ammohistory.h"
 
@@ -37,7 +38,8 @@ const int PICKUP_HISTORY_WIDGET_HEIGHT = PICKUP_HISTORY_WEAPON_HEIGHT * MAX_HIST
 const int PICKUP_HISTORY_ICON_PADDING_X = 8;
 const int PICKUP_HISTORY_ITEM_ICON_SIZE = 28;
 const int PICKUP_HISTORY_ITEM_AMOUNT_X = 46;
-const int PICKUP_HISTORY_ITEM_AMOUNT_HEIGHT = 22;
+const int PICKUP_HISTORY_ITEM_NAME_GAP = 7;
+const int PICKUP_HISTORY_BACKGROUND_ALPHA = 240;
 const float PICKUP_HISTORY_ANIM_TIME = 0.28f;
 const float PICKUP_HISTORY_FADE_TIME = 0.28f;
 const float PICKUP_HISTORY_CLEAR_INTERVAL = 0.5f;
@@ -200,50 +202,206 @@ void DrawHudSpriteIndexContained( int spriteIndex, int boundsX, int boundsY, int
 	HUD_ResetRenderState();
 }
 
-int GetPickupAmountDigitSprite( int digit )
+void DrawPickupRecordBackground( int spriteIndex, int x, int y, int width, int height, int alpha )
 {
-	if( digit < 0 || digit > 9 )
-		return -1;
+	if( spriteIndex < 0 || alpha <= 0 )
+		return;
 
-	char digitName[32];
-	snprintf( digitName, sizeof( digitName ), "number_%d", digit );
-	return gHUD.GetSpriteIndex( digitName );
+	const int backgroundAlpha = ScaleAlpha( PICKUP_HISTORY_BACKGROUND_ALPHA, (float)alpha / 255.0f );
+	if( backgroundAlpha <= 0 )
+		return;
+
+	gHUD.DrawSpriteScaled( spriteIndex, x, y, width, height, 255, 255, 255, backgroundAlpha );
 }
 
-void DrawPickupAmountDigits( int x, int y, int recordHeight, int value, int alpha )
+int GetHudTTFCharHeight()
+{
+	return Q_max( 1, gHUD.m_scrinfo.iCharHeight );
+}
+
+int MeasureHudTTFString( const char *text, int *height )
+{
+	if( !text || !text[0] )
+	{
+		if( height )
+			*height = GetHudTTFCharHeight();
+		return 0;
+	}
+
+	int maxWidth = 0;
+	int lineWidth = 0;
+	int lineCount = 1;
+
+	for( const unsigned char *p = (const unsigned char*)text; *p; ++p )
+	{
+		if( *p == '\n' )
+		{
+			maxWidth = Q_max( maxWidth, lineWidth );
+			lineWidth = 0;
+			++lineCount;
+			continue;
+		}
+
+		lineWidth += gHUD.m_scrinfo.charWidths[*p];
+	}
+
+	maxWidth = Q_max( maxWidth, lineWidth );
+	if( height )
+		*height = lineCount * GetHudTTFCharHeight();
+	return maxWidth;
+}
+
+int DrawHudTTFString( int x, int y, const char *text, int r, int g, int b )
+{
+	if( !text || !text[0] || !gEngfuncs.pfnDrawCharacter )
+		return 0;
+
+	const int startX = x;
+	gEngfuncs.pfnDrawCharacter( 0, 0, 0, r, g, b );
+
+	for( const unsigned char *p = (const unsigned char*)text; *p; ++p )
+	{
+		if( *p == '\n' )
+		{
+			x = startX;
+			y += GetHudTTFCharHeight();
+			continue;
+		}
+
+		x += gEngfuncs.pfnDrawCharacter( x, y, *p, r, g, b );
+	}
+
+	return x - startX;
+}
+
+void CopyFittingPickupText( const char *text, int maxWidth, char *out, size_t outSize )
+{
+	if( !out || outSize == 0 )
+		return;
+
+	out[0] = '\0';
+	if( !text || !text[0] )
+		return;
+
+	strlcpy( out, text, outSize );
+	if( maxWidth <= 0 )
+		return;
+
+	int textWidth = MeasureHudTTFString( out, NULL );
+	if( textWidth <= maxWidth )
+		return;
+
+	size_t len = strlen( out );
+	while( len > 0 )
+	{
+		out[--len] = '\0';
+		textWidth = MeasureHudTTFString( out, NULL );
+		if( textWidth <= maxWidth )
+			return;
+	}
+}
+
+int DrawPickupText( const char *text, int x, int y, int maxX, int recordHeight, int alpha )
+{
+	if( !text || !text[0] || alpha <= 0 )
+		return x;
+
+	if( !gEngfuncs.pfnDrawCharacter )
+		return x;
+
+	char drawText[128];
+	int textWidth = 0;
+	int textHeight = 0;
+
+	CopyFittingPickupText( text, maxX - x, drawText, sizeof( drawText ) );
+	if( !drawText[0] )
+		return x;
+
+	textWidth = MeasureHudTTFString( drawText, &textHeight );
+	const int textY = y + Q_max( 0, ( recordHeight - textHeight ) / 2 );
+	const int textColor = ScaleAlpha( 255, (float)alpha / 255.0f );
+	const int drawnWidth = DrawHudTTFString( x, textY, drawText, textColor, textColor, textColor );
+
+	return x + Q_max( drawnWidth, textWidth );
+}
+
+int DrawPickupAmountText( int x, int y, int maxX, int recordHeight, int value, int alpha )
 {
 	if( value <= 0 || alpha <= 0 )
-		return;
+		return x;
 
 	if( value > 999 )
 		value = 999;
 
-	const int digit0Sprite = GetPickupAmountDigitSprite( 0 );
-	if( digit0Sprite < 0 )
+	char amountText[16];
+	snprintf( amountText, sizeof( amountText ), "x%d", value );
+	return DrawPickupText( amountText, x, y - 1, maxX, recordHeight, alpha );
+}
+
+void CopyTitleCaseName( char *out, size_t outSize, const char *name )
+{
+	if( !out || outSize == 0 )
 		return;
 
-	const int sourceWidth = Q_max( 1, GetHudSpriteWidth( digit0Sprite ) );
-	const int sourceHeight = Q_max( 1, GetHudSpriteHeight( digit0Sprite ) );
-	const int digitHeight = PICKUP_HISTORY_ITEM_AMOUNT_HEIGHT;
-	const int digitWidth = Q_max( 1, ( sourceWidth * digitHeight + ( sourceHeight / 2 ) ) / sourceHeight );
-	const int digitY = y + ( recordHeight - digitHeight ) / 2;
-	int digits[3];
-	int digitCount = 0;
+	out[0] = '\0';
+	if( !name || !name[0] )
+		return;
 
-	if( value >= 100 )
-		digits[digitCount++] = ( value / 100 ) % 10;
-	if( value >= 10 )
-		digits[digitCount++] = ( value / 10 ) % 10;
-	digits[digitCount++] = value % 10;
-
-	for( int i = 0; i < digitCount; ++i )
+	if( !stricmp( name, "item_healthkit" ) )
 	{
-		const int spriteIndex = GetPickupAmountDigitSprite( digits[i] );
-		if( spriteIndex >= 0 )
-		{
-			gHUD.DrawSpriteScaled( spriteIndex, x + ( i * digitWidth ), digitY, digitWidth, digitHeight, 255, 255, 255, alpha );
-		}
+		strlcpy( out, "Health Kit", outSize );
+		return;
 	}
+	if( !stricmp( name, "item_battery" ) )
+	{
+		strlcpy( out, "Battery", outSize );
+		return;
+	}
+	if( !stricmp( name, "item_longjump" ) )
+	{
+		strlcpy( out, "Long Jump", outSize );
+		return;
+	}
+	if( !stricmp( name, "ARgrenades" ) )
+	{
+		strlcpy( out, "AR Grenades", outSize );
+		return;
+	}
+	if( !stricmp( name, "357" ) )
+	{
+		strlcpy( out, ".357", outSize );
+		return;
+	}
+
+	const char *src = name;
+	if( !strnicmp( src, "item_", 5 ) )
+		src += 5;
+
+	bool newWord = true;
+	size_t outIndex = 0;
+	for( ; *src && outIndex + 1 < outSize; ++src )
+	{
+		char ch = *src;
+		if( ch == '_' || ch == '-' )
+		{
+			ch = ' ';
+			newWord = true;
+		}
+		else if( newWord )
+		{
+			ch = (char)toupper( (unsigned char)ch );
+			newWord = false;
+		}
+
+		out[outIndex++] = ch;
+	}
+
+	out[outIndex] = '\0';
+}
+
+void DrawPickupName( const char *name, int x, int y, int maxX, int recordHeight, int alpha )
+{
+	DrawPickupText( name, x, y, maxX, recordHeight, alpha );
 }
 
 int FindPickupItemSprite( const char *name )
@@ -280,6 +438,11 @@ int FindPickupItemSprite( const char *name )
 
 	return -1;
 }
+}
+
+void HistoryResource::VidInit( void )
+{
+	m_HUD_pickupHistoryBackground = gHUD.GetSpriteIndex( "pickup_history_background" );
 }
 
 void HistoryResource::ClearRecord( HIST_ITEM& item )
@@ -482,6 +645,7 @@ void HistoryResource::AddToHistory( int iType, int iId, int iCount )
 		item.type = HISTSLOT_AMMO;
 		item.iId = iId;
 		item.iCount = iCount < 0 ? -iCount : iCount;
+		CopyTitleCaseName( item.szName, sizeof( item.szName ), gWR.GetAmmoName( iId ) );
 		QueueRecord( item );
 		return;
 	}
@@ -508,6 +672,7 @@ void HistoryResource::AddToHistory( int iType, const char *szName, int iCount )
 	item.type = HISTSLOT_ITEM;
 	item.iId = spriteIndex;
 	item.iCount = iCount > 0 ? iCount : 1;
+	CopyTitleCaseName( item.szName, sizeof( item.szName ), szName );
 	QueueRecord( item );
 }
 
@@ -533,6 +698,7 @@ void HistoryResource::DrawRecord( const HIST_ITEM& item, int x, int y, int alpha
 		return;
 
 	const int recordHeight = GetRecordHeight( item );
+	DrawPickupRecordBackground( m_HUD_pickupHistoryBackground, x, y, PICKUP_HISTORY_WIDGET_WIDTH, recordHeight, alpha );
 
 	if( item.type == HISTSLOT_WEAP )
 	{
@@ -601,7 +767,9 @@ void HistoryResource::DrawRecord( const HIST_ITEM& item, int x, int y, int alpha
 			alpha );
 	}
 
-	DrawPickupAmountDigits( x + PICKUP_HISTORY_ITEM_AMOUNT_X, y, recordHeight, item.iCount, alpha );
+	const int textMaxX = x + PICKUP_HISTORY_WIDGET_WIDTH - PICKUP_HISTORY_ICON_PADDING_X;
+	const int nameX = DrawPickupAmountText( x + PICKUP_HISTORY_ITEM_AMOUNT_X, y, textMaxX, recordHeight, item.iCount, alpha ) + PICKUP_HISTORY_ITEM_NAME_GAP;
+	DrawPickupName( item.szName, nameX, y, textMaxX, recordHeight, alpha );
 }
 
 //

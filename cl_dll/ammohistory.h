@@ -85,6 +85,13 @@ public:
 	void LoadAllWeaponSprites( void );
 	void LoadAmmoSprites( const HudAssetEntry *entries, int count );
 	void RegisterAmmoSpriteName( int iAmmoId, const char *name );
+	const char *GetAmmoName( int iAmmoId ) const
+	{
+		if( iAmmoId <= 0 || iAmmoId >= MAX_AMMO_TYPES || !rgAmmoSprites[iAmmoId].szName[0] )
+			return "";
+
+		return rgAmmoSprites[iAmmoId].szName;
+	}
 	void AssignAmmoSpriteToWeapon( WEAPON *wp );
 	WEAPON* GetFirstPos( int iSlot );
 	void SelectSlot( int iSlot, int fAdvance, int iDirection );
@@ -122,6 +129,7 @@ private:
 		float MoveFromY;
 		int iCount;
 		int iId;
+		char szName[64];
 	};
 
 	HIST_ITEM rgAmmoHistory[MAX_HISTORY];
@@ -131,6 +139,7 @@ private:
 	int m_iPendingHistoryCapacity;
 	float m_flNextHistoryClearTime;
 	bool m_bHistoryClearing;
+	int m_HUD_pickupHistoryBackground;
 
 	int GetRecordHeight( const HIST_ITEM& item ) const;
 	int GetRecordTop( int index ) const;
@@ -150,7 +159,8 @@ public:
 		m_iPendingHistoryCount( 0 ),
 		m_iPendingHistoryCapacity( 0 ),
 		m_flNextHistoryClearTime( 0.0f ),
-		m_bHistoryClearing( false )
+		m_bHistoryClearing( false ),
+		m_HUD_pickupHistoryBackground( -1 )
 	{
 		memset( rgAmmoHistory, 0, sizeof rgAmmoHistory );
 		memset( &m_LeavingHistory, 0, sizeof m_LeavingHistory );
@@ -167,6 +177,8 @@ public:
 	{
 		Reset();
 	}
+
+	void VidInit( void );
 
 	void Reset( void )
 	{
