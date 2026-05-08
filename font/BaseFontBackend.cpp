@@ -42,6 +42,7 @@ void CBaseFont::GetTextureName(char *dst, size_t len) const
 {
 	char attribs[256];
 	int i = 0;
+	if( GetFlags() & FONT_HUD ) attribs[i++] = 'h';
 	if( GetFlags() & FONT_ITALIC ) attribs[i++] = 'i'; // 1 parameter
 	if( GetFlags() & FONT_UNDERLINE ) attribs[i++] = 'u'; // 1 parameter
 	if( m_iBlur )
@@ -75,6 +76,7 @@ void CBaseFont::GetTextureName(char *dst, size_t len) const
 }
 
 #define MAX_PAGE_SIZE 256
+#define FONT_ATLAS_GLYPH_PAD_X 2
 
 void CBaseFont::UploadGlyphsForRanges(charRange_t *range, int rangeSize)
 {
@@ -125,9 +127,20 @@ void CBaseFont::UploadGlyphsForRanges(charRange_t *range, int rangeSize)
 			// draw it to temp buffer
 			Size drawSize;
 			GetCharRGBA( ch, nullPt, tempDrawSize, temp, drawSize );
+			if( drawSize.w < 0 )
+				drawSize.w = 0;
+			else if( drawSize.w > maxWidth )
+				drawSize.w = maxWidth;
+
+			if( drawSize.h < 0 )
+				drawSize.h = 0;
+			else if( drawSize.h > height )
+				drawSize.h = height;
+
+			int packedWidth = drawSize.w + FONT_ATLAS_GLYPH_PAD_X * 2;
 
 			// see if we need to go down or create a new page
-			if( xstart + drawSize.w > (int)hdr->width )
+			if( xstart + packedWidth > (int)hdr->width )
 			{
 				// update or push
 				if( lines.IsValidIndex( line ) )
@@ -165,7 +178,7 @@ void CBaseFont::UploadGlyphsForRanges(charRange_t *range, int rangeSize)
 						bmp.Increase( hdr->width * 2, hdr->height );
 						hdr = bmp.GetBitmapHdr();
 						line = 0;
-						xstart = lines[line];
+						xstart = lines.IsValidIndex( line ) ? lines[line] : 0;
 						ystart = hdr->height - 1;
 					}
 
@@ -178,8 +191,8 @@ void CBaseFont::UploadGlyphsForRanges(charRange_t *range, int rangeSize)
 			wrect_t rect;
 			rect.top    = hdr->height - ystart;
 			rect.bottom = hdr->height - ystart + height;
-			rect.left   = xstart;
-			rect.right  = xstart + drawSize.w;
+			rect.left   = xstart + FONT_ATLAS_GLYPH_PAD_X;
+			rect.right  = rect.left + drawSize.w;
 
 			// copy glyph to rgbdata
 
@@ -189,7 +202,7 @@ void CBaseFont::UploadGlyphsForRanges(charRange_t *range, int rangeSize)
 				byte *src = &temp[y * maxWidth * 4];
 				for( int x = 0; x < drawSize.w; x++ )
 				{
-					byte *xdst = &dst[ ( xstart + x ) * 4 ];
+					byte *xdst = &dst[ ( xstart + FONT_ATLAS_GLYPH_PAD_X + x ) * 4 ];
 					byte *xsrc = &src[ x * 4 ];
 
 					// copy 4 bytes: R, G, B and A
@@ -198,7 +211,7 @@ void CBaseFont::UploadGlyphsForRanges(charRange_t *range, int rangeSize)
 			}
 
 			// move xstart
-			xstart += drawSize.w;
+			xstart += packedWidth;
 
 			glyph_t glyph;
 			glyph.ch = ch;
@@ -210,17 +223,21 @@ void CBaseFont::UploadGlyphsForRanges(charRange_t *range, int rangeSize)
 	}
 
 	HIMAGE hImage = EngFuncs::PIC_Load( name, bmp.GetBitmap(), bmp.GetBitmapHdr()->fileSize, 0 );
+	if( !hImage || !m_glyphs.Count() )
+	{
+		delete[] temp;
+		return;
+	}
+
+	for( int i = m_glyphs.FirstInorder(); i != m_glyphs.InvalidIndex(); i = m_glyphs.NextInorder( i ) )
+	{
+		m_glyphs[i].texture = hImage;
+	}
+
 	SaveToCache( name, range, rangeSize, &bmp );
 	Con_DPrintf( "Uploaded %s to %i and saved to cache\n", name, hImage );
 
 	delete[] temp;
-
-	for( int i = m_glyphs.FirstInorder();; i = m_glyphs.NextInorder( i ) )
-	{
-		m_glyphs[i].texture = hImage;
-		if( i == m_glyphs.LastInorder() )
-			break;
-	}
 
 	int dotWideA, dotWideB, dotWideC;
 	GetCharABCWidths( '.', dotWideA, dotWideB, dotWideC );
@@ -556,7 +573,7 @@ int CBaseFont::DrawCharacter(int ch, Point pt, int charH, const unsigned int col
 #define CACHED_FONT_IDENT \
 	(('T'<<24)+('F'<<16)+('I'<<8)+'U') // little-endian "UIFT"
 
-#define CACHED_FONT_VERSION 1
+#define CACHED_FONT_VERSION 4
 
 struct char_data_t
 {
@@ -713,7 +730,17 @@ void CBaseFont::SaveToCache( const char *filename, charRange_t *range, size_t ra
 	size_t size = 0, bmpSize = bmp->GetBitmapHdr()->fileSize;
 
 	for( i = 0; i < rangeSize; i++ )
-		charsCount += range[i].Length();
+	{
+		size_t rangeLength = range[i].Length();
+
+		for( j = 0; j < (int)rangeLength; j++ )
+		{
+			glyph_t glyph( range[i].Character( j ) );
+			if( !m_glyphs.IsValidIndex( m_glyphs.Find( glyph ) ) )
+				return;
+			charsCount++;
+		}
+	}
 
 	size = sizeof( cached_font_t ) +
 			charsCount * sizeof( char_data_t ) +

@@ -248,6 +248,7 @@
     <ClCompile Include="controls\YesNoMessageBox.cpp" />
     <ClCompile Include="EngineCallback.cpp" />
     <ClCompile Include="EventSystem.cpp" />
+    <ClCompile Include="HudFont.cpp" />
     <ClCompile Include="font\BaseFontBackend.cpp" />
     <ClCompile Include="font\BitmapFont.cpp" />
     <ClCompile Include="font\FontManager.cpp" />

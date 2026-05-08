@@ -177,6 +177,9 @@ extern char *StringCopy( const char *input );			// copy string into new memory
 extern int COM_CompareSaves( const void **a, const void **b );
 extern void Com_EscapeCommand( char *newCommand, const char *oldCommand, int len );
 extern void UI_EnableTextInput( bool enable );
+extern int UI_DrawHudCharacter( int x, int y, int ch, int r, int g, int b );
+extern int UI_GetHudFontHeight( void );
+extern int UI_GetHudCharWidth( int ch );
 
 void UI_LoadCustomStrings( void );
 const char *L( const char *szStr ); // L means Localize!

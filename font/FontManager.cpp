@@ -62,7 +62,6 @@ CFontManager::~CFontManager()
 
 void CFontManager::VidInit( void )
 {
-	static float prevScale = 0;
 	const char *menuFont = uiMenuFont[0] ? uiMenuFont : DEFAULT_MENUFONT;
 	const char *consoleFont = uiConsoleFont[0] ? uiConsoleFont : DEFAULT_CONFONT;
 
@@ -70,42 +69,35 @@ void CFontManager::VidInit( void )
 	float menuScale = scale * uiMenuFontScale;
 	float consoleScale = scale * uiConsoleFontScale;
 
-	if( !prevScale
-#ifndef SCALE_FONTS // complete disables font re-rendering
-	|| fabs( scale - prevScale ) > 0.1f
-#endif
-	)
+	DeleteAllFonts();
+	uiStatic.hHudFont = 0;
+	uiStatic.hDefaultFont = CFontBuilder( menuFont, UI_MED_CHAR_HEIGHT * menuScale, DEFAULT_WEIGHT )
+		.SetHandleNum( QM_DEFAULTFONT )
+		.Create();
+	uiStatic.hSmallFont   = CFontBuilder( menuFont, UI_SMALL_CHAR_HEIGHT * menuScale, DEFAULT_WEIGHT )
+		.SetHandleNum( QM_SMALLFONT )
+		.Create();
+	uiStatic.hBigFont     = CFontBuilder( menuFont, UI_BIG_CHAR_HEIGHT * menuScale, DEFAULT_WEIGHT )
+		.SetHandleNum( QM_BIGFONT )
+		.Create();
+	uiStatic.hBoldFont = CFontBuilder( menuFont, UI_MED_CHAR_HEIGHT * menuScale, 1000 )
+		.SetHandleNum( QM_BOLDFONT )
+		.Create();
+
+	if( !uiStatic.lowmemory )
 	{
-		DeleteAllFonts();
-		uiStatic.hDefaultFont = CFontBuilder( menuFont, UI_MED_CHAR_HEIGHT * menuScale, DEFAULT_WEIGHT )
-			.SetHandleNum( QM_DEFAULTFONT )
-			.Create();
-		uiStatic.hSmallFont   = CFontBuilder( menuFont, UI_SMALL_CHAR_HEIGHT * menuScale, DEFAULT_WEIGHT )
-			.SetHandleNum( QM_SMALLFONT )
-			.Create();
-		uiStatic.hBigFont     = CFontBuilder( menuFont, UI_BIG_CHAR_HEIGHT * menuScale, DEFAULT_WEIGHT )
-			.SetHandleNum( QM_BIGFONT )
-			.Create();
-		uiStatic.hBoldFont = CFontBuilder( menuFont, UI_MED_CHAR_HEIGHT * menuScale, 1000 )
-			.SetHandleNum( QM_BOLDFONT )
+		uiStatic.hLightBlur = CFontBuilder( menuFont, UI_MED_CHAR_HEIGHT * menuScale, 1000 )
+			.SetBlurParams( 2, 1.0f )
 			.Create();
 
-		if( !uiStatic.lowmemory )
-		{
-			uiStatic.hLightBlur = CFontBuilder( menuFont, UI_MED_CHAR_HEIGHT * menuScale, 1000 )
-				.SetBlurParams( 2, 1.0f )
-				.Create();
-
-			uiStatic.hHeavyBlur = CFontBuilder( menuFont, UI_MED_CHAR_HEIGHT * menuScale, 1000 )
-				.SetBlurParams( 8, 1.75f )
-				.Create();
-		}
-
-		uiStatic.hConsoleFont = CFontBuilder( consoleFont, UI_CONSOLE_CHAR_HEIGHT * consoleScale, 500 )
-			.SetOutlineSize()
+		uiStatic.hHeavyBlur = CFontBuilder( menuFont, UI_MED_CHAR_HEIGHT * menuScale, 1000 )
+			.SetBlurParams( 8, 1.75f )
 			.Create();
-		prevScale = scale;
 	}
+
+	uiStatic.hConsoleFont = CFontBuilder( consoleFont, UI_CONSOLE_CHAR_HEIGHT * consoleScale, 500 )
+		.SetOutlineSize()
+		.Create();
 }
 
 void CFontManager::DeleteAllFonts()
@@ -172,7 +164,7 @@ HFont CFontManager::GetFontByName(const char *name)
 {
 	for( int i = 0; i < m_Fonts.Count(); i++ )
 	{
-		if( !stricmp( name, m_Fonts[i]->GetName() ) )
+		if( m_Fonts[i] && !stricmp( name, m_Fonts[i]->GetName() ) )
 			return i;
 	}
 	return -1;
@@ -493,7 +485,7 @@ HFont CFontBuilder::Create()
 		{
 			font = g_FontMgr->m_Fonts[i];
 
-			if( font->IsEqualTo( m_szName, m_iTall, m_iWeight, m_iBlur, m_iFlags ) )
+			if( font && font->IsEqualTo( m_szName, m_iTall, m_iWeight, m_iBlur, m_iFlags ) )
 				return i + 1;
 		}
 	}

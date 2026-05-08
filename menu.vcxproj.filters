@@ -457,6 +457,9 @@
     <ClCompile Include="EventSystem.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="HudFont.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="MenuStrings.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
