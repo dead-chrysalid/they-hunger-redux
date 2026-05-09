@@ -56,6 +56,7 @@
 
 int CL_ButtonBits( int bResetState );
 float HUD_GetFOV( void );
+extern float g_flSniperAdsBlend;
 
 WEAPON *gpActiveSel;	// NULL means off, 1 means just the menu bar, otherwise
 						// this points to the active weapon menu item
@@ -79,6 +80,10 @@ int g_weaponselect = 0;
 #define CROSSHAIR_BAR_OPACITY_DEFAULT_INT 255
 #define CROSSHAIR_DOT_GAP_THRESHOLD_DEFAULT_INT 2
 #define CROSSHAIR_DOT_SIZE_DEFAULT_INT 2
+#define SCOPE_CROSSHAIR_SCALE_DEFAULT "1"
+#define SCOPE_CROSSHAIR_SIZE_DEFAULT "0"
+#define SCOPE_CROSSHAIR_SCREEN_FRACTION 0.90f
+#define SCOPE_CROSSHAIR_FIT_PADDING 8
 
 #define AMMO_COUNTER_OFFSET_X 10
 #define AMMO_COUNTER_OFFSET_Y 10
@@ -182,18 +187,11 @@ static bool CrosshairShouldUseScopeOverlay( WEAPON *pWeapon )
 	return pWeapon->hZoomedCrosshair != 0;
 }
 
-static void CrosshairUpdateEngineOverlay( WEAPON *pWeapon )
+static void CrosshairClearEngineOverlay( void )
 {
 	wrect_t nullrc = {0,};
 
-	if( !pWeapon || ( gHUD.m_iHideHUDDisplay & ( HIDEHUD_WEAPONS | HIDEHUD_ALL ) ) || !CrosshairShouldUseScopeOverlay( pWeapon ) )
-	{
-		SetCrosshair( 0, nullrc, 0, 0, 0 );
-		return;
-	}
-
-	const int iColor = ( gHUD.m_iHideHUDDisplay & HIDEHUD_NOHEV ) ? 16 : 255;
-	SetCrosshair( pWeapon->hZoomedCrosshair, pWeapon->rcZoomedCrosshair, 255, iColor, iColor );
+	SetCrosshair( 0, nullrc, 0, 0, 0 );
 }
 
 static int CrosshairComputeDynamicBarLength( float flSpread )
@@ -527,6 +525,117 @@ static void DrawWeaponHudSprite( HSPRITE sprite, const wrect_t& rect, const wrec
 
 	SPR_DrawTrans( sprite, 0, x, y, width, height, &rect, HUDSPR_ROT_0, r, g, b, a );
 	HUD_ResetRenderState();
+}
+
+static int CrosshairGetScopeCrosshairMaxDimension( void )
+{
+	const int iExplicitSize = (int)( CVAR_GET_FLOAT( "hud_scope_crosshair_size" ) + 0.5f );
+	if( iExplicitSize > 0 )
+	{
+		return iExplicitSize;
+	}
+
+	float flScale = CVAR_GET_FLOAT( "hud_scope_crosshair_scale" );
+	if( flScale <= 0.0f )
+	{
+		flScale = 1.0f;
+	}
+	if( flScale > 4.0f )
+	{
+		flScale = 4.0f;
+	}
+
+	return Q_max( 1, (int)( (float)ScreenHeight * SCOPE_CROSSHAIR_SCREEN_FRACTION * flScale + 0.5f ) + SCOPE_CROSSHAIR_FIT_PADDING );
+}
+
+static void CrosshairComputeScopeOverlayRect( const WEAPON *pWeapon, int& x, int& y, int& width, int& height )
+{
+	x = ScreenWidth / 2;
+	y = ScreenHeight / 2;
+	width = 0;
+	height = 0;
+
+	if( !pWeapon )
+	{
+		return;
+	}
+
+	const int sourceWidth = WeaponHudSpriteWidth( pWeapon->rcZoomedCrosshair, pWeapon->rcZoomedCrosshairLogical );
+	const int sourceHeight = WeaponHudSpriteHeight( pWeapon->rcZoomedCrosshair, pWeapon->rcZoomedCrosshairLogical );
+	const int maxDimension = CrosshairGetScopeCrosshairMaxDimension();
+
+	if( sourceWidth <= 0 || sourceHeight <= 0 || maxDimension <= 0 )
+	{
+		return;
+	}
+
+	if( sourceWidth >= sourceHeight )
+	{
+		width = maxDimension;
+		height = Q_max( 1, ( sourceHeight * maxDimension + ( sourceWidth / 2 ) ) / sourceWidth );
+	}
+	else
+	{
+		height = maxDimension;
+		width = Q_max( 1, ( sourceWidth * maxDimension + ( sourceHeight / 2 ) ) / sourceHeight );
+	}
+
+	x = ( ScreenWidth - width ) / 2;
+	y = ( ScreenHeight - height ) / 2;
+}
+
+static void CrosshairDrawScopeOverlay( WEAPON *pWeapon )
+{
+	if( !CrosshairShouldUseScopeOverlay( pWeapon ) )
+	{
+		return;
+	}
+
+	float flBlend = g_flSniperAdsBlend;
+	if( flBlend <= 0.0f )
+	{
+		return;
+	}
+	if( flBlend > 1.0f )
+	{
+		flBlend = 1.0f;
+	}
+
+	int x, y, width, height;
+	CrosshairComputeScopeOverlayRect( pWeapon, x, y, width, height );
+	if( width <= 0 || height <= 0 )
+	{
+		return;
+	}
+
+	const int alpha = (int)( flBlend * 255.0f + 0.5f );
+	if( alpha <= 0 )
+	{
+		return;
+	}
+
+	int r = 255;
+	int g = 255;
+	int b = 255;
+	if( gHUD.m_iHideHUDDisplay & HIDEHUD_NOHEV )
+	{
+		g = 16;
+		b = 16;
+	}
+
+	DrawWeaponHudSprite(
+		pWeapon->hZoomedCrosshair,
+		pWeapon->rcZoomedCrosshair,
+		pWeapon->rcZoomedCrosshairLogical,
+		pWeapon->bZoomedCrosshairPreserveColor,
+		x,
+		y,
+		r,
+		g,
+		b,
+		alpha,
+		width,
+		height );
 }
 
 static int ComputeScaledSpriteHeightForWidth( int spriteWidth, int spriteHeight, int targetWidth )
@@ -1128,6 +1237,8 @@ int CHudAmmo::Init( void )
 	CVAR_CREATE( "hud_crosshair_bar_opacity", CROSSHAIR_BAR_OPACITY_DEFAULT, FCVAR_ARCHIVE );
 	CVAR_CREATE( "hud_crosshair_dot_gap_threshold", CROSSHAIR_DOT_GAP_THRESHOLD_DEFAULT, FCVAR_ARCHIVE );
 	CVAR_CREATE( "hud_crosshair_dot_size", CROSSHAIR_DOT_SIZE_DEFAULT, FCVAR_ARCHIVE );
+	CVAR_CREATE( "hud_scope_crosshair_scale", SCOPE_CROSSHAIR_SCALE_DEFAULT, FCVAR_ARCHIVE );
+	CVAR_CREATE( "hud_scope_crosshair_size", SCOPE_CROSSHAIR_SIZE_DEFAULT, FCVAR_ARCHIVE );
 
 	m_iFlags |= HUD_ACTIVE; //!!!
 
@@ -1324,13 +1435,19 @@ void CHudAmmo::DrawCrosshairOverlay( void )
 {
 	if( ( gHUD.m_iHideHUDDisplay & ( HIDEHUD_WEAPONS | HIDEHUD_ALL ) ) || !m_pWeapon )
 	{
-		CrosshairUpdateEngineOverlay( NULL );
+		CrosshairClearEngineOverlay();
 		return;
 	}
 
-	CrosshairUpdateEngineOverlay( m_pWeapon );
+	CrosshairClearEngineOverlay();
 
-	if( CrosshairWeaponUsesDynamicSpread( m_pWeapon->iId ) && !CrosshairShouldUseScopeOverlay( m_pWeapon ) )
+	if( CrosshairShouldUseScopeOverlay( m_pWeapon ) )
+	{
+		CrosshairDrawScopeOverlay( m_pWeapon );
+		return;
+	}
+
+	if( CrosshairWeaponUsesDynamicSpread( m_pWeapon->iId ) )
 	{
 		const float flNow = CrosshairGetTime();
 		const float flSpread = GetWeaponSpread( m_pWeapon->iId, flNow );
@@ -1564,7 +1681,7 @@ int CHudAmmo::MsgFunc_CurWeapon( const char *pszName, int iSize, void *pbuf )
 
 	m_pWeapon = pWeapon;
 
-	CrosshairUpdateEngineOverlay( m_pWeapon );
+	CrosshairClearEngineOverlay();
 
 	m_fFade = 200.0f; //!!!
 	m_iFlags |= HUD_ACTIVE;
