@@ -1037,19 +1037,18 @@ public:
 	void Spawn();
 	void Precache();
 	int iItemSlot() { return 1; }
-	void EXPORT SwingAgain();
+	void EXPORT SwingImpact();
 	void EXPORT Smack();
 	int GetItemInfo( ItemInfo *p );
 	int AddToPlayer( CBasePlayer *pPlayer );
 
 	void PrimaryAttack();
-	int Swing( int fFirst );
+	void Swing();
 	BOOL Deploy();
 	void Holster( int skiplocal = 0 );
 #if CROWBAR_IDLE_ANIM
 	void WeaponIdle();
 #endif
-	int m_iSwing;
 	TraceResult m_trHit;
 
 	virtual BOOL UseDecrement()

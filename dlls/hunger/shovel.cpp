@@ -24,6 +24,11 @@
 
 #define	SHOVEL_BODYHIT_VOLUME 128
 #define	SHOVEL_WALLHIT_VOLUME 512
+#define	SHOVEL_DRAW_INTERVAL ( 50.0f / 30.0f )
+#define	SHOVEL_ATTACK_INTERVAL ( 80.0f / 30.0f )
+#define	SHOVEL_ATTACK_DAMAGE_DELAY ( 30.0f / 30.0f )
+#define	SHOVEL_DAMAGE_SCALE 3.0f
+#define	SHOVEL_RANGE 56.0f
 
 extern void FindHullIntersection( const Vector &vecSrc, TraceResult &tr, float *mins, float *maxs, edict_t *pEntity );
 
@@ -31,17 +36,10 @@ LINK_ENTITY_TO_CLASS( weapon_th_shovel, CWeaponEinarShovel )
 
 enum shovel_e
 {
-	SHOVEL_IDLE = 0,
-	SHOVEL_DRAW,
-	SHOVEL_HOLSTER,
-	SHOVEL_ATTACK1HIT,
-	SHOVEL_ATTACK1MISS,
-	SHOVEL_ATTACK2MISS,
-	SHOVEL_ATTACK2HIT,
-	SHOVEL_ATTACK3MISS,
-	SHOVEL_ATTACK3HIT,
-	SHOVEL_IDLE2,
-	SHOVEL_IDLE3
+	SHOVEL_DRAW = 0,
+	SHOVEL_ATTACK,
+	SHOVEL_IDLE,
+	SHOVEL_HOLSTER
 };
 
 void CWeaponEinarShovel::Spawn()
@@ -59,18 +57,18 @@ void CWeaponEinarShovel::Precache()
 	PRECACHE_MODEL( "models/v_shovel.mdl" );
 	PRECACHE_MODEL( "models/w_shovel.mdl" );
 	PRECACHE_MODEL( "models/p_shovel.mdl" );
-/*
+
+	PRECACHE_SOUND( "weapons/sledgehammer/sledgehammer_grab.wav" );
+	PRECACHE_SOUND( "weapons/sledgehammer/sledgehammer_swing.wav" );
 	PRECACHE_SOUND( "weapons/cbar_hit1.wav" );
 	PRECACHE_SOUND( "weapons/cbar_hit2.wav" );
 	PRECACHE_SOUND( "weapons/cbar_hitbod1.wav" );
 	PRECACHE_SOUND( "weapons/cbar_hitbod2.wav" );
 	PRECACHE_SOUND( "weapons/cbar_hitbod3.wav" );
-	PRECACHE_SOUND( "weapons/cbar_miss1.wav");
 
 	PRECACHE_SOUND( "kelly/cbar_hitkelly1.wav" );
 	PRECACHE_SOUND( "kelly/cbar_hitkelly2.wav" );
 	PRECACHE_SOUND( "kelly/cbar_hitkelly3.wav" );
-*/
 }
 
 int CWeaponEinarShovel::GetItemInfo( ItemInfo *p )
@@ -102,22 +100,37 @@ int CWeaponEinarShovel::AddToPlayer( CBasePlayer *pPlayer )
 
 BOOL CWeaponEinarShovel::Deploy()
 {
-	return DefaultDeploy( "models/v_shovel.mdl", "models/p_shovel.mdl", SHOVEL_DRAW, "crowbar" );
+	const BOOL result = DefaultDeploy( "models/v_shovel.mdl", "models/p_shovel.mdl", SHOVEL_DRAW, "crowbar" );
+	if( result )
+	{
+		m_pPlayer->m_flNextAttack = UTIL_WeaponTimeBase() + SHOVEL_DRAW_INTERVAL;
+#if CROWBAR_IDLE_ANIM
+		m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + SHOVEL_DRAW_INTERVAL;
+#endif
+	}
+	return result;
 }
 
 void CWeaponEinarShovel::Holster( int skiplocal /* = 0 */ )
 {
+	SetThink( NULL );
+	pev->nextthink = 0;
 	m_pPlayer->m_flNextAttack = UTIL_WeaponTimeBase() + 0.5f;
 	SendWeaponAnim( SHOVEL_HOLSTER );
 }
 
 void CWeaponEinarShovel::PrimaryAttack()
 {
-	if( !Swing( 1 ) )
-	{
-		SetThink( &CWeaponEinarShovel::SwingAgain );
-		pev->nextthink = gpGlobals->time + 0.1f;
-	}
+	SendWeaponAnim( SHOVEL_ATTACK );
+	m_pPlayer->SetAnimation( PLAYER_ATTACK1 );
+
+	m_flNextPrimaryAttack = UTIL_WeaponTimeBase() + SHOVEL_ATTACK_INTERVAL;
+#if CROWBAR_IDLE_ANIM
+	m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + SHOVEL_ATTACK_INTERVAL;
+#endif
+
+	SetThink( &CWeaponEinarShovel::SwingImpact );
+	pev->nextthink = gpGlobals->time + SHOVEL_ATTACK_DAMAGE_DELAY;
 }
 
 void CWeaponEinarShovel::Smack()
@@ -125,20 +138,18 @@ void CWeaponEinarShovel::Smack()
 	DecalGunshot( &m_trHit, BULLET_PLAYER_CROWBAR );
 }
 
-void CWeaponEinarShovel::SwingAgain()
+void CWeaponEinarShovel::SwingImpact()
 {
-	Swing( 0 );
+	Swing();
 }
 
-int CWeaponEinarShovel::Swing( int fFirst )
+void CWeaponEinarShovel::Swing()
 {
-	int fDidHit = FALSE;
-
 	TraceResult tr;
 
 	UTIL_MakeVectors( m_pPlayer->pev->v_angle );
 	Vector vecSrc = m_pPlayer->GetGunPosition();
-	Vector vecEnd = vecSrc + gpGlobals->v_forward * 32;
+	Vector vecEnd = vecSrc + gpGlobals->v_forward * SHOVEL_RANGE;
 
 	UTIL_TraceLine( vecSrc, vecEnd, dont_ignore_monsters, ENT( m_pPlayer->pev ), &tr );
 
@@ -157,57 +168,11 @@ int CWeaponEinarShovel::Swing( int fFirst )
 		}
 	}
 #endif
-	if( tr.flFraction >= 1.0f )
+	if( tr.flFraction < 1.0f )
 	{
-		if( fFirst )
-		{
-			// miss
-			if( RANDOM_FLOAT( 0.0f, 1.0f ) <= 0.25f )
-				++m_iSwing;
-			switch( ( m_iSwing++ ) % 2 )
-			{
-			case 0:
-				SendWeaponAnim( SHOVEL_ATTACK1MISS );
-				break;
-			case 1:
-				SendWeaponAnim( SHOVEL_ATTACK2MISS );
-				break;  
-			/*case 2:
-				SendWeaponAnim( SHOVEL_ATTACK3MISS );
-				break;*/
-                        }
-			m_flNextPrimaryAttack = UTIL_WeaponTimeBase() + 0.5f;
-
-			// player "shoot" animation
-			m_pPlayer->SetAnimation( PLAYER_ATTACK1 );
-#if CROWBAR_IDLE_ANIM
-			m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + UTIL_SharedRandomFloat( m_pPlayer->random_seed, 10, 15 );
-#endif
-			EMIT_SOUND_DYN( ENT( m_pPlayer->pev ), CHAN_WEAPON, "weapons/cbar_miss1.wav", 1, ATTN_NORM, 0, 94 + RANDOM_LONG( 0, 0xF ) );
-		}
-	}
-	else
-	{
-		// switch ( ( ( m_iSwing++ ) % 2 ) + 1 )
-		switch( RANDOM_LONG( 0, 2 ) )
-		{
-		case 0:
-			SendWeaponAnim(	SHOVEL_ATTACK1HIT );
-			break;
-		case 1:
-			SendWeaponAnim(	SHOVEL_ATTACK2HIT );
-			break;
-		case 2:
-			SendWeaponAnim(	SHOVEL_ATTACK3HIT );
-			break;
-		}
-
-		// player "shoot" animation
-		m_pPlayer->SetAnimation( PLAYER_ATTACK1 );
 #if !CLIENT_DLL
 
 		// hit
-		fDidHit = TRUE;
 		CBaseEntity *pEntity = CBaseEntity::Instance( tr.pHit );
 
 		// play thwack, smack, or dong sound
@@ -224,16 +189,12 @@ int CWeaponEinarShovel::Swing( int fFirst )
 				// more damage in multiplayer
 				flDmg = gSkillData.plrDmgCrowbar * 1.6f;
 			}
-			else if( m_flNextPrimaryAttack + 1.0f < UTIL_WeaponTimeBase() )
-			{
-				// first swing does full damage
-				flDmg = gSkillData.plrDmgCrowbar * 1.2f;
-			}
 			else
 			{
-				// subsequent swings do half
-				flDmg = gSkillData.plrDmgCrowbar * 0.6f;
+				// Slow shovel swings always use their full damage.
+				flDmg = gSkillData.plrDmgCrowbar * 1.2f;
 			}
+			flDmg *= SHOVEL_DAMAGE_SCALE;
 			pEntity->TraceAttack( m_pPlayer->pev, flDmg, gpGlobals->v_forward, &tr, DMG_CLUB );
 			ApplyMultiDamage( m_pPlayer->pev, m_pPlayer->pev );
 
@@ -275,7 +236,7 @@ int CWeaponEinarShovel::Swing( int fFirst )
 
 				m_pPlayer->m_iWeaponVolume = SHOVEL_BODYHIT_VOLUME;
 				if( !pEntity->IsAlive() )
-					return TRUE;
+					return;
 				else
 					flVol = 0.1f;
 
@@ -315,15 +276,10 @@ int CWeaponEinarShovel::Swing( int fFirst )
 
 		m_pPlayer->m_iWeaponVolume = flVol * SHOVEL_WALLHIT_VOLUME;
 #endif
-		m_flNextPrimaryAttack = UTIL_WeaponTimeBase() + 0.25f;
 
 		SetThink( &CWeaponEinarShovel::Smack );
-		pev->nextthink = UTIL_WeaponTimeBase() + 0.2f;
+		pev->nextthink = gpGlobals->time + 0.2f;
 	}
-#if CROWBAR_IDLE_ANIM
-	m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + UTIL_SharedRandomFloat( m_pPlayer->random_seed, 10, 15 );
-#endif
-	return fDidHit;
 }
 
 #if CROWBAR_IDLE_ANIM
@@ -331,27 +287,8 @@ void CWeaponEinarShovel::WeaponIdle( void )
 {
 	if( m_flTimeWeaponIdle < UTIL_WeaponTimeBase() )
 	{
-		int iAnim;
-		float flRand = UTIL_SharedRandomFloat( m_pPlayer->random_seed, 0, 1 );
-		if( flRand > 0.9f )
-		{
-			iAnim = SHOVEL_IDLE2;
-			m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 160.0f / 30.0f;
-		}
-		else
-		{
-			if( flRand > 0.5f )
-			{
-				iAnim = SHOVEL_IDLE;
-				m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 70.0f / 30.0f;
-			}
-			else
-			{
-				iAnim = SHOVEL_IDLE3;
-				m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 160.0f / 30.0f;
-			}
-		}
-		SendWeaponAnim( iAnim );
+		SendWeaponAnim( SHOVEL_IDLE );
+		m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + UTIL_SharedRandomFloat( m_pPlayer->random_seed, 10, 15 );
 	}
 }
 #endif
