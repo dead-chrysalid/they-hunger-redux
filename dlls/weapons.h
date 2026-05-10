@@ -555,7 +555,14 @@ public:
 #if CROWBAR_IDLE_ANIM
 	void WeaponIdle();
 #endif
+#if !CLIENT_DLL
+	int Save( CSave &save );
+	int Restore( CRestore &restore );
+	static TYPEDESCRIPTION m_SaveData[];
+#endif
 	int m_iSwing;
+	BOOL m_fPlayFirstDraw;
+	BOOL m_fCanFidget;
 	TraceResult m_trHit;
 
 	virtual BOOL UseDecrement( void )

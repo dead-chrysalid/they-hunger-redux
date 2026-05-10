@@ -1817,6 +1817,15 @@ TYPEDESCRIPTION	CSatchel::m_SaveData[] =
 
 IMPLEMENT_SAVERESTORE( CSatchel, CBasePlayerWeapon )
 
+TYPEDESCRIPTION	CCrowbar::m_SaveData[] =
+{
+	DEFINE_FIELD( CCrowbar, m_iSwing, FIELD_INTEGER ),
+	DEFINE_FIELD( CCrowbar, m_fPlayFirstDraw, FIELD_BOOLEAN ),
+	DEFINE_FIELD( CCrowbar, m_fCanFidget, FIELD_BOOLEAN ),
+};
+
+IMPLEMENT_SAVERESTORE( CCrowbar, CBasePlayerWeapon )
+
 TYPEDESCRIPTION	CPython::m_SaveData[] =
 {
 	DEFINE_FIELD( CPython, m_flSoundDelay, FIELD_TIME ),

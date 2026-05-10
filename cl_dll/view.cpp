@@ -433,22 +433,23 @@ static float V_GetViewModelSwayScale( const cl_entity_t *view )
 	const char *pViewmodelName = ( view && view->model && view->model->name ) ? view->model->name : "";
 
 	if( !stricmp( pViewmodelName, "models/v_9mmhandgun.mdl" ) )
-		return 0.7f;
+		return 0.8f;
 	if( !stricmp( pViewmodelName, "models/v_taurus.mdl" ) ||
 		!stricmp( pViewmodelName, "models/v_357.mdl" ) )
-		return 0.7f;
+		return 0.8f;
 	if( !stricmp( pViewmodelName, "models/v_ap9.mdl" ) )
 		return 0.6f;
 	if( !stricmp( pViewmodelName, "models/v_9mmar.mdl" ) )
 		return 1.0f;
 	if( !stricmp( pViewmodelName, "models/v_shotgun.mdl" ) )
-		return 1.6f;
+		return 1.8f;
 	if( !stricmp( pViewmodelName, "models/v_hkg36.mdl" ) ||
 		!stricmp( pViewmodelName, "models/v_mosin.mdl" ) ||
 		!stricmp( pViewmodelName, "models/v_crossbow.mdl" ) )
 		return 1.25f;
-	if( !stricmp( pViewmodelName, "models/v_crowbar.mdl" ) ||
-		!stricmp( pViewmodelName, "models/v_shovel.mdl" ) ||
+	if( !stricmp( pViewmodelName, "models/v_crowbar.mdl" ) )
+		return 0.6f;
+	if( !stricmp( pViewmodelName, "models/v_shovel.mdl" ) ||
 		!stricmp( pViewmodelName, "models/v_tfc_spanner.mdl" ) )
 		return 1.0f;
 	if( !stricmp( pViewmodelName, "models/v_grenade.mdl" ) ||

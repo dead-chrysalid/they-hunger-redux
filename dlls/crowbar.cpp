@@ -24,6 +24,13 @@
 
 #define	CROWBAR_BODYHIT_VOLUME 128
 #define	CROWBAR_WALLHIT_VOLUME 512
+#define CROWBAR_RANGE 48.0f
+#define CROWBAR_DAMAGE_SCALE 1.3f
+#define CROWBAR_DRAW_INTERVAL 1.0f
+#define CROWBAR_FIRST_DRAW_INTERVAL 2.5f
+#define CROWBAR_ATTACK_INTERVAL 0.95f
+#define CROWBAR_ATTACK_DAMAGE_DELAY ( 14.0f / 38.0f )
+#define CROWBAR_FIDGET_INTERVAL 5.0f
 
 LINK_ENTITY_TO_CLASS( weapon_crowbar, CCrowbar )
 
@@ -32,18 +39,12 @@ enum crowbar_e
 	CROWBAR_IDLE = 0,
 	CROWBAR_DRAW,
 	CROWBAR_HOLSTER,
-	CROWBAR_ATTACK1HIT,
-	CROWBAR_ATTACK1MISS,
-	CROWBAR_ATTACK2MISS,
-	CROWBAR_ATTACK2HIT,
-	CROWBAR_ATTACK3MISS,
-#if !CROWBAR_IDLE_ANIM	
-	CROWBAR_ATTACK3HIT
-#else
-	CROWBAR_ATTACK3HIT,
-	CROWBAR_IDLE2,
-	CROWBAR_IDLE3
-#endif
+	CROWBAR_ATTACK1,
+	CROWBAR_ATTACK2,
+	CROWBAR_FIDGET1,
+	CROWBAR_FIDGET2,
+	CROWBAR_FIDGET3,
+	CROWBAR_DRAW_FIRST
 };
 
 void CCrowbar::Spawn()
@@ -52,6 +53,9 @@ void CCrowbar::Spawn()
 	m_iId = WEAPON_CROWBAR;
 	SET_MODEL( ENT( pev ), "models/w_crowbar.mdl" );
 	m_iClip = -1;
+	m_iSwing = 0;
+	m_fPlayFirstDraw = FALSE;
+	m_fCanFidget = FALSE;
 
 	FallInit();// get ready to fall down.
 }
@@ -91,6 +95,9 @@ int CCrowbar::AddToPlayer( CBasePlayer *pPlayer )
 {
 	if( CBasePlayerWeapon::AddToPlayer( pPlayer ) )
 	{
+		m_fPlayFirstDraw = TRUE;
+		m_fCanFidget = FALSE;
+
 		MESSAGE_BEGIN( MSG_ONE, gmsgWeapPickup, NULL, pPlayer->pev );
 			WRITE_BYTE( m_iId );
 		MESSAGE_END();
@@ -101,11 +108,29 @@ int CCrowbar::AddToPlayer( CBasePlayer *pPlayer )
 
 BOOL CCrowbar::Deploy()
 {
-	return DefaultDeploy( "models/v_crowbar.mdl", "models/p_crowbar.mdl", CROWBAR_DRAW, "crowbar" );
+	const BOOL fFirstDraw = m_fPlayFirstDraw;
+	const int iAnim = fFirstDraw ? CROWBAR_DRAW_FIRST : CROWBAR_DRAW;
+	const float flDeployTime = fFirstDraw ? CROWBAR_FIRST_DRAW_INTERVAL : CROWBAR_DRAW_INTERVAL;
+	const BOOL result = DefaultDeploy( "models/v_crowbar.mdl", "models/p_crowbar.mdl", iAnim, "crowbar" );
+
+	if( result )
+	{
+		m_fPlayFirstDraw = FALSE;
+		m_fCanFidget = FALSE;
+		m_pPlayer->m_flNextAttack = UTIL_WeaponTimeBase() + flDeployTime;
+#if CROWBAR_IDLE_ANIM
+		m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + flDeployTime;
+#endif
+	}
+
+	return result;
 }
 
 void CCrowbar::Holster( int skiplocal /* = 0 */ )
 {
+	SetThink( NULL );
+	pev->nextthink = 0;
+	m_fCanFidget = FALSE;
 	m_pPlayer->m_flNextAttack = UTIL_WeaponTimeBase() + 0.5f;
 	SendWeaponAnim( CROWBAR_HOLSTER );
 }
@@ -156,13 +181,19 @@ void FindHullIntersection( const Vector &vecSrc, TraceResult &tr, float *mins, f
 
 void CCrowbar::PrimaryAttack()
 {
-	if( !Swing( 1 ) )
-	{
-#if !CLIENT_DLL
-		SetThink( &CCrowbar::SwingAgain );
-		pev->nextthink = gpGlobals->time + 0.1f;
+	SendWeaponAnim( ( m_iSwing++ & 1 ) ? CROWBAR_ATTACK2 : CROWBAR_ATTACK1 );
+	m_pPlayer->SetAnimation( PLAYER_ATTACK1 );
+
+	m_flNextPrimaryAttack = UTIL_WeaponTimeBase() + CROWBAR_ATTACK_INTERVAL;
+#if CROWBAR_IDLE_ANIM
+	m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + CROWBAR_ATTACK_INTERVAL;
 #endif
-	}
+	m_fCanFidget = FALSE;
+
+#if !CLIENT_DLL
+	SetThink( &CCrowbar::SwingAgain );
+	pev->nextthink = gpGlobals->time + CROWBAR_ATTACK_DAMAGE_DELAY;
+#endif
 }
 
 void CCrowbar::Smack()
@@ -175,7 +206,7 @@ void CCrowbar::SwingAgain( void )
 	Swing( 0 );
 }
 
-int CCrowbar::Swing( int fFirst )
+int CCrowbar::Swing( int /*fFirst*/ )
 {
 	int fDidHit = FALSE;
 
@@ -183,7 +214,7 @@ int CCrowbar::Swing( int fFirst )
 
 	UTIL_MakeVectors( m_pPlayer->pev->v_angle );
 	Vector vecSrc = m_pPlayer->GetGunPosition();
-	Vector vecEnd = vecSrc + gpGlobals->v_forward * 32.0f;
+	Vector vecEnd = vecSrc + gpGlobals->v_forward * CROWBAR_RANGE;
 
 	UTIL_TraceLine( vecSrc, vecEnd, dont_ignore_monsters, ENT( m_pPlayer->pev ), &tr );
 
@@ -205,48 +236,10 @@ int CCrowbar::Swing( int fFirst )
 
 	if( tr.flFraction >= 1.0f )
 	{
-		if( fFirst )
-		{
-			// miss
-			switch( ( m_iSwing++ ) % 3 )
-			{
-			case 0:
-				SendWeaponAnim( CROWBAR_ATTACK1MISS );
-				break;
-			case 1:
-				SendWeaponAnim( CROWBAR_ATTACK2MISS );
-				break;
-			case 2:
-				SendWeaponAnim( CROWBAR_ATTACK3MISS );
-				break;
-			}
-			m_flNextPrimaryAttack = UTIL_WeaponTimeBase() + 0.5f;
-			EMIT_SOUND_DYN( ENT( m_pPlayer->pev ), CHAN_WEAPON, "weapons/cbar_miss1.wav", 1, ATTN_NORM, 0, 94 + RANDOM_LONG( 0, 0xF ) );
-#if CROWBAR_IDLE_ANIM
-			m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + UTIL_SharedRandomFloat( m_pPlayer->random_seed, 10, 15 );
-#endif
-			// player "shoot" animation
-			m_pPlayer->SetAnimation( PLAYER_ATTACK1 );
-		}
+		EMIT_SOUND_DYN( ENT( m_pPlayer->pev ), CHAN_WEAPON, "weapons/cbar_miss1.wav", 1, ATTN_NORM, 0, 94 + RANDOM_LONG( 0, 0xF ) );
 	}
 	else
 	{
-		switch( ( ( m_iSwing++ ) % 2 ) + 1 )
-		{
-		case 0:
-			SendWeaponAnim( CROWBAR_ATTACK1HIT );
-			break;
-		case 1:
-			SendWeaponAnim( CROWBAR_ATTACK2HIT );
-			break;
-		case 2:
-			SendWeaponAnim( CROWBAR_ATTACK3HIT );
-			break;
-		}
-
-		// player "shoot" animation
-		m_pPlayer->SetAnimation( PLAYER_ATTACK1 );
-
 #if !CLIENT_DLL
 		// hit
 		fDidHit = TRUE;
@@ -266,23 +259,11 @@ int CCrowbar::Swing( int fFirst )
 				// more damage in multiplayer
 				flDmg = gSkillData.plrDmgCrowbar * 1.4f;
 			}
-			// If building with the clientside weapon prediction system,
-			// UTIL_WeaponTimeBase() is always 0 and m_flNextPrimaryAttack is >= -1.0f, thus making
-			// m_flNextPrimaryAttack + 1 < UTIL_WeaponTimeBase() always evaluate to false.
-#if CLIENT_WEAPONS
-			else if( m_flNextPrimaryAttack + 1.0f == UTIL_WeaponTimeBase() )
-#else
-			else if( m_flNextPrimaryAttack + 1.0f < UTIL_WeaponTimeBase() )
-#endif
-			{
-				// first swing does full damage
-				flDmg = gSkillData.plrDmgCrowbar;
-			}
 			else
 			{
-				// subsequent swings do half
-				flDmg = gSkillData.plrDmgCrowbar * 0.5f;
+				flDmg = gSkillData.plrDmgCrowbar;
 			}
+			flDmg *= CROWBAR_DAMAGE_SCALE;
 
 			pEntity->TraceAttack( m_pPlayer->pev, flDmg, gpGlobals->v_forward, &tr, DMG_CLUB );
 			ApplyMultiDamage( m_pPlayer->pev, m_pPlayer->pev );
@@ -327,9 +308,6 @@ int CCrowbar::Swing( int fFirst )
 
 				if( !pEntity->IsAlive() )
 				{
-#if CROWBAR_FIX_RAPID_CROWBAR
-					m_flNextPrimaryAttack = UTIL_WeaponTimeBase() + 0.25f;
-#endif
 					return TRUE;
 				}
 				else
@@ -374,11 +352,7 @@ int CCrowbar::Swing( int fFirst )
 		SetThink( &CCrowbar::Smack );
 		pev->nextthink = gpGlobals->time + 0.2f;
 #endif
-		m_flNextPrimaryAttack = UTIL_WeaponTimeBase() + 0.25f;
 	}
-#if CROWBAR_IDLE_ANIM
-	m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + UTIL_SharedRandomFloat( m_pPlayer->random_seed, 10, 15 );
-#endif
 	return fDidHit;
 }
 
@@ -387,27 +361,29 @@ void CCrowbar::WeaponIdle( void )
 {
 	if( m_flTimeWeaponIdle < UTIL_WeaponTimeBase() )
 	{
-		int iAnim;
-		float flRand = UTIL_SharedRandomFloat( m_pPlayer->random_seed, 0, 1 );
-		if( flRand > 0.9f )
+		if( !m_fCanFidget )
 		{
-			iAnim = CROWBAR_IDLE2;
-			m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 160.0f / 30.0f;
+			SendWeaponAnim( CROWBAR_IDLE );
+			m_fCanFidget = TRUE;
+			m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + UTIL_SharedRandomFloat( m_pPlayer->random_seed, 8.0f, 14.0f );
+			return;
 		}
-		else
+
+		switch( RANDOM_LONG( 0, 2 ) )
 		{
-			if( flRand > 0.5f )
-			{
-				iAnim = CROWBAR_IDLE;
-				m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 70.0f / 25.0f;
-			}
-			else
-			{
-				iAnim = CROWBAR_IDLE3;
-				m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 160.0f / 30.0f;
-			}
+		case 0:
+			SendWeaponAnim( CROWBAR_FIDGET1 );
+			break;
+		case 1:
+			SendWeaponAnim( CROWBAR_FIDGET2 );
+			break;
+		case 2:
+			SendWeaponAnim( CROWBAR_FIDGET3 );
+			break;
 		}
-		SendWeaponAnim( iAnim );
+
+		m_fCanFidget = FALSE;
+		m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + CROWBAR_FIDGET_INTERVAL;
 	}
 }
 #endif
