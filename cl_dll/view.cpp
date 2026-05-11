@@ -433,10 +433,10 @@ static float V_GetViewModelSwayScale( const cl_entity_t *view )
 	const char *pViewmodelName = ( view && view->model && view->model->name ) ? view->model->name : "";
 
 	if( !stricmp( pViewmodelName, "models/v_9mmhandgun.mdl" ) )
-		return 0.85f;
+		return 0.8f;
 	if( !stricmp( pViewmodelName, "models/v_taurus.mdl" ) ||
 		!stricmp( pViewmodelName, "models/v_357.mdl" ) )
-		return 0.85f;
+		return 0.8f;
 	if( !stricmp( pViewmodelName, "models/v_ap9.mdl" ) )
 		return 0.7f;
 	if( !stricmp( pViewmodelName, "models/v_9mmar.mdl" ) )
