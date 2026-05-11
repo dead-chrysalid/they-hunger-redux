@@ -112,8 +112,8 @@ extern Vector   dead_viewangles;
 #define PYTHON_ADS_VIEWMODEL_YAW	2.55f
 #define PYTHON_ADS_VIEWMODEL_ROLL	4.0f
 
-#define SHOTGUN_ADS_VIEWMODEL_X		1.0f
-#define SHOTGUN_ADS_VIEWMODEL_Y		-5.5f
+#define SHOTGUN_ADS_VIEWMODEL_X		3.0f
+#define SHOTGUN_ADS_VIEWMODEL_Y		-4.5f
 #define SHOTGUN_ADS_VIEWMODEL_Z		2.0f
 #define SHOTGUN_ADS_VIEWMODEL_PITCH	0.0f
 #define SHOTGUN_ADS_VIEWMODEL_YAW	0.0f
@@ -433,12 +433,12 @@ static float V_GetViewModelSwayScale( const cl_entity_t *view )
 	const char *pViewmodelName = ( view && view->model && view->model->name ) ? view->model->name : "";
 
 	if( !stricmp( pViewmodelName, "models/v_9mmhandgun.mdl" ) )
-		return 0.8f;
+		return 0.85f;
 	if( !stricmp( pViewmodelName, "models/v_taurus.mdl" ) ||
 		!stricmp( pViewmodelName, "models/v_357.mdl" ) )
-		return 0.8f;
+		return 0.85f;
 	if( !stricmp( pViewmodelName, "models/v_ap9.mdl" ) )
-		return 0.6f;
+		return 0.7f;
 	if( !stricmp( pViewmodelName, "models/v_9mmar.mdl" ) )
 		return 1.0f;
 	if( !stricmp( pViewmodelName, "models/v_shotgun.mdl" ) )
