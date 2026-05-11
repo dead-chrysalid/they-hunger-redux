@@ -35,8 +35,8 @@ const int PICKUP_HISTORY_WIDGET_WIDTH = 225;
 const int PICKUP_HISTORY_ITEM_HEIGHT = 40;
 const int PICKUP_HISTORY_WEAPON_HEIGHT = 58;
 const int PICKUP_HISTORY_WIDGET_HEIGHT = PICKUP_HISTORY_WEAPON_HEIGHT * MAX_HISTORY;
-const int PICKUP_HISTORY_ICON_PADDING_X = 0;
-const int PICKUP_HISTORY_ITEM_ICON_SIZE = 40;
+const int PICKUP_HISTORY_ICON_PADDING_X = 4;
+const int PICKUP_HISTORY_ITEM_ICON_SIZE = 36;
 const int PICKUP_HISTORY_ITEM_AMOUNT_X = 46;
 const int PICKUP_HISTORY_ITEM_NAME_GAP = 12;
 const int PICKUP_HISTORY_BACKGROUND_ALPHA = 240;
@@ -319,7 +319,7 @@ int DrawPickupText( const char *text, int x, int y, int maxX, int recordHeight, 
 
 	textWidth = MeasureHudTTFString( drawText, &textHeight );
 	const int textY = y + Q_max( 0, ( recordHeight - textHeight ) / 2 );
-	const int textColor = ScaleAlpha( 255, (float)alpha / 255.0f );
+	const int textColor = ScaleAlpha( 196, (float)alpha / 196.0f );
 	const int drawnWidth = DrawHudTTFString( x, textY, drawText, textColor, textColor, textColor );
 
 	return x + Q_max( drawnWidth, textWidth );

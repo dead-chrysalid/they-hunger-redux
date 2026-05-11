@@ -52,6 +52,10 @@ struct WEAPON
 	wrect_t rcMenuIcon;
 	wrect_t rcMenuIconLogical;
 	int bMenuIconPreserveColor;
+	HSPRITE hMenuShadow;
+	wrect_t rcMenuShadow;
+	wrect_t rcMenuShadowLogical;
+	int bMenuShadowPreserveColor;
 	HSPRITE	hAmmo;
 	wrect_t rcAmmo;
 	wrect_t rcAmmoLogical;
