@@ -30,7 +30,8 @@
 #define CROWBAR_FIRST_DRAW_INTERVAL 2.5f
 #define CROWBAR_ATTACK_INTERVAL 0.95f
 #define CROWBAR_ATTACK_DAMAGE_DELAY ( 14.0f / 38.0f )
-#define CROWBAR_FIDGET_INTERVAL 5.0f
+#define CROWBAR_FIDGET_INTERVAL_MIN 2.0f
+#define CROWBAR_FIDGET_INTERVAL_MAX 3.0f
 
 LINK_ENTITY_TO_CLASS( weapon_crowbar, CCrowbar )
 
@@ -365,7 +366,7 @@ void CCrowbar::WeaponIdle( void )
 		{
 			SendWeaponAnim( CROWBAR_IDLE );
 			m_fCanFidget = TRUE;
-			m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + UTIL_SharedRandomFloat( m_pPlayer->random_seed, 8.0f, 14.0f );
+			m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + UTIL_SharedRandomFloat( m_pPlayer->random_seed, CROWBAR_FIDGET_INTERVAL_MIN, CROWBAR_FIDGET_INTERVAL_MAX );
 			return;
 		}
 
@@ -382,8 +383,7 @@ void CCrowbar::WeaponIdle( void )
 			break;
 		}
 
-		m_fCanFidget = FALSE;
-		m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + CROWBAR_FIDGET_INTERVAL;
+		m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + UTIL_SharedRandomFloat( m_pPlayer->random_seed, CROWBAR_FIDGET_INTERVAL_MIN, CROWBAR_FIDGET_INTERVAL_MAX );
 	}
 }
 #endif
