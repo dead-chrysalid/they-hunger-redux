@@ -722,6 +722,7 @@ public:
 private:
 	BOOL m_fInADS;
 	BOOL m_fADSMoveSlowApplied;
+	BOOL m_fReloadExitRequested;
 	float m_flADSOldMaxSpeed;
 	
 	unsigned short m_usDoubleFire;
@@ -1243,6 +1244,7 @@ public:
 private:
 	BOOL m_fInADS;
 	BOOL m_fADSMoveSlowApplied;
+	BOOL m_fReloadExitRequested;
 	float m_flADSOldMaxSpeed;
 	int m_fInZoom;
 	float m_flNextReload;

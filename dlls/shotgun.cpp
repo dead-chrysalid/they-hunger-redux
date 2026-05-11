@@ -50,6 +50,7 @@ void CShotgun::Spawn()
 	m_iId = WEAPON_SHOTGUN;
 	m_fInADS = FALSE;
 	m_fADSMoveSlowApplied = FALSE;
+	m_fReloadExitRequested = FALSE;
 	m_flADSOldMaxSpeed = 0.0f;
 	ResetSpread();
 	SET_MODEL( ENT( pev ), "models/w_shotgun.mdl" );
@@ -117,6 +118,7 @@ int CShotgun::GetItemInfo( ItemInfo *p )
 BOOL CShotgun::Deploy()
 {
 	m_fInADS = FALSE;
+	m_fReloadExitRequested = FALSE;
 	if( m_pPlayer )
 	{
 		m_pPlayer->pev->fov = m_pPlayer->m_iFOV = 0;
@@ -136,6 +138,7 @@ void CShotgun::Holster( int skiplocal /*= 0*/ )
 
 	m_pPlayer->m_flNextAttack = UTIL_WeaponTimeBase() + 0.5f;
 	m_fInADS = FALSE;
+	m_fReloadExitRequested = FALSE;
 	if( m_fADSMoveSlowApplied )
 	{
 		m_pPlayer->pev->maxspeed = 0;
@@ -203,9 +206,14 @@ void CShotgun::PrimaryAttack()
 
 void CShotgun::SecondaryAttack( void )
 {
-	// Block ADS toggling while reloading (any phase)
-	if( m_fInSpecialReload != 0 || m_fInReload )
-		return;
+	if( m_fInSpecialReload != 0 || m_fInReload || CBasePlayerWeapon::m_fInReload )
+	{
+		m_fReloadExitRequested = FALSE;
+		m_fInSpecialReload = 0;
+		m_fInReload = FALSE;
+		CBasePlayerWeapon::m_fInReload = FALSE;
+		m_flNextReload = 0.0f;
+	}
 
 	if( !m_fInADS )
 	{
@@ -228,13 +236,11 @@ void CShotgun::SecondaryAttack( void )
 				m_fADSMoveSlowApplied = TRUE;
 			}
 		}
-		if( !m_fInSpecialReload && !m_fInReload )
-			SendWeaponAnim( SHOTGUN_IDLE );
+		SendWeaponAnim( SHOTGUN_IDLE );
 	}
 
 	m_flNextSecondaryAttack = UTIL_WeaponTimeBase() + 0.1f;
-	if( !m_fInSpecialReload && !m_fInReload )
-		m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 5.0f;
+	m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 5.0f;
 }
 
 void CShotgun::Reload( void )
@@ -297,6 +303,8 @@ void CShotgun::Reload( void )
 
 void CShotgun::ItemPostFrame( void )
 {
+	const BOOL bWasInsertingReload = ( m_fInSpecialReload == 2 );
+
 	if( m_pPlayer && ( m_pPlayer->pev->button & IN_RUN ) )
 	{
 		// Don't allow ADS activation attempts while sprint key is held.
@@ -346,7 +354,41 @@ void CShotgun::ItemPostFrame( void )
 		}
 	}
 
+	if( m_pPlayer && m_fInSpecialReload != 0 && ( m_pPlayer->pev->button & ( IN_ATTACK | IN_ATTACK2 ) ) )
+	{
+		m_fReloadExitRequested = TRUE;
+	}
+
+	if( m_pPlayer && m_fReloadExitRequested && m_fInSpecialReload != 0 )
+	{
+		if( m_fInSpecialReload == 1 && m_flTimeWeaponIdle <= UTIL_WeaponTimeBase() )
+		{
+			SendWeaponAnim( SHOTGUN_AFTER_RELOAD );
+			m_fInSpecialReload = 3;
+			m_flNextReload = 0.0f;
+			m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 0.6f;
+			m_flNextPrimaryAttack = m_flTimeWeaponIdle;
+			m_flNextSecondaryAttack = m_flTimeWeaponIdle;
+		}
+
+		m_pPlayer->pev->button &= ~( IN_ATTACK | IN_ATTACK2 | IN_RELOAD );
+	}
+
 	CBasePlayerWeapon::ItemPostFrame();
+
+	if( m_pPlayer && m_fReloadExitRequested && bWasInsertingReload && m_fInSpecialReload == 1 )
+	{
+		SendWeaponAnim( SHOTGUN_AFTER_RELOAD );
+		m_fInSpecialReload = 3;
+		m_flNextReload = 0.0f;
+		m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 0.6f;
+		m_flNextPrimaryAttack = m_flTimeWeaponIdle;
+		m_flNextSecondaryAttack = m_flTimeWeaponIdle;
+	}
+	else if( m_fInSpecialReload == 0 )
+	{
+		m_fReloadExitRequested = FALSE;
+	}
 }
 
 void CShotgun::WeaponIdle( void )

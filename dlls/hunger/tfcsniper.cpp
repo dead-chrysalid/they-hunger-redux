@@ -77,6 +77,7 @@ void CWeaponEinarTFCSniper::Spawn()
 
 	m_fInADS = FALSE;
 	m_fADSMoveSlowApplied = FALSE;
+	m_fReloadExitRequested = FALSE;
 	m_flADSOldMaxSpeed = 0.0f;
 	m_fInZoom = 0;
 	m_flNextReload = 0.0f;
@@ -109,6 +110,7 @@ BOOL CWeaponEinarTFCSniper::Deploy()
 	m_fInSpecialReload = 0;
 	m_fInADS = FALSE;
 	m_fInZoom = 0;
+	m_fReloadExitRequested = FALSE;
 	if( m_pPlayer )
 	{
 		m_pPlayer->pev->fov = m_pPlayer->m_iFOV = 0;
@@ -124,6 +126,7 @@ BOOL CWeaponEinarTFCSniper::Deploy()
 void CWeaponEinarTFCSniper::Holster( int skiplocal /* = 0 */ )
 {
 	m_fInReload = FALSE;// cancel any reload in progress.
+	m_fReloadExitRequested = FALSE;
 
 	if( !m_pPlayer )
 		return;
@@ -219,9 +222,13 @@ void CWeaponEinarTFCSniper::PrimaryAttack()
 
 void CWeaponEinarTFCSniper::SecondaryAttack()
 {
-	// Block ADS toggling while reloading (any phase)
 	if( m_fInSpecialReload != 0 || m_fInReload )
-		return;
+	{
+		m_fReloadExitRequested = FALSE;
+		m_fInSpecialReload = 0;
+		m_fInReload = FALSE;
+		m_flNextReload = 0.0f;
+	}
 
 	if( !m_fInADS )
 	{
@@ -314,6 +321,8 @@ void CWeaponEinarTFCSniper::Reload()
 
 void CWeaponEinarTFCSniper::ItemPostFrame()
 {
+	const BOOL bWasInsertingReload = ( m_fInSpecialReload == 2 );
+
 	if( m_pPlayer && ( m_pPlayer->pev->button & IN_RUN ) )
 	{
 		// Don't allow ADS activation attempts while sprint key is held.
@@ -365,7 +374,41 @@ void CWeaponEinarTFCSniper::ItemPostFrame()
 		}
 	}
 
+	if( m_pPlayer && m_fInSpecialReload != 0 && ( m_pPlayer->pev->button & ( IN_ATTACK | IN_ATTACK2 ) ) )
+	{
+		m_fReloadExitRequested = TRUE;
+	}
+
+	if( m_pPlayer && m_fReloadExitRequested && m_fInSpecialReload != 0 )
+	{
+		if( m_fInSpecialReload == 1 && m_flTimeWeaponIdle <= UTIL_WeaponTimeBase() )
+		{
+			SendWeaponAnim( TFCSNIPER_AFTER_RELOAD );
+			m_fInSpecialReload = 3;
+			m_flNextReload = 0.0f;
+			m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 0.6f;
+			m_flNextPrimaryAttack = m_flTimeWeaponIdle;
+			m_flNextSecondaryAttack = m_flTimeWeaponIdle;
+		}
+
+		m_pPlayer->pev->button &= ~( IN_ATTACK | IN_ATTACK2 | IN_RELOAD );
+	}
+
 	CBasePlayerWeapon::ItemPostFrame();
+
+	if( m_pPlayer && m_fReloadExitRequested && bWasInsertingReload && m_fInSpecialReload == 1 )
+	{
+		SendWeaponAnim( TFCSNIPER_AFTER_RELOAD );
+		m_fInSpecialReload = 3;
+		m_flNextReload = 0.0f;
+		m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 0.6f;
+		m_flNextPrimaryAttack = m_flTimeWeaponIdle;
+		m_flNextSecondaryAttack = m_flTimeWeaponIdle;
+	}
+	else if( m_fInSpecialReload == 0 )
+	{
+		m_fReloadExitRequested = FALSE;
+	}
 }
 
 void CWeaponEinarTFCSniper::WeaponIdle()
