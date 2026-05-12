@@ -69,6 +69,7 @@ DECLARE_MESSAGE( m_Health, Damage )
 #define HEALTH_DIGIT_1_WIDTH 13
 #define HEALTH_DIGIT_1_HEIGHT 22
 #define HEALTH_DIGIT_1_ALPHA 96
+#define HEALTH_VALUE_ANIMATION_TIME 1.0f
 #define HEALTHKIT_AMMO_DIGIT_X 62
 #define HEALTHKIT_AMMO_DIGIT_Y 61
 #define HEALTHKIT_AMMO_DIGIT_WIDTH 13
@@ -172,6 +173,16 @@ int GetHeartrateEffectX( float time, int health )
 	return (int)( x + 0.5f );
 }
 
+int RoundedHealth( float health )
+{
+	if( health < 0.0f )
+	{
+		health = 0.0f;
+	}
+
+	return (int)( health + 0.5f );
+}
+
 void DrawHudSpriteTinted( int spriteIndex, int x, int y, int width, int height, int r, int g, int b, int alpha )
 {
 	if( spriteIndex < 0 || width <= 0 || height <= 0 || alpha <= 0 )
@@ -272,6 +283,10 @@ int CHudHealth::Init( void )
 	HOOK_MESSAGE( Health );
 	HOOK_MESSAGE( Damage );
 	m_iHealth = 100;
+	m_flDisplayedHealthStart = (float)m_iHealth;
+	m_flDisplayedHealthTarget = (float)m_iHealth;
+	m_flDisplayedHealthStartTime = 0.0f;
+	m_bHealthInitialized = false;
 	m_fFade = 0;
 	m_iFlags = 0;
 	m_bitsDamage = 0;
@@ -285,6 +300,60 @@ int CHudHealth::Init( void )
 	return 1;
 }
 
+void CHudHealth::SetDisplayedHealth( int health, float flTime )
+{
+	m_flDisplayedHealthStart = (float)health;
+	m_flDisplayedHealthTarget = (float)health;
+	m_flDisplayedHealthStartTime = flTime;
+	m_bHealthInitialized = true;
+}
+
+float CHudHealth::GetDisplayedHealth( float flTime ) const
+{
+	if( HEALTH_VALUE_ANIMATION_TIME <= 0.0f )
+	{
+		return m_flDisplayedHealthTarget;
+	}
+
+	const float flElapsed = flTime - m_flDisplayedHealthStartTime;
+	if( flElapsed <= 0.0f )
+	{
+		return m_flDisplayedHealthStart;
+	}
+
+	if( flElapsed >= HEALTH_VALUE_ANIMATION_TIME )
+	{
+		return m_flDisplayedHealthTarget;
+	}
+
+	const float flFraction = flElapsed / HEALTH_VALUE_ANIMATION_TIME;
+	return m_flDisplayedHealthStart + ( m_flDisplayedHealthTarget - m_flDisplayedHealthStart ) * flFraction;
+}
+
+bool CHudHealth::IsHealthAnimating( float flTime ) const
+{
+	if( HEALTH_VALUE_ANIMATION_TIME <= 0.0f || m_flDisplayedHealthStart == m_flDisplayedHealthTarget )
+	{
+		return false;
+	}
+
+	const float flElapsed = flTime - m_flDisplayedHealthStartTime;
+	return flElapsed >= 0.0f && flElapsed < HEALTH_VALUE_ANIMATION_TIME;
+}
+
+void CHudHealth::StartHealthAnimation( int health, float flTime )
+{
+	if( !m_bHealthInitialized )
+	{
+		SetDisplayedHealth( health, flTime );
+		return;
+	}
+
+	m_flDisplayedHealthStart = GetDisplayedHealth( flTime );
+	m_flDisplayedHealthTarget = (float)health;
+	m_flDisplayedHealthStartTime = flTime;
+}
+
 void CHudHealth::Reset( void )
 {
 	// make sure the pain compass is cleared when the player respawns
@@ -296,6 +365,11 @@ void CHudHealth::Reset( void )
 	{
 		m_dmg[i].fExpire = 0;
 	}
+
+	m_flDisplayedHealthStart = (float)m_iHealth;
+	m_flDisplayedHealthTarget = (float)m_iHealth;
+	m_flDisplayedHealthStartTime = gHUD.m_flTime;
+	m_bHealthInitialized = false;
 }
 
 int CHudHealth::VidInit( void )
@@ -334,8 +408,13 @@ int CHudHealth::MsgFunc_Health( const char *pszName, int iSize, void *pbuf )
 	// Only update the fade if we've changed health
 	if( x != m_iHealth )
 	{
+		StartHealthAnimation( x, gHUD.m_flTime );
 		m_fFade = FADE_TIME;
 		m_iHealth = x;
+	}
+	else if( !m_bHealthInitialized )
+	{
+		SetDisplayedHealth( x, gHUD.m_flTime );
 	}
 
 	return 1;
@@ -456,21 +535,33 @@ int CHudHealth::Draw( float flTime )
 		x = HEALTH_DEVICE_OFFSET_X;
 		y = ScreenHeight - WidgetHeight - HEALTH_DEVICE_OFFSET_Y;
 
+		const float flDisplayHealth = GetDisplayedHealth( flTime );
+		const int iDisplayHealth = RoundedHealth( flDisplayHealth );
+
 		int heartrateR, heartrateG, heartrateB;
-		GetHeartrateColor( m_iHealth, heartrateR, heartrateG, heartrateB );
+		GetHeartrateColor( iDisplayHealth, heartrateR, heartrateG, heartrateB );
 
 		DrawHudSpriteTinted( m_HUD_healthDeviceBackground, x, y, WidgetWidth, WidgetHeight, heartrateR, heartrateG, heartrateB, HEALTH_DEVICE_BACKGROUND_ALPHA );
 
-		DrawHudSpriteTinted(
-			m_HUD_healthDeviceHeartrateEffect,
-			x + GetHeartrateEffectX( flTime, m_iHealth ),
-			y + HEALTH_HEARTRATE_EFFECT_Y,
-			HEALTH_HEARTRATE_EFFECT_WIDTH,
-			HEALTH_HEARTRATE_EFFECT_HEIGHT,
-			heartrateR,
-			heartrateG,
-			heartrateB,
-			HEALTH_HEARTRATE_EFFECT_ALPHA );
+		if( !IsHealthAnimating( flTime ) )
+		{
+			float flHeartrateEffectTime = flTime;
+			if( m_flDisplayedHealthStart != m_flDisplayedHealthTarget )
+			{
+				flHeartrateEffectTime = Q_max( 0.0f, flTime - ( m_flDisplayedHealthStartTime + HEALTH_VALUE_ANIMATION_TIME ) );
+			}
+
+			DrawHudSpriteTinted(
+				m_HUD_healthDeviceHeartrateEffect,
+				x + GetHeartrateEffectX( flHeartrateEffectTime, iDisplayHealth ),
+				y + HEALTH_HEARTRATE_EFFECT_Y,
+				HEALTH_HEARTRATE_EFFECT_WIDTH,
+				HEALTH_HEARTRATE_EFFECT_HEIGHT,
+				heartrateR,
+				heartrateG,
+				heartrateB,
+				HEALTH_HEARTRATE_EFFECT_ALPHA );
+		}
 
 		gHUD.DrawSpriteScaled( m_HUD_healthDevice, x, y, WidgetWidth, WidgetHeight, 255, 255, 255 );
 		DrawHudSpriteTinted( m_HUD_healthDeviceHeartrate, x, y, WidgetWidth, WidgetHeight, heartrateR, heartrateG, heartrateB, HEALTH_HEARTRATE_ALPHA );
@@ -484,7 +575,7 @@ int CHudHealth::Draw( float flTime )
 			gHUD.DrawSpriteScaled( m_HUD_healthDeviceFlashlightLight, x + HEALTH_FLASHLIGHT_X, y + HEALTH_FLASHLIGHT_Y, FlashlightWidth, FlashlightHeight, 255, 255, 255, HEALTH_FLASHLIGHT_ALPHA );
 		}
 
-		DrawHealthDigits( x, y, m_iHealth );
+		DrawHealthDigits( x, y, iDisplayHealth );
 
 		if( gHUD.m_iWeaponBits & ( 1 << WEAPON_MEDKIT ) )
 		{

@@ -132,5 +132,13 @@ private:
 	int DrawDamage( float fTime );
 	void CalcDamageDirection( vec3_t vecFrom );
 	void UpdateTiles( float fTime, long bits );
+	void SetDisplayedHealth( int health, float flTime );
+	float GetDisplayedHealth( float flTime ) const;
+	bool IsHealthAnimating( float flTime ) const;
+	void StartHealthAnimation( int health, float flTime );
+	float m_flDisplayedHealthStart;
+	float m_flDisplayedHealthTarget;
+	float m_flDisplayedHealthStartTime;
+	bool m_bHealthInitialized;
 };
 #endif // HEALTH_H
