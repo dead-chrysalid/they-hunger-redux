@@ -13,7 +13,7 @@ OEM_BUILD=OFF # OEM Build
 HLDEMO_BUILD=OFF # Demo Build
 64BIT=ON
 
-GAMEDIR=Hunger # Gamedir path
+GAMEDIR=StillHunger # Gamedir path
 
 # keys below must match liblist.gam/gameinfo.txt
 SERVER_INSTALL_DIR=dlls # Where to put server dll
