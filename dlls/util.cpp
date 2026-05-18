@@ -752,6 +752,29 @@ void UTIL_ScreenFade( CBaseEntity *pEntity, const Vector &color, float fadeTime,
 	UTIL_ScreenFadeWrite( fade, pEntity );
 }
 
+static int UTIL_OverlayTimeToMillis( float time )
+{
+	if( time <= 0.0f )
+		return 0;
+
+	const int millis = (int)( time * 1000.0f + 0.5f );
+	return Q_min( millis, 32767 );
+}
+
+void UTIL_ScreenOverlay( CBaseEntity *pEntity, int effectId, int alpha, float fadeInTime, float holdTime, float fadeOutTime )
+{
+	if( !pEntity || !gmsgScreenOverlay )
+		return;
+
+	MESSAGE_BEGIN( MSG_ONE, gmsgScreenOverlay, NULL, pEntity->edict() );
+		WRITE_BYTE( effectId );
+		WRITE_BYTE( Q_max( 0, Q_min( alpha, 255 ) ) );
+		WRITE_SHORT( UTIL_OverlayTimeToMillis( fadeInTime ) );
+		WRITE_SHORT( UTIL_OverlayTimeToMillis( holdTime ) );
+		WRITE_SHORT( UTIL_OverlayTimeToMillis( fadeOutTime ) );
+	MESSAGE_END();
+}
+
 void UTIL_HudMessage( CBaseEntity *pEntity, const hudtextparms_t &textparms, const char *pMessage )
 {
 	if( !pEntity || !pEntity->IsNetClient() )

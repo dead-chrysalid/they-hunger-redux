@@ -182,6 +182,7 @@ int gmsgShowMenu = 0;
 int gmsgGeigerRange = 0;
 int gmsgTeamNames = 0;
 int gmsgHitMarker = 0;
+int gmsgScreenOverlay = 0;
 
 int gmsgStatusText = 0;
 int gmsgStatusValue = 0;
@@ -229,6 +230,7 @@ void LinkUserMessages( void )
 	gmsgAmmoX = REG_USER_MSG( "AmmoX", 2 );
 	gmsgTeamNames = REG_USER_MSG( "TeamNames", -1 );
 	gmsgHitMarker = REG_USER_MSG( "HitMarker", 3 );
+	gmsgScreenOverlay = REG_USER_MSG( "ScreenOverlay", 8 );
 
 	gmsgStatusText = REG_USER_MSG( "StatusText", -1 );
 	gmsgStatusValue = REG_USER_MSG( "StatusValue", 3 );

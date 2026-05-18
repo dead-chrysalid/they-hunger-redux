@@ -24,6 +24,7 @@
 #include "effects.h"
 #include "customentity.h"
 #include "gamerules.h"
+#include "hud_effects_shared.h"
 
 #define	CHAINSAW_PRIMARY_VOLUME			450
 #define	CHAINSAW_BODYHIT_VOLUME			128
@@ -46,6 +47,9 @@
 #define CHAINSAW_SECONDARY_DAMAGE_SCALE	1.0f
 #define CHAINSAW_BLOOD_DAMAGE_SCALE		8.0f
 #define CHAINSAW_DAMAGE_TYPE			( DMG_SLASH | DMG_CLUB | DMG_ALWAYSGIB )
+#define CHAINSAW_KILL_OVERLAY_FADE_IN	0.08f
+#define CHAINSAW_KILL_OVERLAY_HOLD		0.3f
+#define CHAINSAW_KILL_OVERLAY_FADE_OUT	2.1f
 
 enum chainsaw_e
 {
@@ -505,6 +509,7 @@ BOOL CChainsaw::ChainsawAttack( float flDamageScale, BOOL fPlayHitSounds )
 	float flVol = 1.0f;
 	BOOL fHitSkeleton = FALSE;
 	BOOL fHitWorld = FALSE;
+	BOOL fTriggeredKillOverlay = FALSE;
 
 	UTIL_MakeVectors( m_pPlayer->pev->v_angle );
 	const Vector vecForward = gpGlobals->v_forward;
@@ -527,6 +532,11 @@ BOOL CChainsaw::ChainsawAttack( float flDamageScale, BOOL fPlayHitSounds )
 		if( !IsEntityVisibleToChainsawHitbox( pEntity, vecSrc ) )
 			continue;
 
+		CBaseMonster *pMonster = pEntity->MyMonsterPointer();
+		const BOOL fWasAlive = pEntity->pev->deadflag == DEAD_NO && pEntity->pev->health > 0;
+		const BOOL fHadKilledMemory = pMonster && pMonster->HasMemory( bits_MEMORY_KILLED );
+		const BOOL fCanTriggerKillOverlay = pEntity->Classify() != CLASS_NONE && pEntity->Classify() != CLASS_MACHINE;
+
 		float flDmg;
 		ClearMultiDamage();
 
@@ -548,6 +558,18 @@ BOOL CChainsaw::ChainsawAttack( float flDamageScale, BOOL fPlayHitSounds )
 		pEntity->TraceAttack( m_pPlayer->pev, flDmg, vecForward, &hitTrace, CHAINSAW_DAMAGE_TYPE );
 		SpawnChainsawBlood( pEntity, &hitTrace, vecForward, flDmg );
 		ApplyMultiDamage( m_pPlayer->pev, m_pPlayer->pev );
+
+		if( !fTriggeredKillOverlay && fCanTriggerKillOverlay )
+		{
+			const BOOL fKilledByMonsterMemory = pMonster && !fHadKilledMemory && pMonster->HasMemory( bits_MEMORY_KILLED );
+			const BOOL fKilledByHealth = fWasAlive && ( pEntity->pev->deadflag != DEAD_NO || pEntity->pev->health <= 0 );
+
+			if( fKilledByMonsterMemory || fKilledByHealth )
+			{
+				UTIL_ScreenOverlay( m_pPlayer, HUD_SCREEN_OVERLAY_BLOOD, 54, CHAINSAW_KILL_OVERLAY_FADE_IN, CHAINSAW_KILL_OVERLAY_HOLD, CHAINSAW_KILL_OVERLAY_FADE_OUT );
+				fTriggeredKillOverlay = TRUE;
+			}
+		}
 
 		if( pEntity->Classify() != CLASS_NONE && pEntity->Classify() != CLASS_MACHINE )
 		{

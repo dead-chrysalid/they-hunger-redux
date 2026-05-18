@@ -47,6 +47,148 @@ extern cvar_t *sensitivity;
 
 extern float g_flSniperAdsBlend;
 
+CHudScreenOverlays::CHudScreenOverlays()
+{
+	m_iBloodOverlay = -1;
+	Reset();
+}
+
+int CHudScreenOverlays::Init( void )
+{
+	Reset();
+	return 1;
+}
+
+int CHudScreenOverlays::VidInit( void )
+{
+	m_iBloodOverlay = gHUD.GetSpriteIndex( "screen_overlay/blood" );
+	Reset();
+	return 1;
+}
+
+void CHudScreenOverlays::Reset( void )
+{
+	for( int i = 0; i < MAX_ACTIVE_OVERLAYS; ++i )
+	{
+		m_Overlays[i].effectId = HUD_SCREEN_OVERLAY_NONE;
+		m_Overlays[i].alpha = 0;
+		m_Overlays[i].startTime = 0.0f;
+		m_Overlays[i].fadeInTime = 0.0f;
+		m_Overlays[i].holdTime = 0.0f;
+		m_Overlays[i].fadeOutTime = 0.0f;
+	}
+}
+
+bool CHudScreenOverlays::IsOverlayActive( const screen_overlay_t& overlay, float flTime ) const
+{
+	if( overlay.effectId == HUD_SCREEN_OVERLAY_NONE || overlay.alpha <= 0 )
+		return false;
+
+	const float flDuration = overlay.fadeInTime + overlay.holdTime + overlay.fadeOutTime;
+	return flTime < overlay.startTime + flDuration;
+}
+
+int CHudScreenOverlays::GetSpriteForEffect( int effectId ) const
+{
+	switch( effectId )
+	{
+	case HUD_SCREEN_OVERLAY_BLOOD:
+		return m_iBloodOverlay;
+	default:
+		return -1;
+	}
+}
+
+void CHudScreenOverlays::TriggerOverlay( int effectId, int alpha, float fadeInTime, float holdTime, float fadeOutTime )
+{
+	if( effectId == HUD_SCREEN_OVERLAY_NONE || alpha <= 0 )
+		return;
+
+	if( fadeInTime < 0.0f )
+		fadeInTime = 0.0f;
+	if( holdTime < 0.0f )
+		holdTime = 0.0f;
+	if( fadeOutTime < 0.0f )
+		fadeOutTime = 0.0f;
+
+	int slot = -1;
+	for( int i = 0; i < MAX_ACTIVE_OVERLAYS; ++i )
+	{
+		if( m_Overlays[i].effectId == effectId )
+		{
+			slot = i;
+			break;
+		}
+	}
+
+	if( slot < 0 )
+	{
+		for( int i = 0; i < MAX_ACTIVE_OVERLAYS; ++i )
+		{
+			if( !IsOverlayActive( m_Overlays[i], gHUD.m_flTime ) )
+			{
+				slot = i;
+				break;
+			}
+		}
+	}
+
+	if( slot < 0 )
+	{
+		slot = 0;
+		for( int i = 1; i < MAX_ACTIVE_OVERLAYS; ++i )
+		{
+			if( m_Overlays[i].startTime < m_Overlays[slot].startTime )
+				slot = i;
+		}
+	}
+
+	m_Overlays[slot].effectId = effectId;
+	m_Overlays[slot].alpha = Q_max( 0, Q_min( alpha, 255 ) );
+	m_Overlays[slot].startTime = gHUD.m_flTime;
+	m_Overlays[slot].fadeInTime = fadeInTime;
+	m_Overlays[slot].holdTime = holdTime;
+	m_Overlays[slot].fadeOutTime = fadeOutTime;
+}
+
+int CHudScreenOverlays::DrawTopmost( float flTime )
+{
+	for( int i = 0; i < MAX_ACTIVE_OVERLAYS; ++i )
+	{
+		screen_overlay_t& overlay = m_Overlays[i];
+		if( !IsOverlayActive( overlay, flTime ) )
+		{
+			overlay.effectId = HUD_SCREEN_OVERLAY_NONE;
+			continue;
+		}
+
+		const int sprite = GetSpriteForEffect( overlay.effectId );
+		if( sprite < 0 )
+			continue;
+
+		const float flAge = flTime - overlay.startTime;
+		float flAlphaScale = 1.0f;
+
+		if( overlay.fadeInTime > 0.0f && flAge < overlay.fadeInTime )
+		{
+			flAlphaScale = flAge / overlay.fadeInTime;
+		}
+		else if( overlay.fadeOutTime > 0.0f && flAge > overlay.fadeInTime + overlay.holdTime )
+		{
+			const float flFadeOutAge = flAge - overlay.fadeInTime - overlay.holdTime;
+			flAlphaScale = 1.0f - flFadeOutAge / overlay.fadeOutTime;
+		}
+
+		const int alpha = (int)( (float)overlay.alpha * Q_max( 0.0f, Q_min( flAlphaScale, 1.0f ) ) + 0.5f );
+		if( alpha <= 0 )
+			continue;
+
+		gHUD.DrawSpriteScaled( sprite, 0, 0, ScreenWidth, ScreenHeight, 255, 255, 255, alpha );
+	}
+
+	return 1;
+}
+
 // Think
 void CHud::Think( void )
 {
@@ -327,6 +469,7 @@ int CHud::Redraw( float flTime, int intermission )
 	}
 
 	gHUD.m_Ammo.DrawCrosshairOverlay();
+	m_ScreenOverlays.DrawTopmost( flTime );
 
 	return 1;
 }

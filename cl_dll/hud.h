@@ -30,6 +30,7 @@
 #include "cl_dll.h"
 #include "ammo.h"
 #include "cvardef.h"
+#include "hud_effects_shared.h"
 
 #define DHN_DRAWZERO 1
 #define DHN_2DIGITS  2
@@ -553,6 +554,42 @@ private:
 //
 //-----------------------------------------------------
 //
+class CHudScreenOverlays
+{
+public:
+	CHudScreenOverlays();
+	int Init( void );
+	int VidInit( void );
+	void Reset( void );
+	void TriggerOverlay( int effectId, int alpha, float fadeInTime, float holdTime, float fadeOutTime );
+	int DrawTopmost( float flTime );
+
+private:
+	enum
+	{
+		MAX_ACTIVE_OVERLAYS = 4
+	};
+
+	typedef struct
+	{
+		int effectId;
+		int alpha;
+		float startTime;
+		float fadeInTime;
+		float holdTime;
+		float fadeOutTime;
+	} screen_overlay_t;
+
+	bool IsOverlayActive( const screen_overlay_t& overlay, float flTime ) const;
+	int GetSpriteForEffect( int effectId ) const;
+
+	screen_overlay_t m_Overlays[MAX_ACTIVE_OVERLAYS];
+	int m_iBloodOverlay;
+};
+
+//
+//-----------------------------------------------------
+//
 class CHud
 {
 private:
@@ -661,6 +698,7 @@ public:
 	CHudAmmoSecondary	m_AmmoSecondary;
 	CHudTextMessage m_TextMessage;
 	CHudStatusIcons m_StatusIcons;
+	CHudScreenOverlays m_ScreenOverlays;
 #if !USE_VGUI || USE_NOVGUI_SCOREBOARD
 	CHudScoreboard	m_Scoreboard;
 #endif
@@ -698,6 +736,7 @@ public:
 	int _cdecl MsgFunc_SetFOV( const char *pszName,  int iSize, void *pbuf );
 	int  _cdecl MsgFunc_Concuss( const char *pszName, int iSize, void *pbuf );
 	int _cdecl MsgFunc_HitMarker( const char *pszName, int iSize, void *pbuf );
+	int _cdecl MsgFunc_ScreenOverlay( const char *pszName, int iSize, void *pbuf );
 
 	// Screen information
 	SCREENINFO	m_scrinfo;

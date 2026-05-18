@@ -47,6 +47,7 @@ int CHud::MsgFunc_ResetHUD( const char *pszName, int iSize, void *pbuf )
 
 	// reset concussion effect
 	m_iConcussionEffect = 0;
+	m_ScreenOverlays.Reset();
 
 	// Vit_amiN: reset the FOV
 	m_iFOV = 0;	// default_fov
@@ -148,5 +149,19 @@ int CHud::MsgFunc_HitMarker( const char *pszName, int iSize, void *pbuf )
 		gEngfuncs.Con_Printf( "Hit! HP: %d%%, Group: %d, Flags: %d\n", m_iLastHitHpPercent, m_iLastHitGroup, m_iLastHitFlags );
 	}
 
+	return 1;
+}
+
+int CHud::MsgFunc_ScreenOverlay( const char *pszName, int iSize, void *pbuf )
+{
+	BEGIN_READ( pbuf, iSize );
+
+	const int effectId = READ_BYTE();
+	const int alpha = READ_BYTE();
+	const float fadeInTime = (float)READ_SHORT() / 1000.0f;
+	const float holdTime = (float)READ_SHORT() / 1000.0f;
+	const float fadeOutTime = (float)READ_SHORT() / 1000.0f;
+
+	m_ScreenOverlays.TriggerOverlay( effectId, alpha, fadeInTime, holdTime, fadeOutTime );
 	return 1;
 }
