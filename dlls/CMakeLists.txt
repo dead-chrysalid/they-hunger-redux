@@ -52,7 +52,6 @@ set (SVDLL_SOURCES
 	hunger/chicken.cpp
 	hunger/civilian.cpp
 	hunger/cyberfranklin.cpp
-	hunger/flame.cpp
 	hunger/hand.cpp
 	hunger/medkit.cpp
 	hunger/megasquid.cpp
@@ -84,7 +83,7 @@ set (SVDLL_SOURCES
 	defaultai.cpp
 	doors.cpp
 	effects.cpp
-	egon.cpp
+	chainsaw.cpp
 	explode.cpp
 	flyingmonster.cpp
 	func_break.cpp

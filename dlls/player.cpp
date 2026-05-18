@@ -772,10 +772,10 @@ void CBasePlayer::PackDeadPlayerItems( void )
 		while( rgpPackWeapons[iPW] )
 		{
 			// weapon unhooked from the player. Pack it into der box.
-			if( FClassnameIs( rgpPackWeapons[iPW]->pev, "weapon_egon" ))
+			if( rgpPackWeapons[iPW]->m_iId == WEAPON_CHAINSAW || FClassnameIs( rgpPackWeapons[iPW]->pev, "weapon_egon" ))
 			{
 				pWeaponBox->PackWeapon( rgpPackWeapons[iPW] );
-				SET_MODEL( pWeaponBox->edict(), "models/w_egon.mdl" );
+				SET_MODEL( pWeaponBox->edict(), "models/w_chainsaw.mdl" );
 				pWeaponBox->pev->velocity = g_vecZero;
 				pWeaponBox->pev->renderfx = kRenderFxGlowShell;
 				pWeaponBox->pev->renderamt = 25;
@@ -3638,8 +3638,8 @@ void CBasePlayer::CheatImpulseCommands( int iImpulse )
 		GiveNamedItem( "ammo_357" );
 		GiveNamedItem( "weapon_crossbow" );
 		GiveNamedItem( "ammo_crossbow" );
-		GiveNamedItem( "weapon_egon" );
-		GiveNamedItem( "ammo_egonclip" );
+		GiveNamedItem( "weapon_chainsaw" );
+		GiveNamedItem( "ammo_chainsawfuel" );
 		GiveNamedItem( "weapon_gauss" );
 		GiveNamedItem( "ammo_gaussclip" );
 		GiveNamedItem( "weapon_rpg" );

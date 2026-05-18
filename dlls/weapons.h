@@ -73,7 +73,8 @@ public:
 #define WEAPON_SHOTGUN			7
 #define WEAPON_RPG				8
 #define WEAPON_GAUSS			9
-#define WEAPON_EGON				10
+#define WEAPON_CHAINSAW			10
+#define WEAPON_EGON				WEAPON_CHAINSAW // compatibility with old maps/saves
 #define WEAPON_HORNETGUN		11
 #define WEAPON_HANDGRENADE		12
 #define WEAPON_TRIPMINE			13
@@ -103,7 +104,7 @@ public:
 #define CROSSBOW_WEIGHT		10
 #define RPG_WEIGHT			20
 #define GAUSS_WEIGHT		20
-#define EGON_WEIGHT			20
+#define CHAINSAW_WEIGHT		20
 #define HORNETGUN_WEIGHT	15
 #define HANDGRENADE_WEIGHT	5
 #define SNARK_WEIGHT		5
@@ -147,7 +148,7 @@ public:
 #define CROSSBOW_MAX_CLIP		5
 #define RPG_MAX_CLIP			1
 #define GAUSS_MAX_CLIP			WEAPON_NOCLIP
-#define EGON_MAX_CLIP			WEAPON_NOCLIP
+#define CHAINSAW_MAX_CLIP		WEAPON_NOCLIP
 #define HORNETGUN_MAX_CLIP		WEAPON_NOCLIP
 #define HANDGRENADE_MAX_CLIP	WEAPON_NOCLIP
 #define SATCHEL_MAX_CLIP		WEAPON_NOCLIP
@@ -169,7 +170,7 @@ public:
 #define CROSSBOW_DEFAULT_GIVE		5
 #define RPG_DEFAULT_GIVE			1
 #define GAUSS_DEFAULT_GIVE			20
-#define EGON_DEFAULT_GIVE			25
+#define CHAINSAW_DEFAULT_GIVE		25
 #define HANDGRENADE_DEFAULT_GIVE	5
 #define SATCHEL_DEFAULT_GIVE		1
 #define TRIPMINE_DEFAULT_GIVE		1
@@ -851,7 +852,7 @@ private:
 	unsigned short m_usGaussSpin;
 };
 
-class CEgon : public CBasePlayerWeapon
+class CChainsaw : public CBasePlayerWeapon
 {
 public:
 	void Spawn( void );
@@ -864,13 +865,30 @@ public:
 	BOOL CanHolster( void );
 	void Holster( int skiplocal = 0 );
 
-	void EndAttack( void );
+	void EndAttack( BOOL fSendAnim = TRUE );
+	void ItemPostFrame( void );
 	void PrimaryAttack( void );
+	void SecondaryAttack( void );
+	void EXPORT SecondaryAttackTick( void );
 	void WeaponIdle( void );
 
 	BOOL HasAmmo( void );
 
-	void UseAmmo( int count );
+	BOOL UseAmmo( int count );
+	BOOL FindChainsawDecalTrace( TraceResult &tr, Vector &vecSrc, Vector &vecEnd );
+	BOOL EntityIntersectsChainsawHitbox( CBaseEntity *pEntity, const Vector &vecSrc, const Vector &vecForward, const Vector &vecRight, const Vector &vecUp );
+	BOOL IsEntityVisibleToChainsawHitbox( CBaseEntity *pEntity, const Vector &vecSrc );
+	BOOL ChainsawAttack( float flDamageScale, BOOL fPlayHitSounds );
+#if !CLIENT_DLL
+	int Save( CSave &save );
+	int Restore( CRestore &restore );
+	static TYPEDESCRIPTION m_SaveData[];
+#endif
+	int m_fInAttack;
+	float m_flNextPrimaryHit;
+	float m_flNextPrimaryLoop;
+	int m_iSecondarySwing;
+	BOOL m_fSecondaryTickPending;
 
 	virtual BOOL UseDecrement( void )
 	{

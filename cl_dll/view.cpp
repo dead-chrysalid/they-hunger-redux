@@ -450,7 +450,8 @@ static float V_GetViewModelSwayScale( const cl_entity_t *view )
 	if( !stricmp( pViewmodelName, "models/v_crowbar.mdl" ) )
 		return 0.6f;
 	if( !stricmp( pViewmodelName, "models/v_shovel.mdl" ) ||
-		!stricmp( pViewmodelName, "models/v_tfc_spanner.mdl" ) )
+		!stricmp( pViewmodelName, "models/v_tfc_spanner.mdl" ) ||
+		!stricmp( pViewmodelName, "models/v_chainsaw.mdl" ) )
 		return 1.0f;
 	if( !stricmp( pViewmodelName, "models/v_grenade.mdl" ) ||
 		!stricmp( pViewmodelName, "models/v_satchel.mdl" ) ||
@@ -461,7 +462,6 @@ static float V_GetViewModelSwayScale( const cl_entity_t *view )
 		return 1.0f;
 	if( !stricmp( pViewmodelName, "models/v_rpg.mdl" ) ||
 		!stricmp( pViewmodelName, "models/v_gauss.mdl" ) ||
-		!stricmp( pViewmodelName, "models/v_egon.mdl" ) ||
 		!stricmp( pViewmodelName, "models/v_hgun.mdl" ) ||
 		!stricmp( pViewmodelName, "models/v_tfc_sniper.mdl" ) ||
 		!stricmp( pViewmodelName, "models/v_tfac.mdl" ) ||
@@ -1803,7 +1803,7 @@ int V_FindViewModelByWeaponModel( int weaponindex )
 	{
 		{ "models/p_crossbow.mdl",	"models/v_crossbow.mdl" },
 		{ "models/p_crowbar.mdl",	"models/v_crowbar.mdl" },
-		{ "models/p_egon.mdl",		"models/v_egon.mdl" },
+		{ "models/w_chainsaw.mdl",	"models/v_chainsaw.mdl" },
 		{ "models/p_gauss.mdl",		"models/v_gauss.mdl" },
 		{ "models/p_9mmhandgun.mdl",	"models/v_9mmhandgun.mdl" },
 		{ "models/p_grenade.mdl",	"models/v_grenade.mdl" },

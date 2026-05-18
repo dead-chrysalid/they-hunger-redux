@@ -380,12 +380,12 @@ public:
 	void PlayerGotWeapon( CBasePlayer *pPlayer, CBasePlayerItem *pWeapon );
 	int WeaponShouldRespawn( CBasePlayerItem *pWeapon );
 	BOOL CanHaveItem( CBasePlayer *pPlayer, CItem *pItem );
-	void CheckForEgons();
+	void CheckForChainsaws();
 	void SetPlayerModel( CBasePlayer *pPlayer, BOOL bKnownBuster );
 	BOOL IsBustingGame( void ){ return TRUE; };
 
 protected:
-	float m_flEgonBustingCheckTime;
+	float m_flChainsawBustingCheckTime;
 };
 
 extern DLL_GLOBAL CGameRules *g_pGameRules;

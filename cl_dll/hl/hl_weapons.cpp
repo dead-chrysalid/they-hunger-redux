@@ -598,7 +598,7 @@ void HUD_InitClientWeapons( void )
 =====================
 HUD_GetLastOrg
 
-Retruns the last position that we stored for egon beam endpoint.
+Returns the last predicted player origin stored for beam endpoints.
 =====================
 */
 void HUD_GetLastOrg( float *org )
@@ -616,7 +616,7 @@ void HUD_GetLastOrg( float *org )
 =====================
 HUD_SetLastOrg
 
-Remember our exact predicted origin so we can draw the egon to the right position.
+Remember our exact predicted origin so beams draw from the right position.
 =====================
 */
 void HUD_SetLastOrg( void )

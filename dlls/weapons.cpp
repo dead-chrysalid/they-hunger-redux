@@ -364,9 +364,9 @@ void W_Precache( void )
 	UTIL_PrecacheOtherWeapon( "weapon_crossbow" );
 	UTIL_PrecacheOther( "ammo_crossbow" );
 
-	// egon
-	UTIL_PrecacheOtherWeapon( "weapon_egon" );
-	UTIL_PrecacheOther( "ammo_egonclip" );
+	// chainsaw
+	UTIL_PrecacheOtherWeapon( "weapon_chainsaw" );
+	UTIL_PrecacheOther( "ammo_chainsawfuel" );
 #endif
 	// tripmine
 	UTIL_PrecacheOtherWeapon( "weapon_tripmine" );
@@ -541,7 +541,7 @@ void CBasePlayerItem::FallThink( void )
 		if( !FNullEnt( pev->owner ))
 			return;
 
-		if( FClassnameIs( pev, "weapon_egon" ))
+		if( m_iId == WEAPON_CHAINSAW || FClassnameIs( pev, "weapon_egon" ))
 			UTIL_Remove( this );
 	}
 }
@@ -1809,6 +1809,37 @@ TYPEDESCRIPTION	CGauss::m_SaveData[] =
 };
 
 IMPLEMENT_SAVERESTORE( CGauss, CBasePlayerWeapon )
+
+TYPEDESCRIPTION	CChainsaw::m_SaveData[] =
+{
+	DEFINE_FIELD( CChainsaw, m_fInAttack, FIELD_INTEGER ),
+	DEFINE_FIELD( CChainsaw, m_flNextPrimaryHit, FIELD_TIME ),
+	DEFINE_FIELD( CChainsaw, m_flNextPrimaryLoop, FIELD_TIME ),
+	DEFINE_FIELD( CChainsaw, m_iSecondarySwing, FIELD_INTEGER ),
+	DEFINE_FIELD( CChainsaw, m_fSecondaryTickPending, FIELD_BOOLEAN ),
+};
+
+int CChainsaw::Save( CSave &save )
+{
+	if( !CBasePlayerWeapon::Save( save ) )
+		return 0;
+
+	return save.WriteFields( "CChainsaw", this, m_SaveData, ARRAYSIZE( m_SaveData ) );
+}
+
+int CChainsaw::Restore( CRestore &restore )
+{
+	if( !CBasePlayerWeapon::Restore( restore ) )
+		return 0;
+
+	if( !restore.ReadFields( "CChainsaw", this, m_SaveData, ARRAYSIZE( m_SaveData ) ) )
+		return 0;
+
+	pev->classname = MAKE_STRING( "weapon_chainsaw" );
+	m_iId = WEAPON_CHAINSAW;
+	SET_MODEL( ENT( pev ), "models/w_chainsaw.mdl" );
+	return 1;
+}
 
 TYPEDESCRIPTION	CSatchel::m_SaveData[] = 
 {

@@ -103,8 +103,6 @@ struct skilldata_t
 	float plrDmgCrossbowMonster;
 	float plrDmgRPG;
 	float plrDmgGauss;
-	float plrDmgEgonNarrow;
-	float plrDmgEgonWide;
 	float plrDmgHornet;
 	float plrDmgHandGrenade;
 	float plrDmgSatchel;
