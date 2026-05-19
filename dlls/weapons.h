@@ -1335,6 +1335,8 @@ public:
 	void SecondaryAttack();
 	void Use();
 	void InjectionOverlayThink();
+	void InjectionHealThink();
+	void InjectionDeployThink();
 	void Heal();
 	void Reload();
 	BOOL Deploy();

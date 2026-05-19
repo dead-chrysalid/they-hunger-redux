@@ -28,17 +28,20 @@
 #define SYRINGE_USE_INTERVAL 3.5f
 #define SYRINGE_ANIMATION_FRAMES 104.0f
 #define SYRINGE_FRAME_TIME ( SYRINGE_USE_INTERVAL / SYRINGE_ANIMATION_FRAMES )
-#define SYRINGE_OVERLAY_FADE_FRAME 40.0f
+#define SYRINGE_HEAL_FRAME 70.0f
+#define SYRINGE_OVERLAY_START_FRAME 40.0f
+#define SYRINGE_OVERLAY_PEAK_FRAME 90.0f
 #define SYRINGE_OVERLAY_HEARTBEAT1_FRAME 70.0f
 #define SYRINGE_OVERLAY_HEARTBEAT2_FRAME 80.0f
-#define SYRINGE_OVERLAY_FADE_IN 0.08f
-#define SYRINGE_OVERLAY_FADE_OUT 0.35f
+#define SYRINGE_OVERLAY_FADE_IN ( ( SYRINGE_OVERLAY_PEAK_FRAME - SYRINGE_OVERLAY_START_FRAME ) * SYRINGE_FRAME_TIME )
+#define SYRINGE_OVERLAY_FADE_OUT 0.7f
 #define SYRINGE_OVERLAY_BASE_ALPHA 128
 #define SYRINGE_OVERLAY_PULSE_ALPHA 198
-#define SYRINGE_OVERLAY_PULSE_DURATION 0.16f
+#define SYRINGE_OVERLAY_PULSE_DURATION 0.24f
 
-#define SYRINGE_OVERLAY_START_TIME ( ( SYRINGE_OVERLAY_FADE_FRAME * SYRINGE_FRAME_TIME ) - SYRINGE_OVERLAY_FADE_IN )
-#define SYRINGE_OVERLAY_HOLD_TIME ( SYRINGE_USE_INTERVAL - ( SYRINGE_OVERLAY_FADE_FRAME * SYRINGE_FRAME_TIME ) )
+#define SYRINGE_HEAL_TIME ( SYRINGE_HEAL_FRAME * SYRINGE_FRAME_TIME )
+#define SYRINGE_OVERLAY_START_TIME ( SYRINGE_OVERLAY_START_FRAME * SYRINGE_FRAME_TIME )
+#define SYRINGE_OVERLAY_HOLD_TIME 0.0f
 #define SYRINGE_OVERLAY_HEARTBEAT1_TIME ( ( SYRINGE_OVERLAY_HEARTBEAT1_FRAME * SYRINGE_FRAME_TIME ) - SYRINGE_OVERLAY_START_TIME )
 #define SYRINGE_OVERLAY_HEARTBEAT2_TIME ( ( SYRINGE_OVERLAY_HEARTBEAT2_FRAME * SYRINGE_FRAME_TIME ) - SYRINGE_OVERLAY_START_TIME )
 
@@ -72,7 +75,6 @@ void CWeaponSyringe::Precache()
 
 	PRECACHE_SOUND( "items/9mmclip1.wav" );
 
-	PRECACHE_SOUND( "items/medshot4.wav" );
 	PRECACHE_SOUND( "items/medshotno1.wav" );
 	PRECACHE_SOUND( "weapons/syringe/syringe_inject.wav" );
 	PRECACHE_SOUND( "weapons/syringe/syringe_sleeve.wav" );
@@ -150,26 +152,21 @@ void CWeaponSyringe::PrimaryAttack()
 	}
 
 	if( m_fInAttack )
-	{
-		if( m_flNextSecondaryAttack < UTIL_WeaponTimeBase() )
-			Heal();
 		return;
-	}
 
 	Use();
 }
 
 void CWeaponSyringe::SecondaryAttack()
 {
-	if( m_fInAttack )
-		Heal();
 }
 
 void CWeaponSyringe::Use()
 {
 	SendWeaponAnim( SYRINGE_USE, 0 );
 	m_fInAttack = 1;
-	m_flNextPrimaryAttack = m_flNextSecondaryAttack = m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + SYRINGE_USE_INTERVAL;
+	m_flNextPrimaryAttack = m_flNextSecondaryAttack = UTIL_WeaponTimeBase() + SYRINGE_USE_INTERVAL + SYRINGE_DRAW_INTERVAL;
+	m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + SYRINGE_USE_INTERVAL;
 
 	SetThink( &CWeaponSyringe::InjectionOverlayThink );
 	pev->nextthink = gpGlobals->time + Q_max( 0.0f, SYRINGE_OVERLAY_START_TIME );
@@ -185,25 +182,56 @@ void CWeaponSyringe::InjectionOverlayThink()
 
 	UTIL_ScreenOverlay( m_pPlayer, HUD_SCREEN_OVERLAY_VEINS, SYRINGE_OVERLAY_BASE_ALPHA, SYRINGE_OVERLAY_FADE_IN, SYRINGE_OVERLAY_HOLD_TIME, SYRINGE_OVERLAY_FADE_OUT,
 		SYRINGE_OVERLAY_PULSE_ALPHA, 2, SYRINGE_OVERLAY_HEARTBEAT1_TIME, SYRINGE_OVERLAY_HEARTBEAT2_TIME, SYRINGE_OVERLAY_PULSE_DURATION );
+
+	SetThink( &CWeaponSyringe::InjectionHealThink );
+	pev->nextthink = gpGlobals->time + Q_max( 0.0f, SYRINGE_HEAL_TIME - SYRINGE_OVERLAY_START_TIME );
+}
+
+void CWeaponSyringe::InjectionHealThink()
+{
+	if( !m_pPlayer || !m_fInAttack )
+	{
+		SetThink( NULL );
+		pev->nextthink = 0;
+		return;
+	}
+
+	Heal();
+
+	SetThink( &CWeaponSyringe::InjectionDeployThink );
+	pev->nextthink = gpGlobals->time + Q_max( 0.0f, SYRINGE_USE_INTERVAL - SYRINGE_HEAL_TIME );
+}
+
+void CWeaponSyringe::InjectionDeployThink()
+{
+	SetThink( NULL );
+	pev->nextthink = 0;
+	m_fInAttack = 0;
+
+	if( !m_pPlayer )
+		return;
+
+	SendWeaponAnim( SYRINGE_DRAW, 0 );
+
+	const float flNow = UTIL_WeaponTimeBase();
+	m_pPlayer->m_flNextAttack = flNow + SYRINGE_DRAW_INTERVAL;
+	m_flNextPrimaryAttack = m_flNextSecondaryAttack = flNow + SYRINGE_DRAW_INTERVAL;
+	m_flTimeWeaponIdle = flNow + SYRINGE_DRAW_INTERVAL;
 }
 
 void CWeaponSyringe::Heal()
 {
+	if( !m_pPlayer || m_pPlayer->m_rgAmmo[m_iPrimaryAmmoType] <= 0 )
+		return;
+
 	m_pPlayer->m_rgAmmo[m_iPrimaryAmmoType]--;
 
 	m_pPlayer->TakeHealth( 45, DMG_GENERIC );
 	m_pPlayer->m_iWeaponVolume = NORMAL_GUN_VOLUME;
 
-	EMIT_SOUND( ENT( m_pPlayer->pev ), CHAN_ITEM, "items/medshot4.wav", 1.0, ATTN_NORM );
-
 	if( m_pPlayer->m_rgAmmo[m_iPrimaryAmmoType] <= 0 )
 		// HEV suit - indicate out of ammo condition
 		m_pPlayer->SetSuitUpdate( "!HEV_AMO0", FALSE, 0 );
-
-	m_fInAttack = 0;
-	SetThink( NULL );
-	pev->nextthink = 0;
-	m_flNextPrimaryAttack = m_flNextSecondaryAttack = m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 1.2f;
 }
 
 void CWeaponSyringe::Reload()
@@ -219,10 +247,7 @@ void CWeaponSyringe::WeaponIdle()
 		return;
 
 	if( m_fInAttack )
-	{
-		Heal();
 		return;
-	}
 
 	SendWeaponAnim( SYRINGE_IDLE, 0 );
 	m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 20.0f;
