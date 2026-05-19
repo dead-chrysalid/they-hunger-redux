@@ -50,6 +50,7 @@ extern float g_flSniperAdsBlend;
 CHudScreenOverlays::CHudScreenOverlays()
 {
 	m_iBloodOverlay = -1;
+	m_iVeinsOverlay = -1;
 	Reset();
 }
 
@@ -62,6 +63,7 @@ int CHudScreenOverlays::Init( void )
 int CHudScreenOverlays::VidInit( void )
 {
 	m_iBloodOverlay = gHUD.GetSpriteIndex( "screen_overlay/blood" );
+	m_iVeinsOverlay = gHUD.GetSpriteIndex( "screen_overlay/veins" );
 	Reset();
 	return 1;
 }
@@ -76,6 +78,11 @@ void CHudScreenOverlays::Reset( void )
 		m_Overlays[i].fadeInTime = 0.0f;
 		m_Overlays[i].holdTime = 0.0f;
 		m_Overlays[i].fadeOutTime = 0.0f;
+		m_Overlays[i].pulseAlpha = 0;
+		m_Overlays[i].pulseCount = 0;
+		m_Overlays[i].pulseTimes[0] = 0.0f;
+		m_Overlays[i].pulseTimes[1] = 0.0f;
+		m_Overlays[i].pulseDuration = 0.0f;
 	}
 }
 
@@ -94,12 +101,14 @@ int CHudScreenOverlays::GetSpriteForEffect( int effectId ) const
 	{
 	case HUD_SCREEN_OVERLAY_BLOOD:
 		return m_iBloodOverlay;
+	case HUD_SCREEN_OVERLAY_VEINS:
+		return m_iVeinsOverlay;
 	default:
 		return -1;
 	}
 }
 
-void CHudScreenOverlays::TriggerOverlay( int effectId, int alpha, float fadeInTime, float holdTime, float fadeOutTime )
+void CHudScreenOverlays::TriggerOverlay( int effectId, int alpha, float fadeInTime, float holdTime, float fadeOutTime, int pulseAlpha, int pulseCount, float pulse1Time, float pulse2Time, float pulseDuration )
 {
 	if( effectId == HUD_SCREEN_OVERLAY_NONE || alpha <= 0 )
 		return;
@@ -110,6 +119,20 @@ void CHudScreenOverlays::TriggerOverlay( int effectId, int alpha, float fadeInTi
 		holdTime = 0.0f;
 	if( fadeOutTime < 0.0f )
 		fadeOutTime = 0.0f;
+	if( pulseAlpha < 0 )
+		pulseAlpha = 0;
+	if( pulseAlpha > 255 )
+		pulseAlpha = 255;
+	if( pulseCount < 0 )
+		pulseCount = 0;
+	if( pulseCount > 2 )
+		pulseCount = 2;
+	if( pulse1Time < 0.0f )
+		pulse1Time = 0.0f;
+	if( pulse2Time < 0.0f )
+		pulse2Time = 0.0f;
+	if( pulseDuration < 0.0f )
+		pulseDuration = 0.0f;
 
 	int slot = -1;
 	for( int i = 0; i < MAX_ACTIVE_OVERLAYS; ++i )
@@ -149,6 +172,11 @@ void CHudScreenOverlays::TriggerOverlay( int effectId, int alpha, float fadeInTi
 	m_Overlays[slot].fadeInTime = fadeInTime;
 	m_Overlays[slot].holdTime = holdTime;
 	m_Overlays[slot].fadeOutTime = fadeOutTime;
+	m_Overlays[slot].pulseAlpha = pulseAlpha;
+	m_Overlays[slot].pulseCount = pulseCount;
+	m_Overlays[slot].pulseTimes[0] = pulse1Time;
+	m_Overlays[slot].pulseTimes[1] = pulse2Time;
+	m_Overlays[slot].pulseDuration = pulseDuration;
 }
 
 int CHudScreenOverlays::DrawTopmost( float flTime )
@@ -179,7 +207,23 @@ int CHudScreenOverlays::DrawTopmost( float flTime )
 			flAlphaScale = 1.0f - flFadeOutAge / overlay.fadeOutTime;
 		}
 
-		const int alpha = (int)( (float)overlay.alpha * Q_max( 0.0f, Q_min( flAlphaScale, 1.0f ) ) + 0.5f );
+		int alpha = (int)( (float)overlay.alpha * Q_max( 0.0f, Q_min( flAlphaScale, 1.0f ) ) + 0.5f );
+		if( overlay.pulseAlpha > alpha && overlay.pulseCount > 0 && overlay.pulseDuration > 0.0f )
+		{
+			float flPulseScale = 0.0f;
+			const float flHalfPulseDuration = overlay.pulseDuration * 0.5f;
+
+			for( int pulseIndex = 0; pulseIndex < overlay.pulseCount; ++pulseIndex )
+			{
+				const float flPulseAge = fabs( flAge - overlay.pulseTimes[pulseIndex] );
+				if( flPulseAge < flHalfPulseDuration )
+					flPulseScale = Q_max( flPulseScale, 1.0f - flPulseAge / flHalfPulseDuration );
+			}
+
+			if( flPulseScale > 0.0f )
+				alpha += (int)( (float)( overlay.pulseAlpha - alpha ) * flPulseScale + 0.5f );
+		}
+
 		if( alpha <= 0 )
 			continue;
 

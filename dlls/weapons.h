@@ -87,7 +87,8 @@ public:
 #define WEAPON_TFCSNIPER		20
 #define WEAPON_TAURUS			21
 #define WEAPON_CHAINGUN			22
-#define WEAPON_MEDKIT			23
+#define WEAPON_SYRINGE			23
+#define WEAPON_MEDKIT			WEAPON_SYRINGE
 
 #define WEAPON_ALLWEAPONS		(~(1<<WEAPON_SUIT))
 
@@ -116,7 +117,8 @@ public:
 #define TAURUS_WEIGHT			15
 #define SNIPER_WEIGHT			15
 #define CHAINGUN_WEIGHT			15
-#define MEDKIT_WEIGHT			15
+#define SYRINGE_WEIGHT			15
+#define MEDKIT_WEIGHT			SYRINGE_WEIGHT
 
 // weapon clip/carry ammo capacities
 #define URANIUM_MAX_CARRY		100
@@ -135,7 +137,8 @@ public:
 #define TAURUS_MAX_CARRY		80
 #define SNIPER_MAX_CARRY		50
 #define CHAINGUN_MAX_CARRY		250
-#define MEDKIT_MAX_CARRY		9
+#define SYRINGE_MAX_CARRY		9
+#define MEDKIT_MAX_CARRY		SYRINGE_MAX_CARRY
 
 // the maximum amount of ammo each weapon's clip can hold
 #define WEAPON_NOCLIP			-1
@@ -158,7 +161,8 @@ public:
 #define TAURUS_MAX_CLIP			10
 #define SNIPER_MAX_CLIP			5
 #define CHAINGUN_MAX_CLIP		100
-#define MEDKIT_MAX_CLIP			WEAPON_NOCLIP
+#define SYRINGE_MAX_CLIP		WEAPON_NOCLIP
+#define MEDKIT_MAX_CLIP			SYRINGE_MAX_CLIP
 
 // the default amount of ammo that comes with each gun when it spawns
 #define GLOCK_DEFAULT_GIVE			17
@@ -180,7 +184,8 @@ public:
 #define TAURUS_DEFAULT_GIVE			20
 #define SNIPER_DEFAULT_GIVE			5
 #define CHAINGUN_DEFAULT_GIVE			100
-#define MEDKIT_DEFAULT_GIVE			8
+#define SYRINGE_DEFAULT_GIVE		8
+#define MEDKIT_DEFAULT_GIVE			SYRINGE_DEFAULT_GIVE
 
 // The amount of ammo given to a player by an ammo item.
 #define AMMO_URANIUMBOX_GIVE	20
@@ -1311,7 +1316,7 @@ private:
 	unsigned short m_usFireChaingun2;
 };
 
-class CWeaponEinarMedkit : public CBasePlayerWeapon
+class CWeaponSyringe : public CBasePlayerWeapon
 {
 public:
 #if !CLIENT_DLL
@@ -1329,6 +1334,7 @@ public:
 	void PrimaryAttack();
 	void SecondaryAttack();
 	void Use();
+	void InjectionOverlayThink();
 	void Heal();
 	void Reload();
 	BOOL Deploy();

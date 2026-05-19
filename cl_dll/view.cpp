@@ -465,7 +465,7 @@ static float V_GetViewModelSwayScale( const cl_entity_t *view )
 		!stricmp( pViewmodelName, "models/v_hgun.mdl" ) ||
 		!stricmp( pViewmodelName, "models/v_tfc_sniper.mdl" ) ||
 		!stricmp( pViewmodelName, "models/v_tfac.mdl" ) ||
-		!stricmp( pViewmodelName, "models/v_tfc_medkit.mdl" ) )
+		!stricmp( pViewmodelName, "models/v_syringe.mdl" ) )
 		return 1.0f;
 
 	return 1.0f;
@@ -1823,7 +1823,7 @@ int V_FindViewModelByWeaponModel( int weaponindex )
 		{ "models/p_spanner.mdl",	"models/v_tfc_spanner.mdl" },
 		{ "models/p_taurus.mdl",	"models/v_taurus.mdl" },
 		{ "models/p_tfac.mdl",		"models/v_tfac.mdl" },
-		{ "models/p_tfc_medkit.mdl",	"models/v_tfc_medkit.mdl" },
+		{ "models/w_syringe.mdl",	"models/v_syringe.mdl" },
 		{ "models/p_tnt.mdl",		"models/v_tnt.mdl" },
 		{ NULL, NULL }
 	};

@@ -230,7 +230,7 @@ void LinkUserMessages( void )
 	gmsgAmmoX = REG_USER_MSG( "AmmoX", 2 );
 	gmsgTeamNames = REG_USER_MSG( "TeamNames", -1 );
 	gmsgHitMarker = REG_USER_MSG( "HitMarker", 3 );
-	gmsgScreenOverlay = REG_USER_MSG( "ScreenOverlay", 8 );
+	gmsgScreenOverlay = REG_USER_MSG( "ScreenOverlay", 16 );
 
 	gmsgStatusText = REG_USER_MSG( "StatusText", -1 );
 	gmsgStatusValue = REG_USER_MSG( "StatusValue", 3 );
@@ -3652,7 +3652,7 @@ void CBasePlayer::CheatImpulseCommands( int iImpulse )
 		GiveNamedItem( "weapon_th_ap9" );
 		GiveNamedItem( "ammo_th_ap9" );
 		GiveNamedItem( "weapon_th_chaingun" );
-		GiveNamedItem( "weapon_th_medkit" );
+		GiveNamedItem( "weapon_syringe" );
 		GiveNamedItem( "weapon_th_shovel" );
 		GiveNamedItem( "weapon_th_sniper" );
 		GiveNamedItem( "ammo_th_sniper" );

@@ -761,7 +761,7 @@ static int UTIL_OverlayTimeToMillis( float time )
 	return Q_min( millis, 32767 );
 }
 
-void UTIL_ScreenOverlay( CBaseEntity *pEntity, int effectId, int alpha, float fadeInTime, float holdTime, float fadeOutTime )
+void UTIL_ScreenOverlay( CBaseEntity *pEntity, int effectId, int alpha, float fadeInTime, float holdTime, float fadeOutTime, int pulseAlpha, int pulseCount, float pulse1Time, float pulse2Time, float pulseDuration )
 {
 	if( !pEntity || !gmsgScreenOverlay )
 		return;
@@ -772,6 +772,11 @@ void UTIL_ScreenOverlay( CBaseEntity *pEntity, int effectId, int alpha, float fa
 		WRITE_SHORT( UTIL_OverlayTimeToMillis( fadeInTime ) );
 		WRITE_SHORT( UTIL_OverlayTimeToMillis( holdTime ) );
 		WRITE_SHORT( UTIL_OverlayTimeToMillis( fadeOutTime ) );
+		WRITE_BYTE( Q_max( 0, Q_min( pulseAlpha, 255 ) ) );
+		WRITE_BYTE( Q_max( 0, Q_min( pulseCount, 2 ) ) );
+		WRITE_SHORT( UTIL_OverlayTimeToMillis( pulse1Time ) );
+		WRITE_SHORT( UTIL_OverlayTimeToMillis( pulse2Time ) );
+		WRITE_SHORT( UTIL_OverlayTimeToMillis( pulseDuration ) );
 	MESSAGE_END();
 }
 

@@ -387,8 +387,8 @@ void W_Precache( void )
 	// chaingun
 	UTIL_PrecacheOtherWeapon( "weapon_th_chaingun" );
 
-	// medkit
-	UTIL_PrecacheOtherWeapon( "weapon_th_medkit" );
+	// syringe
+	UTIL_PrecacheOtherWeapon( "weapon_syringe" );
 
 	// shovel
 	UTIL_PrecacheOtherWeapon( "weapon_th_shovel" );
@@ -1893,9 +1893,9 @@ TYPEDESCRIPTION CWeaponEinarChaingun::m_SaveData[] =
 
 IMPLEMENT_SAVERESTORE( CWeaponEinarChaingun, CBasePlayerWeapon )
 
-TYPEDESCRIPTION CWeaponEinarMedkit::m_SaveData[] =
+TYPEDESCRIPTION CWeaponSyringe::m_SaveData[] =
 {
-        DEFINE_FIELD( CWeaponEinarMedkit, m_fInAttack, FIELD_INTEGER ),
+        DEFINE_FIELD( CWeaponSyringe, m_fInAttack, FIELD_INTEGER ),
 };
 
-IMPLEMENT_SAVERESTORE( CWeaponEinarMedkit, CBasePlayerWeapon )
+IMPLEMENT_SAVERESTORE( CWeaponSyringe, CBasePlayerWeapon )

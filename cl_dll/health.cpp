@@ -76,8 +76,8 @@ DECLARE_MESSAGE( m_Health, Damage )
 #define HEALTHKIT_AMMO_DIGIT_HEIGHT 22
 #define HEALTHKIT_AMMO_DIGIT_ALPHA 96
 
-#ifndef WEAPON_MEDKIT
-#define WEAPON_MEDKIT 23
+#ifndef WEAPON_SYRINGE
+#define WEAPON_SYRINGE 23
 #endif
 
 namespace
@@ -225,15 +225,15 @@ void DrawHealthDigits( int widgetX, int widgetY, int health )
 	DrawHealthDigitSlot( widgetX, widgetY, health % 10, HEALTH_DIGIT_1_X, HEALTH_DIGIT_1_Y, HEALTH_DIGIT_1_WIDTH, HEALTH_DIGIT_1_HEIGHT, HEALTH_DIGIT_1_ALPHA );
 }
 
-int GetMedkitAmmoCount()
+int GetSyringeAmmoCount()
 {
-	WEAPON *pMedkit = gWR.GetWeapon( WEAPON_MEDKIT );
-	if( !pMedkit || pMedkit->iId != WEAPON_MEDKIT || pMedkit->iAmmoType <= 0 || pMedkit->iAmmoType >= MAX_AMMO_TYPES )
+	WEAPON *pSyringe = gWR.GetWeapon( WEAPON_SYRINGE );
+	if( !pSyringe || pSyringe->iId != WEAPON_SYRINGE || pSyringe->iAmmoType <= 0 || pSyringe->iAmmoType >= MAX_AMMO_TYPES )
 	{
 		return 0;
 	}
 
-	return gWR.CountAmmo( pMedkit->iAmmoType );
+	return gWR.CountAmmo( pSyringe->iAmmoType );
 }
 
 void DrawHealthkitAmmoDigit( int widgetX, int widgetY, int ammo )
@@ -577,11 +577,11 @@ int CHudHealth::Draw( float flTime )
 
 		DrawHealthDigits( x, y, iDisplayHealth );
 
-		if( gHUD.m_iWeaponBits & ( 1 << WEAPON_MEDKIT ) )
+		if( gHUD.m_iWeaponBits & ( 1 << WEAPON_SYRINGE ) )
 		{
-			const int iMedkitAmmo = GetMedkitAmmoCount();
-			gHUD.DrawSpriteScaled( iMedkitAmmo > 0 ? m_HUD_healthkitOn : m_HUD_healthkitOff, x, y, WidgetWidth, WidgetHeight, 255, 255, 255 );
-			DrawHealthkitAmmoDigit( x, y, iMedkitAmmo );
+			const int iSyringeAmmo = GetSyringeAmmoCount();
+			gHUD.DrawSpriteScaled( iSyringeAmmo > 0 ? m_HUD_healthkitOn : m_HUD_healthkitOff, x, y, WidgetWidth, WidgetHeight, 255, 255, 255 );
+			DrawHealthkitAmmoDigit( x, y, iSyringeAmmo );
 		}
 	}
 

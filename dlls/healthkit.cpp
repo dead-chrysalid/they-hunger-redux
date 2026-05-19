@@ -70,7 +70,7 @@ BOOL CHealthKit::MyTouch( CBasePlayer *pPlayer )
 		return FALSE;
 	}
 
-	if( pPlayer->GiveAmmo( 1, "health", MEDKIT_MAX_CARRY ) != -1 )
+	if( pPlayer->GiveAmmo( 1, "health", SYRINGE_MAX_CARRY ) != -1 )
 	{
 		MESSAGE_BEGIN( MSG_ONE, gmsgItemPickup, NULL, pPlayer->pev );
 			WRITE_STRING( STRING( pev->classname ) );

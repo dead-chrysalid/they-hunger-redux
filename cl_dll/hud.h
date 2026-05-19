@@ -561,7 +561,7 @@ public:
 	int Init( void );
 	int VidInit( void );
 	void Reset( void );
-	void TriggerOverlay( int effectId, int alpha, float fadeInTime, float holdTime, float fadeOutTime );
+	void TriggerOverlay( int effectId, int alpha, float fadeInTime, float holdTime, float fadeOutTime, int pulseAlpha = 0, int pulseCount = 0, float pulse1Time = 0.0f, float pulse2Time = 0.0f, float pulseDuration = 0.0f );
 	int DrawTopmost( float flTime );
 
 private:
@@ -578,6 +578,10 @@ private:
 		float fadeInTime;
 		float holdTime;
 		float fadeOutTime;
+		int pulseAlpha;
+		int pulseCount;
+		float pulseTimes[2];
+		float pulseDuration;
 	} screen_overlay_t;
 
 	bool IsOverlayActive( const screen_overlay_t& overlay, float flTime ) const;
@@ -585,6 +589,7 @@ private:
 
 	screen_overlay_t m_Overlays[MAX_ACTIVE_OVERLAYS];
 	int m_iBloodOverlay;
+	int m_iVeinsOverlay;
 };
 
 //

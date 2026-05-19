@@ -53,7 +53,7 @@ set (SVDLL_SOURCES
 	hunger/civilian.cpp
 	hunger/cyberfranklin.cpp
 	hunger/hand.cpp
-	hunger/medkit.cpp
+	hunger/syringe.cpp
 	hunger/megasquid.cpp
 	hunger/shovel.cpp
 	hunger/sniper.cpp

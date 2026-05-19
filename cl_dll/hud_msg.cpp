@@ -161,7 +161,21 @@ int CHud::MsgFunc_ScreenOverlay( const char *pszName, int iSize, void *pbuf )
 	const float fadeInTime = (float)READ_SHORT() / 1000.0f;
 	const float holdTime = (float)READ_SHORT() / 1000.0f;
 	const float fadeOutTime = (float)READ_SHORT() / 1000.0f;
+	int pulseAlpha = 0;
+	int pulseCount = 0;
+	float pulse1Time = 0.0f;
+	float pulse2Time = 0.0f;
+	float pulseDuration = 0.0f;
 
-	m_ScreenOverlays.TriggerOverlay( effectId, alpha, fadeInTime, holdTime, fadeOutTime );
+	if( iSize >= 16 )
+	{
+		pulseAlpha = READ_BYTE();
+		pulseCount = READ_BYTE();
+		pulse1Time = (float)READ_SHORT() / 1000.0f;
+		pulse2Time = (float)READ_SHORT() / 1000.0f;
+		pulseDuration = (float)READ_SHORT() / 1000.0f;
+	}
+
+	m_ScreenOverlays.TriggerOverlay( effectId, alpha, fadeInTime, holdTime, fadeOutTime, pulseAlpha, pulseCount, pulse1Time, pulse2Time, pulseDuration );
 	return 1;
 }

@@ -266,7 +266,7 @@ extern void			UTIL_ShowMessage		( const char *pString, CBaseEntity *pPlayer );
 extern void			UTIL_ShowMessageAll		( const char *pString );
 extern void			UTIL_ScreenFadeAll		( const Vector &color, float fadeTime, float holdTime, int alpha, int flags );
 extern void			UTIL_ScreenFade			( CBaseEntity *pEntity, const Vector &color, float fadeTime, float fadeHold, int alpha, int flags );
-extern void			UTIL_ScreenOverlay		( CBaseEntity *pEntity, int effectId, int alpha, float fadeInTime, float holdTime, float fadeOutTime );
+extern void			UTIL_ScreenOverlay		( CBaseEntity *pEntity, int effectId, int alpha, float fadeInTime, float holdTime, float fadeOutTime, int pulseAlpha = 0, int pulseCount = 0, float pulse1Time = 0.0f, float pulse2Time = 0.0f, float pulseDuration = 0.0f );
 
 typedef enum
 {

@@ -68,7 +68,7 @@ const char *CBreakable::pSpawnObjects[] =
 	"weapon_th_taurus",	// 28
 	"ammo_th_taurus",	// 29
 	"weapon_th_chaingun",	// 30
-	"weapon_th_medkit",	// 31
+	"weapon_syringe",	// 31
 	"weapon_th_sniper",	// 32
 	"ammo_th_sniper",	// 33
 };

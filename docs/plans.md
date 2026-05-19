@@ -1,5 +1,5 @@
 - rework ap9 (ADS and burst firing only)
-- finish rework of healing: adding tfc_medkit on forst pickup, UI for number of medkits over HP value
+- finish rework of healing: adding syringe on first pickup, UI for number of syringes over HP value
 - investigate decals from damage, potentially increase them for weak body shots
 - red glowing eyes for rats
 - new keybinds for assignement in keybinds menu (sprint, heal)
