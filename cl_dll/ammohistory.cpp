@@ -349,7 +349,12 @@ void CopyTitleCaseName( char *out, size_t outSize, const char *name )
 
 	if( !stricmp( name, "item_healthkit" ) )
 	{
-		strlcpy( out, "Health Kit", outSize );
+		strlcpy( out, "Syringe", outSize );
+		return;
+	}
+	if( !stricmp( name, "health" ) )
+	{
+		strlcpy( out, "Syringe", outSize );
 		return;
 	}
 	if( !stricmp( name, "item_battery" ) )
@@ -421,7 +426,7 @@ int FindPickupItemSprite( const char *name )
 
 	static const ItemSpriteAlias aliases[] =
 	{
-		{ "item_healthkit", "healthkit_on" },
+		{ "item_healthkit", "health" },
 		{ "item_battery", "health_device_body" },
 		{ "item_longjump", "health_device_flashlight_light" }
 	};

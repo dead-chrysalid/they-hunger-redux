@@ -3652,7 +3652,25 @@ void CBasePlayer::CheatImpulseCommands( int iImpulse )
 		GiveNamedItem( "weapon_th_ap9" );
 		GiveNamedItem( "ammo_th_ap9" );
 		GiveNamedItem( "weapon_th_chaingun" );
-		GiveNamedItem( "weapon_syringe" );
+		{
+			edict_t *pentSyringe = CREATE_NAMED_ENTITY( MAKE_STRING( "weapon_syringe" ) );
+			if( FNullEnt( pentSyringe ) )
+			{
+				ALERT( at_console, "NULL Ent in GiveNamedItem!\n" );
+			}
+			else
+			{
+				VARS( pentSyringe )->origin = pev->origin;
+				pentSyringe->v.spawnflags |= SF_NORESPAWN;
+				DispatchSpawn( pentSyringe );
+
+				CBasePlayerWeapon *pSyringe = (CBasePlayerWeapon *)CBaseEntity::Instance( pentSyringe );
+				if( pSyringe )
+					pSyringe->m_iDefaultAmmo = 1;
+
+				DispatchTouch( pentSyringe, ENT( pev ) );
+			}
+		}
 		GiveNamedItem( "weapon_th_shovel" );
 		GiveNamedItem( "weapon_th_sniper" );
 		GiveNamedItem( "ammo_th_sniper" );

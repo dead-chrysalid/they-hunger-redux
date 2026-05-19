@@ -24,8 +24,6 @@
 #include "gamerules.h"
 #include "game.h"
 
-extern int gmsgItemPickup;
-
 class CHealthKit : public CItem
 {
 	void Spawn( void );
@@ -72,10 +70,6 @@ BOOL CHealthKit::MyTouch( CBasePlayer *pPlayer )
 
 	if( pPlayer->GiveAmmo( 1, "health", SYRINGE_MAX_CARRY ) != -1 )
 	{
-		MESSAGE_BEGIN( MSG_ONE, gmsgItemPickup, NULL, pPlayer->pev );
-			WRITE_STRING( STRING( pev->classname ) );
-		MESSAGE_END();
-
 		EMIT_SOUND( ENT( pPlayer->pev ), CHAN_ITEM, "items/gunpickup2.wav", 1, ATTN_NORM );
 
 		if( g_pGameRules->ItemShouldRespawn( this ) )
