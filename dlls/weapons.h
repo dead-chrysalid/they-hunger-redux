@@ -867,6 +867,7 @@ public:
 	int AddToPlayer( CBasePlayer *pPlayer );
 
 	BOOL Deploy( void );
+	void EXPORT DeploySoundThink( void );
 	BOOL CanHolster( void );
 	void Holster( int skiplocal = 0 );
 

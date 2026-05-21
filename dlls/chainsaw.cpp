@@ -34,6 +34,7 @@
 #define CHAINSAW_HITBOX_HALF_HEIGHT		30.0f
 
 #define CHAINSAW_DRAW_INTERVAL			1.53f
+#define CHAINSAW_DRAW_SOUND_DELAY		( 8.0f / 30.0f )
 #define CHAINSAW_IDLE_INTERVAL			5.03f
 #define CHAINSAW_EMPTY_INTERVAL			1.70f
 #define CHAINSAW_PRIMARY_START_INTERVAL	0.53f
@@ -50,6 +51,38 @@
 #define CHAINSAW_KILL_OVERLAY_FADE_IN	0.08f
 #define CHAINSAW_KILL_OVERLAY_HOLD		0.3f
 #define CHAINSAW_KILL_OVERLAY_FADE_OUT	2.1f
+
+static const char * const g_pszChainsawSounds[] =
+{
+	"weapons/chainsaw/chainsaw_idle.wav",
+	"weapons/chainsaw/chainsaw_draw.wav",
+	"weapons/chainsaw/chainsaw_draw1.wav",
+	"weapons/chainsaw/chainsaw_attack1_start.wav",
+	"weapons/chainsaw/chainsaw_attack1_loop.wav",
+	"weapons/chainsaw/chainsaw_attack1_end.wav",
+	"weapons/chainsaw/chainsaw_reload.wav",
+	"weapons/chainsaw/chainsaw_slash1.wav",
+	"weapons/chainsaw/chainsaw_slash2.wav",
+	"weapons/chainsaw/chainsaw_slash3.wav",
+	"weapons/chainsaw/chainsaw_slash4.wav"
+};
+
+static void PlayChainsawSound( CBasePlayer *pPlayer, const char *pszSound )
+{
+	if( !pPlayer || !pszSound )
+		return;
+
+	EMIT_SOUND_DYN( ENT( pPlayer->pev ), CHAN_STATIC, pszSound, 1.0f, ATTN_NORM, 0, PITCH_NORM );
+}
+
+static void StopChainsawSounds( CBasePlayer *pPlayer )
+{
+	if( !pPlayer )
+		return;
+
+	for( int i = 0; i < ARRAYSIZE( g_pszChainsawSounds ); ++i )
+		STOP_SOUND( ENT( pPlayer->pev ), CHAN_STATIC, g_pszChainsawSounds[i] );
+}
 
 enum chainsaw_e
 {
@@ -133,14 +166,26 @@ BOOL CChainsaw::Deploy( void )
 	const BOOL result = DefaultDeploy( "models/v_chainsaw.mdl", "models/w_chainsaw.mdl", CHAINSAW_DRAW, "crowbar" );
 	if( result )
 	{
+		StopChainsawSounds( m_pPlayer );
 		m_fInAttack = CHAINSAW_ATTACK_OFF;
 		m_fSecondaryTickPending = FALSE;
-		SetThink( NULL );
-		pev->nextthink = 0;
+		SetThink( &CChainsaw::DeploySoundThink );
+		pev->nextthink = gpGlobals->time + CHAINSAW_DRAW_SOUND_DELAY;
 		m_pPlayer->m_flNextAttack = UTIL_WeaponTimeBase() + CHAINSAW_DRAW_INTERVAL;
 		m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + CHAINSAW_DRAW_INTERVAL;
 	}
 	return result;
+}
+
+void CChainsaw::DeploySoundThink( void )
+{
+	SetThink( NULL );
+	pev->nextthink = 0;
+
+	if( !m_pPlayer || m_pPlayer->m_pActiveItem != this )
+		return;
+
+	PlayChainsawSound( m_pPlayer, "weapons/chainsaw/chainsaw_draw.wav" );
 }
 
 int CChainsaw::AddToPlayer( CBasePlayer *pPlayer )
@@ -157,12 +202,13 @@ int CChainsaw::AddToPlayer( CBasePlayer *pPlayer )
 
 void CChainsaw::Holster( int skiplocal /* = 0 */ )
 {
+	StopChainsawSounds( m_pPlayer );
 	SetThink( NULL );
 	pev->nextthink = 0;
 	m_fSecondaryTickPending = FALSE;
 	m_pPlayer->m_flNextAttack = UTIL_WeaponTimeBase() + 0.5f;
-	SendWeaponAnim( m_fInAttack ? CHAINSAW_ATTACK1_END : CHAINSAW_IDLE1 );
 	m_fInAttack = CHAINSAW_ATTACK_OFF;
+	CBasePlayerWeapon::Holster( skiplocal );
 }
 
 int CChainsaw::GetItemInfo( ItemInfo *p )
@@ -263,7 +309,10 @@ void CChainsaw::PrimaryAttack( void )
 		if( m_fInAttack != CHAINSAW_ATTACK_OFF )
 			EndAttack( TRUE );
 		else
+		{
+			StopChainsawSounds( m_pPlayer );
 			PlayEmptySound();
+		}
 
 		m_flNextPrimaryAttack = m_flNextSecondaryAttack = flNow + 0.2f;
 		m_flTimeWeaponIdle = flNow + CHAINSAW_EMPTY_INTERVAL;
@@ -274,6 +323,7 @@ void CChainsaw::PrimaryAttack( void )
 	{
 		if( !HasAmmo() )
 		{
+			StopChainsawSounds( m_pPlayer );
 			SendWeaponAnim( CHAINSAW_EMPTY );
 			PlayEmptySound();
 			m_flNextPrimaryAttack = m_flNextSecondaryAttack = flNow + 0.2f;
@@ -284,6 +334,7 @@ void CChainsaw::PrimaryAttack( void )
 		m_pPlayer->m_iWeaponVolume = CHAINSAW_PRIMARY_VOLUME;
 		m_pPlayer->SetAnimation( PLAYER_ATTACK1 );
 		SendWeaponAnim( CHAINSAW_ATTACK1_START, 0 );
+		PlayChainsawSound( m_pPlayer, "weapons/chainsaw/chainsaw_attack1_start.wav" );
 
 		m_fInAttack = CHAINSAW_ATTACK_STARTING;
 		m_flNextPrimaryHit = flNow + CHAINSAW_PRIMARY_START_INTERVAL;
@@ -310,6 +361,7 @@ void CChainsaw::PrimaryAttack( void )
 
 		UseAmmo( 1 );
 		SendWeaponAnim( CHAINSAW_ATTACK1_LOOP, 0 );
+		PlayChainsawSound( m_pPlayer, "weapons/chainsaw/chainsaw_attack1_loop.wav" );
 		m_fInAttack = CHAINSAW_ATTACK_LOOPING;
 		m_flNextPrimaryLoop = flNow + CHAINSAW_PRIMARY_LOOP_INTERVAL;
 		m_flNextPrimaryHit = flNow;
@@ -327,6 +379,7 @@ void CChainsaw::PrimaryAttack( void )
 
 			UseAmmo( 1 );
 			SendWeaponAnim( CHAINSAW_ATTACK1_LOOP, 0 );
+			PlayChainsawSound( m_pPlayer, "weapons/chainsaw/chainsaw_attack1_loop.wav" );
 			m_flNextPrimaryLoop = flNow + CHAINSAW_PRIMARY_LOOP_INTERVAL;
 		}
 
@@ -353,6 +406,7 @@ void CChainsaw::SecondaryAttack( void )
 
 	if( m_pPlayer->pev->waterlevel == 3 || !HasAmmo() )
 	{
+		StopChainsawSounds( m_pPlayer );
 		SendWeaponAnim( CHAINSAW_EMPTY );
 		PlayEmptySound();
 		m_flNextPrimaryAttack = m_flNextSecondaryAttack = flNow + 0.2f;
@@ -361,7 +415,9 @@ void CChainsaw::SecondaryAttack( void )
 	}
 
 	const int iAnim = CHAINSAW_SLASH1 + ( m_iSecondarySwing++ % 4 );
+	const char *pszSlashSound = g_pszChainsawSounds[7 + ( iAnim - CHAINSAW_SLASH1 )];
 	SendWeaponAnim( iAnim, 0 );
+	PlayChainsawSound( m_pPlayer, pszSlashSound );
 	m_pPlayer->SetAnimation( PLAYER_ATTACK1 );
 	m_pPlayer->m_iWeaponVolume = CHAINSAW_PRIMARY_VOLUME;
 
@@ -656,10 +712,12 @@ void CChainsaw::WeaponIdle( void )
 	if( HasAmmo() )
 	{
 		SendWeaponAnim( CHAINSAW_IDLE1 );
+		PlayChainsawSound( m_pPlayer, "weapons/chainsaw/chainsaw_idle.wav" );
 		m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + CHAINSAW_IDLE_INTERVAL;
 	}
 	else
 	{
+		StopChainsawSounds( m_pPlayer );
 		SendWeaponAnim( CHAINSAW_EMPTY );
 		m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + CHAINSAW_EMPTY_INTERVAL;
 	}
@@ -677,7 +735,10 @@ BOOL CChainsaw::CanHolster( void )
 void CChainsaw::EndAttack( BOOL fSendAnim )
 {
 	if( fSendAnim )
+	{
 		SendWeaponAnim( CHAINSAW_ATTACK1_END, 0 );
+		PlayChainsawSound( m_pPlayer, "weapons/chainsaw/chainsaw_attack1_end.wav" );
+	}
 
 	m_fInAttack = CHAINSAW_ATTACK_OFF;
 	m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + CHAINSAW_SECONDARY_ANIM_INTERVAL;
