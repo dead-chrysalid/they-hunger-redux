@@ -49,6 +49,7 @@ static CBasePlayerWeapon *g_pWpns[MAX_WEAPONS];
 
 float g_flApplyVel = 0.0;
 int g_irunninggausspred = 0;
+int g_iPlayerMoveFlags = 0;
 
 vec3_t previousorigin;
 
@@ -946,6 +947,8 @@ void _DLLEXPORT HUD_PostRunCmd( struct local_state_s *from, struct local_state_s
 	{
 		to->client.fov = g_lastFOV;
 	}
+
+	g_iPlayerMoveFlags = to->client.iuser4;
 
 	if( g_irunninggausspred == 1 )
 	{

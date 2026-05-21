@@ -1763,11 +1763,13 @@ void UpdateClientData( const struct edict_s *ent, int sendweapons, struct client
 		// don't use spec vars from chased player
 		cd->iuser1		= pevOrg->iuser1;
 		cd->iuser2		= pevOrg->iuser2;
+		cd->iuser4		= pevOrg->iuser4;
 	}
 	else
 	{
 		cd->iuser1		= pev->iuser1;
 		cd->iuser2		= pev->iuser2;
+		cd->iuser4		= pev->iuser4;
 	}
 #if CLIENT_WEAPONS
 	if( sendweapons )

@@ -2884,7 +2884,8 @@ void PM_CheckParamters( void )
 		pmove->maxspeed = PLAYER_DEFAULT_RUN_SPEED;
 	}
 
-	if( ( pmove->cmd.buttons & IN_RUN ) && ( pmove->onground != -1 ) && !( pmove->flags & FL_DUCKING ) && pmove->waterlevel == 0 )
+	if( !( pmove->iuser4 & PM_PLAYER_DISABLE_SPRINT ) &&
+		( pmove->cmd.buttons & IN_RUN ) && ( pmove->onground != -1 ) && !( pmove->flags & FL_DUCKING ) && pmove->waterlevel == 0 )
 	{
 		pmove->maxspeed *= PLAYER_SPRINT_SPEED_SCALE;
 	}

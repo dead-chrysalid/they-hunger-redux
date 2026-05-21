@@ -555,7 +555,18 @@ public:
 	int AddToPlayer( CBasePlayer *pPlayer );
 
 	void PrimaryAttack( void );
-	int Swing( int fFirst );
+	void SecondaryAttack( void );
+	void ItemPreFrame( void );
+	void ItemPostFrame( void );
+	void EXPORT StrongStartComplete( void );
+	void EXPORT StrongSwingImpact( void );
+	void ReleaseStrongAttack( void );
+	void FinishStrongAttack( float flRecoveryTime );
+	void ApplyStrongChargeModifiers( void );
+	void ClearStrongChargeModifiers( void );
+	void StrongDashForward( void );
+	void ApplyStrongDash( void );
+	int Swing( int fFirst, BOOL fStrong = FALSE );
 	BOOL Deploy( void );
 	void Holster( int skiplocal = 0 );
 #if CROWBAR_IDLE_ANIM
@@ -569,6 +580,13 @@ public:
 	int m_iSwing;
 	BOOL m_fPlayFirstDraw;
 	BOOL m_fCanFidget;
+	int m_iStrongState;
+	BOOL m_fStrongQueuedRelease;
+	BOOL m_fStrongMoveSlowApplied;
+	float m_flStrongOldMaxSpeed;
+	BOOL m_fStrongFOVApplied;
+	float m_flStrongDashEndTime;
+	Vector m_vecStrongDashDir;
 	TraceResult m_trHit;
 
 	virtual BOOL UseDecrement( void )

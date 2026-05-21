@@ -21,6 +21,7 @@
 #include "nodes.h"
 #include "player.h"
 #include "gamerules.h"
+#include "pm_shared.h"
 
 #define	CROWBAR_BODYHIT_VOLUME 128
 #define	CROWBAR_WALLHIT_VOLUME 512
@@ -30,6 +31,16 @@
 #define CROWBAR_FIRST_DRAW_INTERVAL 2.5f
 #define CROWBAR_ATTACK_INTERVAL 0.95f
 #define CROWBAR_ATTACK_DAMAGE_DELAY ( 14.0f / 38.0f )
+#define CROWBAR_STRONG_START_INTERVAL ( 16.0f / 16.0f )
+#define CROWBAR_STRONG_HIT_START_INTERVAL ( 3.0f / 30.0f )
+#define CROWBAR_STRONG_HIT_SWING_INTERVAL ( 28.0f / 26.0f )
+#define CROWBAR_STRONG_HIT_IMPACT_INTERVAL ( 35.0f / 27.0f )
+#define CROWBAR_STRONG_DAMAGE_SCALE 1.5f
+#define CROWBAR_STRONG_SPEED_SCALE 0.7f
+#define CROWBAR_STRONG_BASE_SPEED_FALLBACK 210.0f
+#define CROWBAR_STRONG_FOV 94
+#define CROWBAR_STRONG_DASH_SPEED 500.0f
+#define CROWBAR_STRONG_DASH_DURATION 0.18f
 #define CROWBAR_FIDGET_INTERVAL_MIN 2.0f
 #define CROWBAR_FIDGET_INTERVAL_MAX 3.0f
 
@@ -45,7 +56,20 @@ enum crowbar_e
 	CROWBAR_FIDGET1,
 	CROWBAR_FIDGET2,
 	CROWBAR_FIDGET3,
-	CROWBAR_DRAW_FIRST
+	CROWBAR_DRAW_FIRST,
+	CROWBAR_STRONG_START,
+	CROWBAR_STRONG_IDLE,
+	CROWBAR_STRONG_HIT_START,
+	CROWBAR_STRONG_HIT_SWING,
+	CROWBAR_STRONG_HIT_IMPACT
+};
+
+enum crowbar_strong_state_e
+{
+	CROWBAR_STRONG_STATE_OFF = 0,
+	CROWBAR_STRONG_STATE_STARTING,
+	CROWBAR_STRONG_STATE_HOLDING,
+	CROWBAR_STRONG_STATE_RELEASING
 };
 
 void CCrowbar::Spawn()
@@ -57,6 +81,13 @@ void CCrowbar::Spawn()
 	m_iSwing = 0;
 	m_fPlayFirstDraw = FALSE;
 	m_fCanFidget = FALSE;
+	m_iStrongState = CROWBAR_STRONG_STATE_OFF;
+	m_fStrongQueuedRelease = FALSE;
+	m_fStrongMoveSlowApplied = FALSE;
+	m_flStrongOldMaxSpeed = 0.0f;
+	m_fStrongFOVApplied = FALSE;
+	m_flStrongDashEndTime = 0.0f;
+	m_vecStrongDashDir = Vector( 0, 0, 0 );
 
 	FallInit();// get ready to fall down.
 }
@@ -98,6 +129,13 @@ int CCrowbar::AddToPlayer( CBasePlayer *pPlayer )
 	{
 		m_fPlayFirstDraw = TRUE;
 		m_fCanFidget = FALSE;
+		m_iStrongState = CROWBAR_STRONG_STATE_OFF;
+		m_fStrongQueuedRelease = FALSE;
+		m_fStrongMoveSlowApplied = FALSE;
+		m_flStrongOldMaxSpeed = 0.0f;
+		m_fStrongFOVApplied = FALSE;
+		m_flStrongDashEndTime = 0.0f;
+		m_vecStrongDashDir = Vector( 0, 0, 0 );
 
 		MESSAGE_BEGIN( MSG_ONE, gmsgWeapPickup, NULL, pPlayer->pev );
 			WRITE_BYTE( m_iId );
@@ -116,8 +154,13 @@ BOOL CCrowbar::Deploy()
 
 	if( result )
 	{
+		ClearStrongChargeModifiers();
 		m_fPlayFirstDraw = FALSE;
 		m_fCanFidget = FALSE;
+		m_iStrongState = CROWBAR_STRONG_STATE_OFF;
+		m_fStrongQueuedRelease = FALSE;
+		m_flStrongDashEndTime = 0.0f;
+		m_vecStrongDashDir = Vector( 0, 0, 0 );
 		m_pPlayer->m_flNextAttack = UTIL_WeaponTimeBase() + flDeployTime;
 #if CROWBAR_IDLE_ANIM
 		m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + flDeployTime;
@@ -129,9 +172,14 @@ BOOL CCrowbar::Deploy()
 
 void CCrowbar::Holster( int skiplocal /* = 0 */ )
 {
+	ClearStrongChargeModifiers();
 	SetThink( NULL );
 	pev->nextthink = 0;
 	m_fCanFidget = FALSE;
+	m_iStrongState = CROWBAR_STRONG_STATE_OFF;
+	m_fStrongQueuedRelease = FALSE;
+	m_flStrongDashEndTime = 0.0f;
+	m_vecStrongDashDir = Vector( 0, 0, 0 );
 	m_pPlayer->m_flNextAttack = UTIL_WeaponTimeBase() + 0.5f;
 	SendWeaponAnim( CROWBAR_HOLSTER );
 }
@@ -182,10 +230,14 @@ void FindHullIntersection( const Vector &vecSrc, TraceResult &tr, float *mins, f
 
 void CCrowbar::PrimaryAttack()
 {
+	if( m_iStrongState != CROWBAR_STRONG_STATE_OFF )
+		return;
+
 	SendWeaponAnim( ( m_iSwing++ & 1 ) ? CROWBAR_ATTACK2 : CROWBAR_ATTACK1 );
 	m_pPlayer->SetAnimation( PLAYER_ATTACK1 );
 
 	m_flNextPrimaryAttack = UTIL_WeaponTimeBase() + CROWBAR_ATTACK_INTERVAL;
+	m_flNextSecondaryAttack = m_flNextPrimaryAttack;
 #if CROWBAR_IDLE_ANIM
 	m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + CROWBAR_ATTACK_INTERVAL;
 #endif
@@ -197,6 +249,258 @@ void CCrowbar::PrimaryAttack()
 #endif
 }
 
+void CCrowbar::SecondaryAttack()
+{
+	if( m_iStrongState != CROWBAR_STRONG_STATE_OFF )
+		return;
+
+	const float flNow = UTIL_WeaponTimeBase();
+	SendWeaponAnim( CROWBAR_STRONG_START );
+
+	m_iStrongState = CROWBAR_STRONG_STATE_STARTING;
+	m_fStrongQueuedRelease = FALSE;
+	m_fCanFidget = FALSE;
+	ApplyStrongChargeModifiers();
+
+	m_flNextPrimaryAttack = flNow + CROWBAR_STRONG_START_INTERVAL;
+	m_flNextSecondaryAttack = m_flNextPrimaryAttack;
+#if CROWBAR_IDLE_ANIM
+	m_flTimeWeaponIdle = m_flNextPrimaryAttack;
+#endif
+
+#if !CLIENT_DLL
+	SetThink( &CCrowbar::StrongStartComplete );
+	pev->nextthink = gpGlobals->time + CROWBAR_STRONG_START_INTERVAL;
+#endif
+}
+
+void CCrowbar::ItemPreFrame( void )
+{
+	ApplyStrongDash();
+
+	if( m_iStrongState == CROWBAR_STRONG_STATE_STARTING || m_iStrongState == CROWBAR_STRONG_STATE_HOLDING )
+	{
+		ApplyStrongChargeModifiers();
+	}
+}
+
+void CCrowbar::ItemPostFrame( void )
+{
+	const float flNow = UTIL_WeaponTimeBase();
+	const BOOL fSecondaryDown = ( m_pPlayer->pev->button & IN_ATTACK2 ) != 0;
+	const BOOL fSecondaryReleased = ( m_pPlayer->m_afButtonReleased & IN_ATTACK2 ) != 0;
+
+	if( m_iStrongState != CROWBAR_STRONG_STATE_OFF )
+	{
+		if( m_iStrongState == CROWBAR_STRONG_STATE_STARTING || m_iStrongState == CROWBAR_STRONG_STATE_HOLDING )
+		{
+			ApplyStrongChargeModifiers();
+		}
+
+		if( fSecondaryReleased || !fSecondaryDown )
+		{
+			if( m_iStrongState == CROWBAR_STRONG_STATE_STARTING )
+			{
+				m_fStrongQueuedRelease = TRUE;
+			}
+			else if( m_iStrongState == CROWBAR_STRONG_STATE_HOLDING )
+			{
+				ReleaseStrongAttack();
+			}
+		}
+
+		return;
+	}
+
+	if( fSecondaryDown && m_flNextSecondaryAttack <= flNow )
+	{
+		SecondaryAttack();
+		m_pPlayer->pev->button &= ~IN_ATTACK2;
+		return;
+	}
+
+	CBasePlayerWeapon::ItemPostFrame();
+}
+
+void CCrowbar::StrongStartComplete()
+{
+	SetThink( NULL );
+	pev->nextthink = 0;
+
+	if( m_iStrongState != CROWBAR_STRONG_STATE_STARTING )
+		return;
+
+	ApplyStrongChargeModifiers();
+
+	if( m_fStrongQueuedRelease || !( m_pPlayer->pev->button & IN_ATTACK2 ) )
+	{
+		ReleaseStrongAttack();
+		return;
+	}
+
+	SendWeaponAnim( CROWBAR_STRONG_IDLE );
+	m_iStrongState = CROWBAR_STRONG_STATE_HOLDING;
+	m_flNextPrimaryAttack = UTIL_WeaponTimeBase() + 0.1f;
+	m_flNextSecondaryAttack = m_flNextPrimaryAttack;
+#if CROWBAR_IDLE_ANIM
+	m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 1000.0f;
+#endif
+}
+
+void CCrowbar::ReleaseStrongAttack()
+{
+	if( m_iStrongState == CROWBAR_STRONG_STATE_OFF || m_iStrongState == CROWBAR_STRONG_STATE_RELEASING )
+		return;
+
+	const float flNow = UTIL_WeaponTimeBase();
+
+	ClearStrongChargeModifiers();
+	StrongDashForward();
+	SendWeaponAnim( CROWBAR_STRONG_HIT_START );
+	m_pPlayer->SetAnimation( PLAYER_ATTACK1 );
+
+	m_iStrongState = CROWBAR_STRONG_STATE_RELEASING;
+	m_fStrongQueuedRelease = FALSE;
+	m_fCanFidget = FALSE;
+
+	const float flRecoveryTime = CROWBAR_STRONG_HIT_START_INTERVAL + CROWBAR_STRONG_HIT_IMPACT_INTERVAL;
+	m_flNextPrimaryAttack = flNow + flRecoveryTime;
+	m_flNextSecondaryAttack = m_flNextPrimaryAttack;
+#if CROWBAR_IDLE_ANIM
+	m_flTimeWeaponIdle = m_flNextPrimaryAttack;
+#endif
+
+#if !CLIENT_DLL
+	SetThink( &CCrowbar::StrongSwingImpact );
+	pev->nextthink = gpGlobals->time + CROWBAR_STRONG_HIT_START_INTERVAL;
+#endif
+}
+
+void CCrowbar::StrongSwingImpact()
+{
+	SetThink( NULL );
+	pev->nextthink = 0;
+
+	Swing( 0, TRUE );
+}
+
+void CCrowbar::FinishStrongAttack( float flRecoveryTime )
+{
+	const float flNow = UTIL_WeaponTimeBase();
+
+	ClearStrongChargeModifiers();
+	m_iStrongState = CROWBAR_STRONG_STATE_OFF;
+	m_fStrongQueuedRelease = FALSE;
+	m_fCanFidget = FALSE;
+	m_flNextPrimaryAttack = flNow + flRecoveryTime;
+	m_flNextSecondaryAttack = m_flNextPrimaryAttack;
+#if CROWBAR_IDLE_ANIM
+	m_flTimeWeaponIdle = m_flNextPrimaryAttack;
+#endif
+}
+
+void CCrowbar::ApplyStrongChargeModifiers( void )
+{
+	if( !m_pPlayer )
+		return;
+
+	m_pPlayer->pev->button &= ~IN_RUN;
+	m_pPlayer->pev->iuser4 |= PM_PLAYER_DISABLE_SPRINT;
+
+	if( !m_fStrongMoveSlowApplied )
+	{
+		float flBaseSpeed = m_pPlayer->pev->maxspeed;
+		if( flBaseSpeed <= 1.0f && m_flStrongOldMaxSpeed > 1.0f )
+		{
+			flBaseSpeed = m_flStrongOldMaxSpeed;
+		}
+		if( flBaseSpeed <= 1.0f )
+		{
+			flBaseSpeed = CROWBAR_STRONG_BASE_SPEED_FALLBACK;
+		}
+
+		m_flStrongOldMaxSpeed = flBaseSpeed;
+		m_fStrongMoveSlowApplied = TRUE;
+	}
+
+	const float flDesiredSpeed = m_flStrongOldMaxSpeed * CROWBAR_STRONG_SPEED_SCALE;
+	if( m_pPlayer->pev->maxspeed < flDesiredSpeed - 0.5f || m_pPlayer->pev->maxspeed > flDesiredSpeed + 0.5f )
+	{
+		m_pPlayer->pev->maxspeed = flDesiredSpeed;
+	}
+
+	if( m_pPlayer->m_iFOV != CROWBAR_STRONG_FOV || m_pPlayer->pev->fov != CROWBAR_STRONG_FOV )
+	{
+		m_pPlayer->pev->fov = m_pPlayer->m_iFOV = CROWBAR_STRONG_FOV;
+	}
+	m_fStrongFOVApplied = TRUE;
+}
+
+void CCrowbar::ClearStrongChargeModifiers( void )
+{
+	if( m_pPlayer )
+	{
+		m_pPlayer->pev->iuser4 &= ~PM_PLAYER_DISABLE_SPRINT;
+
+		if( m_fStrongMoveSlowApplied )
+		{
+			m_pPlayer->pev->maxspeed = 0;
+		}
+
+		if( m_fStrongFOVApplied && m_pPlayer->m_iFOV == CROWBAR_STRONG_FOV )
+		{
+			m_pPlayer->pev->fov = m_pPlayer->m_iFOV = 0;
+		}
+	}
+
+	m_fStrongMoveSlowApplied = FALSE;
+	m_flStrongOldMaxSpeed = 0.0f;
+	m_fStrongFOVApplied = FALSE;
+}
+
+void CCrowbar::StrongDashForward( void )
+{
+	if( !m_pPlayer )
+		return;
+
+	UTIL_MakeVectors( Vector( 0, m_pPlayer->pev->v_angle.y, 0 ) );
+	m_vecStrongDashDir = gpGlobals->v_forward;
+	m_vecStrongDashDir.z = 0;
+
+	if( m_vecStrongDashDir.Length() <= 0.01f )
+	{
+		m_flStrongDashEndTime = 0.0f;
+		return;
+	}
+
+	m_vecStrongDashDir = m_vecStrongDashDir.Normalize();
+	m_flStrongDashEndTime = gpGlobals->time + CROWBAR_STRONG_DASH_DURATION;
+	ApplyStrongDash();
+}
+
+void CCrowbar::ApplyStrongDash( void )
+{
+	if( !m_pPlayer || m_flStrongDashEndTime <= 0.0f )
+		return;
+
+	if( gpGlobals->time >= m_flStrongDashEndTime )
+	{
+		m_flStrongDashEndTime = 0.0f;
+		m_vecStrongDashDir = Vector( 0, 0, 0 );
+		return;
+	}
+
+	const float flCurrentSpeed =
+		m_pPlayer->pev->velocity.x * m_vecStrongDashDir.x +
+		m_pPlayer->pev->velocity.y * m_vecStrongDashDir.y;
+	if( flCurrentSpeed < CROWBAR_STRONG_DASH_SPEED )
+	{
+		const float flSpeedToAdd = CROWBAR_STRONG_DASH_SPEED - flCurrentSpeed;
+		m_pPlayer->pev->velocity.x += m_vecStrongDashDir.x * flSpeedToAdd;
+		m_pPlayer->pev->velocity.y += m_vecStrongDashDir.y * flSpeedToAdd;
+	}
+}
+
 void CCrowbar::Smack()
 {
 	DecalGunshot( &m_trHit, BULLET_PLAYER_CROWBAR );
@@ -204,10 +508,10 @@ void CCrowbar::Smack()
 
 void CCrowbar::SwingAgain( void )
 {
-	Swing( 0 );
+	Swing( 0, FALSE );
 }
 
-int CCrowbar::Swing( int /*fFirst*/ )
+int CCrowbar::Swing( int /*fFirst*/, BOOL fStrong )
 {
 	int fDidHit = FALSE;
 
@@ -237,10 +541,18 @@ int CCrowbar::Swing( int /*fFirst*/ )
 
 	if( tr.flFraction >= 1.0f )
 	{
+		if( fStrong )
+		{
+			SendWeaponAnim( CROWBAR_STRONG_HIT_SWING );
+			FinishStrongAttack( CROWBAR_STRONG_HIT_SWING_INTERVAL );
+		}
 		EMIT_SOUND_DYN( ENT( m_pPlayer->pev ), CHAN_WEAPON, "weapons/cbar_miss1.wav", 1, ATTN_NORM, 0, 94 + RANDOM_LONG( 0, 0xF ) );
 	}
 	else
 	{
+		if( fStrong )
+			SendWeaponAnim( CROWBAR_STRONG_HIT_IMPACT );
+
 #if !CLIENT_DLL
 		// hit
 		fDidHit = TRUE;
@@ -264,7 +576,7 @@ int CCrowbar::Swing( int /*fFirst*/ )
 			{
 				flDmg = gSkillData.plrDmgCrowbar;
 			}
-			flDmg *= CROWBAR_DAMAGE_SCALE;
+			flDmg *= fStrong ? CROWBAR_STRONG_DAMAGE_SCALE : CROWBAR_DAMAGE_SCALE;
 
 			pEntity->TraceAttack( m_pPlayer->pev, flDmg, gpGlobals->v_forward, &tr, DMG_CLUB );
 			ApplyMultiDamage( m_pPlayer->pev, m_pPlayer->pev );
@@ -309,6 +621,8 @@ int CCrowbar::Swing( int /*fFirst*/ )
 
 				if( !pEntity->IsAlive() )
 				{
+					if( fStrong )
+						FinishStrongAttack( CROWBAR_STRONG_HIT_IMPACT_INTERVAL );
 					return TRUE;
 				}
 				else
@@ -353,6 +667,8 @@ int CCrowbar::Swing( int /*fFirst*/ )
 		SetThink( &CCrowbar::Smack );
 		pev->nextthink = gpGlobals->time + 0.2f;
 #endif
+		if( fStrong )
+			FinishStrongAttack( CROWBAR_STRONG_HIT_IMPACT_INTERVAL );
 	}
 	return fDidHit;
 }
@@ -360,6 +676,9 @@ int CCrowbar::Swing( int /*fFirst*/ )
 #if CROWBAR_IDLE_ANIM
 void CCrowbar::WeaponIdle( void )
 {
+	if( m_iStrongState != CROWBAR_STRONG_STATE_OFF )
+		return;
+
 	if( m_flTimeWeaponIdle < UTIL_WeaponTimeBase() )
 	{
 		if( !m_fCanFidget )

@@ -27,6 +27,7 @@
 #include "hltv.h"
 #include "view.h"
 float HUD_GetFOV( void );
+extern int g_iPlayerMoveFlags;
 
 // Spectator Mode
 extern "C" 
@@ -276,7 +277,8 @@ float V_CalcBob( struct ref_params_s *pparams )
 	lasttime = pparams->time;
 
 	// Sprinting increases both bob tempo and bob intensity.
-	if( pparams->cmd && ( pparams->cmd->buttons & IN_RUN ) && pparams->onground != -1 && pparams->waterlevel == 0 )
+	if( !( g_iPlayerMoveFlags & PM_PLAYER_DISABLE_SPRINT ) &&
+		pparams->cmd && ( pparams->cmd->buttons & IN_RUN ) && pparams->onground != -1 && pparams->waterlevel == 0 )
 	{
 		const float flXYSpeed = sqrt( pparams->simvel[0] * pparams->simvel[0] + pparams->simvel[1] * pparams->simvel[1] );
 		if( flXYSpeed > 120.0f )
@@ -742,7 +744,8 @@ void V_CalcNormalRefdef( struct ref_params_s *pparams )
 	pparams->vieworg[2] += bob ;
 
 	sprinting = false;
-	if( pparams->cmd && ( pparams->cmd->buttons & IN_RUN ) && pparams->onground != -1 && pparams->waterlevel == 0 )
+	if( !( g_iPlayerMoveFlags & PM_PLAYER_DISABLE_SPRINT ) &&
+		pparams->cmd && ( pparams->cmd->buttons & IN_RUN ) && pparams->onground != -1 && pparams->waterlevel == 0 )
 	{
 		if( pparams->simvel[0] * pparams->simvel[0] + pparams->simvel[1] * pparams->simvel[1] > ( 120.0f * 120.0f ) )
 		{
