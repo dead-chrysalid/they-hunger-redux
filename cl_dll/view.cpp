@@ -449,7 +449,7 @@ static float V_GetViewModelSwayScale( const cl_entity_t *view )
 		!stricmp( pViewmodelName, "models/v_mosin.mdl" ) ||
 		!stricmp( pViewmodelName, "models/v_crossbow.mdl" ) )
 		return 1.25f;
-	if( !stricmp( pViewmodelName, "models/v_crowbar.mdl" ) )
+	if( !stricmp( pViewmodelName, "models/v_umbrella.mdl" ) )
 		return 0.6f;
 	if( !stricmp( pViewmodelName, "models/v_shovel.mdl" ) ||
 		!stricmp( pViewmodelName, "models/v_tfc_spanner.mdl" ) ||
@@ -1805,7 +1805,7 @@ int V_FindViewModelByWeaponModel( int weaponindex )
 	static const char *modelmap[][2] =
 	{
 		{ "models/p_crossbow.mdl",	"models/v_crossbow.mdl" },
-		{ "models/p_crowbar.mdl",	"models/v_crowbar.mdl" },
+		{ "models/p_crowbar.mdl",	"models/v_umbrella.mdl" },
 		{ "models/w_chainsaw.mdl",	"models/v_chainsaw.mdl" },
 		{ "models/p_gauss.mdl",		"models/v_gauss.mdl" },
 		{ "models/p_9mmhandgun.mdl",	"models/v_9mmhandgun.mdl" },

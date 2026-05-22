@@ -597,9 +597,9 @@ BOOL CChainsaw::ChainsawAttack( float flDamageScale, BOOL fPlayHitSounds )
 		ClearMultiDamage();
 
 		if( g_pGameRules->IsMultiplayer() )
-			flDmg = gSkillData.plrDmgCrowbar * 1.2f;
+			flDmg = gSkillData.plrDmgMelee * 1.2f;
 		else
-			flDmg = gSkillData.plrDmgCrowbar;
+			flDmg = gSkillData.plrDmgMelee;
 
 		flDmg *= flDamageScale;
 
@@ -675,7 +675,7 @@ BOOL CChainsaw::ChainsawAttack( float flDamageScale, BOOL fPlayHitSounds )
 
 	if( fHitWorld )
 	{
-		float fvolbar = fHitBody ? 0.0f : TEXTURETYPE_PlaySound( &tr, vecSrc, vecSrc + ( vecEnd - vecSrc ) * 2.0f, BULLET_PLAYER_CROWBAR );
+		float fvolbar = fHitBody ? 0.0f : TEXTURETYPE_PlaySound( &tr, vecSrc, vecSrc + ( vecEnd - vecSrc ) * 2.0f, BULLET_PLAYER_MELEE );
 
 		if( g_pGameRules->IsMultiplayer() )
 			fvolbar = 1.0f;
@@ -693,7 +693,7 @@ BOOL CChainsaw::ChainsawAttack( float flDamageScale, BOOL fPlayHitSounds )
 			}
 		}
 
-		DecalGunshot( &tr, BULLET_PLAYER_CROWBAR );
+		DecalGunshot( &tr, BULLET_PLAYER_MELEE );
 	}
 
 	m_pPlayer->m_iWeaponVolume = (int)( flVol * CHAINSAW_WALLHIT_VOLUME );

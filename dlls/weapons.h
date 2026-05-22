@@ -63,8 +63,17 @@ public:
 #define ITEM_SECURITY		3
 #define ITEM_BATTERY		4
 
+#ifndef MELEE_IDLE_ANIM
+#ifdef CROWBAR_IDLE_ANIM
+#define MELEE_IDLE_ANIM CROWBAR_IDLE_ANIM
+#else
+#define MELEE_IDLE_ANIM 0
+#endif
+#endif
+
 #define WEAPON_NONE				0
-#define WEAPON_CROWBAR			1
+#define WEAPON_UMBRELLA			1
+#define WEAPON_CROWBAR			WEAPON_UMBRELLA // compatibility with old maps/saves
 #define	WEAPON_GLOCK			2
 #define WEAPON_PYTHON			3
 #define WEAPON_MP5				4
@@ -97,7 +106,8 @@ public:
 #define MAX_NORMAL_BATTERY	100
 
 // weapon weight factors (for auto-switching)   (-1 = noswitch)
-#define CROWBAR_WEIGHT		0
+#define UMBRELLA_WEIGHT		0
+#define CROWBAR_WEIGHT		UMBRELLA_WEIGHT // compatibility with old code/configs
 #define GLOCK_WEIGHT		10
 #define PYTHON_WEIGHT		15
 #define MP5_WEIGHT			15
@@ -143,7 +153,7 @@ public:
 // the maximum amount of ammo each weapon's clip can hold
 #define WEAPON_NOCLIP			-1
 
-//#define CROWBAR_MAX_CLIP		WEAPON_NOCLIP
+//#define UMBRELLA_MAX_CLIP		WEAPON_NOCLIP
 #define GLOCK_MAX_CLIP			17
 #define PYTHON_MAX_CLIP			6
 #define MP5_MAX_CLIP			50
@@ -213,7 +223,7 @@ typedef	enum
 	BULLET_PLAYER_MP5, // mp5
 	BULLET_PLAYER_357, // python
 	BULLET_PLAYER_BUCKSHOT, // shotgun
-	BULLET_PLAYER_CROWBAR, // crowbar swipe
+	BULLET_PLAYER_MELEE, // melee swipe
 	BULLET_MONSTER_9MM,
 	BULLET_MONSTER_MP5,
 	BULLET_MONSTER_12MM
@@ -543,13 +553,12 @@ private:
 	unsigned short m_usFireGlock2;
 };
 
-class CCrowbar : public CBasePlayerWeapon
+class CUmbrella : public CBasePlayerWeapon
 {
 public:
 	void Spawn( void );
 	void Precache( void );
 	int iItemSlot( void ) { return 1; }
-	void EXPORT SwingAgain( void );
 	void EXPORT Smack( void );
 	int GetItemInfo( ItemInfo *p );
 	int AddToPlayer( CBasePlayer *pPlayer );
@@ -574,10 +583,10 @@ public:
 	void ClearStrongChargeModifiers( void );
 	void StrongDashForward( void );
 	void ApplyStrongDash( void );
-	int Swing( int fFirst, BOOL fStrong = FALSE, BOOL fDelaySmack = TRUE );
+	int Swing( BOOL fStrong = FALSE, BOOL fDelaySmack = TRUE );
 	BOOL Deploy( void );
 	void Holster( int skiplocal = 0 );
-#if CROWBAR_IDLE_ANIM
+#if MELEE_IDLE_ANIM
 	void WeaponIdle();
 #endif
 #if !CLIENT_DLL
@@ -585,7 +594,6 @@ public:
 	int Restore( CRestore &restore );
 	static TYPEDESCRIPTION m_SaveData[];
 #endif
-	int m_iSwing;
 	BOOL m_fPlayFirstDraw;
 	BOOL m_fCanFidget;
 	int m_iStrongState;
@@ -1105,7 +1113,7 @@ public:
 	void Swing();
 	BOOL Deploy();
 	void Holster( int skiplocal = 0 );
-#if CROWBAR_IDLE_ANIM
+#if MELEE_IDLE_ANIM
 	void WeaponIdle();
 #endif
 	TraceResult m_trHit;
@@ -1135,7 +1143,7 @@ public:
 	int Swing( int fFirst );
 	BOOL Deploy();
 	void Holster( int skiplocal = 0 );
-#if CROWBAR_IDLE_ANIM
+#if MELEE_IDLE_ANIM
 	void WeaponIdle();
 #endif
 	int m_iSwing;

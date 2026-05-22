@@ -93,7 +93,7 @@ struct skilldata_t
 	float sentryHealth;
 
 	// Player Weapons
-	float plrDmgCrowbar;
+	float plrDmgMelee;
 	float plrDmg9MM;
 	float plrDmg357;
 	float plrDmgMP5;

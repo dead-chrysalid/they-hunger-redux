@@ -224,8 +224,8 @@ void CGameRules::RefreshSkillData ( void )
 
 	// PLAYER WEAPONS
 
-	// Crowbar whack
-	gSkillData.plrDmgCrowbar = GetSkillCvar( "sk_plr_crowbar" );
+	// Melee whack
+	gSkillData.plrDmgMelee = GetSkillCvar( "sk_plr_crowbar" );
 
 	// Glock Round
 	gSkillData.plrDmg9MM = GetSkillCvar( "sk_plr_9mm_bullet" );

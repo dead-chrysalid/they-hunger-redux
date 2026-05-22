@@ -104,7 +104,7 @@ BOOL CWeaponEinarShovel::Deploy()
 	if( result )
 	{
 		m_pPlayer->m_flNextAttack = UTIL_WeaponTimeBase() + SHOVEL_DRAW_INTERVAL;
-#if CROWBAR_IDLE_ANIM
+#if MELEE_IDLE_ANIM
 		m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + SHOVEL_DRAW_INTERVAL;
 #endif
 	}
@@ -125,7 +125,7 @@ void CWeaponEinarShovel::PrimaryAttack()
 	m_pPlayer->SetAnimation( PLAYER_ATTACK1 );
 
 	m_flNextPrimaryAttack = UTIL_WeaponTimeBase() + SHOVEL_ATTACK_INTERVAL;
-#if CROWBAR_IDLE_ANIM
+#if MELEE_IDLE_ANIM
 	m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + SHOVEL_ATTACK_INTERVAL;
 #endif
 
@@ -135,7 +135,7 @@ void CWeaponEinarShovel::PrimaryAttack()
 
 void CWeaponEinarShovel::Smack()
 {
-	DecalGunshot( &m_trHit, BULLET_PLAYER_CROWBAR );
+	DecalGunshot( &m_trHit, BULLET_PLAYER_MELEE );
 }
 
 void CWeaponEinarShovel::SwingImpact()
@@ -187,12 +187,12 @@ void CWeaponEinarShovel::Swing()
 			if( g_pGameRules->IsMultiplayer() )
 			{
 				// more damage in multiplayer
-				flDmg = gSkillData.plrDmgCrowbar * 1.6f;
+				flDmg = gSkillData.plrDmgMelee * 1.6f;
 			}
 			else
 			{
 				// Slow shovel swings always use their full damage.
-				flDmg = gSkillData.plrDmgCrowbar * 1.2f;
+				flDmg = gSkillData.plrDmgMelee * 1.2f;
 			}
 			flDmg *= SHOVEL_DAMAGE_SCALE;
 			pEntity->TraceAttack( m_pPlayer->pev, flDmg, gpGlobals->v_forward, &tr, DMG_CLUB );
@@ -249,7 +249,7 @@ void CWeaponEinarShovel::Swing()
 
 		if( fHitWorld )
 		{
-			float fvolbar = TEXTURETYPE_PlaySound( &tr, vecSrc, vecSrc + ( vecEnd - vecSrc ) * 2, BULLET_PLAYER_CROWBAR );
+			float fvolbar = TEXTURETYPE_PlaySound( &tr, vecSrc, vecSrc + ( vecEnd - vecSrc ) * 2, BULLET_PLAYER_MELEE );
 
 			if( g_pGameRules->IsMultiplayer() )
 			{
@@ -259,7 +259,7 @@ void CWeaponEinarShovel::Swing()
 				fvolbar = 1;
 			}
 
-			// also play crowbar strike
+			// also play melee strike
 			switch( RANDOM_LONG( 0, 1 ) )
 			{
 			case 0:
@@ -282,7 +282,7 @@ void CWeaponEinarShovel::Swing()
 	}
 }
 
-#if CROWBAR_IDLE_ANIM
+#if MELEE_IDLE_ANIM
 void CWeaponEinarShovel::WeaponIdle( void )
 {
 	if( m_flTimeWeaponIdle < UTIL_WeaponTimeBase() )

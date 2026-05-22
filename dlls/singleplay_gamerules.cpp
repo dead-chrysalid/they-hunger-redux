@@ -155,7 +155,7 @@ BOOL HLGetNextBestWeapon(CBasePlayer *pPlayer, CBasePlayerItem *pCurrentWeapon )
 	// weapon in the same catagory as the current weapon.
 
 	// if pBest is null, we didn't find ANYTHING. Shouldn't be possible- should always
-	// at least get the crowbar, but ya never know.
+	// at least get the umbrella, but ya never know.
 	if( !pBest )
 	{
 		return FALSE;

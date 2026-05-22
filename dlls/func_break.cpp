@@ -542,9 +542,9 @@ int CBreakable::TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, flo
 	{
 		vecTemp = pevInflictor->origin - ( pev->absmin + ( pev->size * 0.5f ) );
 		
-		// if a client hit the breakable with a crowbar, and breakable is crowbar-sensitive, break it now.
+		// if a client hit the breakable with a melee weapon, and breakable is melee-sensitive, break it now.
 		if( FBitSet ( pevAttacker->flags, FL_CLIENT ) &&
-				 FBitSet ( pev->spawnflags, SF_BREAK_CROWBAR ) && ( bitsDamageType & DMG_CLUB ) )
+				 FBitSet ( pev->spawnflags, SF_BREAK_MELEE ) && ( bitsDamageType & DMG_CLUB ) )
 			flDamage = pev->health;
 	}
 	else
@@ -556,7 +556,7 @@ int CBreakable::TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, flo
 	if( !IsBreakable() )
 		return 0;
 
-	// Breakables take double damage from the crowbar
+	// Breakables take double damage from melee hits
 	if( bitsDamageType & DMG_CLUB )
 		flDamage *= 2.0f;
 

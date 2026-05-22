@@ -79,7 +79,7 @@ set (SVDLL_SOURCES
 	combat.cpp
 	controller.cpp
 	crossbow.cpp
-	crowbar.cpp
+	umbrella.cpp
 	defaultai.cpp
 	doors.cpp
 	effects.cpp

@@ -585,7 +585,7 @@ public:
 #define DMG_FREEZE			(1 << 4)	// frozen
 #define DMG_FALL			(1 << 5)	// fell too far
 #define DMG_BLAST			(1 << 6)	// explosive blast damage
-#define DMG_CLUB			(1 << 7)	// crowbar, punch, headbutt
+#define DMG_CLUB			(1 << 7)	// melee, punch, headbutt
 #define DMG_SHOCK			(1 << 8)	// electric shock
 #define DMG_SONIC			(1 << 9)	// sound pulse shockwave
 #define DMG_ENERGYBEAM		(1 << 10)	// laser or other high energy beam 

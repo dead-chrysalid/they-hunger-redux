@@ -117,7 +117,7 @@ void CWeaponEinarSpanner::PrimaryAttack()
 
 void CWeaponEinarSpanner::Smack()
 {
-	DecalGunshot( &m_trHit, BULLET_PLAYER_CROWBAR );
+	DecalGunshot( &m_trHit, BULLET_PLAYER_MELEE );
 }
 
 void CWeaponEinarSpanner::SwingAgain( void )
@@ -171,7 +171,7 @@ int CWeaponEinarSpanner::Swing( int fFirst )
 			m_flNextPrimaryAttack = UTIL_WeaponTimeBase() + 0.4f;
 
 			EMIT_SOUND_DYN( ENT( m_pPlayer->pev ), CHAN_WEAPON, "weapons/cbar_miss1.wav", 1, ATTN_NORM, 0, 94 + RANDOM_LONG( 0, 0xF ) );
-#if CROWBAR_IDLE_ANIM
+#if MELEE_IDLE_ANIM
 			m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + UTIL_SharedRandomFloat( m_pPlayer->random_seed, 10, 15 );
 #endif
 			// player "shoot" animation
@@ -209,17 +209,17 @@ int CWeaponEinarSpanner::Swing( int fFirst )
 			if( g_pGameRules->IsMultiplayer() )
 			{
 				// more damage in multiplayer
-				flDmg = gSkillData.plrDmgCrowbar * 1.2f;
+				flDmg = gSkillData.plrDmgMelee * 1.2f;
 			}
 			else if( m_flNextPrimaryAttack + 1.0f < UTIL_WeaponTimeBase() )
 			{
 				// first swing does full damage
-				flDmg = gSkillData.plrDmgCrowbar * 0.8f;
+				flDmg = gSkillData.plrDmgMelee * 0.8f;
 			}
 			else
 			{
 				// subsequent swings do half
-				flDmg = gSkillData.plrDmgCrowbar * 0.4f;
+				flDmg = gSkillData.plrDmgMelee * 0.4f;
 			}
 			pEntity->TraceAttack( m_pPlayer->pev, flDmg, gpGlobals->v_forward, &tr, DMG_CLUB );
 			ApplyMultiDamage( m_pPlayer->pev, m_pPlayer->pev );
@@ -275,7 +275,7 @@ int CWeaponEinarSpanner::Swing( int fFirst )
 
 		if( fHitWorld )
 		{
-			float fvolbar = TEXTURETYPE_PlaySound( &tr, vecSrc, vecSrc + ( vecEnd - vecSrc ) * 2, BULLET_PLAYER_CROWBAR );
+			float fvolbar = TEXTURETYPE_PlaySound( &tr, vecSrc, vecSrc + ( vecEnd - vecSrc ) * 2, BULLET_PLAYER_MELEE );
 
 			if( g_pGameRules->IsMultiplayer() )
 			{
@@ -284,7 +284,7 @@ int CWeaponEinarSpanner::Swing( int fFirst )
 				fvolbar = 1;
 			}
 
-			// also play crowbar strike
+			// also play melee strike
 			switch( RANDOM_LONG( 0, 1 ) )
 			{
 			case 0:
@@ -306,13 +306,13 @@ int CWeaponEinarSpanner::Swing( int fFirst )
 		SetThink( &CWeaponEinarSpanner::Smack );
 		pev->nextthink = UTIL_WeaponTimeBase() + 0.2f;
 	}
-#if CROWBAR_IDLE_ANIM
+#if MELEE_IDLE_ANIM
 	m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + UTIL_SharedRandomFloat( m_pPlayer->random_seed, 10, 15 );
 #endif
 	return fDidHit;
 }
 
-#if CROWBAR_IDLE_ANIM
+#if MELEE_IDLE_ANIM
 void CWeaponEinarSpanner::WeaponIdle()
 {
 	if( m_flTimeWeaponIdle < UTIL_WeaponTimeBase() )

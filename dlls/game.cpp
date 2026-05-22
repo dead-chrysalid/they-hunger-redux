@@ -292,7 +292,7 @@ cvar_t	sk_sentry_health3 = {"sk_sentry_health3","0"};
 
 // PLAYER WEAPONS
 
-// Crowbar whack
+// Melee whack
 cvar_t	sk_plr_crowbar1 = {"sk_plr_crowbar1","0"};
 cvar_t	sk_plr_crowbar2 = {"sk_plr_crowbar2","0"};
 cvar_t	sk_plr_crowbar3 = {"sk_plr_crowbar3","0"};
@@ -724,7 +724,7 @@ void GameDLLInit( void )
 
 	// PLAYER WEAPONS
 
-	// Crowbar whack
+	// Melee whack
 	CVAR_REGISTER( &sk_plr_crowbar1 );// {"sk_plr_crowbar1","0"};
 	CVAR_REGISTER( &sk_plr_crowbar2 );// {"sk_plr_crowbar2","0"};
 	CVAR_REGISTER( &sk_plr_crowbar3 );// {"sk_plr_crowbar3","0"};

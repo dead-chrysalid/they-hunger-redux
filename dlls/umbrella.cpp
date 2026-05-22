@@ -23,93 +23,94 @@
 #include "gamerules.h"
 #include "pm_shared.h"
 
-#define	CROWBAR_BODYHIT_VOLUME 128
-#define	CROWBAR_WALLHIT_VOLUME 512
-#define CROWBAR_RANGE 48.0f
-#define CROWBAR_DAMAGE_SCALE 1.3f
-#define CROWBAR_DRAW_INTERVAL 1.0f
-#define CROWBAR_FIRST_DRAW_INTERVAL 2.5f
-#define CROWBAR_LIGHT_WINDUP_INTERVAL ( 12.0f / 34.0f )
-#define CROWBAR_LIGHT_HIT1_START_INTERVAL ( 5.0f / 27.0f )
-#define CROWBAR_LIGHT_HIT1_SWING_INTERVAL ( 4.0f / 34.0f )
-#define CROWBAR_LIGHT_HIT1_IMPACT_INTERVAL ( 10.0f / 34.0f )
-#define CROWBAR_LIGHT_HIT2_START_INTERVAL ( 4.0f / 27.0f )
-#define CROWBAR_LIGHT_HIT2_SWING_INTERVAL ( 5.0f / 34.0f )
-#define CROWBAR_LIGHT_HIT2_IMPACT_INTERVAL ( 8.0f / 34.0f )
-#define CROWBAR_LIGHT_COMBO_DELAY 0.35f
-#define CROWBAR_LIGHT_DRAW_INTERVAL ( 22.0f / 30.0f )
-#define CROWBAR_STRONG_START_INTERVAL ( 16.0f / 16.0f )
-#define CROWBAR_STRONG_HIT_START_INTERVAL ( 3.0f / 30.0f )
-#define CROWBAR_STRONG_HIT_SWING_INTERVAL ( 28.0f / 26.0f )
-#define CROWBAR_STRONG_HIT_IMPACT_INTERVAL ( 35.0f / 27.0f )
-#define CROWBAR_STRONG_DAMAGE_SCALE 1.7f
-#define CROWBAR_STRONG_SPEED_SCALE 0.7f
-#define CROWBAR_STRONG_BASE_SPEED_FALLBACK 210.0f
-#define CROWBAR_STRONG_FOV 94
-#define CROWBAR_STRONG_DASH_SPEED 240.0f
-#define CROWBAR_STRONG_DASH_DURATION 0.1f
-#define CROWBAR_FIDGET_INTERVAL_MIN 2.0f
-#define CROWBAR_FIDGET_INTERVAL_MAX 3.0f
+#define	UMBRELLA_BODYHIT_VOLUME 128
+#define	UMBRELLA_WALLHIT_VOLUME 512
+#define UMBRELLA_RANGE 48.0f
+#define UMBRELLA_DAMAGE_SCALE 1.3f
+#define UMBRELLA_DRAW_INTERVAL 1.0f
+#define UMBRELLA_FIRST_DRAW_INTERVAL 2.5f
+#define UMBRELLA_LIGHT_WINDUP_INTERVAL ( 12.0f / 34.0f )
+#define UMBRELLA_LIGHT_HIT1_START_INTERVAL ( 5.0f / 27.0f )
+#define UMBRELLA_LIGHT_HIT1_SWING_INTERVAL ( 4.0f / 34.0f )
+#define UMBRELLA_LIGHT_HIT1_IMPACT_INTERVAL ( 10.0f / 34.0f )
+#define UMBRELLA_LIGHT_HIT2_START_INTERVAL ( 4.0f / 27.0f )
+#define UMBRELLA_LIGHT_HIT2_SWING_INTERVAL ( 5.0f / 34.0f )
+#define UMBRELLA_LIGHT_HIT2_IMPACT_INTERVAL ( 8.0f / 34.0f )
+#define UMBRELLA_LIGHT_COMBO_DELAY 0.35f
+#define UMBRELLA_LIGHT_DRAW_INTERVAL ( 22.0f / 30.0f )
+#define UMBRELLA_STRONG_START_INTERVAL ( 16.0f / 16.0f )
+#define UMBRELLA_STRONG_HIT_START_INTERVAL ( 3.0f / 30.0f )
+#define UMBRELLA_STRONG_HIT_SWING_INTERVAL ( 28.0f / 26.0f )
+#define UMBRELLA_STRONG_HIT_IMPACT_INTERVAL ( 35.0f / 27.0f )
+#define UMBRELLA_STRONG_DAMAGE_SCALE 1.7f
+#define UMBRELLA_STRONG_SPEED_SCALE 0.7f
+#define UMBRELLA_STRONG_BASE_SPEED_FALLBACK 210.0f
+#define UMBRELLA_STRONG_FOV 94
+#define UMBRELLA_STRONG_DASH_SPEED 240.0f
+#define UMBRELLA_STRONG_DASH_DURATION 0.1f
+#define UMBRELLA_FIDGET_INTERVAL_MIN 2.0f
+#define UMBRELLA_FIDGET_INTERVAL_MAX 3.0f
 
-LINK_ENTITY_TO_CLASS( weapon_crowbar, CCrowbar )
+LINK_ENTITY_TO_CLASS( weapon_umbrella, CUmbrella )
+LINK_ENTITY_TO_CLASS( weapon_crowbar, CUmbrella ) // compatibility alias for existing maps and saves
 
-enum crowbar_e
+enum umbrella_e
 {
-	CROWBAR_IDLE = 0,
-	CROWBAR_DRAW,
-	CROWBAR_HOLSTER,
-	CROWBAR_FIDGET1,
-	CROWBAR_FIDGET2,
-	CROWBAR_FIDGET3,
-	CROWBAR_DRAW_FIRST,
-	CROWBAR_STRONG_START,
-	CROWBAR_STRONG_IDLE,
-	CROWBAR_STRONG_HIT_START,
-	CROWBAR_STRONG_HIT_SWING,
-	CROWBAR_STRONG_HIT_IMPACT,
-	CROWBAR_LIGHT_WINDUP,
-	CROWBAR_LIGHT_DRAW,
-	CROWBAR_LIGHT_HIT1_START,
-	CROWBAR_LIGHT_HIT1_SWING,
-	CROWBAR_LIGHT_HIT1_IMPACT,
-	CROWBAR_LIGHT_HIT2_START,
-	CROWBAR_LIGHT_HIT2_SWING,
-	CROWBAR_LIGHT_HIT2_IMPACT
+	UMBRELLA_IDLE = 0,
+	UMBRELLA_DRAW,
+	UMBRELLA_HOLSTER,
+	UMBRELLA_FIDGET1,
+	UMBRELLA_FIDGET2,
+	UMBRELLA_FIDGET3,
+	UMBRELLA_DRAW_FIRST,
+	UMBRELLA_STRONG_START,
+	UMBRELLA_STRONG_IDLE,
+	UMBRELLA_STRONG_HIT_START,
+	UMBRELLA_STRONG_HIT_SWING,
+	UMBRELLA_STRONG_HIT_IMPACT,
+	UMBRELLA_LIGHT_WINDUP,
+	UMBRELLA_LIGHT_DRAW,
+	UMBRELLA_LIGHT_HIT1_START,
+	UMBRELLA_LIGHT_HIT1_SWING,
+	UMBRELLA_LIGHT_HIT1_IMPACT,
+	UMBRELLA_LIGHT_HIT2_START,
+	UMBRELLA_LIGHT_HIT2_SWING,
+	UMBRELLA_LIGHT_HIT2_IMPACT
 };
 
-enum crowbar_strong_state_e
+enum umbrella_strong_state_e
 {
-	CROWBAR_STRONG_STATE_OFF = 0,
-	CROWBAR_STRONG_STATE_STARTING,
-	CROWBAR_STRONG_STATE_HOLDING,
-	CROWBAR_STRONG_STATE_RELEASING
+	UMBRELLA_STRONG_STATE_OFF = 0,
+	UMBRELLA_STRONG_STATE_STARTING,
+	UMBRELLA_STRONG_STATE_HOLDING,
+	UMBRELLA_STRONG_STATE_RELEASING
 };
 
-enum crowbar_light_state_e
+enum umbrella_light_state_e
 {
-	CROWBAR_LIGHT_STATE_OFF = 0,
-	CROWBAR_LIGHT_STATE_WINDUP,
-	CROWBAR_LIGHT_STATE_HIT1_START,
-	CROWBAR_LIGHT_STATE_HIT1_RECOVERY,
-	CROWBAR_LIGHT_STATE_HIT2_START,
-	CROWBAR_LIGHT_STATE_HIT2_RECOVERY,
-	CROWBAR_LIGHT_STATE_HIT1_DELAY,
-	CROWBAR_LIGHT_STATE_HIT2_DELAY,
-	CROWBAR_LIGHT_STATE_DRAW
+	UMBRELLA_LIGHT_STATE_OFF = 0,
+	UMBRELLA_LIGHT_STATE_WINDUP,
+	UMBRELLA_LIGHT_STATE_HIT1_START,
+	UMBRELLA_LIGHT_STATE_HIT1_RECOVERY,
+	UMBRELLA_LIGHT_STATE_HIT2_START,
+	UMBRELLA_LIGHT_STATE_HIT2_RECOVERY,
+	UMBRELLA_LIGHT_STATE_HIT1_DELAY,
+	UMBRELLA_LIGHT_STATE_HIT2_DELAY,
+	UMBRELLA_LIGHT_STATE_DRAW
 };
 
-void CCrowbar::Spawn()
+void CUmbrella::Spawn()
 {
 	Precache();
-	m_iId = WEAPON_CROWBAR;
-	SET_MODEL( ENT( pev ), "models/w_crowbar.mdl" );
+	pev->classname = MAKE_STRING( "weapon_umbrella" );
+	m_iId = WEAPON_UMBRELLA;
+	SET_MODEL( ENT( pev ), "models/w_umbrella.mdl" );
 	m_iClip = -1;
-	m_iSwing = 0;
 	m_fPlayFirstDraw = FALSE;
 	m_fCanFidget = FALSE;
-	m_iStrongState = CROWBAR_STRONG_STATE_OFF;
+	m_iStrongState = UMBRELLA_STRONG_STATE_OFF;
 	m_fStrongQueuedRelease = FALSE;
-	m_iLightState = CROWBAR_LIGHT_STATE_OFF;
+	m_iLightState = UMBRELLA_LIGHT_STATE_OFF;
 	m_fStrongMoveSlowApplied = FALSE;
 	m_flStrongOldMaxSpeed = 0.0f;
 	m_fStrongFOVApplied = FALSE;
@@ -119,10 +120,10 @@ void CCrowbar::Spawn()
 	FallInit();// get ready to fall down.
 }
 
-void CCrowbar::Precache( void )
+void CUmbrella::Precache( void )
 {
-	PRECACHE_MODEL( "models/v_crowbar.mdl" );
-	PRECACHE_MODEL( "models/w_crowbar.mdl" );
+	PRECACHE_MODEL( "models/v_umbrella.mdl" );
+	PRECACHE_MODEL( "models/w_umbrella.mdl" );
 	PRECACHE_MODEL( "models/p_crowbar.mdl" );
 	PRECACHE_SOUND( "weapons/cbar_hit1.wav" );
 	PRECACHE_SOUND( "weapons/cbar_hit2.wav" );
@@ -135,9 +136,9 @@ void CCrowbar::Precache( void )
 	PRECACHE_SOUND( "kelly/cbar_hitkelly3.wav" );
 }
 
-int CCrowbar::GetItemInfo( ItemInfo *p )
+int CUmbrella::GetItemInfo( ItemInfo *p )
 {
-	p->pszName = STRING( pev->classname );
+	p->pszName = "weapon_umbrella";
 	p->pszAmmo1 = NULL;
 	p->iMaxAmmo1 = -1;
 	p->pszAmmo2 = NULL;
@@ -145,20 +146,20 @@ int CCrowbar::GetItemInfo( ItemInfo *p )
 	p->iMaxClip = WEAPON_NOCLIP;
 	p->iSlot = 0;
 	p->iPosition = 0;
-	p->iId = WEAPON_CROWBAR;
-	p->iWeight = CROWBAR_WEIGHT;
+	p->iId = WEAPON_UMBRELLA;
+	p->iWeight = UMBRELLA_WEIGHT;
 	return 1;
 }
 
-int CCrowbar::AddToPlayer( CBasePlayer *pPlayer )
+int CUmbrella::AddToPlayer( CBasePlayer *pPlayer )
 {
 	if( CBasePlayerWeapon::AddToPlayer( pPlayer ) )
 	{
 		m_fPlayFirstDraw = TRUE;
 		m_fCanFidget = FALSE;
-		m_iStrongState = CROWBAR_STRONG_STATE_OFF;
+		m_iStrongState = UMBRELLA_STRONG_STATE_OFF;
 		m_fStrongQueuedRelease = FALSE;
-		m_iLightState = CROWBAR_LIGHT_STATE_OFF;
+		m_iLightState = UMBRELLA_LIGHT_STATE_OFF;
 		m_fStrongMoveSlowApplied = FALSE;
 		m_flStrongOldMaxSpeed = 0.0f;
 		m_fStrongFOVApplied = FALSE;
@@ -173,25 +174,25 @@ int CCrowbar::AddToPlayer( CBasePlayer *pPlayer )
 	return FALSE;
 }
 
-BOOL CCrowbar::Deploy()
+BOOL CUmbrella::Deploy()
 {
 	const BOOL fFirstDraw = m_fPlayFirstDraw;
-	const int iAnim = fFirstDraw ? CROWBAR_DRAW_FIRST : CROWBAR_DRAW;
-	const float flDeployTime = fFirstDraw ? CROWBAR_FIRST_DRAW_INTERVAL : CROWBAR_DRAW_INTERVAL;
-	const BOOL result = DefaultDeploy( "models/v_crowbar.mdl", "models/p_crowbar.mdl", iAnim, "crowbar" );
+	const int iAnim = fFirstDraw ? UMBRELLA_DRAW_FIRST : UMBRELLA_DRAW;
+	const float flDeployTime = fFirstDraw ? UMBRELLA_FIRST_DRAW_INTERVAL : UMBRELLA_DRAW_INTERVAL;
+	const BOOL result = DefaultDeploy( "models/v_umbrella.mdl", "models/p_crowbar.mdl", iAnim, "crowbar" );
 
 	if( result )
 	{
 		ClearStrongChargeModifiers();
 		m_fPlayFirstDraw = FALSE;
 		m_fCanFidget = FALSE;
-		m_iStrongState = CROWBAR_STRONG_STATE_OFF;
+		m_iStrongState = UMBRELLA_STRONG_STATE_OFF;
 		m_fStrongQueuedRelease = FALSE;
-		m_iLightState = CROWBAR_LIGHT_STATE_OFF;
+		m_iLightState = UMBRELLA_LIGHT_STATE_OFF;
 		m_flStrongDashEndTime = 0.0f;
 		m_vecStrongDashDir = Vector( 0, 0, 0 );
 		m_pPlayer->m_flNextAttack = UTIL_WeaponTimeBase() + flDeployTime;
-#if CROWBAR_IDLE_ANIM
+#if MELEE_IDLE_ANIM
 		m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + flDeployTime;
 #endif
 	}
@@ -199,19 +200,19 @@ BOOL CCrowbar::Deploy()
 	return result;
 }
 
-void CCrowbar::Holster( int skiplocal /* = 0 */ )
+void CUmbrella::Holster( int skiplocal /* = 0 */ )
 {
 	ClearStrongChargeModifiers();
 	SetThink( NULL );
 	pev->nextthink = 0;
 	m_fCanFidget = FALSE;
-	m_iStrongState = CROWBAR_STRONG_STATE_OFF;
+	m_iStrongState = UMBRELLA_STRONG_STATE_OFF;
 	m_fStrongQueuedRelease = FALSE;
-	m_iLightState = CROWBAR_LIGHT_STATE_OFF;
+	m_iLightState = UMBRELLA_LIGHT_STATE_OFF;
 	m_flStrongDashEndTime = 0.0f;
 	m_vecStrongDashDir = Vector( 0, 0, 0 );
 	m_pPlayer->m_flNextAttack = UTIL_WeaponTimeBase() + 0.5f;
-	SendWeaponAnim( CROWBAR_HOLSTER );
+	SendWeaponAnim( UMBRELLA_HOLSTER );
 }
 
 void FindHullIntersection( const Vector &vecSrc, TraceResult &tr, float *mins, float *maxs, edict_t *pEntity )
@@ -258,235 +259,235 @@ void FindHullIntersection( const Vector &vecSrc, TraceResult &tr, float *mins, f
 	}
 }
 
-void CCrowbar::PrimaryAttack()
+void CUmbrella::PrimaryAttack()
 {
-	if( m_iStrongState != CROWBAR_STRONG_STATE_OFF || m_iLightState != CROWBAR_LIGHT_STATE_OFF )
+	if( m_iStrongState != UMBRELLA_STRONG_STATE_OFF || m_iLightState != UMBRELLA_LIGHT_STATE_OFF )
 		return;
 
 	const float flNow = UTIL_WeaponTimeBase();
-	SendWeaponAnim( CROWBAR_LIGHT_WINDUP );
+	SendWeaponAnim( UMBRELLA_LIGHT_WINDUP );
 	m_pPlayer->SetAnimation( PLAYER_ATTACK1 );
 
-	m_iLightState = CROWBAR_LIGHT_STATE_WINDUP;
+	m_iLightState = UMBRELLA_LIGHT_STATE_WINDUP;
 	m_fCanFidget = FALSE;
 
-	m_flNextPrimaryAttack = flNow + CROWBAR_LIGHT_WINDUP_INTERVAL;
+	m_flNextPrimaryAttack = flNow + UMBRELLA_LIGHT_WINDUP_INTERVAL;
 	m_flNextSecondaryAttack = m_flNextPrimaryAttack;
-#if CROWBAR_IDLE_ANIM
+#if MELEE_IDLE_ANIM
 	m_flTimeWeaponIdle = m_flNextPrimaryAttack;
 #endif
 
 #if !CLIENT_DLL
-	SetThink( &CCrowbar::LightWindupComplete );
-	pev->nextthink = gpGlobals->time + CROWBAR_LIGHT_WINDUP_INTERVAL;
+	SetThink( &CUmbrella::LightWindupComplete );
+	pev->nextthink = gpGlobals->time + UMBRELLA_LIGHT_WINDUP_INTERVAL;
 #endif
 }
 
-void CCrowbar::LightWindupComplete()
+void CUmbrella::LightWindupComplete()
 {
 	SetThink( NULL );
 	pev->nextthink = 0;
 
-	if( m_iLightState != CROWBAR_LIGHT_STATE_WINDUP )
+	if( m_iLightState != UMBRELLA_LIGHT_STATE_WINDUP )
 		return;
 
 	StartLightHit( 1 );
 }
 
-void CCrowbar::StartLightHit( int iHit )
+void CUmbrella::StartLightHit( int iHit )
 {
 	const float flNow = UTIL_WeaponTimeBase();
-	const float flDelay = ( iHit == 2 ) ? CROWBAR_LIGHT_HIT2_START_INTERVAL : CROWBAR_LIGHT_HIT1_START_INTERVAL;
+	const float flDelay = ( iHit == 2 ) ? UMBRELLA_LIGHT_HIT2_START_INTERVAL : UMBRELLA_LIGHT_HIT1_START_INTERVAL;
 
-	SendWeaponAnim( ( iHit == 2 ) ? CROWBAR_LIGHT_HIT2_START : CROWBAR_LIGHT_HIT1_START );
+	SendWeaponAnim( ( iHit == 2 ) ? UMBRELLA_LIGHT_HIT2_START : UMBRELLA_LIGHT_HIT1_START );
 	m_pPlayer->SetAnimation( PLAYER_ATTACK1 );
 
-	m_iLightState = ( iHit == 2 ) ? CROWBAR_LIGHT_STATE_HIT2_START : CROWBAR_LIGHT_STATE_HIT1_START;
+	m_iLightState = ( iHit == 2 ) ? UMBRELLA_LIGHT_STATE_HIT2_START : UMBRELLA_LIGHT_STATE_HIT1_START;
 	m_fCanFidget = FALSE;
 	m_flNextPrimaryAttack = flNow + flDelay;
 	m_flNextSecondaryAttack = m_flNextPrimaryAttack;
-#if CROWBAR_IDLE_ANIM
+#if MELEE_IDLE_ANIM
 	m_flTimeWeaponIdle = m_flNextPrimaryAttack;
 #endif
 
 #if !CLIENT_DLL
-	SetThink( &CCrowbar::LightSwingImpact );
+	SetThink( &CUmbrella::LightSwingImpact );
 	pev->nextthink = gpGlobals->time + flDelay;
 #endif
 }
 
-void CCrowbar::LightSwingImpact()
+void CUmbrella::LightSwingImpact()
 {
 	SetThink( NULL );
 	pev->nextthink = 0;
 
-	const BOOL fSecondHit = m_iLightState == CROWBAR_LIGHT_STATE_HIT2_START;
-	if( m_iLightState != CROWBAR_LIGHT_STATE_HIT1_START && m_iLightState != CROWBAR_LIGHT_STATE_HIT2_START )
+	const BOOL fSecondHit = m_iLightState == UMBRELLA_LIGHT_STATE_HIT2_START;
+	if( m_iLightState != UMBRELLA_LIGHT_STATE_HIT1_START && m_iLightState != UMBRELLA_LIGHT_STATE_HIT2_START )
 		return;
 
-	const BOOL fDidHit = Swing( 0, FALSE, FALSE );
+	const BOOL fDidHit = Swing( FALSE, FALSE );
 	const float flRecoveryTime = fSecondHit ?
-		( fDidHit ? CROWBAR_LIGHT_HIT2_IMPACT_INTERVAL : CROWBAR_LIGHT_HIT2_SWING_INTERVAL ) :
-		( fDidHit ? CROWBAR_LIGHT_HIT1_IMPACT_INTERVAL : CROWBAR_LIGHT_HIT1_SWING_INTERVAL );
+		( fDidHit ? UMBRELLA_LIGHT_HIT2_IMPACT_INTERVAL : UMBRELLA_LIGHT_HIT2_SWING_INTERVAL ) :
+		( fDidHit ? UMBRELLA_LIGHT_HIT1_IMPACT_INTERVAL : UMBRELLA_LIGHT_HIT1_SWING_INTERVAL );
 
 	SendWeaponAnim( fSecondHit ?
-		( fDidHit ? CROWBAR_LIGHT_HIT2_IMPACT : CROWBAR_LIGHT_HIT2_SWING ) :
-		( fDidHit ? CROWBAR_LIGHT_HIT1_IMPACT : CROWBAR_LIGHT_HIT1_SWING ) );
+		( fDidHit ? UMBRELLA_LIGHT_HIT2_IMPACT : UMBRELLA_LIGHT_HIT2_SWING ) :
+		( fDidHit ? UMBRELLA_LIGHT_HIT1_IMPACT : UMBRELLA_LIGHT_HIT1_SWING ) );
 
-	m_iLightState = fSecondHit ? CROWBAR_LIGHT_STATE_HIT2_RECOVERY : CROWBAR_LIGHT_STATE_HIT1_RECOVERY;
+	m_iLightState = fSecondHit ? UMBRELLA_LIGHT_STATE_HIT2_RECOVERY : UMBRELLA_LIGHT_STATE_HIT1_RECOVERY;
 	m_flNextPrimaryAttack = UTIL_WeaponTimeBase() + flRecoveryTime;
 	m_flNextSecondaryAttack = m_flNextPrimaryAttack;
-#if CROWBAR_IDLE_ANIM
+#if MELEE_IDLE_ANIM
 	m_flTimeWeaponIdle = m_flNextPrimaryAttack;
 #endif
 
 #if !CLIENT_DLL
-	SetThink( &CCrowbar::LightRecoveryComplete );
+	SetThink( &CUmbrella::LightRecoveryComplete );
 	pev->nextthink = gpGlobals->time + flRecoveryTime;
 #endif
 }
 
-void CCrowbar::LightRecoveryComplete()
+void CUmbrella::LightRecoveryComplete()
 {
 	SetThink( NULL );
 	pev->nextthink = 0;
 
-	if( m_iLightState != CROWBAR_LIGHT_STATE_HIT1_RECOVERY && m_iLightState != CROWBAR_LIGHT_STATE_HIT2_RECOVERY )
+	if( m_iLightState != UMBRELLA_LIGHT_STATE_HIT1_RECOVERY && m_iLightState != UMBRELLA_LIGHT_STATE_HIT2_RECOVERY )
 		return;
 
 	if( m_pPlayer->pev->button & IN_ATTACK )
 	{
-		StartLightComboDelay( m_iLightState == CROWBAR_LIGHT_STATE_HIT2_RECOVERY ? 2 : 1 );
+		StartLightComboDelay( m_iLightState == UMBRELLA_LIGHT_STATE_HIT2_RECOVERY ? 2 : 1 );
 		return;
 	}
 
 	StartLightDraw();
 }
 
-void CCrowbar::StartLightComboDelay( int iHit )
+void CUmbrella::StartLightComboDelay( int iHit )
 {
 	const float flNow = UTIL_WeaponTimeBase();
 
-	m_iLightState = ( iHit == 2 ) ? CROWBAR_LIGHT_STATE_HIT2_DELAY : CROWBAR_LIGHT_STATE_HIT1_DELAY;
-	m_flNextPrimaryAttack = flNow + CROWBAR_LIGHT_COMBO_DELAY;
+	m_iLightState = ( iHit == 2 ) ? UMBRELLA_LIGHT_STATE_HIT2_DELAY : UMBRELLA_LIGHT_STATE_HIT1_DELAY;
+	m_flNextPrimaryAttack = flNow + UMBRELLA_LIGHT_COMBO_DELAY;
 	m_flNextSecondaryAttack = m_flNextPrimaryAttack;
-#if CROWBAR_IDLE_ANIM
+#if MELEE_IDLE_ANIM
 	m_flTimeWeaponIdle = m_flNextPrimaryAttack;
 #endif
 
 #if !CLIENT_DLL
-	SetThink( &CCrowbar::LightComboDelayComplete );
-	pev->nextthink = gpGlobals->time + CROWBAR_LIGHT_COMBO_DELAY;
+	SetThink( &CUmbrella::LightComboDelayComplete );
+	pev->nextthink = gpGlobals->time + UMBRELLA_LIGHT_COMBO_DELAY;
 #endif
 }
 
-void CCrowbar::LightComboDelayComplete()
+void CUmbrella::LightComboDelayComplete()
 {
 	SetThink( NULL );
 	pev->nextthink = 0;
 
-	if( m_iLightState != CROWBAR_LIGHT_STATE_HIT1_DELAY && m_iLightState != CROWBAR_LIGHT_STATE_HIT2_DELAY )
+	if( m_iLightState != UMBRELLA_LIGHT_STATE_HIT1_DELAY && m_iLightState != UMBRELLA_LIGHT_STATE_HIT2_DELAY )
 		return;
 
 	if( m_pPlayer->pev->button & IN_ATTACK )
 	{
-		StartLightHit( m_iLightState == CROWBAR_LIGHT_STATE_HIT2_DELAY ? 1 : 2 );
+		StartLightHit( m_iLightState == UMBRELLA_LIGHT_STATE_HIT2_DELAY ? 1 : 2 );
 		return;
 	}
 
 	StartLightDraw();
 }
 
-void CCrowbar::StartLightDraw()
+void CUmbrella::StartLightDraw()
 {
 	const float flNow = UTIL_WeaponTimeBase();
 
-	SendWeaponAnim( CROWBAR_LIGHT_DRAW );
-	m_iLightState = CROWBAR_LIGHT_STATE_DRAW;
-	m_flNextPrimaryAttack = flNow + CROWBAR_LIGHT_DRAW_INTERVAL;
+	SendWeaponAnim( UMBRELLA_LIGHT_DRAW );
+	m_iLightState = UMBRELLA_LIGHT_STATE_DRAW;
+	m_flNextPrimaryAttack = flNow + UMBRELLA_LIGHT_DRAW_INTERVAL;
 	m_flNextSecondaryAttack = m_flNextPrimaryAttack;
-#if CROWBAR_IDLE_ANIM
+#if MELEE_IDLE_ANIM
 	m_flTimeWeaponIdle = m_flNextPrimaryAttack;
 #endif
 
 #if !CLIENT_DLL
-	SetThink( &CCrowbar::LightDrawComplete );
-	pev->nextthink = gpGlobals->time + CROWBAR_LIGHT_DRAW_INTERVAL;
+	SetThink( &CUmbrella::LightDrawComplete );
+	pev->nextthink = gpGlobals->time + UMBRELLA_LIGHT_DRAW_INTERVAL;
 #endif
 }
 
-void CCrowbar::LightDrawComplete()
+void CUmbrella::LightDrawComplete()
 {
 	SetThink( NULL );
 	pev->nextthink = 0;
 
-	if( m_iLightState != CROWBAR_LIGHT_STATE_DRAW )
+	if( m_iLightState != UMBRELLA_LIGHT_STATE_DRAW )
 		return;
 
-	m_iLightState = CROWBAR_LIGHT_STATE_OFF;
+	m_iLightState = UMBRELLA_LIGHT_STATE_OFF;
 	m_fCanFidget = FALSE;
 	m_flNextPrimaryAttack = UTIL_WeaponTimeBase() + 0.05f;
 	m_flNextSecondaryAttack = m_flNextPrimaryAttack;
-#if CROWBAR_IDLE_ANIM
-	m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + CROWBAR_FIDGET_INTERVAL_MIN;
+#if MELEE_IDLE_ANIM
+	m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + UMBRELLA_FIDGET_INTERVAL_MIN;
 #endif
 }
 
-void CCrowbar::SecondaryAttack()
+void CUmbrella::SecondaryAttack()
 {
-	if( m_iStrongState != CROWBAR_STRONG_STATE_OFF || m_iLightState != CROWBAR_LIGHT_STATE_OFF )
+	if( m_iStrongState != UMBRELLA_STRONG_STATE_OFF || m_iLightState != UMBRELLA_LIGHT_STATE_OFF )
 		return;
 
 	const float flNow = UTIL_WeaponTimeBase();
-	SendWeaponAnim( CROWBAR_STRONG_START );
+	SendWeaponAnim( UMBRELLA_STRONG_START );
 
-	m_iStrongState = CROWBAR_STRONG_STATE_STARTING;
+	m_iStrongState = UMBRELLA_STRONG_STATE_STARTING;
 	m_fStrongQueuedRelease = FALSE;
 	m_fCanFidget = FALSE;
 	ApplyStrongChargeModifiers();
 
-	m_flNextPrimaryAttack = flNow + CROWBAR_STRONG_START_INTERVAL;
+	m_flNextPrimaryAttack = flNow + UMBRELLA_STRONG_START_INTERVAL;
 	m_flNextSecondaryAttack = m_flNextPrimaryAttack;
-#if CROWBAR_IDLE_ANIM
+#if MELEE_IDLE_ANIM
 	m_flTimeWeaponIdle = m_flNextPrimaryAttack;
 #endif
 
 #if !CLIENT_DLL
-	SetThink( &CCrowbar::StrongStartComplete );
-	pev->nextthink = gpGlobals->time + CROWBAR_STRONG_START_INTERVAL;
+	SetThink( &CUmbrella::StrongStartComplete );
+	pev->nextthink = gpGlobals->time + UMBRELLA_STRONG_START_INTERVAL;
 #endif
 }
 
-void CCrowbar::ItemPreFrame( void )
+void CUmbrella::ItemPreFrame( void )
 {
 	ApplyStrongDash();
 
-	if( m_iStrongState == CROWBAR_STRONG_STATE_STARTING || m_iStrongState == CROWBAR_STRONG_STATE_HOLDING )
+	if( m_iStrongState == UMBRELLA_STRONG_STATE_STARTING || m_iStrongState == UMBRELLA_STRONG_STATE_HOLDING )
 	{
 		ApplyStrongChargeModifiers();
 	}
 }
 
-void CCrowbar::ItemPostFrame( void )
+void CUmbrella::ItemPostFrame( void )
 {
 	const float flNow = UTIL_WeaponTimeBase();
 	const BOOL fSecondaryDown = ( m_pPlayer->pev->button & IN_ATTACK2 ) != 0;
 	const BOOL fSecondaryReleased = ( m_pPlayer->m_afButtonReleased & IN_ATTACK2 ) != 0;
 
-	if( m_iStrongState != CROWBAR_STRONG_STATE_OFF )
+	if( m_iStrongState != UMBRELLA_STRONG_STATE_OFF )
 	{
-		if( m_iStrongState == CROWBAR_STRONG_STATE_STARTING || m_iStrongState == CROWBAR_STRONG_STATE_HOLDING )
+		if( m_iStrongState == UMBRELLA_STRONG_STATE_STARTING || m_iStrongState == UMBRELLA_STRONG_STATE_HOLDING )
 		{
 			ApplyStrongChargeModifiers();
 		}
 
 		if( fSecondaryReleased || !fSecondaryDown )
 		{
-			if( m_iStrongState == CROWBAR_STRONG_STATE_STARTING )
+			if( m_iStrongState == UMBRELLA_STRONG_STATE_STARTING )
 			{
 				m_fStrongQueuedRelease = TRUE;
 			}
-			else if( m_iStrongState == CROWBAR_STRONG_STATE_HOLDING )
+			else if( m_iStrongState == UMBRELLA_STRONG_STATE_HOLDING )
 			{
 				ReleaseStrongAttack();
 			}
@@ -495,7 +496,7 @@ void CCrowbar::ItemPostFrame( void )
 		return;
 	}
 
-	if( m_iLightState != CROWBAR_LIGHT_STATE_OFF )
+	if( m_iLightState != UMBRELLA_LIGHT_STATE_OFF )
 	{
 		return;
 	}
@@ -510,12 +511,12 @@ void CCrowbar::ItemPostFrame( void )
 	CBasePlayerWeapon::ItemPostFrame();
 }
 
-void CCrowbar::StrongStartComplete()
+void CUmbrella::StrongStartComplete()
 {
 	SetThink( NULL );
 	pev->nextthink = 0;
 
-	if( m_iStrongState != CROWBAR_STRONG_STATE_STARTING )
+	if( m_iStrongState != UMBRELLA_STRONG_STATE_STARTING )
 		return;
 
 	ApplyStrongChargeModifiers();
@@ -526,68 +527,68 @@ void CCrowbar::StrongStartComplete()
 		return;
 	}
 
-	SendWeaponAnim( CROWBAR_STRONG_IDLE );
-	m_iStrongState = CROWBAR_STRONG_STATE_HOLDING;
+	SendWeaponAnim( UMBRELLA_STRONG_IDLE );
+	m_iStrongState = UMBRELLA_STRONG_STATE_HOLDING;
 	m_flNextPrimaryAttack = UTIL_WeaponTimeBase() + 0.1f;
 	m_flNextSecondaryAttack = m_flNextPrimaryAttack;
-#if CROWBAR_IDLE_ANIM
+#if MELEE_IDLE_ANIM
 	m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 1000.0f;
 #endif
 }
 
-void CCrowbar::ReleaseStrongAttack()
+void CUmbrella::ReleaseStrongAttack()
 {
-	if( m_iStrongState == CROWBAR_STRONG_STATE_OFF || m_iStrongState == CROWBAR_STRONG_STATE_RELEASING )
+	if( m_iStrongState == UMBRELLA_STRONG_STATE_OFF || m_iStrongState == UMBRELLA_STRONG_STATE_RELEASING )
 		return;
 
 	const float flNow = UTIL_WeaponTimeBase();
 
 	ClearStrongChargeModifiers();
 	StrongDashForward();
-	SendWeaponAnim( CROWBAR_STRONG_HIT_START );
+	SendWeaponAnim( UMBRELLA_STRONG_HIT_START );
 	m_pPlayer->SetAnimation( PLAYER_ATTACK1 );
 
-	m_iStrongState = CROWBAR_STRONG_STATE_RELEASING;
+	m_iStrongState = UMBRELLA_STRONG_STATE_RELEASING;
 	m_fStrongQueuedRelease = FALSE;
 	m_fCanFidget = FALSE;
 
-	const float flRecoveryTime = CROWBAR_STRONG_HIT_START_INTERVAL + CROWBAR_STRONG_HIT_IMPACT_INTERVAL;
+	const float flRecoveryTime = UMBRELLA_STRONG_HIT_START_INTERVAL + UMBRELLA_STRONG_HIT_IMPACT_INTERVAL;
 	m_flNextPrimaryAttack = flNow + flRecoveryTime;
 	m_flNextSecondaryAttack = m_flNextPrimaryAttack;
-#if CROWBAR_IDLE_ANIM
+#if MELEE_IDLE_ANIM
 	m_flTimeWeaponIdle = m_flNextPrimaryAttack;
 #endif
 
 #if !CLIENT_DLL
-	SetThink( &CCrowbar::StrongSwingImpact );
-	pev->nextthink = gpGlobals->time + CROWBAR_STRONG_HIT_START_INTERVAL;
+	SetThink( &CUmbrella::StrongSwingImpact );
+	pev->nextthink = gpGlobals->time + UMBRELLA_STRONG_HIT_START_INTERVAL;
 #endif
 }
 
-void CCrowbar::StrongSwingImpact()
+void CUmbrella::StrongSwingImpact()
 {
 	SetThink( NULL );
 	pev->nextthink = 0;
 
-	Swing( 0, TRUE );
+	Swing( TRUE );
 }
 
-void CCrowbar::FinishStrongAttack( float flRecoveryTime )
+void CUmbrella::FinishStrongAttack( float flRecoveryTime )
 {
 	const float flNow = UTIL_WeaponTimeBase();
 
 	ClearStrongChargeModifiers();
-	m_iStrongState = CROWBAR_STRONG_STATE_OFF;
+	m_iStrongState = UMBRELLA_STRONG_STATE_OFF;
 	m_fStrongQueuedRelease = FALSE;
 	m_fCanFidget = FALSE;
 	m_flNextPrimaryAttack = flNow + flRecoveryTime;
 	m_flNextSecondaryAttack = m_flNextPrimaryAttack;
-#if CROWBAR_IDLE_ANIM
+#if MELEE_IDLE_ANIM
 	m_flTimeWeaponIdle = m_flNextPrimaryAttack;
 #endif
 }
 
-void CCrowbar::ApplyStrongChargeModifiers( void )
+void CUmbrella::ApplyStrongChargeModifiers( void )
 {
 	if( !m_pPlayer )
 		return;
@@ -604,27 +605,27 @@ void CCrowbar::ApplyStrongChargeModifiers( void )
 		}
 		if( flBaseSpeed <= 1.0f )
 		{
-			flBaseSpeed = CROWBAR_STRONG_BASE_SPEED_FALLBACK;
+			flBaseSpeed = UMBRELLA_STRONG_BASE_SPEED_FALLBACK;
 		}
 
 		m_flStrongOldMaxSpeed = flBaseSpeed;
 		m_fStrongMoveSlowApplied = TRUE;
 	}
 
-	const float flDesiredSpeed = m_flStrongOldMaxSpeed * CROWBAR_STRONG_SPEED_SCALE;
+	const float flDesiredSpeed = m_flStrongOldMaxSpeed * UMBRELLA_STRONG_SPEED_SCALE;
 	if( m_pPlayer->pev->maxspeed < flDesiredSpeed - 0.5f || m_pPlayer->pev->maxspeed > flDesiredSpeed + 0.5f )
 	{
 		m_pPlayer->pev->maxspeed = flDesiredSpeed;
 	}
 
-	if( m_pPlayer->m_iFOV != CROWBAR_STRONG_FOV || m_pPlayer->pev->fov != CROWBAR_STRONG_FOV )
+	if( m_pPlayer->m_iFOV != UMBRELLA_STRONG_FOV || m_pPlayer->pev->fov != UMBRELLA_STRONG_FOV )
 	{
-		m_pPlayer->pev->fov = m_pPlayer->m_iFOV = CROWBAR_STRONG_FOV;
+		m_pPlayer->pev->fov = m_pPlayer->m_iFOV = UMBRELLA_STRONG_FOV;
 	}
 	m_fStrongFOVApplied = TRUE;
 }
 
-void CCrowbar::ClearStrongChargeModifiers( void )
+void CUmbrella::ClearStrongChargeModifiers( void )
 {
 	if( m_pPlayer )
 	{
@@ -635,7 +636,7 @@ void CCrowbar::ClearStrongChargeModifiers( void )
 			m_pPlayer->pev->maxspeed = 0;
 		}
 
-		if( m_fStrongFOVApplied && m_pPlayer->m_iFOV == CROWBAR_STRONG_FOV )
+		if( m_fStrongFOVApplied && m_pPlayer->m_iFOV == UMBRELLA_STRONG_FOV )
 		{
 			m_pPlayer->pev->fov = m_pPlayer->m_iFOV = 0;
 		}
@@ -646,7 +647,7 @@ void CCrowbar::ClearStrongChargeModifiers( void )
 	m_fStrongFOVApplied = FALSE;
 }
 
-void CCrowbar::StrongDashForward( void )
+void CUmbrella::StrongDashForward( void )
 {
 	if( !m_pPlayer )
 		return;
@@ -662,11 +663,11 @@ void CCrowbar::StrongDashForward( void )
 	}
 
 	m_vecStrongDashDir = m_vecStrongDashDir.Normalize();
-	m_flStrongDashEndTime = gpGlobals->time + CROWBAR_STRONG_DASH_DURATION;
+	m_flStrongDashEndTime = gpGlobals->time + UMBRELLA_STRONG_DASH_DURATION;
 	ApplyStrongDash();
 }
 
-void CCrowbar::ApplyStrongDash( void )
+void CUmbrella::ApplyStrongDash( void )
 {
 	if( !m_pPlayer || m_flStrongDashEndTime <= 0.0f )
 		return;
@@ -681,25 +682,20 @@ void CCrowbar::ApplyStrongDash( void )
 	const float flCurrentSpeed =
 		m_pPlayer->pev->velocity.x * m_vecStrongDashDir.x +
 		m_pPlayer->pev->velocity.y * m_vecStrongDashDir.y;
-	if( flCurrentSpeed < CROWBAR_STRONG_DASH_SPEED )
+	if( flCurrentSpeed < UMBRELLA_STRONG_DASH_SPEED )
 	{
-		const float flSpeedToAdd = CROWBAR_STRONG_DASH_SPEED - flCurrentSpeed;
+		const float flSpeedToAdd = UMBRELLA_STRONG_DASH_SPEED - flCurrentSpeed;
 		m_pPlayer->pev->velocity.x += m_vecStrongDashDir.x * flSpeedToAdd;
 		m_pPlayer->pev->velocity.y += m_vecStrongDashDir.y * flSpeedToAdd;
 	}
 }
 
-void CCrowbar::Smack()
+void CUmbrella::Smack()
 {
-	DecalGunshot( &m_trHit, BULLET_PLAYER_CROWBAR );
+	DecalGunshot( &m_trHit, BULLET_PLAYER_MELEE );
 }
 
-void CCrowbar::SwingAgain( void )
-{
-	Swing( 0, FALSE );
-}
-
-int CCrowbar::Swing( int /*fFirst*/, BOOL fStrong, BOOL fDelaySmack )
+int CUmbrella::Swing( BOOL fStrong, BOOL fDelaySmack )
 {
 	int fDidHit = FALSE;
 
@@ -707,7 +703,7 @@ int CCrowbar::Swing( int /*fFirst*/, BOOL fStrong, BOOL fDelaySmack )
 
 	UTIL_MakeVectors( m_pPlayer->pev->v_angle );
 	Vector vecSrc = m_pPlayer->GetGunPosition();
-	Vector vecEnd = vecSrc + gpGlobals->v_forward * CROWBAR_RANGE;
+	Vector vecEnd = vecSrc + gpGlobals->v_forward * UMBRELLA_RANGE;
 
 	UTIL_TraceLine( vecSrc, vecEnd, dont_ignore_monsters, ENT( m_pPlayer->pev ), &tr );
 
@@ -718,7 +714,7 @@ int CCrowbar::Swing( int /*fFirst*/, BOOL fStrong, BOOL fDelaySmack )
 		if( tr.flFraction < 1.0f )
 		{
 			// Calculate the point of intersection of the line (or hull) and the object we hit
-			// This is and approximation of the "best" intersection
+			// This is an approximation of the "best" intersection
 			CBaseEntity *pHit = CBaseEntity::Instance( tr.pHit );
 			if( !pHit || pHit->IsBSPModel() )
 				FindHullIntersection( vecSrc, tr, VEC_DUCK_HULL_MIN, VEC_DUCK_HULL_MAX, m_pPlayer->edict() );
@@ -731,15 +727,15 @@ int CCrowbar::Swing( int /*fFirst*/, BOOL fStrong, BOOL fDelaySmack )
 	{
 		if( fStrong )
 		{
-			SendWeaponAnim( CROWBAR_STRONG_HIT_SWING );
-			FinishStrongAttack( CROWBAR_STRONG_HIT_SWING_INTERVAL );
+			SendWeaponAnim( UMBRELLA_STRONG_HIT_SWING );
+			FinishStrongAttack( UMBRELLA_STRONG_HIT_SWING_INTERVAL );
 		}
 		EMIT_SOUND_DYN( ENT( m_pPlayer->pev ), CHAN_WEAPON, "weapons/cbar_miss1.wav", 1, ATTN_NORM, 0, 94 + RANDOM_LONG( 0, 0xF ) );
 	}
 	else
 	{
 		if( fStrong )
-			SendWeaponAnim( CROWBAR_STRONG_HIT_IMPACT );
+			SendWeaponAnim( UMBRELLA_STRONG_HIT_IMPACT );
 
 #if !CLIENT_DLL
 		// hit
@@ -747,8 +743,8 @@ int CCrowbar::Swing( int /*fFirst*/, BOOL fStrong, BOOL fDelaySmack )
 		CBaseEntity *pEntity = CBaseEntity::Instance( tr.pHit );
 
 		// play thwack, smack, or dong sound
-                float flVol = 1.0f;
-                int fHitWorld = TRUE;
+		float flVol = 1.0f;
+		int fHitWorld = TRUE;
 
 		if( pEntity )
 		{
@@ -758,13 +754,13 @@ int CCrowbar::Swing( int /*fFirst*/, BOOL fStrong, BOOL fDelaySmack )
 			if( g_pGameRules->IsMultiplayer() )
 			{
 				// more damage in multiplayer
-				flDmg = gSkillData.plrDmgCrowbar * 1.4f;
+				flDmg = gSkillData.plrDmgMelee * 1.4f;
 			}
 			else
 			{
-				flDmg = gSkillData.plrDmgCrowbar;
+				flDmg = gSkillData.plrDmgMelee;
 			}
-			flDmg *= fStrong ? CROWBAR_STRONG_DAMAGE_SCALE : CROWBAR_DAMAGE_SCALE;
+			flDmg *= fStrong ? UMBRELLA_STRONG_DAMAGE_SCALE : UMBRELLA_DAMAGE_SCALE;
 
 			pEntity->TraceAttack( m_pPlayer->pev, flDmg, gpGlobals->v_forward, &tr, DMG_CLUB );
 			ApplyMultiDamage( m_pPlayer->pev, m_pPlayer->pev );
@@ -805,12 +801,12 @@ int CCrowbar::Swing( int /*fFirst*/, BOOL fStrong, BOOL fDelaySmack )
 					}
 				}
 
-				m_pPlayer->m_iWeaponVolume = CROWBAR_BODYHIT_VOLUME;
+				m_pPlayer->m_iWeaponVolume = UMBRELLA_BODYHIT_VOLUME;
 
 				if( !pEntity->IsAlive() )
 				{
 					if( fStrong )
-						FinishStrongAttack( CROWBAR_STRONG_HIT_IMPACT_INTERVAL );
+						FinishStrongAttack( UMBRELLA_STRONG_HIT_IMPACT_INTERVAL );
 					return TRUE;
 				}
 				else
@@ -825,24 +821,24 @@ int CCrowbar::Swing( int /*fFirst*/, BOOL fStrong, BOOL fDelaySmack )
 
 		if( fHitWorld )
 		{
-			float fvolbar = TEXTURETYPE_PlaySound( &tr, vecSrc, vecSrc + ( vecEnd - vecSrc ) * 2.0f, BULLET_PLAYER_CROWBAR );
+			float flHitVolume = TEXTURETYPE_PlaySound( &tr, vecSrc, vecSrc + ( vecEnd - vecSrc ) * 2.0f, BULLET_PLAYER_MELEE );
 
 			if( g_pGameRules->IsMultiplayer() )
 			{
 				// override the volume here, cause we don't play texture sounds in multiplayer, 
-				// and fvolbar is going to be 0 from the above call.
+				// and flHitVolume is going to be 0 from the above call.
 
-				fvolbar = 1.0f;
+				flHitVolume = 1.0f;
 			}
 
-			// also play crowbar strike
+			// also play umbrella strike
 			switch( RANDOM_LONG( 0, 1 ) )
 			{
 			case 0:
-				EMIT_SOUND_DYN( ENT( m_pPlayer->pev ), CHAN_ITEM, "weapons/cbar_hit1.wav", fvolbar, ATTN_NORM, 0, 98 + RANDOM_LONG( 0, 3 ) ); 
+				EMIT_SOUND_DYN( ENT( m_pPlayer->pev ), CHAN_ITEM, "weapons/cbar_hit1.wav", flHitVolume, ATTN_NORM, 0, 98 + RANDOM_LONG( 0, 3 ) ); 
 				break;
 			case 1:
-				EMIT_SOUND_DYN( ENT( m_pPlayer->pev ), CHAN_ITEM, "weapons/cbar_hit2.wav", fvolbar, ATTN_NORM, 0, 98 + RANDOM_LONG( 0, 3 ) );
+				EMIT_SOUND_DYN( ENT( m_pPlayer->pev ), CHAN_ITEM, "weapons/cbar_hit2.wav", flHitVolume, ATTN_NORM, 0, 98 + RANDOM_LONG( 0, 3 ) );
 				break;
 			}
 
@@ -854,50 +850,50 @@ int CCrowbar::Swing( int /*fFirst*/, BOOL fStrong, BOOL fDelaySmack )
 			}
 		}
 
-		m_pPlayer->m_iWeaponVolume = (int)( flVol * CROWBAR_WALLHIT_VOLUME );
+		m_pPlayer->m_iWeaponVolume = (int)( flVol * UMBRELLA_WALLHIT_VOLUME );
 
 		if( fDelaySmack )
 		{
-			SetThink( &CCrowbar::Smack );
+			SetThink( &CUmbrella::Smack );
 			pev->nextthink = gpGlobals->time + 0.2f;
 		}
 #endif
 		if( fStrong )
-			FinishStrongAttack( CROWBAR_STRONG_HIT_IMPACT_INTERVAL );
+			FinishStrongAttack( UMBRELLA_STRONG_HIT_IMPACT_INTERVAL );
 	}
 	return fDidHit;
 }
 
-#if CROWBAR_IDLE_ANIM
-void CCrowbar::WeaponIdle( void )
+#if MELEE_IDLE_ANIM
+void CUmbrella::WeaponIdle( void )
 {
-	if( m_iStrongState != CROWBAR_STRONG_STATE_OFF || m_iLightState != CROWBAR_LIGHT_STATE_OFF )
+	if( m_iStrongState != UMBRELLA_STRONG_STATE_OFF || m_iLightState != UMBRELLA_LIGHT_STATE_OFF )
 		return;
 
 	if( m_flTimeWeaponIdle < UTIL_WeaponTimeBase() )
 	{
 		if( !m_fCanFidget )
 		{
-			SendWeaponAnim( CROWBAR_IDLE );
+			SendWeaponAnim( UMBRELLA_IDLE );
 			m_fCanFidget = TRUE;
-			m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + UTIL_SharedRandomFloat( m_pPlayer->random_seed, CROWBAR_FIDGET_INTERVAL_MIN, CROWBAR_FIDGET_INTERVAL_MAX );
+			m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + UTIL_SharedRandomFloat( m_pPlayer->random_seed, UMBRELLA_FIDGET_INTERVAL_MIN, UMBRELLA_FIDGET_INTERVAL_MAX );
 			return;
 		}
 
 		switch( RANDOM_LONG( 0, 2 ) )
 		{
 		case 0:
-			SendWeaponAnim( CROWBAR_FIDGET1 );
+			SendWeaponAnim( UMBRELLA_FIDGET1 );
 			break;
 		case 1:
-			SendWeaponAnim( CROWBAR_FIDGET2 );
+			SendWeaponAnim( UMBRELLA_FIDGET2 );
 			break;
 		case 2:
-			SendWeaponAnim( CROWBAR_FIDGET3 );
+			SendWeaponAnim( UMBRELLA_FIDGET3 );
 			break;
 		}
 
-		m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + UTIL_SharedRandomFloat( m_pPlayer->random_seed, CROWBAR_FIDGET_INTERVAL_MIN, CROWBAR_FIDGET_INTERVAL_MAX );
+		m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + UTIL_SharedRandomFloat( m_pPlayer->random_seed, UMBRELLA_FIDGET_INTERVAL_MIN, UMBRELLA_FIDGET_INTERVAL_MAX );
 	}
 }
 #endif

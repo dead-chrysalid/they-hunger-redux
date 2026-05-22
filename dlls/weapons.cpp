@@ -204,7 +204,7 @@ void DecalGunshot( TraceResult *pTrace, int iBulletType )
 			// smoke and decal
 			UTIL_GunshotDecalTrace( pTrace, DamageDecal( pEntity, DMG_BULLET ) );
 			break;
-		case BULLET_PLAYER_CROWBAR:
+		case BULLET_PLAYER_MELEE:
 			// wall decal
 			UTIL_DecalTrace( pTrace, DamageDecal( pEntity, DMG_CLUB ) );
 			break;
@@ -332,8 +332,8 @@ void W_Precache( void )
 	UTIL_PrecacheOtherWeapon( "weapon_shotgun" );
 	UTIL_PrecacheOther( "ammo_buckshot" );
 
-	// crowbar
-	UTIL_PrecacheOtherWeapon( "weapon_crowbar" );
+	// umbrella
+	UTIL_PrecacheOtherWeapon( "weapon_umbrella" );
 
 	// glock
 	UTIL_PrecacheOtherWeapon( "weapon_9mmhandgun" );
@@ -1630,7 +1630,7 @@ BOOL CWeaponBox::PackWeapon( CBasePlayerItem *pWeapon )
 	pWeapon->pev->modelindex = 0;
 	pWeapon->pev->model = iStringNull;
 	pWeapon->pev->owner = edict();
-	pWeapon->SetThink( NULL );// crowbar may be trying to swing again, etc.
+	pWeapon->SetThink( NULL );// umbrella may be trying to swing again, etc.
 	pWeapon->SetTouch( NULL );
 	pWeapon->m_pPlayer = NULL;
 
@@ -1848,22 +1848,42 @@ TYPEDESCRIPTION	CSatchel::m_SaveData[] =
 
 IMPLEMENT_SAVERESTORE( CSatchel, CBasePlayerWeapon )
 
-TYPEDESCRIPTION	CCrowbar::m_SaveData[] =
+TYPEDESCRIPTION	CUmbrella::m_SaveData[] =
 {
-	DEFINE_FIELD( CCrowbar, m_iSwing, FIELD_INTEGER ),
-	DEFINE_FIELD( CCrowbar, m_fPlayFirstDraw, FIELD_BOOLEAN ),
-	DEFINE_FIELD( CCrowbar, m_fCanFidget, FIELD_BOOLEAN ),
-	DEFINE_FIELD( CCrowbar, m_iStrongState, FIELD_INTEGER ),
-	DEFINE_FIELD( CCrowbar, m_fStrongQueuedRelease, FIELD_BOOLEAN ),
-	DEFINE_FIELD( CCrowbar, m_iLightState, FIELD_INTEGER ),
-	DEFINE_FIELD( CCrowbar, m_fStrongMoveSlowApplied, FIELD_BOOLEAN ),
-	DEFINE_FIELD( CCrowbar, m_flStrongOldMaxSpeed, FIELD_FLOAT ),
-	DEFINE_FIELD( CCrowbar, m_fStrongFOVApplied, FIELD_BOOLEAN ),
-	DEFINE_FIELD( CCrowbar, m_flStrongDashEndTime, FIELD_TIME ),
-	DEFINE_FIELD( CCrowbar, m_vecStrongDashDir, FIELD_VECTOR ),
+	DEFINE_FIELD( CUmbrella, m_fPlayFirstDraw, FIELD_BOOLEAN ),
+	DEFINE_FIELD( CUmbrella, m_fCanFidget, FIELD_BOOLEAN ),
+	DEFINE_FIELD( CUmbrella, m_iStrongState, FIELD_INTEGER ),
+	DEFINE_FIELD( CUmbrella, m_fStrongQueuedRelease, FIELD_BOOLEAN ),
+	DEFINE_FIELD( CUmbrella, m_iLightState, FIELD_INTEGER ),
+	DEFINE_FIELD( CUmbrella, m_fStrongMoveSlowApplied, FIELD_BOOLEAN ),
+	DEFINE_FIELD( CUmbrella, m_flStrongOldMaxSpeed, FIELD_FLOAT ),
+	DEFINE_FIELD( CUmbrella, m_fStrongFOVApplied, FIELD_BOOLEAN ),
+	DEFINE_FIELD( CUmbrella, m_flStrongDashEndTime, FIELD_TIME ),
+	DEFINE_FIELD( CUmbrella, m_vecStrongDashDir, FIELD_VECTOR ),
 };
 
-IMPLEMENT_SAVERESTORE( CCrowbar, CBasePlayerWeapon )
+int CUmbrella::Save( CSave &save )
+{
+	if( !CBasePlayerWeapon::Save( save ) )
+		return 0;
+
+	return save.WriteFields( "CUmbrella", this, m_SaveData, ARRAYSIZE( m_SaveData ) );
+}
+
+int CUmbrella::Restore( CRestore &restore )
+{
+	if( !CBasePlayerWeapon::Restore( restore ) )
+		return 0;
+
+	if( !restore.ReadFields( "CUmbrella", this, m_SaveData, ARRAYSIZE( m_SaveData ) ) &&
+		!restore.ReadFields( "CCrowbar", this, m_SaveData, ARRAYSIZE( m_SaveData ) ) )
+		return 0;
+
+	pev->classname = MAKE_STRING( "weapon_umbrella" );
+	m_iId = WEAPON_UMBRELLA;
+	SET_MODEL( ENT( pev ), "models/w_umbrella.mdl" );
+	return 1;
+}
 
 TYPEDESCRIPTION	CPython::m_SaveData[] =
 {

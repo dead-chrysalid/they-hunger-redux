@@ -3625,7 +3625,7 @@ void CBasePlayer::CheatImpulseCommands( int iImpulse )
 		gEvilImpulse101 = TRUE;
 		GiveNamedItem( "item_suit" );
 		GiveNamedItem( "item_battery" );
-		GiveNamedItem( "weapon_crowbar" );
+		GiveNamedItem( "weapon_umbrella" );
 		GiveNamedItem( "weapon_9mmhandgun" );
 		GiveNamedItem( "ammo_9mmclip" );
 		GiveNamedItem( "weapon_shotgun" );
@@ -3858,7 +3858,7 @@ int CBasePlayer::AddPlayerItem( CBasePlayerItem *pItem )
 
 int CBasePlayer::RemovePlayerItem( CBasePlayerItem *pItem, bool bCallHolster )
 {
-	pItem->pev->nextthink = 0;// crowbar may be trying to swing again, etc.
+	pItem->pev->nextthink = 0;// umbrella may be trying to swing again, etc.
 	pItem->SetThink( NULL );
 
 	if( m_pActiveItem == pItem )
