@@ -558,6 +558,14 @@ public:
 	void SecondaryAttack( void );
 	void ItemPreFrame( void );
 	void ItemPostFrame( void );
+	void EXPORT LightWindupComplete( void );
+	void EXPORT LightSwingImpact( void );
+	void EXPORT LightRecoveryComplete( void );
+	void EXPORT LightComboDelayComplete( void );
+	void EXPORT LightDrawComplete( void );
+	void StartLightHit( int iHit );
+	void StartLightComboDelay( int iHit );
+	void StartLightDraw( void );
 	void EXPORT StrongStartComplete( void );
 	void EXPORT StrongSwingImpact( void );
 	void ReleaseStrongAttack( void );
@@ -566,7 +574,7 @@ public:
 	void ClearStrongChargeModifiers( void );
 	void StrongDashForward( void );
 	void ApplyStrongDash( void );
-	int Swing( int fFirst, BOOL fStrong = FALSE );
+	int Swing( int fFirst, BOOL fStrong = FALSE, BOOL fDelaySmack = TRUE );
 	BOOL Deploy( void );
 	void Holster( int skiplocal = 0 );
 #if CROWBAR_IDLE_ANIM
@@ -582,6 +590,7 @@ public:
 	BOOL m_fCanFidget;
 	int m_iStrongState;
 	BOOL m_fStrongQueuedRelease;
+	int m_iLightState;
 	BOOL m_fStrongMoveSlowApplied;
 	float m_flStrongOldMaxSpeed;
 	BOOL m_fStrongFOVApplied;

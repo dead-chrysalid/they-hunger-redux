@@ -1855,6 +1855,7 @@ TYPEDESCRIPTION	CCrowbar::m_SaveData[] =
 	DEFINE_FIELD( CCrowbar, m_fCanFidget, FIELD_BOOLEAN ),
 	DEFINE_FIELD( CCrowbar, m_iStrongState, FIELD_INTEGER ),
 	DEFINE_FIELD( CCrowbar, m_fStrongQueuedRelease, FIELD_BOOLEAN ),
+	DEFINE_FIELD( CCrowbar, m_iLightState, FIELD_INTEGER ),
 	DEFINE_FIELD( CCrowbar, m_fStrongMoveSlowApplied, FIELD_BOOLEAN ),
 	DEFINE_FIELD( CCrowbar, m_flStrongOldMaxSpeed, FIELD_FLOAT ),
 	DEFINE_FIELD( CCrowbar, m_fStrongFOVApplied, FIELD_BOOLEAN ),

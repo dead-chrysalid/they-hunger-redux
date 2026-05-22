@@ -29,13 +29,20 @@
 #define CROWBAR_DAMAGE_SCALE 1.3f
 #define CROWBAR_DRAW_INTERVAL 1.0f
 #define CROWBAR_FIRST_DRAW_INTERVAL 2.5f
-#define CROWBAR_ATTACK_INTERVAL 0.95f
-#define CROWBAR_ATTACK_DAMAGE_DELAY ( 14.0f / 38.0f )
+#define CROWBAR_LIGHT_WINDUP_INTERVAL ( 12.0f / 34.0f )
+#define CROWBAR_LIGHT_HIT1_START_INTERVAL ( 5.0f / 27.0f )
+#define CROWBAR_LIGHT_HIT1_SWING_INTERVAL ( 4.0f / 34.0f )
+#define CROWBAR_LIGHT_HIT1_IMPACT_INTERVAL ( 10.0f / 34.0f )
+#define CROWBAR_LIGHT_HIT2_START_INTERVAL ( 4.0f / 27.0f )
+#define CROWBAR_LIGHT_HIT2_SWING_INTERVAL ( 5.0f / 34.0f )
+#define CROWBAR_LIGHT_HIT2_IMPACT_INTERVAL ( 8.0f / 34.0f )
+#define CROWBAR_LIGHT_COMBO_DELAY 0.35f
+#define CROWBAR_LIGHT_DRAW_INTERVAL ( 22.0f / 30.0f )
 #define CROWBAR_STRONG_START_INTERVAL ( 16.0f / 16.0f )
 #define CROWBAR_STRONG_HIT_START_INTERVAL ( 3.0f / 30.0f )
 #define CROWBAR_STRONG_HIT_SWING_INTERVAL ( 28.0f / 26.0f )
 #define CROWBAR_STRONG_HIT_IMPACT_INTERVAL ( 35.0f / 27.0f )
-#define CROWBAR_STRONG_DAMAGE_SCALE 1.5f
+#define CROWBAR_STRONG_DAMAGE_SCALE 1.7f
 #define CROWBAR_STRONG_SPEED_SCALE 0.7f
 #define CROWBAR_STRONG_BASE_SPEED_FALLBACK 210.0f
 #define CROWBAR_STRONG_FOV 94
@@ -51,8 +58,6 @@ enum crowbar_e
 	CROWBAR_IDLE = 0,
 	CROWBAR_DRAW,
 	CROWBAR_HOLSTER,
-	CROWBAR_ATTACK1,
-	CROWBAR_ATTACK2,
 	CROWBAR_FIDGET1,
 	CROWBAR_FIDGET2,
 	CROWBAR_FIDGET3,
@@ -61,7 +66,15 @@ enum crowbar_e
 	CROWBAR_STRONG_IDLE,
 	CROWBAR_STRONG_HIT_START,
 	CROWBAR_STRONG_HIT_SWING,
-	CROWBAR_STRONG_HIT_IMPACT
+	CROWBAR_STRONG_HIT_IMPACT,
+	CROWBAR_LIGHT_WINDUP,
+	CROWBAR_LIGHT_DRAW,
+	CROWBAR_LIGHT_HIT1_START,
+	CROWBAR_LIGHT_HIT1_SWING,
+	CROWBAR_LIGHT_HIT1_IMPACT,
+	CROWBAR_LIGHT_HIT2_START,
+	CROWBAR_LIGHT_HIT2_SWING,
+	CROWBAR_LIGHT_HIT2_IMPACT
 };
 
 enum crowbar_strong_state_e
@@ -70,6 +83,19 @@ enum crowbar_strong_state_e
 	CROWBAR_STRONG_STATE_STARTING,
 	CROWBAR_STRONG_STATE_HOLDING,
 	CROWBAR_STRONG_STATE_RELEASING
+};
+
+enum crowbar_light_state_e
+{
+	CROWBAR_LIGHT_STATE_OFF = 0,
+	CROWBAR_LIGHT_STATE_WINDUP,
+	CROWBAR_LIGHT_STATE_HIT1_START,
+	CROWBAR_LIGHT_STATE_HIT1_RECOVERY,
+	CROWBAR_LIGHT_STATE_HIT2_START,
+	CROWBAR_LIGHT_STATE_HIT2_RECOVERY,
+	CROWBAR_LIGHT_STATE_HIT1_DELAY,
+	CROWBAR_LIGHT_STATE_HIT2_DELAY,
+	CROWBAR_LIGHT_STATE_DRAW
 };
 
 void CCrowbar::Spawn()
@@ -83,6 +109,7 @@ void CCrowbar::Spawn()
 	m_fCanFidget = FALSE;
 	m_iStrongState = CROWBAR_STRONG_STATE_OFF;
 	m_fStrongQueuedRelease = FALSE;
+	m_iLightState = CROWBAR_LIGHT_STATE_OFF;
 	m_fStrongMoveSlowApplied = FALSE;
 	m_flStrongOldMaxSpeed = 0.0f;
 	m_fStrongFOVApplied = FALSE;
@@ -131,6 +158,7 @@ int CCrowbar::AddToPlayer( CBasePlayer *pPlayer )
 		m_fCanFidget = FALSE;
 		m_iStrongState = CROWBAR_STRONG_STATE_OFF;
 		m_fStrongQueuedRelease = FALSE;
+		m_iLightState = CROWBAR_LIGHT_STATE_OFF;
 		m_fStrongMoveSlowApplied = FALSE;
 		m_flStrongOldMaxSpeed = 0.0f;
 		m_fStrongFOVApplied = FALSE;
@@ -159,6 +187,7 @@ BOOL CCrowbar::Deploy()
 		m_fCanFidget = FALSE;
 		m_iStrongState = CROWBAR_STRONG_STATE_OFF;
 		m_fStrongQueuedRelease = FALSE;
+		m_iLightState = CROWBAR_LIGHT_STATE_OFF;
 		m_flStrongDashEndTime = 0.0f;
 		m_vecStrongDashDir = Vector( 0, 0, 0 );
 		m_pPlayer->m_flNextAttack = UTIL_WeaponTimeBase() + flDeployTime;
@@ -178,6 +207,7 @@ void CCrowbar::Holster( int skiplocal /* = 0 */ )
 	m_fCanFidget = FALSE;
 	m_iStrongState = CROWBAR_STRONG_STATE_OFF;
 	m_fStrongQueuedRelease = FALSE;
+	m_iLightState = CROWBAR_LIGHT_STATE_OFF;
 	m_flStrongDashEndTime = 0.0f;
 	m_vecStrongDashDir = Vector( 0, 0, 0 );
 	m_pPlayer->m_flNextAttack = UTIL_WeaponTimeBase() + 0.5f;
@@ -230,28 +260,181 @@ void FindHullIntersection( const Vector &vecSrc, TraceResult &tr, float *mins, f
 
 void CCrowbar::PrimaryAttack()
 {
-	if( m_iStrongState != CROWBAR_STRONG_STATE_OFF )
+	if( m_iStrongState != CROWBAR_STRONG_STATE_OFF || m_iLightState != CROWBAR_LIGHT_STATE_OFF )
 		return;
 
-	SendWeaponAnim( ( m_iSwing++ & 1 ) ? CROWBAR_ATTACK2 : CROWBAR_ATTACK1 );
+	const float flNow = UTIL_WeaponTimeBase();
+	SendWeaponAnim( CROWBAR_LIGHT_WINDUP );
 	m_pPlayer->SetAnimation( PLAYER_ATTACK1 );
 
-	m_flNextPrimaryAttack = UTIL_WeaponTimeBase() + CROWBAR_ATTACK_INTERVAL;
-	m_flNextSecondaryAttack = m_flNextPrimaryAttack;
-#if CROWBAR_IDLE_ANIM
-	m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + CROWBAR_ATTACK_INTERVAL;
-#endif
+	m_iLightState = CROWBAR_LIGHT_STATE_WINDUP;
 	m_fCanFidget = FALSE;
 
+	m_flNextPrimaryAttack = flNow + CROWBAR_LIGHT_WINDUP_INTERVAL;
+	m_flNextSecondaryAttack = m_flNextPrimaryAttack;
+#if CROWBAR_IDLE_ANIM
+	m_flTimeWeaponIdle = m_flNextPrimaryAttack;
+#endif
+
 #if !CLIENT_DLL
-	SetThink( &CCrowbar::SwingAgain );
-	pev->nextthink = gpGlobals->time + CROWBAR_ATTACK_DAMAGE_DELAY;
+	SetThink( &CCrowbar::LightWindupComplete );
+	pev->nextthink = gpGlobals->time + CROWBAR_LIGHT_WINDUP_INTERVAL;
+#endif
+}
+
+void CCrowbar::LightWindupComplete()
+{
+	SetThink( NULL );
+	pev->nextthink = 0;
+
+	if( m_iLightState != CROWBAR_LIGHT_STATE_WINDUP )
+		return;
+
+	StartLightHit( 1 );
+}
+
+void CCrowbar::StartLightHit( int iHit )
+{
+	const float flNow = UTIL_WeaponTimeBase();
+	const float flDelay = ( iHit == 2 ) ? CROWBAR_LIGHT_HIT2_START_INTERVAL : CROWBAR_LIGHT_HIT1_START_INTERVAL;
+
+	SendWeaponAnim( ( iHit == 2 ) ? CROWBAR_LIGHT_HIT2_START : CROWBAR_LIGHT_HIT1_START );
+	m_pPlayer->SetAnimation( PLAYER_ATTACK1 );
+
+	m_iLightState = ( iHit == 2 ) ? CROWBAR_LIGHT_STATE_HIT2_START : CROWBAR_LIGHT_STATE_HIT1_START;
+	m_fCanFidget = FALSE;
+	m_flNextPrimaryAttack = flNow + flDelay;
+	m_flNextSecondaryAttack = m_flNextPrimaryAttack;
+#if CROWBAR_IDLE_ANIM
+	m_flTimeWeaponIdle = m_flNextPrimaryAttack;
+#endif
+
+#if !CLIENT_DLL
+	SetThink( &CCrowbar::LightSwingImpact );
+	pev->nextthink = gpGlobals->time + flDelay;
+#endif
+}
+
+void CCrowbar::LightSwingImpact()
+{
+	SetThink( NULL );
+	pev->nextthink = 0;
+
+	const BOOL fSecondHit = m_iLightState == CROWBAR_LIGHT_STATE_HIT2_START;
+	if( m_iLightState != CROWBAR_LIGHT_STATE_HIT1_START && m_iLightState != CROWBAR_LIGHT_STATE_HIT2_START )
+		return;
+
+	const BOOL fDidHit = Swing( 0, FALSE, FALSE );
+	const float flRecoveryTime = fSecondHit ?
+		( fDidHit ? CROWBAR_LIGHT_HIT2_IMPACT_INTERVAL : CROWBAR_LIGHT_HIT2_SWING_INTERVAL ) :
+		( fDidHit ? CROWBAR_LIGHT_HIT1_IMPACT_INTERVAL : CROWBAR_LIGHT_HIT1_SWING_INTERVAL );
+
+	SendWeaponAnim( fSecondHit ?
+		( fDidHit ? CROWBAR_LIGHT_HIT2_IMPACT : CROWBAR_LIGHT_HIT2_SWING ) :
+		( fDidHit ? CROWBAR_LIGHT_HIT1_IMPACT : CROWBAR_LIGHT_HIT1_SWING ) );
+
+	m_iLightState = fSecondHit ? CROWBAR_LIGHT_STATE_HIT2_RECOVERY : CROWBAR_LIGHT_STATE_HIT1_RECOVERY;
+	m_flNextPrimaryAttack = UTIL_WeaponTimeBase() + flRecoveryTime;
+	m_flNextSecondaryAttack = m_flNextPrimaryAttack;
+#if CROWBAR_IDLE_ANIM
+	m_flTimeWeaponIdle = m_flNextPrimaryAttack;
+#endif
+
+#if !CLIENT_DLL
+	SetThink( &CCrowbar::LightRecoveryComplete );
+	pev->nextthink = gpGlobals->time + flRecoveryTime;
+#endif
+}
+
+void CCrowbar::LightRecoveryComplete()
+{
+	SetThink( NULL );
+	pev->nextthink = 0;
+
+	if( m_iLightState != CROWBAR_LIGHT_STATE_HIT1_RECOVERY && m_iLightState != CROWBAR_LIGHT_STATE_HIT2_RECOVERY )
+		return;
+
+	if( m_pPlayer->pev->button & IN_ATTACK )
+	{
+		StartLightComboDelay( m_iLightState == CROWBAR_LIGHT_STATE_HIT2_RECOVERY ? 2 : 1 );
+		return;
+	}
+
+	StartLightDraw();
+}
+
+void CCrowbar::StartLightComboDelay( int iHit )
+{
+	const float flNow = UTIL_WeaponTimeBase();
+
+	m_iLightState = ( iHit == 2 ) ? CROWBAR_LIGHT_STATE_HIT2_DELAY : CROWBAR_LIGHT_STATE_HIT1_DELAY;
+	m_flNextPrimaryAttack = flNow + CROWBAR_LIGHT_COMBO_DELAY;
+	m_flNextSecondaryAttack = m_flNextPrimaryAttack;
+#if CROWBAR_IDLE_ANIM
+	m_flTimeWeaponIdle = m_flNextPrimaryAttack;
+#endif
+
+#if !CLIENT_DLL
+	SetThink( &CCrowbar::LightComboDelayComplete );
+	pev->nextthink = gpGlobals->time + CROWBAR_LIGHT_COMBO_DELAY;
+#endif
+}
+
+void CCrowbar::LightComboDelayComplete()
+{
+	SetThink( NULL );
+	pev->nextthink = 0;
+
+	if( m_iLightState != CROWBAR_LIGHT_STATE_HIT1_DELAY && m_iLightState != CROWBAR_LIGHT_STATE_HIT2_DELAY )
+		return;
+
+	if( m_pPlayer->pev->button & IN_ATTACK )
+	{
+		StartLightHit( m_iLightState == CROWBAR_LIGHT_STATE_HIT2_DELAY ? 1 : 2 );
+		return;
+	}
+
+	StartLightDraw();
+}
+
+void CCrowbar::StartLightDraw()
+{
+	const float flNow = UTIL_WeaponTimeBase();
+
+	SendWeaponAnim( CROWBAR_LIGHT_DRAW );
+	m_iLightState = CROWBAR_LIGHT_STATE_DRAW;
+	m_flNextPrimaryAttack = flNow + CROWBAR_LIGHT_DRAW_INTERVAL;
+	m_flNextSecondaryAttack = m_flNextPrimaryAttack;
+#if CROWBAR_IDLE_ANIM
+	m_flTimeWeaponIdle = m_flNextPrimaryAttack;
+#endif
+
+#if !CLIENT_DLL
+	SetThink( &CCrowbar::LightDrawComplete );
+	pev->nextthink = gpGlobals->time + CROWBAR_LIGHT_DRAW_INTERVAL;
+#endif
+}
+
+void CCrowbar::LightDrawComplete()
+{
+	SetThink( NULL );
+	pev->nextthink = 0;
+
+	if( m_iLightState != CROWBAR_LIGHT_STATE_DRAW )
+		return;
+
+	m_iLightState = CROWBAR_LIGHT_STATE_OFF;
+	m_fCanFidget = FALSE;
+	m_flNextPrimaryAttack = UTIL_WeaponTimeBase() + 0.05f;
+	m_flNextSecondaryAttack = m_flNextPrimaryAttack;
+#if CROWBAR_IDLE_ANIM
+	m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + CROWBAR_FIDGET_INTERVAL_MIN;
 #endif
 }
 
 void CCrowbar::SecondaryAttack()
 {
-	if( m_iStrongState != CROWBAR_STRONG_STATE_OFF )
+	if( m_iStrongState != CROWBAR_STRONG_STATE_OFF || m_iLightState != CROWBAR_LIGHT_STATE_OFF )
 		return;
 
 	const float flNow = UTIL_WeaponTimeBase();
@@ -309,6 +492,11 @@ void CCrowbar::ItemPostFrame( void )
 			}
 		}
 
+		return;
+	}
+
+	if( m_iLightState != CROWBAR_LIGHT_STATE_OFF )
+	{
 		return;
 	}
 
@@ -511,7 +699,7 @@ void CCrowbar::SwingAgain( void )
 	Swing( 0, FALSE );
 }
 
-int CCrowbar::Swing( int /*fFirst*/, BOOL fStrong )
+int CCrowbar::Swing( int /*fFirst*/, BOOL fStrong, BOOL fDelaySmack )
 {
 	int fDidHit = FALSE;
 
@@ -660,12 +848,19 @@ int CCrowbar::Swing( int /*fFirst*/, BOOL fStrong )
 
 			// delay the decal a bit
 			m_trHit = tr;
+			if( !fDelaySmack )
+			{
+				Smack();
+			}
 		}
 
 		m_pPlayer->m_iWeaponVolume = (int)( flVol * CROWBAR_WALLHIT_VOLUME );
 
-		SetThink( &CCrowbar::Smack );
-		pev->nextthink = gpGlobals->time + 0.2f;
+		if( fDelaySmack )
+		{
+			SetThink( &CCrowbar::Smack );
+			pev->nextthink = gpGlobals->time + 0.2f;
+		}
 #endif
 		if( fStrong )
 			FinishStrongAttack( CROWBAR_STRONG_HIT_IMPACT_INTERVAL );
@@ -676,7 +871,7 @@ int CCrowbar::Swing( int /*fFirst*/, BOOL fStrong )
 #if CROWBAR_IDLE_ANIM
 void CCrowbar::WeaponIdle( void )
 {
-	if( m_iStrongState != CROWBAR_STRONG_STATE_OFF )
+	if( m_iStrongState != CROWBAR_STRONG_STATE_OFF || m_iLightState != CROWBAR_LIGHT_STATE_OFF )
 		return;
 
 	if( m_flTimeWeaponIdle < UTIL_WeaponTimeBase() )
