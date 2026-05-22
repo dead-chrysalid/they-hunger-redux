@@ -25,10 +25,18 @@
 #define	SHOVEL_BODYHIT_VOLUME 128
 #define	SHOVEL_WALLHIT_VOLUME 512
 #define	SHOVEL_DRAW_INTERVAL ( 50.0f / 30.0f )
-#define	SHOVEL_ATTACK_INTERVAL ( 80.0f / 30.0f )
-#define	SHOVEL_ATTACK_DAMAGE_DELAY ( 30.0f / 30.0f )
-#define	SHOVEL_DAMAGE_SCALE 3.0f
+#define	SHOVEL_ATTACK_START_INTERVAL ( 26.0f / 30.0f )
+#define	SHOVEL_ATTACK_IDLE_INTERVAL ( 1.0f / 30.0f )
+#define	SHOVEL_ATTACK_SWING_INTERVAL ( 54.0f / 30.0f )
+#define	SHOVEL_ATTACK_SWING_DAMAGE_DELAY ( 4.0f / 30.0f )
+#define	SHOVEL_LIGHT_ATTACK_INTERVAL ( 27.0f / 32.0f )
+#define	SHOVEL_LIGHT_ATTACK_DAMAGE_DELAY ( 8.0f / 32.0f )
+#define	SHOVEL_PRIMARY_DAMAGE_SCALE 2.2f
+#define	SHOVEL_LIGHT_DAMAGE_SCALE 1.0f
 #define	SHOVEL_RANGE 56.0f
+#define	SHOVEL_LIGHT_RANGE 72.0f
+#define	SHOVEL_LIGHT_HITBOX_HALF_WIDTH 64.0f
+#define	SHOVEL_LIGHT_HITBOX_HALF_HEIGHT 36.0f
 
 extern void FindHullIntersection( const Vector &vecSrc, TraceResult &tr, float *mins, float *maxs, edict_t *pEntity );
 
@@ -37,10 +45,48 @@ LINK_ENTITY_TO_CLASS( weapon_th_shovel, CWeaponEinarShovel )
 enum shovel_e
 {
 	SHOVEL_DRAW = 0,
-	SHOVEL_ATTACK,
+	SHOVEL_ATTACK_START,
+	SHOVEL_ATTACK_IDLE,
+	SHOVEL_ATTACK_SWING,
+	SHOVEL_LIGHT_ATTACK,
 	SHOVEL_IDLE,
 	SHOVEL_HOLSTER
 };
+
+enum shovel_attack_state
+{
+	SHOVEL_ATTACK_OFF = 0,
+	SHOVEL_ATTACK_STARTING,
+	SHOVEL_ATTACK_IDLE_QUEUED_SWING,
+	SHOVEL_ATTACK_IDLING,
+	SHOVEL_ATTACK_SWINGING,
+	SHOVEL_ATTACK_LIGHT
+};
+
+static float ShovelDamage( BOOL fPrimary, float flDamageScale )
+{
+	float flDmg;
+
+	if( g_pGameRules->IsMultiplayer() )
+		flDmg = gSkillData.plrDmgMelee * ( fPrimary ? 1.6f : 1.2f );
+	else
+		flDmg = gSkillData.plrDmgMelee * ( fPrimary ? 1.2f : 1.0f );
+
+	return flDmg * flDamageScale;
+}
+
+static BOOL PointInsideShovelHitbox( const Vector &vecPoint, const Vector &vecSrc, const Vector &vecForward, const Vector &vecRight, const Vector &vecUp, float flRange, float flHalfWidth, float flHalfHeight )
+{
+	const Vector vecCenter = vecSrc + vecForward * ( flRange * 0.5f );
+	const Vector vecDelta = vecPoint - vecCenter;
+	const float flForward = DotProduct( vecDelta, vecForward );
+	const float flRight = DotProduct( vecDelta, vecRight );
+	const float flUp = DotProduct( vecDelta, vecUp );
+
+	return fabs( flForward ) <= flRange * 0.5f
+		&& fabs( flRight ) <= flHalfWidth
+		&& fabs( flUp ) <= flHalfHeight;
+}
 
 void CWeaponEinarShovel::Spawn()
 {
@@ -48,6 +94,8 @@ void CWeaponEinarShovel::Spawn()
 	m_iId = WEAPON_SHOVEL;
 	SET_MODEL( ENT( pev ), "models/w_shovel.mdl" );
 	m_iClip = -1;
+	m_fInAttack = SHOVEL_ATTACK_OFF;
+	m_flAttackStateTime = 0.0f;
 
 	FallInit();// get ready to fall down.
 }
@@ -103,6 +151,8 @@ BOOL CWeaponEinarShovel::Deploy()
 	const BOOL result = DefaultDeploy( "models/v_shovel.mdl", "models/p_shovel.mdl", SHOVEL_DRAW, "crowbar" );
 	if( result )
 	{
+		m_fInAttack = SHOVEL_ATTACK_OFF;
+		m_flAttackStateTime = 0.0f;
 		m_pPlayer->m_flNextAttack = UTIL_WeaponTimeBase() + SHOVEL_DRAW_INTERVAL;
 #if MELEE_IDLE_ANIM
 		m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + SHOVEL_DRAW_INTERVAL;
@@ -115,22 +165,162 @@ void CWeaponEinarShovel::Holster( int skiplocal /* = 0 */ )
 {
 	SetThink( NULL );
 	pev->nextthink = 0;
+	m_fInAttack = SHOVEL_ATTACK_OFF;
+	m_flAttackStateTime = 0.0f;
 	m_pPlayer->m_flNextAttack = UTIL_WeaponTimeBase() + 0.5f;
 	SendWeaponAnim( SHOVEL_HOLSTER );
 }
 
+void CWeaponEinarShovel::ItemPostFrame()
+{
+	UpdateSpreadRecovery();
+
+	const float flNow = UTIL_WeaponTimeBase();
+	const BOOL fPrimaryDown = ( m_pPlayer->pev->button & IN_ATTACK ) != 0;
+	const BOOL fSecondaryDown = ( m_pPlayer->pev->button & IN_ATTACK2 ) != 0;
+
+	if( m_fInAttack != SHOVEL_ATTACK_OFF )
+	{
+		AdvanceAttackState( fPrimaryDown );
+		return;
+	}
+
+	if( fSecondaryDown )
+	{
+		if( m_flNextSecondaryAttack <= flNow )
+		{
+			SecondaryAttack();
+			m_pPlayer->pev->button &= ~IN_ATTACK2;
+		}
+		return;
+	}
+
+	if( fPrimaryDown )
+	{
+		if( m_flNextPrimaryAttack <= flNow )
+			PrimaryAttack();
+		return;
+	}
+
+	m_fFireOnEmpty = FALSE;
+
+	if( !IsUseable() && m_flNextPrimaryAttack < gpGlobals->time )
+	{
+		if( !( iFlags() & ITEM_FLAG_NOAUTOSWITCHEMPTY ) && g_pGameRules->GetNextBestWeapon( m_pPlayer, this ) )
+		{
+			m_flNextPrimaryAttack = gpGlobals->time + 0.3f;
+			return;
+		}
+	}
+
+	WeaponIdle();
+}
+
 void CWeaponEinarShovel::PrimaryAttack()
 {
-	SendWeaponAnim( SHOVEL_ATTACK );
+	const float flNow = UTIL_WeaponTimeBase();
+
+	SendWeaponAnim( SHOVEL_ATTACK_START );
 	m_pPlayer->SetAnimation( PLAYER_ATTACK1 );
 
-	m_flNextPrimaryAttack = UTIL_WeaponTimeBase() + SHOVEL_ATTACK_INTERVAL;
+	m_fInAttack = SHOVEL_ATTACK_STARTING;
+	m_flAttackStateTime = flNow + SHOVEL_ATTACK_START_INTERVAL;
+	m_flNextPrimaryAttack = m_flNextSecondaryAttack = m_flAttackStateTime;
 #if MELEE_IDLE_ANIM
-	m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + SHOVEL_ATTACK_INTERVAL;
+	m_flTimeWeaponIdle = m_flAttackStateTime;
+#endif
+}
+
+void CWeaponEinarShovel::SecondaryAttack()
+{
+	const float flNow = UTIL_WeaponTimeBase();
+
+	SendWeaponAnim( SHOVEL_LIGHT_ATTACK );
+	m_pPlayer->SetAnimation( PLAYER_ATTACK1 );
+
+	m_fInAttack = SHOVEL_ATTACK_LIGHT;
+	m_flAttackStateTime = flNow + SHOVEL_LIGHT_ATTACK_INTERVAL;
+	m_flNextPrimaryAttack = m_flNextSecondaryAttack = m_flAttackStateTime;
+#if MELEE_IDLE_ANIM
+	m_flTimeWeaponIdle = m_flAttackStateTime;
+#endif
+
+	SetThink( &CWeaponEinarShovel::SecondaryAttackImpact );
+	pev->nextthink = gpGlobals->time + SHOVEL_LIGHT_ATTACK_DAMAGE_DELAY;
+}
+
+void CWeaponEinarShovel::AdvanceAttackState( BOOL fPrimaryDown )
+{
+	const float flNow = UTIL_WeaponTimeBase();
+
+	switch( m_fInAttack )
+	{
+	case SHOVEL_ATTACK_STARTING:
+		if( flNow < m_flAttackStateTime )
+			return;
+
+		SendWeaponAnim( SHOVEL_ATTACK_IDLE );
+		if( fPrimaryDown )
+		{
+			m_fInAttack = SHOVEL_ATTACK_IDLING;
+			m_flAttackStateTime = 0.0f;
+			m_flNextPrimaryAttack = m_flNextSecondaryAttack = flNow + 0.1f;
+#if MELEE_IDLE_ANIM
+			m_flTimeWeaponIdle = flNow + 0.1f;
+#endif
+		}
+		else
+		{
+			m_fInAttack = SHOVEL_ATTACK_IDLE_QUEUED_SWING;
+			m_flAttackStateTime = flNow + SHOVEL_ATTACK_IDLE_INTERVAL;
+			m_flNextPrimaryAttack = m_flNextSecondaryAttack = m_flAttackStateTime;
+#if MELEE_IDLE_ANIM
+			m_flTimeWeaponIdle = m_flAttackStateTime;
+#endif
+		}
+		return;
+
+	case SHOVEL_ATTACK_IDLE_QUEUED_SWING:
+		if( flNow >= m_flAttackStateTime )
+			StartPrimarySwing();
+		return;
+
+	case SHOVEL_ATTACK_IDLING:
+		if( !fPrimaryDown )
+			StartPrimarySwing();
+		return;
+
+	case SHOVEL_ATTACK_SWINGING:
+	case SHOVEL_ATTACK_LIGHT:
+		if( flNow >= m_flAttackStateTime )
+			FinishAttackState();
+		return;
+	}
+}
+
+void CWeaponEinarShovel::StartPrimarySwing()
+{
+	const float flNow = UTIL_WeaponTimeBase();
+
+	SendWeaponAnim( SHOVEL_ATTACK_SWING );
+	m_pPlayer->SetAnimation( PLAYER_ATTACK1 );
+
+	m_fInAttack = SHOVEL_ATTACK_SWINGING;
+	m_flAttackStateTime = flNow + SHOVEL_ATTACK_SWING_INTERVAL;
+	m_flNextPrimaryAttack = m_flNextSecondaryAttack = m_flAttackStateTime;
+#if MELEE_IDLE_ANIM
+	m_flTimeWeaponIdle = m_flAttackStateTime;
 #endif
 
 	SetThink( &CWeaponEinarShovel::SwingImpact );
-	pev->nextthink = gpGlobals->time + SHOVEL_ATTACK_DAMAGE_DELAY;
+	pev->nextthink = gpGlobals->time + SHOVEL_ATTACK_SWING_DAMAGE_DELAY;
+}
+
+void CWeaponEinarShovel::FinishAttackState()
+{
+	m_fInAttack = SHOVEL_ATTACK_OFF;
+	m_flAttackStateTime = 0.0f;
+	m_flNextPrimaryAttack = m_flNextSecondaryAttack = UTIL_WeaponTimeBase();
 }
 
 void CWeaponEinarShovel::Smack()
@@ -140,126 +330,219 @@ void CWeaponEinarShovel::Smack()
 
 void CWeaponEinarShovel::SwingImpact()
 {
+	SetThink( NULL );
+	pev->nextthink = 0;
 	Swing();
+}
+
+void CWeaponEinarShovel::SecondaryAttackImpact()
+{
+	SetThink( NULL );
+	pev->nextthink = 0;
+	LightSwing();
 }
 
 void CWeaponEinarShovel::Swing()
 {
-	TraceResult tr;
+	ShovelAttack( TRUE, SHOVEL_PRIMARY_DAMAGE_SCALE, SHOVEL_RANGE, SHOVEL_LIGHT_RANGE, SHOVEL_LIGHT_HITBOX_HALF_WIDTH, SHOVEL_LIGHT_HITBOX_HALF_HEIGHT );
+}
 
+BOOL CWeaponEinarShovel::FindShovelDecalTrace( TraceResult &tr, Vector &vecSrc, Vector &vecEnd, float flRange )
+{
 	UTIL_MakeVectors( m_pPlayer->pev->v_angle );
-	Vector vecSrc = m_pPlayer->GetGunPosition();
-	Vector vecEnd = vecSrc + gpGlobals->v_forward * SHOVEL_RANGE;
+	vecSrc = m_pPlayer->GetGunPosition();
+	vecEnd = vecSrc + gpGlobals->v_forward * flRange;
 
-	UTIL_TraceLine( vecSrc, vecEnd, dont_ignore_monsters, ENT( m_pPlayer->pev ), &tr );
+	memset( &tr, 0, sizeof( tr ) );
+	tr.flFraction = 1.0f;
+
+	TraceResult candidate;
+	UTIL_TraceLine( vecSrc, vecEnd, dont_ignore_monsters, ENT( m_pPlayer->pev ), &candidate );
+	if( candidate.flFraction < tr.flFraction )
+		tr = candidate;
 
 #if !CLIENT_DLL
 	if( tr.flFraction >= 1.0f )
 	{
-		UTIL_TraceHull( vecSrc, vecEnd, dont_ignore_monsters, head_hull, ENT( m_pPlayer->pev ), &tr );
-		if( tr.flFraction < 1.0f )
+		UTIL_TraceHull( vecSrc, vecEnd, dont_ignore_monsters, head_hull, ENT( m_pPlayer->pev ), &candidate );
+		if( candidate.flFraction < tr.flFraction )
 		{
-			// Calculate the point of intersection of the line (or hull) and the object we hit
-			// This is and approximation of the "best" intersection
-			CBaseEntity *pHit = CBaseEntity::Instance( tr.pHit );
+			CBaseEntity *pHit = CBaseEntity::Instance( candidate.pHit );
 			if( !pHit || pHit->IsBSPModel() )
-				FindHullIntersection( vecSrc, tr, VEC_DUCK_HULL_MIN, VEC_DUCK_HULL_MAX, m_pPlayer->edict() );
-			vecEnd = tr.vecEndPos;	// This is the point on the actual surface (the hull could have hit space)
+				FindHullIntersection( vecSrc, candidate, VEC_DUCK_HULL_MIN, VEC_DUCK_HULL_MAX, m_pPlayer->edict() );
+			tr = candidate;
 		}
 	}
 #endif
-	if( tr.flFraction < 1.0f )
+
+	return tr.flFraction < 1.0f;
+}
+
+BOOL CWeaponEinarShovel::EntityIntersectsShovelHitbox( CBaseEntity *pEntity, const Vector &vecSrc, const Vector &vecForward, const Vector &vecRight, const Vector &vecUp, float flRange, float flHalfWidth, float flHalfHeight )
+{
+	if( !pEntity )
+		return FALSE;
+
+	if( PointInsideShovelHitbox( pEntity->Center(), vecSrc, vecForward, vecRight, vecUp, flRange, flHalfWidth, flHalfHeight )
+		|| PointInsideShovelHitbox( pEntity->BodyTarget( vecSrc ), vecSrc, vecForward, vecRight, vecUp, flRange, flHalfWidth, flHalfHeight )
+		|| PointInsideShovelHitbox( pEntity->pev->origin, vecSrc, vecForward, vecRight, vecUp, flRange, flHalfWidth, flHalfHeight ) )
+		return TRUE;
+
+	const Vector vecCenter = vecSrc + vecForward * ( flRange * 0.5f );
+	if( vecCenter.x >= pEntity->pev->absmin.x && vecCenter.x <= pEntity->pev->absmax.x
+		&& vecCenter.y >= pEntity->pev->absmin.y && vecCenter.y <= pEntity->pev->absmax.y
+		&& vecCenter.z >= pEntity->pev->absmin.z && vecCenter.z <= pEntity->pev->absmax.z )
+		return TRUE;
+
+	for( int x = 0; x < 2; ++x )
 	{
-#if !CLIENT_DLL
-
-		// hit
-		CBaseEntity *pEntity = CBaseEntity::Instance( tr.pHit );
-
-		// play thwack, smack, or dong sound
-		float flVol = 1.0f;
-		int fHitWorld = TRUE;
-
-		if( pEntity )
+		for( int y = 0; y < 2; ++y )
 		{
-			float flDmg;
-			ClearMultiDamage();
-
-			if( g_pGameRules->IsMultiplayer() )
+			for( int z = 0; z < 2; ++z )
 			{
-				// more damage in multiplayer
-				flDmg = gSkillData.plrDmgMelee * 1.6f;
-			}
-			else
-			{
-				// Slow shovel swings always use their full damage.
-				flDmg = gSkillData.plrDmgMelee * 1.2f;
-			}
-			flDmg *= SHOVEL_DAMAGE_SCALE;
-			pEntity->TraceAttack( m_pPlayer->pev, flDmg, gpGlobals->v_forward, &tr, DMG_CLUB );
-			ApplyMultiDamage( m_pPlayer->pev, m_pPlayer->pev );
+				const Vector vecCorner(
+					x ? pEntity->pev->absmax.x : pEntity->pev->absmin.x,
+					y ? pEntity->pev->absmax.y : pEntity->pev->absmin.y,
+					z ? pEntity->pev->absmax.z : pEntity->pev->absmin.z );
 
-			if( pEntity->Classify() != CLASS_NONE && pEntity->Classify() != CLASS_MACHINE )
-			{
-				// Skeletons make different hit sounds.
-				if( pEntity->Classify() == CLASS_SKELETON )
-				{
-					// play thwack or smack sound
-					switch( RANDOM_LONG( 0, 2 ) )
-					{
-					case 0:
-						EMIT_SOUND( ENT( m_pPlayer->pev ), CHAN_ITEM, "kelly/cbar_hitkelly1.wav", 1, ATTN_NORM );
-						break;
-					case 1:
-						EMIT_SOUND( ENT( m_pPlayer->pev ), CHAN_ITEM, "kelly/cbar_hitkelly2.wav", 1, ATTN_NORM );
-						break;
-					case 2:
-						EMIT_SOUND( ENT( m_pPlayer->pev ), CHAN_ITEM, "kelly/cbar_hitkelly3.wav", 1, ATTN_NORM );
-						break;
-					}
-				}
-				else
-				{
-					// play thwack or smack sound
-					switch( RANDOM_LONG( 0, 2 ) )
-					{
-					case 0:
-						EMIT_SOUND( ENT( m_pPlayer->pev ), CHAN_ITEM, "weapons/cbar_hitbod1.wav", 1, ATTN_NORM );
-						break;
-					case 1:
-						EMIT_SOUND( ENT( m_pPlayer->pev ), CHAN_ITEM, "weapons/cbar_hitbod2.wav", 1, ATTN_NORM );
-						break;
-					case 2:
-						EMIT_SOUND( ENT( m_pPlayer->pev ), CHAN_ITEM, "weapons/cbar_hitbod3.wav", 1, ATTN_NORM );
-						break;
-					}
-				}
-
-				m_pPlayer->m_iWeaponVolume = SHOVEL_BODYHIT_VOLUME;
-				if( !pEntity->IsAlive() )
-					return;
-				else
-					flVol = 0.1f;
-
-				fHitWorld = FALSE;
+				if( PointInsideShovelHitbox( vecCorner, vecSrc, vecForward, vecRight, vecUp, flRange, flHalfWidth, flHalfHeight ) )
+					return TRUE;
 			}
 		}
+	}
 
-		// play texture hit sound
-		// UNDONE: Calculate the correct point of intersection when we hit with the hull instead of the line
+	return FALSE;
+}
 
-		if( fHitWorld )
+BOOL CWeaponEinarShovel::IsEntityVisibleToShovelHitbox( CBaseEntity *pEntity, const Vector &vecSrc )
+{
+	if( !pEntity )
+		return FALSE;
+
+	TraceResult tr;
+	UTIL_TraceLine( vecSrc, pEntity->BodyTarget( vecSrc ), ignore_monsters, ENT( m_pPlayer->pev ), &tr );
+
+	return tr.flFraction >= 1.0f || tr.pHit == ENT( pEntity->pev ) || tr.fStartSolid;
+}
+
+BOOL CWeaponEinarShovel::ShovelAttack( BOOL fPrimary, float flDamageScale, float flTraceRange, float flHitboxRange, float flHitboxHalfWidth, float flHitboxHalfHeight )
+{
+	Vector vecSrc;
+	Vector vecEnd;
+	TraceResult tr;
+	const BOOL fHitDecalTrace = FindShovelDecalTrace( tr, vecSrc, vecEnd, flTraceRange );
+	BOOL fHitBody = FALSE;
+
+#if !CLIENT_DLL
+	float flVol = 1.0f;
+	BOOL fHitSkeleton = FALSE;
+
+	UTIL_MakeVectors( m_pPlayer->pev->v_angle );
+	const Vector vecForward = gpGlobals->v_forward;
+	const Vector vecRight = gpGlobals->v_right;
+	const Vector vecUp = gpGlobals->v_up;
+	const Vector vecHitboxCenter = vecSrc + vecForward * ( flHitboxRange * 0.5f );
+	const float flSearchRadius = sqrt( ( flHitboxRange * 0.5f ) * ( flHitboxRange * 0.5f )
+		+ flHitboxHalfWidth * flHitboxHalfWidth
+		+ flHitboxHalfHeight * flHitboxHalfHeight ) + 48.0f;
+	const float flDmg = ShovelDamage( fPrimary, flDamageScale );
+
+	CBaseEntity *pTraceEntity = fHitDecalTrace ? CBaseEntity::Instance( tr.pHit ) : NULL;
+	if( pTraceEntity && pTraceEntity->pev->takedamage != DAMAGE_NO )
+	{
+		ClearMultiDamage();
+		g_vecAttackDir = vecForward;
+		pTraceEntity->TraceAttack( m_pPlayer->pev, flDmg, vecForward, &tr, DMG_CLUB );
+		ApplyMultiDamage( m_pPlayer->pev, m_pPlayer->pev );
+
+		if( pTraceEntity->Classify() != CLASS_NONE && pTraceEntity->Classify() != CLASS_MACHINE )
 		{
-			float fvolbar = TEXTURETYPE_PlaySound( &tr, vecSrc, vecSrc + ( vecEnd - vecSrc ) * 2, BULLET_PLAYER_MELEE );
+			fHitBody = TRUE;
+			fHitSkeleton |= pTraceEntity->Classify() == CLASS_SKELETON;
+			m_pPlayer->m_iWeaponVolume = SHOVEL_BODYHIT_VOLUME;
+			flVol = 0.1f;
+		}
+	}
 
-			if( g_pGameRules->IsMultiplayer() )
+	CBaseEntity *pEntity = NULL;
+	while( ( pEntity = UTIL_FindEntityInSphere( pEntity, vecHitboxCenter, flSearchRadius ) ) != NULL )
+	{
+		if( pEntity == m_pPlayer || pEntity == pTraceEntity || pEntity->pev->takedamage == DAMAGE_NO )
+			continue;
+
+		if( !EntityIntersectsShovelHitbox( pEntity, vecSrc, vecForward, vecRight, vecUp, flHitboxRange, flHitboxHalfWidth, flHitboxHalfHeight ) )
+			continue;
+
+		if( !IsEntityVisibleToShovelHitbox( pEntity, vecSrc ) )
+			continue;
+
+		TraceResult hitTrace;
+		memset( &hitTrace, 0, sizeof( hitTrace ) );
+		hitTrace.flFraction = 1.0f;
+		hitTrace.pHit = ENT( pEntity->pev );
+		hitTrace.vecEndPos = pEntity->BodyTarget( vecSrc );
+		hitTrace.iHitgroup = HITGROUP_GENERIC;
+
+		ClearMultiDamage();
+		g_vecAttackDir = vecForward;
+		pEntity->TraceAttack( m_pPlayer->pev, flDmg, vecForward, &hitTrace, DMG_CLUB );
+		ApplyMultiDamage( m_pPlayer->pev, m_pPlayer->pev );
+
+		if( pEntity->Classify() != CLASS_NONE && pEntity->Classify() != CLASS_MACHINE )
+		{
+			fHitBody = TRUE;
+			fHitSkeleton |= pEntity->Classify() == CLASS_SKELETON;
+			m_pPlayer->m_iWeaponVolume = SHOVEL_BODYHIT_VOLUME;
+			flVol = 0.1f;
+		}
+	}
+
+	if( fHitBody )
+	{
+		if( fHitSkeleton )
+		{
+			switch( RANDOM_LONG( 0, 2 ) )
 			{
-				// override the volume here, cause we don't play texture sounds in multiplayer, 
-				// and fvolbar is going to be 0 from the above call.
-
-				fvolbar = 1;
+			case 0:
+				EMIT_SOUND( ENT( m_pPlayer->pev ), CHAN_ITEM, "kelly/cbar_hitkelly1.wav", 1, ATTN_NORM );
+				break;
+			case 1:
+				EMIT_SOUND( ENT( m_pPlayer->pev ), CHAN_ITEM, "kelly/cbar_hitkelly2.wav", 1, ATTN_NORM );
+				break;
+			case 2:
+				EMIT_SOUND( ENT( m_pPlayer->pev ), CHAN_ITEM, "kelly/cbar_hitkelly3.wav", 1, ATTN_NORM );
+				break;
 			}
+		}
+		else
+		{
+			switch( RANDOM_LONG( 0, 2 ) )
+			{
+			case 0:
+				EMIT_SOUND( ENT( m_pPlayer->pev ), CHAN_ITEM, "weapons/cbar_hitbod1.wav", 1, ATTN_NORM );
+				break;
+			case 1:
+				EMIT_SOUND( ENT( m_pPlayer->pev ), CHAN_ITEM, "weapons/cbar_hitbod2.wav", 1, ATTN_NORM );
+				break;
+			case 2:
+				EMIT_SOUND( ENT( m_pPlayer->pev ), CHAN_ITEM, "weapons/cbar_hitbod3.wav", 1, ATTN_NORM );
+				break;
+			}
+		}
+	}
 
-			// also play melee strike
+	CBaseEntity *pDecalEntity = fHitDecalTrace ? CBaseEntity::Instance( tr.pHit ) : NULL;
+	const BOOL fHitWorld = fHitDecalTrace && ( !pDecalEntity || pDecalEntity->IsBSPModel() );
+
+	if( fHitWorld )
+	{
+		float fvolbar = fHitBody ? 0.0f : TEXTURETYPE_PlaySound( &tr, vecSrc, vecSrc + ( vecEnd - vecSrc ) * 2.0f, BULLET_PLAYER_MELEE );
+
+		if( g_pGameRules->IsMultiplayer() )
+			fvolbar = 1.0f;
+
+		if( !fHitBody )
+		{
 			switch( RANDOM_LONG( 0, 1 ) )
 			{
 			case 0:
@@ -269,17 +552,22 @@ void CWeaponEinarShovel::Swing()
 				EMIT_SOUND_DYN( ENT( m_pPlayer->pev ), CHAN_ITEM, "weapons/cbar_hit2.wav", fvolbar, ATTN_NORM, 0, 98 + RANDOM_LONG( 0, 3 ) );
 				break;
 			}
-
-			// delay the decal a bit
-			m_trHit = tr;
 		}
 
-		m_pPlayer->m_iWeaponVolume = flVol * SHOVEL_WALLHIT_VOLUME;
-#endif
-
+		m_trHit = tr;
 		SetThink( &CWeaponEinarShovel::Smack );
 		pev->nextthink = gpGlobals->time + 0.2f;
 	}
+
+	m_pPlayer->m_iWeaponVolume = (int)( flVol * SHOVEL_WALLHIT_VOLUME );
+#endif
+
+	return fHitDecalTrace || fHitBody;
+}
+
+BOOL CWeaponEinarShovel::LightSwing()
+{
+	return ShovelAttack( FALSE, SHOVEL_LIGHT_DAMAGE_SCALE, SHOVEL_LIGHT_RANGE, SHOVEL_LIGHT_RANGE, SHOVEL_LIGHT_HITBOX_HALF_WIDTH, SHOVEL_LIGHT_HITBOX_HALF_HEIGHT );
 }
 
 #if MELEE_IDLE_ANIM

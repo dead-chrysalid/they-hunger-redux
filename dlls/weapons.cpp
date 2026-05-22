@@ -1810,6 +1810,34 @@ TYPEDESCRIPTION	CGauss::m_SaveData[] =
 
 IMPLEMENT_SAVERESTORE( CGauss, CBasePlayerWeapon )
 
+TYPEDESCRIPTION	CWeaponEinarShovel::m_SaveData[] =
+{
+	DEFINE_FIELD( CWeaponEinarShovel, m_fInAttack, FIELD_INTEGER ),
+	DEFINE_FIELD( CWeaponEinarShovel, m_flAttackStateTime, FIELD_TIME ),
+};
+
+int CWeaponEinarShovel::Save( CSave &save )
+{
+	if( !CBasePlayerWeapon::Save( save ) )
+		return 0;
+
+	return save.WriteFields( "CWeaponEinarShovel", this, m_SaveData, ARRAYSIZE( m_SaveData ) );
+}
+
+int CWeaponEinarShovel::Restore( CRestore &restore )
+{
+	if( !CBasePlayerWeapon::Restore( restore ) )
+		return 0;
+
+	if( !restore.ReadFields( "CWeaponEinarShovel", this, m_SaveData, ARRAYSIZE( m_SaveData ) ) )
+	{
+		m_fInAttack = 0;
+		m_flAttackStateTime = 0.0f;
+	}
+
+	return 1;
+}
+
 TYPEDESCRIPTION	CChainsaw::m_SaveData[] =
 {
 	DEFINE_FIELD( CChainsaw, m_fInAttack, FIELD_INTEGER ),

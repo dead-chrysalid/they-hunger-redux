@@ -1101,21 +1101,39 @@ public:
 class CWeaponEinarShovel : public CBasePlayerWeapon
 {
 public:
+#if !CLIENT_DLL
+	int Save( CSave &save );
+	int Restore( CRestore &restore );
+	static TYPEDESCRIPTION m_SaveData[];
+#endif
 	void Spawn();
 	void Precache();
 	int iItemSlot() { return 1; }
 	void EXPORT SwingImpact();
+	void EXPORT SecondaryAttackImpact();
 	void EXPORT Smack();
 	int GetItemInfo( ItemInfo *p );
 	int AddToPlayer( CBasePlayer *pPlayer );
 
+	void ItemPostFrame();
 	void PrimaryAttack();
+	void SecondaryAttack();
+	void AdvanceAttackState( BOOL fPrimaryDown );
+	void StartPrimarySwing();
+	void FinishAttackState();
 	void Swing();
+	BOOL FindShovelDecalTrace( TraceResult &tr, Vector &vecSrc, Vector &vecEnd, float flRange );
+	BOOL EntityIntersectsShovelHitbox( CBaseEntity *pEntity, const Vector &vecSrc, const Vector &vecForward, const Vector &vecRight, const Vector &vecUp, float flRange, float flHalfWidth, float flHalfHeight );
+	BOOL IsEntityVisibleToShovelHitbox( CBaseEntity *pEntity, const Vector &vecSrc );
+	BOOL ShovelAttack( BOOL fPrimary, float flDamageScale, float flTraceRange, float flHitboxRange, float flHitboxHalfWidth, float flHitboxHalfHeight );
+	BOOL LightSwing();
 	BOOL Deploy();
 	void Holster( int skiplocal = 0 );
 #if MELEE_IDLE_ANIM
 	void WeaponIdle();
 #endif
+	int m_fInAttack;
+	float m_flAttackStateTime;
 	TraceResult m_trHit;
 
 	virtual BOOL UseDecrement()
