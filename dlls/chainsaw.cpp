@@ -44,6 +44,8 @@
 #define CHAINSAW_SECONDARY_LOCK_INTERVAL	( 18.0f / 45.0f )
 #define CHAINSAW_SECONDARY_TICK_DELAY	( 6.0f / 45.0f )
 
+#define CHAINSAW_SOUND_CHANNEL			CHAN_WEAPON
+
 #define CHAINSAW_PRIMARY_DAMAGE_SCALE	0.8f
 #define CHAINSAW_SECONDARY_DAMAGE_SCALE	1.0f
 #define CHAINSAW_BLOOD_DAMAGE_SCALE		8.0f
@@ -72,7 +74,7 @@ static void PlayChainsawSound( CBasePlayer *pPlayer, const char *pszSound )
 	if( !pPlayer || !pszSound )
 		return;
 
-	EMIT_SOUND_DYN( ENT( pPlayer->pev ), CHAN_STATIC, pszSound, 1.0f, ATTN_NORM, 0, PITCH_NORM );
+	EMIT_SOUND_DYN( ENT( pPlayer->pev ), CHAINSAW_SOUND_CHANNEL, pszSound, 1.0f, ATTN_NORM, 0, PITCH_NORM );
 }
 
 static void StopChainsawSounds( CBasePlayer *pPlayer )
@@ -81,7 +83,12 @@ static void StopChainsawSounds( CBasePlayer *pPlayer )
 		return;
 
 	for( int i = 0; i < ARRAYSIZE( g_pszChainsawSounds ); ++i )
+	{
+		STOP_SOUND( ENT( pPlayer->pev ), CHAINSAW_SOUND_CHANNEL, g_pszChainsawSounds[i] );
+#if CHAINSAW_SOUND_CHANNEL != CHAN_STATIC
 		STOP_SOUND( ENT( pPlayer->pev ), CHAN_STATIC, g_pszChainsawSounds[i] );
+#endif
+	}
 }
 
 enum chainsaw_e
