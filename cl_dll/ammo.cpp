@@ -935,6 +935,147 @@ static void DrawWeaponMenuIcon( WEAPON *pWeapon, int x, int y, int cardWidth, in
 	DrawWeaponMenuSpriteLayer( pWeapon->hMenuIcon, pWeapon->rcMenuIcon, pWeapon->rcMenuIconLogical, pWeapon->bMenuIconPreserveColor, drawX, drawY, drawWidth, drawHeight, iconOffsetY );
 }
 
+static bool GetWeaponMenuAmmoStateInfo( const WEAPON *pWeapon, int& ammoType, int& maxAmmo )
+{
+	ammoType = -1;
+	maxAmmo = -1;
+
+	if( !pWeapon )
+	{
+		return false;
+	}
+
+	if( pWeapon->iAmmoType > 0 && pWeapon->iMax1 > 0 )
+	{
+		ammoType = pWeapon->iAmmoType;
+		maxAmmo = pWeapon->iMax1;
+		return true;
+	}
+
+	if( pWeapon->iAmmo2Type > 0 && pWeapon->iMax2 > 0 )
+	{
+		ammoType = pWeapon->iAmmo2Type;
+		maxAmmo = pWeapon->iMax2;
+		return true;
+	}
+
+	return false;
+}
+
+static int GetWeaponMenuAmmoCountFrame( const WEAPON *pWeapon )
+{
+	int ammoType;
+	int maxAmmo;
+	if( !GetWeaponMenuAmmoStateInfo( pWeapon, ammoType, maxAmmo ) )
+	{
+		return -1;
+	}
+
+	const int frameCount = CHudAmmo::WEAPON_SELECT_AMMO_COUNT_FRAMES;
+	const int maxFrame = frameCount - 1;
+	const int ammoCount = Q_max( 0, gWR.CountAmmo( ammoType ) );
+	if( ammoCount <= 0 )
+	{
+		return 0;
+	}
+
+	int frame = ( ammoCount * maxFrame + maxAmmo - 1 ) / maxAmmo;
+	if( frame < 0 )
+	{
+		frame = 0;
+	}
+	if( frame > maxFrame )
+	{
+		frame = maxFrame;
+	}
+
+	return frame;
+}
+
+static void DrawWeaponMenuAmmoCount( const WEAPON *pWeapon, const int *ammoCountSprites, int x, int y, int cardWidth, int cardHeight, float menuScale )
+{
+	const int frame = GetWeaponMenuAmmoCountFrame( pWeapon );
+	if( !ammoCountSprites || frame < 0 || frame >= CHudAmmo::WEAPON_SELECT_AMMO_COUNT_FRAMES )
+	{
+		return;
+	}
+
+	const int spriteIndex = ammoCountSprites[frame];
+	if( spriteIndex < 0 )
+	{
+		return;
+	}
+
+	const int sourceWidth = GetHudSpriteWidth( spriteIndex );
+	const int sourceHeight = GetHudSpriteHeight( spriteIndex );
+	if( sourceWidth <= 0 || sourceHeight <= 0 )
+	{
+		return;
+	}
+
+	const int leftPad = ScaleWeaponSelectMenuValue( 7, menuScale );
+	const int verticalPad = ScaleWeaponSelectMenuValue( 5, menuScale );
+	const int drawHeight = Q_max( 1, cardHeight - ( verticalPad * 2 ) );
+	const int drawWidth = Q_max( 1, ( sourceWidth * drawHeight + ( sourceHeight / 2 ) ) / sourceHeight );
+	const int drawX = x + leftPad;
+	const int drawY = y + ( cardHeight - drawHeight ) / 2;
+
+	gHUD.DrawSpriteScaled( spriteIndex, drawX, drawY, drawWidth, drawHeight, 255, 255, 255, 255 );
+}
+
+static void DrawWeaponMenuAmmoIcon( WEAPON *pWeapon, int x, int y, int cardWidth, int cardHeight, float menuScale, bool bSelected )
+{
+	if( !pWeapon )
+	{
+		return;
+	}
+
+	HSPRITE sprite = pWeapon->hAmmo;
+	wrect_t rect = pWeapon->rcAmmo;
+	wrect_t logicalRect = pWeapon->rcAmmoLogical;
+	int preserveColor = pWeapon->bAmmoPreserveColor;
+
+	if( !sprite && pWeapon->hAmmo2 )
+	{
+		sprite = pWeapon->hAmmo2;
+		rect = pWeapon->rcAmmo2;
+		logicalRect = pWeapon->rcAmmo2Logical;
+		preserveColor = pWeapon->bAmmo2PreserveColor;
+	}
+
+	if( !sprite )
+	{
+		return;
+	}
+
+	const int sourceWidth = WeaponHudSpriteWidth( rect, logicalRect );
+	const int sourceHeight = WeaponHudSpriteHeight( rect, logicalRect );
+	if( sourceWidth <= 0 || sourceHeight <= 0 )
+	{
+		return;
+	}
+
+	const int iconSize = ScaleWeaponSelectMenuValue( bSelected ? 19 : 24, menuScale );
+	const int rightPad = ScaleWeaponSelectMenuValue( bSelected ? 12 : 9, menuScale );
+	const int bottomPad = ScaleWeaponSelectMenuValue( bSelected ? 8 : 5, menuScale );
+	const int boundsX = x + cardWidth - iconSize - rightPad;
+	const int boundsY = y + cardHeight - iconSize - bottomPad;
+
+	int drawX, drawY, drawWidth, drawHeight;
+	ComputeContainedRect( sourceWidth, sourceHeight, boundsX, boundsY, iconSize, iconSize, 1.0f, drawX, drawY, drawWidth, drawHeight );
+	if( drawWidth <= 0 || drawHeight <= 0 )
+	{
+		return;
+	}
+
+	const int r = bSelected ? 110 : 255;
+	const int g = bSelected ? 110 : 255;
+	const int b = bSelected ? 110 : 255;
+	const int a = bSelected ? 220 : 255;
+	const int drawPreserveColor = bSelected ? 0 : preserveColor;
+	DrawWeaponHudSprite( sprite, rect, logicalRect, drawPreserveColor, drawX, drawY, r, g, b, a, drawWidth, drawHeight );
+}
+
 static bool AssignWeaponMissingDummy( const char *weaponName, const char *assetName, HSPRITE& sprite, wrect_t& rect, wrect_t& logicalRect, int& preserveColor )
 {
 	if( sprite )
@@ -1223,7 +1364,7 @@ WEAPON* WeaponsResource::GetNextActivePos( int iSlot, int iSlotPos )
 	return p;
 }
 
-int giBucketHeight, giBucketWidth, giABHeight, giABWidth; // Ammo Bar width and height
+int giBucketHeight, giBucketWidth;
 static const int WEAPON_BUCKET_BUTTON_SIZE = 24;
 static const int WEAPON_BUCKET_GAP = 5;
 static const int WEAPON_BUCKET_TOP_MARGIN = 10;
@@ -1372,6 +1513,12 @@ int CHudAmmo::VidInit( void )
 		snprintf( digitName, sizeof( digitName ), "ammo_digit_%d", i );
 		m_HUD_ammoCounterDigits[i] = gHUD.GetSpriteIndex( digitName );
 	}
+	for( int i = 0; i < WEAPON_SELECT_AMMO_COUNT_FRAMES; ++i )
+	{
+		char ammoCountName[64];
+		snprintf( ammoCountName, sizeof( ammoCountName ), "weapon_select_ammo_count_%d", i );
+		m_HUD_weaponSelectAmmoCounts[i] = gHUD.GetSpriteIndex( ammoCountName );
+	}
 	gHR.VidInit();
 
 	ghsprBuckets = gHUD.GetSprite( m_HUD_bucket0 );
@@ -1382,9 +1529,6 @@ int CHudAmmo::VidInit( void )
 
 	// If we've already loaded weapons, let's get new sprites
 	gWR.LoadAllWeaponSprites();
-
-	giABWidth = Q_max( 6, WEAPON_BUCKET_BUTTON_SIZE / 4 );
-	giABHeight = Q_max( 2, WEAPON_BUCKET_BUTTON_SIZE / 10 );
 
 	return 1;
 }
@@ -2055,66 +2199,6 @@ int CHudAmmo::Draw( float flTime )
 }
 
 //
-// Draws the ammo bar on the hud
-//
-int DrawBar( int x, int y, int width, int height, float f )
-{
-	int r, g, b;
-
-	if( f < 0 )
-		f = 0;
-	if( f > 1 )
-		f = 1;
-
-	if( f )
-	{
-		int w = f * width;
-
-		// Always show at least one pixel if we have ammo.
-		if( w <= 0 )
-			w = 1;
-		UnpackRGB( r, g, b, RGB_GREENISH );
-		FillRGBA( x, y, w, height, r, g, b, 255 );
-		x += w;
-		width -= w;
-	}
-	if( gHUD.m_iHideHUDDisplay & HIDEHUD_NOHEV )
-		UnpackRGB( r, g, b, RGB_REDISH );
-	else
-		UnpackRGB( r, g, b, RGB_YELLOWISH );
-
-	FillRGBA( x, y, width, height, r, g, b, 128 );
-
-	return ( x + width );
-}
-
-void DrawAmmoBar( WEAPON *p, int x, int y, int width, int height, int secondaryGap )
-{
-	if( !p )
-		return;
-
-	if( p->iAmmoType != -1 )
-	{
-		if( !gWR.CountAmmo( p->iAmmoType ) )
-			return;
-
-		float f = (float)gWR.CountAmmo( p->iAmmoType ) / (float)p->iMax1;
-		
-		x = DrawBar( x, y, width, height, f );
-
-		// Do we have secondary ammo too?
-		if( p->iAmmo2Type != -1 )
-		{
-			f = (float)gWR.CountAmmo( p->iAmmo2Type ) / (float)p->iMax2;
-
-			x += secondaryGap; //!!!
-
-			DrawBar( x, y, width, height, f );
-		}
-	}
-}
-
-//
 // Draw Weapon Menu
 //
 int CHudAmmo::DrawWList( float flTime )
@@ -2139,9 +2223,6 @@ int CHudAmmo::DrawWList( float flTime )
 	const int iCardHeight = ScaleWeaponSelectMenuValue( WEAPON_CARD_HEIGHT, flMenuScale );
 	const int iBucketBeltPad = ScaleWeaponSelectMenuValue( WEAPON_BUCKET_BELT_PAD, flMenuScale );
 	const int iBucketBeltRightExtra = ScaleWeaponSelectMenuValue( WEAPON_BUCKET_BELT_RIGHT_EXTRA, flMenuScale );
-	const int iAmmoBarWidth = ScaleWeaponSelectMenuValue( giABWidth, flMenuScale );
-	const int iAmmoBarHeight = ScaleWeaponSelectMenuValue( giABHeight, flMenuScale );
-	const int iAmmoBarSecondaryGap = ScaleWeaponSelectMenuValue( 5, flMenuScale );
 
 	x = ScaleWeaponSelectMenuValue( WEAPON_MENU_ORIGIN_X, flMenuScale ); //!!!
 	y = ScaleWeaponSelectMenuValue( WEAPON_MENU_ORIGIN_Y, flMenuScale ); //!!!
@@ -2260,8 +2341,8 @@ int CHudAmmo::DrawWList( float flTime )
 					DrawWeaponMenuIcon( p, x, y, iCardWidth, iCardHeight, false, flMenuScale );
 				}
 
-				// Draw Ammo Bar
-				DrawAmmoBar( p, x + iAmmoBarWidth / 2, y, iAmmoBarWidth, iAmmoBarHeight, iAmmoBarSecondaryGap );
+				DrawWeaponMenuAmmoCount( p, m_HUD_weaponSelectAmmoCounts, x, y, iCardWidth, iCardHeight, flMenuScale );
+				DrawWeaponMenuAmmoIcon( p, x, y, iCardWidth, iCardHeight, flMenuScale, gpActiveSel == p );
 				
 				iLastSlotBottom = y + iCardHeight;
 				y += iCardHeight;

@@ -105,6 +105,8 @@ struct HUDLIST
 class CHudAmmo : public CHudBase
 {
 public:
+	enum { WEAPON_SELECT_AMMO_COUNT_FRAMES = 14 };
+
 	int Init( void );
 	int VidInit( void );
 	int Draw( float flTime );
@@ -155,6 +157,7 @@ private:
 	int m_HUD_crosshairDot;
 	int m_HUD_ammoCounterBackground;
 	int m_HUD_ammoCounterDigits[10];
+	int m_HUD_weaponSelectAmmoCounts[WEAPON_SELECT_AMMO_COUNT_FRAMES];
 
 	HSPRITE m_hDot;
 	wrect_t m_rcDot;

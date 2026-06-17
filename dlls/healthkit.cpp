@@ -38,6 +38,46 @@ class CHealthKit : public CItem
 
 LINK_ENTITY_TO_CLASS( item_healthkit, CHealthKit )
 
+static BOOL CanTakeSyringeAmmo( CBasePlayer *pPlayer )
+{
+	const int iAmmoIndex = pPlayer->GetAmmoIndex( "health" );
+	return iAmmoIndex >= 0 && pPlayer->AmmoInventory( iAmmoIndex ) < SYRINGE_MAX_CARRY;
+}
+
+static BOOL GiveSyringeWeapon( CBasePlayer *pPlayer )
+{
+	edict_t *pentSyringe = CREATE_NAMED_ENTITY( MAKE_STRING( "weapon_syringe" ) );
+	if( FNullEnt( pentSyringe ) )
+	{
+		ALERT( at_console, "NULL Ent in GiveSyringeWeapon!\n" );
+		return FALSE;
+	}
+
+	VARS( pentSyringe )->origin = pPlayer->pev->origin;
+	pentSyringe->v.spawnflags |= SF_NORESPAWN;
+	DispatchSpawn( pentSyringe );
+
+	CBasePlayerWeapon *pSyringe = (CBasePlayerWeapon *)CBaseEntity::Instance( pentSyringe );
+	if( pSyringe )
+	{
+		pSyringe->m_iDefaultAmmo = 1;
+	}
+
+	DispatchTouch( pentSyringe, ENT( pPlayer->pev ) );
+
+	if( pPlayer->HasPlayerItemFromID( WEAPON_SYRINGE ) )
+	{
+		return TRUE;
+	}
+
+	if( pSyringe )
+	{
+		UTIL_Remove( pSyringe );
+	}
+
+	return FALSE;
+}
+
 /*
 TYPEDESCRIPTION	CHealthKit::m_SaveData[] =
 {
@@ -63,28 +103,23 @@ void CHealthKit::Precache( void )
 
 BOOL CHealthKit::MyTouch( CBasePlayer *pPlayer )
 {
-	if( pPlayer->pev->deadflag != DEAD_NO )
+	if( pPlayer->pev->deadflag != DEAD_NO || !CanTakeSyringeAmmo( pPlayer ) )
 	{
 		return FALSE;
 	}
 
-	if( pPlayer->GiveAmmo( 1, "health", SYRINGE_MAX_CARRY ) != -1 )
+	if( !pPlayer->HasPlayerItemFromID( WEAPON_SYRINGE ) )
 	{
-		EMIT_SOUND( ENT( pPlayer->pev ), CHAN_ITEM, "items/gunpickup2.wav", 1, ATTN_NORM );
-
-		if( g_pGameRules->ItemShouldRespawn( this ) )
-		{
-			Respawn();
-		}
-		else
-		{
-			UTIL_Remove( this );	
-		}
-
-		return TRUE;
+		return GiveSyringeWeapon( pPlayer );
 	}
 
-	return FALSE;
+	if( pPlayer->GiveAmmo( 1, "health", SYRINGE_MAX_CARRY ) == -1 )
+	{
+		return FALSE;
+	}
+
+	EMIT_SOUND( ENT( pPlayer->pev ), CHAN_ITEM, "items/gunpickup2.wav", 1, ATTN_NORM );
+	return TRUE;
 }
 
 //-------------------------------------------------------------

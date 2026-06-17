@@ -501,6 +501,23 @@ void ClientCommand( edict_t *pEntity )
 			GetClassPtr( (CBasePlayer *)pev )->GiveNamedItem( STRING( iszItem ) );
 		}
 	}
+	else if( FStrEq( pcmd, "th_give_startitems" ) )
+	{
+		if( !g_pGameRules->IsMultiplayer() || g_enable_cheats->value != 0 )
+		{
+			CBasePlayer *pPlayer = GetClassPtr( (CBasePlayer *)pev );
+
+			if( !( pPlayer->pev->weapons & ( 1 << WEAPON_SUIT ) ) )
+			{
+				pPlayer->GiveNamedItem( "item_suit" );
+			}
+
+			if( !pPlayer->HasNamedPlayerItem( "weapon_umbrella" ) )
+			{
+				pPlayer->GiveNamedItem( "weapon_umbrella" );
+			}
+		}
+	}
 	else if( FStrEq( pcmd, "fire" ) )
 	{
 		if( g_enable_cheats->value != 0 )
