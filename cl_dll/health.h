@@ -94,6 +94,24 @@ typedef struct
 	float fBaseline;
 	int iStackPosition;
 }DAMAGE_IMAGE;
+
+typedef struct
+{
+	int iSprite;
+	float fStartTime;
+	float fStartAlpha;
+	float fPeakAlpha;
+	int bActive;
+} INCOMING_DAMAGE_FADE;
+
+typedef struct
+{
+	int iSprite;
+	float fStartTime;
+	float fCenterX;
+	float fCenterY;
+	int bActive;
+} INCOMING_BULLET_HOLE;
 	
 //
 //-----------------------------------------------------
@@ -105,6 +123,7 @@ public:
 	virtual int VidInit( void );
 	virtual int Draw( float fTime );
 	virtual void Reset( void );
+	int DrawDamageEffects( float fTime );
 	int MsgFunc_Health( const char *pszName,  int iSize, void *pbuf );
 	int MsgFunc_Damage( const char *pszName,  int iSize, void *pbuf );
 	int m_iHealth;
@@ -118,19 +137,37 @@ public:
 	int m_HUD_healthDeviceFlashlightLight;
 	int m_HUD_healthkitOff;
 	int m_HUD_healthkitOn;
-	float m_fAttackFront, m_fAttackRear, m_fAttackLeft, m_fAttackRight;
 	void GetPainColor( int &r, int &g, int &b );
 	float m_fFade;
 
 private:
-	HSPRITE m_hSprite;
-	HSPRITE m_hDamage;
+	enum
+	{
+		DAMAGE_SIDE_LEFT = 0,
+		DAMAGE_SIDE_RIGHT,
+		DAMAGE_SIDE_COUNT,
+		DAMAGE_BULLET_VARIANT_COUNT = 6,
+		MAX_ACTIVE_CLAW_EFFECTS = 4,
+		MAX_ACTIVE_BULLET_HOLES = 8
+	};
 	
 	DAMAGE_IMAGE m_dmg[NUM_DMG_TYPES];
 	int m_bitsDamage;
-	int DrawPain( float fTime );
+	int m_HUD_damageClaws[DAMAGE_SIDE_COUNT];
+	int m_HUD_damageBullets[DAMAGE_BULLET_VARIANT_COUNT];
+	int m_HUD_damageGeneral;
+	INCOMING_DAMAGE_FADE m_ClawDamage[MAX_ACTIVE_CLAW_EFFECTS];
+	INCOMING_DAMAGE_FADE m_GeneralDamage;
+	INCOMING_BULLET_HOLE m_BulletHoles[MAX_ACTIVE_BULLET_HOLES];
 	int DrawDamage( float fTime );
-	void CalcDamageDirection( vec3_t vecFrom );
+	int CalcDamageSide( vec3_t vecFrom );
+	void TriggerIncomingDamage( int damage, long bitsDamage, vec3_t vecFrom, float fTime );
+	void TriggerFadingEffect( INCOMING_DAMAGE_FADE& effect, int sprite, int targetAlpha, float fTime, bool onlyIfStronger );
+	void SpawnClawEffect( int side, float fTime );
+	void SpawnBulletHole( int side, float fTime );
+	float GetFadingEffectAlpha( const INCOMING_DAMAGE_FADE& effect, float fTime ) const;
+	void DrawFadingEffectFullscreen( INCOMING_DAMAGE_FADE& effect, float fTime );
+	void ResetIncomingDamageEffects( void );
 	void UpdateTiles( float fTime, long bits );
 	void SetDisplayedHealth( int health, float flTime );
 	float GetDisplayedHealth( float flTime ) const;

@@ -513,6 +513,8 @@ int CHud::Redraw( float flTime, int intermission )
 	}
 
 	gHUD.m_Ammo.DrawCrosshairOverlay();
+	if( m_pCvarDraw->value && !intermission )
+		m_Health.DrawDamageEffects( flTime );
 	m_ScreenOverlays.DrawTopmost( flTime );
 
 	return 1;

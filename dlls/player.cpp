@@ -4183,13 +4183,11 @@ void CBasePlayer::UpdateClientData( void )
 				damageOrigin = pEntity->Center();
 		}
 
-		// only send down damage type that have hud art
-		int visibleDamageBits = m_bitsDamageType & DMG_SHOWNHUD;
-
 		MESSAGE_BEGIN( MSG_ONE, gmsgDamage, NULL, pev );
 			WRITE_BYTE( (int)pev->dmg_save );
 			WRITE_BYTE( (int)pev->dmg_take );
-			WRITE_LONG( visibleDamageBits );
+			// The client uses the complete mask to select bullet, claw, or general HUD art.
+			WRITE_LONG( m_bitsDamageType );
 			WRITE_COORD( damageOrigin.x );
 			WRITE_COORD( damageOrigin.y );
 			WRITE_COORD( damageOrigin.z );
