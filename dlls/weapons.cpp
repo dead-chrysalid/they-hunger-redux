@@ -401,9 +401,6 @@ void W_Precache( void )
 	UTIL_PrecacheOtherWeapon( "weapon_th_sniper" );
 	UTIL_PrecacheOther( "ammo_th_sniper" );
 
-	// spanner
-	UTIL_PrecacheOtherWeapon( "weapon_th_spanner" );
-
 	// taurus
 	UTIL_PrecacheOtherWeapon( "weapon_th_taurus" );
 	UTIL_PrecacheOther( "ammo_th_taurus" );
@@ -541,7 +538,7 @@ void CBasePlayerItem::FallThink( void )
 		if( !FNullEnt( pev->owner ))
 			return;
 
-		if( m_iId == WEAPON_CHAINSAW || FClassnameIs( pev, "weapon_egon" ))
+		if( m_iId == WEAPON_CHAINSAW )
 			UTIL_Remove( this );
 	}
 }

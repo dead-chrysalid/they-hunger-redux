@@ -34,6 +34,7 @@ private:
 	WEAPON*		rgSlots[MAX_WEAPON_SLOTS + 1][MAX_WEAPON_POSITIONS + 1];	// The slots currently in use by weapons.  The value is a pointer to the weapon;  if it's NULL, no weapon is there
 	int			riAmmo[MAX_AMMO_TYPES];					// count of each ammo type
 	AMMO_SPRITE	rgAmmoSprites[MAX_AMMO_TYPES];
+	int			iRememberedWeaponBits;
 
 public:
 	void Init( void )
@@ -46,6 +47,7 @@ public:
 	void Reset( void )
 	{
 		iOldWeaponBits = 0;
+		iRememberedWeaponBits = 0;
 		memset( rgSlots, 0, sizeof rgSlots );
 		memset( riAmmo, 0, sizeof riAmmo );
 	}
@@ -60,26 +62,17 @@ public:
 		LoadWeaponSprites( &rgWeapons[wp->iId] );
 	}
 
-	void PickupWeapon( WEAPON *wp )
-	{
-		rgSlots[wp->iSlot][wp->iSlotPos] = wp;
-	}
-
-	void DropWeapon( WEAPON *wp )
-	{
-		rgSlots[wp->iSlot][wp->iSlotPos] = NULL;
-	}
+	void PickupWeapon( WEAPON *wp );
+	void DropWeapon( WEAPON *wp );
 
 	void DropAllWeapons( void )
 	{
-		for( int i = 0; i < MAX_WEAPONS; i++ )
-		{
-			if( rgWeapons[i].iId )
-				DropWeapon( &rgWeapons[i] );
-		}
+		iRememberedWeaponBits = 0;
+		memset( rgSlots, 0, sizeof rgSlots );
 	}
 
 	WEAPON* GetWeaponSlot( int slot, int pos ) { return rgSlots[slot][pos]; }
+	WEAPON* GetFirstWeapon( int iSlot );
 
 	void LoadWeaponSprites( WEAPON* wp );
 	void LoadAllWeaponSprites( void );

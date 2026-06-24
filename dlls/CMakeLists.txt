@@ -57,7 +57,6 @@ set (SVDLL_SOURCES
 	hunger/megasquid.cpp
 	hunger/shovel.cpp
 	hunger/sniper.cpp
-	hunger/spanner.cpp
 	hunger/taurus.cpp
 	hunger/tfcsniper.cpp
 	hunger/zombiebull.cpp

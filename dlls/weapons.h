@@ -82,14 +82,12 @@ public:
 #define WEAPON_SHOTGUN			7
 #define WEAPON_RPG				8
 #define WEAPON_GAUSS			9
-#define WEAPON_CHAINSAW			10
-#define WEAPON_EGON				WEAPON_CHAINSAW // compatibility with old maps/saves
+#define WEAPON_CHAINSAW			24
 #define WEAPON_HORNETGUN		11
 #define WEAPON_HANDGRENADE		12
 #define WEAPON_TRIPMINE			13
 #define	WEAPON_SATCHEL			14
 #define	WEAPON_SNARK			15
-#define WEAPON_SPANNER			16
 #define WEAPON_AP9			17
 #define WEAPON_SHOVEL			18
 #define WEAPON_SNIPER			19
@@ -122,7 +120,6 @@ public:
 #define SATCHEL_WEIGHT		-10
 #define TRIPMINE_WEIGHT		-10
 #define SHOVEL_WEIGHT			0
-#define SPANNER_WEIGHT			0
 #define AP9_WEIGHT			15
 #define TAURUS_WEIGHT			15
 #define SNIPER_WEIGHT			15
@@ -897,7 +894,7 @@ class CChainsaw : public CBasePlayerWeapon
 public:
 	void Spawn( void );
 	void Precache( void );
-	int iItemSlot( void ) { return 4; }
+	int iItemSlot( void ) { return 1; }
 	int GetItemInfo( ItemInfo *p );
 	int AddToPlayer( CBasePlayer *pPlayer );
 
@@ -1137,37 +1134,6 @@ public:
 	TraceResult m_trHit;
 
 	virtual BOOL UseDecrement()
-	{
-#if CLIENT_WEAPONS
-		return TRUE;
-#else
-		return FALSE;
-#endif
-	}
-};
-
-class CWeaponEinarSpanner : public CBasePlayerWeapon
-{
-public:
-	void Spawn();
-	void Precache();
-	int iItemSlot() { return 1; }
-	void EXPORT SwingAgain();
-	void EXPORT Smack();
-	int GetItemInfo( ItemInfo *p );
-	int AddToPlayer( CBasePlayer *pPlayer );
-
-	void PrimaryAttack();
-	int Swing( int fFirst );
-	BOOL Deploy();
-	void Holster( int skiplocal = 0 );
-#if MELEE_IDLE_ANIM
-	void WeaponIdle();
-#endif
-	int m_iSwing;
-	TraceResult m_trHit;
-
-	virtual BOOL UseDecrement( void )
 	{
 #if CLIENT_WEAPONS
 		return TRUE;

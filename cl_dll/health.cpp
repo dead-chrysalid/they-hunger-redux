@@ -75,6 +75,13 @@ DECLARE_MESSAGE( m_Health, Damage )
 #define HEALTHKIT_AMMO_DIGIT_WIDTH 13
 #define HEALTHKIT_AMMO_DIGIT_HEIGHT 22
 #define HEALTHKIT_AMMO_DIGIT_ALPHA 96
+#define DAMAGE_WIDGET_SCALE_DEFAULT "1.0"
+#define DAMAGE_WIDGET_X_DEFAULT "156"
+#define DAMAGE_WIDGET_Y_DEFAULT "8"
+#define DAMAGE_ICON_LOGICAL_SIZE 64
+#define DAMAGE_ICON_GAP 4
+#define DAMAGE_ICON_PULSE_SPEED 6.0f
+#define DAMAGE_ICON_MIN_OPACITY 0.4f
 
 #ifndef WEAPON_SYRINGE
 #define WEAPON_SYRINGE 23
@@ -260,8 +267,6 @@ void DrawHealthkitAmmoDigit( int widgetX, int widgetY, int ammo )
 }
 }
 
-int giDmgHeight, giDmgWidth;
-
 int giDmgFlags[NUM_DMG_TYPES] =
 {
 	DMG_POISON,
@@ -278,6 +283,22 @@ int giDmgFlags[NUM_DMG_TYPES] =
 	DMG_HALLUC
 };
 
+const char *giDmgSpriteNames[NUM_DMG_TYPES] =
+{
+	"dmg_poison",
+	"dmg_chem",
+	"dmg_cold",
+	"dmg_drown",
+	"dmg_heat",
+	"dmg_gas",
+	"dmg_rad",
+	"dmg_shock",
+	"dmg_caltrop",
+	"dmg_tranq",
+	"dmg_concuss",
+	"dmg_halluc"
+};
+
 int CHudHealth::Init( void )
 {
 	HOOK_MESSAGE( Health );
@@ -291,10 +312,16 @@ int CHudHealth::Init( void )
 	m_iFlags = 0;
 	m_bitsDamage = 0;
 	m_fAttackFront = m_fAttackRear = m_fAttackRight = m_fAttackLeft = 0;
-	giDmgHeight = 0;
-	giDmgWidth = 0;
+	for( int i = 0; i < NUM_DMG_TYPES; ++i )
+	{
+		m_HUD_damageIcons[i] = -1;
+	}
 
 	memset( m_dmg, 0, sizeof(DAMAGE_IMAGE) * NUM_DMG_TYPES );
+
+	CVAR_CREATE( "hud_dmg_environmental_scale", DAMAGE_WIDGET_SCALE_DEFAULT, FCVAR_ARCHIVE );
+	CVAR_CREATE( "hud_dmg_environmental_x", DAMAGE_WIDGET_X_DEFAULT, FCVAR_ARCHIVE );
+	CVAR_CREATE( "hud_dmg_environmental_y", DAMAGE_WIDGET_Y_DEFAULT, FCVAR_ARCHIVE );
 
 	gHUD.AddHudElem( this );
 	return 1;
@@ -361,10 +388,7 @@ void CHudHealth::Reset( void )
 
 	// force all the flashing damage icons to expire
 	m_bitsDamage = 0;
-	for( int i = 0; i < NUM_DMG_TYPES; i++ )
-	{
-		m_dmg[i].fExpire = 0;
-	}
+	memset( m_dmg, 0, sizeof(DAMAGE_IMAGE) * NUM_DMG_TYPES );
 
 	m_flDisplayedHealthStart = (float)m_iHealth;
 	m_flDisplayedHealthTarget = (float)m_iHealth;
@@ -376,7 +400,10 @@ int CHudHealth::VidInit( void )
 {
 	m_hSprite = 0;
 
-	m_HUD_dmg_bio = gHUD.GetSpriteIndex( "dmg_bio" ) + 1;
+	for( int i = 0; i < NUM_DMG_TYPES; ++i )
+	{
+		m_HUD_damageIcons[i] = gHUD.GetSpriteIndex( giDmgSpriteNames[i] );
+	}
 	m_HUD_healthDevice = gHUD.GetSpriteIndex( "health_device_body" );
 	if( m_HUD_healthDevice < 0 )
 	{
@@ -390,9 +417,6 @@ int CHudHealth::VidInit( void )
 	m_HUD_healthDeviceFlashlightLight = gHUD.GetSpriteIndex( "health_device_flashlight_light" );
 	m_HUD_healthkitOff = gHUD.GetSpriteIndex( "healthkit_off" );
 	m_HUD_healthkitOn = gHUD.GetSpriteIndex( "healthkit_on" );
-
-	giDmgHeight = gHUD.GetSpriteRect( m_HUD_dmg_bio ).right - gHUD.GetSpriteRect( m_HUD_dmg_bio ).left;
-	giDmgWidth = gHUD.GetSpriteRect( m_HUD_dmg_bio ).bottom - gHUD.GetSpriteRect( m_HUD_dmg_bio ).top;
 
 	return 1;
 }
@@ -724,24 +748,19 @@ int CHudHealth::DrawPain( float flTime )
 
 int CHudHealth::DrawDamage( float flTime )
 {
-	int i, r, g, b, a;
+	int i;
 	DAMAGE_IMAGE *pdmg;
 
 	if( !m_bitsDamage )
 		return 1;
 
-	if( gHUD.m_iHideHUDDisplay & HIDEHUD_NOHEV )
-	{
-		UnpackRGB( r, g, b, RGB_REDISH );
-	}
-	else
-	{
-		UnpackRGB( r, g, b, RGB_YELLOWISH );
-	}
-
-	a = (int)( fabs( sin( flTime * 2.0f ) ) * 256.0f );
-
-	ScaleColors( r, g, b, a );
+	const float flPulse = (float)fabs( sin( flTime * DAMAGE_ICON_PULSE_SPEED ) );
+	const float flOpacity = DAMAGE_ICON_MIN_OPACITY + ( 1.0f - DAMAGE_ICON_MIN_OPACITY ) * flPulse;
+	const int alpha = (int)( flOpacity * 255.0f + 0.5f );
+	const float flScale = Q_max( 0.1f, Q_min( CVAR_GET_FLOAT( "hud_dmg_environmental_scale" ), 10.0f ) );
+	const int widgetX = (int)CVAR_GET_FLOAT( "hud_dmg_environmental_x" );
+	const int widgetBottomOffset = (int)CVAR_GET_FLOAT( "hud_dmg_environmental_y" );
+	const int stackStride = Q_max( 1, (int)( ( DAMAGE_ICON_LOGICAL_SIZE + DAMAGE_ICON_GAP ) * flScale + 0.5f ) );
 
 	// check for bits that should be expired
 	for( i = 0; i < NUM_DMG_TYPES; i++ )
@@ -750,27 +769,31 @@ int CHudHealth::DrawDamage( float flTime )
 		{
 			pdmg = &m_dmg[i];
 
-			// Draw all the items
-			SPR_Set( gHUD.GetSprite( m_HUD_dmg_bio + i ), r, g, b );
-			SPR_DrawAdditive( 0, pdmg->x, pdmg->y, &gHUD.GetSpriteRect( m_HUD_dmg_bio + i ) );
+			const int spriteIndex = m_HUD_damageIcons[i];
+			if( spriteIndex >= 0 )
+			{
+				const int iconWidth = Q_max( 1, (int)( GetHudSpriteWidth( spriteIndex ) * flScale + 0.5f ) );
+				const int iconHeight = Q_max( 1, (int)( GetHudSpriteHeight( spriteIndex ) * flScale + 0.5f ) );
+				const int iconY = ScreenHeight - widgetBottomOffset - iconHeight - pdmg->iStackPosition * stackStride;
+				gHUD.DrawSpriteScaled( spriteIndex, widgetX, iconY, iconWidth, iconHeight, 255, 255, 255, alpha );
+			}
 
 			pdmg->fExpire = Q_min( flTime + DMG_IMAGE_LIFE, pdmg->fExpire );
 
 			if( pdmg->fExpire <= flTime		// when the time has expired
-				&& a < 40 )						// and the flash is at the low point of the cycle
+				&& flPulse < 0.05f )				// and the flash is at the low point of the cycle
 			{
+				const int expiredPosition = pdmg->iStackPosition;
 				pdmg->fExpire = 0;
+				pdmg->fBaseline = 0;
+				pdmg->iStackPosition = 0;
 
-				int y = pdmg->y;
-				pdmg->x = pdmg->y = 0;
-
-				// move everyone above down
+				// Move every icon above the expired one down by one slot.
 				for( int j = 0; j < NUM_DMG_TYPES; j++ )
 				{
 					pdmg = &m_dmg[j];
-					if( ( pdmg->y ) && ( pdmg->y < y ) )
-						pdmg->y += giDmgHeight;
-
+					if( pdmg->fExpire > 0 && pdmg->iStackPosition > expiredPosition )
+						pdmg->iStackPosition--;
 				}
 
 				m_bitsDamage &= ~giDmgFlags[i];  // clear the bits
@@ -803,22 +826,17 @@ void CHudHealth::UpdateTiles( float flTime, long bitsDamage )
 		// Are we just turning it on?
 		if( bitsOn & giDmgFlags[i] )
 		{
-			// put this one at the bottom
-			pdmg->x = giDmgWidth / 8;
-			pdmg->y = ScreenHeight - giDmgHeight * 2;
-			pdmg->fExpire=flTime + DMG_IMAGE_LIFE;
-
-			// move everyone else up
+			// Put this one at the bottom and move every active icon up one slot.
 			for( int j = 0; j < NUM_DMG_TYPES; j++ )
 			{
-				if( j == i )
-					continue;
-
-				pdmg = &m_dmg[j];
-				if( pdmg->y )
-					pdmg->y -= giDmgHeight;
+				if( j != i && m_dmg[j].fExpire > 0 )
+					m_dmg[j].iStackPosition++;
 			}
-			// pdmg = &m_dmg[i];
+
+			pdmg = &m_dmg[i];
+			pdmg->iStackPosition = 0;
+			pdmg->fExpire=flTime + DMG_IMAGE_LIFE;
+			pdmg->fBaseline = flTime;
 		}
 	}
 

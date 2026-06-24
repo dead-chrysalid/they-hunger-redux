@@ -774,7 +774,7 @@ void CBasePlayer::PackDeadPlayerItems( void )
 		while( rgpPackWeapons[iPW] )
 		{
 			// weapon unhooked from the player. Pack it into der box.
-			if( rgpPackWeapons[iPW]->m_iId == WEAPON_CHAINSAW || FClassnameIs( rgpPackWeapons[iPW]->pev, "weapon_egon" ))
+			if( rgpPackWeapons[iPW]->m_iId == WEAPON_CHAINSAW )
 			{
 				pWeaponBox->PackWeapon( rgpPackWeapons[iPW] );
 				SET_MODEL( pWeaponBox->edict(), "models/w_chainsaw.mdl" );
@@ -3674,7 +3674,6 @@ void CBasePlayer::CheatImpulseCommands( int iImpulse )
 		GiveNamedItem( "weapon_th_shovel" );
 		GiveNamedItem( "weapon_th_sniper" );
 		GiveNamedItem( "ammo_th_sniper" );
-		GiveNamedItem( "weapon_th_spanner" );
 		GiveNamedItem( "weapon_th_taurus" );
 		GiveNamedItem( "ammo_th_taurus" );
 

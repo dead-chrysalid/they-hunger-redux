@@ -92,7 +92,7 @@ typedef struct
 {
 	float fExpire;
 	float fBaseline;
-	int	x, y;
+	int iStackPosition;
 }DAMAGE_IMAGE;
 	
 //
@@ -108,7 +108,7 @@ public:
 	int MsgFunc_Health( const char *pszName,  int iSize, void *pbuf );
 	int MsgFunc_Damage( const char *pszName,  int iSize, void *pbuf );
 	int m_iHealth;
-	int m_HUD_dmg_bio;
+	int m_HUD_damageIcons[NUM_DMG_TYPES];
 	int m_HUD_healthDevice;
 	int m_HUD_healthDeviceBackground;
 	int m_HUD_healthDeviceHeartrate;

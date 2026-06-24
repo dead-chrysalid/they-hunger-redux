@@ -151,6 +151,7 @@ private:
 	int m_HUD_bucketBelt;
 	int m_HUD_selection;
 	int m_HUD_weaponSlotBg;
+	int m_HUD_weaponSelectNoAmmo;
 	int m_HUD_bucketTop;
 	int m_HUD_bucketBottom;
 	int m_HUD_crosshairLeaf;

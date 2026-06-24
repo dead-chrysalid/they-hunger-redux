@@ -806,8 +806,7 @@ void CGamePlayerEquip::EquipPlayer( CBaseEntity *pEntity )
 			break;
 
 		if( g_pGameRules->IsBustingGame()
-			&& ( !strcmp( STRING( m_weaponNames[i] ), "weapon_chainsaw" )
-			|| !strcmp( STRING( m_weaponNames[i] ), "weapon_egon" ) ) )
+			&& !strcmp( STRING( m_weaponNames[i] ), "weapon_chainsaw" ) )
 			continue;
 
 		for( int j = 0; j < m_weaponCount[i]; j++ )

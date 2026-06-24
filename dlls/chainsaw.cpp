@@ -115,7 +115,6 @@ enum chainsaw_attack_state
 };
 
 LINK_ENTITY_TO_CLASS( weapon_chainsaw, CChainsaw )
-LINK_ENTITY_TO_CLASS( weapon_egon, CChainsaw )
 
 extern void FindHullIntersection( const Vector &vecSrc, TraceResult &tr, float *mins, float *maxs, edict_t *pEntity );
 
@@ -226,7 +225,7 @@ int CChainsaw::GetItemInfo( ItemInfo *p )
 	p->pszAmmo2 = NULL;
 	p->iMaxAmmo2 = -1;
 	p->iMaxClip = WEAPON_NOCLIP;
-	p->iSlot = 3;
+	p->iSlot = 0;
 	p->iPosition = 2;
 	p->iId = m_iId = WEAPON_CHAINSAW;
 	p->iFlags = 0;
@@ -780,5 +779,4 @@ class CChainsawFuel : public CBasePlayerAmmo
 };
 
 LINK_ENTITY_TO_CLASS( ammo_chainsawfuel, CChainsawFuel )
-LINK_ENTITY_TO_CLASS( ammo_egonclip, CChainsawFuel )
 #endif
