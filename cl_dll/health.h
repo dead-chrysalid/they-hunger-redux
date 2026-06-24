@@ -160,7 +160,8 @@ private:
 	INCOMING_DAMAGE_FADE m_GeneralDamage;
 	INCOMING_BULLET_HOLE m_BulletHoles[MAX_ACTIVE_BULLET_HOLES];
 	int DrawDamage( float fTime );
-	int CalcDamageSide( vec3_t vecFrom );
+	int CalcDamageSide( vec3_t vecFrom, bool preferAvailableClawSide, float fTime );
+	int ChooseClawDamageSide( float fTime ) const;
 	void TriggerIncomingDamage( int damage, long bitsDamage, vec3_t vecFrom, float fTime );
 	void TriggerFadingEffect( INCOMING_DAMAGE_FADE& effect, int sprite, int targetAlpha, float fTime, bool onlyIfStronger );
 	void SpawnClawEffect( int side, float fTime );

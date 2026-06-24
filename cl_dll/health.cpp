@@ -84,9 +84,11 @@ DECLARE_MESSAGE( m_Health, Damage )
 #define INCOMING_DAMAGE_FADE_OUT_TIME 1.4f
 #define INCOMING_CLAW_ALPHA 204
 #define INCOMING_BULLET_ALPHA 255
-#define INCOMING_DAMAGE_GENERAL_MIN_ALPHA 128
+#define INCOMING_DAMAGE_GENERAL_MIN_ALPHA 153
+#define INCOMING_DAMAGE_GENERAL_HIGH_ALPHA 230
 #define INCOMING_DAMAGE_GENERAL_MAX_ALPHA 255
-#define INCOMING_DAMAGE_GENERAL_FULL_DAMAGE 100.0f
+#define INCOMING_DAMAGE_GENERAL_HIGH_DAMAGE 20.0f
+#define INCOMING_DAMAGE_GENERAL_FULL_DAMAGE 30.0f
 #define INCOMING_BULLET_SCREEN_HEIGHT_SCALE ( 400.0f / 941.0f )
 #define INCOMING_BULLET_PLACEMENT_ATTEMPTS 12
 #define INCOMING_BULLET_MIN_SPACING_SCALE 0.55f
@@ -643,14 +645,37 @@ int CHudHealth::Draw( float flTime )
 	return DrawDamage( flTime );
 }
 
-int CHudHealth::CalcDamageSide( vec3_t vecFrom )
+int CHudHealth::ChooseClawDamageSide( float fTime ) const
+{
+	int activeCount[DAMAGE_SIDE_COUNT] = { 0, 0 };
+	for( int i = 0; i < MAX_ACTIVE_CLAW_EFFECTS; ++i )
+	{
+		const INCOMING_DAMAGE_FADE& effect = m_ClawDamage[i];
+		if( !effect.bActive || GetFadingEffectAlpha( effect, fTime ) <= 0.0f )
+			continue;
+
+		if( effect.iSprite == m_HUD_damageClaws[DAMAGE_SIDE_LEFT] )
+			activeCount[DAMAGE_SIDE_LEFT]++;
+		else if( effect.iSprite == m_HUD_damageClaws[DAMAGE_SIDE_RIGHT] )
+			activeCount[DAMAGE_SIDE_RIGHT]++;
+	}
+
+	if( activeCount[DAMAGE_SIDE_LEFT] < activeCount[DAMAGE_SIDE_RIGHT] )
+		return DAMAGE_SIDE_LEFT;
+	if( activeCount[DAMAGE_SIDE_RIGHT] < activeCount[DAMAGE_SIDE_LEFT] )
+		return DAMAGE_SIDE_RIGHT;
+
+	return gEngfuncs.pfnRandomLong( DAMAGE_SIDE_LEFT, DAMAGE_SIDE_RIGHT );
+}
+
+int CHudHealth::CalcDamageSide( vec3_t vecFrom, bool preferAvailableClawSide, float fTime )
 {
 	vec3_t forward, right, up;
 	vec3_t vecOrigin, vecAngles;
 
 	if( !vecFrom[0] && !vecFrom[1] && !vecFrom[2] )
 	{
-		return gEngfuncs.pfnRandomLong( DAMAGE_SIDE_LEFT, DAMAGE_SIDE_RIGHT );
+		return preferAvailableClawSide ? ChooseClawDamageSide( fTime ) : gEngfuncs.pfnRandomLong( DAMAGE_SIDE_LEFT, DAMAGE_SIDE_RIGHT );
 	}
 
 	memcpy( vecOrigin, gHUD.m_vecOrigin, sizeof(vec3_t) );
@@ -660,7 +685,7 @@ int CHudHealth::CalcDamageSide( vec3_t vecFrom )
 
 	if( vecFrom.Length() <= 0.001f )
 	{
-		return gEngfuncs.pfnRandomLong( DAMAGE_SIDE_LEFT, DAMAGE_SIDE_RIGHT );
+		return preferAvailableClawSide ? ChooseClawDamageSide( fTime ) : gEngfuncs.pfnRandomLong( DAMAGE_SIDE_LEFT, DAMAGE_SIDE_RIGHT );
 	}
 
 	vecFrom = vecFrom.Normalize();
@@ -673,7 +698,7 @@ int CHudHealth::CalcDamageSide( vec3_t vecFrom )
 		return DAMAGE_SIDE_LEFT;
 
 	// Hits centered in the front or rear hemisphere have no useful lateral side.
-	return gEngfuncs.pfnRandomLong( DAMAGE_SIDE_LEFT, DAMAGE_SIDE_RIGHT );
+	return preferAvailableClawSide ? ChooseClawDamageSide( fTime ) : gEngfuncs.pfnRandomLong( DAMAGE_SIDE_LEFT, DAMAGE_SIDE_RIGHT );
 }
 
 float CHudHealth::GetFadingEffectAlpha( const INCOMING_DAMAGE_FADE& effect, float fTime ) const
@@ -807,19 +832,28 @@ void CHudHealth::TriggerIncomingDamage( int damage, long bitsDamage, vec3_t vecF
 {
 	if( bitsDamage & DMG_BULLET )
 	{
-		SpawnBulletHole( CalcDamageSide( vecFrom ), fTime );
+		SpawnBulletHole( CalcDamageSide( vecFrom, false, fTime ), fTime );
 		return;
 	}
 
 	if( bitsDamage & ( DMG_SLASH | DMG_CLUB ) )
 	{
-		const int side = CalcDamageSide( vecFrom );
+		const int side = CalcDamageSide( vecFrom, true, fTime );
 		SpawnClawEffect( side, fTime );
 		return;
 	}
 
-	const float damageScale = Q_max( 0.0f, Q_min( (float)damage / INCOMING_DAMAGE_GENERAL_FULL_DAMAGE, 1.0f ) );
-	const int targetAlpha = INCOMING_DAMAGE_GENERAL_MIN_ALPHA + (int)( ( INCOMING_DAMAGE_GENERAL_MAX_ALPHA - INCOMING_DAMAGE_GENERAL_MIN_ALPHA ) * damageScale + 0.5f );
+	int targetAlpha = INCOMING_DAMAGE_GENERAL_MAX_ALPHA;
+	if( damage < INCOMING_DAMAGE_GENERAL_HIGH_DAMAGE )
+	{
+		const float damageScale = Q_max( 0.0f, (float)damage / INCOMING_DAMAGE_GENERAL_HIGH_DAMAGE );
+		targetAlpha = INCOMING_DAMAGE_GENERAL_MIN_ALPHA + (int)( ( INCOMING_DAMAGE_GENERAL_HIGH_ALPHA - INCOMING_DAMAGE_GENERAL_MIN_ALPHA ) * damageScale + 0.5f );
+	}
+	else if( damage < INCOMING_DAMAGE_GENERAL_FULL_DAMAGE )
+	{
+		const float damageScale = ( (float)damage - INCOMING_DAMAGE_GENERAL_HIGH_DAMAGE ) / ( INCOMING_DAMAGE_GENERAL_FULL_DAMAGE - INCOMING_DAMAGE_GENERAL_HIGH_DAMAGE );
+		targetAlpha = INCOMING_DAMAGE_GENERAL_HIGH_ALPHA + (int)( ( INCOMING_DAMAGE_GENERAL_MAX_ALPHA - INCOMING_DAMAGE_GENERAL_HIGH_ALPHA ) * damageScale + 0.5f );
+	}
 	TriggerFadingEffect( m_GeneralDamage, m_HUD_damageGeneral, targetAlpha, fTime, true );
 }
 
