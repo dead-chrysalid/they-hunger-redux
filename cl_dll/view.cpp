@@ -26,6 +26,8 @@
 #include "shake.h"
 #include "hltv.h"
 #include "view.h"
+float HUD_GetFOV( void );
+extern int g_iPlayerMoveFlags;
 
 // Spectator Mode
 extern "C" 
@@ -80,6 +82,78 @@ extern Vector   dead_viewangles;
 
 #define	CAM_MODE_RELAX		1
 #define CAM_MODE_FOCUS		2
+#define VIEWMODEL_SPRINT_TILT	-2.0f
+#define VIEWMODEL_SPRINT_X	-3.0f
+#define VIEWMODEL_SPRINT_Y	2.0f
+#define VIEWMODEL_SPRINT_Z	-0.5f
+#define VIEWMODEL_SPRINT_LERP	5.0f // Speed of transition between normal and sprint states
+#define VIEWMODEL_SPRINT_BOB_SPEED_SCALE	1.6f
+#define VIEWMODEL_SPRINT_BOB_STRENGTH_SCALE	1.5f
+// ---------- Pistol ADS ----------
+// Offsets are in view-space: X=forward, Y=right, Z=up.
+// Each pistol has its own set so they can be tuned independently.
+#define GLOCK_ADS_VIEWMODEL_X		-2.0f
+#define GLOCK_ADS_VIEWMODEL_Y		-2.25f
+#define GLOCK_ADS_VIEWMODEL_Z		2.55f
+#define GLOCK_ADS_VIEWMODEL_PITCH	0.0f
+#define GLOCK_ADS_VIEWMODEL_YAW		0.0f
+#define GLOCK_ADS_VIEWMODEL_ROLL	0.0f
+
+#define TAURUS_ADS_VIEWMODEL_X		-2.0f
+#define TAURUS_ADS_VIEWMODEL_Y		-4.9f
+#define TAURUS_ADS_VIEWMODEL_Z		2.9f
+#define TAURUS_ADS_VIEWMODEL_PITCH	2.2f
+#define TAURUS_ADS_VIEWMODEL_YAW	0.0f
+#define TAURUS_ADS_VIEWMODEL_ROLL	0.0f
+
+#define PYTHON_ADS_VIEWMODEL_X		-2.0f
+#define PYTHON_ADS_VIEWMODEL_Y		-3.07f
+#define PYTHON_ADS_VIEWMODEL_Z		2.0f
+#define PYTHON_ADS_VIEWMODEL_PITCH	0.0f
+#define PYTHON_ADS_VIEWMODEL_YAW	2.55f
+#define PYTHON_ADS_VIEWMODEL_ROLL	4.0f
+
+#define SHOTGUN_ADS_VIEWMODEL_X		3.0f
+#define SHOTGUN_ADS_VIEWMODEL_Y		-4.5f
+#define SHOTGUN_ADS_VIEWMODEL_Z		2.0f
+#define SHOTGUN_ADS_VIEWMODEL_PITCH	0.0f
+#define SHOTGUN_ADS_VIEWMODEL_YAW	0.0f
+#define SHOTGUN_ADS_VIEWMODEL_ROLL	-6.0f
+
+#define MP5_ADS_VIEWMODEL_X		2.0f
+#define MP5_ADS_VIEWMODEL_Y		-4.71f
+#define MP5_ADS_VIEWMODEL_Z		2.4f
+#define MP5_ADS_VIEWMODEL_PITCH	0.0f
+#define MP5_ADS_VIEWMODEL_YAW		0.0f
+#define MP5_ADS_VIEWMODEL_ROLL		-3.0f
+
+#define AP9_ADS_VIEWMODEL_X		-1.5f
+#define AP9_ADS_VIEWMODEL_Y		-2.95f
+#define AP9_ADS_VIEWMODEL_Z		2.75f
+#define AP9_ADS_VIEWMODEL_PITCH	0.0f
+#define AP9_ADS_VIEWMODEL_YAW		1.5f
+#define AP9_ADS_VIEWMODEL_ROLL		0.0f
+
+// Viewmodel slide easing rate while entering/exiting ADS.
+// Higher values start faster and settle sooner (ease-out/log-like feel).
+#define PISTOL_ADS_VIEWMODEL_EASE_RATE	8.0f
+
+// ---------- Sniper / crossbow ADS ----------
+// Same translational displacement as pistols; the viewmodel is additionally
+// hidden around the transition mid-point to fake looking-through-scope.
+#define SNIPER_ADS_VIEWMODEL_X		-3.0f
+#define SNIPER_ADS_VIEWMODEL_Y		-4.75f
+#define SNIPER_ADS_VIEWMODEL_Z		2.75f
+#define SNIPER_ADS_VIEWMODEL_PITCH	0.0f
+#define SNIPER_ADS_VIEWMODEL_YAW		0.0f
+#define SNIPER_ADS_VIEWMODEL_ROLL	0.0f
+#define SNIPER_ADS_VIEWMODEL_EASE_RATE	8.0f
+// Blend value below which the viewmodel is hidden (0-1 range).
+// At 0.5 the gun has slid halfway off-screen on the way in, so we
+// blank it there and let it reappear at 0.5 on the way back out.
+#define SNIPER_ADS_HIDE_THRESHOLD	0.5f
+
+float g_flSniperAdsBlend = 0.0f;
 
 vec3_t v_origin, v_angles, v_cl_angles, v_sim_org, v_lastAngles;
 float v_frametime, v_lastDistance;	
@@ -103,6 +177,15 @@ cvar_t	*cl_bob;
 cvar_t	*cl_bobup;
 cvar_t	*cl_waterdist;
 cvar_t	*cl_chasedist;
+cvar_t	*cl_viewmodel_sway;
+cvar_t	*cl_viewmodel_sway_pos;
+cvar_t	*cl_viewmodel_sway_ang;
+cvar_t	*cl_viewmodel_sway_speed;
+cvar_t	*cl_viewmodel_sway_limit;
+cvar_t	*cl_viewmodel_sway_ads;
+cvar_t	*cl_viewmodel_sway_move;
+cvar_t	*cl_viewmodel_sway_move_speed;
+cvar_t	*cl_viewmodel_sway_move_limit;
 
 // These cvars are not registered (so users can't cheat), so set the ->value field directly
 // Register these cvars in V_Init() if needed for easy tweaking
@@ -181,6 +264,8 @@ float V_CalcBob( struct ref_params_s *pparams )
 	float cycle;
 	static float lasttime;
 	vec3_t	vel;
+	float flBobSpeedScale = 1.0f;
+	float flBobStrengthScale = 1.0f;
 
 	if( pparams->onground == -1 ||
 		 pparams->time == lasttime )
@@ -191,7 +276,19 @@ float V_CalcBob( struct ref_params_s *pparams )
 
 	lasttime = pparams->time;
 
-	bobtime += pparams->frametime;
+	// Sprinting increases both bob tempo and bob intensity.
+	if( !( g_iPlayerMoveFlags & PM_PLAYER_DISABLE_SPRINT ) &&
+		pparams->cmd && ( pparams->cmd->buttons & IN_RUN ) && pparams->onground != -1 && pparams->waterlevel == 0 )
+	{
+		const float flXYSpeed = sqrt( pparams->simvel[0] * pparams->simvel[0] + pparams->simvel[1] * pparams->simvel[1] );
+		if( flXYSpeed > 120.0f )
+		{
+			flBobSpeedScale = VIEWMODEL_SPRINT_BOB_SPEED_SCALE;
+			flBobStrengthScale = VIEWMODEL_SPRINT_BOB_STRENGTH_SCALE;
+		}
+	}
+
+	bobtime += pparams->frametime * flBobSpeedScale;
 	cycle = bobtime - (int)( bobtime / cl_bobcycle->value ) * cl_bobcycle->value;
 	cycle /= cl_bobcycle->value;
 
@@ -209,7 +306,7 @@ float V_CalcBob( struct ref_params_s *pparams )
 	VectorCopy( pparams->simvel, vel );
 	vel[2] = 0;
 
-	bob = sqrt( vel[0] * vel[0] + vel[1] * vel[1] ) * cl_bob->value;
+	bob = sqrt( vel[0] * vel[0] + vel[1] * vel[1] ) * cl_bob->value * flBobStrengthScale;
 	bob = bob * 0.3f + bob * 0.7f * sin(cycle);
 	bob = Q_min( bob, 4.0f );
 	bob = Q_max( bob, -7.0f );
@@ -300,6 +397,204 @@ void V_CalcGunAngle( struct ref_params_s *pparams )
 		VectorCopy( viewent->angles, viewent->curstate.angles );
 		VectorCopy( viewent->angles, viewent->latched.prevangles );
 	}
+}
+
+static float V_ClampFloat( float value, float minValue, float maxValue )
+{
+	if( value < minValue )
+		return minValue;
+	if( value > maxValue )
+		return maxValue;
+	return value;
+}
+
+static float V_DotProduct( const float *a, const float *b )
+{
+	return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+}
+
+static float V_VectorLength( const float *v )
+{
+	return sqrtf( V_DotProduct( v, v ) );
+}
+
+static void V_NormalizeVector( float *v )
+{
+	const float length = V_VectorLength( v );
+	if( length <= 0.0001f )
+		return;
+
+	const float invLength = 1.0f / length;
+	v[0] *= invLength;
+	v[1] *= invLength;
+	v[2] *= invLength;
+}
+
+static float V_GetViewModelSwayScale( const cl_entity_t *view )
+{
+	const char *pViewmodelName = ( view && view->model && view->model->name ) ? view->model->name : "";
+
+	if( !stricmp( pViewmodelName, "models/v_9mmhandgun.mdl" ) )
+		return 0.8f;
+	if( !stricmp( pViewmodelName, "models/v_taurus.mdl" ) ||
+		!stricmp( pViewmodelName, "models/v_357.mdl" ) )
+		return 0.8f;
+	if( !stricmp( pViewmodelName, "models/v_ap9.mdl" ) )
+		return 0.7f;
+	if( !stricmp( pViewmodelName, "models/v_9mmar.mdl" ) )
+		return 1.0f;
+	if( !stricmp( pViewmodelName, "models/v_shotgun.mdl" ) )
+		return 1.8f;
+	if( !stricmp( pViewmodelName, "models/v_hkg36.mdl" ) ||
+		!stricmp( pViewmodelName, "models/v_mosin.mdl" ) ||
+		!stricmp( pViewmodelName, "models/v_crossbow.mdl" ) )
+		return 1.25f;
+	if( !stricmp( pViewmodelName, "models/v_umbrella.mdl" ) )
+		return 0.6f;
+	if( !stricmp( pViewmodelName, "models/v_shovel.mdl" ) ||
+		!stricmp( pViewmodelName, "models/v_chainsaw.mdl" ) )
+		return 1.0f;
+	if( !stricmp( pViewmodelName, "models/v_grenade.mdl" ) ||
+		!stricmp( pViewmodelName, "models/v_satchel.mdl" ) ||
+		!stricmp( pViewmodelName, "models/v_satchel_radio.mdl" ) ||
+		!stricmp( pViewmodelName, "models/v_squeak.mdl" ) ||
+		!stricmp( pViewmodelName, "models/v_tripmine.mdl" ) ||
+		!stricmp( pViewmodelName, "models/v_tnt.mdl" ) )
+		return 1.0f;
+	if( !stricmp( pViewmodelName, "models/v_rpg.mdl" ) ||
+		!stricmp( pViewmodelName, "models/v_gauss.mdl" ) ||
+		!stricmp( pViewmodelName, "models/v_hgun.mdl" ) ||
+		!stricmp( pViewmodelName, "models/v_tfc_sniper.mdl" ) ||
+		!stricmp( pViewmodelName, "models/v_tfac.mdl" ) ||
+		!stricmp( pViewmodelName, "models/v_syringe.mdl" ) )
+		return 1.0f;
+
+	return 1.0f;
+}
+
+static void V_AddViewModelSway( struct ref_params_s *pparams, cl_entity_t *view, float adsBlend )
+{
+	static vec3_t lastFacing;
+	static vec3_t lagOrigin;
+	static vec3_t swayOffset;
+	static vec3_t moveOffset;
+	static vec3_t swayAng;
+	static qboolean initialized = false;
+	vec3_t viewAngles, forward, right, up;
+
+	if( !view || !cl_viewmodel_sway || cl_viewmodel_sway->value <= 0.0f )
+	{
+		initialized = false;
+		VectorClear( lastFacing );
+		VectorClear( lagOrigin );
+		VectorClear( swayOffset );
+		VectorClear( moveOffset );
+		VectorClear( swayAng );
+		return;
+	}
+
+	VectorCopy( pparams->cl_viewangles, viewAngles );
+	AngleVectors( viewAngles, forward, right, up );
+
+	if( !initialized || pparams->frametime <= 0.0f )
+	{
+		VectorCopy( forward, lastFacing );
+		VectorCopy( pparams->simorg, lagOrigin );
+		VectorClear( swayOffset );
+		VectorClear( moveOffset );
+		VectorClear( swayAng );
+		initialized = true;
+		return;
+	}
+
+	const float flDt = V_ClampFloat( pparams->frametime, 0.0f, 0.1f );
+	const float flPosScale = cl_viewmodel_sway_pos ? cl_viewmodel_sway_pos->value : 3.0f;
+	const float flAngScale = cl_viewmodel_sway_ang ? cl_viewmodel_sway_ang->value : 0.0f;
+	const float flLimit = cl_viewmodel_sway_limit ? cl_viewmodel_sway_limit->value : 1.5f;
+	const float flSpeed = cl_viewmodel_sway_speed ? cl_viewmodel_sway_speed->value : 5.0f;
+	const float flAdsScale = cl_viewmodel_sway_ads ? cl_viewmodel_sway_ads->value : 0.35f;
+	const float flScale = V_GetViewModelSwayScale( view ) * ( 1.0f - ( V_ClampFloat( adsBlend, 0.0f, 1.0f ) * ( 1.0f - flAdsScale ) ) );
+	float flCatchupSpeed = flSpeed;
+	vec3_t difference, originDifference, targetOffset, targetMoveOffset, targetAng;
+
+	for( int i = 0; i < 3; ++i )
+		difference[i] = forward[i] - lastFacing[i];
+
+	const float flDiff = V_VectorLength( difference );
+	if( flDiff > flLimit && flLimit > 0.0f )
+		flCatchupSpeed *= flDiff / flLimit;
+
+	const float flLagAlpha = 1.0f - expf( -flCatchupSpeed * flDt );
+	const float flVisualAlpha = 1.0f - expf( -( flSpeed * 0.75f ) * flDt );
+	const float flRightLag = V_DotProduct( difference, right );
+	const float flUpLag = V_DotProduct( difference, up );
+	const float flForwardLag = V_DotProduct( difference, forward );
+
+	for( int i = 0; i < 3; ++i )
+	{
+		targetOffset[i] = right[i] * ( -flRightLag * flPosScale * flScale );
+		targetOffset[i] += up[i] * ( -flUpLag * flPosScale * 0.25f * flScale );
+		targetOffset[i] += forward[i] * ( -flForwardLag * flPosScale * 0.15f * flScale );
+	}
+
+	targetAng[PITCH] = flUpLag * flAngScale * flScale;
+	targetAng[YAW] = -flRightLag * flAngScale * flScale;
+	targetAng[ROLL] = -flRightLag * flAngScale * 0.5f * flScale;
+
+	for( int i = 0; i < 3; ++i )
+	{
+		swayOffset[i] += ( targetOffset[i] - swayOffset[i] ) * flVisualAlpha;
+		swayAng[i] += ( targetAng[i] - swayAng[i] ) * flVisualAlpha;
+	}
+
+	for( int i = 0; i < 3; ++i )
+		originDifference[i] = lagOrigin[i] - pparams->simorg[i];
+
+	const float flOriginDiff = V_VectorLength( originDifference );
+	if( flOriginDiff > 128.0f )
+	{
+		VectorCopy( pparams->simorg, lagOrigin );
+		VectorClear( moveOffset );
+		VectorClear( originDifference );
+	}
+
+	const float flMoveScale = cl_viewmodel_sway_move ? cl_viewmodel_sway_move->value : 0.08f;
+	const float flMoveSpeed = cl_viewmodel_sway_move_speed ? cl_viewmodel_sway_move_speed->value : 7.0f;
+	const float flMoveLimit = cl_viewmodel_sway_move_limit ? cl_viewmodel_sway_move_limit->value : 18.0f;
+	const float flMoveAlpha = 1.0f - expf( -flMoveSpeed * flDt );
+	float flForwardMove = V_DotProduct( originDifference, forward );
+	float flRightMove = V_DotProduct( originDifference, right );
+	float flUpMove = V_DotProduct( originDifference, up );
+
+	flForwardMove = V_ClampFloat( flForwardMove, -flMoveLimit, flMoveLimit );
+	flRightMove = V_ClampFloat( flRightMove, -flMoveLimit, flMoveLimit );
+	flUpMove = V_ClampFloat( flUpMove, -flMoveLimit, flMoveLimit );
+
+	for( int i = 0; i < 3; ++i )
+	{
+		targetMoveOffset[i] = forward[i] * ( flForwardMove * flMoveScale * flScale );
+		targetMoveOffset[i] += right[i] * ( flRightMove * flMoveScale * flScale );
+		targetMoveOffset[i] += up[i] * ( flUpMove * flMoveScale * 0.35f * flScale );
+		moveOffset[i] += ( targetMoveOffset[i] - moveOffset[i] ) * flMoveAlpha;
+	}
+
+	for( int i = 0; i < 3; ++i )
+	{
+		view->origin[i] += swayOffset[i];
+		view->origin[i] += moveOffset[i];
+	}
+
+	view->angles[PITCH] += swayAng[PITCH];
+	view->angles[YAW] += swayAng[YAW];
+	view->angles[ROLL] += swayAng[ROLL];
+
+	for( int i = 0; i < 3; ++i )
+		lastFacing[i] += difference[i] * flLagAlpha;
+
+	V_NormalizeVector( lastFacing );
+
+	for( int i = 0; i < 3; ++i )
+		lagOrigin[i] += ( pparams->simorg[i] - lagOrigin[i] ) * flMoveAlpha;
 }
 
 /*
@@ -414,6 +709,10 @@ void V_CalcNormalRefdef( struct ref_params_s *pparams )
 	int i;
 	vec3_t angles;
 	float bob, waterOffset;
+	qboolean sprinting;
+	static float sprintProgress = 0.0f;  // 0.0 to 1.0 animation state
+	static float pistolAdsBlend = 0.0f;  // shared blend for Glock / Taurus / Python
+	// sniperAdsBlend is now global: g_flSniperAdsBlend
 	static viewinterp_t ViewInterp;
 
 	static float oldz = 0;
@@ -442,6 +741,16 @@ void V_CalcNormalRefdef( struct ref_params_s *pparams )
 	// refresh position
 	VectorCopy( pparams->simorg, pparams->vieworg );
 	pparams->vieworg[2] += bob ;
+
+	sprinting = false;
+	if( !( g_iPlayerMoveFlags & PM_PLAYER_DISABLE_SPRINT ) &&
+		pparams->cmd && ( pparams->cmd->buttons & IN_RUN ) && pparams->onground != -1 && pparams->waterlevel == 0 )
+	{
+		if( pparams->simvel[0] * pparams->simvel[0] + pparams->simvel[1] * pparams->simvel[1] > ( 120.0f * 120.0f ) )
+		{
+			sprinting = true;
+		}
+	}
 	VectorAdd( pparams->vieworg, pparams->viewheight, pparams->vieworg );
 
 	if( pparams->health <= 0 )
@@ -582,6 +891,10 @@ void V_CalcNormalRefdef( struct ref_params_s *pparams )
 	// set up gun position
 	V_CalcGunAngle( pparams );
 
+	// Reset viewmodel render state to defaults (resets any previous ADS/scope hiding).
+	view->curstate.rendermode = kRenderNormal;
+	view->curstate.renderamt = 255;
+
 	// Use predicted origin as view origin.
 	VectorCopy( pparams->simorg, view->origin );      
 	view->origin[2] += waterOffset;
@@ -605,6 +918,171 @@ void V_CalcNormalRefdef( struct ref_params_s *pparams )
 	// gun a very nice 'shifting' effect when the player looks up/down. If there is a problem
 	// with view model distortion, this may be a cause. (SJB). 
 	view->origin[2] -= 1.0f;
+
+	// ---- Determine which ADS group the current viewmodel belongs to ----
+	const char *pViewmodelName = ( view->model && view->model->name ) ? view->model->name : "";
+
+	// Pistols: Glock, Taurus, Python, Shotgun – simple viewmodel slide.
+	const qboolean pistolAdsActive = ( HUD_GetFOV() > 0 ) &&
+		( !stricmp( pViewmodelName, "models/v_9mmhandgun.mdl" ) ||
+		  !stricmp( pViewmodelName, "models/v_taurus.mdl" ) ||
+		  !stricmp( pViewmodelName, "models/v_357.mdl" ) ||
+		  !stricmp( pViewmodelName, "models/v_shotgun.mdl" ) ||
+		  !stricmp( pViewmodelName, "models/v_9mmar.mdl" ) ||
+		  !stricmp( pViewmodelName, "models/v_ap9.mdl" ) );
+
+	// Snipers / crossbow: slide + scope hide effect.
+	const qboolean sniperAdsActive = ( HUD_GetFOV() > 0 ) &&
+		( !stricmp( pViewmodelName, "models/v_hkg36.mdl" ) ||
+		  !stricmp( pViewmodelName, "models/v_mosin.mdl" ) ||
+		  !stricmp( pViewmodelName, "models/v_crossbow.mdl" ) );
+
+	float flDt = pparams->frametime;
+
+	// ---- Pistol ADS blend ----
+	const float pistolAdsTarget = pistolAdsActive ? 1.0f : 0.0f;
+	if( flDt > 0.0f )
+	{
+		const float flAlpha = 1.0f - expf( -PISTOL_ADS_VIEWMODEL_EASE_RATE * flDt );
+		pistolAdsBlend += ( pistolAdsTarget - pistolAdsBlend ) * flAlpha;
+	}
+	if( fabsf( pistolAdsBlend - pistolAdsTarget ) < 0.001f )
+		pistolAdsBlend = pistolAdsTarget;
+
+	if( pistolAdsBlend > 0.0f )
+	{
+		// Select per-pistol offsets so each weapon can be tuned independently.
+		float flAdsX, flAdsY, flAdsZ;
+		float flAdsPitch, flAdsYaw, flAdsRoll;
+
+		if( !stricmp( pViewmodelName, "models/v_taurus.mdl" ) )
+		{
+			flAdsX = TAURUS_ADS_VIEWMODEL_X;
+			flAdsY = TAURUS_ADS_VIEWMODEL_Y;
+			flAdsZ = TAURUS_ADS_VIEWMODEL_Z;
+			flAdsPitch = TAURUS_ADS_VIEWMODEL_PITCH;
+			flAdsYaw = TAURUS_ADS_VIEWMODEL_YAW;
+			flAdsRoll = TAURUS_ADS_VIEWMODEL_ROLL;
+		}
+		else if( !stricmp( pViewmodelName, "models/v_357.mdl" ) )
+		{
+			flAdsX = PYTHON_ADS_VIEWMODEL_X;
+			flAdsY = PYTHON_ADS_VIEWMODEL_Y;
+			flAdsZ = PYTHON_ADS_VIEWMODEL_Z;
+			flAdsPitch = PYTHON_ADS_VIEWMODEL_PITCH;
+			flAdsYaw = PYTHON_ADS_VIEWMODEL_YAW;
+			flAdsRoll = PYTHON_ADS_VIEWMODEL_ROLL;
+		}
+		else if( !stricmp( pViewmodelName, "models/v_shotgun.mdl" ) )
+		{
+			flAdsX = SHOTGUN_ADS_VIEWMODEL_X;
+			flAdsY = SHOTGUN_ADS_VIEWMODEL_Y;
+			flAdsZ = SHOTGUN_ADS_VIEWMODEL_Z;
+			flAdsPitch = SHOTGUN_ADS_VIEWMODEL_PITCH;
+			flAdsYaw = SHOTGUN_ADS_VIEWMODEL_YAW;
+			flAdsRoll = SHOTGUN_ADS_VIEWMODEL_ROLL;
+		}
+		else if( !stricmp( pViewmodelName, "models/v_9mmar.mdl" ) )
+		{
+			flAdsX = MP5_ADS_VIEWMODEL_X;
+			flAdsY = MP5_ADS_VIEWMODEL_Y;
+			flAdsZ = MP5_ADS_VIEWMODEL_Z;
+			flAdsPitch = MP5_ADS_VIEWMODEL_PITCH;
+			flAdsYaw = MP5_ADS_VIEWMODEL_YAW;
+			flAdsRoll = MP5_ADS_VIEWMODEL_ROLL;
+		}
+		else if( !stricmp( pViewmodelName, "models/v_ap9.mdl" ) )
+		{
+			flAdsX = AP9_ADS_VIEWMODEL_X;
+			flAdsY = AP9_ADS_VIEWMODEL_Y;
+			flAdsZ = AP9_ADS_VIEWMODEL_Z;
+			flAdsPitch = AP9_ADS_VIEWMODEL_PITCH;
+			flAdsYaw = AP9_ADS_VIEWMODEL_YAW;
+			flAdsRoll = AP9_ADS_VIEWMODEL_ROLL;
+		}
+		else // Glock (v_9mmhandgun.mdl)
+		{
+			flAdsX = GLOCK_ADS_VIEWMODEL_X;
+			flAdsY = GLOCK_ADS_VIEWMODEL_Y;
+			flAdsZ = GLOCK_ADS_VIEWMODEL_Z;
+			flAdsPitch = GLOCK_ADS_VIEWMODEL_PITCH;
+			flAdsYaw = GLOCK_ADS_VIEWMODEL_YAW;
+			flAdsRoll = GLOCK_ADS_VIEWMODEL_ROLL;
+		}
+
+		for( i = 0; i < 3; ++i )
+		{
+			view->origin[i] += pparams->forward[i] * flAdsX * pistolAdsBlend;
+			view->origin[i] += pparams->right[i]   * flAdsY * pistolAdsBlend;
+			view->origin[i] += pparams->up[i]      * flAdsZ * pistolAdsBlend;
+		}
+
+		view->angles[PITCH] += flAdsPitch * pistolAdsBlend;
+		view->angles[YAW]   += flAdsYaw   * pistolAdsBlend;
+		view->angles[ROLL]  += flAdsRoll  * pistolAdsBlend;
+	}
+
+	// ---- Sniper / crossbow ADS blend ----
+	const float sniperAdsTarget = sniperAdsActive ? 1.0f : 0.0f;
+	if( flDt > 0.0f )
+	{
+		const float flAlpha = 1.0f - expf( -SNIPER_ADS_VIEWMODEL_EASE_RATE * flDt );
+		g_flSniperAdsBlend += ( sniperAdsTarget - g_flSniperAdsBlend ) * flAlpha;
+	}
+	if( fabsf( g_flSniperAdsBlend - sniperAdsTarget ) < 0.001f )
+		g_flSniperAdsBlend = sniperAdsTarget;
+
+	if( g_flSniperAdsBlend > 0.0f )
+	{
+		for( i = 0; i < 3; ++i )
+		{
+			view->origin[i] += pparams->forward[i] * SNIPER_ADS_VIEWMODEL_X * g_flSniperAdsBlend;
+			view->origin[i] += pparams->right[i]   * SNIPER_ADS_VIEWMODEL_Y * g_flSniperAdsBlend;
+			view->origin[i] += pparams->up[i]      * SNIPER_ADS_VIEWMODEL_Z * g_flSniperAdsBlend;
+		}
+
+		view->angles[PITCH] += SNIPER_ADS_VIEWMODEL_PITCH * g_flSniperAdsBlend;
+		view->angles[YAW]   += SNIPER_ADS_VIEWMODEL_YAW   * g_flSniperAdsBlend;
+		view->angles[ROLL]  += SNIPER_ADS_VIEWMODEL_ROLL  * g_flSniperAdsBlend;
+
+		// Hide the viewmodel while the blend is near the mid-point.
+		// Entering ADS:  blend rises 0→1, hide from 0.5 upward (gun slid away).
+		// Exiting ADS:   blend falls 1→0, hide until 0.5 (gun not yet back).
+		if( g_flSniperAdsBlend >= SNIPER_ADS_HIDE_THRESHOLD )
+		{
+			// Instead of clearing the model, which causes the engine to skip the pass that
+			// clears muzzeflash effects (leading to delayed flashes), we simply hide it 
+			// using render properties. This ensures the flash is "consumed" on time.
+			view->curstate.rendermode = kRenderTransTexture;
+			view->curstate.renderamt = 0;
+		}
+	}
+
+	// Smooth transition for sprinting state
+	const float sprintTarget = sprinting ? 1.0f : 0.0f;
+	if( flDt > 0.0f )
+	{
+		const float flAlpha = 1.0f - expf( -VIEWMODEL_SPRINT_LERP * flDt );
+		sprintProgress += ( sprintTarget - sprintProgress ) * flAlpha;
+	}
+	if( fabsf( sprintProgress - sprintTarget ) < 0.001f )
+	{
+		sprintProgress = sprintTarget;
+	}
+
+	if( sprintProgress > 0.0f )
+	{
+		view->angles[PITCH] -= sprintProgress * VIEWMODEL_SPRINT_TILT;
+		
+		for( i = 0; i < 3; ++i )
+		{
+			view->origin[i] += pparams->forward[i] * VIEWMODEL_SPRINT_X * sprintProgress;
+			view->origin[i] += pparams->right[i] * VIEWMODEL_SPRINT_Y * sprintProgress;
+			view->origin[i] += pparams->up[i] * VIEWMODEL_SPRINT_Z * sprintProgress;
+		}
+	}
+
+	V_AddViewModelSway( pparams, view, ( pistolAdsBlend > g_flSniperAdsBlend ) ? pistolAdsBlend : g_flSniperAdsBlend );
 
 	// fudge position around to keep amount of weapon visible
 	// roughly equal with different FOV
@@ -1326,13 +1804,13 @@ int V_FindViewModelByWeaponModel( int weaponindex )
 	static const char *modelmap[][2] =
 	{
 		{ "models/p_crossbow.mdl",	"models/v_crossbow.mdl" },
-		{ "models/p_crowbar.mdl",	"models/v_crowbar.mdl" },
-		{ "models/p_egon.mdl",		"models/v_egon.mdl" },
+		{ "models/p_crowbar.mdl",	"models/v_umbrella.mdl" },
+		{ "models/w_chainsaw.mdl",	"models/v_chainsaw.mdl" },
 		{ "models/p_gauss.mdl",		"models/v_gauss.mdl" },
 		{ "models/p_9mmhandgun.mdl",	"models/v_9mmhandgun.mdl" },
 		{ "models/p_grenade.mdl",	"models/v_grenade.mdl" },
 		{ "models/p_hgun.mdl",		"models/v_hgun.mdl" },
-		{ "models/p_9mmAR.mdl",		"models/v_9mmAR.mdl" },
+		{ "models/p_9mmAR.mdl",		"models/v_9mmar.mdl" },
 		{ "models/p_357.mdl",		"models/v_357.mdl" },
 		{ "models/p_rpg.mdl",		"models/v_rpg.mdl" },
 		{ "models/p_shotgun.mdl",	"models/v_shotgun.mdl" },
@@ -1340,6 +1818,14 @@ int V_FindViewModelByWeaponModel( int weaponindex )
 		{ "models/p_tripmine.mdl",	"models/v_tripmine.mdl" },
 		{ "models/p_satchel_radio.mdl",	"models/v_satchel_radio.mdl" },
 		{ "models/p_satchel.mdl",	"models/v_satchel.mdl" },
+		{ "models/p_ap9.mdl",		"models/v_ap9.mdl" },
+		{ "models/p_hkg36.mdl",		"models/v_hkg36.mdl" },
+		{ "models/p_shovel.mdl",	"models/v_shovel.mdl" },
+		{ "models/p_sniper.mdl",	"models/v_tfc_sniper.mdl" },
+		{ "models/p_taurus.mdl",	"models/v_taurus.mdl" },
+		{ "models/p_tfac.mdl",		"models/v_tfac.mdl" },
+		{ "models/w_syringe.mdl",	"models/v_syringe.mdl" },
+		{ "models/p_tnt.mdl",		"models/v_tnt.mdl" },
 		{ NULL, NULL }
 	};
 
@@ -1579,7 +2065,8 @@ void V_DropPunchAngle( float frametime, float *ev_punchangle )
 	float len;
 
 	len = VectorNormalize( ev_punchangle );
-	len -= ( 10.0f + len * 0.5f ) * (float)frametime;
+	// Smoothly ease back to neutral after weapon kick.
+	len -= ( 4.0f + len * 0.25f ) * (float)frametime;
 	len = Q_max( len, 0.0f );
 	VectorScale( ev_punchangle, len, ev_punchangle );
 }
@@ -1615,6 +2102,15 @@ void V_Init( void )
 	cl_bobup = gEngfuncs.pfnRegisterVariable( "cl_bobup","0.5", 0 );
 	cl_waterdist = gEngfuncs.pfnRegisterVariable( "cl_waterdist","4", 0 );
 	cl_chasedist = gEngfuncs.pfnRegisterVariable( "cl_chasedist","112", 0 );
+	cl_viewmodel_sway = gEngfuncs.pfnRegisterVariable( "cl_viewmodel_sway","1", FCVAR_ARCHIVE );
+	cl_viewmodel_sway_pos = gEngfuncs.pfnRegisterVariable( "cl_viewmodel_sway_pos","3", FCVAR_ARCHIVE );
+	cl_viewmodel_sway_ang = gEngfuncs.pfnRegisterVariable( "cl_viewmodel_sway_ang","0", FCVAR_ARCHIVE );
+	cl_viewmodel_sway_speed = gEngfuncs.pfnRegisterVariable( "cl_viewmodel_sway_speed","5", FCVAR_ARCHIVE );
+	cl_viewmodel_sway_limit = gEngfuncs.pfnRegisterVariable( "cl_viewmodel_sway_limit","1.5", FCVAR_ARCHIVE );
+	cl_viewmodel_sway_ads = gEngfuncs.pfnRegisterVariable( "cl_viewmodel_sway_ads","0.35", FCVAR_ARCHIVE );
+	cl_viewmodel_sway_move = gEngfuncs.pfnRegisterVariable( "cl_viewmodel_sway_move","0.08", FCVAR_ARCHIVE );
+	cl_viewmodel_sway_move_speed = gEngfuncs.pfnRegisterVariable( "cl_viewmodel_sway_move_speed","7", FCVAR_ARCHIVE );
+	cl_viewmodel_sway_move_limit = gEngfuncs.pfnRegisterVariable( "cl_viewmodel_sway_move_limit","18", FCVAR_ARCHIVE );
 }
 
 //#define TRACE_TEST	1

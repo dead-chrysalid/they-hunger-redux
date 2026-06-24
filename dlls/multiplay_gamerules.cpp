@@ -143,8 +143,8 @@ void CHalfLifeMultiplay::RefreshSkillData( void )
 	// suitcharger
 	gSkillData.suitchargerCapacity = 30;
 
-	// Crowbar whack
-	gSkillData.plrDmgCrowbar = 25;
+	// Melee whack
+	gSkillData.plrDmgMelee = 25;
 
 	// Glock Round
 	gSkillData.plrDmg9MM = 12;
@@ -166,10 +166,6 @@ void CHalfLifeMultiplay::RefreshSkillData( void )
 
 	// RPG
 	gSkillData.plrDmgRPG = 120;
-
-	// Egon
-	gSkillData.plrDmgEgonWide = 20;
-	gSkillData.plrDmgEgonNarrow = 10;
 
 	// Hand Grendade
 	gSkillData.plrDmgHandGrenade = 100;
@@ -539,7 +535,7 @@ void CHalfLifeMultiplay::PlayerSpawn( CBasePlayer *pPlayer )
 
 	if( addDefault )
 	{
-		pPlayer->GiveNamedItem( "weapon_crowbar" );
+		pPlayer->GiveNamedItem( "weapon_umbrella" );
 		pPlayer->GiveNamedItem( "weapon_9mmhandgun" );
 		pPlayer->GiveAmmo( 68, "9mm", _9MM_MAX_CARRY );// 4 full reloads
 	}
@@ -661,7 +657,6 @@ void CHalfLifeMultiplay::DeathNotice( CBasePlayer *pVictim, entvars_t *pKiller, 
 
 	// Hack to fix name change
 	const char *tau = "tau_cannon";
-	const char *gluon = "gluon gun";
 
 	if( pevInflictor )
 	{
@@ -705,9 +700,7 @@ void CHalfLifeMultiplay::DeathNotice( CBasePlayer *pVictim, entvars_t *pKiller, 
 	MESSAGE_END();
 
 	// replace the code names with the 'real' names
-	if( !strcmp( killer_weapon_name, "egon" ) )
-		killer_weapon_name = gluon;
-	else if( !strcmp( killer_weapon_name, "gauss" ) )
+	if( !strcmp( killer_weapon_name, "gauss" ) )
 		killer_weapon_name = tau;
 
 	if( pVictim->pev == pKiller )  
@@ -1659,7 +1652,7 @@ void CHalfLifeMultiplay::SendMOTDToClient( edict_t *client )
 
 int CMultiplayBusters::WeaponShouldRespawn( CBasePlayerItem *pWeapon )
 {
-	if( pWeapon->m_iId == WEAPON_EGON )
+	if( pWeapon->m_iId == WEAPON_CHAINSAW )
 		return GR_WEAPON_RESPAWN_NO;
 
 	return CHalfLifeMultiplay::WeaponShouldRespawn( pWeapon );
@@ -1701,7 +1694,7 @@ void CMultiplayBusters::PlayerKilled( CBasePlayer *pVictim, entvars_t *pKiller, 
 	{
 		UTIL_ClientPrintAll( HUD_PRINTCENTER, "The Buster is dead!!" );
 
-		m_flEgonBustingCheckTime = -1.0f;
+		m_flChainsawBustingCheckTime = -1.0f;
 
 		CBasePlayer *peKiller = NULL;
 		CBaseEntity *ktmp = CBaseEntity::Instance( pKiller );
@@ -1746,7 +1739,7 @@ bool IsPlayerBusting( CBaseEntity *pPlayer )
 {
 	if( g_pGameRules->IsBustingGame()
 	    && pPlayer && pPlayer->IsPlayer()
-	    && ((CBasePlayer*)pPlayer)->HasPlayerItemFromID( WEAPON_EGON ))
+	    && ((CBasePlayer*)pPlayer)->HasPlayerItemFromID( WEAPON_CHAINSAW ))
 		return true;
 
 	return false;
@@ -1766,10 +1759,10 @@ CMultiplayBusters::CMultiplayBusters()
 {
 	CHalfLifeMultiplay();
 
-	m_flEgonBustingCheckTime = -1.0;
+	m_flChainsawBustingCheckTime = -1.0;
 }
 
-void CMultiplayBusters::CheckForEgons( void )
+void CMultiplayBusters::CheckForChainsaws( void )
 {
 	CBaseEntity *pPlayer;
 	CWeaponBox *pWeaponBox = NULL;
@@ -1777,16 +1770,16 @@ void CMultiplayBusters::CheckForEgons( void )
 	CBasePlayer *pNewBuster = NULL;
 	int i, bestfrags = 9999;
 
-	if( m_flEgonBustingCheckTime <= 0.0f )
+	if( m_flChainsawBustingCheckTime <= 0.0f )
 	{
-		m_flEgonBustingCheckTime = gpGlobals->time + 10.0f;
+		m_flChainsawBustingCheckTime = gpGlobals->time + 10.0f;
 		return;
 	}
 
-	if( gpGlobals->time < m_flEgonBustingCheckTime )
+	if( gpGlobals->time < m_flChainsawBustingCheckTime )
 		return;
 
-	m_flEgonBustingCheckTime = -1.0f;
+	m_flChainsawBustingCheckTime = -1.0f;
 
 	for( i = 1; i <= gpGlobals->maxClients; i++ )
 	{
@@ -1809,18 +1802,18 @@ void CMultiplayBusters::CheckForEgons( void )
 	if( !pNewBuster )
 		return;
 
-	pNewBuster->GiveNamedItem( "weapon_egon" );
+	pNewBuster->GiveNamedItem( "weapon_chainsaw" );
 
 	while( ( pWeaponBox = (CWeaponBox*)UTIL_FindEntityByClassname( pWeaponBox, "weaponbox" )))
 	{
-		// destroy weaponboxes with egons
+		// destroy weaponboxes with chainsaws
 		for( i = 0; i < MAX_ITEM_TYPES; i++ )
 		{
 			pWeapon = pWeaponBox->m_rgpPlayerItems[i];
 
 			while( pWeapon )
 			{
-				if( pWeapon->m_iId != WEAPON_EGON )
+				if( pWeapon->m_iId != WEAPON_CHAINSAW )
 				{
 					pWeapon = pWeapon->m_pNext;
 					continue;
@@ -1836,7 +1829,7 @@ void CMultiplayBusters::CheckForEgons( void )
 
 void CMultiplayBusters::Think( void )
 {
-	CheckForEgons();
+	CheckForChainsaws();
 	CHalfLifeMultiplay::Think();
 }
 
@@ -1858,7 +1851,7 @@ void CMultiplayBusters::SetPlayerModel( CBasePlayer *pPlayer, BOOL bKnownBuster 
 
 void CMultiplayBusters::PlayerGotWeapon( CBasePlayer *pPlayer, CBasePlayerItem *pWeapon )
 {
-	if( pWeapon->m_iId != WEAPON_EGON )
+	if( pWeapon->m_iId != WEAPON_CHAINSAW )
 		return;
 
 	pPlayer->RemoveAllItems( FALSE );
@@ -1870,5 +1863,5 @@ void CMultiplayBusters::PlayerGotWeapon( CBasePlayer *pPlayer, CBasePlayerItem *
 	pPlayer->pev->renderfx = kRenderFxGlowShell;
 	pPlayer->pev->renderamt = 25;
 	pPlayer->pev->rendercolor = Vector( 0, 75, 250 );
-	pPlayer->m_rgAmmo[pWeapon->PrimaryAmmoIndex()] = pPlayer->ammo_uranium = 100;
+	pPlayer->m_rgAmmo[pWeapon->PrimaryAmmoIndex()]  = 100;
 }

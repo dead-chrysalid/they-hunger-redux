@@ -56,8 +56,8 @@
 
 #define CSUITNOREPEAT		32
 
-#define	SOUND_FLASHLIGHT_ON		"items/flashlight1.wav"
-#define	SOUND_FLASHLIGHT_OFF	"items/flashlight1.wav"
+#define	SOUND_FLASHLIGHT_ON		"items/flashlight_on.wav"
+#define	SOUND_FLASHLIGHT_OFF	"items/flashlight_off.wav"
 
 #define TEAM_NAME_LENGTH	16
 
@@ -306,8 +306,6 @@ public:
 	void SetCustomDecalFrames( int nFrames );
 	int GetCustomDecalFrames( void );
 
-	void TabulateAmmo( void );
-
 	float m_flStartCharge;
 	float m_flAmmoStartCharge;
 	float m_flPlayAftershock;
@@ -337,6 +335,7 @@ public:
 #define AUTOAIM_10DEGREES 0.1736481776669
 
 extern int gmsgHudText;
+extern int gmsgScreenOverlay;
 extern BOOL gInitHUD;
 
 #endif // PLAYER_H

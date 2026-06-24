@@ -181,6 +181,8 @@ int gmsgSetFOV = 0;
 int gmsgShowMenu = 0;
 int gmsgGeigerRange = 0;
 int gmsgTeamNames = 0;
+int gmsgHitMarker = 0;
+int gmsgScreenOverlay = 0;
 
 int gmsgStatusText = 0;
 int gmsgStatusValue = 0;
@@ -227,6 +229,8 @@ void LinkUserMessages( void )
 	gmsgFade = REG_USER_MSG( "ScreenFade", sizeof(ScreenFade) );
 	gmsgAmmoX = REG_USER_MSG( "AmmoX", 2 );
 	gmsgTeamNames = REG_USER_MSG( "TeamNames", -1 );
+	gmsgHitMarker = REG_USER_MSG( "HitMarker", 3 );
+	gmsgScreenOverlay = REG_USER_MSG( "ScreenOverlay", 16 );
 
 	gmsgStatusText = REG_USER_MSG( "StatusText", -1 );
 	gmsgStatusValue = REG_USER_MSG( "StatusValue", 3 );
@@ -770,10 +774,10 @@ void CBasePlayer::PackDeadPlayerItems( void )
 		while( rgpPackWeapons[iPW] )
 		{
 			// weapon unhooked from the player. Pack it into der box.
-			if( FClassnameIs( rgpPackWeapons[iPW]->pev, "weapon_egon" ))
+			if( rgpPackWeapons[iPW]->m_iId == WEAPON_CHAINSAW )
 			{
 				pWeaponBox->PackWeapon( rgpPackWeapons[iPW] );
-				SET_MODEL( pWeaponBox->edict(), "models/w_egon.mdl" );
+				SET_MODEL( pWeaponBox->edict(), "models/w_chainsaw.mdl" );
 				pWeaponBox->pev->velocity = g_vecZero;
 				pWeaponBox->pev->renderfx = kRenderFxGlowShell;
 				pWeaponBox->pev->renderamt = 25;
@@ -1131,25 +1135,6 @@ void CBasePlayer::SetAnimation( PLAYER_ANIM playerAnim )
 	pev->sequence = animDesired;
 	pev->frame = 0;
 	ResetSequenceInfo();
-}
-
-/*
-===========
-TabulateAmmo
-This function is used to find and store 
-all the ammo we have into the ammo vars.
-============
-*/
-void CBasePlayer::TabulateAmmo()
-{
-	ammo_9mm = AmmoInventory( GetAmmoIndex( "9mm" ) );
-	ammo_357 = AmmoInventory( GetAmmoIndex( "357" ) );
-	ammo_argrens = AmmoInventory( GetAmmoIndex( "ARgrenades" ) );
-	ammo_bolts = AmmoInventory( GetAmmoIndex( "bolts" ) );
-	ammo_buckshot = AmmoInventory( GetAmmoIndex( "buckshot" ) );
-	ammo_rockets = AmmoInventory( GetAmmoIndex( "rockets" ) );
-	ammo_uranium = AmmoInventory( GetAmmoIndex( "uranium" ) );
-	ammo_hornets = AmmoInventory( GetAmmoIndex( "Hornets" ) );
 }
 
 /*
@@ -1555,14 +1540,43 @@ void CBasePlayer::PlayerUse( void )
 					m_afPhysicsFlags |= PFLAG_ONTRAIN;
 					m_iTrain = TrainSpeed( (int)pTrain->pev->speed, pTrain->pev->impulse );
 					m_iTrain |= TRAIN_NEW;
+					const char* pszSound = 0;
 
 					if( pTrain->Classify() == CLASS_VEHICLE )
 					{
-						EMIT_SOUND( ENT( pev ), CHAN_ITEM, "plats/vehicle_ignition.wav", 0.8, ATTN_NORM );
+						pszSound = "plats/vehicle_ignition.wav";
 						( (CFuncVehicle *)pTrain )->m_pDriver = this;
 					}
-					else
-						EMIT_SOUND( ENT( pev ), CHAN_ITEM, "plats/train_use1.wav", 0.8, ATTN_NORM );
+					else if( FBitSet( pTrain->pev->spawnflags, SF_TRACKTRAIN_TH_SOUNDS ) )
+					{
+						CFuncTrackTrain* pTrackTrain = (CFuncTrackTrain*)pTrain;
+
+						switch( pTrackTrain->m_sounds )
+						{
+						default:
+							// no sound
+							break;
+						case 2:
+							pszSound = "plats/train_use2.wav";
+							break;
+						case 3:
+							pszSound = "plats/train_use3.wav";
+							break;
+						case 4:
+							pszSound = "plats/train_use4.wav";
+							break;
+						case 5:
+							pszSound = "plats/train_use6.wav";
+							break;
+						case 6:
+							pszSound = "plats/train_use7.wav";
+							break;
+						}
+					}
+					if( !pszSound )
+						pszSound = "plats/train_use1.wav";
+
+					EMIT_SOUND( ENT( pev ), CHAN_ITEM, pszSound, 0.8, ATTN_NORM );
 					return;
 				}
 			}
@@ -2332,6 +2346,10 @@ void CBasePlayer::CheckSuitUpdate()
 	if( !( pev->weapons & ( 1 << WEAPON_SUIT ) ) )
 		return;
 
+	if( FBitSet( m_iHideHUD, HIDEHUD_NOHEV )
+		&& !g_pGameRules->IsMultiplayer() )
+		return;
+
 	// if in range of radiation source, ping geiger counter
 	UpdateGeigerCounter();
 
@@ -2391,6 +2409,9 @@ void CBasePlayer::SetSuitUpdate( const char *name, int fgroup, int iNoRepeatTime
 
 	// Ignore suit updates if no suit
 	if( !( pev->weapons & ( 1 << WEAPON_SUIT ) ) )
+		return;
+
+	if( FBitSet( m_iHideHUD, HIDEHUD_NOHEV ) )
 		return;
 
 	if( g_pGameRules->IsMultiplayer() )
@@ -3381,6 +3402,8 @@ void CBloodSplat::Spray( void )
 	pev->nextthink = gpGlobals->time + 0.1f;
 }
 
+#define SF_SUIT_TH_REDMODE		0x0020
+
 //==============================================
 void CBasePlayer::GiveNamedItem( const char *pszName )
 {
@@ -3394,6 +3417,18 @@ void CBasePlayer::GiveNamedItem( const char *pszName )
 		ALERT( at_console, "NULL Ent in GiveNamedItem!\n" );
 		return;
 	}
+
+	if( g_pGameRules->IsMultiplayer() )
+	{
+		if( FClassnameIs( VARS( pent ), "weapon_9mmhandgun" ) )
+			VARS( pent )->body = 1;
+	}
+	else
+	{
+		if( FClassnameIs( VARS( pent ), "item_suit" ) )
+			SetBits( VARS( pent )->spawnflags, SF_SUIT_TH_REDMODE );
+	}
+
 	VARS( pent )->origin = pev->origin;
 	pent->v.spawnflags |= SF_NORESPAWN;
 
@@ -3590,7 +3625,7 @@ void CBasePlayer::CheatImpulseCommands( int iImpulse )
 		gEvilImpulse101 = TRUE;
 		GiveNamedItem( "item_suit" );
 		GiveNamedItem( "item_battery" );
-		GiveNamedItem( "weapon_crowbar" );
+		GiveNamedItem( "weapon_umbrella" );
 		GiveNamedItem( "weapon_9mmhandgun" );
 		GiveNamedItem( "ammo_9mmclip" );
 		GiveNamedItem( "weapon_shotgun" );
@@ -3599,21 +3634,49 @@ void CBasePlayer::CheatImpulseCommands( int iImpulse )
 		GiveNamedItem( "ammo_9mmAR" );
 		GiveNamedItem( "ammo_ARgrenades" );
 		GiveNamedItem( "weapon_handgrenade" );
-		GiveNamedItem( "weapon_tripmine" );
+		GiveNamedItem( "weapon_einar1" );
 #if !OEM_BUILD
 		GiveNamedItem( "weapon_357" );
 		GiveNamedItem( "ammo_357" );
 		GiveNamedItem( "weapon_crossbow" );
 		GiveNamedItem( "ammo_crossbow" );
-		GiveNamedItem( "weapon_egon" );
+		GiveNamedItem( "weapon_chainsaw" );
+		GiveNamedItem( "ammo_chainsawfuel" );
 		GiveNamedItem( "weapon_gauss" );
 		GiveNamedItem( "ammo_gaussclip" );
 		GiveNamedItem( "weapon_rpg" );
 		GiveNamedItem( "ammo_rpgclip" );
 		GiveNamedItem( "weapon_satchel" );
 		GiveNamedItem( "weapon_snark" );
-		GiveNamedItem( "weapon_hornetgun" );
 #endif
+		GiveNamedItem( "weapon_th_ap9" );
+		GiveNamedItem( "ammo_th_ap9" );
+		GiveNamedItem( "weapon_th_chaingun" );
+		{
+			edict_t *pentSyringe = CREATE_NAMED_ENTITY( MAKE_STRING( "weapon_syringe" ) );
+			if( FNullEnt( pentSyringe ) )
+			{
+				ALERT( at_console, "NULL Ent in GiveNamedItem!\n" );
+			}
+			else
+			{
+				VARS( pentSyringe )->origin = pev->origin;
+				pentSyringe->v.spawnflags |= SF_NORESPAWN;
+				DispatchSpawn( pentSyringe );
+
+				CBasePlayerWeapon *pSyringe = (CBasePlayerWeapon *)CBaseEntity::Instance( pentSyringe );
+				if( pSyringe )
+					pSyringe->m_iDefaultAmmo = 1;
+
+				DispatchTouch( pentSyringe, ENT( pev ) );
+			}
+		}
+		GiveNamedItem( "weapon_th_shovel" );
+		GiveNamedItem( "weapon_th_sniper" );
+		GiveNamedItem( "ammo_th_sniper" );
+		GiveNamedItem( "weapon_th_taurus" );
+		GiveNamedItem( "ammo_th_taurus" );
+
 		gEvilImpulse101 = FALSE;
 		break;
 	case 102:
@@ -3794,7 +3857,7 @@ int CBasePlayer::AddPlayerItem( CBasePlayerItem *pItem )
 
 int CBasePlayer::RemovePlayerItem( CBasePlayerItem *pItem, bool bCallHolster )
 {
-	pItem->pev->nextthink = 0;// crowbar may be trying to swing again, etc.
+	pItem->pev->nextthink = 0;// umbrella may be trying to swing again, etc.
 	pItem->SetThink( NULL );
 
 	if( m_pActiveItem == pItem )
@@ -3872,8 +3935,6 @@ int CBasePlayer::GiveAmmo( int iCount, const char *szName, int iMax )
 		MESSAGE_END();
 	}
 
-	TabulateAmmo();
-
 	return i;
 }
 
@@ -3929,6 +3990,22 @@ void CBasePlayer::ItemPostFrame()
 
 	if( !m_pActiveItem )
 		return;
+
+	// Sprinting should force-exit any weapon zoom/ADS mode.
+	if( ( pev->button & IN_RUN ) && m_iFOV != 0 )
+	{
+		CBasePlayerWeapon *pWeapon = dynamic_cast<CBasePlayerWeapon *>( m_pActiveItem );
+		if( pWeapon )
+		{
+			pWeapon->SecondaryAttack();
+		}
+
+		// Failsafe for weapons that don't maintain explicit zoom state.
+		if( m_iFOV != 0 )
+		{
+			pev->fov = m_iFOV = 0;
+		}
+	}
 
 	m_pActiveItem->ItemPostFrame();
 }
@@ -4106,13 +4183,11 @@ void CBasePlayer::UpdateClientData( void )
 				damageOrigin = pEntity->Center();
 		}
 
-		// only send down damage type that have hud art
-		int visibleDamageBits = m_bitsDamageType & DMG_SHOWNHUD;
-
 		MESSAGE_BEGIN( MSG_ONE, gmsgDamage, NULL, pev );
 			WRITE_BYTE( (int)pev->dmg_save );
 			WRITE_BYTE( (int)pev->dmg_take );
-			WRITE_LONG( visibleDamageBits );
+			// The client uses the complete mask to select bullet, claw, or general HUD art.
+			WRITE_LONG( m_bitsDamageType );
 			WRITE_COORD( damageOrigin.x );
 			WRITE_COORD( damageOrigin.y );
 			WRITE_COORD( damageOrigin.z );
@@ -4214,6 +4289,8 @@ void CBasePlayer::UpdateClientData( void )
 				WRITE_BYTE( II.iPosition );				// byte		bucket pos
 				WRITE_BYTE( II.iId );						// byte		id (bit index into pev->weapons)
 				WRITE_BYTE( II.iFlags );					// byte		Flags
+				WRITE_STRING( II.pszAmmo1 ? II.pszAmmo1 : "" );	// string	primary ammo name
+				WRITE_STRING( II.pszAmmo2 ? II.pszAmmo2 : "" );	// string	secondary ammo name
 			MESSAGE_END();
 		}
 	}

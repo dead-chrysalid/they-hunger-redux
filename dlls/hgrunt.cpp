@@ -41,6 +41,11 @@
 #include	"effects.h"
 #include	"customentity.h"
 
+//
+// Spawn flags
+//
+#define SF_HGRUNT_ZSOLDIER		64
+
 int g_fGruntQuestion;				// true if an idle grunt asked a question. Cleared when someone answers.
 
 extern DLL_GLOBAL int		g_iSkillLevel;
@@ -71,6 +76,9 @@ extern DLL_GLOBAL int		g_iSkillLevel;
 #define GUN_MP5						0
 #define GUN_SHOTGUN					1
 #define GUN_NONE					2
+#define PARACHUTE_GROUP					3
+#define PARACHUTE_OFF					0
+#define PARACHUTE_ON					1
 
 //=========================================================
 // Monster's Anim Events Go Here
@@ -125,7 +133,7 @@ public:
 	void Spawn( void );
 	void Precache( void );
 	void SetYawSpeed( void );
-	int Classify( void );
+	int  Classify( void );
 	int ISoundMask( void );
 	void HandleAnimEvent( MonsterEvent_t *pEvent );
 	BOOL FCanCheckAttacks( void );
@@ -142,25 +150,26 @@ public:
 	Vector GetGunPosition( void );
 	void Shoot( void );
 	void Shotgun( void );
-	void PrescheduleThink( void );
+	void PrescheduleThink ( void );
 	void GibMonster( void );
 	void SpeakSentence( void );
 
-	int Save( CSave &save ); 
+	int	Save( CSave &save ); 
 	int Restore( CRestore &restore );
-
-	CBaseEntity *Kick( void );
-	Schedule_t *GetSchedule( void );
-	Schedule_t *GetScheduleOfType( int Type );
-	void TraceAttack( entvars_t *pevAttacker, float flDamage, Vector vecDir, TraceResult *ptr, int bitsDamageType);
+	
+	CBaseEntity	*Kick( void );
+	Schedule_t	*GetSchedule( void );
+	Schedule_t  *GetScheduleOfType( int Type );
+	void TraceAttack( entvars_t *pevAttacker, float flDamage, Vector vecDir, TraceResult *ptr, int bitsDamageType );
 	int TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, float flDamage, int bitsDamageType );
+	void Killed(entvars_t *pevAttacker, int iGib);
 
-	int IRelationship( CBaseEntity *pTarget );
+	int IRelationship ( CBaseEntity *pTarget );
 
 	BOOL FOkToSpeak( void );
 	void JustSpoke( void );
 
-	CUSTOM_SCHEDULES
+	CUSTOM_SCHEDULES;
 	static TYPEDESCRIPTION m_SaveData[];
 
 	// checking the feasibility of a grenade toss is kind of costly, so we do it every couple of seconds,
@@ -169,19 +178,19 @@ public:
 	float m_flNextPainTime;
 	float m_flLastEnemySightTime;
 
-	Vector m_vecTossVelocity;
+	Vector	m_vecTossVelocity;
 
-	BOOL m_fThrowGrenade;
-	BOOL m_fStanding;
-	BOOL m_fFirstEncounter;// only put on the handsign show in the squad's first encounter.
-	int m_cClipSize;
+	BOOL	m_fThrowGrenade;
+	BOOL	m_fStanding;
+	BOOL	m_fFirstEncounter;// only put on the handsign show in the squad's first encounter.
+	int		m_cClipSize;
 
 	int m_voicePitch;
 
-	int m_iBrassShell;
-	int m_iShotgunShell;
+	int		m_iBrassShell;
+	int		m_iShotgunShell;
 
-	int m_iSentence;
+	int		m_iSentence;
 
 	static const char *pGruntSentences[];
 };
@@ -262,7 +271,11 @@ void CHGrunt::SpeakSentence( void )
 //=========================================================
 int CHGrunt::IRelationship( CBaseEntity *pTarget )
 {
-	if( FClassnameIs( pTarget->pev, "monster_alien_grunt" ) || ( FClassnameIs( pTarget->pev,  "monster_gargantua" ) ) )
+	if( pTarget->IsPlayer() )
+	{
+		return R_DL;
+	}
+	else if( !FBitSet( pev->spawnflags, SF_HGRUNT_ZSOLDIER ) && ( FClassnameIs( pTarget->pev, "monster_alien_grunt" ) || FClassnameIs( pTarget->pev,  "monster_gargantua" ) ) )
 	{
 		return R_NM;
 	}
@@ -332,6 +345,10 @@ int CHGrunt::ISoundMask( void )
 //=========================================================
 BOOL CHGrunt::FOkToSpeak( void )
 {
+	// Zombie soldiers do not speak.
+	if( FBitSet( pev->spawnflags, SF_HGRUNT_ZSOLDIER ) )
+		return FALSE;
+
 	// if someone else is talking, don't speak
 	if( gpGlobals->time <= CTalkMonster::g_talkWaitTime )
 		return FALSE;
@@ -632,6 +649,19 @@ int CHGrunt::TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, float 
 	return CSquadMonster::TakeDamage( pevInflictor, pevAttacker, flDamage, bitsDamageType );
 }
 
+void CHGrunt::Killed( entvars_t *pevAttacker, int iGib )
+{
+	//
+	// If a grunt is killed while using a parachute, update
+	// bodygroup to make it invisible.
+	//
+	if( GetBodygroup( PARACHUTE_GROUP ) == PARACHUTE_ON )
+	{
+		SetBodygroup( PARACHUTE_GROUP, PARACHUTE_OFF );
+	}
+
+	CSquadMonster::Killed( pevAttacker, iGib );
+}
 //=========================================================
 // SetYawSpeed - allows each sequence to have a different
 // turn rate associated with it.
@@ -741,6 +771,9 @@ void CHGrunt::CheckAmmo( void )
 //=========================================================
 int CHGrunt::Classify( void )
 {
+	if( FBitSet( pev->spawnflags, SF_HGRUNT_ZSOLDIER ) )
+		return CLASS_ALIEN_MONSTER;
+
 	return CLASS_HUMAN_MILITARY;
 }
 
@@ -976,7 +1009,24 @@ void CHGrunt::Spawn()
 {
 	Precache();
 
-	SET_MODEL( ENT( pev ), "models/hgrunt.mdl" );
+	// If this is a zombie soldier with a regular grunt model,
+	// switch to appropriate model.
+	if( !pev->model )
+	{
+		if( FBitSet( pev->spawnflags, SF_HGRUNT_ZSOLDIER ) )
+		{
+			pev->model = MAKE_STRING( "models/zgrunt.mdl" );
+		}
+		else
+		{
+			// Pick regular grunt model.
+			pev->model = MAKE_STRING( "models/hgrunt.mdl" );
+		}
+	}
+
+	// Set new model.
+	SET_MODEL( ENT( pev ), STRING( pev->model ) );
+
 	UTIL_SetSize( pev, VEC_HUMAN_HULL_MIN, VEC_HUMAN_HULL_MAX );
 
 	pev->solid		= SOLID_SLIDEBOX;
@@ -1023,12 +1073,18 @@ void CHGrunt::Spawn()
 
 	if( FBitSet( pev->weapons, HGRUNT_SHOTGUN ) )
 	{
-		SetBodygroup( HEAD_GROUP, HEAD_SHOTGUN );
+		if( FBitSet( pev->spawnflags, SF_HGRUNT_ZSOLDIER ) )
+			SetBodygroup( HEAD_GROUP, HEAD_COMMANDER );
+		else
+			SetBodygroup( HEAD_GROUP, HEAD_SHOTGUN );
 	}
 	else if( FBitSet( pev->weapons, HGRUNT_GRENADELAUNCHER ) )
 	{
-		SetBodygroup( HEAD_GROUP, HEAD_M203 );
-		pev->skin = 1; // alway dark skin
+		if( FBitSet( pev->spawnflags, SF_HGRUNT_ZSOLDIER ) )
+			SetBodygroup( HEAD_GROUP, HEAD_GRUNT );
+		else
+			SetBodygroup( HEAD_GROUP, HEAD_M203 );
+		pev->skin = 1; // always dark skin
 	}
 
 	CTalkMonster::g_talkWaitTime = 0;
@@ -1041,7 +1097,19 @@ void CHGrunt::Spawn()
 //=========================================================
 void CHGrunt::Precache()
 {
-	PRECACHE_MODEL( "models/hgrunt.mdl" );
+	if( !pev->model )
+	{
+		if( FBitSet( pev->spawnflags, SF_HGRUNT_ZSOLDIER ) )
+		{
+			pev->model = MAKE_STRING( "models/zgrunt.mdl" );
+		}
+		else
+		{
+			// Pick regular grunt model.
+			pev->model = MAKE_STRING( "models/hgrunt.mdl" );
+		}
+	}
+	PRECACHE_MODEL( STRING( pev->model ) );
 
 	PRECACHE_SOUND( "hgrunt/gr_mgun1.wav" );
 	PRECACHE_SOUND( "hgrunt/gr_mgun2.wav" );
@@ -1914,6 +1982,17 @@ void CHGrunt::SetActivity( Activity NewActivity )
 		}
 		iSequence = LookupActivity( NewActivity );
 		break;
+	case ACT_LAND:
+		//
+		// If a grunt landed using a parachute, update
+		// bodygroup to make it invisible.
+		//
+		if( GetBodygroup( PARACHUTE_GROUP ) == PARACHUTE_ON )
+		{
+			SetBodygroup( PARACHUTE_GROUP, PARACHUTE_OFF );
+		}
+		iSequence = LookupActivity( NewActivity );
+		break;
 	default:
 		iSequence = LookupActivity( NewActivity );
 		break;
@@ -2347,15 +2426,16 @@ Schedule_t *CHGrunt::GetScheduleOfType( int Type )
 // CHGruntRepel - when triggered, spawns a monster_human_grunt
 // repelling down a line.
 //=========================================================
-
 class CHGruntRepel : public CBaseMonster
 {
 public:
-	void Spawn( void );
-	void Precache( void );
-	void EXPORT RepelUse ( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE useType, float value );
+	void Spawn();
+	void Precache();
+	void EXPORT RepelUse( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE useType, float value );
 	int m_iSpriteTexture;	// Don't save, precache
 };
+
+#define SF_REPEL_PARACHUTE		32
 
 LINK_ENTITY_TO_CLASS( monster_grunt_repel, CHGruntRepel )
 
@@ -2390,6 +2470,26 @@ void CHGruntRepel::RepelUse( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_
 	// UNDONE: position?
 	pGrunt->m_vecLastPosition = tr.vecEndPos;
 
+	//
+	// Fix trigger condition targets.
+	//
+	pGrunt->m_iszTriggerTarget = m_iszTriggerTarget;
+	pGrunt->m_iTriggerCondition = m_iTriggerCondition;
+
+	if( FBitSet( pev->spawnflags, SF_MONSTER_FADECORPSE ) )
+		SetBits( pGrunt->pev->spawnflags, SF_MONSTER_FADECORPSE );
+
+	// If this is a parachuted grunt, set parachute
+	// bodygroup visible.
+	if( pev->spawnflags & SF_REPEL_PARACHUTE )
+	{
+		pGrunt->SetBodygroup( PARACHUTE_GROUP, PARACHUTE_ON );
+
+		// Do not spawn beam. Return.
+		UTIL_Remove( this );
+		return;
+	}
+
 	CBeam *pBeam = CBeam::BeamCreate( "sprites/rope.spr", 10 );
 	pBeam->PointEntInit( pev->origin + Vector( 0, 0, 112 ), pGrunt->entindex() );
 	pBeam->SetFlags( BEAM_FSOLID );
@@ -2406,8 +2506,13 @@ void CHGruntRepel::RepelUse( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_
 class CDeadHGrunt : public CBaseMonster
 {
 public:
-	void Spawn( void );
-	int Classify( void ) { return CLASS_HUMAN_MILITARY; }
+	void Spawn();
+	int Classify()
+	{
+		if( FBitSet( pev->spawnflags, SF_HGRUNT_ZSOLDIER ) )
+			return CLASS_ALIEN_MONSTER;
+		return CLASS_HUMAN_MILITARY;
+	}
 
 	void KeyValue( KeyValueData *pkvd );
 
@@ -2435,8 +2540,25 @@ LINK_ENTITY_TO_CLASS( monster_hgrunt_dead, CDeadHGrunt )
 //=========================================================
 void CDeadHGrunt::Spawn( void )
 {
-	PRECACHE_MODEL( "models/hgrunt.mdl" );
-	SET_MODEL( ENT( pev ), "models/hgrunt.mdl" );
+	// If this is a zombie soldier with a regular grunt model,
+	// switch to appropriate model.
+	if( !pev->model )
+	{
+		if( pev->spawnflags & SF_HGRUNT_ZSOLDIER )
+		{
+			pev->model = MAKE_STRING( "models/zgrunt.mdl" );
+		}
+		//
+		// Pick regular grunt model.
+		//
+		else
+		{
+			pev->model = MAKE_STRING( "models/hgrunt.mdl" );
+		}
+	}
+	// Set new model.
+	PRECACHE_MODEL( STRING( pev->model ) );
+	SET_MODEL( ENT( pev ), STRING( pev->model ) );
 
 	pev->effects		= 0;
 	pev->yaw_speed		= 8;

@@ -266,6 +266,7 @@ extern void			UTIL_ShowMessage		( const char *pString, CBaseEntity *pPlayer );
 extern void			UTIL_ShowMessageAll		( const char *pString );
 extern void			UTIL_ScreenFadeAll		( const Vector &color, float fadeTime, float holdTime, int alpha, int flags );
 extern void			UTIL_ScreenFade			( CBaseEntity *pEntity, const Vector &color, float fadeTime, float fadeHold, int alpha, int flags );
+extern void			UTIL_ScreenOverlay		( CBaseEntity *pEntity, int effectId, int alpha, float fadeInTime, float holdTime, float fadeOutTime, int pulseAlpha = 0, int pulseCount = 0, float pulse1Time = 0.0f, float pulse2Time = 0.0f, float pulseDuration = 0.0f );
 
 typedef enum
 {
@@ -464,7 +465,8 @@ extern DLL_GLOBAL const Vector g_vecZero;
 #define SF_BREAK_TRIGGER_ONLY	1// may only be broken by trigger
 #define	SF_BREAK_TOUCH			2// can be 'crashed through' by running player (plate glass)
 #define SF_BREAK_PRESSURE		4// can be broken by a player standing on it
-#define SF_BREAK_CROWBAR		256// instant break if hit with crowbar
+#define SF_BREAK_MELEE		256// instant break if hit with melee
+#define SF_BREAK_CROWBAR	SF_BREAK_MELEE // compatibility with old code/docs
 
 // func_pushable (it's also func_breakable, so don't collide with those flags)
 #define SF_PUSH_BREAKABLE		128

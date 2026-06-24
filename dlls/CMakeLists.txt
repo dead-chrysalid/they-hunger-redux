@@ -44,7 +44,22 @@ else()
 	add_definitions(-D_CRT_SECURE_NO_WARNINGS -D_CRT_NONSTDC_NO_DEPRECATE)
 endif()
 
-set (SVDLL_SOURCES
+set (SVDLL_SOURCES 
+	hunger/ap9.cpp
+	hunger/babykelly.cpp
+	hunger/boss.cpp
+	hunger/chaingun.cpp
+	hunger/chicken.cpp
+	hunger/civilian.cpp
+	hunger/cyberfranklin.cpp
+	hunger/hand.cpp
+	hunger/syringe.cpp
+	hunger/megasquid.cpp
+	hunger/shovel.cpp
+	hunger/sniper.cpp
+	hunger/taurus.cpp
+	hunger/tfcsniper.cpp
+	hunger/zombiebull.cpp
 	agrunt.cpp
 	airtank.cpp
 	aflock.cpp
@@ -63,11 +78,11 @@ set (SVDLL_SOURCES
 	combat.cpp
 	controller.cpp
 	crossbow.cpp
-	crowbar.cpp
+	umbrella.cpp
 	defaultai.cpp
 	doors.cpp
 	effects.cpp
-	egon.cpp
+	chainsaw.cpp
 	explode.cpp
 	flyingmonster.cpp
 	func_break.cpp
@@ -92,7 +107,7 @@ set (SVDLL_SOURCES
 	healthkit.cpp
 	hgrunt.cpp
 	hornet.cpp
-	hornetgun.cpp
+#	hornetgun.cpp
 	houndeye.cpp
 	ichthyosaur.cpp
 	islave.cpp
@@ -165,7 +180,7 @@ else()
 		../external/openbsd/strlcat.c)
 endif()
 
-include_directories (. wpn_shared ../common ../engine ../pm_shared ../game_shared ../public)
+include_directories (. hunger wpn_shared ../common ../engine ../pm_shared ../game_shared ../public)
 
 if(MSVC)
 	set(SVDLL_SOURCES
@@ -200,6 +215,14 @@ endif()
 set_target_postfix_with_name(${SVDLL_LIBRARY} ${SVDLL_NAME})
 
 set_property(TARGET ${SVDLL_LIBRARY} PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+
+if(WIN32)
+	set_property(TARGET ${SVDLL_LIBRARY} PROPERTY RUNTIME_OUTPUT_DIRECTORY "D:/Games/Xash3d/StillHunger/dlls")
+	set_property(TARGET ${SVDLL_LIBRARY} PROPERTY RUNTIME_OUTPUT_DIRECTORY_DEBUG "D:/Games/Xash3d/StillHunger/dlls")
+	set_property(TARGET ${SVDLL_LIBRARY} PROPERTY RUNTIME_OUTPUT_DIRECTORY_RELEASE "D:/Games/Xash3d/StillHunger/dlls")
+	set_property(TARGET ${SVDLL_LIBRARY} PROPERTY RUNTIME_OUTPUT_DIRECTORY_RELWITHDEBINFO "D:/Games/Xash3d/StillHunger/dlls")
+	set_property(TARGET ${SVDLL_LIBRARY} PROPERTY RUNTIME_OUTPUT_DIRECTORY_MINSIZEREL "D:/Games/Xash3d/StillHunger/dlls")
+endif()
 
 if(HAVE_LTO)
 	set_property(TARGET ${SVDLL_LIBRARY} PROPERTY INTERPROCEDURAL_OPTIMIZATION TRUE)

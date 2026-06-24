@@ -28,4 +28,7 @@ char PM_FindTextureType( char *name );
 #define OBS_IN_EYE			4
 #define OBS_MAP_FREE			5
 #define OBS_MAP_CHASE			6
+
+// Player movement flags passed through playermove iuser4.
+#define PM_PLAYER_DISABLE_SPRINT	( 1 << 0 )
 #endif//PM_SHARED_H

@@ -24,6 +24,13 @@
 #include	"monsters.h"
 #include	"schedule.h"
 
+//
+// Spawn Flags
+//
+#define SF_ZOMBIE_FASTMODE	1024
+
+#define ZOMBIE_WORD_LENGTH	(sizeof("zombie")-1)
+
 //=========================================================
 // Monster's Anim Events Go Here
 //=========================================================
@@ -36,19 +43,19 @@
 class CZombie : public CBaseMonster
 {
 public:
-	void Spawn( void );
-	void Precache( void );
-	void SetYawSpeed( void );
-	int Classify( void );
+	void Spawn();
+	void Precache();
+	void SetYawSpeed();
+	int Classify();
 	void HandleAnimEvent( MonsterEvent_t *pEvent );
-	int IgnoreConditions( void );
+	int IgnoreConditions();
 
 	float m_flNextFlinch;
 
-	void PainSound( void );
-	void AlertSound( void );
-	void IdleSound( void );
-	void AttackSound( void );
+	void PainSound();
+	void AlertSound();
+	void IdleSound();
+	void AttackSound();
 
 	static const char *pAttackSounds[];
 	static const char *pIdleSounds[];
@@ -57,10 +64,17 @@ public:
 	static const char *pAttackHitSounds[];
 	static const char *pAttackMissSounds[];
 
+	string_t szCustomAttackSounds[2];
+	string_t szCustomIdleSounds[4];
+	string_t szCustomAlertSounds[3];
+	string_t szCustomPainSounds[2];
+
 	// No range attacks
 	BOOL CheckRangeAttack1( float flDot, float flDist ) { return FALSE; }
 	BOOL CheckRangeAttack2( float flDot, float flDist ) { return FALSE; }
 	int TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, float flDamage, int bitsDamageType );
+
+	void RunAI();
 };
 
 LINK_ENTITY_TO_CLASS( monster_zombie, CZombie )
@@ -151,33 +165,63 @@ int CZombie::TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, float 
 
 void CZombie::PainSound( void )
 {
-	int pitch = 95 + RANDOM_LONG( 0, 9 );
-
 	if( RANDOM_LONG( 0, 5 ) < 2 )
-		EMIT_SOUND_DYN( ENT( pev ), CHAN_VOICE, RANDOM_SOUND_ARRAY( pPainSounds ), 1.0, ATTN_NORM, 0, pitch );
+	{
+		const char *pszSound;
+		int pitch = 95 + RANDOM_LONG( 0, 9 );
+		int iRand = RANDOM_LONG( 0, ARRAYSIZE( pPainSounds ) - 1 );
+
+		if( pev->message )
+			pszSound = STRING( szCustomPainSounds[iRand] );
+		else
+			pszSound = pPainSounds[iRand];
+
+		EMIT_SOUND_DYN( ENT( pev ), CHAN_VOICE, pszSound, 1.0, ATTN_NORM, 0, pitch );
+	}
 }
 
 void CZombie::AlertSound( void )
 {
+	const char *pszSound;
 	int pitch = 95 + RANDOM_LONG( 0, 9 );
+	int iRand = RANDOM_LONG( 0, ARRAYSIZE( pAlertSounds ) - 1 );
 
-	EMIT_SOUND_DYN( ENT( pev ), CHAN_VOICE, RANDOM_SOUND_ARRAY( pAlertSounds ), 1.0, ATTN_NORM, 0, pitch );
+	if( pev->message )
+		pszSound = STRING( szCustomAlertSounds[iRand] );
+	else
+		pszSound = pAlertSounds[iRand];
+
+	EMIT_SOUND_DYN( ENT( pev ), CHAN_VOICE, pszSound, 1.0, ATTN_NORM, 0, pitch );
 }
 
 void CZombie::IdleSound( void )
 {
+	const char *pszSound;
 	int pitch = 95 + RANDOM_LONG( 0, 9 );
+	int iRand = RANDOM_LONG( 0, ARRAYSIZE( pIdleSounds ) - 1 );
 
 	// Play a random idle sound
-	EMIT_SOUND_DYN( ENT( pev ), CHAN_VOICE, RANDOM_SOUND_ARRAY( pIdleSounds ), 1.0, ATTN_NORM, 0, pitch );
+	if( pev->message )
+		pszSound = STRING( szCustomIdleSounds[iRand] );
+	else
+		pszSound = pIdleSounds[iRand];
+
+	EMIT_SOUND_DYN( ENT( pev ), CHAN_VOICE, pszSound, 1.0, ATTN_NORM, 0, pitch );
 }
 
 void CZombie::AttackSound( void )
 {
-	int pitch = 95 + RANDOM_LONG( 0, 9 );
+	const char *pszSound;
+	int pitch = 100 + RANDOM_LONG( -5, 5 );
+	int iRand = RANDOM_LONG( 0, ARRAYSIZE( pAttackSounds ) - 1 );
 
 	// Play a random attack sound
-	EMIT_SOUND_DYN( ENT( pev ), CHAN_VOICE, RANDOM_SOUND_ARRAY( pAttackSounds ), 1.0, ATTN_NORM, 0, pitch );
+	if( pev->message )
+		pszSound = STRING( szCustomAttackSounds[iRand] );
+	else
+		pszSound = pAttackSounds[iRand];
+
+	EMIT_SOUND_DYN( ENT( pev ), CHAN_VOICE, pszSound, 1.0, ATTN_NORM, 0, pitch );
 }
 
 //=========================================================
@@ -266,13 +310,19 @@ void CZombie::Spawn()
 {
 	Precache();
 
-	SET_MODEL( ENT( pev ), "models/zombie.mdl" );
+	if( !pev->model )
+	{
+		pev->model = MAKE_STRING( "models/zombie.mdl" );
+	}
+
+	SET_MODEL( ENT( pev ), STRING( pev->model ) );
 	UTIL_SetSize( pev, VEC_HUMAN_HULL_MIN, VEC_HUMAN_HULL_MAX );
 
 	pev->solid		= SOLID_SLIDEBOX;
 	pev->movetype		= MOVETYPE_STEP;
-	m_bloodColor		= BLOOD_COLOR_GREEN;
-	pev->health		= gSkillData.zombieHealth;
+	m_bloodColor		= BLOOD_COLOR_RED;
+	if( !pev->health )
+		pev->health	= gSkillData.zombieHealth;
 	pev->view_ofs		= VEC_VIEW;// position of the eyes relative to monster's origin.
 	m_flFieldOfView		= 0.5;// indicates the width of this monster's forward view cone ( as a dotproduct result )
 	m_MonsterState		= MONSTERSTATE_NONE;
@@ -286,20 +336,62 @@ void CZombie::Spawn()
 //=========================================================
 void CZombie::Precache()
 {
-	PRECACHE_MODEL( "models/zombie.mdl" );
+	size_t i;
+
+	// Mapper can customize zombie's models and sounds
+	PRECACHE_MODEL( pev->model ? STRING( pev->model ) : "models/zombie.mdl" );
 
 	PRECACHE_SOUND_ARRAY( pAttackHitSounds );
-	PRECACHE_SOUND_ARRAY( pAttackMissSounds );
-	PRECACHE_SOUND_ARRAY( pAttackSounds );
-	PRECACHE_SOUND_ARRAY( pIdleSounds );
-	PRECACHE_SOUND_ARRAY( pAlertSounds );
-	PRECACHE_SOUND_ARRAY( pPainSounds );
+        PRECACHE_SOUND_ARRAY( pAttackMissSounds );
+
+	if( pev->message )
+	{
+		char szSound[256];
+		size_t i, len;
+
+		strcpy( szSound, STRING( pev->message ) );
+		len = strlen(szSound);
+
+		for( i = 0; i < ARRAYSIZE( pAttackSounds ); i++ )
+		{
+			strcpy( &szSound[len], pAttackSounds[i] + ZOMBIE_WORD_LENGTH );
+			szCustomAttackSounds[i] = ALLOC_STRING( szSound );
+			PRECACHE_SOUND( STRING( szCustomAttackSounds[i] ) );
+		}
+
+		for( i = 0; i < ARRAYSIZE( pIdleSounds ); i++ )
+		{
+			strcpy( &szSound[len], pIdleSounds[i] + ZOMBIE_WORD_LENGTH );
+			szCustomIdleSounds[i] = ALLOC_STRING( szSound );
+			PRECACHE_SOUND( STRING( szCustomIdleSounds[i] ) );
+		}
+
+		for( i = 0; i < ARRAYSIZE( pAlertSounds ); i++ )
+		{
+			strcpy( &szSound[len], pAlertSounds[i] + ZOMBIE_WORD_LENGTH );
+			szCustomAlertSounds[i] = ALLOC_STRING( szSound );
+			PRECACHE_SOUND( STRING( szCustomAlertSounds[i] ) );
+		}
+
+		for( i = 0; i < ARRAYSIZE( pPainSounds ); i++ )
+		{
+			strcpy( &szSound[len], pPainSounds[i] + ZOMBIE_WORD_LENGTH );
+			szCustomPainSounds[i] = ALLOC_STRING( szSound );
+			PRECACHE_SOUND( STRING( szCustomPainSounds[i] ) );
+		}
+	}
+	else
+	{
+		PRECACHE_SOUND_ARRAY( pAttackSounds );
+		PRECACHE_SOUND_ARRAY( pIdleSounds );
+		PRECACHE_SOUND_ARRAY( pAlertSounds );
+		PRECACHE_SOUND_ARRAY( pPainSounds );
+	}
 }
 
 //=========================================================
 // AI Schedules Specific to this monster
 //=========================================================
-
 int CZombie::IgnoreConditions( void )
 {
 	int iIgnore = CBaseMonster::IgnoreConditions();
@@ -322,4 +414,22 @@ int CZombie::IgnoreConditions( void )
 	}
 
 	return iIgnore;
+}
+
+//========================================================
+// RunAI - overridden for zombie because there are things
+// that need to be checked every think.
+//========================================================
+void CZombie::RunAI( void )
+{
+	// first, do base class stuff
+	CBaseMonster::RunAI();
+
+	if( pev->spawnflags & SF_ZOMBIE_FASTMODE )
+	{
+		if( m_Activity == ACT_WALK )
+		{
+			pev->framerate = 1.5;
+		}
+	}
 }

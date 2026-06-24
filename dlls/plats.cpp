@@ -1052,6 +1052,7 @@ void CFuncTrackTrain::StopSound( void )
 	// if sound playing, stop it
 	if( m_soundPlaying && pev->noise )
 	{
+		const char *pszSound = 0;
 		unsigned short us_encode;
 		unsigned short us_sound  = ( (unsigned short)( m_sounds ) & 0x0007 ) << 12;
 
@@ -1062,7 +1063,35 @@ void CFuncTrackTrain::StopSound( void )
 		/*
 		STOP_SOUND( ENT( pev ), CHAN_STATIC, STRING( pev->noise ) );
 		*/
-		EMIT_SOUND_DYN( ENT( pev ), CHAN_ITEM, "plats/ttrain_brake1.wav", m_flVolume, ATTN_NORM, 0, 100 );
+
+		if( FBitSet( pev->spawnflags, SF_TRACKTRAIN_TH_SOUNDS ) )
+		{
+			switch( m_sounds )
+			{
+			default:
+				// no sound
+				break;
+			case 2:
+				pszSound = "plats/ttrain_brake2.wav";
+				break;
+			case 3:
+				pszSound = "plats/ttrain_brake3.wav";
+				break;
+			case 4:
+				pszSound = "plats/ttrain_brake4.wav";
+				break;
+			case 5:
+				pszSound = "plats/ttrain_brake6.wav";
+				break;
+			case 6:
+				pszSound = "plats/ttrain_brake7.wav";
+				break;
+			}
+		}
+
+		if( !pszSound )
+			pszSound = "plats/ttrain_brake1.wav";
+		EMIT_SOUND_DYN( ENT( pev ), CHAN_ITEM, pszSound, m_flVolume, ATTN_NORM, 0, 100 );
 	}
 
 	m_soundPlaying = 0;
@@ -1083,7 +1112,37 @@ void CFuncTrackTrain::UpdateSound( void )
 	if( !m_soundPlaying )
 	{
 		// play startup sound for train
-		EMIT_SOUND_DYN( ENT( pev ), CHAN_ITEM, "plats/ttrain_start1.wav", m_flVolume, ATTN_NORM, 0, 100 );
+		const char *pszSound = 0;
+
+		if( FBitSet( pev->spawnflags, SF_TRACKTRAIN_TH_SOUNDS ) )
+		{
+			switch( m_sounds )
+			{
+			default:
+				// no sound
+				break;
+			case 2:
+				pszSound = "plats/ttrain_start2.wav";
+				break;
+			case 3:
+				pszSound = "plats/ttrain_start3.wav";
+				break;
+			case 4:
+				pszSound = "plats/ttrain_start4.wav";
+				break;
+			case 5:
+				pszSound = "plats/ttrain_start6.wav";
+				break;
+			case 6:
+				pszSound = "plats/ttrain_start7.wav";
+				break;
+			}
+		}
+
+		if( !pszSound )
+			pszSound = "plats/ttrain_brake1.wav";
+
+		EMIT_SOUND_DYN( ENT( pev ), CHAN_ITEM, pszSound, m_flVolume, ATTN_NORM, 0, 100 );
 		EMIT_SOUND_DYN( ENT( pev ), CHAN_STATIC, STRING( pev->noise ), m_flVolume, ATTN_NORM, 0, (int)flpitch );
 		m_soundPlaying = 1;
 	} 
@@ -1470,10 +1529,45 @@ void CFuncTrackTrain::Spawn( void )
 
 void CFuncTrackTrain::Precache( void )
 {
-	const char *pszSound;
+	const char *pszSound, *pszSoundUse = 0, *pszSoundBrake = 0, *pszSoundStart = 0;
 
 	if( m_flVolume == 0.0f )
 		m_flVolume = 1.0f;
+
+	if( FBitSet( pev->spawnflags, SF_TRACKTRAIN_TH_SOUNDS ) )
+	{
+		switch( m_sounds )
+		{
+		default:
+			// no sound
+			break;
+		case 2:
+			pszSoundUse = "plats/train_use2.wav";
+			pszSoundBrake = "plats/ttrain_brake2.wav";
+			pszSoundStart = "plats/ttrain_start2.wav";
+			break;
+		case 3:
+			pszSoundUse = "plats/train_use3.wav";
+			pszSoundBrake = "plats/ttrain_brake3.wav";
+			pszSoundStart = "plats/ttrain_start3.wav";
+			break;
+		case 4:
+			pszSoundUse = "plats/train_use4.wav";
+			pszSoundBrake = "plats/ttrain_brake4.wav";
+			pszSoundStart = "plats/ttrain_start4.wav";
+			break;
+		case 5:
+			pszSoundUse = "plats/train_use6.wav";
+			pszSoundBrake = "plats/ttrain_brake6.wav";
+			pszSoundStart = "plats/ttrain_start6.wav";
+			break;
+		case 6:
+			pszSoundUse = "plats/train_use7.wav";
+			pszSoundBrake = "plats/ttrain_brake7.wav";
+			pszSoundStart = "plats/ttrain_start7.wav";
+			break;
+		}
+	}
 
 	switch( m_sounds )
 	{
@@ -1509,8 +1603,16 @@ void CFuncTrackTrain::Precache( void )
 	else
 		pev->noise = 0;
 
-	PRECACHE_SOUND( "plats/ttrain_brake1.wav" );
-	PRECACHE_SOUND( "plats/ttrain_start1.wav" );
+	if( pszSoundUse )
+		PRECACHE_SOUND( pszSoundUse );
+
+	if( !pszSoundBrake )
+	{
+		pszSoundBrake = "plats/ttrain_brake1.wav";
+		pszSoundStart = "plats/ttrain_start1.wav";
+	}
+	PRECACHE_SOUND( pszSoundBrake );
+	PRECACHE_SOUND( pszSoundStart );
 
 	m_usAdjustPitch = PRECACHE_EVENT( 1, "events/train.sc" );
 }

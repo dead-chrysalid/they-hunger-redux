@@ -30,11 +30,12 @@
 #include "cl_dll.h"
 #include "ammo.h"
 #include "cvardef.h"
+#include "hud_effects_shared.h"
 
 #define DHN_DRAWZERO 1
 #define DHN_2DIGITS  2
 #define DHN_3DIGITS  4
-#define MIN_ALPHA	 100	
+#define MIN_ALPHA	 200	
 
 #define		HUDELEM_ACTIVE	1
 
@@ -104,6 +105,8 @@ struct HUDLIST
 class CHudAmmo : public CHudBase
 {
 public:
+	enum { WEAPON_SELECT_AMMO_COUNT_FRAMES = 14 };
+
 	int Init( void );
 	int VidInit( void );
 	int Draw( float flTime );
@@ -117,6 +120,10 @@ public:
 	int MsgFunc_WeapPickup( const char *pszName, int iSize, void *pbuf );
 	int MsgFunc_ItemPickup( const char *pszName, int iSize, void *pbuf );
 	int MsgFunc_HideWeapon( const char *pszName, int iSize, void *pbuf );
+	void NotifyWeaponFired( int iWeaponId, float flPreShotSpread, float flPostShotSpread );
+	void DrawCrosshairOverlay( void );
+	int GetCrosshairLeafSpriteIndex( void ) const { return m_HUD_crosshairLeaf; }
+	int GetCrosshairDotSpriteIndex( void ) const { return m_HUD_crosshairDot; }
 
 	void SlotInput( int iSlot );
 	void _cdecl UserCmd_Slot1( void );
@@ -134,11 +141,29 @@ public:
 	void _cdecl UserCmd_PrevWeapon( void );
 
 private:
+	void UpdateWeaponSpread( int iWeaponId, float flNow );
+	float GetWeaponSpread( int iWeaponId, float flNow );
 	float m_fFade;
 	RGBA  m_rgba;
 	WEAPON *m_pWeapon;
 	int m_HUD_bucket0;
+	int m_HUD_buckets[MAX_WEAPON_SLOTS];
+	int m_HUD_bucketBelt;
 	int m_HUD_selection;
+	int m_HUD_weaponSlotBg;
+	int m_HUD_weaponSelectNoAmmo;
+	int m_HUD_bucketTop;
+	int m_HUD_bucketBottom;
+	int m_HUD_crosshairLeaf;
+	int m_HUD_crosshairDot;
+	int m_HUD_ammoCounterBackground;
+	int m_HUD_ammoCounterDigits[10];
+	int m_HUD_weaponSelectAmmoCounts[WEAPON_SELECT_AMMO_COUNT_FRAMES];
+
+	HSPRITE m_hDot;
+	wrect_t m_rcDot;
+	float m_flSpreadBase[MAX_WEAPONS];
+	float m_flSpreadLastUpdate[MAX_WEAPONS];
 };
 
 //
@@ -407,6 +432,7 @@ public:
 	void Reset( void );
 	int MsgFunc_Flashlight( const char *pszName,  int iSize, void *pbuf );
 	int MsgFunc_FlashBat( const char *pszName,  int iSize, void *pbuf );
+	bool IsOn( void ) const { return m_fOn != 0; }
 
 private:
 	HSPRITE m_hSprite1;
@@ -495,7 +521,7 @@ private:
 //
 //-----------------------------------------------------
 //
-#define MAX_SPRITE_NAME_LENGTH	24
+#define MAX_SPRITE_NAME_LENGTH	64
 
 class CHudStatusIcons : public CHudBase
 {
@@ -532,6 +558,47 @@ private:
 //
 //-----------------------------------------------------
 //
+class CHudScreenOverlays
+{
+public:
+	CHudScreenOverlays();
+	int Init( void );
+	int VidInit( void );
+	void Reset( void );
+	void TriggerOverlay( int effectId, int alpha, float fadeInTime, float holdTime, float fadeOutTime, int pulseAlpha = 0, int pulseCount = 0, float pulse1Time = 0.0f, float pulse2Time = 0.0f, float pulseDuration = 0.0f );
+	int DrawTopmost( float flTime );
+
+private:
+	enum
+	{
+		MAX_ACTIVE_OVERLAYS = 4
+	};
+
+	typedef struct
+	{
+		int effectId;
+		int alpha;
+		float startTime;
+		float fadeInTime;
+		float holdTime;
+		float fadeOutTime;
+		int pulseAlpha;
+		int pulseCount;
+		float pulseTimes[2];
+		float pulseDuration;
+	} screen_overlay_t;
+
+	bool IsOverlayActive( const screen_overlay_t& overlay, float flTime ) const;
+	int GetSpriteForEffect( int effectId ) const;
+
+	screen_overlay_t m_Overlays[MAX_ACTIVE_OVERLAYS];
+	int m_iBloodOverlay;
+	int m_iVeinsOverlay;
+};
+
+//
+//-----------------------------------------------------
+//
 class CHud
 {
 private:
@@ -541,6 +608,7 @@ private:
 	client_sprite_t				*m_pSpriteList;
 	int							m_iSpriteCount;
 	int							m_iSpriteCountAllRes;
+	wrect_t						m_rcMissingSprite;
 	float						m_flMouseSensitivity;
 	int							m_iConcussionEffect; 
 
@@ -549,6 +617,11 @@ public:
 	float m_flTime;	   // the current client time
 	float m_fOldTime;  // the time at which the HUD was last redrawn
 	double m_flTimeDelta; // the difference between flTime and fOldTime
+	float m_flHitMarkerTime;
+	int m_iLastHitGroup;
+	int m_iLastHitHpPercent;
+	int m_iLastHitFlags;
+	float m_flHitMarkerAlpha; // Current alpha state for smooth transitions
 	Vector	m_vecOrigin;
 	Vector	m_vecAngles;
 	int		m_iKeyBits;
@@ -557,10 +630,13 @@ public:
 	int		m_Teamplay;
 	int		m_iRes;
 	int		m_iMaxRes;
+	int		m_HUD_hitmarkers[4];
 	int		m_iHudNumbersYOffset;
 	cvar_t  *m_pCvarStealMouse;
 	cvar_t	*m_pCvarDraw;
 	cvar_t  *m_pAllowHD;
+	cvar_t  *m_pCvarHitMarker;
+	cvar_t  *m_pCvarHitLogs;
 
 	int m_iFontHeight;
 	int DrawHudNumber( int x, int y, int iFlags, int iNumber, int r, int g, int b );
@@ -570,12 +646,20 @@ public:
 	int GetNumWidth( int iNumber, int iFlags );
 	int DrawHudStringLen( const char *szIt );
 	void DrawDarkRectangle( int x, int y, int wide, int tall );
+	int GetSpriteLogicalWidth( int index ) const;
+	int GetSpriteLogicalHeight( int index ) const;
+	bool GetSpritePreserveColor( int index ) const;
+	void DrawSprite( int index, int x, int y, int r, int g, int b, int a = 255 );
+	void DrawSpriteScaled( int index, int x, int y, int width, int height, int r, int g, int b, int a = 255 );
+	void DrawSpriteTransformed( int index, int x, int y, int width, int height, int flags, int r, int g, int b, int a = 255 );
 
 private:
 	// the memory for these arrays are allocated in the first call to CHud::VidInit(), when the hud.txt and associated sprites are loaded.
 	// freed in ~CHud()
 	HSPRITE *m_rghSprites;	/*[HUD_SPRITE_COUNT]*/			// the sprites loaded from hud.txt
 	wrect_t *m_rgrcRects;	/*[HUD_SPRITE_COUNT]*/
+	wrect_t *m_rgrcLogicalRects;	/*[HUD_SPRITE_COUNT]*/
+	int *m_rgiSpritePreserveColor;	/*[HUD_SPRITE_COUNT]*/
 	char *m_rgszSpriteNames; /*[HUD_SPRITE_COUNT][MAX_SPRITE_NAME_LENGTH]*/
 
 	struct cvar_s *default_fov;
@@ -587,7 +671,16 @@ public:
 
 	wrect_t& GetSpriteRect( int index )
 	{
+		if( index < 0 || index >= m_iSpriteCount || !m_rgrcRects )
+			return m_rcMissingSprite;
 		return m_rgrcRects[index];
+	}
+
+	wrect_t& GetSpriteLogicalRect( int index )
+	{
+		if( index < 0 || index >= m_iSpriteCount || !m_rgrcLogicalRects )
+			return m_rcMissingSprite;
+		return m_rgrcLogicalRects[index];
 	}
 
 	inline bool IsHL25( void )
@@ -614,6 +707,7 @@ public:
 	CHudAmmoSecondary	m_AmmoSecondary;
 	CHudTextMessage m_TextMessage;
 	CHudStatusIcons m_StatusIcons;
+	CHudScreenOverlays m_ScreenOverlays;
 #if !USE_VGUI || USE_NOVGUI_SCOREBOARD
 	CHudScoreboard	m_Scoreboard;
 #endif
@@ -627,7 +721,18 @@ public:
 	int Redraw( float flTime, int intermission );
 	int UpdateClientData( client_data_t *cdata, float time );
 
-	CHud() : m_iSpriteCount(0), m_pHudList(NULL) {}  
+	CHud() : m_iSpriteCount(0), m_iSpriteCountAllRes(0), m_pHudList(NULL)
+	{
+		memset( &m_rcMissingSprite, 0, sizeof( m_rcMissingSprite ) );
+		m_rghSprites = NULL;
+		m_rgrcRects = NULL;
+		m_rgrcLogicalRects = NULL;
+		m_rgiSpritePreserveColor = NULL;
+		m_rgszSpriteNames = NULL;
+		m_pSpriteList = NULL;
+		for( int i = 0; i < 4; ++i )
+			m_HUD_hitmarkers[i] = -1;
+	}
 	~CHud();			// destructor, frees allocated memory
 
 	// user messages
@@ -639,6 +744,8 @@ public:
 	void _cdecl MsgFunc_ViewMode( const char *pszName, int iSize, void *pbuf );
 	int _cdecl MsgFunc_SetFOV( const char *pszName,  int iSize, void *pbuf );
 	int  _cdecl MsgFunc_Concuss( const char *pszName, int iSize, void *pbuf );
+	int _cdecl MsgFunc_HitMarker( const char *pszName, int iSize, void *pbuf );
+	int _cdecl MsgFunc_ScreenOverlay( const char *pszName, int iSize, void *pbuf );
 
 	// Screen information
 	SCREENINFO	m_scrinfo;

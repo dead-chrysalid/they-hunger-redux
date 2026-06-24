@@ -224,8 +224,8 @@ void CGameRules::RefreshSkillData ( void )
 
 	// PLAYER WEAPONS
 
-	// Crowbar whack
-	gSkillData.plrDmgCrowbar = GetSkillCvar( "sk_plr_crowbar" );
+	// Melee whack
+	gSkillData.plrDmgMelee = GetSkillCvar( "sk_plr_crowbar" );
 
 	// Glock Round
 	gSkillData.plrDmg9MM = GetSkillCvar( "sk_plr_9mm_bullet" );
@@ -251,10 +251,6 @@ void CGameRules::RefreshSkillData ( void )
 
 	// Gauss gun
 	gSkillData.plrDmgGauss = GetSkillCvar( "sk_plr_gauss" );
-
-	// Egon Gun
-	gSkillData.plrDmgEgonNarrow = GetSkillCvar( "sk_plr_egon_narrow" );
-	gSkillData.plrDmgEgonWide = GetSkillCvar( "sk_plr_egon_wide" );
 
 	// Hand Grendade
 	gSkillData.plrDmgHandGrenade = GetSkillCvar( "sk_plr_hand_grenade" );

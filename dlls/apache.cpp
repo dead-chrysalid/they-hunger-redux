@@ -21,73 +21,12 @@
 #include "weapons.h"
 #include "nodes.h"
 #include "effects.h"
+#include "apache.h"
 
 extern DLL_GLOBAL int		g_iSkillLevel;
 
 #define SF_WAITFORTRIGGER	(0x04 | 0x40) // UNDONE: Fix!
 #define SF_NOWRECKAGE		0x08
-
-class CApache : public CBaseMonster
-{
-	int Save( CSave &save );
-	int Restore( CRestore &restore );
-	static	TYPEDESCRIPTION m_SaveData[];
-
-	void Spawn( void );
-	void Precache( void );
-	int Classify( void ) { return CLASS_HUMAN_MILITARY; };
-	int BloodColor( void ) { return DONT_BLEED; }
-	void Killed( entvars_t *pevAttacker, int iGib );
-	void GibMonster( void );
-
-	void SetObjectCollisionBox( void )
-	{
-		pev->absmin = pev->origin + Vector( -300.0f, -300.0f, -172.0f );
-		pev->absmax = pev->origin + Vector( 300.0f, 300.0f, 8.0f );
-	}
-
-	void EXPORT HuntThink( void );
-	void EXPORT FlyTouch( CBaseEntity *pOther );
-	void EXPORT CrashTouch( CBaseEntity *pOther );
-	void EXPORT DyingThink( void );
-	void EXPORT StartupUse( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE useType, float value );
-	void EXPORT NullThink( void );
-
-	void ShowDamage( void );
-	void Flight( void );
-	void FireRocket( void );
-	BOOL FireGun( void );
-
-	int  TakeDamage( entvars_t* pevInflictor, entvars_t* pevAttacker, float flDamage, int bitsDamageType );
-	void TraceAttack( entvars_t *pevAttacker, float flDamage, Vector vecDir, TraceResult *ptr, int bitsDamageType );
-
-	int m_iRockets;
-	float m_flForce;
-	float m_flNextRocket;
-
-	Vector m_vecTarget;
-	Vector m_posTarget;
-
-	Vector m_vecDesired;
-	Vector m_posDesired;
-
-	Vector m_vecGoal;
-
-	Vector m_angGun;
-	float m_flLastSeen;
-	float m_flPrevSeen;
-
-	int m_iSoundState; // don't save this
-
-	int m_iSpriteTexture;
-	int m_iExplode;
-	int m_iBodyGibs;
-
-	float m_flGoalSpeed;
-
-	int m_iDoSmokePuff;
-	CBeam *m_pBeam;
-};
 
 LINK_ENTITY_TO_CLASS( monster_apache, CApache )
 
@@ -111,6 +50,7 @@ TYPEDESCRIPTION	CApache::m_SaveData[] =
 	DEFINE_FIELD( CApache, m_pBeam, FIELD_CLASSPTR ),
 	DEFINE_FIELD( CApache, m_flGoalSpeed, FIELD_FLOAT ),
 	DEFINE_FIELD( CApache, m_iDoSmokePuff, FIELD_INTEGER ),
+	DEFINE_FIELD( CApache, m_iShots, FIELD_INTEGER ),
 };
 
 IMPLEMENT_SAVERESTORE( CApache, CBaseMonster )
@@ -122,13 +62,14 @@ void CApache::Spawn( void )
 	pev->movetype = MOVETYPE_FLY;
 	pev->solid = SOLID_BBOX;
 
-	SET_MODEL( ENT( pev ), "models/apache.mdl" );
+	SET_MODEL( ENT( pev ), pev->model ? STRING( pev->model ) : "models/apache.mdl" );
 	UTIL_SetSize( pev, Vector( -32.0f, -32.0f, -64.0f ), Vector( 32.0f, 32.0f, 0.0f ) );
 	UTIL_SetOrigin( pev, pev->origin );
 
 	pev->flags |= FL_MONSTER;
 	pev->takedamage = DAMAGE_AIM;
-	pev->health = gSkillData.apacheHealth;
+	if( !pev->health )
+		pev->health = gSkillData.apacheHealth;
 
 	m_flFieldOfView = -0.707f; // 270 degrees
 
@@ -149,12 +90,12 @@ void CApache::Spawn( void )
 		pev->nextthink = gpGlobals->time + 1.0f;
 	}
 
-	m_iRockets = 10;
+	m_iRockets = 0;
 }
 
 void CApache::Precache( void )
 {
-	PRECACHE_MODEL( "models/apache.mdl" );
+	PRECACHE_MODEL( pev->model ? STRING( pev->model ) : "models/apache.mdl" );
 
 	PRECACHE_SOUND( "apache/ap_rotor1.wav" );
 	PRECACHE_SOUND( "apache/ap_rotor2.wav" );
@@ -397,6 +338,14 @@ void CApache::DyingThink( void )
 			WRITE_BYTE( BREAK_METAL );
 		MESSAGE_END();
 
+		//
+		// AI Trigger target on death.
+		//
+		if( m_iTriggerCondition == AITRIGGER_DEATH && !FStringNull( m_iszTriggerTarget ) )
+		{
+			FireTargets( STRING( m_iszTriggerTarget ), this, this, USE_TOGGLE, 0 );
+			m_iTriggerCondition = AITRIGGER_NONE;
+		}
 		SetThink( &CBaseEntity::SUB_Remove );
 		pev->nextthink = gpGlobals->time + 0.1f;
 	}
@@ -821,7 +770,7 @@ BOOL CApache::FireGun()
 	GetAttachment( 0, posBarrel, angBarrel );
 	Vector vecGun = ( posBarrel - posGun ).Normalize();
 
-	if( DotProduct( vecGun, vecTarget ) > 0.98f )
+	if( DotProduct( vecGun, vecTarget ) > 0.98f && !( m_iShots++ % 2 ))
 	{
 #if 1
 		FireBullets( 1, posGun, vecGun, VECTOR_CONE_4DEGREES, 8192, BULLET_MONSTER_12MM, 1 );
@@ -855,6 +804,8 @@ BOOL CApache::FireGun()
 			UTIL_Remove( m_pBeam );
 			m_pBeam = NULL;
 		}
+		if( m_iShots % 2 )
+			++m_iShots;
 	}
 	return FALSE;
 }
@@ -911,13 +862,13 @@ void CApache::TraceAttack( entvars_t *pevAttacker, float flDamage, Vector vecDir
 	if( flDamage > 50 || ptr->iHitgroup == 1 || ptr->iHitgroup == 2 )
 	{
 		// ALERT( at_console, "%.0f\n", flDamage );
-		AddMultiDamage( pevAttacker, this, flDamage, bitsDamageType );
-		m_iDoSmokePuff = 3.0f + ( flDamage / 5.0f );
+		AddMultiDamage( pevAttacker, this, flDamage / 4, bitsDamageType );
+		m_iDoSmokePuff = 3 + ( flDamage / 20.0f );
 	}
 	else
 	{
-		// do half damage in the body
-		// AddMultiDamage( pevAttacker, this, flDamage / 2.0f, bitsDamageType );
+		// do tenth damage in the body
+		AddMultiDamage( pevAttacker, this, flDamage / 10.0f, bitsDamageType );
 		UTIL_Ricochet( ptr->vecEndPos, 2.0f );
 	}
 }

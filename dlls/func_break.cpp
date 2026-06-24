@@ -59,6 +59,18 @@ const char *CBreakable::pSpawnObjects[] =
 	"weapon_satchel",	// 19
 	"weapon_snark",		// 20
 	"weapon_hornetgun",	// 21
+	"weapon_einar1",	// 22
+	"ammo_th_sniper",	// 23
+	"weapon_chainsaw",	// 24
+	"weapon_th_ap9",	// 25
+	"ammo_th_ap9",		// 26
+	"weapon_th_shovel",	// 27
+	"weapon_th_taurus",	// 28
+	"ammo_th_taurus",	// 29
+	"weapon_th_chaingun",	// 30
+	"weapon_syringe",	// 31
+	"weapon_th_sniper",	// 32
+	"ammo_th_sniper",	// 33
 };
 
 void CBreakable::KeyValue( KeyValueData* pkvd )
@@ -530,9 +542,9 @@ int CBreakable::TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, flo
 	{
 		vecTemp = pevInflictor->origin - ( pev->absmin + ( pev->size * 0.5f ) );
 		
-		// if a client hit the breakable with a crowbar, and breakable is crowbar-sensitive, break it now.
+		// if a client hit the breakable with a melee weapon, and breakable is melee-sensitive, break it now.
 		if( FBitSet ( pevAttacker->flags, FL_CLIENT ) &&
-				 FBitSet ( pev->spawnflags, SF_BREAK_CROWBAR ) && ( bitsDamageType & DMG_CLUB ) )
+				 FBitSet ( pev->spawnflags, SF_BREAK_MELEE ) && ( bitsDamageType & DMG_CLUB ) )
 			flDamage = pev->health;
 	}
 	else
@@ -544,7 +556,7 @@ int CBreakable::TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, flo
 	if( !IsBreakable() )
 		return 0;
 
-	// Breakables take double damage from the crowbar
+	// Breakables take double damage from melee hits
 	if( bitsDamageType & DMG_CLUB )
 		flDamage *= 2.0f;
 

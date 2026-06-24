@@ -33,6 +33,7 @@
 
 extern DLL_GLOBAL Vector		g_vecAttackDir;
 extern DLL_GLOBAL int			g_iSkillLevel;
+extern int gmsgHitMarker;
 
 extern Vector VecBModelOrigin( entvars_t *pevBModel );
 extern entvars_t *g_pevLastInflictor;
@@ -252,7 +253,8 @@ BOOL CBaseMonster::HasAlienGibs( void )
 		myClass == CLASS_ALIEN_PASSIVE ||
 		myClass == CLASS_INSECT ||
 		myClass == CLASS_ALIEN_PREDATOR ||
-		myClass == CLASS_ALIEN_PREY )
+		myClass == CLASS_ALIEN_PREY ||
+		myClass == CLASS_SKELETON )
 
 		return TRUE;
 
@@ -817,6 +819,8 @@ int CBaseMonster::TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, f
 		return DeadTakeDamage( pevInflictor, pevAttacker, flDamage, bitsDamageType );
 	}
 
+	float flPreDamageHealth = pev->health;
+
 	if( pev->deadflag == DEAD_NO )
 	{
 		// no pain sound during death animation.
@@ -867,6 +871,27 @@ int CBaseMonster::TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, f
 	// do the damage
 	pev->health -= flTake;
 
+	bool bIsOneShot = (flPreDamageHealth >= pev->max_health && pev->health <= 0);
+
+	if( gmsgHitMarker && !FNullEnt( pevAttacker ) && ( pevAttacker->flags & FL_CLIENT ) && pevAttacker != pev && pev->deadflag == DEAD_NO && !HasMemory( bits_MEMORY_KILLED ) )
+	{
+		MESSAGE_BEGIN( MSG_ONE, gmsgHitMarker, NULL, pevAttacker );
+			WRITE_BYTE( m_LastHitGroup );
+
+			int hpPercent = 0;
+			if( pev->health > 0 )
+			{
+				float max_hp = pev->max_health > 0 ? pev->max_health : 100.0f;
+				hpPercent = (int)((pev->health / max_hp) * 100);
+			}
+			WRITE_BYTE( hpPercent );
+
+			int flags = 0;
+			if( bIsOneShot ) flags |= (1 << 0);
+			WRITE_BYTE( flags );
+		MESSAGE_END();
+	}
+
 	// HACKHACK Don't kill monsters in a script.  Let them break their scripts first
 	if( m_MonsterState == MONSTERSTATE_SCRIPT )
 	{
@@ -876,6 +901,7 @@ int CBaseMonster::TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, f
 
 	if( pev->health <= 0 )
 	{
+
 		g_pevLastInflictor = pevInflictor;
 
 		if( bitsDamageType & DMG_ALWAYSGIB )

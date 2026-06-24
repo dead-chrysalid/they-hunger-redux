@@ -155,15 +155,21 @@ int CHudScoreboard::Draw( float fTime )
 
 	if( cl_scoreboard_bg && cl_scoreboard_bg->value )
 		gHUD.DrawDarkRectangle( xpos - 5, ypos - 5, FAR_RIGHT, ROW_RANGE_MAX );
-	if( !gHUD.m_Teamplay )
-		DrawUtfString( xpos, ypos, NAME_RANGE_MAX + xpos_rel, "Player", 255, 140, 0 );
+	int r, g, b;
+	if ( gHUD.m_iHideHUDDisplay & HIDEHUD_NOHEV )
+		UnpackRGB( r, g, b, RGB_REDISH );
 	else
-		DrawUtfString( xpos, ypos, NAME_RANGE_MAX + xpos_rel, "Teams", 255, 140, 0 );
+		UnpackRGB( r, g, b, RGB_YELLOWISH );
 
-	gHUD.DrawHudStringReverse( KILLS_RANGE_MAX + xpos_rel, ypos, 0, "kills", 255, 140, 0 );
-	DrawUtfString( DIVIDER_POS + xpos_rel, ypos, ScreenWidth, "/", 255, 140, 0 );
-	DrawUtfString( DEATHS_RANGE_MIN + xpos_rel + 5, ypos, ScreenWidth, "deaths", 255, 140, 0 );
-	DrawUtfString( PING_RANGE_MAX + xpos_rel - 35, ypos, ScreenWidth, "latency", 255, 140, 0 );
+	if( !gHUD.m_Teamplay )
+		DrawUtfString( xpos, ypos, NAME_RANGE_MAX + xpos_rel, "Player", r, g, b );
+	else
+		DrawUtfString( xpos, ypos, NAME_RANGE_MAX + xpos_rel, "Teams", r, g, b );
+
+	gHUD.DrawHudStringReverse( KILLS_RANGE_MAX + xpos_rel, ypos, 0, "kills", r, g, b );
+	DrawUtfString( DIVIDER_POS + xpos_rel, ypos, ScreenWidth, "/", r, g, b );
+	DrawUtfString( DEATHS_RANGE_MIN + xpos_rel + 5, ypos, ScreenWidth, "deaths", r, g, b );
+	DrawUtfString( PING_RANGE_MAX + xpos_rel - 35, ypos, ScreenWidth, "latency", r, g, b );
 
 	if( can_show_packetloss )
 	{
@@ -173,7 +179,7 @@ int CHudScoreboard::Draw( float fTime )
 	list_slot += 1.2f;
 	ypos = ROW_RANGE_MIN + ( list_slot * ROW_GAP );
 	// xpos = NAME_RANGE_MIN + xpos_rel;
-	FillRGBA( xpos - 4, ypos, FAR_RIGHT -2, 1, 255, 140, 0, 255 );  // draw the seperator line
+	FillRGBA( xpos - 4, ypos, FAR_RIGHT -2, 1, r, g, b, 255 );  // draw the seperator line
 
 	list_slot += 0.8f;
 
@@ -307,7 +313,10 @@ int CHudScoreboard::Draw( float fTime )
 		static char buf[64];
 		sprintf( buf, "%d", team_info->ping );
 		xpos = ( ( PING_RANGE_MAX - PING_RANGE_MIN ) / 2) + PING_RANGE_MIN + xpos_rel + 25;
-		UnpackRGB( r, g, b, RGB_YELLOWISH );
+		if( gHUD.m_iHideHUDDisplay & HIDEHUD_NOHEV )
+			UnpackRGB( r, g, b, RGB_REDISH );
+		else
+			UnpackRGB( r, g, b, RGB_YELLOWISH );
 		gHUD.DrawHudStringReverse( xpos, ypos, xpos - 50, buf, r, g, b );
 
 		//  Packetloss removed on Kelly 'shipping nazi' Bailey's orders

@@ -54,6 +54,32 @@ extern int gmsgCurWeapon;
 MULTIDAMAGE gMultiDamage;
 
 #define TRACER_FREQ		4			// Tracers fire every fourth bullet
+#define WEAPON_SPREAD_RUNTIME_PLAYERS 33
+
+struct WeaponSpreadRuntimeState
+{
+	float flBase[MAX_WEAPONS];
+	float flLastUpdate[MAX_WEAPONS];
+};
+
+static WeaponSpreadRuntimeState g_WeaponSpreadRuntime[WEAPON_SPREAD_RUNTIME_PLAYERS];
+
+static WeaponSpreadRuntimeState *WeaponSpreadGetRuntimeState( const CBasePlayer *pPlayer )
+{
+	if( !pPlayer )
+		return NULL;
+
+	const int iPlayerIndex = ENTINDEX( ENT( pPlayer->pev ) );
+	if( iPlayerIndex < 1 || iPlayerIndex >= WEAPON_SPREAD_RUNTIME_PLAYERS )
+		return NULL;
+
+	return &g_WeaponSpreadRuntime[iPlayerIndex];
+}
+
+void WeaponSpreadResetAllRuntimeState( void )
+{
+	memset( g_WeaponSpreadRuntime, 0, sizeof( g_WeaponSpreadRuntime ) );
+}
 
 //=========================================================
 // MaxAmmoCarry - pass in a name and this function will tell
@@ -137,7 +163,8 @@ SpawnBlood
 */
 void SpawnBlood( Vector vecSpot, int bloodColor, float flDamage )
 {
-	UTIL_BloodDrips( vecSpot, g_vecAttackDir, bloodColor, (int)flDamage );
+	int bloodAmount = (int)( flDamage * 2.0f ) + 20;
+	UTIL_BloodDrips( vecSpot, g_vecAttackDir, bloodColor, bloodAmount );
 }
 
 int DamageDecal( CBaseEntity *pEntity, int bitsDamageType )
@@ -177,7 +204,7 @@ void DecalGunshot( TraceResult *pTrace, int iBulletType )
 			// smoke and decal
 			UTIL_GunshotDecalTrace( pTrace, DamageDecal( pEntity, DMG_BULLET ) );
 			break;
-		case BULLET_PLAYER_CROWBAR:
+		case BULLET_PLAYER_MELEE:
 			// wall decal
 			UTIL_DecalTrace( pTrace, DamageDecal( pEntity, DMG_CLUB ) );
 			break;
@@ -305,8 +332,8 @@ void W_Precache( void )
 	UTIL_PrecacheOtherWeapon( "weapon_shotgun" );
 	UTIL_PrecacheOther( "ammo_buckshot" );
 
-	// crowbar
-	UTIL_PrecacheOtherWeapon( "weapon_crowbar" );
+	// umbrella
+	UTIL_PrecacheOtherWeapon( "weapon_umbrella" );
 
 	// glock
 	UTIL_PrecacheOtherWeapon( "weapon_9mmhandgun" );
@@ -337,8 +364,9 @@ void W_Precache( void )
 	UTIL_PrecacheOtherWeapon( "weapon_crossbow" );
 	UTIL_PrecacheOther( "ammo_crossbow" );
 
-	// egon
-	UTIL_PrecacheOtherWeapon( "weapon_egon" );
+	// chainsaw
+	UTIL_PrecacheOtherWeapon( "weapon_chainsaw" );
+	UTIL_PrecacheOther( "ammo_chainsawfuel" );
 #endif
 	// tripmine
 	UTIL_PrecacheOtherWeapon( "weapon_tripmine" );
@@ -351,10 +379,33 @@ void W_Precache( void )
 #if !OEM_BUILD && !HLDEMO_BUILD
 	// squeak grenade
 	UTIL_PrecacheOtherWeapon( "weapon_snark" );
+#endif
+	// ap9
+	UTIL_PrecacheOtherWeapon( "weapon_th_ap9" );
+	UTIL_PrecacheOther( "ammo_th_ap9" );
 
-	// hornetgun
-	UTIL_PrecacheOtherWeapon( "weapon_hornetgun" );
+	// chaingun
+	UTIL_PrecacheOtherWeapon( "weapon_th_chaingun" );
 
+	// syringe
+	UTIL_PrecacheOtherWeapon( "weapon_syringe" );
+
+	// shovel
+	UTIL_PrecacheOtherWeapon( "weapon_th_shovel" );
+
+	// tfcsniper
+	UTIL_PrecacheOtherWeapon( "weapon_einar1" );
+	// UTIL_PrecacheOther( "ammo_einar1" );
+
+	// sniper
+	UTIL_PrecacheOtherWeapon( "weapon_th_sniper" );
+	UTIL_PrecacheOther( "ammo_th_sniper" );
+
+	// taurus
+	UTIL_PrecacheOtherWeapon( "weapon_th_taurus" );
+	UTIL_PrecacheOther( "ammo_th_taurus" );
+
+#if !OEM_BUILD && !HLDEMO_BUILD
 	if( g_pGameRules->IsDeathmatch() )
 	{
 		UTIL_PrecacheOther( "weaponbox" );// container for dropped deathmatch weapons
@@ -385,7 +436,13 @@ void W_Precache( void )
 	PRECACHE_SOUND( "weapons/bullet_hit1.wav" );	// hit by bullet
 	PRECACHE_SOUND( "weapons/bullet_hit2.wav" );	// hit by bullet
 
+	PRECACHE_SOUND( "kelly/bullet_kelly1.wav" );
+	PRECACHE_SOUND( "kelly/bullet_kelly2.wav" );
+
 	PRECACHE_SOUND( "items/weapondrop1.wav" );// weapon falls to the ground
+
+	// Precached here since hand grenade no longer precaches it.
+	PRECACHE_MODEL( "models/w_grenade.mdl" );
 }
 
 TYPEDESCRIPTION	CBasePlayerItem::m_SaveData[] =
@@ -481,7 +538,7 @@ void CBasePlayerItem::FallThink( void )
 		if( !FNullEnt( pev->owner ))
 			return;
 
-		if( FClassnameIs( pev, "weapon_egon" ))
+		if( m_iId == WEAPON_CHAINSAW )
 			UTIL_Remove( this );
 	}
 }
@@ -615,6 +672,8 @@ BOOL CanAttack( float attack_time, float curtime, BOOL isPredicted )
 
 void CBasePlayerWeapon::ItemPostFrame( void )
 {
+	UpdateSpreadRecovery();
+
 	if( ( m_fInReload ) && ( m_pPlayer->m_flNextAttack <= UTIL_WeaponTimeBase() ) )
 	{
 		// complete the reload. 
@@ -624,15 +683,13 @@ void CBasePlayerWeapon::ItemPostFrame( void )
 		m_iClip += j;
 		m_pPlayer->m_rgAmmo[m_iPrimaryAmmoType] -= j;
 
-		m_pPlayer->TabulateAmmo();
-
 		m_fInReload = FALSE;
 	}
 
-	if( !(m_pPlayer->pev->button & IN_ATTACK ) )
+	/*if( !( m_pPlayer->pev->button & IN_ATTACK ) )
 	{
 		m_flLastFireTime = 0.0f;
-	}
+	}*/
 
 	if( ( m_pPlayer->pev->button & IN_ATTACK2 ) && CanAttack( m_flNextSecondaryAttack, gpGlobals->time, UseDecrement() ) )
 	{
@@ -641,7 +698,6 @@ void CBasePlayerWeapon::ItemPostFrame( void )
 			m_fFireOnEmpty = TRUE;
 		}
 
-		m_pPlayer->TabulateAmmo();
 		SecondaryAttack();
 		m_pPlayer->pev->button &= ~IN_ATTACK2;
 	}
@@ -652,7 +708,6 @@ void CBasePlayerWeapon::ItemPostFrame( void )
 			m_fFireOnEmpty = TRUE;
 		}
 
-		m_pPlayer->TabulateAmmo();
 		PrimaryAttack();
 	}
 	else if( m_pPlayer->pev->button & IN_RELOAD && iMaxClip() != WEAPON_NOCLIP && !m_fInReload ) 
@@ -979,7 +1034,6 @@ BOOL CBasePlayerWeapon::DefaultDeploy( const char *szViewModel, const char *szWe
 	if( !CanDeploy() )
 		return FALSE;
 
-	m_pPlayer->TabulateAmmo();
 	m_pPlayer->pev->viewmodel = MAKE_STRING( szViewModel );
 	m_pPlayer->pev->weaponmodel = MAKE_STRING( szWeaponModel );
 	strcpy( m_pPlayer->m_szAnimExtention, szAnimExt );
@@ -987,7 +1041,7 @@ BOOL CBasePlayerWeapon::DefaultDeploy( const char *szViewModel, const char *szWe
 
 	m_pPlayer->m_flNextAttack = UTIL_WeaponTimeBase() + 0.5f;
 	m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 1.0f;
-	m_flLastFireTime = 0.0f;
+	//m_flLastFireTime = 0.0f;
 
 	return TRUE;
 }
@@ -1027,6 +1081,124 @@ BOOL CBasePlayerWeapon::PlayEmptySound( void )
 void CBasePlayerWeapon::ResetEmptySound( void )
 {
 	m_iPlayEmptySound = 1;
+}
+
+const WeaponSpreadTuning& CBasePlayerWeapon::GetSpreadTuning( void ) const
+{
+	static const WeaponSpreadTuning s_NoTuning = WeaponSpreadGetTuning( WEAPON_NONE );
+	static WeaponSpreadTuning s_CurrentTuning = WeaponSpreadGetTuning( WEAPON_NONE );
+	const WeaponSpreadTuning tuning = WeaponSpreadGetTuning( m_iId );
+
+	if( tuning.flags == 0 )
+		return s_NoTuning;
+
+	s_CurrentTuning = tuning;
+	return s_CurrentTuning;
+}
+
+BOOL CBasePlayerWeapon::UsesDynamicCrosshair( void ) const
+{
+	return ( GetSpreadTuning().flags & WEAPON_SPREAD_DYNAMIC_CROSSHAIR ) != 0;
+}
+
+BOOL CBasePlayerWeapon::IsSpreadAiming( void ) const
+{
+	return m_pPlayer && m_pPlayer->m_iFOV != 0;
+}
+
+BOOL CBasePlayerWeapon::IsSpreadSprinting( void ) const
+{
+	if( !m_pPlayer )
+		return FALSE;
+
+	if( !( m_pPlayer->pev->button & IN_RUN ) )
+		return FALSE;
+
+	if( !( m_pPlayer->pev->flags & FL_ONGROUND ) || ( m_pPlayer->pev->flags & FL_DUCKING ) || m_pPlayer->pev->waterlevel != 0 )
+		return FALSE;
+
+	return TRUE;
+}
+
+void CBasePlayerWeapon::ResetSpread( float flBaseSpread )
+{
+	if( !UsesDynamicCrosshair() )
+		return;
+
+	WeaponSpreadRuntimeState *pRuntime = WeaponSpreadGetRuntimeState( m_pPlayer );
+	if( !pRuntime || m_iId <= 0 || m_iId >= MAX_WEAPONS )
+		return;
+
+	const WeaponSpreadTuning& tuning = GetSpreadTuning();
+	const bool bInADS = IsSpreadAiming() != FALSE;
+	const bool bSprinting = IsSpreadSprinting() != FALSE;
+	const float flBaseMinSpread = WeaponSpreadGetBaseMinForState( tuning, bInADS, bSprinting );
+	const float flBaseMaxSpread = WeaponSpreadGetBaseMaxForState( tuning, bInADS, bSprinting );
+
+	if( flBaseSpread < 0.0f )
+		flBaseSpread = flBaseMinSpread;
+
+	pRuntime->flBase[m_iId] = WeaponSpreadClamp( flBaseSpread, flBaseMinSpread, flBaseMaxSpread );
+	pRuntime->flLastUpdate[m_iId] = gpGlobals ? gpGlobals->time : 0.0f;
+}
+
+void CBasePlayerWeapon::UpdateSpreadRecovery( void )
+{
+	if( !UsesDynamicCrosshair() || !gpGlobals )
+		return;
+
+	WeaponSpreadRuntimeState *pRuntime = WeaponSpreadGetRuntimeState( m_pPlayer );
+	if( !pRuntime || m_iId <= 0 || m_iId >= MAX_WEAPONS )
+		return;
+
+	const float flNow = gpGlobals->time;
+	float& flSpreadBase = pRuntime->flBase[m_iId];
+	float& flSpreadLastUpdate = pRuntime->flLastUpdate[m_iId];
+
+	if( flSpreadLastUpdate <= 0.0f || flSpreadLastUpdate > flNow )
+	{
+		ResetSpread( flSpreadBase );
+		return;
+	}
+
+	const WeaponSpreadTuning& tuning = GetSpreadTuning();
+	const float flDeltaTime = flNow - flSpreadLastUpdate;
+	flSpreadLastUpdate = flNow;
+	flSpreadBase = WeaponSpreadRecoverBase( flSpreadBase, flDeltaTime, tuning, IsSpreadAiming() != FALSE, IsSpreadSprinting() != FALSE );
+}
+
+float CBasePlayerWeapon::GetCurrentSpread( void )
+{
+	if( !UsesDynamicCrosshair() )
+		return 0.0f;
+
+	WeaponSpreadRuntimeState *pRuntime = WeaponSpreadGetRuntimeState( m_pPlayer );
+	if( !pRuntime || m_iId <= 0 || m_iId >= MAX_WEAPONS )
+		return 0.0f;
+
+	UpdateSpreadRecovery();
+	return WeaponSpreadGetCurrent( pRuntime->flBase[m_iId], GetSpreadTuning(), IsSpreadAiming() != FALSE, IsSpreadSprinting() != FALSE );
+}
+
+void CBasePlayerWeapon::ApplyShotSpreadKick( float flSpreadAdd )
+{
+	if( !UsesDynamicCrosshair() )
+		return;
+
+	WeaponSpreadRuntimeState *pRuntime = WeaponSpreadGetRuntimeState( m_pPlayer );
+	if( !pRuntime || m_iId <= 0 || m_iId >= MAX_WEAPONS )
+		return;
+
+	UpdateSpreadRecovery();
+
+	const WeaponSpreadTuning& tuning = GetSpreadTuning();
+	const bool bInADS = IsSpreadAiming() != FALSE;
+	const bool bSprinting = IsSpreadSprinting() != FALSE;
+
+	if( flSpreadAdd < 0.0f )
+		flSpreadAdd = WeaponSpreadGetEffectiveShotSpreadAdd( tuning, bInADS, bSprinting );
+
+	pRuntime->flBase[m_iId] = WeaponSpreadApplyShotKickToBase( pRuntime->flBase[m_iId], flSpreadAdd, tuning, bInADS, bSprinting );
 }
 
 //=========================================================
@@ -1185,7 +1357,7 @@ void CBasePlayerWeapon::RetireWeapon( void )
 		}
 	}
 }
-
+/*
 //=========================================================================
 // GetNextAttackDelay - An accurate way of calcualting the next attack time.
 //=========================================================================
@@ -1198,6 +1370,7 @@ float CBasePlayerWeapon::GetNextAttackDelay( float delay )
 		m_flLastFireTime = gpGlobals->time;
 		m_flPrevPrimaryAttack = delay;
 	}
+
 	// calculate the time between this shot and the previous
 	float flTimeBetweenFires = gpGlobals->time - m_flLastFireTime;
 	float flCreep = 0.0f;
@@ -1216,6 +1389,7 @@ float CBasePlayerWeapon::GetNextAttackDelay( float delay )
 	//OutputDebugString( szMsg );
 	return flNextAttack;
 }
+*/
 //*********************************************************
 // weaponbox code:
 //*********************************************************
@@ -1453,7 +1627,7 @@ BOOL CWeaponBox::PackWeapon( CBasePlayerItem *pWeapon )
 	pWeapon->pev->modelindex = 0;
 	pWeapon->pev->model = iStringNull;
 	pWeapon->pev->owner = edict();
-	pWeapon->SetThink( NULL );// crowbar may be trying to swing again, etc.
+	pWeapon->SetThink( NULL );// umbrella may be trying to swing again, etc.
 	pWeapon->SetTouch( NULL );
 	pWeapon->m_pPlayer = NULL;
 
@@ -1633,27 +1807,64 @@ TYPEDESCRIPTION	CGauss::m_SaveData[] =
 
 IMPLEMENT_SAVERESTORE( CGauss, CBasePlayerWeapon )
 
-TYPEDESCRIPTION	CEgon::m_SaveData[] =
+TYPEDESCRIPTION	CWeaponEinarShovel::m_SaveData[] =
 {
-	//DEFINE_FIELD( CEgon, m_pBeam, FIELD_CLASSPTR ),
-	//DEFINE_FIELD( CEgon, m_pNoise, FIELD_CLASSPTR ),
-	//DEFINE_FIELD( CEgon, m_pSprite, FIELD_CLASSPTR ),
-	DEFINE_FIELD( CEgon, m_shootTime, FIELD_TIME ),
-	DEFINE_FIELD( CEgon, m_fireState, FIELD_INTEGER ),
-	DEFINE_FIELD( CEgon, m_fireMode, FIELD_INTEGER ),
-	DEFINE_FIELD( CEgon, m_shakeTime, FIELD_TIME ),
-	DEFINE_FIELD( CEgon, m_flAmmoUseTime, FIELD_TIME ),
+	DEFINE_FIELD( CWeaponEinarShovel, m_fInAttack, FIELD_INTEGER ),
+	DEFINE_FIELD( CWeaponEinarShovel, m_flAttackStateTime, FIELD_TIME ),
 };
 
-IMPLEMENT_SAVERESTORE( CEgon, CBasePlayerWeapon )
-
-TYPEDESCRIPTION CHgun::m_SaveData[] =
+int CWeaponEinarShovel::Save( CSave &save )
 {
-	DEFINE_FIELD( CHgun, m_flRechargeTime, FIELD_TIME ),
-	DEFINE_FIELD( CHgun, m_iFirePhase, FIELD_INTEGER ),
+	if( !CBasePlayerWeapon::Save( save ) )
+		return 0;
+
+	return save.WriteFields( "CWeaponEinarShovel", this, m_SaveData, ARRAYSIZE( m_SaveData ) );
+}
+
+int CWeaponEinarShovel::Restore( CRestore &restore )
+{
+	if( !CBasePlayerWeapon::Restore( restore ) )
+		return 0;
+
+	if( !restore.ReadFields( "CWeaponEinarShovel", this, m_SaveData, ARRAYSIZE( m_SaveData ) ) )
+	{
+		m_fInAttack = 0;
+		m_flAttackStateTime = 0.0f;
+	}
+
+	return 1;
+}
+
+TYPEDESCRIPTION	CChainsaw::m_SaveData[] =
+{
+	DEFINE_FIELD( CChainsaw, m_fInAttack, FIELD_INTEGER ),
+	DEFINE_FIELD( CChainsaw, m_flNextPrimaryHit, FIELD_TIME ),
+	DEFINE_FIELD( CChainsaw, m_flNextPrimaryLoop, FIELD_TIME ),
+	DEFINE_FIELD( CChainsaw, m_iSecondarySwing, FIELD_INTEGER ),
+	DEFINE_FIELD( CChainsaw, m_fSecondaryTickPending, FIELD_BOOLEAN ),
 };
 
-IMPLEMENT_SAVERESTORE( CHgun, CBasePlayerWeapon )
+int CChainsaw::Save( CSave &save )
+{
+	if( !CBasePlayerWeapon::Save( save ) )
+		return 0;
+
+	return save.WriteFields( "CChainsaw", this, m_SaveData, ARRAYSIZE( m_SaveData ) );
+}
+
+int CChainsaw::Restore( CRestore &restore )
+{
+	if( !CBasePlayerWeapon::Restore( restore ) )
+		return 0;
+
+	if( !restore.ReadFields( "CChainsaw", this, m_SaveData, ARRAYSIZE( m_SaveData ) ) )
+		return 0;
+
+	pev->classname = MAKE_STRING( "weapon_chainsaw" );
+	m_iId = WEAPON_CHAINSAW;
+	SET_MODEL( ENT( pev ), "models/w_chainsaw.mdl" );
+	return 1;
+}
 
 TYPEDESCRIPTION	CSatchel::m_SaveData[] = 
 {
@@ -1661,3 +1872,83 @@ TYPEDESCRIPTION	CSatchel::m_SaveData[] =
 };
 
 IMPLEMENT_SAVERESTORE( CSatchel, CBasePlayerWeapon )
+
+TYPEDESCRIPTION	CUmbrella::m_SaveData[] =
+{
+	DEFINE_FIELD( CUmbrella, m_fPlayFirstDraw, FIELD_BOOLEAN ),
+	DEFINE_FIELD( CUmbrella, m_fCanFidget, FIELD_BOOLEAN ),
+	DEFINE_FIELD( CUmbrella, m_iStrongState, FIELD_INTEGER ),
+	DEFINE_FIELD( CUmbrella, m_fStrongQueuedRelease, FIELD_BOOLEAN ),
+	DEFINE_FIELD( CUmbrella, m_iLightState, FIELD_INTEGER ),
+	DEFINE_FIELD( CUmbrella, m_fStrongMoveSlowApplied, FIELD_BOOLEAN ),
+	DEFINE_FIELD( CUmbrella, m_flStrongOldMaxSpeed, FIELD_FLOAT ),
+	DEFINE_FIELD( CUmbrella, m_fStrongFOVApplied, FIELD_BOOLEAN ),
+	DEFINE_FIELD( CUmbrella, m_flStrongDashEndTime, FIELD_TIME ),
+	DEFINE_FIELD( CUmbrella, m_vecStrongDashDir, FIELD_VECTOR ),
+};
+
+int CUmbrella::Save( CSave &save )
+{
+	if( !CBasePlayerWeapon::Save( save ) )
+		return 0;
+
+	return save.WriteFields( "CUmbrella", this, m_SaveData, ARRAYSIZE( m_SaveData ) );
+}
+
+int CUmbrella::Restore( CRestore &restore )
+{
+	if( !CBasePlayerWeapon::Restore( restore ) )
+		return 0;
+
+	if( !restore.ReadFields( "CUmbrella", this, m_SaveData, ARRAYSIZE( m_SaveData ) ) &&
+		!restore.ReadFields( "CCrowbar", this, m_SaveData, ARRAYSIZE( m_SaveData ) ) )
+		return 0;
+
+	pev->classname = MAKE_STRING( "weapon_umbrella" );
+	m_iId = WEAPON_UMBRELLA;
+	SET_MODEL( ENT( pev ), "models/w_umbrella.mdl" );
+	return 1;
+}
+
+TYPEDESCRIPTION	CPython::m_SaveData[] =
+{
+	DEFINE_FIELD( CPython, m_flSoundDelay, FIELD_TIME ),
+};
+
+IMPLEMENT_SAVERESTORE( CPython, CBasePlayerWeapon )
+
+TYPEDESCRIPTION	CWeaponEinarAP9::m_SaveData[] =
+{
+	DEFINE_FIELD( CWeaponEinarAP9, m_iBurstShots, FIELD_INTEGER ),
+};
+
+IMPLEMENT_SAVERESTORE( CWeaponEinarAP9, CBasePlayerWeapon )
+
+TYPEDESCRIPTION CWeaponEinarSniper::m_SaveData[] =
+{
+	DEFINE_FIELD( CWeaponEinarSniper, m_fInZoom, FIELD_INTEGER ),
+};
+
+IMPLEMENT_SAVERESTORE( CWeaponEinarSniper, CBasePlayerWeapon )
+
+TYPEDESCRIPTION CWeaponEinarTFCSniper::m_SaveData[] =
+{
+	DEFINE_FIELD( CWeaponEinarTFCSniper, m_fInZoom, FIELD_INTEGER ),
+	DEFINE_FIELD( CWeaponEinarTFCSniper, m_flNextReload, FIELD_TIME ),
+};
+
+IMPLEMENT_SAVERESTORE( CWeaponEinarTFCSniper, CBasePlayerWeapon )
+
+TYPEDESCRIPTION CWeaponEinarChaingun::m_SaveData[] =
+{
+        DEFINE_FIELD( CWeaponEinarChaingun, m_fInAttack, FIELD_INTEGER ),
+};
+
+IMPLEMENT_SAVERESTORE( CWeaponEinarChaingun, CBasePlayerWeapon )
+
+TYPEDESCRIPTION CWeaponSyringe::m_SaveData[] =
+{
+        DEFINE_FIELD( CWeaponSyringe, m_fInAttack, FIELD_INTEGER ),
+};
+
+IMPLEMENT_SAVERESTORE( CWeaponSyringe, CBasePlayerWeapon )

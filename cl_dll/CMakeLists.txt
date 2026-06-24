@@ -63,20 +63,6 @@ if (USE_VGUI)
 endif()
 
 set (CLDLL_SOURCES
-	../dlls/crossbow.cpp
-	../dlls/crowbar.cpp
-	../dlls/egon.cpp
-	../dlls/gauss.cpp
-	../dlls/handgrenade.cpp
-	../dlls/hornetgun.cpp
-	../dlls/mp5.cpp
-	../dlls/python.cpp
-	../dlls/rpg.cpp
-	../dlls/satchel.cpp
-	../dlls/shotgun.cpp
-	../dlls/squeakgrenade.cpp
-	../dlls/tripmine.cpp
-	../dlls/glock.cpp
 	ev_hldm.cpp
 	hl/hl_baseentity.cpp
 	hl/hl_events.cpp
@@ -97,6 +83,7 @@ set (CLDLL_SOURCES
 	GameStudioModelRenderer.cpp
 	geiger.cpp
 	health.cpp
+	hud_asset_manifest.cpp
 	hud.cpp
 	hud_msg.cpp
 	hud_redraw.cpp
@@ -230,6 +217,21 @@ set_target_properties (${CLDLL_LIBRARY} PROPERTIES
 set_target_postfix(${CLDLL_LIBRARY})
 
 set_property(TARGET ${CLDLL_LIBRARY} PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+
+if(WIN32)
+	set_property(TARGET ${CLDLL_LIBRARY} PROPERTY RUNTIME_OUTPUT_DIRECTORY "D:/Games/Xash3d/StillHunger/cl_dlls")
+	set_property(TARGET ${CLDLL_LIBRARY} PROPERTY RUNTIME_OUTPUT_DIRECTORY_DEBUG "D:/Games/Xash3d/StillHunger/cl_dlls")
+	set_property(TARGET ${CLDLL_LIBRARY} PROPERTY RUNTIME_OUTPUT_DIRECTORY_RELEASE "D:/Games/Xash3d/StillHunger/cl_dlls")
+	set_property(TARGET ${CLDLL_LIBRARY} PROPERTY RUNTIME_OUTPUT_DIRECTORY_RELWITHDEBINFO "D:/Games/Xash3d/StillHunger/cl_dlls")
+	set_property(TARGET ${CLDLL_LIBRARY} PROPERTY RUNTIME_OUTPUT_DIRECTORY_MINSIZEREL "D:/Games/Xash3d/StillHunger/cl_dlls")
+endif()
+
+if(EXISTS "${CMAKE_SOURCE_DIR}/sprites")
+	add_custom_command(TARGET ${CLDLL_LIBRARY}
+		POST_BUILD
+		COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:${CLDLL_LIBRARY}>/../sprites"
+		COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/sprites" "$<TARGET_FILE_DIR:${CLDLL_LIBRARY}>/../sprites")
+endif()
 
 if(HAVE_LTO)
 	set_property(TARGET ${CLDLL_LIBRARY} PROPERTY INTERPROCEDURAL_OPTIMIZATION TRUE)

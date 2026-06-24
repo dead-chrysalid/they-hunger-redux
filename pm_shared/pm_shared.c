@@ -78,6 +78,13 @@ playermove_t *pmove = NULL;
 #define DAMAGE_FOR_FALL_SPEED		(float) 100 / ( PLAYER_FATAL_FALL_SPEED - PLAYER_MAX_SAFE_FALL_SPEED )// damage per unit per second.
 #define PLAYER_MIN_BOUNCE_SPEED		200
 #define PLAYER_FALL_PUNCH_THRESHHOLD	(float)350 // won't punch player's screen/make scrape noise unless player falling at least this fast.
+#define PLAYER_DEFAULT_RUN_SPEED	210.0f
+#define PLAYER_SPRINT_SPEED_SCALE	1.55f
+// Movement feel tuning. Keep sv_friction at stock values and tune here instead.
+#define PLAYER_GROUND_FRICTION_SCALE	2.0f
+#define PLAYER_GROUND_STOPSPEED_SCALE	1.10f
+// Crouch uses reduced move input; ease friction so ducking does not become over-damped.
+#define PLAYER_DUCK_FRICTION_SCALE	0.65f
 
 #define PLAYER_LONGJUMP_SPEED		350 // how fast we longjump
 
@@ -1292,9 +1299,18 @@ void PM_Friction( void )
 
 		friction *= pmove->friction;  // player friction?
 
+		// Global movement-feel tuning lives in code-level scalars so mod gameplay
+		// is less dependent on blunt cvar changes.
+		friction *= PLAYER_GROUND_FRICTION_SCALE;
+		if( pmove->flags & FL_DUCKING )
+		{
+			friction *= PLAYER_DUCK_FRICTION_SCALE;
+		}
+
 		// Bleed off some speed, but if we have less than the bleed
 		//  threshhold, bleed the theshold amount.
-		control = ( speed < pmove->movevars->stopspeed ) ? pmove->movevars->stopspeed : speed;
+		control = ( speed < ( pmove->movevars->stopspeed * PLAYER_GROUND_STOPSPEED_SCALE ) ) ?
+			( pmove->movevars->stopspeed * PLAYER_GROUND_STOPSPEED_SCALE ) : speed;
 		// Add the amount to t'he drop amount.
 		drop += control * friction * pmove->frametime;
 	}
@@ -2861,6 +2877,17 @@ void PM_CheckParamters( void )
 	if( maxspeed != 0.0f )
 	{
 		pmove->maxspeed = min( maxspeed, pmove->maxspeed );
+	}
+
+	if( pmove->maxspeed > PLAYER_DEFAULT_RUN_SPEED )
+	{
+		pmove->maxspeed = PLAYER_DEFAULT_RUN_SPEED;
+	}
+
+	if( !( pmove->iuser4 & PM_PLAYER_DISABLE_SPRINT ) &&
+		( pmove->cmd.buttons & IN_RUN ) && ( pmove->onground != -1 ) && !( pmove->flags & FL_DUCKING ) && pmove->waterlevel == 0 )
+	{
+		pmove->maxspeed *= PLAYER_SPRINT_SPEED_SCALE;
 	}
 
 	// Slow down, I'm pulling it! (a box maybe) but only when I'm standing on ground

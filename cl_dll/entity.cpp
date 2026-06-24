@@ -8,6 +8,7 @@
 // Client side entity management functions
 
 #include <memory.h>
+#include <string.h>
 
 #include "hud.h"
 #include "cl_util.h"
@@ -36,6 +37,13 @@ extern "C"
 	void DLLEXPORT HUD_TxferPredictionData ( struct entity_state_s *ps, const struct entity_state_s *pps, struct clientdata_s *pcd, const struct clientdata_s *ppcd, struct weapon_data_s *wd, const struct weapon_data_s *pwd );
 	void DLLEXPORT HUD_TempEntUpdate( double frametime, double client_time, double cl_gravity, struct tempent_s **ppTempEntFree, struct tempent_s **ppTempEntActive, int ( *Callback_AddVisibleEntity )( struct cl_entity_s *pEntity ), void ( *Callback_TempEntPlaySound )( struct tempent_s *pTemp, float damp ) );
 	struct cl_entity_s DLLEXPORT *HUD_GetUserEntity( int index );
+}
+
+static bool IsChainsawSoundEvent( const char *pszSound )
+{
+	static const char szChainsawSoundPath[] = "weapons/chainsaw/";
+
+	return pszSound && strncmp( pszSound, szChainsawSoundPath, sizeof( szChainsawSoundPath ) - 1 ) == 0;
 }
 
 /*
@@ -562,7 +570,10 @@ void DLLEXPORT HUD_StudioEvent( const struct mstudioevent_s *event, const struct
 		gEngfuncs.pEfxAPI->R_SparkEffect( (float *)&entity->attachment[0], atoi( event->options ), -100, 100 );
 		break;
 	// Client side sound
-	case 5004:		
+	case 5004:
+		if( IsChainsawSoundEvent( event->options ) )
+			break;
+
 		gEngfuncs.pfnPlaySoundByNameAtLocation( (char *)event->options, 1.0, (float *)&entity->attachment[0] );
 		break;
 	default:

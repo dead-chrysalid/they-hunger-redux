@@ -29,6 +29,7 @@ CMakeSettings.json
 CMakeFiles
 CMakeCache.txt
 Makefile
+*.png
 
 # Android Studio/Gradle
 .gradle/

@@ -1202,7 +1202,10 @@ void CHudSpectator::SetModes( int iNewMainMode, int iNewInsetMode )
 			m_crosshairRect.right = 48;
 			m_crosshairRect.bottom = 24;
 
-			SetCrosshair( m_hCrosshair, m_crosshairRect, 255, 255, 255 );
+			if( gHUD.m_iHideHUDDisplay & HIDEHUD_NOHEV )
+				SetCrosshair( m_hCrosshair, m_crosshairRect, 255, 16, 16 );
+			else
+				SetCrosshair( m_hCrosshair, m_crosshairRect, 255, 255, 255 );
 		}
 		else
 		{
@@ -1533,7 +1536,10 @@ void CHudSpectator::DrawOverviewEntities()
 
 	z = m_OverviewData.layersHeights[0] * zScale;
 	// get yellow/brown HUD color
-	UnpackRGB( ir, ig, ib, RGB_YELLOWISH );
+	if( gHUD.m_iHideHUDDisplay & HIDEHUD_NOHEV )
+		UnpackRGB( ir, ig, ib, RGB_REDISH );
+	else
+		UnpackRGB( ir, ig, ib, RGB_YELLOWISH );
 	r = (float)ir / 255.0f;
 	g = (float)ig / 255.0f;
 	b = (float)ib / 255.0f;

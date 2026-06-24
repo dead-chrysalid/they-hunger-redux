@@ -25,6 +25,7 @@
 #include	"effects.h"
 #include	"weapons.h"
 #include	"soundent.h"
+#include	"islave.h"
 
 extern DLL_GLOBAL int		g_iSkillLevel;
 
@@ -36,64 +37,6 @@ extern DLL_GLOBAL int		g_iSkillLevel;
 #define		ISLAVE_AE_ZAP_POWERUP		( 3 )
 #define		ISLAVE_AE_ZAP_SHOOT		( 4 )
 #define		ISLAVE_AE_ZAP_DONE		( 5 )
-
-#define		ISLAVE_MAX_BEAMS		8
-
-class CISlave : public CSquadMonster
-{
-public:
-	void Spawn( void );
-	void Precache( void );
-	void UpdateOnRemove();
-	void SetYawSpeed( void );
-	int ISoundMask( void );
-	int Classify( void );
-	int IRelationship( CBaseEntity *pTarget );
-	void HandleAnimEvent( MonsterEvent_t *pEvent );
-	BOOL CheckRangeAttack1( float flDot, float flDist );
-	BOOL CheckRangeAttack2( float flDot, float flDist );
-	void CallForHelp( const char *szClassname, float flDist, EHANDLE hEnemy, Vector &vecLocation );
-	void TraceAttack( entvars_t *pevAttacker, float flDamage, Vector vecDir, TraceResult *ptr, int bitsDamageType );
-	int TakeDamage( entvars_t* pevInflictor, entvars_t* pevAttacker, float flDamage, int bitsDamageType );
-
-	void DeathSound( void );
-	void PainSound( void );
-	void AlertSound( void );
-	void IdleSound( void );
-
-	void Killed( entvars_t *pevAttacker, int iGib );
-
-	void StartTask( Task_t *pTask );
-	Schedule_t *GetSchedule( void );
-	Schedule_t *GetScheduleOfType( int Type );
-	CUSTOM_SCHEDULES
-
-	int Save( CSave &save ); 
-	int Restore( CRestore &restore );
-	static TYPEDESCRIPTION m_SaveData[];
-
-	void ClearBeams();
-	void ArmBeam( int side );
-	void WackBeam( int side, CBaseEntity *pEntity );
-	void ZapBeam( int side );
-	void BeamGlow( void );
-
-	int m_iBravery;
-
-	CBeam *m_pBeam[ISLAVE_MAX_BEAMS];
-
-	int m_iBeams;
-	float m_flNextAttack;
-
-	int m_voicePitch;
-
-	EHANDLE m_hDead;
-
-	static const char *pAttackHitSounds[];
-	static const char *pAttackMissSounds[];
-	static const char *pPainSounds[];
-	static const char *pDeathSounds[];
-};
 
 LINK_ENTITY_TO_CLASS( monster_alien_slave, CISlave )
 LINK_ENTITY_TO_CLASS( monster_vortigaunt, CISlave )
@@ -145,7 +88,7 @@ const char *CISlave::pDeathSounds[] =
 //=========================================================
 int CISlave::Classify( void )
 {
-	return CLASS_ALIEN_MILITARY;
+	return CLASS_SKELETON;
 }
 
 int CISlave::IRelationship( CBaseEntity *pTarget )
@@ -191,6 +134,7 @@ void CISlave::AlertSound( void )
 		SENTENCEG_PlayRndSz( ENT( pev ), "SLV_ALERT", 0.85, ATTN_NORM, 0, m_voicePitch );
 
 		CallForHelp( "monster_alien_slave", 512, m_hEnemy, m_vecEnemyLKP );
+		CallForHelp( "monster_th_babykelly", 512, m_hEnemy, m_vecEnemyLKP );
 	}
 }
 
@@ -438,6 +382,9 @@ void CISlave::HandleAnimEvent( MonsterEvent_t *pEvent )
 //=========================================================
 BOOL CISlave::CheckRangeAttack1( float flDot, float flDist )
 {
+	if( FBitSet( pev->spawnflags, SF_SQUADMONSTER_NOZAP ) )
+		return FALSE;
+
 	if( m_flNextAttack > gpGlobals->time )
 	{
 		return FALSE;
@@ -508,12 +455,12 @@ void CISlave::Spawn()
 {
 	Precache();
 
-	SET_MODEL( ENT( pev ), "models/islave.mdl" );
+	SET_MODEL( ENT( pev ), pev->model ? STRING( pev->model ) : "models/islave.mdl" );
 	UTIL_SetSize( pev, VEC_HUMAN_HULL_MIN, VEC_HUMAN_HULL_MAX );
 
 	pev->solid		= SOLID_SLIDEBOX;
 	pev->movetype		= MOVETYPE_STEP;
-	m_bloodColor		= BLOOD_COLOR_GREEN;
+	m_bloodColor		= DONT_BLEED;
 	pev->effects		= 0;
 	pev->health		= gSkillData.slaveHealth;
 	pev->view_ofs		= Vector( 0, 0, 64 );// position of the eyes relative to monster's origin.
@@ -531,7 +478,7 @@ void CISlave::Spawn()
 //=========================================================
 void CISlave::Precache()
 {
-	PRECACHE_MODEL( "models/islave.mdl" );
+	PRECACHE_MODEL( pev->model ? STRING( pev->model ) : "models/islave.mdl" );
 	PRECACHE_MODEL( "sprites/lgtning.spr" );
 	PRECACHE_SOUND( "debris/zap1.wav" );
 	PRECACHE_SOUND( "debris/zap4.wav" );
@@ -720,7 +667,7 @@ void CISlave::ArmBeam( int side )
 	if( flDist == 1.0f )
 		return;
 
-	DecalGunshot( &tr, BULLET_PLAYER_CROWBAR );
+	DecalGunshot( &tr, BULLET_PLAYER_MELEE );
 
 	m_pBeam[m_iBeams] = CBeam::BeamCreate( "sprites/lgtning.spr", 30 );
 	if( !m_pBeam[m_iBeams] )

@@ -623,9 +623,13 @@ CBaseEntity *CTalkMonster::EnumFriends( CBaseEntity *pPrevious, int listNumber, 
 	pszFriend = m_szFriends[FriendNumber( listNumber )];
 	while( ( pFriend = UTIL_FindEntityByClassname( pFriend, pszFriend ) ) )
 	{
-		if( pFriend == this || !pFriend->IsAlive() )
-			// don't talk to self or dead people
+		// don't talk to self or dead people
+		if( pFriend == this || !pFriend->IsAlive()
+		    // Skip if a zombie cop has been killed and the the target friend is a normal cop.
+		    || ( FBitSet( pev->spawnflags, SF_MONSTER_ZOMBIECOP )
+		    && !FBitSet( pFriend->pev->spawnflags, SF_MONSTER_ZOMBIECOP ) ) )
 			continue;
+
 		if( bTrace )
 		{
 			vecCheck = pFriend->pev->origin;
@@ -791,7 +795,8 @@ CBaseEntity *CTalkMonster::FindNearestFriend( BOOL fPlayer )
 		// for each friend in this bsp...
 		while( ( pFriend = UTIL_FindEntityByClassname( pFriend, pszFriend ) ) )
 		{
-			if( pFriend == this || !pFriend->IsAlive() || pFriend->pev->deadflag != DEAD_NO )
+			if( pFriend == this || !pFriend->IsAlive() || pFriend->pev->deadflag != DEAD_NO
+			|| FBitSet( pFriend->pev->spawnflags, SF_MONSTER_ZOMBIECOP ) )
 				// don't talk to self or dead people
 				continue;
 
@@ -878,6 +883,9 @@ int CTalkMonster::FOkToSpeak( void )
 	{
 		return FALSE;
 	}
+
+	if( FBitSet( pev->spawnflags, SF_MONSTER_ZOMBIECOP ) )
+		return FALSE;
 
 	// if someone else is talking, don't speak
 	if( gpGlobals->time <= CTalkMonster::g_talkWaitTime )
@@ -1146,18 +1154,21 @@ void CTalkMonster::SetAnswerQuestion( CTalkMonster *pSpeaker )
 
 int CTalkMonster::TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, float flDamage, int bitsDamageType )
 {
-	if( IsAlive() )
+	if( !FBitSet( pev->spawnflags, SF_MONSTER_ZOMBIECOP ) )
 	{
-		// if player damaged this entity, have other friends talk about it
-		if( pevAttacker && m_MonsterState != MONSTERSTATE_PRONE && FBitSet( pevAttacker->flags, FL_CLIENT ) )
+		if( IsAlive() )
 		{
-			CBaseEntity *pFriend = FindNearestFriend( FALSE );
-
-			if( pFriend && pFriend->IsAlive() )
+			// if player damaged this entity, have other friends talk about it
+			if( pevAttacker && m_MonsterState != MONSTERSTATE_PRONE && FBitSet( pevAttacker->flags, FL_CLIENT ) )
 			{
-				// only if not dead or dying!
-				CTalkMonster *pTalkMonster = (CTalkMonster *)pFriend;
-				pTalkMonster->ChangeSchedule( slIdleStopShooting );
+				CBaseEntity *pFriend = FindNearestFriend( FALSE );
+
+				if( pFriend && pFriend->IsAlive() )
+				{
+					// only if not dead or dying!
+					CTalkMonster *pTalkMonster = (CTalkMonster *)pFriend;
+					pTalkMonster->ChangeSchedule( slIdleStopShooting );
+				}
 			}
 		}
 	}
@@ -1196,6 +1207,7 @@ Schedule_t *CTalkMonster::GetScheduleOfType( int Type )
 				//CTalkMonster::g_talkWaitTime = gpGlobals->time + RANDOM_FLOAT( 2.8f, 3.2f );
 				PlaySentence( m_szGrp[TLK_WOUND], RANDOM_FLOAT( 2.8f, 3.2f ), VOL_NORM, ATTN_IDLE );
 				SetBits( m_bitsSaid, bit_saidWoundLight );
+
 				return slIdleStand;
 			}
 			// sustained heavy wounds?
@@ -1205,6 +1217,7 @@ Schedule_t *CTalkMonster::GetScheduleOfType( int Type )
 				//CTalkMonster::g_talkWaitTime = gpGlobals->time + RANDOM_FLOAT( 2.8f, 3.2f );
 				PlaySentence( m_szGrp[TLK_MORTAL], RANDOM_FLOAT( 2.8f, 3.2f ), VOL_NORM, ATTN_IDLE );
 				SetBits( m_bitsSaid, bit_saidWoundHeavy );
+
 				return slIdleStand;
 			}
 

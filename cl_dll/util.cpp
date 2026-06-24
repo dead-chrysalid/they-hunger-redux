@@ -123,10 +123,20 @@ void VectorMA( const float *veca, float scale, const float *vecb, float *vecc )
 
 HSPRITE LoadSprite( const char *pszName )
 {
-	int i = GetSpriteRes( ScreenWidth, ScreenHeight );
 	char sz[256];
+	const int preferredResolutions[] = { 2560, 1280, 640, 320 };
 
-	sprintf( sz, pszName, i );
+	for( size_t i = 0; i < sizeof( preferredResolutions ) / sizeof( preferredResolutions[0] ); ++i )
+	{
+		sprintf( sz, pszName, preferredResolutions[i] );
 
+		HSPRITE sprite = SPR_Load( sz );
+		if( sprite )
+		{
+			return sprite;
+		}
+	}
+
+	sprintf( sz, pszName, GetSpriteRes( ScreenWidth, ScreenHeight ) );
 	return SPR_Load( sz );
 }

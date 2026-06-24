@@ -26,6 +26,7 @@
 #include	"scripted.h"
 #include	"animation.h"
 #include	"soundent.h"
+#include	"scientist.h"
 
 #define NUM_SCIENTIST_HEADS		4 // four heads available for scientist model
 
@@ -37,6 +38,14 @@ enum
 	HEAD_EINSTEIN = 1,
 	HEAD_LUTHER = 2,
 	HEAD_SLICK = 3
+};
+
+enum
+{
+	SKIN_GLASSES = 0,
+	SKIN_DOCTOR = 1,
+	SKIN_PREIST = 2,
+	SKIN_PATIENT = 3
 };
 
 enum
@@ -70,58 +79,6 @@ enum
 //=======================================================
 // Scientist
 //=======================================================
-class CScientist : public CTalkMonster
-{
-public:
-	void Spawn( void );
-	void Precache( void );
-
-	void SetYawSpeed( void );
-	int Classify( void );
-	void HandleAnimEvent( MonsterEvent_t *pEvent );
-	void RunTask( Task_t *pTask );
-	void StartTask( Task_t *pTask );
-	int ObjectCaps( void ) { return CTalkMonster::ObjectCaps() | FCAP_IMPULSE_USE; }
-	int TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, float flDamage, int bitsDamageType );
-	virtual int FriendNumber( int arrayNumber );
-	void SetActivity( Activity newActivity );
-	Activity GetStoppedActivity( void );
-	int ISoundMask( void );
-	void DeclineFollowing( void );
-
-	float CoverRadius( void ) { return 1200; }		// Need more room for cover because scientists want to get far away!
-	BOOL DisregardEnemy( CBaseEntity *pEnemy ) { return !pEnemy->IsAlive() || ( gpGlobals->time - m_fearTime ) > 15; }
-
-	BOOL CanHeal( void );
-	void Heal( void );
-	void Scream( void );
-
-	// Override these to set behavior
-	Schedule_t *GetScheduleOfType( int Type );
-	Schedule_t *GetSchedule( void );
-	MONSTERSTATE GetIdealState( void );
-
-	void DeathSound( void );
-	void PainSound( void );
-
-	void TalkInit( void );
-
-	void Killed( entvars_t *pevAttacker, int iGib );
-
-	virtual int Save( CSave &save );
-	virtual int Restore( CRestore &restore );
-	static TYPEDESCRIPTION m_SaveData[];
-
-	CUSTOM_SCHEDULES
-
-private:	
-	const char *GetScientistModel( void );
-
-	float m_painTime;
-	float m_healTime;
-	float m_fearTime;
-};
-
 LINK_ENTITY_TO_CLASS( monster_scientist, CScientist )
 
 TYPEDESCRIPTION	CScientist::m_SaveData[] =
@@ -672,7 +629,8 @@ void CScientist::Spawn( void )
 	pev->solid = SOLID_SLIDEBOX;
 	pev->movetype = MOVETYPE_STEP;
 	m_bloodColor = BLOOD_COLOR_RED;
-	pev->health = gSkillData.scientistHealth;
+	if( !pev->health )
+		pev->health = gSkillData.scientistHealth;
 	pev->view_ofs = Vector( 0, 0, 50 );// position of the eyes relative to monster's origin.
 	m_flFieldOfView = VIEW_FIELD_WIDE; // NOTE: we need a wide field of view so scientists will notice player and say hello
 	m_MonsterState = MONSTERSTATE_NONE;
@@ -681,12 +639,9 @@ void CScientist::Spawn( void )
 
 	m_afCapability = bits_CAP_HEAR | bits_CAP_TURN_HEAD | bits_CAP_OPEN_DOORS | bits_CAP_AUTO_DOORS | bits_CAP_USE;
 
-	// White hands
-	pev->skin = 0;
-
 	// Luther is black, make his hands black
-	if( pev->body == HEAD_LUTHER )
-		pev->skin = 1;
+	if( pev->skin == SKIN_GLASSES && pev->body == HEAD_LUTHER )
+		pev->skin = SKIN_DOCTOR;
 
 	MonsterInit();
 	SetUse( &CTalkMonster::FollowerUse );
@@ -1071,10 +1026,7 @@ MONSTERSTATE CScientist::GetIdealState( void )
 
 BOOL CScientist::CanHeal( void )
 { 
-	if( ( m_healTime > gpGlobals->time ) || ( m_hTargetEnt == 0 ) || ( m_hTargetEnt->pev->health > ( m_hTargetEnt->pev->max_health * 0.5f ) ) )
-		return FALSE;
-
-	return TRUE;
+	return FALSE;
 }
 
 void CScientist::Heal( void )
@@ -1103,23 +1055,6 @@ int CScientist::FriendNumber( int arrayNumber )
 //=========================================================
 // Dead Scientist PROP
 //=========================================================
-class CDeadScientist : public CBaseMonster
-{
-public:
-	void Spawn( void );
-	int Classify( void )
-	{
-		return CLASS_HUMAN_PASSIVE;
-	}
-
-	void KeyValue( KeyValueData *pkvd );
-	int m_iPose;// which sequence to display
-	static const char *m_szPoses[7];
-
-private:
-	const char *GetScientistModel( void );
-};
-
 const char *CDeadScientist::m_szPoses[] =
 {
 	"lying_on_back",
@@ -1168,10 +1103,8 @@ void CDeadScientist::Spawn()
 	}
 
 	// Luther is black, make his hands black
-	if( pev->body == HEAD_LUTHER )
-		pev->skin = 1;
-	else
-		pev->skin = 0;
+	if( pev->skin == SKIN_GLASSES && pev->body == HEAD_LUTHER )
+		pev->skin = SKIN_DOCTOR;
 
 	pev->sequence = LookupSequence( m_szPoses[m_iPose] );
 	if( pev->sequence == -1 )
@@ -1200,27 +1133,6 @@ const char *CDeadScientist::GetScientistModel( void )
 //=========================================================
 // Sitting Scientist PROP
 //=========================================================
-class CSittingScientist : public CScientist // kdb: changed from public CBaseMonster so he can speak
-{
-public:
-	void Spawn( void );
-	void Precache( void );
-
-	void EXPORT SittingThink( void );
-	int Classify( void );
-	virtual int Save( CSave &save );
-	virtual int Restore( CRestore &restore );
-	static TYPEDESCRIPTION m_SaveData[];
-
-	virtual void SetAnswerQuestion( CTalkMonster *pSpeaker );
-	int FriendNumber( int arrayNumber );
-
-	int FIdleSpeak( void );
-	int m_baseSequence;	
-	int m_headTurn;
-	float m_flResponseDelay;
-};
-
 LINK_ENTITY_TO_CLASS( monster_sitting_scientist, CSittingScientist )
 
 TYPEDESCRIPTION	CSittingScientist::m_SaveData[] =
@@ -1273,9 +1185,9 @@ void CSittingScientist::Spawn()
 	}
 
 	// Luther is black, make his hands black
-	if( pev->body == HEAD_LUTHER )
-		pev->skin = 1;
-
+	if( pev->skin == SKIN_GLASSES && pev->body == HEAD_LUTHER )
+		pev->skin = SKIN_DOCTOR;
+	
 	m_baseSequence = LookupSequence( "sitlookleft" );
 	pev->sequence = m_baseSequence + RANDOM_LONG( 0, 4 );
 	ResetSequenceInfo();

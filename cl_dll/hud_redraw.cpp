@@ -19,7 +19,7 @@
 
 #include "hud.h"
 #include "cl_util.h"
-//#include "triangleapi.h"
+#include "const.h"
 
 #if USE_VGUI
 #include "vgui_TeamFortressViewport.h"
@@ -37,8 +37,201 @@ int grgLogoFrame[MAX_LOGO_FRAMES] =
 extern int g_iVisibleMouse;
 
 float HUD_GetFOV( void );
+float g_smoothedWeaponFOV = 0.0f;
 
 extern cvar_t *sensitivity;
+// Global camera FOV easing rate (1/seconds).
+// Higher values start faster and settle sooner (ease-out/log-like feel).
+// This applies to all weapon-driven FOV changes (Glock ADS, snipers, crossbow, etc.).
+#define WEAPON_FOV_EASE_RATE	12.0f
+
+extern float g_flSniperAdsBlend;
+
+CHudScreenOverlays::CHudScreenOverlays()
+{
+	m_iBloodOverlay = -1;
+	m_iVeinsOverlay = -1;
+	Reset();
+}
+
+int CHudScreenOverlays::Init( void )
+{
+	Reset();
+	return 1;
+}
+
+int CHudScreenOverlays::VidInit( void )
+{
+	m_iBloodOverlay = gHUD.GetSpriteIndex( "screen_overlay/blood" );
+	m_iVeinsOverlay = gHUD.GetSpriteIndex( "screen_overlay/veins" );
+	Reset();
+	return 1;
+}
+
+void CHudScreenOverlays::Reset( void )
+{
+	for( int i = 0; i < MAX_ACTIVE_OVERLAYS; ++i )
+	{
+		m_Overlays[i].effectId = HUD_SCREEN_OVERLAY_NONE;
+		m_Overlays[i].alpha = 0;
+		m_Overlays[i].startTime = 0.0f;
+		m_Overlays[i].fadeInTime = 0.0f;
+		m_Overlays[i].holdTime = 0.0f;
+		m_Overlays[i].fadeOutTime = 0.0f;
+		m_Overlays[i].pulseAlpha = 0;
+		m_Overlays[i].pulseCount = 0;
+		m_Overlays[i].pulseTimes[0] = 0.0f;
+		m_Overlays[i].pulseTimes[1] = 0.0f;
+		m_Overlays[i].pulseDuration = 0.0f;
+	}
+}
+
+bool CHudScreenOverlays::IsOverlayActive( const screen_overlay_t& overlay, float flTime ) const
+{
+	if( overlay.effectId == HUD_SCREEN_OVERLAY_NONE || overlay.alpha <= 0 )
+		return false;
+
+	const float flDuration = overlay.fadeInTime + overlay.holdTime + overlay.fadeOutTime;
+	return flTime < overlay.startTime + flDuration;
+}
+
+int CHudScreenOverlays::GetSpriteForEffect( int effectId ) const
+{
+	switch( effectId )
+	{
+	case HUD_SCREEN_OVERLAY_BLOOD:
+		return m_iBloodOverlay;
+	case HUD_SCREEN_OVERLAY_VEINS:
+		return m_iVeinsOverlay;
+	default:
+		return -1;
+	}
+}
+
+void CHudScreenOverlays::TriggerOverlay( int effectId, int alpha, float fadeInTime, float holdTime, float fadeOutTime, int pulseAlpha, int pulseCount, float pulse1Time, float pulse2Time, float pulseDuration )
+{
+	if( effectId == HUD_SCREEN_OVERLAY_NONE || alpha <= 0 )
+		return;
+
+	if( fadeInTime < 0.0f )
+		fadeInTime = 0.0f;
+	if( holdTime < 0.0f )
+		holdTime = 0.0f;
+	if( fadeOutTime < 0.0f )
+		fadeOutTime = 0.0f;
+	if( pulseAlpha < 0 )
+		pulseAlpha = 0;
+	if( pulseAlpha > 255 )
+		pulseAlpha = 255;
+	if( pulseCount < 0 )
+		pulseCount = 0;
+	if( pulseCount > 2 )
+		pulseCount = 2;
+	if( pulse1Time < 0.0f )
+		pulse1Time = 0.0f;
+	if( pulse2Time < 0.0f )
+		pulse2Time = 0.0f;
+	if( pulseDuration < 0.0f )
+		pulseDuration = 0.0f;
+
+	int slot = -1;
+	for( int i = 0; i < MAX_ACTIVE_OVERLAYS; ++i )
+	{
+		if( m_Overlays[i].effectId == effectId )
+		{
+			slot = i;
+			break;
+		}
+	}
+
+	if( slot < 0 )
+	{
+		for( int i = 0; i < MAX_ACTIVE_OVERLAYS; ++i )
+		{
+			if( !IsOverlayActive( m_Overlays[i], gHUD.m_flTime ) )
+			{
+				slot = i;
+				break;
+			}
+		}
+	}
+
+	if( slot < 0 )
+	{
+		slot = 0;
+		for( int i = 1; i < MAX_ACTIVE_OVERLAYS; ++i )
+		{
+			if( m_Overlays[i].startTime < m_Overlays[slot].startTime )
+				slot = i;
+		}
+	}
+
+	m_Overlays[slot].effectId = effectId;
+	m_Overlays[slot].alpha = Q_max( 0, Q_min( alpha, 255 ) );
+	m_Overlays[slot].startTime = gHUD.m_flTime;
+	m_Overlays[slot].fadeInTime = fadeInTime;
+	m_Overlays[slot].holdTime = holdTime;
+	m_Overlays[slot].fadeOutTime = fadeOutTime;
+	m_Overlays[slot].pulseAlpha = pulseAlpha;
+	m_Overlays[slot].pulseCount = pulseCount;
+	m_Overlays[slot].pulseTimes[0] = pulse1Time;
+	m_Overlays[slot].pulseTimes[1] = pulse2Time;
+	m_Overlays[slot].pulseDuration = pulseDuration;
+}
+
+int CHudScreenOverlays::DrawTopmost( float flTime )
+{
+	for( int i = 0; i < MAX_ACTIVE_OVERLAYS; ++i )
+	{
+		screen_overlay_t& overlay = m_Overlays[i];
+		if( !IsOverlayActive( overlay, flTime ) )
+		{
+			overlay.effectId = HUD_SCREEN_OVERLAY_NONE;
+			continue;
+		}
+
+		const int sprite = GetSpriteForEffect( overlay.effectId );
+		if( sprite < 0 )
+			continue;
+
+		const float flAge = flTime - overlay.startTime;
+		float flAlphaScale = 1.0f;
+
+		if( overlay.fadeInTime > 0.0f && flAge < overlay.fadeInTime )
+		{
+			flAlphaScale = flAge / overlay.fadeInTime;
+		}
+		else if( overlay.fadeOutTime > 0.0f && flAge > overlay.fadeInTime + overlay.holdTime )
+		{
+			const float flFadeOutAge = flAge - overlay.fadeInTime - overlay.holdTime;
+			flAlphaScale = 1.0f - flFadeOutAge / overlay.fadeOutTime;
+		}
+
+		int alpha = (int)( (float)overlay.alpha * Q_max( 0.0f, Q_min( flAlphaScale, 1.0f ) ) + 0.5f );
+		if( overlay.pulseAlpha > alpha && overlay.pulseCount > 0 && overlay.pulseDuration > 0.0f )
+		{
+			float flPulseScale = 0.0f;
+			const float flHalfPulseDuration = overlay.pulseDuration * 0.5f;
+
+			for( int pulseIndex = 0; pulseIndex < overlay.pulseCount; ++pulseIndex )
+			{
+				const float flPulseAge = fabs( flAge - overlay.pulseTimes[pulseIndex] );
+				if( flPulseAge < flHalfPulseDuration )
+					flPulseScale = Q_max( flPulseScale, 1.0f - flPulseAge / flHalfPulseDuration );
+			}
+
+			if( flPulseScale > 0.0f )
+				alpha += (int)( (float)( overlay.pulseAlpha - alpha ) * flPulseScale + 0.5f );
+		}
+
+		if( alpha <= 0 )
+			continue;
+
+		gHUD.DrawSpriteScaled( sprite, 0, 0, ScreenWidth, ScreenHeight, 255, 255, 255, alpha );
+	}
+
+	return 1;
+}
 
 // Think
 void CHud::Think( void )
@@ -58,15 +251,46 @@ void CHud::Think( void )
 		pList = pList->pNext;
 	}
 
+	// Update Hit Marker Alpha
+	float flTarget = 0.0f;
+	if ( m_flTime < m_flHitMarkerTime + 0.15f )
+	{
+		const bool bHeadshot = ( m_iLastHitGroup == 1 );
+		const bool bKillshot = ( m_iLastHitHpPercent <= 0 ) || ( ( m_iLastHitFlags & ( 1 << 0 ) ) != 0 );
+		flTarget = ( bHeadshot || bKillshot ) ? 1.0f : 0.75f;
+	}
+
+	float flDt = (float)m_flTimeDelta;
+	if ( flDt > 0.0f )
+	{
+		float flRate = ( flTarget > m_flHitMarkerAlpha ) ? 25.0f : 8.0f; // Rapid fade-in, slower fade-out
+		m_flHitMarkerAlpha += ( flTarget - m_flHitMarkerAlpha ) * ( 1.0f - expf( -flRate * flDt ) );
+	}
+
 	newfov = HUD_GetFOV();
-	if( newfov == 0 )
+	const int defaultFov = Q_max( (int)default_fov->value, 90 );
+	const int targetFov = ( newfov == 0 ) ? defaultFov : newfov;
+
+	// Keep camera FOV transitions smooth globally for any weapon zoom state change.
+	if( g_smoothedWeaponFOV <= 0.0f )
 	{
-		m_iFOV = default_fov->value;
+		g_smoothedWeaponFOV = (float)targetFov;
 	}
-	else
+
+	flDt = (float)m_flTimeDelta;
+	if( flDt > 0.0f )
 	{
-		m_iFOV = newfov;
+		// Exponential ease-out that is stable under variable frametimes.
+		const float flAlpha = 1.0f - expf( -WEAPON_FOV_EASE_RATE * flDt );
+		g_smoothedWeaponFOV += ( (float)targetFov - g_smoothedWeaponFOV ) * flAlpha;
 	}
+
+	if( fabsf( g_smoothedWeaponFOV - (float)targetFov ) < 0.01f )
+	{
+		g_smoothedWeaponFOV = (float)targetFov;
+	}
+
+	m_iFOV = (int)( g_smoothedWeaponFOV + 0.5f );
 
 	// the clients fov is actually set in the client data update section of the hud
 	// Set a new sensitivity
@@ -78,7 +302,7 @@ void CHud::Think( void )
 	else
 	{
 		// set a new sensitivity that is proportional to the change from the FOV default
-		m_flMouseSensitivity = sensitivity->value * ((float)newfov / Q_max( default_fov->value, 90 )) * CVAR_GET_FLOAT("zoom_sensitivity_ratio");
+		m_flMouseSensitivity = sensitivity->value * ((float)m_iFOV / Q_max( default_fov->value, 90 )) * CVAR_GET_FLOAT("zoom_sensitivity_ratio");
 	}
 
 	// think about default fov
@@ -217,6 +441,81 @@ int CHud::Redraw( float flTime, int intermission )
 		SPR_DrawAdditive( 0, mx, my, NULL );
 	}
 	*/
+
+	if( m_pCvarHitMarker->value && m_flHitMarkerAlpha > 0.01f )
+	{
+		int alpha = (int)( m_flHitMarkerAlpha * 255 );
+		if( alpha <= 0 ) return 1;
+
+		const int centerX = ScreenWidth / 2;
+		const int centerY = ScreenHeight / 2;
+		const bool bKillshot = ( m_iLastHitHpPercent <= 0 ) || ( ( m_iLastHitFlags & ( 1 << 0 ) ) != 0 );
+		int markerSlot = 0;
+
+		if( bKillshot )
+			markerSlot = 3;
+		else if( m_iLastHitHpPercent < 33 )
+			markerSlot = 2;
+		else if( m_iLastHitHpPercent < 66 )
+			markerSlot = 1;
+
+		const int marker = m_HUD_hitmarkers[markerSlot];
+		if( marker >= 0 )
+		{
+			const int width = 14;
+			const int height = 14;
+			const int offset = 7;
+			DrawSpriteTransformed( marker, centerX + offset, centerY - offset - height, width, height, HUDSPR_ROT_0, 255, 255, 255, alpha );
+			DrawSpriteTransformed( marker, centerX + offset, centerY + offset, width, height, HUDSPR_ROT_90, 255, 255, 255, alpha );
+			DrawSpriteTransformed( marker, centerX - offset - width, centerY + offset, width, height, HUDSPR_ROT_180, 255, 255, 255, alpha );
+			DrawSpriteTransformed( marker, centerX - offset - width, centerY - offset - height, width, height, HUDSPR_ROT_270, 255, 255, 255, alpha );
+		}
+	}
+
+	if( g_flSniperAdsBlend > 0.0f )
+	{
+		int alpha = (int)( g_flSniperAdsBlend * 255.0f );
+		if( alpha > 0 )
+		{
+			int cx = ScreenWidth / 2;
+			int cy = ScreenHeight / 2;
+			int radius = (int)( ScreenHeight * 0.45f ); // 90% of screen height diameter
+			int topY = cy - radius;
+			int bottomY = cy + radius;
+
+			// Top and bottom solid bars
+			if( topY > 0 )
+				gEngfuncs.pfnFillRGBABlend( 0, 0, ScreenWidth, topY, 0, 0, 0, alpha );
+			if( bottomY < ScreenHeight )
+				gEngfuncs.pfnFillRGBABlend( 0, bottomY, ScreenWidth, ScreenHeight - bottomY, 0, 0, 0, alpha );
+
+			// Middle area - left and right sides
+			int step = ( ScreenHeight >= 1080 ) ? 4 : ( ScreenHeight >= 720 ? 2 : 1 );
+			float r2 = (float)( radius * radius );
+
+			for( int y = topY; y < bottomY; y += step )
+			{
+				int h = Q_min( step, bottomY - y );
+				int dy = y + h / 2 - cy;
+				float dy2 = (float)( dy * dy );
+				float val = r2 - dy2;
+				int dx = val > 0.0f ? (int)sqrtf( val ) : 0;
+
+				int leftWidth = cx - dx;
+				if( leftWidth > 0 )
+					gEngfuncs.pfnFillRGBABlend( 0, y, leftWidth, h, 0, 0, 0, alpha );
+				
+				int rightX = cx + dx;
+				if( rightX < ScreenWidth )
+					gEngfuncs.pfnFillRGBABlend( rightX, y, ScreenWidth - rightX, h, 0, 0, 0, alpha );
+			}
+		}
+	}
+
+	gHUD.m_Ammo.DrawCrosshairOverlay();
+	if( m_pCvarDraw->value && !intermission )
+		m_Health.DrawDamageEffects( flTime );
+	m_ScreenOverlays.DrawTopmost( flTime );
 
 	return 1;
 }
@@ -427,6 +726,88 @@ int CHud::GetNumWidth( int iNumber, int iFlags )
 
 	return 3;
 }	
+
+int CHud::GetSpriteLogicalWidth( int index ) const
+{
+	if( index < 0 || index >= m_iSpriteCount || !m_rgrcLogicalRects )
+	{
+		return 0;
+	}
+
+	return m_rgrcLogicalRects[index].right - m_rgrcLogicalRects[index].left;
+}
+
+int CHud::GetSpriteLogicalHeight( int index ) const
+{
+	if( index < 0 || index >= m_iSpriteCount || !m_rgrcLogicalRects )
+	{
+		return 0;
+	}
+
+	return m_rgrcLogicalRects[index].bottom - m_rgrcLogicalRects[index].top;
+}
+
+bool CHud::GetSpritePreserveColor( int index ) const
+{
+	if( index < 0 || index >= m_iSpriteCount || !m_rgiSpritePreserveColor )
+	{
+		return false;
+	}
+
+	return m_rgiSpritePreserveColor[index] != 0;
+}
+
+void CHud::DrawSprite( int index, int x, int y, int r, int g, int b, int a )
+{
+	if( index < 0 || index >= m_iSpriteCount )
+	{
+		return;
+	}
+
+	const wrect_t& rect = GetSpriteRect( index );
+	const int width = rect.right - rect.left;
+	const int height = rect.bottom - rect.top;
+	DrawSpriteScaled( index, x, y, width, height, r, g, b, a );
+}
+
+void CHud::DrawSpriteScaled( int index, int x, int y, int width, int height, int r, int g, int b, int a )
+{
+	DrawSpriteTransformed( index, x, y, width, height, HUDSPR_ROT_0, r, g, b, a );
+}
+
+void CHud::DrawSpriteTransformed( int index, int x, int y, int width, int height, int flags, int r, int g, int b, int a )
+{
+	if( index < 0 || index >= m_iSpriteCount )
+	{
+		return;
+	}
+
+	const int sourceWidth = GetSpriteRect( index ).right - GetSpriteRect( index ).left;
+	const int sourceHeight = GetSpriteRect( index ).bottom - GetSpriteRect( index ).top;
+
+	if( width <= 0 )
+	{
+		width = GetSpriteLogicalWidth( index );
+	}
+
+	if( height <= 0 )
+	{
+		height = GetSpriteLogicalHeight( index );
+	}
+
+	if( width <= 0 || height <= 0 )
+	{
+		return;
+	}
+
+	if( GetSpritePreserveColor( index ) )
+	{
+		r = g = b = 255;
+	}
+
+	SPR_DrawTrans( GetSprite( index ), 0, x, y, width, height, &GetSpriteRect( index ), flags, r, g, b, a );
+	HUD_ResetRenderState();
+}
 
 void CHud::DrawDarkRectangle( int x, int y, int wide, int tall )
 {

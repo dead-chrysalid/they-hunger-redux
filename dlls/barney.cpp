@@ -28,6 +28,18 @@
 #include	"weapons.h"
 #include	"soundent.h"
 
+//
+// Barney skins
+//
+enum
+{
+	SKIN_NORMAL_COP = 0,
+	SKIN_ZOMBIE_COP_YOUNG,
+	SKIN_ZOMBIE_COP_OLD,
+	SKIN_ASYLUM_GUARD,
+	SKIN_ZOMBIE_ASYLUM_GUARD,
+};
+
 //=========================================================
 // Monster's Anim Events Go Here
 //=========================================================
@@ -43,49 +55,49 @@
 class CBarney : public CTalkMonster
 {
 public:
-	void Spawn( void );
-	void Precache( void );
-	void SetYawSpeed( void );
-	int ISoundMask( void );
-	void BarneyFirePistol( void );
-	void AlertSound( void );
-	int Classify( void );
-	void HandleAnimEvent( MonsterEvent_t *pEvent );
+	void Spawn(void);
+	void Precache(void);
+	void SetYawSpeed(void);
+	int  ISoundMask(void);
+	void BarneyFirePistol(void);
+	void AlertSound(void);
+	int  Classify(void);
+	void HandleAnimEvent(MonsterEvent_t *pEvent);
 
-	void RunTask( Task_t *pTask );
-	void StartTask( Task_t *pTask );
-	virtual int ObjectCaps( void ) { return CTalkMonster :: ObjectCaps() | FCAP_IMPULSE_USE; }
-	int TakeDamage( entvars_t* pevInflictor, entvars_t* pevAttacker, float flDamage, int bitsDamageType);
-	BOOL CheckRangeAttack1( float flDot, float flDist );
+	void RunTask(Task_t *pTask);
+	void StartTask(Task_t *pTask);
+	virtual int	ObjectCaps(void) { return CTalkMonster::ObjectCaps() | FCAP_IMPULSE_USE; }
+	int TakeDamage(entvars_t* pevInflictor, entvars_t* pevAttacker, float flDamage, int bitsDamageType);
+	BOOL CheckRangeAttack1(float flDot, float flDist);
 
-	void DeclineFollowing( void );
+	void DeclineFollowing(void);
 
 	// Override these to set behavior
-	Schedule_t *GetScheduleOfType( int Type );
-	Schedule_t *GetSchedule( void );
-	MONSTERSTATE GetIdealState( void );
+	Schedule_t *GetScheduleOfType(int Type);
+	Schedule_t *GetSchedule(void);
+	MONSTERSTATE GetIdealState(void);
 
-	void DeathSound( void );
-	void PainSound( void );
+	void DeathSound(void);
+	void PainSound(void);
 
-	void TalkInit( void );
+	void TalkInit(void);
 
-	void TraceAttack( entvars_t *pevAttacker, float flDamage, Vector vecDir, TraceResult *ptr, int bitsDamageType);
-	void Killed( entvars_t *pevAttacker, int iGib );
+	void TraceAttack(entvars_t *pevAttacker, float flDamage, Vector vecDir, TraceResult *ptr, int bitsDamageType);
+	void Killed(entvars_t *pevAttacker, int iGib);
 
-	virtual int Save( CSave &save );
-	virtual int Restore( CRestore &restore );
-	static TYPEDESCRIPTION m_SaveData[];
+	virtual int		Save(CSave &save);
+	virtual int		Restore(CRestore &restore);
+	static	TYPEDESCRIPTION m_SaveData[];
 
-	BOOL m_fGunDrawn;
-	float m_painTime;
-	float m_checkAttackTime;
-	BOOL m_lastAttackCheck;
+	BOOL	m_fGunDrawn;
+	float	m_painTime;
+	float	m_checkAttackTime;
+	BOOL	m_lastAttackCheck;
 
 	// UNDONE: What is this for?  It isn't used?
-	float m_flPlayerDamage;// how much pain has the player inflicted on me?
+	float	m_flPlayerDamage;// how much pain has the player inflicted on me?
 
-	CUSTOM_SCHEDULES
+	CUSTOM_SCHEDULES;
 };
 
 LINK_ENTITY_TO_CLASS( monster_barney, CBarney )
@@ -254,6 +266,9 @@ int CBarney::ISoundMask( void)
 //=========================================================
 int CBarney::Classify( void )
 {
+	if( FBitSet( pev->spawnflags, SF_MONSTER_ZOMBIECOP ) )
+		return CLASS_ALIEN_MONSTER;
+
 	return CLASS_PLAYER_ALLY;
 }
 
@@ -343,10 +358,24 @@ void CBarney::BarneyFirePistol( void )
 	SetBlending( 0, angDir.x );
 	pev->effects = EF_MUZZLEFLASH;
 
-	FireBullets( 1, vecShootOrigin, vecShootDir, VECTOR_CONE_2DEGREES, 1024, BULLET_MONSTER_9MM );
+	Vector vecSpread;
+
+	if( !FBitSet( pev->spawnflags, SF_MONSTER_ZOMBIECOP ) )
+	{
+		// Higher chance to hit target.
+		vecSpread = VECTOR_CONE_2DEGREES;
+	}
+	else
+	{
+		// Allow zombie barney have bad accuracy.
+		vecSpread = VECTOR_CONE_10DEGREES;
+	}
+
+	// Fire bullet.
+	FireBullets( 1, vecShootOrigin, vecShootDir, vecSpread, 1024, BULLET_MONSTER_9MM );
 
 	int pitchShift = RANDOM_LONG( 0, 20 );
-	
+
 	// Only shift about half the time
 	if( pitchShift > 10 )
 		pitchShift = 0;
@@ -395,13 +424,16 @@ void CBarney::Spawn()
 {
 	Precache();
 
-	SET_MODEL( ENT( pev ), "models/barney.mdl" );
+	if( !pev->model )
+		pev->model = MAKE_STRING( "models/barney.mdl" );
+	SET_MODEL( ENT( pev ), STRING( pev->model ) );
 	UTIL_SetSize( pev, VEC_HUMAN_HULL_MIN, VEC_HUMAN_HULL_MAX );
 
 	pev->solid = SOLID_SLIDEBOX;
 	pev->movetype = MOVETYPE_STEP;
 	m_bloodColor = BLOOD_COLOR_RED;
-	pev->health = gSkillData.barneyHealth;
+	if( !pev->health )
+		pev->health = gSkillData.barneyHealth;
 	pev->view_ofs = Vector( 0.0f, 0.0f, 50.0f );// position of the eyes relative to monster's origin.
 	m_flFieldOfView = VIEW_FIELD_WIDE; // NOTE: we need a wide field of view so npc will notice player and say hello
 	m_MonsterState = MONSTERSTATE_NONE;
@@ -413,6 +445,45 @@ void CBarney::Spawn()
 
 	MonsterInit();
 	SetUse( &CTalkMonster::FollowerUse );
+
+	if( FBitSet( pev->spawnflags, SF_MONSTER_ZOMBIECOP ) )
+	{
+		// Prevent zombie cops from being 'used'.
+		SetUse( NULL );
+
+		// Convert to zombie skin.
+		switch( pev->skin )
+		{
+			// Regular zombie skin.
+		case SKIN_NORMAL_COP:
+			pev->skin = SKIN_ZOMBIE_COP_YOUNG + RANDOM_LONG( 0, 1 );
+			break;
+			// Zombie asylum guard.
+		case SKIN_ASYLUM_GUARD:
+			pev->skin = SKIN_ZOMBIE_ASYLUM_GUARD;
+			break;
+		default:
+			break;
+		}
+	}
+	else
+	{
+		// Convert to normal skin.
+		switch( pev->skin )
+		{
+			// Young/old skin.
+		case SKIN_ZOMBIE_COP_YOUNG:
+		case SKIN_ZOMBIE_COP_OLD:
+			pev->skin = SKIN_NORMAL_COP;
+			break;
+			// Asylum guard.
+		case SKIN_ZOMBIE_ASYLUM_GUARD:
+			pev->skin = SKIN_ASYLUM_GUARD;
+			break;
+		default:
+			break;
+		}
+	}
 }
 
 //=========================================================
@@ -420,7 +491,7 @@ void CBarney::Spawn()
 //=========================================================
 void CBarney::Precache()
 {
-	PRECACHE_MODEL( "models/barney.mdl" );
+	PRECACHE_MODEL( pev->model ? STRING( pev->model ) : "models/barney.mdl" );
 
 	PRECACHE_SOUND( "barney/ba_attack1.wav" );
 	PRECACHE_SOUND( "barney/ba_attack2.wav" );
@@ -496,6 +567,10 @@ int CBarney::TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, float 
 	// make sure friends talk about it if player hurts talkmonsters...
 	int ret = CTalkMonster::TakeDamage( pevInflictor, pevAttacker, flDamage, bitsDamageType );
 	if( !IsAlive() || pev->deadflag == DEAD_DYING )
+		return ret;
+
+	// Do not speak about players harming me if I am a zombie.
+	if( FBitSet( pev->spawnflags, SF_MONSTER_ZOMBIECOP ) )
 		return ret;
 
 	if( m_MonsterState != MONSTERSTATE_PRONE && ( pevAttacker->flags & FL_CLIENT ) )
@@ -580,22 +655,12 @@ void CBarney::TraceAttack( entvars_t *pevAttacker, float flDamage, Vector vecDir
 	{
 	case HITGROUP_CHEST:
 	case HITGROUP_STOMACH:
-		if (bitsDamageType & ( DMG_BULLET | DMG_SLASH | DMG_BLAST ) )
+		if( ( bitsDamageType & ( DMG_BULLET | DMG_SLASH | DMG_BLAST ) ) )
 		{
 			flDamage = flDamage * 0.5f;
 		}
 		break;
 	case 10:
-		if( bitsDamageType & ( DMG_BULLET | DMG_SLASH | DMG_CLUB ) )
-		{
-			flDamage -= 20.0f;
-			if( flDamage <= 0.0f )
-			{
-				UTIL_Ricochet( ptr->vecEndPos, 1.0f );
-				flDamage = 0.01f;
-			}
-		}
-
 		// always a head shot
 		ptr->iHitgroup = HITGROUP_HEAD;
 		break;
@@ -763,7 +828,7 @@ void CBarney::DeclineFollowing( void )
 {
 	PlaySentence( "BA_POK", 2, VOL_NORM, ATTN_NORM );
 }
-
+        
 //=========================================================
 // DEAD BARNEY PROP
 //
@@ -806,8 +871,10 @@ LINK_ENTITY_TO_CLASS( monster_barney_dead, CDeadBarney )
 //=========================================================
 void CDeadBarney::Spawn()
 {
-	PRECACHE_MODEL( "models/barney.mdl" );
-	SET_MODEL( ENT( pev ), "models/barney.mdl" );
+	if( !pev->model )
+		pev->model = MAKE_STRING( "models/barney.mdl" );
+	PRECACHE_MODEL( STRING( pev->model ) );
+	SET_MODEL( ENT( pev ), STRING( pev->model ) );
 
 	pev->effects = 0;
 	pev->yaw_speed = 8;

@@ -23,11 +23,8 @@
 
 #define MAX_CLIENTS 32
 
-extern BEAM *pBeam;
-extern BEAM *pBeam2;
-extern TEMPENTITY *pFlare;	// Vit_amiN
-
 extern float g_lastFOV;			// Vit_amiN
+extern float g_smoothedWeaponFOV;
 
 /// USER-DEFINED SERVER MESSAGE HANDLERS
 
@@ -50,10 +47,12 @@ int CHud::MsgFunc_ResetHUD( const char *pszName, int iSize, void *pbuf )
 
 	// reset concussion effect
 	m_iConcussionEffect = 0;
+	m_ScreenOverlays.Reset();
 
 	// Vit_amiN: reset the FOV
 	m_iFOV = 0;	// default_fov
 	g_lastFOV = 0.0f;
+	g_smoothedWeaponFOV = 0.0f;
 
 	return 1;
 }
@@ -76,10 +75,6 @@ void CHud::MsgFunc_InitHUD( const char *pszName, int iSize, void *pbuf )
 			pList->p->InitHUDData();
 		pList = pList->pNext;
 	}
-
-	//Probably not a good place to put this.
-	pBeam = pBeam2 = NULL;
-	pFlare = NULL;	// Vit_amiN: clear egon's beam flare
 }
 
 int CHud::MsgFunc_GameMode( const char *pszName, int iSize, void *pbuf )
@@ -125,10 +120,62 @@ int CHud::MsgFunc_Concuss( const char *pszName, int iSize, void *pbuf )
 	m_iConcussionEffect = READ_BYTE();
 	if( m_iConcussionEffect )
 	{
-		UnpackRGB( r, g, b, RGB_YELLOWISH );	// Vit_amiN: fixed
+		if( m_iHideHUDDisplay & HIDEHUD_NOHEV )
+			UnpackRGB( r, g, b, RGB_REDISH );
+		else
+			UnpackRGB( r, g, b, RGB_YELLOWISH );
 		this->m_StatusIcons.EnableIcon( "dmg_concuss", r, g, b );
 	}
 	else
 		this->m_StatusIcons.DisableIcon( "dmg_concuss" );
+	return 1;
+}
+
+int CHud::MsgFunc_HitMarker( const char *pszName, int iSize, void *pbuf )
+{
+	BEGIN_READ( pbuf, iSize );
+	m_iLastHitGroup = READ_BYTE();
+	m_iLastHitHpPercent = READ_BYTE();
+	m_iLastHitFlags = READ_BYTE();
+
+	m_flHitMarkerTime = m_flTime;
+
+	// Play hit sound locally
+	gEngfuncs.pfnPlaySoundByName( "weapons/bullet_hit1.wav", 1.0 );
+
+	// Logging
+	if( m_pCvarHitLogs->value )
+	{
+		gEngfuncs.Con_Printf( "Hit! HP: %d%%, Group: %d, Flags: %d\n", m_iLastHitHpPercent, m_iLastHitGroup, m_iLastHitFlags );
+	}
+
+	return 1;
+}
+
+int CHud::MsgFunc_ScreenOverlay( const char *pszName, int iSize, void *pbuf )
+{
+	BEGIN_READ( pbuf, iSize );
+
+	const int effectId = READ_BYTE();
+	const int alpha = READ_BYTE();
+	const float fadeInTime = (float)READ_SHORT() / 1000.0f;
+	const float holdTime = (float)READ_SHORT() / 1000.0f;
+	const float fadeOutTime = (float)READ_SHORT() / 1000.0f;
+	int pulseAlpha = 0;
+	int pulseCount = 0;
+	float pulse1Time = 0.0f;
+	float pulse2Time = 0.0f;
+	float pulseDuration = 0.0f;
+
+	if( iSize >= 16 )
+	{
+		pulseAlpha = READ_BYTE();
+		pulseCount = READ_BYTE();
+		pulse1Time = (float)READ_SHORT() / 1000.0f;
+		pulse2Time = (float)READ_SHORT() / 1000.0f;
+		pulseDuration = (float)READ_SHORT() / 1000.0f;
+	}
+
+	m_ScreenOverlays.TriggerOverlay( effectId, alpha, fadeInTime, holdTime, fadeOutTime, pulseAlpha, pulseCount, pulse1Time, pulse2Time, pulseDuration );
 	return 1;
 }

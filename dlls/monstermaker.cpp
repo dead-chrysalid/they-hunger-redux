@@ -151,7 +151,29 @@ void CMonsterMaker::Precache( void )
 {
 	CBaseMonster::Precache();
 
-	UTIL_PrecacheOther( STRING( m_iszMonsterClassname ) );
+	if( pev->message )
+	{
+		edict_t *pent;
+
+		pent = CREATE_NAMED_ENTITY( m_iszMonsterClassname );
+
+		if( FNullEnt( pent ) )
+		{
+			ALERT( at_console, "NULL Ent in UTIL_PrecacheOther\n" );
+			return;
+		}
+
+		CBaseEntity *pEntity = CBaseEntity::Instance( VARS( pent ) );
+
+		pEntity->pev->message = pev->message;
+
+		if( pEntity )
+			pEntity->Precache();
+
+		REMOVE_ENTITY( pent );
+        }
+	else
+		UTIL_PrecacheOther( STRING( m_iszMonsterClassname ) );
 }
 
 //=========================================================
@@ -214,6 +236,37 @@ void CMonsterMaker::MakeMonster( void )
 	if( pev->spawnflags & SF_MONSTERMAKER_MONSTERCLIP )
 		SetBits( pevCreate->spawnflags, SF_MONSTER_HITMONSTERCLIP );
 
+	// Override monster blood color.
+	if( pev->spawnflags & SF_MONSTER_REDBLOOD )
+		SetBits( pevCreate->spawnflags, SF_MONSTER_REDBLOOD );
+
+	// Override monster relationship.
+	if( pev->spawnflags & SF_MONSTER_ZOMBIECOP )
+		SetBits( pevCreate->spawnflags, SF_MONSTER_ZOMBIECOP );
+
+	if( pev->spawnflags & SF_MONSTER_PREDISASTER )
+		SetBits( pevCreate->spawnflags, SF_MONSTER_PREDISASTER );
+
+	// Override monster framerate.
+	if( pev->spawnflags & SF_MONSTER_FASTZOMBIEMODE )
+		SetBits( pevCreate->spawnflags, SF_MONSTER_FASTZOMBIEMODE );
+
+	// Override monster sound folder.
+	if( pev->message )
+		pevCreate->message = pev->message;
+
+	// Override monster model.
+	if( pev->model )
+		pevCreate->model = pev->model;
+
+	// Override monster skin.
+	if( pev->skin )
+		pevCreate->skin = pev->skin;
+
+	// Override monster health.
+	if( pev->health )
+		pevCreate->health = pev->health;
+	
 	DispatchSpawn( ENT( pevCreate ) );
 	pevCreate->owner = edict();
 

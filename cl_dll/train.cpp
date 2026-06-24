@@ -53,7 +53,15 @@ int CHudTrain::Draw( float fTime )
 	{
 		int r, g, b, x, y;
 
-		UnpackRGB( r, g, b, RGB_YELLOWISH );
+		if( gHUD.m_iHideHUDDisplay & HIDEHUD_NOHEV )
+		{
+			UnpackRGB( r, g, b, RGB_REDISH );
+		}
+		else
+		{
+			UnpackRGB( r, g, b, RGB_YELLOWISH );
+		}
+
 		SPR_Set( m_hSprite, r, g, b );
 
 		// This should show up to the right and part way up the armor number

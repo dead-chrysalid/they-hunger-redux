@@ -501,6 +501,23 @@ void ClientCommand( edict_t *pEntity )
 			GetClassPtr( (CBasePlayer *)pev )->GiveNamedItem( STRING( iszItem ) );
 		}
 	}
+	else if( FStrEq( pcmd, "th_give_startitems" ) )
+	{
+		if( !g_pGameRules->IsMultiplayer() || g_enable_cheats->value != 0 )
+		{
+			CBasePlayer *pPlayer = GetClassPtr( (CBasePlayer *)pev );
+
+			if( !( pPlayer->pev->weapons & ( 1 << WEAPON_SUIT ) ) )
+			{
+				pPlayer->GiveNamedItem( "item_suit" );
+			}
+
+			if( !pPlayer->HasNamedPlayerItem( "weapon_umbrella" ) )
+			{
+				pPlayer->GiveNamedItem( "weapon_umbrella" );
+			}
+		}
+	}
 	else if( FStrEq( pcmd, "fire" ) )
 	{
 		if( g_enable_cheats->value != 0 )
@@ -704,6 +721,7 @@ void ClientUserInfoChanged( edict_t *pEntity, char *infobuffer )
 }
 
 static int g_serveractive = 0;
+extern void WeaponSpreadResetAllRuntimeState( void );
 
 void ServerDeactivate( void )
 {
@@ -720,6 +738,7 @@ void ServerDeactivate( void )
 
 	// Peform any shutdown operations here...
 	//
+	WeaponSpreadResetAllRuntimeState();
 }
 
 void ServerActivate( edict_t *pEdictList, int edictCount, int clientMax )
@@ -731,6 +750,7 @@ void ServerActivate( edict_t *pEdictList, int edictCount, int clientMax )
 
 	// Every call to ServerActivate should be matched by a call to ServerDeactivate
 	g_serveractive = 1;
+	WeaponSpreadResetAllRuntimeState();
 
 	// Clients have not been initialized yet
 	for( i = 0; i < edictCount; i++ )
@@ -934,6 +954,9 @@ void ClientPrecache( void )
 
 	if( giPrecacheGrunt )
 		UTIL_PrecacheOther( "monster_human_grunt" );
+
+	PRECACHE_SOUND( "garg/gar_step1.wav" );
+	PRECACHE_SOUND( "garg/gar_step2.wav" );
 }
 
 /*
@@ -948,7 +971,7 @@ const char *GetGameDescription()
 	if( g_pGameRules ) // this function may be called before the world has spawned, and the game rules initialized
 		return g_pGameRules->GetGameDescription();
 	else
-		return "Half-Life";
+		return "They Hunger";
 }
 
 /*
@@ -1757,11 +1780,13 @@ void UpdateClientData( const struct edict_s *ent, int sendweapons, struct client
 		// don't use spec vars from chased player
 		cd->iuser1		= pevOrg->iuser1;
 		cd->iuser2		= pevOrg->iuser2;
+		cd->iuser4		= pevOrg->iuser4;
 	}
 	else
 	{
 		cd->iuser1		= pev->iuser1;
 		cd->iuser2		= pev->iuser2;
+		cd->iuser4		= pev->iuser4;
 	}
 #if CLIENT_WEAPONS
 	if( sendweapons )
@@ -1800,6 +1825,18 @@ void UpdateClientData( const struct edict_s *ent, int sendweapons, struct client
 					{
 						cd->vuser2.y = ( (CRpg *)pl->m_pActiveItem )->m_fSpotActive;
 						cd->vuser2.z = ( (CRpg *)pl->m_pActiveItem )->m_cActiveRockets;
+					}
+					else if( pl->m_pActiveItem->m_iId == WEAPON_AP9 )
+					{
+						cd->vuser2.y = pl->ammo_ap9;
+					}
+					else if( pl->m_pActiveItem->m_iId == WEAPON_TAURUS )
+					{
+						cd->vuser2.y = pl->ammo_taurus;
+					}
+					else if( pl->m_pActiveItem->m_iId == WEAPON_EINAR1 || pl->m_pActiveItem->m_iId == WEAPON_HKG36 )
+					{
+						cd->vuser2.y = pl->ammo_sniper;
 					}
 				}
 			}

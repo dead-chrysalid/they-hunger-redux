@@ -80,7 +80,13 @@ int CHudBattery::Draw( float flTime )
 	rc = *m_prc2;
 	rc.top  += m_iHeight * ( (float)( 100 - ( Q_min( 100, m_iBat ) ) ) * 0.01f );	// battery can go from 0 to 100 so * 0.01 goes from 0 to 1
 
-	UnpackRGB( r, g, b, RGB_YELLOWISH );
+	if( gHUD.m_iHideHUDDisplay & HIDEHUD_NOHEV )
+		UnpackRGB( r, g, b, RGB_REDISH );
+	else
+		UnpackRGB( r, g, b, RGB_YELLOWISH );
+
+	if( !m_iBat && ( gHUD.m_iHideHUDDisplay & HIDEHUD_NOHEV ) )
+		return 1;
 
 	if( !( gHUD.m_iWeaponBits & ( 1 << ( WEAPON_SUIT ) ) ) )
 		return 1;

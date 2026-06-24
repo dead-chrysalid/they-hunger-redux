@@ -749,14 +749,7 @@ void CL_AdjustAngles( float frametime, float *viewangles )
 	float speed;
 	float up, down;
 
-	if( in_speed.state & 1 )
-	{
-		speed = frametime * cl_anglespeedkey->value;
-	}
-	else
-	{
-		speed = frametime;
-	}
+	speed = frametime;
 
 	if( !( in_strafe.state & 1 ) )
 	{
@@ -831,14 +824,6 @@ void DLLEXPORT CL_CreateMove( float frametime, struct usercmd_s *cmd, int active
 		{	
 			cmd->forwardmove += cl_forwardspeed->value * CL_KeyState( &in_forward );
 			cmd->forwardmove -= cl_backspeed->value * CL_KeyState( &in_back );
-		}
-
-		// adjust for speed key
-		if( in_speed.state & 1 )
-		{
-			cmd->forwardmove *= cl_movespeedkey->value;
-			cmd->sidemove *= cl_movespeedkey->value;
-			cmd->upmove *= cl_movespeedkey->value;
 		}
 
 		// clip to maxspeed
@@ -999,6 +984,11 @@ int CL_ButtonBits( int bResetState )
 		bits |= IN_RELOAD;
 	}
 
+	if( in_speed.state & 3 )
+	{
+		bits |= IN_RUN;
+	}
+
 	if( in_alt1.state & 3 )
 	{
 		bits |= IN_ALT1;
@@ -1029,6 +1019,7 @@ int CL_ButtonBits( int bResetState )
 		in_moveright.state &= ~2;
 		in_attack2.state &= ~2;
 		in_reload.state &= ~2;
+		in_speed.state &= ~2;
 		in_alt1.state &= ~2;
 		in_score.state &= ~2;
 	}
@@ -1093,6 +1084,8 @@ void InitInput( void )
 	gEngfuncs.pfnAddCommand( "-moveright", IN_MoverightUp );
 	gEngfuncs.pfnAddCommand( "+speed", IN_SpeedDown );
 	gEngfuncs.pfnAddCommand( "-speed", IN_SpeedUp );
+	gEngfuncs.pfnAddCommand( "+sprint", IN_SpeedDown );
+	gEngfuncs.pfnAddCommand( "-sprint", IN_SpeedUp );
 	gEngfuncs.pfnAddCommand( "+attack", IN_AttackDown );
 	gEngfuncs.pfnAddCommand( "-attack", IN_AttackUp );
 	gEngfuncs.pfnAddCommand( "+attack2", IN_Attack2Down );

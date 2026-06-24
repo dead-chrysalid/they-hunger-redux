@@ -20,6 +20,8 @@
 #include <assert.h>
 #include "exportdef.h"
 #include "cvardef.h"
+#include "const.h"
+#include "triangleapi.h"
 
 #if !defined(TRUE)
 #define TRUE 1
@@ -56,6 +58,8 @@ inline struct cvar_s *CVAR_CREATE( const char *cv, const char *val, const int fl
 #define SPR_DrawHoles ( *gEngfuncs.pfnSPR_DrawHoles )
 // SPR_DrawAdditive  adds the sprites RGB values to the background  (additive transulency)
 #define SPR_DrawAdditive ( *gEngfuncs.pfnSPR_DrawAdditive )
+#define SPR_DrawGeneric ( *gEngfuncs.pfnSPR_DrawGeneric )
+#define SPR_DrawTrans ( *gEngfuncs.pfnSPR_DrawTrans )
 
 // SPR_EnableScissor  sets a clipping rect for HUD sprites. (0,0) is the top-left hand corner of the screen.
 #define SPR_EnableScissor ( *gEngfuncs.pfnSPR_EnableScissor )
@@ -63,6 +67,19 @@ inline struct cvar_s *CVAR_CREATE( const char *cv, const char *val, const int fl
 #define SPR_DisableScissor ( *gEngfuncs.pfnSPR_DisableScissor )
 //
 #define FillRGBA ( *gEngfuncs.pfnFillRGBA )
+
+inline void HUD_ResetRenderState( void )
+{
+	SPR_DisableScissor();
+
+	if( gEngfuncs.pTriAPI )
+	{
+		gEngfuncs.pTriAPI->RenderMode( kRenderNormal );
+		gEngfuncs.pTriAPI->CullFace( TRI_FRONT );
+		gEngfuncs.pTriAPI->Color4f( 1.0f, 1.0f, 1.0f, 1.0f );
+		gEngfuncs.pTriAPI->Brightness( 1.0f );
+	}
+}
 
 // ScreenHeight returns the height of the screen, in pixels
 #define ScreenHeight ( gHUD.m_scrinfo.iHeight )

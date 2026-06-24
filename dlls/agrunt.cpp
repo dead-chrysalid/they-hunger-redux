@@ -16,15 +16,7 @@
 // Agrunt - Dominant, warlike alien grunt monster
 //=========================================================
 
-#include	"extdll.h"
-#include	"util.h"
-#include	"cbase.h"
-#include	"monsters.h"
-#include	"schedule.h"
-#include	"squadmonster.h"
-#include	"weapons.h"
-#include	"soundent.h"
-#include	"hornet.h"
+#include	"agrunt.h"
 
 //=========================================================
 // monster-specific schedule types
@@ -66,60 +58,7 @@ int iAgruntMuzzleFlash;
 
 #define		AGRUNT_MELEE_DIST	100.0f
 
-class CAGrunt : public CSquadMonster
-{
-public:
-	void Spawn( void );
-	void Precache( void );
-	void SetYawSpeed( void );
-	int Classify( void );
-	int ISoundMask( void );
-	void HandleAnimEvent( MonsterEvent_t *pEvent );
-	void SetObjectCollisionBox( void )
-	{
-		pev->absmin = pev->origin + Vector( -32.0f, -32.0f, 0.0f );
-		pev->absmax = pev->origin + Vector( 32.0f, 32.0f, 85.0f );
-	}
-
-	Schedule_t *GetSchedule( void );
-	Schedule_t *GetScheduleOfType( int Type );
-	BOOL FCanCheckAttacks( void );
-	BOOL CheckMeleeAttack1( float flDot, float flDist );
-	BOOL CheckRangeAttack1( float flDot, float flDist );
-	void StartTask( Task_t *pTask );
-	void AlertSound( void );
-	void DeathSound( void );
-	void PainSound( void );
-	void AttackSound( void );
-	void PrescheduleThink( void );
-	void TraceAttack( entvars_t *pevAttacker, float flDamage, Vector vecDir, TraceResult *ptr, int bitsDamageType );
-	int IRelationship( CBaseEntity *pTarget );
-	void StopTalking( void );
-	BOOL ShouldSpeak( void );
-	CUSTOM_SCHEDULES
-
-	virtual int Save( CSave &save );
-	virtual int Restore( CRestore &restore );
-	static TYPEDESCRIPTION m_SaveData[];
-
-	static const char *pAttackHitSounds[];
-	static const char *pAttackMissSounds[];
-	static const char *pAttackSounds[];
-	static const char *pDieSounds[];
-	static const char *pPainSounds[];
-	static const char *pIdleSounds[];
-	static const char *pAlertSounds[];
-
-	BOOL m_fCanHornetAttack;
-	float m_flNextHornetAttackCheck;
-
-	float m_flNextPainTime;
-
-	// three hacky fields for speech stuff. These don't really need to be saved.
-	float m_flNextSpeakTime;
-	float m_flNextWordTime;
-	int m_iLastWord;
-};
+#define		AGRUNT_WORD_LENGTH	(sizeof("agrunt")-1)
 
 LINK_ENTITY_TO_CLASS( monster_alien_grunt, CAGrunt )
 
@@ -193,11 +132,6 @@ const char *CAGrunt::pAlertSounds[] =
 //=========================================================
 int CAGrunt::IRelationship( CBaseEntity *pTarget )
 {
-	if( FClassnameIs( pTarget->pev, "monster_human_grunt" ) )
-	{
-		return R_NM;
-	}
-
 	return CSquadMonster::IRelationship( pTarget );
 }
 
@@ -265,7 +199,7 @@ void CAGrunt::TraceAttack( entvars_t *pevAttacker, float flDamage, Vector vecDir
 //=========================================================
 void CAGrunt::StopTalking( void )
 {
-	m_flNextWordTime = m_flNextSpeakTime = gpGlobals->time + 10.0f + RANDOM_LONG( 0, 10 );
+	// m_flNextWordTime = m_flNextSpeakTime = gpGlobals->time + 10 + RANDOM_LONG( 0, 10 );
 }
 
 //=========================================================
@@ -273,7 +207,7 @@ void CAGrunt::StopTalking( void )
 //=========================================================
 BOOL CAGrunt::ShouldSpeak( void )
 {
-	if( m_flNextSpeakTime > gpGlobals->time )
+/*	if( m_flNextSpeakTime > gpGlobals->time )
 	{
 		// my time to talk is still in the future.
 		return FALSE;
@@ -291,8 +225,8 @@ BOOL CAGrunt::ShouldSpeak( void )
 			return FALSE;
 		}
 	}
-
-	return TRUE;
+*/
+	return FALSE;
 }
 
 //=========================================================
@@ -304,6 +238,7 @@ void CAGrunt::PrescheduleThink( void )
 	{
 		if( m_flNextWordTime < gpGlobals->time )
 		{
+			const char *pszSound;
 			int num = -1;
 
 			do
@@ -314,7 +249,12 @@ void CAGrunt::PrescheduleThink( void )
 			m_iLastWord = num;
 
 			// play a new sound
-			EMIT_SOUND( ENT( pev ), CHAN_VOICE, pIdleSounds[num], 1.0f, ATTN_NORM );
+			if( pev->message )
+				pszSound = STRING( szCustomIdleSounds[num] );
+			else
+				pszSound = pIdleSounds[num];
+
+			EMIT_SOUND( ENT( pev ), CHAN_VOICE, pszSound, 1.0, ATTN_NORM );
 
 			// is this word our last?
 			if( RANDOM_LONG( 1, 10 ) <= 1 )
@@ -337,7 +277,15 @@ void CAGrunt::DeathSound( void )
 {
 	StopTalking();
 
-	EMIT_SOUND( ENT( pev ), CHAN_VOICE, RANDOM_SOUND_ARRAY( pDieSounds ), 1.0f, ATTN_NORM );
+	const char *pszSound;
+	int iRand = RANDOM_LONG( 0, ARRAYSIZE( pDieSounds ) - 1 );
+
+	if( pev->message )
+		pszSound = STRING( szCustomDieSounds[iRand] );
+	else
+		pszSound = pDieSounds[iRand];
+
+	EMIT_SOUND( ENT( pev ), CHAN_VOICE, pszSound, 1.0f, ATTN_NORM );
 }
 
 //=========================================================
@@ -347,7 +295,15 @@ void CAGrunt::AlertSound( void )
 {
 	StopTalking();
 
-	EMIT_SOUND( ENT( pev ), CHAN_VOICE, RANDOM_SOUND_ARRAY( pAlertSounds ), 1.0f, ATTN_NORM );
+	const char *pszSound;
+	int iRand = RANDOM_LONG( 0, ARRAYSIZE( pAlertSounds ) - 1 );
+
+	if( pev->message )
+		pszSound = STRING( szCustomAlertSounds[iRand] );
+	else
+		pszSound = pAlertSounds[iRand];
+
+	EMIT_SOUND( ENT( pev ), CHAN_VOICE, pszSound, 1.0f, ATTN_NORM );
 }
 
 //=========================================================
@@ -357,7 +313,15 @@ void CAGrunt::AttackSound( void )
 {
 	StopTalking();
 
-	EMIT_SOUND( ENT( pev ), CHAN_VOICE, RANDOM_SOUND_ARRAY( pAttackSounds ), 1.0f, ATTN_NORM );
+	const char *pszSound;
+	int iRand = RANDOM_LONG( 0, ARRAYSIZE( pAttackSounds ) - 1 );
+
+	if( pev->message )
+		pszSound = STRING( szCustomAttackSounds[iRand] );
+	else
+		pszSound = pAttackSounds[iRand];
+
+	EMIT_SOUND( ENT( pev ), CHAN_VOICE, pszSound, 1.0f, ATTN_NORM );
 }
 
 //=========================================================
@@ -374,7 +338,15 @@ void CAGrunt::PainSound( void )
 
 	StopTalking();
 
-	EMIT_SOUND( ENT( pev ), CHAN_VOICE, RANDOM_SOUND_ARRAY( pPainSounds ), 1.0f, ATTN_NORM );
+	const char *pszSound;
+	int iRand = RANDOM_LONG( 0, ARRAYSIZE( pPainSounds ) - 1 );
+
+	if( pev->message )
+		pszSound = STRING( szCustomPainSounds[iRand] );
+	else
+		pszSound = pPainSounds[iRand];
+
+	EMIT_SOUND( ENT( pev ), CHAN_VOICE, pszSound, 1.0, ATTN_NORM );
 }
 
 //=========================================================
@@ -494,10 +466,10 @@ void CAGrunt::HandleAnimEvent( MonsterEvent_t *pEvent )
 		{
 		// left foot
 		case 0:
-			EMIT_SOUND_DYN( ENT( pev ), CHAN_BODY, "player/pl_ladder2.wav", 1, ATTN_NORM, 0, 70 );
+			EMIT_SOUND_DYN( ENT( pev ), CHAN_BODY, "zork/leftfoot2.wav", 1, ATTN_NORM, 0, 70 );
 			break;
 		case 1:
-			EMIT_SOUND_DYN( ENT( pev ), CHAN_BODY, "player/pl_ladder4.wav", 1, ATTN_NORM, 0, 70 );
+			EMIT_SOUND_DYN( ENT( pev ), CHAN_BODY, "zork/leftfoot4.wav", 1, ATTN_NORM, 0, 70 );
 			break;
 		}
 		break;
@@ -506,10 +478,10 @@ void CAGrunt::HandleAnimEvent( MonsterEvent_t *pEvent )
 		switch( RANDOM_LONG( 0, 1 ) )
 		{
 		case 0:
-			EMIT_SOUND_DYN( ENT( pev ), CHAN_BODY, "player/pl_ladder1.wav", 1, ATTN_NORM, 0, 70 );
+			EMIT_SOUND_DYN( ENT( pev ), CHAN_BODY, "zork/rightfoot1.wav", 1, ATTN_NORM, 0, 70 );
 			break;
 		case 1:
-			EMIT_SOUND_DYN( ENT( pev ), CHAN_BODY, "player/pl_ladder3.wav", 1, ATTN_NORM, 0, 70 );
+			EMIT_SOUND_DYN( ENT( pev ), CHAN_BODY, "zork/rightfoot3.wav", 1, ATTN_NORM, 0, 70 );
 			break;
 		}
 		break;
@@ -590,8 +562,11 @@ void CAGrunt::Spawn()
 
 	pev->solid = SOLID_SLIDEBOX;
 	pev->movetype = MOVETYPE_STEP;
-	m_bloodColor = BLOOD_COLOR_GREEN;
+	m_bloodColor = BLOOD_COLOR_RED;
 	pev->effects = 0;
+	if( !pev->health )
+		pev->health = gSkillData.agruntHealth;
+	m_flFieldOfView = 0.2f;// indicates the width of this monster's forward view cone ( as a dotproduct result )
 	pev->health = gSkillData.agruntHealth;
 	m_flFieldOfView = 0.2f;// indicates the width of this monster's forward view cone ( as a dotproduct result )
 	m_MonsterState = MONSTERSTATE_NONE;
@@ -600,7 +575,7 @@ void CAGrunt::Spawn()
 
 	m_HackedGunPos = Vector( 24.0f, 64.0f, 48.0f );
 
-	m_flNextSpeakTime = m_flNextWordTime = gpGlobals->time + 10.0f + RANDOM_LONG( 0, 10 );
+	//m_flNextSpeakTime = m_flNextWordTime = gpGlobals->time + 10 + RANDOM_LONG( 0, 10 );
 
 	MonsterInit();
 }
@@ -613,16 +588,68 @@ void CAGrunt::Precache()
 	PRECACHE_MODEL( "models/agrunt.mdl" );
 
 	PRECACHE_SOUND_ARRAY( pAttackHitSounds );
-	PRECACHE_SOUND_ARRAY( pAttackMissSounds );
-	PRECACHE_SOUND_ARRAY( pIdleSounds );
-	PRECACHE_SOUND_ARRAY( pDieSounds );
-	PRECACHE_SOUND_ARRAY( pPainSounds );
-	PRECACHE_SOUND_ARRAY( pAttackSounds );
-	PRECACHE_SOUND_ARRAY( pAlertSounds );
+        PRECACHE_SOUND_ARRAY( pAttackMissSounds );
+
+	if( pev->message )
+	{
+		char szSound[256];
+		size_t i, len;
+
+		strcpy( szSound, STRING( pev->message ) );
+		len = strlen(szSound);
+
+		for( i = 0; i < ARRAYSIZE( pAttackSounds ); i++ )
+		{
+			strcpy( &szSound[len], pAttackSounds[i] + AGRUNT_WORD_LENGTH );
+			szCustomAttackSounds[i] = ALLOC_STRING( szSound );
+			PRECACHE_SOUND( STRING( szCustomAttackSounds[i] ) );
+		}
+
+		for( i = 0; i < ARRAYSIZE( pIdleSounds ); i++ )
+		{
+			strcpy( &szSound[len], pIdleSounds[i] + AGRUNT_WORD_LENGTH );
+			szCustomIdleSounds[i] = ALLOC_STRING( szSound );
+			PRECACHE_SOUND( STRING( szCustomIdleSounds[i] ) );
+		}
+
+		for( i = 0; i < ARRAYSIZE( pAlertSounds ); i++ )
+		{
+			strcpy( &szSound[len], pAlertSounds[i] + AGRUNT_WORD_LENGTH );
+			szCustomAlertSounds[i] = ALLOC_STRING( szSound );
+			PRECACHE_SOUND( STRING( szCustomAlertSounds[i] ) );
+		}
+
+		for( i = 0; i < ARRAYSIZE( pPainSounds ); i++ )
+		{
+			strcpy( &szSound[len], pPainSounds[i] + AGRUNT_WORD_LENGTH );
+			szCustomPainSounds[i] = ALLOC_STRING( szSound );
+			PRECACHE_SOUND( STRING( szCustomPainSounds[i] ) );
+		}
+
+		for( i = 0; i < ARRAYSIZE( pDieSounds ); i++ )
+		{
+			strcpy( &szSound[len], pDieSounds[i] + AGRUNT_WORD_LENGTH );
+			szCustomDieSounds[i] = ALLOC_STRING( szSound );
+			PRECACHE_SOUND( STRING( szCustomDieSounds[i] ) );
+		}
+	}
+	else
+	{
+		PRECACHE_SOUND_ARRAY( pIdleSounds );
+		PRECACHE_SOUND_ARRAY( pDieSounds );
+		PRECACHE_SOUND_ARRAY( pPainSounds );
+		PRECACHE_SOUND_ARRAY( pAttackSounds );
+		PRECACHE_SOUND_ARRAY( pAlertSounds );
+	}
 
 	PRECACHE_SOUND( "hassault/hw_shoot1.wav" );
 
 	iAgruntMuzzleFlash = PRECACHE_MODEL( "sprites/muz4.spr" );
+
+	PRECACHE_SOUND( "zork/leftfoot2.wav" );
+	PRECACHE_SOUND( "zork/leftfoot4.wav" );
+	PRECACHE_SOUND( "zork/rightfoot1.wav" );
+	PRECACHE_SOUND( "zork/rightfoot3.wav" );
 
 	UTIL_PrecacheOther( "hornet" );
 }
@@ -917,7 +944,7 @@ BOOL CAGrunt::CheckRangeAttack1( float flDot, float flDist )
 		return m_fCanHornetAttack;
 	}
 
-	if( HasConditions( bits_COND_SEE_ENEMY ) && flDist >= AGRUNT_MELEE_DIST && flDist <= 1024.0f && flDot >= 0.5f && NoFriendlyFire() )
+	if( !FBitSet( pev->spawnflags, SF_SQUADMONSTER_NOZAP ) && HasConditions( bits_COND_SEE_ENEMY ) && flDist >= AGRUNT_MELEE_DIST && flDist <= 1024.0f && flDot >= 0.5f && NoFriendlyFire() )
 	{
 		TraceResult tr;
 		Vector	vecArmPos, vecArmDir;

@@ -194,7 +194,7 @@ void CRpgRocket::IgniteThink( void )
 	// pev->movetype = MOVETYPE_TOSS;
 
 	pev->movetype = MOVETYPE_FLY;
-	pev->effects |= EF_LIGHT;
+	// pev->effects |= EF_LIGHT;
 
 	// make rocket sound
 	EMIT_SOUND( ENT( pev ), CHAN_VOICE, "weapons/rocket1.wav", 1, 0.5f );
@@ -276,16 +276,19 @@ void CRpgRocket::FollowThink( void )
 		}
 	}
 	else
-	{
-		if( pev->effects & EF_LIGHT )
-		{
-			pev->effects = 0;
-			STOP_SOUND( ENT( pev ), CHAN_VOICE, "weapons/rocket1.wav" );
-		}
-		pev->velocity = pev->velocity * 0.2f + vecTarget * flSpeed * 0.798f;
-		if( pev->waterlevel == 0 && pev->velocity.Length() < 1500.0f )
-			Detonate();
-	}
+    {
+        // Instead of checking for EF_LIGHT, we check if the sound was already stopped
+        // by checking the ignite time.
+        if( m_flIgniteTime != 0 ) 
+        {
+            STOP_SOUND( ENT( pev ), CHAN_VOICE, "weapons/rocket1.wav" );
+            m_flIgniteTime = 0; // Mark that we've stopped the engine logic
+        }
+        
+        pev->velocity = pev->velocity * 0.2f + vecTarget * flSpeed * 0.798f;
+        if( pev->waterlevel == 0 && pev->velocity.Length() < 1500.0f )
+            Detonate();
+    }
 	// ALERT( at_console, "%.0f\n", flSpeed );
 
 	if( CRpg *pLauncher = GetLauncher())
@@ -323,7 +326,7 @@ void CRpg::Reload( void )
 	// Set the next attack time into the future so that WeaponIdle will get called more often
 	// than reload, allowing the RPG LTD to be updated
 	
-	m_flNextPrimaryAttack = GetNextAttackDelay( 0.5f );
+	m_flNextPrimaryAttack = UTIL_WeaponTimeBase() + 0.5f;
 
 	if( m_cActiveRockets && m_fSpotActive )
 	{
@@ -386,7 +389,7 @@ void CRpg::Precache( void )
 	PRECACHE_SOUND( "weapons/rocketfire1.wav" );
 	PRECACHE_SOUND( "weapons/glauncher.wav" ); // alternative fire sound
 
-	m_usRpg = PRECACHE_EVENT( 1, "events/rpg.sc" );
+	// m_usRpg = PRECACHE_EVENT( 1, "events/rpg.sc" );
 }
 
 int CRpg::GetItemInfo( ItemInfo *p )
@@ -464,6 +467,8 @@ void CRpg::PrimaryAttack()
 		m_pPlayer->m_iWeaponFlash = BRIGHT_GUN_FLASH;
 
 #if !CLIENT_DLL
+		SendWeaponAnim( RPG_FIRE2 );
+
 		// player "shoot" animation
 		m_pPlayer->SetAnimation( PLAYER_ATTACK1 );
 
@@ -485,11 +490,12 @@ void CRpg::PrimaryAttack()
 #else
 	flags = 0;
 #endif
-		PLAYBACK_EVENT( flags, m_pPlayer->edict(), m_usRpg );
+		EMIT_SOUND( ENT( m_pPlayer->pev ), CHAN_WEAPON, "weapons/rocketfire1.wav", 0.9, ATTN_NORM );
+		EMIT_SOUND( ENT( m_pPlayer->pev ), CHAN_ITEM, "weapons/glauncher.wav", 0.7, ATTN_NORM );
 
-		m_iClip--; 
+		m_iClip--;
 
-		m_flNextPrimaryAttack = GetNextAttackDelay( 1.5f );
+		m_flNextPrimaryAttack = UTIL_WeaponTimeBase() + 1.5f;
 		m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 1.5f;
 
 		ResetEmptySound();

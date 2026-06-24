@@ -1515,7 +1515,7 @@ char TEXTURETYPE_Find( char *name )
 
 // play a strike sound based on the texture that was hit by the attack traceline.  VecSrc/VecEnd are the
 // original traceline endpoints used by the attacker, iBulletType is the type of bullet that hit the texture.
-// returns volume of strike instrument (crowbar) to play
+// returns volume of strike instrument (melee) to play
 
 float TEXTURETYPE_PlaySound( TraceResult *ptr,  Vector vecSrc, Vector vecEnd, int iBulletType )
 {
@@ -1652,15 +1652,27 @@ float TEXTURETYPE_PlaySound( TraceResult *ptr,  Vector vecSrc, Vector vecEnd, in
 		cnt = 3;
 		break;
 	case CHAR_TEX_FLESH:
-		if( iBulletType == BULLET_PLAYER_CROWBAR )
-			return 0.0f; // crowbar already makes this sound
-		fvol = 1.0f;
-		fvolbar = 0.2f;
-		rgsz[0] = "weapons/bullet_hit1.wav";
-		rgsz[1] = "weapons/bullet_hit2.wav";
-		fattn = 1.0f;
+		if( iBulletType == BULLET_PLAYER_MELEE )
+			return 0.0; // melee weapon already makes this sound
+		return 0.2; // Return standard volume bar, but play no sound here (moved to client hitmarkers)
+		/*
+		fvol = 1.0;
+		fvolbar = 0.2;
+		// Skeletons make different hit sounds.
+		if( pEntity->Classify() == CLASS_SKELETON )
+		{
+			rgsz[0] = "kelly/bullet_kelly1.wav";
+			rgsz[1] = "kelly/bullet_kelly2.wav";
+		}
+		else
+		{
+			rgsz[0] = "weapons/bullet_hit1.wav";
+			rgsz[1] = "weapons/bullet_hit2.wav";
+		}
+		fattn = 1.0;
 		cnt = 2;
 		break;
+		*/
 	}
 
 	// did we hit a breakable?
