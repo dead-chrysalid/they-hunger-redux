@@ -746,6 +746,7 @@ public:
 	int  _cdecl MsgFunc_Concuss( const char *pszName, int iSize, void *pbuf );
 	int _cdecl MsgFunc_HitMarker( const char *pszName, int iSize, void *pbuf );
 	int _cdecl MsgFunc_ScreenOverlay( const char *pszName, int iSize, void *pbuf );
+	int _cdecl MsgFunc_MeleeFX( const char *pszName, int iSize, void *pbuf );
 
 	// Screen information
 	SCREENINFO	m_scrinfo;

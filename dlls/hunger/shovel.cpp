@@ -339,11 +339,13 @@ void CWeaponEinarShovel::SecondaryAttackImpact()
 {
 	SetThink( NULL );
 	pev->nextthink = 0;
+	SendMeleeFeedback( m_pPlayer, MELEE_FEEDBACK_SHOVEL_SECONDARY );
 	LightSwing();
 }
 
 void CWeaponEinarShovel::Swing()
 {
+	SendMeleeFeedback( m_pPlayer, MELEE_FEEDBACK_SHOVEL_PRIMARY );
 	ShovelAttack( TRUE, SHOVEL_PRIMARY_DAMAGE_SCALE, SHOVEL_RANGE, SHOVEL_LIGHT_RANGE, SHOVEL_LIGHT_HITBOX_HALF_WIDTH, SHOVEL_LIGHT_HITBOX_HALF_HEIGHT );
 }
 

@@ -336,6 +336,7 @@ public:
 
 extern int gmsgHudText;
 extern int gmsgScreenOverlay;
+extern int gmsgMeleeFX;
 extern BOOL gInitHUD;
 
 #endif // PLAYER_H

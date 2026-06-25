@@ -204,11 +204,13 @@ void CWeaponEinarChaingun::Fire( float flSpread, float flCycleTime, BOOL fUseAut
 	Vector vecSrc = m_pPlayer->GetGunPosition();
 	Vector vecAiming = gpGlobals->v_forward;
 	flSpread = GetCurrentSpread();
+	vecAiming = GetRecoilAdjustedAimVector( vecAiming );
 	m_pPlayer->FireBulletsPlayer( 3, vecSrc, vecAiming, Vector( flSpread, flSpread, flSpread ), 8192, BULLET_PLAYER_MP5, 0, 0, m_pPlayer->pev, m_pPlayer->random_seed );
 	ApplyShotSpreadKick();
+	ApplyShotRecoilKick();
 	const float flPostShotSpread = GetCurrentSpread();
 
-	PLAYBACK_EVENT_FULL( 0, m_pPlayer->edict(), m_usFireChaingun2, 0.0, g_vecZero, g_vecZero, flSpread, flPostShotSpread, 3, 0, 0, 0 );
+	PLAYBACK_EVENT_FULL( 0, m_pPlayer->edict(), m_usFireChaingun2, 0.0, g_vecZero, g_vecZero, flSpread, flPostShotSpread, 3, m_pPlayer->random_seed, 0, 0 );
 
 	m_flNextPrimaryAttack = UTIL_WeaponTimeBase() + flCycleTime;
 
