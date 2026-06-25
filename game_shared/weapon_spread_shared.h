@@ -1,5 +1,8 @@
 #pragma once
 
+#ifndef WEAPON_NONE
+#define WEAPON_NONE 0
+#endif
 #ifndef WEAPON_GLOCK
 #define WEAPON_GLOCK 2
 #endif
@@ -91,6 +94,35 @@ inline float WeaponSpreadClamp( float value, float minValue, float maxValue )
 	if( value > maxValue )
 		return maxValue;
 	return value;
+}
+
+inline const char *WeaponSpreadGetShortName( int iWeaponId )
+{
+	switch( iWeaponId )
+	{
+	case WEAPON_GLOCK:
+		return "glock";
+	case WEAPON_PYTHON:
+		return "python";
+	case WEAPON_MP5:
+		return "mp5";
+	case WEAPON_CROSSBOW:
+		return "crossbow";
+	case WEAPON_SHOTGUN:
+		return "shotgun";
+	case WEAPON_AP9:
+		return "ap9";
+	case WEAPON_SNIPER:
+		return "sniper";
+	case WEAPON_TFCSNIPER:
+		return "tfcsniper";
+	case WEAPON_TAURUS:
+		return "taurus";
+	case WEAPON_CHAINGUN:
+		return "chaingun";
+	default:
+		return "";
+	}
 }
 
 inline WeaponSpreadTuning WeaponSpreadGetTuning( int iWeaponId )

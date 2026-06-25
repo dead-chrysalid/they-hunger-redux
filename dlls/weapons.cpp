@@ -56,6 +56,9 @@ MULTIDAMAGE gMultiDamage;
 
 #define TRACER_FREQ		4			// Tracers fire every fourth bullet
 #define WEAPON_SPREAD_RUNTIME_PLAYERS 33
+#define WEAPON_SPREAD_CVAR_NAME_LENGTH 64
+#define WEAPON_SPREAD_CVAR_VALUE_LENGTH 16
+#define WEAPON_SPREAD_CVAR_COUNT 10
 #define WEAPON_RECOIL_RUNTIME_PLAYERS 33
 #define WEAPON_RECOIL_CVAR_NAME_LENGTH 64
 #define WEAPON_RECOIL_CVAR_VALUE_LENGTH 16
@@ -67,7 +70,43 @@ struct WeaponSpreadRuntimeState
 	float flLastUpdate[MAX_WEAPONS];
 };
 
+struct WeaponSpreadCvarSet
+{
+	int weaponId;
+	char minName[WEAPON_SPREAD_CVAR_NAME_LENGTH];
+	char maxName[WEAPON_SPREAD_CVAR_NAME_LENGTH];
+	char focusName[WEAPON_SPREAD_CVAR_NAME_LENGTH];
+	char shotAddName[WEAPON_SPREAD_CVAR_NAME_LENGTH];
+	char sprintMaxAddFractionName[WEAPON_SPREAD_CVAR_NAME_LENGTH];
+	char adsMinAddName[WEAPON_SPREAD_CVAR_NAME_LENGTH];
+	char adsMaxAddName[WEAPON_SPREAD_CVAR_NAME_LENGTH];
+	char adsFocusAddName[WEAPON_SPREAD_CVAR_NAME_LENGTH];
+	char adsShotAddName[WEAPON_SPREAD_CVAR_NAME_LENGTH];
+	char enabledName[WEAPON_SPREAD_CVAR_NAME_LENGTH];
+	char minDefault[WEAPON_SPREAD_CVAR_VALUE_LENGTH];
+	char maxDefault[WEAPON_SPREAD_CVAR_VALUE_LENGTH];
+	char focusDefault[WEAPON_SPREAD_CVAR_VALUE_LENGTH];
+	char shotAddDefault[WEAPON_SPREAD_CVAR_VALUE_LENGTH];
+	char sprintMaxAddFractionDefault[WEAPON_SPREAD_CVAR_VALUE_LENGTH];
+	char adsMinAddDefault[WEAPON_SPREAD_CVAR_VALUE_LENGTH];
+	char adsMaxAddDefault[WEAPON_SPREAD_CVAR_VALUE_LENGTH];
+	char adsFocusAddDefault[WEAPON_SPREAD_CVAR_VALUE_LENGTH];
+	char adsShotAddDefault[WEAPON_SPREAD_CVAR_VALUE_LENGTH];
+	char enabledDefault[WEAPON_SPREAD_CVAR_VALUE_LENGTH];
+	cvar_t minSpread;
+	cvar_t maxSpread;
+	cvar_t focusRate;
+	cvar_t shotSpreadAdd;
+	cvar_t sprintMaxSpreadAddFraction;
+	cvar_t adsMinSpreadAdd;
+	cvar_t adsMaxSpreadAdd;
+	cvar_t adsFocusRateAdd;
+	cvar_t adsShotSpreadAddAdd;
+	cvar_t enabled;
+};
+
 static WeaponSpreadRuntimeState g_WeaponSpreadRuntime[WEAPON_SPREAD_RUNTIME_PLAYERS];
+static WeaponSpreadCvarSet g_WeaponSpreadCvars[WEAPON_SPREAD_CVAR_COUNT];
 
 struct WeaponRecoilRuntimeState
 {
@@ -141,6 +180,117 @@ void WeaponSpreadResetAllRuntimeState( void )
 	memset( g_WeaponRecoilRuntime, 0, sizeof( g_WeaponRecoilRuntime ) );
 }
 
+static float WeaponSpreadGetCvarFloatDefault( const cvar_t& cvar, float flDefault )
+{
+	return cvar.string ? cvar.value : flDefault;
+}
+
+static float WeaponSpreadGetPositiveCvarFloat( const cvar_t& cvar, float flDefault )
+{
+	return WeaponSpreadMax( WeaponSpreadGetCvarFloatDefault( cvar, flDefault ), 0.0f );
+}
+
+static void WeaponSpreadInitCvar( cvar_t& cvar, char *pszName, int iNameSize, char *pszDefault, int iDefaultSize,
+	const char *pszWeaponName, const char *pszValueName, float flDefaultValue )
+{
+	safe_snprintf( pszName, iNameSize, "cl_spread_%s_%s", pszWeaponName, pszValueName );
+	safe_snprintf( pszDefault, iDefaultSize, "%.4g", flDefaultValue );
+
+	cvar.name = pszName;
+	cvar.string = pszDefault;
+	cvar.flags = FCVAR_ARCHIVE;
+	cvar.value = flDefaultValue;
+	cvar.next = NULL;
+
+	CVAR_REGISTER( &cvar );
+}
+
+static void WeaponSpreadRegisterCvarsForSlot( WeaponSpreadCvarSet *pSlot, int iWeaponId )
+{
+	const char *pszWeaponName = WeaponSpreadGetShortName( iWeaponId );
+	const WeaponSpreadTuning tuning = WeaponSpreadGetTuning( iWeaponId );
+
+	pSlot->weaponId = iWeaponId;
+
+	WeaponSpreadInitCvar( pSlot->minSpread, pSlot->minName, sizeof( pSlot->minName ), pSlot->minDefault, sizeof( pSlot->minDefault ),
+		pszWeaponName, "min", tuning.minSpread );
+	WeaponSpreadInitCvar( pSlot->maxSpread, pSlot->maxName, sizeof( pSlot->maxName ), pSlot->maxDefault, sizeof( pSlot->maxDefault ),
+		pszWeaponName, "max", tuning.maxSpread );
+	WeaponSpreadInitCvar( pSlot->focusRate, pSlot->focusName, sizeof( pSlot->focusName ), pSlot->focusDefault, sizeof( pSlot->focusDefault ),
+		pszWeaponName, "focus", tuning.focusRate );
+	WeaponSpreadInitCvar( pSlot->shotSpreadAdd, pSlot->shotAddName, sizeof( pSlot->shotAddName ), pSlot->shotAddDefault, sizeof( pSlot->shotAddDefault ),
+		pszWeaponName, "shot_add", tuning.shotSpreadAdd );
+	WeaponSpreadInitCvar( pSlot->sprintMaxSpreadAddFraction, pSlot->sprintMaxAddFractionName, sizeof( pSlot->sprintMaxAddFractionName ),
+		pSlot->sprintMaxAddFractionDefault, sizeof( pSlot->sprintMaxAddFractionDefault ), pszWeaponName, "sprint_max_add_frac", tuning.sprintMaxSpreadAddFraction );
+	WeaponSpreadInitCvar( pSlot->adsMinSpreadAdd, pSlot->adsMinAddName, sizeof( pSlot->adsMinAddName ), pSlot->adsMinAddDefault, sizeof( pSlot->adsMinAddDefault ),
+		pszWeaponName, "ads_min_add", tuning.ads.minSpreadAdd );
+	WeaponSpreadInitCvar( pSlot->adsMaxSpreadAdd, pSlot->adsMaxAddName, sizeof( pSlot->adsMaxAddName ), pSlot->adsMaxAddDefault, sizeof( pSlot->adsMaxAddDefault ),
+		pszWeaponName, "ads_max_add", tuning.ads.maxSpreadAdd );
+	WeaponSpreadInitCvar( pSlot->adsFocusRateAdd, pSlot->adsFocusAddName, sizeof( pSlot->adsFocusAddName ), pSlot->adsFocusAddDefault, sizeof( pSlot->adsFocusAddDefault ),
+		pszWeaponName, "ads_focus_add", tuning.ads.focusRateAdd );
+	WeaponSpreadInitCvar( pSlot->adsShotSpreadAddAdd, pSlot->adsShotAddName, sizeof( pSlot->adsShotAddName ), pSlot->adsShotAddDefault, sizeof( pSlot->adsShotAddDefault ),
+		pszWeaponName, "ads_shot_add", tuning.ads.shotSpreadAddAdd );
+	WeaponSpreadInitCvar( pSlot->enabled, pSlot->enabledName, sizeof( pSlot->enabledName ), pSlot->enabledDefault, sizeof( pSlot->enabledDefault ),
+		pszWeaponName, "enabled", ( tuning.flags & WEAPON_SPREAD_DYNAMIC_CROSSHAIR ) ? 1.0f : 0.0f );
+}
+
+void WeaponSpreadRegisterServerCvars( void )
+{
+	static const int weaponIds[WEAPON_SPREAD_CVAR_COUNT] =
+	{
+		WEAPON_GLOCK,
+		WEAPON_PYTHON,
+		WEAPON_MP5,
+		WEAPON_CROSSBOW,
+		WEAPON_SHOTGUN,
+		WEAPON_AP9,
+		WEAPON_SNIPER,
+		WEAPON_TFCSNIPER,
+		WEAPON_TAURUS,
+		WEAPON_CHAINGUN
+	};
+
+	for( int i = 0; i < WEAPON_SPREAD_CVAR_COUNT; ++i )
+		WeaponSpreadRegisterCvarsForSlot( &g_WeaponSpreadCvars[i], weaponIds[i] );
+}
+
+static WeaponSpreadCvarSet *WeaponSpreadFindCvars( int iWeaponId )
+{
+	for( int i = 0; i < WEAPON_SPREAD_CVAR_COUNT; ++i )
+	{
+		if( g_WeaponSpreadCvars[i].weaponId == iWeaponId )
+			return &g_WeaponSpreadCvars[i];
+	}
+
+	return NULL;
+}
+
+static WeaponSpreadTuning WeaponSpreadGetServerTuning( int iWeaponId )
+{
+	WeaponSpreadTuning tuning = WeaponSpreadGetTuning( iWeaponId );
+	WeaponSpreadCvarSet *pCvars = WeaponSpreadFindCvars( iWeaponId );
+
+	if( !pCvars )
+		return tuning;
+
+	tuning.minSpread = WeaponSpreadGetPositiveCvarFloat( pCvars->minSpread, tuning.minSpread );
+	tuning.maxSpread = WeaponSpreadGetPositiveCvarFloat( pCvars->maxSpread, tuning.maxSpread );
+	tuning.focusRate = WeaponSpreadGetPositiveCvarFloat( pCvars->focusRate, tuning.focusRate );
+	tuning.shotSpreadAdd = WeaponSpreadGetPositiveCvarFloat( pCvars->shotSpreadAdd, tuning.shotSpreadAdd );
+	tuning.sprintMaxSpreadAddFraction = WeaponSpreadGetPositiveCvarFloat( pCvars->sprintMaxSpreadAddFraction, tuning.sprintMaxSpreadAddFraction );
+	tuning.ads.minSpreadAdd = WeaponSpreadGetCvarFloatDefault( pCvars->adsMinSpreadAdd, tuning.ads.minSpreadAdd );
+	tuning.ads.maxSpreadAdd = WeaponSpreadGetCvarFloatDefault( pCvars->adsMaxSpreadAdd, tuning.ads.maxSpreadAdd );
+	tuning.ads.focusRateAdd = WeaponSpreadGetCvarFloatDefault( pCvars->adsFocusRateAdd, tuning.ads.focusRateAdd );
+	tuning.ads.shotSpreadAddAdd = WeaponSpreadGetCvarFloatDefault( pCvars->adsShotSpreadAddAdd, tuning.ads.shotSpreadAddAdd );
+
+	if( WeaponSpreadGetCvarFloatDefault( pCvars->enabled, ( tuning.flags & WEAPON_SPREAD_DYNAMIC_CROSSHAIR ) ? 1.0f : 0.0f ) > 0.0f )
+		tuning.flags |= WEAPON_SPREAD_DYNAMIC_CROSSHAIR;
+	else
+		tuning.flags &= ~WEAPON_SPREAD_DYNAMIC_CROSSHAIR;
+
+	return tuning;
+}
+
 static float WeaponRecoilMaxFloat( float a, float b )
 {
 	return ( a > b ) ? a : b;
@@ -153,6 +303,15 @@ static float WeaponRecoilClampFloat( float value, float minValue, float maxValue
 	if( value > maxValue )
 		return maxValue;
 	return value;
+}
+
+static float WeaponRecoilNormalizeAngle( float flAngle )
+{
+	while( flAngle > 180.0f )
+		flAngle -= 360.0f;
+	while( flAngle < -180.0f )
+		flAngle += 360.0f;
+	return flAngle;
 }
 
 static float WeaponRecoilGetCvarFloatDefault( const cvar_t& cvar, float flDefault )
@@ -1354,7 +1513,7 @@ const WeaponSpreadTuning& CBasePlayerWeapon::GetSpreadTuning( void ) const
 {
 	static const WeaponSpreadTuning s_NoTuning = WeaponSpreadGetTuning( WEAPON_NONE );
 	static WeaponSpreadTuning s_CurrentTuning = WeaponSpreadGetTuning( WEAPON_NONE );
-	const WeaponSpreadTuning tuning = WeaponSpreadGetTuning( m_iId );
+	const WeaponSpreadTuning tuning = WeaponSpreadGetServerTuning( m_iId );
 
 	if( tuning.flags == 0 )
 		return s_NoTuning;
@@ -1484,6 +1643,7 @@ Vector CBasePlayerWeapon::GetRecoilAdjustedAimVector( const Vector& vecAiming )
 		return vecAiming;
 
 	Vector vecAngles = UTIL_VecToAngles( vecAiming );
+	vecAngles.x = -WeaponRecoilNormalizeAngle( vecAngles.x );
 	vecAngles = vecAngles + vecRecoilAngles;
 
 	UTIL_MakeVectors( vecAngles );

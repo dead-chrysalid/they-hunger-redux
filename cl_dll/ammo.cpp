@@ -94,6 +94,9 @@ int g_weaponselect = 0;
 #define SCOPE_CROSSHAIR_SIZE_DEFAULT "0"
 #define SCOPE_CROSSHAIR_SCREEN_FRACTION 0.90f
 #define SCOPE_CROSSHAIR_FIT_PADDING 8
+#define WEAPON_SPREAD_CVAR_NAME_LENGTH 64
+#define WEAPON_SPREAD_CVAR_VALUE_LENGTH 16
+#define WEAPON_SPREAD_CVAR_COUNT 10
 
 #define AMMO_COUNTER_OFFSET_X 10
 #define AMMO_COUNTER_OFFSET_Y 10
@@ -121,6 +124,43 @@ int g_weaponselect = 0;
 #define AMMO_COUNTER_ICON_WIDTH 40
 #define AMMO_COUNTER_ICON_HEIGHT 40
 #define AMMO_COUNTER_ICON_ALPHA 255
+
+struct WeaponSpreadClientCvarSet
+{
+	int weaponId;
+	char minName[WEAPON_SPREAD_CVAR_NAME_LENGTH];
+	char maxName[WEAPON_SPREAD_CVAR_NAME_LENGTH];
+	char focusName[WEAPON_SPREAD_CVAR_NAME_LENGTH];
+	char shotAddName[WEAPON_SPREAD_CVAR_NAME_LENGTH];
+	char sprintMaxAddFractionName[WEAPON_SPREAD_CVAR_NAME_LENGTH];
+	char adsMinAddName[WEAPON_SPREAD_CVAR_NAME_LENGTH];
+	char adsMaxAddName[WEAPON_SPREAD_CVAR_NAME_LENGTH];
+	char adsFocusAddName[WEAPON_SPREAD_CVAR_NAME_LENGTH];
+	char adsShotAddName[WEAPON_SPREAD_CVAR_NAME_LENGTH];
+	char enabledName[WEAPON_SPREAD_CVAR_NAME_LENGTH];
+	char minDefault[WEAPON_SPREAD_CVAR_VALUE_LENGTH];
+	char maxDefault[WEAPON_SPREAD_CVAR_VALUE_LENGTH];
+	char focusDefault[WEAPON_SPREAD_CVAR_VALUE_LENGTH];
+	char shotAddDefault[WEAPON_SPREAD_CVAR_VALUE_LENGTH];
+	char sprintMaxAddFractionDefault[WEAPON_SPREAD_CVAR_VALUE_LENGTH];
+	char adsMinAddDefault[WEAPON_SPREAD_CVAR_VALUE_LENGTH];
+	char adsMaxAddDefault[WEAPON_SPREAD_CVAR_VALUE_LENGTH];
+	char adsFocusAddDefault[WEAPON_SPREAD_CVAR_VALUE_LENGTH];
+	char adsShotAddDefault[WEAPON_SPREAD_CVAR_VALUE_LENGTH];
+	char enabledDefault[WEAPON_SPREAD_CVAR_VALUE_LENGTH];
+	cvar_t *minSpread;
+	cvar_t *maxSpread;
+	cvar_t *focusRate;
+	cvar_t *shotSpreadAdd;
+	cvar_t *sprintMaxSpreadAddFraction;
+	cvar_t *adsMinSpreadAdd;
+	cvar_t *adsMaxSpreadAdd;
+	cvar_t *adsFocusRateAdd;
+	cvar_t *adsShotSpreadAddAdd;
+	cvar_t *enabled;
+};
+
+static WeaponSpreadClientCvarSet g_WeaponSpreadCvars[WEAPON_SPREAD_CVAR_COUNT];
 
 static int CrosshairGetCvarPositiveInt( const char *pszCvarName, int iDefaultValue )
 {
@@ -156,9 +196,113 @@ static int CrosshairGetDefaultFOV()
 	return Q_max( 90, (int)CVAR_GET_FLOAT( "default_fov" ) );
 }
 
+static float CrosshairGetCvarFloatDefault( const cvar_t *pCvar, float flDefault )
+{
+	return pCvar ? pCvar->value : flDefault;
+}
+
+static float CrosshairGetPositiveCvarFloat( const cvar_t *pCvar, float flDefault )
+{
+	return WeaponSpreadMax( CrosshairGetCvarFloatDefault( pCvar, flDefault ), 0.0f );
+}
+
+static void CrosshairRegisterWeaponSpreadCvar( cvar_t **ppCvar, char *pszName, int iNameSize, char *pszDefault, int iDefaultSize,
+	const char *pszWeaponName, const char *pszValueName, float flDefaultValue )
+{
+	safe_snprintf( pszName, iNameSize, "cl_spread_%s_%s", pszWeaponName, pszValueName );
+	safe_snprintf( pszDefault, iDefaultSize, "%.4g", flDefaultValue );
+	*ppCvar = CVAR_CREATE( pszName, pszDefault, FCVAR_ARCHIVE );
+}
+
+static void CrosshairRegisterWeaponSpreadCvarsForSlot( WeaponSpreadClientCvarSet *pSlot, int iWeaponId )
+{
+	const char *pszWeaponName = WeaponSpreadGetShortName( iWeaponId );
+	const WeaponSpreadTuning tuning = WeaponSpreadGetTuning( iWeaponId );
+
+	pSlot->weaponId = iWeaponId;
+
+	CrosshairRegisterWeaponSpreadCvar( &pSlot->minSpread, pSlot->minName, sizeof( pSlot->minName ), pSlot->minDefault, sizeof( pSlot->minDefault ),
+		pszWeaponName, "min", tuning.minSpread );
+	CrosshairRegisterWeaponSpreadCvar( &pSlot->maxSpread, pSlot->maxName, sizeof( pSlot->maxName ), pSlot->maxDefault, sizeof( pSlot->maxDefault ),
+		pszWeaponName, "max", tuning.maxSpread );
+	CrosshairRegisterWeaponSpreadCvar( &pSlot->focusRate, pSlot->focusName, sizeof( pSlot->focusName ), pSlot->focusDefault, sizeof( pSlot->focusDefault ),
+		pszWeaponName, "focus", tuning.focusRate );
+	CrosshairRegisterWeaponSpreadCvar( &pSlot->shotSpreadAdd, pSlot->shotAddName, sizeof( pSlot->shotAddName ), pSlot->shotAddDefault, sizeof( pSlot->shotAddDefault ),
+		pszWeaponName, "shot_add", tuning.shotSpreadAdd );
+	CrosshairRegisterWeaponSpreadCvar( &pSlot->sprintMaxSpreadAddFraction, pSlot->sprintMaxAddFractionName, sizeof( pSlot->sprintMaxAddFractionName ),
+		pSlot->sprintMaxAddFractionDefault, sizeof( pSlot->sprintMaxAddFractionDefault ), pszWeaponName, "sprint_max_add_frac", tuning.sprintMaxSpreadAddFraction );
+	CrosshairRegisterWeaponSpreadCvar( &pSlot->adsMinSpreadAdd, pSlot->adsMinAddName, sizeof( pSlot->adsMinAddName ), pSlot->adsMinAddDefault, sizeof( pSlot->adsMinAddDefault ),
+		pszWeaponName, "ads_min_add", tuning.ads.minSpreadAdd );
+	CrosshairRegisterWeaponSpreadCvar( &pSlot->adsMaxSpreadAdd, pSlot->adsMaxAddName, sizeof( pSlot->adsMaxAddName ), pSlot->adsMaxAddDefault, sizeof( pSlot->adsMaxAddDefault ),
+		pszWeaponName, "ads_max_add", tuning.ads.maxSpreadAdd );
+	CrosshairRegisterWeaponSpreadCvar( &pSlot->adsFocusRateAdd, pSlot->adsFocusAddName, sizeof( pSlot->adsFocusAddName ), pSlot->adsFocusAddDefault, sizeof( pSlot->adsFocusAddDefault ),
+		pszWeaponName, "ads_focus_add", tuning.ads.focusRateAdd );
+	CrosshairRegisterWeaponSpreadCvar( &pSlot->adsShotSpreadAddAdd, pSlot->adsShotAddName, sizeof( pSlot->adsShotAddName ), pSlot->adsShotAddDefault, sizeof( pSlot->adsShotAddDefault ),
+		pszWeaponName, "ads_shot_add", tuning.ads.shotSpreadAddAdd );
+	CrosshairRegisterWeaponSpreadCvar( &pSlot->enabled, pSlot->enabledName, sizeof( pSlot->enabledName ), pSlot->enabledDefault, sizeof( pSlot->enabledDefault ),
+		pszWeaponName, "enabled", ( tuning.flags & WEAPON_SPREAD_DYNAMIC_CROSSHAIR ) ? 1.0f : 0.0f );
+}
+
+static void CrosshairRegisterWeaponSpreadCvars( void )
+{
+	static const int weaponIds[WEAPON_SPREAD_CVAR_COUNT] =
+	{
+		WEAPON_GLOCK,
+		WEAPON_PYTHON,
+		WEAPON_MP5,
+		WEAPON_CROSSBOW,
+		WEAPON_SHOTGUN,
+		WEAPON_AP9,
+		WEAPON_SNIPER,
+		WEAPON_TFCSNIPER,
+		WEAPON_TAURUS,
+		WEAPON_CHAINGUN
+	};
+
+	for( int i = 0; i < WEAPON_SPREAD_CVAR_COUNT; ++i )
+		CrosshairRegisterWeaponSpreadCvarsForSlot( &g_WeaponSpreadCvars[i], weaponIds[i] );
+}
+
+static WeaponSpreadClientCvarSet *CrosshairFindWeaponSpreadCvars( int iWeaponId )
+{
+	for( int i = 0; i < WEAPON_SPREAD_CVAR_COUNT; ++i )
+	{
+		if( g_WeaponSpreadCvars[i].weaponId == iWeaponId )
+			return &g_WeaponSpreadCvars[i];
+	}
+
+	return NULL;
+}
+
+static WeaponSpreadTuning CrosshairGetWeaponSpreadTuningFromCvars( int iWeaponId )
+{
+	WeaponSpreadTuning tuning = WeaponSpreadGetTuning( iWeaponId );
+	WeaponSpreadClientCvarSet *pCvars = CrosshairFindWeaponSpreadCvars( iWeaponId );
+
+	if( !pCvars )
+		return tuning;
+
+	tuning.minSpread = CrosshairGetPositiveCvarFloat( pCvars->minSpread, tuning.minSpread );
+	tuning.maxSpread = CrosshairGetPositiveCvarFloat( pCvars->maxSpread, tuning.maxSpread );
+	tuning.focusRate = CrosshairGetPositiveCvarFloat( pCvars->focusRate, tuning.focusRate );
+	tuning.shotSpreadAdd = CrosshairGetPositiveCvarFloat( pCvars->shotSpreadAdd, tuning.shotSpreadAdd );
+	tuning.sprintMaxSpreadAddFraction = CrosshairGetPositiveCvarFloat( pCvars->sprintMaxSpreadAddFraction, tuning.sprintMaxSpreadAddFraction );
+	tuning.ads.minSpreadAdd = CrosshairGetCvarFloatDefault( pCvars->adsMinSpreadAdd, tuning.ads.minSpreadAdd );
+	tuning.ads.maxSpreadAdd = CrosshairGetCvarFloatDefault( pCvars->adsMaxSpreadAdd, tuning.ads.maxSpreadAdd );
+	tuning.ads.focusRateAdd = CrosshairGetCvarFloatDefault( pCvars->adsFocusRateAdd, tuning.ads.focusRateAdd );
+	tuning.ads.shotSpreadAddAdd = CrosshairGetCvarFloatDefault( pCvars->adsShotSpreadAddAdd, tuning.ads.shotSpreadAddAdd );
+
+	if( CrosshairGetCvarFloatDefault( pCvars->enabled, ( tuning.flags & WEAPON_SPREAD_DYNAMIC_CROSSHAIR ) ? 1.0f : 0.0f ) > 0.0f )
+		tuning.flags |= WEAPON_SPREAD_DYNAMIC_CROSSHAIR;
+	else
+		tuning.flags &= ~WEAPON_SPREAD_DYNAMIC_CROSSHAIR;
+
+	return tuning;
+}
+
 static bool CrosshairWeaponUsesDynamicSpread( int iWeaponId )
 {
-	return ( WeaponSpreadGetTuning( iWeaponId ).flags & WEAPON_SPREAD_DYNAMIC_CROSSHAIR ) != 0;
+	return ( CrosshairGetWeaponSpreadTuningFromCvars( iWeaponId ).flags & WEAPON_SPREAD_DYNAMIC_CROSSHAIR ) != 0;
 }
 
 static bool CrosshairIsSprintActive()
@@ -1615,6 +1759,7 @@ int CHudAmmo::Init( void )
 	CVAR_CREATE( "hud_crosshair_dot_size", CROSSHAIR_DOT_SIZE_DEFAULT, FCVAR_ARCHIVE );
 	CVAR_CREATE( "hud_scope_crosshair_scale", SCOPE_CROSSHAIR_SCALE_DEFAULT, FCVAR_ARCHIVE );
 	CVAR_CREATE( "hud_scope_crosshair_size", SCOPE_CROSSHAIR_SIZE_DEFAULT, FCVAR_ARCHIVE );
+	CrosshairRegisterWeaponSpreadCvars();
 	CVAR_CREATE( "hud_weaponselect_scale", WEAPON_SELECT_MENU_SCALE_DEFAULT, FCVAR_ARCHIVE );
 	CVAR_CREATE( "hud_weaponselect_ammo_count_x", WEAPON_SELECT_AMMO_COUNT_X_DEFAULT, FCVAR_ARCHIVE );
 	CVAR_CREATE( "hud_weaponselect_ammo_count_y", WEAPON_SELECT_AMMO_COUNT_Y_DEFAULT, FCVAR_ARCHIVE );
@@ -1768,7 +1913,7 @@ void CHudAmmo::UpdateWeaponSpread( int iWeaponId, float flNow )
 	if( iWeaponId <= 0 || iWeaponId >= MAX_WEAPONS )
 		return;
 
-	const WeaponSpreadTuning tuning = WeaponSpreadGetTuning( iWeaponId );
+	const WeaponSpreadTuning tuning = CrosshairGetWeaponSpreadTuningFromCvars( iWeaponId );
 
 	if( !( tuning.flags & WEAPON_SPREAD_DYNAMIC_CROSSHAIR ) )
 		return;
@@ -1795,10 +1940,12 @@ void CHudAmmo::UpdateWeaponSpread( int iWeaponId, float flNow )
 
 float CHudAmmo::GetWeaponSpread( int iWeaponId, float flNow )
 {
+	const WeaponSpreadTuning tuning = CrosshairGetWeaponSpreadTuningFromCvars( iWeaponId );
+
 	UpdateWeaponSpread( iWeaponId, flNow );
 	return WeaponSpreadGetCurrent(
 		m_flSpreadBase[iWeaponId],
-		WeaponSpreadGetTuning( iWeaponId ),
+		tuning,
 		CrosshairIsADSActive(),
 		CrosshairIsSprintActive() );
 }
@@ -1809,7 +1956,7 @@ void CHudAmmo::NotifyWeaponFired( int iWeaponId, float flPreShotSpread, float fl
 		return;
 
 	const float flNow = CrosshairGetTime();
-	const WeaponSpreadTuning tuning = WeaponSpreadGetTuning( iWeaponId );
+	const WeaponSpreadTuning tuning = CrosshairGetWeaponSpreadTuningFromCvars( iWeaponId );
 	const bool bInADS = CrosshairIsADSActive();
 	const bool bSprinting = CrosshairIsSprintActive();
 

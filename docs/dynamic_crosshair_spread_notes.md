@@ -79,6 +79,28 @@ Important detail:
 - If spread is temporarily above a new state's max after a state change, let it decay down smoothly.
   Do not clamp it down instantly, or the crosshair will visibly snap.
 
+## Runtime Spread Cvars
+
+Spread tuning defaults still live in `weapon_spread_shared.h`, but every current spread knob
+is exposed at runtime with matching server/client cvars named:
+
+- `cl_spread_<weapon>_min`
+- `cl_spread_<weapon>_max`
+- `cl_spread_<weapon>_focus`
+- `cl_spread_<weapon>_shot_add`
+- `cl_spread_<weapon>_sprint_max_add_frac`
+- `cl_spread_<weapon>_ads_min_add`
+- `cl_spread_<weapon>_ads_max_add`
+- `cl_spread_<weapon>_ads_focus_add`
+- `cl_spread_<weapon>_ads_shot_add`
+- `cl_spread_<weapon>_enabled`
+
+Weapon names are `glock`, `python`, `mp5`, `crossbow`, `shotgun`, `ap9`, `sniper`,
+`tfcsniper`, `taurus`, and `chaingun`.
+
+The server cvars control authoritative bullet spread. The client cvars control local HUD
+prediction, so keep both sides aligned when testing outside a single-player/listen-server flow.
+
 ## Runtime State and the Save/Load Crash
 
 This was the most important pitfall.
