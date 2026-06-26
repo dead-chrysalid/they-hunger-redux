@@ -31,6 +31,7 @@
 #include "event_args.h"
 #include "in_defs.h"
 #include "../game_shared/weapon_spread_shared.h"
+#include "../game_shared/weapon_recoil_shared.h"
 
 #include <string.h>
 
@@ -43,13 +44,18 @@ static int g_tracerCount[32];
 
 extern "C" char PM_FindTextureType( char *name );
 
-void V_PunchAxis( int axis, float punch );
+void V_ApplyWeaponRecoilKick( int iWeaponId, float flEventScale = 1.0f, unsigned int iRandomSeed = 0 );
+void V_GetWeaponRecoilAngles( float *angles );
 void VectorAngles( const float *forward, float *angles );
 
-static void EV_ApplyUniformRecoilKick()
+static void EV_ApplyLocalRecoilToFireAngles( int idx, float *angles )
 {
-	// Keep recoil subtle and consistent across all weapon events.
-	V_PunchAxis( 0, -0.8f );
+	if( !EV_IsLocal( idx ) )
+		return;
+
+	vec3_t recoilAngles;
+	V_GetWeaponRecoilAngles( recoilAngles );
+	VectorAdd( angles, recoilAngles, angles );
 }
 
 static void EV_HLDM_GetFallbackPlayerTracerStart( float *vecSrc, float *forward, float *right, float *vecTracerSrc )
@@ -563,6 +569,7 @@ static void EV_FireGlock_Impl( event_args_t *args )
 	VectorCopy( args->velocity, velocity );
 
 	empty = args->bparam1;
+	EV_ApplyLocalRecoilToFireAngles( idx, angles );
 	AngleVectors( angles, forward, right, up );
 
 	shell = gEngfuncs.pEventAPI->EV_FindModelIndex( "models/shell.mdl" );// brass shell
@@ -571,7 +578,7 @@ static void EV_FireGlock_Impl( event_args_t *args )
 	{
 		EV_MuzzleFlash();
 		gEngfuncs.pEventAPI->EV_WeaponAnimation( empty ? GLOCK_SHOOT_EMPTY : GLOCK_SHOOT, 1 );
-		EV_ApplyUniformRecoilKick();
+		V_ApplyWeaponRecoilKick( WEAPON_GLOCK, 1.0f, args->iparam2 );
 	}
  
 	EV_GetDefaultShellInfo( args, origin, velocity, ShellVelocity, ShellOrigin, forward, right, up, 20, -12, 4 );
@@ -617,6 +624,7 @@ void EV_FireGlock2( event_args_t *args )
 
 	// Glock uses different body in multiplayer versus single player
 	int multiplayer = gEngfuncs.GetMaxClients() == 1 ? 0 : 1;
+	EV_ApplyLocalRecoilToFireAngles( idx, angles );
 	AngleVectors( angles, forward, right, up );
 
 	shell = gEngfuncs.pEventAPI->EV_FindModelIndex( "models/shell.mdl" );// brass shell
@@ -626,7 +634,7 @@ void EV_FireGlock2( event_args_t *args )
 		// Add muzzle flash to current weapon model
 		EV_MuzzleFlash();
 		gEngfuncs.pEventAPI->EV_WeaponAnimation( empty ? GLOCK_SHOOT_EMPTY : GLOCK_SHOOT, multiplayer );
-		EV_ApplyUniformRecoilKick();
+		V_ApplyWeaponRecoilKick( WEAPON_GLOCK, 1.0f, args->iparam2 );
 	}
 
 	EV_GetDefaultShellInfo( args, origin, velocity, ShellVelocity, ShellOrigin, forward, right, up, 20, -12, 4 );
@@ -679,6 +687,7 @@ void EV_FireShotGunDouble( event_args_t *args )
 	VectorCopy( args->angles, angles );
 	VectorCopy( args->velocity, velocity );
 
+	EV_ApplyLocalRecoilToFireAngles( idx, angles );
 	AngleVectors( angles, forward, right, up );
 
 	shell = gEngfuncs.pEventAPI->EV_FindModelIndex("models/shotgunshell.mdl");// brass shell
@@ -688,7 +697,7 @@ void EV_FireShotGunDouble( event_args_t *args )
 		// Add muzzle flash to current weapon model
 		EV_MuzzleFlash();
 		gEngfuncs.pEventAPI->EV_WeaponAnimation( SHOTGUN_FIRE2, 0 );
-		EV_ApplyUniformRecoilKick();
+		V_ApplyWeaponRecoilKick( WEAPON_SHOTGUN, 1.55f, args->iparam2 );
 	}
 
 	for( j = 0; j < 2; j++ )
@@ -736,6 +745,7 @@ void EV_FireShotGunSingle( event_args_t *args )
 	VectorCopy( args->angles, angles );
 	VectorCopy( args->velocity, velocity );
 
+	EV_ApplyLocalRecoilToFireAngles( idx, angles );
 	AngleVectors( angles, forward, right, up );
 
 	shell = gEngfuncs.pEventAPI->EV_FindModelIndex("models/shotgunshell.mdl");// brass shell
@@ -745,7 +755,7 @@ void EV_FireShotGunSingle( event_args_t *args )
 		// Add muzzle flash to current weapon model
 		EV_MuzzleFlash();
 		gEngfuncs.pEventAPI->EV_WeaponAnimation( SHOTGUN_FIRE, 0 );
-		EV_ApplyUniformRecoilKick();
+		V_ApplyWeaponRecoilKick( WEAPON_SHOTGUN, 1.0f, args->iparam2 );
 	}
 
 	EV_GetDefaultShellInfo( args, origin, velocity, ShellVelocity, ShellOrigin, forward, right, up, 32, -12, 6 );
@@ -795,6 +805,7 @@ void EV_FireMP5( event_args_t *args )
 	VectorCopy( args->angles, angles );
 	VectorCopy( args->velocity, velocity );
 
+	EV_ApplyLocalRecoilToFireAngles( idx, angles );
 	AngleVectors( angles, forward, right, up );
 
 	shell = gEngfuncs.pEventAPI->EV_FindModelIndex("models/shell.mdl");// brass shell
@@ -804,7 +815,7 @@ void EV_FireMP5( event_args_t *args )
 		// Add muzzle flash to current weapon model
 		EV_MuzzleFlash();
 		gEngfuncs.pEventAPI->EV_WeaponAnimation( MP5_FIRE1 + gEngfuncs.pfnRandomLong( 0, 2 ), 0 );
-		EV_ApplyUniformRecoilKick();
+		V_ApplyWeaponRecoilKick( WEAPON_MP5, 1.0f, args->iparam2 );
 	}
 
 	EV_GetDefaultShellInfo( args, origin, velocity, ShellVelocity, ShellOrigin, forward, right, up, 20, -12, 4 );
@@ -850,6 +861,7 @@ void EV_FirePython( event_args_t *args )
 	VectorCopy( args->angles, angles );
 	VectorCopy( args->velocity, velocity );
 
+	EV_ApplyLocalRecoilToFireAngles( idx, angles );
 	AngleVectors( angles, forward, right, up );
 
 	if( EV_IsLocal( idx ) )
@@ -860,7 +872,7 @@ void EV_FirePython( event_args_t *args )
 		// Add muzzle flash to current weapon model
 		EV_MuzzleFlash();
 		gEngfuncs.pEventAPI->EV_WeaponAnimation( PYTHON_FIRE1, multiplayer ? 1 : 0 );
-		EV_ApplyUniformRecoilKick();
+		V_ApplyWeaponRecoilKick( WEAPON_PYTHON, 1.0f, args->iparam2 );
 	}
 
 	switch( gEngfuncs.pfnRandomLong( 0, 1 ) )
@@ -972,13 +984,14 @@ void EV_FireGauss( event_args_t *args )
 	m_iBeam = gEngfuncs.pEventAPI->EV_FindModelIndex( "sprites/smoke.spr" );
 	m_iBalls = m_iGlow = gEngfuncs.pEventAPI->EV_FindModelIndex( "sprites/hotglow.spr" );
 
+	EV_ApplyLocalRecoilToFireAngles( idx, angles );
 	AngleVectors( angles, forward, right, up );
 
 	VectorMA( vecSrc, 8192, forward, vecDest );
 
 	if( EV_IsLocal( idx ) )
 	{
-		EV_ApplyUniformRecoilKick();
+		V_ApplyWeaponRecoilKick( WEAPON_GAUSS, m_fPrimaryFire ? 0.85f : 1.35f, args->iparam2 );
 		gEngfuncs.pEventAPI->EV_WeaponAnimation( GAUSS_FIRE2, 0 );
 
 		if( m_fPrimaryFire == false )
@@ -1355,6 +1368,7 @@ void EV_FireAP9( event_args_t *args )
 	VectorCopy( args->angles, angles );
 	VectorCopy( args->velocity, velocity );
 
+	EV_ApplyLocalRecoilToFireAngles( idx, angles );
 	AngleVectors( angles, forward, right, up );
 
 	shell = gEngfuncs.pEventAPI->EV_FindModelIndex( "models/shell.mdl" );// brass shell
@@ -1364,7 +1378,7 @@ void EV_FireAP9( event_args_t *args )
 		// Add muzzle flash to current weapon model
 		EV_MuzzleFlash();
 		gEngfuncs.pEventAPI->EV_WeaponAnimation( AP9_SHOOT1 + gEngfuncs.pfnRandomLong( 0, 2 ), 0 );
-		EV_ApplyUniformRecoilKick();
+		V_ApplyWeaponRecoilKick( WEAPON_AP9, 1.0f, args->iparam2 );
 	}
 
 	EV_GetDefaultShellInfo( args, origin, velocity, ShellVelocity, ShellOrigin, forward, right, up, 27, -10, 11 );
@@ -1427,13 +1441,14 @@ void EV_FireTaurus( event_args_t *args )
 	VectorCopy( args->angles, angles );
 	VectorCopy( args->velocity, velocity );
 
+	EV_ApplyLocalRecoilToFireAngles( idx, angles );
 	AngleVectors( angles, forward, right, up );
 
 	if( EV_IsLocal( idx ) )
 	{
 		EV_MuzzleFlash();
 		gEngfuncs.pEventAPI->EV_WeaponAnimation( empty ? TAURUS_SHOOT_EMPTY : ( TAURUS_SHOOT + gEngfuncs.pfnRandomLong( 0, 2 ) ), 0 );
-		EV_ApplyUniformRecoilKick();
+		V_ApplyWeaponRecoilKick( WEAPON_TAURUS, 1.0f, args->iparam2 );
 	}
 
 	gEngfuncs.pEventAPI->EV_PlaySound( idx, origin, CHAN_WEAPON, "weapons/tau_fire.wav", gEngfuncs.pfnRandomFloat(0.92, 1.0), ATTN_NORM, 0, 98 + gEngfuncs.pfnRandomLong( 0, 3 ) );
@@ -1475,6 +1490,7 @@ void EV_FireSniper( event_args_t *args )
 	VectorCopy( args->origin, origin );
 	VectorCopy( args->angles, angles );
 	VectorCopy( args->velocity, velocity );
+	EV_ApplyLocalRecoilToFireAngles( idx, angles );
 	AngleVectors( angles, forward, right, up );
 
 	if( EV_IsLocal( idx ) )
@@ -1483,7 +1499,7 @@ void EV_FireSniper( event_args_t *args )
 		EV_MuzzleFlash();
 
 		gEngfuncs.pEventAPI->EV_WeaponAnimation( SNIPER_SHOOT1, 0 );
-		EV_ApplyUniformRecoilKick();
+		V_ApplyWeaponRecoilKick( WEAPON_SNIPER, 1.0f, args->iparam2 );
 	}
 
 	gEngfuncs.pEventAPI->EV_PlaySound( idx, origin, CHAN_WEAPON, "weapons/sniper.wav", gEngfuncs.pfnRandomFloat( 0.8, 0.9 ), ATTN_NORM, 0, PITCH_NORM );
@@ -1530,6 +1546,7 @@ void EV_FireSniper2( event_args_t *args )
 	VectorCopy( args->origin, origin );
 	VectorCopy( args->angles, angles );
 	VectorCopy( args->velocity, velocity );
+	EV_ApplyLocalRecoilToFireAngles( idx, angles );
 	AngleVectors( angles, forward, right, up );
 
 	if( EV_IsLocal( idx ) )
@@ -1538,7 +1555,7 @@ void EV_FireSniper2( event_args_t *args )
 		EV_MuzzleFlash();
 
 		gEngfuncs.pEventAPI->EV_WeaponAnimation( 1, 0 ); // 1 is shoot1
-		EV_ApplyUniformRecoilKick();
+		V_ApplyWeaponRecoilKick( WEAPON_TFCSNIPER, 1.0f, args->iparam2 );
 	}
 
 	gEngfuncs.pEventAPI->EV_PlaySound( idx, origin, CHAN_WEAPON, "weapons/mosin-1.wav", gEngfuncs.pfnRandomFloat( 0.8f, 0.9f ), ATTN_NORM, 0, PITCH_NORM );
@@ -1618,6 +1635,7 @@ void EV_FireChaingun2( event_args_t *args )
 	VectorCopy( args->angles, angles );
 	VectorCopy( args->velocity, velocity );
 	iClipNotEmpty = args->bparam1;         
+	EV_ApplyLocalRecoilToFireAngles( idx, angles );
 	AngleVectors( angles, forward, right, up );
 
 	shell = gEngfuncs.pEventAPI->EV_FindModelIndex( "models/shell.mdl" );// brass shell
@@ -1627,7 +1645,7 @@ void EV_FireChaingun2( event_args_t *args )
 		// Add muzzle flash to current weapon model
 		EV_MuzzleFlash();
 		gEngfuncs.pEventAPI->EV_WeaponAnimation( CHAINGUN_FIRE, 0 );
-		EV_ApplyUniformRecoilKick();
+		V_ApplyWeaponRecoilKick( WEAPON_CHAINGUN, 1.0f, args->iparam2 );
 	}
 
 	if( ( g_iEjectBrass++ ) % 2 )

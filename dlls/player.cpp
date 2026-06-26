@@ -183,6 +183,7 @@ int gmsgGeigerRange = 0;
 int gmsgTeamNames = 0;
 int gmsgHitMarker = 0;
 int gmsgScreenOverlay = 0;
+int gmsgMeleeFX = 0;
 
 int gmsgStatusText = 0;
 int gmsgStatusValue = 0;
@@ -231,6 +232,7 @@ void LinkUserMessages( void )
 	gmsgTeamNames = REG_USER_MSG( "TeamNames", -1 );
 	gmsgHitMarker = REG_USER_MSG( "HitMarker", 3 );
 	gmsgScreenOverlay = REG_USER_MSG( "ScreenOverlay", 16 );
+	gmsgMeleeFX = REG_USER_MSG( "MeleeFX", MELEE_FEEDBACK_MESSAGE_SIZE );
 
 	gmsgStatusText = REG_USER_MSG( "StatusText", -1 );
 	gmsgStatusValue = REG_USER_MSG( "StatusValue", 3 );
@@ -3464,7 +3466,7 @@ void CBasePlayer::FlashlightTurnOn( void )
 
 	if( (pev->weapons & ( 1 << WEAPON_SUIT ) ) )
 	{
-		EMIT_SOUND_DYN( ENT( pev ), CHAN_WEAPON, SOUND_FLASHLIGHT_ON, 1.0, ATTN_NORM, 0, PITCH_NORM );
+		EMIT_SOUND_DYN( ENT( pev ), CHAN_ITEM, SOUND_FLASHLIGHT_ON, 1.0, ATTN_NORM, 0, PITCH_NORM );
 		SetBits( pev->effects, EF_DIMLIGHT );
 		MESSAGE_BEGIN( MSG_ONE, gmsgFlashlight, NULL, pev );
 			WRITE_BYTE( 1 );
@@ -3477,7 +3479,7 @@ void CBasePlayer::FlashlightTurnOn( void )
 
 void CBasePlayer::FlashlightTurnOff( void )
 {
-	EMIT_SOUND_DYN( ENT( pev ), CHAN_WEAPON, SOUND_FLASHLIGHT_OFF, 1.0, ATTN_NORM, 0, PITCH_NORM );
+	EMIT_SOUND_DYN( ENT( pev ), CHAN_ITEM, SOUND_FLASHLIGHT_OFF, 1.0, ATTN_NORM, 0, PITCH_NORM );
 	ClearBits( pev->effects, EF_DIMLIGHT );
 	MESSAGE_BEGIN( MSG_ONE, gmsgFlashlight, NULL, pev );
 		WRITE_BYTE( 0 );

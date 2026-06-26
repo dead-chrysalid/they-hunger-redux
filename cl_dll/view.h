@@ -19,4 +19,5 @@
 
 void V_StartPitchDrift( void );
 void V_StopPitchDrift( void );
+void V_ApplyMeleeFeedback( int iEffect, unsigned int iRandomSeed );
 #endif // !VIEWH

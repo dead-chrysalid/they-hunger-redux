@@ -20,6 +20,8 @@
 #include "cl_util.h"
 #include "parsemsg.h"
 #include "r_efx.h"
+#include "view.h"
+#include "../game_shared/melee_fx_shared.h"
 
 #define MAX_CLIENTS 32
 
@@ -177,5 +179,16 @@ int CHud::MsgFunc_ScreenOverlay( const char *pszName, int iSize, void *pbuf )
 	}
 
 	m_ScreenOverlays.TriggerOverlay( effectId, alpha, fadeInTime, holdTime, fadeOutTime, pulseAlpha, pulseCount, pulse1Time, pulse2Time, pulseDuration );
+	return 1;
+}
+
+int CHud::MsgFunc_MeleeFX( const char *pszName, int iSize, void *pbuf )
+{
+	BEGIN_READ( pbuf, iSize );
+
+	const int iEffect = READ_BYTE();
+	const unsigned int iRandomSeed = (unsigned int)READ_LONG();
+
+	V_ApplyMeleeFeedback( iEffect, iRandomSeed );
 	return 1;
 }

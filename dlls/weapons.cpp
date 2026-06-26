@@ -30,6 +30,7 @@
 #include "soundent.h"
 #include "decals.h"
 #include "gamerules.h"
+#include "../game_shared/weapon_recoil_shared.h"
 
 extern CGraph WorldGraph;
 extern int gEvilImpulse101;
@@ -55,6 +56,13 @@ MULTIDAMAGE gMultiDamage;
 
 #define TRACER_FREQ		4			// Tracers fire every fourth bullet
 #define WEAPON_SPREAD_RUNTIME_PLAYERS 33
+#define WEAPON_SPREAD_CVAR_NAME_LENGTH 64
+#define WEAPON_SPREAD_CVAR_VALUE_LENGTH 16
+#define WEAPON_SPREAD_CVAR_COUNT 10
+#define WEAPON_RECOIL_RUNTIME_PLAYERS 33
+#define WEAPON_RECOIL_CVAR_NAME_LENGTH 64
+#define WEAPON_RECOIL_CVAR_VALUE_LENGTH 16
+#define WEAPON_RECOIL_CVAR_COUNT 10
 
 struct WeaponSpreadRuntimeState
 {
@@ -62,7 +70,85 @@ struct WeaponSpreadRuntimeState
 	float flLastUpdate[MAX_WEAPONS];
 };
 
+struct WeaponSpreadCvarSet
+{
+	int weaponId;
+	char minName[WEAPON_SPREAD_CVAR_NAME_LENGTH];
+	char maxName[WEAPON_SPREAD_CVAR_NAME_LENGTH];
+	char focusName[WEAPON_SPREAD_CVAR_NAME_LENGTH];
+	char shotAddName[WEAPON_SPREAD_CVAR_NAME_LENGTH];
+	char sprintMaxAddFractionName[WEAPON_SPREAD_CVAR_NAME_LENGTH];
+	char adsMinAddName[WEAPON_SPREAD_CVAR_NAME_LENGTH];
+	char adsMaxAddName[WEAPON_SPREAD_CVAR_NAME_LENGTH];
+	char adsFocusAddName[WEAPON_SPREAD_CVAR_NAME_LENGTH];
+	char adsShotAddName[WEAPON_SPREAD_CVAR_NAME_LENGTH];
+	char enabledName[WEAPON_SPREAD_CVAR_NAME_LENGTH];
+	char minDefault[WEAPON_SPREAD_CVAR_VALUE_LENGTH];
+	char maxDefault[WEAPON_SPREAD_CVAR_VALUE_LENGTH];
+	char focusDefault[WEAPON_SPREAD_CVAR_VALUE_LENGTH];
+	char shotAddDefault[WEAPON_SPREAD_CVAR_VALUE_LENGTH];
+	char sprintMaxAddFractionDefault[WEAPON_SPREAD_CVAR_VALUE_LENGTH];
+	char adsMinAddDefault[WEAPON_SPREAD_CVAR_VALUE_LENGTH];
+	char adsMaxAddDefault[WEAPON_SPREAD_CVAR_VALUE_LENGTH];
+	char adsFocusAddDefault[WEAPON_SPREAD_CVAR_VALUE_LENGTH];
+	char adsShotAddDefault[WEAPON_SPREAD_CVAR_VALUE_LENGTH];
+	char enabledDefault[WEAPON_SPREAD_CVAR_VALUE_LENGTH];
+	cvar_t minSpread;
+	cvar_t maxSpread;
+	cvar_t focusRate;
+	cvar_t shotSpreadAdd;
+	cvar_t sprintMaxSpreadAddFraction;
+	cvar_t adsMinSpreadAdd;
+	cvar_t adsMaxSpreadAdd;
+	cvar_t adsFocusRateAdd;
+	cvar_t adsShotSpreadAddAdd;
+	cvar_t enabled;
+};
+
 static WeaponSpreadRuntimeState g_WeaponSpreadRuntime[WEAPON_SPREAD_RUNTIME_PLAYERS];
+static WeaponSpreadCvarSet g_WeaponSpreadCvars[WEAPON_SPREAD_CVAR_COUNT];
+
+struct WeaponRecoilRuntimeState
+{
+	Vector vecAngles[MAX_WEAPONS];
+	Vector vecPending[MAX_WEAPONS];
+	float flPendingTime[MAX_WEAPONS];
+	float flLastUpdate[MAX_WEAPONS];
+	float flReturnRate[MAX_WEAPONS];
+};
+
+struct WeaponRecoilCvarSet
+{
+	int weaponId;
+	char pitchName[WEAPON_RECOIL_CVAR_NAME_LENGTH];
+	char pitchRandomName[WEAPON_RECOIL_CVAR_NAME_LENGTH];
+	char yawMinName[WEAPON_RECOIL_CVAR_NAME_LENGTH];
+	char yawMaxName[WEAPON_RECOIL_CVAR_NAME_LENGTH];
+	char attackName[WEAPON_RECOIL_CVAR_NAME_LENGTH];
+	char returnName[WEAPON_RECOIL_CVAR_NAME_LENGTH];
+	char maxPitchName[WEAPON_RECOIL_CVAR_NAME_LENGTH];
+	char pitchDefault[WEAPON_RECOIL_CVAR_VALUE_LENGTH];
+	char pitchRandomDefault[WEAPON_RECOIL_CVAR_VALUE_LENGTH];
+	char yawMinDefault[WEAPON_RECOIL_CVAR_VALUE_LENGTH];
+	char yawMaxDefault[WEAPON_RECOIL_CVAR_VALUE_LENGTH];
+	char attackDefault[WEAPON_RECOIL_CVAR_VALUE_LENGTH];
+	char returnDefault[WEAPON_RECOIL_CVAR_VALUE_LENGTH];
+	char maxPitchDefault[WEAPON_RECOIL_CVAR_VALUE_LENGTH];
+	cvar_t pitch;
+	cvar_t pitchRandom;
+	cvar_t yawMin;
+	cvar_t yawMax;
+	cvar_t attack;
+	cvar_t returnRate;
+	cvar_t maxPitch;
+};
+
+static WeaponRecoilRuntimeState g_WeaponRecoilRuntime[WEAPON_RECOIL_RUNTIME_PLAYERS];
+static cvar_t weapon_recoil_enabled = { "cl_recoil_enabled", "1", FCVAR_ARCHIVE };
+static cvar_t weapon_recoil_scale = { "cl_recoil_scale", "1", FCVAR_ARCHIVE };
+static cvar_t weapon_recoil_attack_scale = { "cl_recoil_attack_scale", "1", FCVAR_ARCHIVE };
+static cvar_t weapon_recoil_return_scale = { "cl_recoil_return_scale", "1", FCVAR_ARCHIVE };
+static WeaponRecoilCvarSet g_WeaponRecoilCvars[WEAPON_RECOIL_CVAR_COUNT];
 
 static WeaponSpreadRuntimeState *WeaponSpreadGetRuntimeState( const CBasePlayer *pPlayer )
 {
@@ -76,9 +162,349 @@ static WeaponSpreadRuntimeState *WeaponSpreadGetRuntimeState( const CBasePlayer 
 	return &g_WeaponSpreadRuntime[iPlayerIndex];
 }
 
+static WeaponRecoilRuntimeState *WeaponRecoilGetRuntimeState( const CBasePlayer *pPlayer )
+{
+	if( !pPlayer )
+		return NULL;
+
+	const int iPlayerIndex = ENTINDEX( ENT( pPlayer->pev ) );
+	if( iPlayerIndex < 1 || iPlayerIndex >= WEAPON_RECOIL_RUNTIME_PLAYERS )
+		return NULL;
+
+	return &g_WeaponRecoilRuntime[iPlayerIndex];
+}
+
 void WeaponSpreadResetAllRuntimeState( void )
 {
 	memset( g_WeaponSpreadRuntime, 0, sizeof( g_WeaponSpreadRuntime ) );
+	memset( g_WeaponRecoilRuntime, 0, sizeof( g_WeaponRecoilRuntime ) );
+}
+
+static float WeaponSpreadGetCvarFloatDefault( const cvar_t& cvar, float flDefault )
+{
+	return cvar.string ? cvar.value : flDefault;
+}
+
+static float WeaponSpreadGetPositiveCvarFloat( const cvar_t& cvar, float flDefault )
+{
+	return WeaponSpreadMax( WeaponSpreadGetCvarFloatDefault( cvar, flDefault ), 0.0f );
+}
+
+static void WeaponSpreadInitCvar( cvar_t& cvar, char *pszName, int iNameSize, char *pszDefault, int iDefaultSize,
+	const char *pszWeaponName, const char *pszValueName, float flDefaultValue )
+{
+	safe_snprintf( pszName, iNameSize, "cl_spread_%s_%s", pszWeaponName, pszValueName );
+	safe_snprintf( pszDefault, iDefaultSize, "%.4g", flDefaultValue );
+
+	cvar.name = pszName;
+	cvar.string = pszDefault;
+	cvar.flags = FCVAR_ARCHIVE;
+	cvar.value = flDefaultValue;
+	cvar.next = NULL;
+
+	CVAR_REGISTER( &cvar );
+}
+
+static void WeaponSpreadRegisterCvarsForSlot( WeaponSpreadCvarSet *pSlot, int iWeaponId )
+{
+	const char *pszWeaponName = WeaponSpreadGetShortName( iWeaponId );
+	const WeaponSpreadTuning tuning = WeaponSpreadGetTuning( iWeaponId );
+
+	pSlot->weaponId = iWeaponId;
+
+	WeaponSpreadInitCvar( pSlot->minSpread, pSlot->minName, sizeof( pSlot->minName ), pSlot->minDefault, sizeof( pSlot->minDefault ),
+		pszWeaponName, "min", tuning.minSpread );
+	WeaponSpreadInitCvar( pSlot->maxSpread, pSlot->maxName, sizeof( pSlot->maxName ), pSlot->maxDefault, sizeof( pSlot->maxDefault ),
+		pszWeaponName, "max", tuning.maxSpread );
+	WeaponSpreadInitCvar( pSlot->focusRate, pSlot->focusName, sizeof( pSlot->focusName ), pSlot->focusDefault, sizeof( pSlot->focusDefault ),
+		pszWeaponName, "focus", tuning.focusRate );
+	WeaponSpreadInitCvar( pSlot->shotSpreadAdd, pSlot->shotAddName, sizeof( pSlot->shotAddName ), pSlot->shotAddDefault, sizeof( pSlot->shotAddDefault ),
+		pszWeaponName, "shot_add", tuning.shotSpreadAdd );
+	WeaponSpreadInitCvar( pSlot->sprintMaxSpreadAddFraction, pSlot->sprintMaxAddFractionName, sizeof( pSlot->sprintMaxAddFractionName ),
+		pSlot->sprintMaxAddFractionDefault, sizeof( pSlot->sprintMaxAddFractionDefault ), pszWeaponName, "sprint_max_add_frac", tuning.sprintMaxSpreadAddFraction );
+	WeaponSpreadInitCvar( pSlot->adsMinSpreadAdd, pSlot->adsMinAddName, sizeof( pSlot->adsMinAddName ), pSlot->adsMinAddDefault, sizeof( pSlot->adsMinAddDefault ),
+		pszWeaponName, "ads_min_add", tuning.ads.minSpreadAdd );
+	WeaponSpreadInitCvar( pSlot->adsMaxSpreadAdd, pSlot->adsMaxAddName, sizeof( pSlot->adsMaxAddName ), pSlot->adsMaxAddDefault, sizeof( pSlot->adsMaxAddDefault ),
+		pszWeaponName, "ads_max_add", tuning.ads.maxSpreadAdd );
+	WeaponSpreadInitCvar( pSlot->adsFocusRateAdd, pSlot->adsFocusAddName, sizeof( pSlot->adsFocusAddName ), pSlot->adsFocusAddDefault, sizeof( pSlot->adsFocusAddDefault ),
+		pszWeaponName, "ads_focus_add", tuning.ads.focusRateAdd );
+	WeaponSpreadInitCvar( pSlot->adsShotSpreadAddAdd, pSlot->adsShotAddName, sizeof( pSlot->adsShotAddName ), pSlot->adsShotAddDefault, sizeof( pSlot->adsShotAddDefault ),
+		pszWeaponName, "ads_shot_add", tuning.ads.shotSpreadAddAdd );
+	WeaponSpreadInitCvar( pSlot->enabled, pSlot->enabledName, sizeof( pSlot->enabledName ), pSlot->enabledDefault, sizeof( pSlot->enabledDefault ),
+		pszWeaponName, "enabled", ( tuning.flags & WEAPON_SPREAD_DYNAMIC_CROSSHAIR ) ? 1.0f : 0.0f );
+}
+
+void WeaponSpreadRegisterServerCvars( void )
+{
+	static const int weaponIds[WEAPON_SPREAD_CVAR_COUNT] =
+	{
+		WEAPON_GLOCK,
+		WEAPON_PYTHON,
+		WEAPON_MP5,
+		WEAPON_CROSSBOW,
+		WEAPON_SHOTGUN,
+		WEAPON_AP9,
+		WEAPON_SNIPER,
+		WEAPON_TFCSNIPER,
+		WEAPON_TAURUS,
+		WEAPON_CHAINGUN
+	};
+
+	for( int i = 0; i < WEAPON_SPREAD_CVAR_COUNT; ++i )
+		WeaponSpreadRegisterCvarsForSlot( &g_WeaponSpreadCvars[i], weaponIds[i] );
+}
+
+static WeaponSpreadCvarSet *WeaponSpreadFindCvars( int iWeaponId )
+{
+	for( int i = 0; i < WEAPON_SPREAD_CVAR_COUNT; ++i )
+	{
+		if( g_WeaponSpreadCvars[i].weaponId == iWeaponId )
+			return &g_WeaponSpreadCvars[i];
+	}
+
+	return NULL;
+}
+
+static WeaponSpreadTuning WeaponSpreadGetServerTuning( int iWeaponId )
+{
+	WeaponSpreadTuning tuning = WeaponSpreadGetTuning( iWeaponId );
+	WeaponSpreadCvarSet *pCvars = WeaponSpreadFindCvars( iWeaponId );
+
+	if( !pCvars )
+		return tuning;
+
+	tuning.minSpread = WeaponSpreadGetPositiveCvarFloat( pCvars->minSpread, tuning.minSpread );
+	tuning.maxSpread = WeaponSpreadGetPositiveCvarFloat( pCvars->maxSpread, tuning.maxSpread );
+	tuning.focusRate = WeaponSpreadGetPositiveCvarFloat( pCvars->focusRate, tuning.focusRate );
+	tuning.shotSpreadAdd = WeaponSpreadGetPositiveCvarFloat( pCvars->shotSpreadAdd, tuning.shotSpreadAdd );
+	tuning.sprintMaxSpreadAddFraction = WeaponSpreadGetPositiveCvarFloat( pCvars->sprintMaxSpreadAddFraction, tuning.sprintMaxSpreadAddFraction );
+	tuning.ads.minSpreadAdd = WeaponSpreadGetCvarFloatDefault( pCvars->adsMinSpreadAdd, tuning.ads.minSpreadAdd );
+	tuning.ads.maxSpreadAdd = WeaponSpreadGetCvarFloatDefault( pCvars->adsMaxSpreadAdd, tuning.ads.maxSpreadAdd );
+	tuning.ads.focusRateAdd = WeaponSpreadGetCvarFloatDefault( pCvars->adsFocusRateAdd, tuning.ads.focusRateAdd );
+	tuning.ads.shotSpreadAddAdd = WeaponSpreadGetCvarFloatDefault( pCvars->adsShotSpreadAddAdd, tuning.ads.shotSpreadAddAdd );
+
+	if( WeaponSpreadGetCvarFloatDefault( pCvars->enabled, ( tuning.flags & WEAPON_SPREAD_DYNAMIC_CROSSHAIR ) ? 1.0f : 0.0f ) > 0.0f )
+		tuning.flags |= WEAPON_SPREAD_DYNAMIC_CROSSHAIR;
+	else
+		tuning.flags &= ~WEAPON_SPREAD_DYNAMIC_CROSSHAIR;
+
+	return tuning;
+}
+
+static float WeaponRecoilMaxFloat( float a, float b )
+{
+	return ( a > b ) ? a : b;
+}
+
+static float WeaponRecoilClampFloat( float value, float minValue, float maxValue )
+{
+	if( value < minValue )
+		return minValue;
+	if( value > maxValue )
+		return maxValue;
+	return value;
+}
+
+static float WeaponRecoilNormalizeAngle( float flAngle )
+{
+	while( flAngle > 180.0f )
+		flAngle -= 360.0f;
+	while( flAngle < -180.0f )
+		flAngle += 360.0f;
+	return flAngle;
+}
+
+static float WeaponRecoilGetCvarFloatDefault( const cvar_t& cvar, float flDefault )
+{
+	return cvar.string ? cvar.value : flDefault;
+}
+
+static float WeaponRecoilGetPositiveCvarFloat( const cvar_t& cvar, float flDefault )
+{
+	return WeaponRecoilMaxFloat( WeaponRecoilGetCvarFloatDefault( cvar, flDefault ), 0.0f );
+}
+
+static void WeaponRecoilInitCvar( cvar_t& cvar, char *pszName, int iNameSize, char *pszDefault, int iDefaultSize,
+	const char *pszWeaponName, const char *pszValueName, float flDefaultValue )
+{
+	safe_snprintf( pszName, iNameSize, "cl_recoil_%s_%s", pszWeaponName, pszValueName );
+	safe_snprintf( pszDefault, iDefaultSize, "%.4g", flDefaultValue );
+
+	cvar.name = pszName;
+	cvar.string = pszDefault;
+	cvar.flags = FCVAR_ARCHIVE;
+	cvar.value = flDefaultValue;
+	cvar.next = NULL;
+
+	CVAR_REGISTER( &cvar );
+}
+
+static void WeaponRecoilRegisterCvarsForSlot( WeaponRecoilCvarSet *pSlot, int iWeaponId )
+{
+	const char *pszWeaponName = WeaponRecoilGetShortName( iWeaponId );
+	const WeaponRecoilTuning tuning = WeaponRecoilGetTuning( iWeaponId );
+
+	pSlot->weaponId = iWeaponId;
+
+	WeaponRecoilInitCvar( pSlot->pitch, pSlot->pitchName, sizeof( pSlot->pitchName ), pSlot->pitchDefault, sizeof( pSlot->pitchDefault ),
+		pszWeaponName, "pitch", tuning.pitch );
+	WeaponRecoilInitCvar( pSlot->pitchRandom, pSlot->pitchRandomName, sizeof( pSlot->pitchRandomName ), pSlot->pitchRandomDefault, sizeof( pSlot->pitchRandomDefault ),
+		pszWeaponName, "pitch_rand", tuning.pitchRandom );
+	WeaponRecoilInitCvar( pSlot->yawMin, pSlot->yawMinName, sizeof( pSlot->yawMinName ), pSlot->yawMinDefault, sizeof( pSlot->yawMinDefault ),
+		pszWeaponName, "yaw_min", tuning.yawMin );
+	WeaponRecoilInitCvar( pSlot->yawMax, pSlot->yawMaxName, sizeof( pSlot->yawMaxName ), pSlot->yawMaxDefault, sizeof( pSlot->yawMaxDefault ),
+		pszWeaponName, "yaw_max", tuning.yawMax );
+	WeaponRecoilInitCvar( pSlot->attack, pSlot->attackName, sizeof( pSlot->attackName ), pSlot->attackDefault, sizeof( pSlot->attackDefault ),
+		pszWeaponName, "attack", tuning.attackTime );
+	WeaponRecoilInitCvar( pSlot->returnRate, pSlot->returnName, sizeof( pSlot->returnName ), pSlot->returnDefault, sizeof( pSlot->returnDefault ),
+		pszWeaponName, "return", tuning.returnRate );
+	WeaponRecoilInitCvar( pSlot->maxPitch, pSlot->maxPitchName, sizeof( pSlot->maxPitchName ), pSlot->maxPitchDefault, sizeof( pSlot->maxPitchDefault ),
+		pszWeaponName, "max", tuning.maxPitch );
+}
+
+void WeaponRecoilRegisterServerCvars( void )
+{
+	static const int weaponIds[WEAPON_RECOIL_CVAR_COUNT] =
+	{
+		WEAPON_GLOCK,
+		WEAPON_PYTHON,
+		WEAPON_MP5,
+		WEAPON_SHOTGUN,
+		WEAPON_GAUSS,
+		WEAPON_AP9,
+		WEAPON_SNIPER,
+		WEAPON_TFCSNIPER,
+		WEAPON_TAURUS,
+		WEAPON_CHAINGUN
+	};
+
+	CVAR_REGISTER( &weapon_recoil_enabled );
+	CVAR_REGISTER( &weapon_recoil_scale );
+	CVAR_REGISTER( &weapon_recoil_attack_scale );
+	CVAR_REGISTER( &weapon_recoil_return_scale );
+
+	for( int i = 0; i < WEAPON_RECOIL_CVAR_COUNT; ++i )
+		WeaponRecoilRegisterCvarsForSlot( &g_WeaponRecoilCvars[i], weaponIds[i] );
+}
+
+static WeaponRecoilCvarSet *WeaponRecoilFindCvars( int iWeaponId )
+{
+	for( int i = 0; i < WEAPON_RECOIL_CVAR_COUNT; ++i )
+	{
+		if( g_WeaponRecoilCvars[i].weaponId == iWeaponId )
+			return &g_WeaponRecoilCvars[i];
+	}
+
+	return NULL;
+}
+
+static WeaponRecoilTuning WeaponRecoilGetServerTuning( int iWeaponId )
+{
+	WeaponRecoilTuning tuning = WeaponRecoilGetTuning( iWeaponId );
+	WeaponRecoilCvarSet *pCvars = WeaponRecoilFindCvars( iWeaponId );
+
+	if( !pCvars )
+		return tuning;
+
+	tuning.pitch = WeaponRecoilGetPositiveCvarFloat( pCvars->pitch, tuning.pitch );
+	tuning.pitchRandom = WeaponRecoilGetPositiveCvarFloat( pCvars->pitchRandom, tuning.pitchRandom );
+	tuning.yawMin = WeaponRecoilGetCvarFloatDefault( pCvars->yawMin, tuning.yawMin );
+	tuning.yawMax = WeaponRecoilGetCvarFloatDefault( pCvars->yawMax, tuning.yawMax );
+	tuning.attackTime = WeaponRecoilGetPositiveCvarFloat( pCvars->attack, tuning.attackTime );
+	tuning.returnRate = WeaponRecoilGetPositiveCvarFloat( pCvars->returnRate, tuning.returnRate );
+	tuning.maxPitch = WeaponRecoilGetPositiveCvarFloat( pCvars->maxPitch, tuning.maxPitch );
+
+	if( tuning.yawMin > tuning.yawMax )
+	{
+		const float flYawMin = tuning.yawMin;
+		tuning.yawMin = tuning.yawMax;
+		tuning.yawMax = flYawMin;
+	}
+
+	return tuning;
+}
+
+static void WeaponRecoilApplyQueuedRuntime( WeaponRecoilRuntimeState *pRuntime, int iWeaponId, float flDeltaTime )
+{
+	float& flPendingTime = pRuntime->flPendingTime[iWeaponId];
+	Vector& vecPending = pRuntime->vecPending[iWeaponId];
+	Vector& vecAngles = pRuntime->vecAngles[iWeaponId];
+
+	if( flDeltaTime <= 0.0f || flPendingTime <= 0.0f )
+		return;
+
+	const float flBlend = WeaponRecoilClampFloat( flDeltaTime / flPendingTime, 0.0f, 1.0f );
+	const Vector vecDelta = vecPending * flBlend;
+
+	vecAngles = vecAngles + vecDelta;
+	vecPending = vecPending - vecDelta;
+	flPendingTime -= flDeltaTime;
+
+	if( flPendingTime <= 0.0f || vecPending.Length() < 0.001f )
+	{
+		vecPending = g_vecZero;
+		flPendingTime = 0.0f;
+	}
+}
+
+static void WeaponRecoilDropRuntimeAngles( WeaponRecoilRuntimeState *pRuntime, int iWeaponId, float flDeltaTime )
+{
+	Vector& vecAngles = pRuntime->vecAngles[iWeaponId];
+	float flLength = vecAngles.Length();
+
+	if( flDeltaTime <= 0.0f || flLength <= 0.0f )
+		return;
+
+	const float flReturnRate = pRuntime->flReturnRate[iWeaponId] * WeaponRecoilGetPositiveCvarFloat( weapon_recoil_return_scale, 1.0f );
+	flLength -= ( flReturnRate + flLength * 0.25f ) * flDeltaTime;
+
+	if( flLength <= 0.0f )
+	{
+		vecAngles = g_vecZero;
+		return;
+	}
+
+	vecAngles = vecAngles.Normalize() * flLength;
+}
+
+static void WeaponRecoilUpdateRuntime( WeaponRecoilRuntimeState *pRuntime, int iWeaponId )
+{
+	if( !gpGlobals )
+		return;
+
+	float& flLastUpdate = pRuntime->flLastUpdate[iWeaponId];
+	const float flNow = gpGlobals->time;
+
+	if( flLastUpdate <= 0.0f || flLastUpdate > flNow )
+	{
+		flLastUpdate = flNow;
+		return;
+	}
+
+	const float flDeltaTime = flNow - flLastUpdate;
+	flLastUpdate = flNow;
+
+	WeaponRecoilApplyQueuedRuntime( pRuntime, iWeaponId, flDeltaTime );
+	WeaponRecoilDropRuntimeAngles( pRuntime, iWeaponId, flDeltaTime );
+}
+
+static void WeaponRecoilClampRuntimePitch( WeaponRecoilRuntimeState *pRuntime, int iWeaponId, float flMaxPitch )
+{
+	if( flMaxPitch <= 0.0f )
+		return;
+
+	const float flTargetPitch = pRuntime->vecAngles[iWeaponId].x + pRuntime->vecPending[iWeaponId].x;
+
+	if( flTargetPitch < -flMaxPitch )
+	{
+		const float flAllowedPending = -flMaxPitch - pRuntime->vecAngles[iWeaponId].x;
+		pRuntime->vecPending[iWeaponId].x = ( flAllowedPending > 0.0f ) ? 0.0f : flAllowedPending;
+	}
+	else if( flTargetPitch > flMaxPitch )
+	{
+		const float flAllowedPending = flMaxPitch - pRuntime->vecAngles[iWeaponId].x;
+		pRuntime->vecPending[iWeaponId].x = ( flAllowedPending < 0.0f ) ? 0.0f : flAllowedPending;
+	}
 }
 
 //=========================================================
@@ -1087,7 +1513,7 @@ const WeaponSpreadTuning& CBasePlayerWeapon::GetSpreadTuning( void ) const
 {
 	static const WeaponSpreadTuning s_NoTuning = WeaponSpreadGetTuning( WEAPON_NONE );
 	static WeaponSpreadTuning s_CurrentTuning = WeaponSpreadGetTuning( WEAPON_NONE );
-	const WeaponSpreadTuning tuning = WeaponSpreadGetTuning( m_iId );
+	const WeaponSpreadTuning tuning = WeaponSpreadGetServerTuning( m_iId );
 
 	if( tuning.flags == 0 )
 		return s_NoTuning;
@@ -1199,6 +1625,83 @@ void CBasePlayerWeapon::ApplyShotSpreadKick( float flSpreadAdd )
 		flSpreadAdd = WeaponSpreadGetEffectiveShotSpreadAdd( tuning, bInADS, bSprinting );
 
 	pRuntime->flBase[m_iId] = WeaponSpreadApplyShotKickToBase( pRuntime->flBase[m_iId], flSpreadAdd, tuning, bInADS, bSprinting );
+}
+
+Vector CBasePlayerWeapon::GetRecoilAdjustedAimVector( const Vector& vecAiming )
+{
+	if( !m_pPlayer || m_iId <= 0 || m_iId >= MAX_WEAPONS )
+		return vecAiming;
+
+	WeaponRecoilRuntimeState *pRuntime = WeaponRecoilGetRuntimeState( m_pPlayer );
+	if( !pRuntime )
+		return vecAiming;
+
+	WeaponRecoilUpdateRuntime( pRuntime, m_iId );
+
+	const Vector vecRecoilAngles = pRuntime->vecAngles[m_iId];
+	if( vecRecoilAngles.Length() <= 0.001f )
+		return vecAiming;
+
+	Vector vecAngles = UTIL_VecToAngles( vecAiming );
+	vecAngles.x = -WeaponRecoilNormalizeAngle( vecAngles.x );
+	vecAngles = vecAngles + vecRecoilAngles;
+
+	UTIL_MakeVectors( vecAngles );
+	return gpGlobals->v_forward;
+}
+
+void CBasePlayerWeapon::ApplyShotRecoilKick( float flEventScale )
+{
+	if( !m_pPlayer || m_iId <= 0 || m_iId >= MAX_WEAPONS )
+		return;
+
+	if( weapon_recoil_enabled.value <= 0.0f )
+		return;
+
+	const WeaponRecoilTuning tuning = WeaponRecoilGetServerTuning( m_iId );
+	if( !( tuning.flags & WEAPON_RECOIL_ENABLED ) )
+		return;
+
+	const float flGlobalScale = WeaponRecoilGetPositiveCvarFloat( weapon_recoil_scale, 1.0f );
+	if( flGlobalScale <= 0.0f || flEventScale <= 0.0f )
+		return;
+
+	WeaponRecoilRuntimeState *pRuntime = WeaponRecoilGetRuntimeState( m_pPlayer );
+	if( !pRuntime )
+		return;
+
+	WeaponRecoilUpdateRuntime( pRuntime, m_iId );
+
+	const float flScaledKick = flGlobalScale * flEventScale;
+	const float flPitch = ( tuning.pitch + UTIL_SharedRandomFloat( m_pPlayer->random_seed + 17, 0.0f, tuning.pitchRandom ) ) * flScaledKick;
+	const float flYaw = UTIL_SharedRandomFloat( m_pPlayer->random_seed + 29, tuning.yawMin, tuning.yawMax ) * flScaledKick;
+	const float flAttackScale = WeaponRecoilGetPositiveCvarFloat( weapon_recoil_attack_scale, 1.0f );
+	const float flAttackTime = tuning.attackTime * flAttackScale;
+
+	pRuntime->vecPending[m_iId].x -= flPitch;
+	pRuntime->vecPending[m_iId].y += flYaw;
+	pRuntime->flPendingTime[m_iId] = WeaponRecoilMaxFloat( pRuntime->flPendingTime[m_iId], flAttackTime );
+	pRuntime->flReturnRate[m_iId] = tuning.returnRate;
+
+	WeaponRecoilClampRuntimePitch( pRuntime, m_iId, tuning.maxPitch );
+
+	if( flAttackTime <= 0.0f )
+	{
+		pRuntime->vecAngles[m_iId] = pRuntime->vecAngles[m_iId] + pRuntime->vecPending[m_iId];
+		pRuntime->vecPending[m_iId] = g_vecZero;
+		pRuntime->flPendingTime[m_iId] = 0.0f;
+	}
+}
+
+void SendMeleeFeedback( CBasePlayer *pPlayer, int iEffect )
+{
+	if( !pPlayer || !gmsgMeleeFX || iEffect <= MELEE_FEEDBACK_NONE )
+		return;
+
+	MESSAGE_BEGIN( MSG_ONE, gmsgMeleeFX, NULL, pPlayer->pev );
+		WRITE_BYTE( iEffect );
+		WRITE_LONG( pPlayer->random_seed );
+	MESSAGE_END();
 }
 
 //=========================================================
@@ -1863,6 +2366,8 @@ int CChainsaw::Restore( CRestore &restore )
 	pev->classname = MAKE_STRING( "weapon_chainsaw" );
 	m_iId = WEAPON_CHAINSAW;
 	SET_MODEL( ENT( pev ), "models/w_chainsaw.mdl" );
+	m_flDeploySoundTime = 0.0f;
+	m_fDeploySoundPending = FALSE;
 	return 1;
 }
 

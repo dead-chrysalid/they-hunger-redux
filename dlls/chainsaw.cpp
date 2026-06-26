@@ -130,8 +130,10 @@ void CChainsaw::Spawn()
 	m_fInAttack = CHAINSAW_ATTACK_OFF;
 	m_flNextPrimaryHit = 0.0f;
 	m_flNextPrimaryLoop = 0.0f;
+	m_flDeploySoundTime = 0.0f;
 	m_iSecondarySwing = 0;
 	m_fSecondaryTickPending = FALSE;
+	m_fDeploySoundPending = FALSE;
 
 	FallInit();// get ready to fall down.
 }
@@ -175,8 +177,10 @@ BOOL CChainsaw::Deploy( void )
 		StopChainsawSounds( m_pPlayer );
 		m_fInAttack = CHAINSAW_ATTACK_OFF;
 		m_fSecondaryTickPending = FALSE;
+		m_fDeploySoundPending = TRUE;
+		m_flDeploySoundTime = gpGlobals->time + CHAINSAW_DRAW_SOUND_DELAY;
 		SetThink( &CChainsaw::DeploySoundThink );
-		pev->nextthink = gpGlobals->time + CHAINSAW_DRAW_SOUND_DELAY;
+		pev->nextthink = m_flDeploySoundTime;
 		m_pPlayer->m_flNextAttack = UTIL_WeaponTimeBase() + CHAINSAW_DRAW_INTERVAL;
 		m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + CHAINSAW_DRAW_INTERVAL;
 	}
@@ -187,11 +191,23 @@ void CChainsaw::DeploySoundThink( void )
 {
 	SetThink( NULL );
 	pev->nextthink = 0;
+	m_fDeploySoundPending = FALSE;
 
 	if( !m_pPlayer || m_pPlayer->m_pActiveItem != this )
 		return;
 
 	PlayChainsawSound( m_pPlayer, "weapons/chainsaw/chainsaw_draw.wav" );
+}
+
+void CChainsaw::AttachToPlayer( CBasePlayer *pPlayer )
+{
+	CBasePlayerWeapon::AttachToPlayer( pPlayer );
+
+	if( m_fDeploySoundPending && pPlayer && pPlayer->m_pActiveItem == this )
+	{
+		SetThink( &CChainsaw::DeploySoundThink );
+		pev->nextthink = Q_max( gpGlobals->time + 0.01f, m_flDeploySoundTime );
+	}
 }
 
 int CChainsaw::AddToPlayer( CBasePlayer *pPlayer )
@@ -212,6 +228,7 @@ void CChainsaw::Holster( int skiplocal /* = 0 */ )
 	SetThink( NULL );
 	pev->nextthink = 0;
 	m_fSecondaryTickPending = FALSE;
+	m_fDeploySoundPending = FALSE;
 	m_pPlayer->m_flNextAttack = UTIL_WeaponTimeBase() + 0.5f;
 	m_fInAttack = CHAINSAW_ATTACK_OFF;
 	CBasePlayerWeapon::Holster( skiplocal );

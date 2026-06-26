@@ -17,12 +17,14 @@
 #define WEAPONS_H
 
 #include "effects.h"
+#include "../game_shared/melee_fx_shared.h"
 #include "../game_shared/weapon_spread_shared.h"
 
 class CBasePlayer;
 extern int gmsgWeapPickup;
 
 void DeactivateSatchels( CBasePlayer *pOwner );
+void SendMeleeFeedback( CBasePlayer *pPlayer, int iEffect );
 
 // Contact Grenade / Timed grenade / Satchel Charge
 class CGrenade : public CBaseMonster
@@ -380,6 +382,8 @@ public:
 	BOOL UsesDynamicCrosshair( void ) const;
 	BOOL IsSpreadAiming( void ) const;
 	BOOL IsSpreadSprinting( void ) const;
+	Vector GetRecoilAdjustedAimVector( const Vector& vecAiming );
+	void ApplyShotRecoilKick( float flEventScale = 1.0f );
 
 	int	PrimaryAmmoIndex(); 
 	int	SecondaryAmmoIndex(); 
@@ -897,6 +901,7 @@ public:
 	int iItemSlot( void ) { return 1; }
 	int GetItemInfo( ItemInfo *p );
 	int AddToPlayer( CBasePlayer *pPlayer );
+	void AttachToPlayer( CBasePlayer *pPlayer );
 
 	BOOL Deploy( void );
 	void EXPORT DeploySoundThink( void );
@@ -925,8 +930,10 @@ public:
 	int m_fInAttack;
 	float m_flNextPrimaryHit;
 	float m_flNextPrimaryLoop;
+	float m_flDeploySoundTime;
 	int m_iSecondarySwing;
 	BOOL m_fSecondaryTickPending;
+	BOOL m_fDeploySoundPending;
 
 	virtual BOOL UseDecrement( void )
 	{

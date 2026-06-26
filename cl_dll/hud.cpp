@@ -297,6 +297,11 @@ int __MsgFunc_ScreenOverlay( const char *pszName, int iSize, void *pbuf )
 	return gHUD.MsgFunc_ScreenOverlay( pszName, iSize, pbuf );
 }
 
+int __MsgFunc_MeleeFX( const char *pszName, int iSize, void *pbuf )
+{
+	return gHUD.MsgFunc_MeleeFX( pszName, iSize, pbuf );
+}
+
 int __MsgFunc_GameMode( const char *pszName, int iSize, void *pbuf )
 {
 	return gHUD.MsgFunc_GameMode( pszName, iSize, pbuf );
@@ -496,6 +501,7 @@ void CHud::Init( void )
 	HOOK_MESSAGE( Concuss );
 	HOOK_MESSAGE( HitMarker );
 	HOOK_MESSAGE( ScreenOverlay );
+	HOOK_MESSAGE( MeleeFX );
 
 	// TFFree CommandMenu
 	HOOK_COMMAND( "+commandmenu", OpenCommandMenu );

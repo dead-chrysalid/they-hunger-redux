@@ -326,6 +326,9 @@ void CUmbrella::LightSwingImpact()
 		return;
 
 	const BOOL fDidHit = Swing( FALSE, FALSE );
+	if( !fDidHit )
+		SendMeleeFeedback( m_pPlayer, MELEE_FEEDBACK_UMBRELLA_MISS );
+
 	const float flRecoveryTime = fSecondHit ?
 		( fDidHit ? UMBRELLA_LIGHT_HIT2_IMPACT_INTERVAL : UMBRELLA_LIGHT_HIT2_SWING_INTERVAL ) :
 		( fDidHit ? UMBRELLA_LIGHT_HIT1_IMPACT_INTERVAL : UMBRELLA_LIGHT_HIT1_SWING_INTERVAL );
@@ -570,7 +573,8 @@ void CUmbrella::StrongSwingImpact()
 	SetThink( NULL );
 	pev->nextthink = 0;
 
-	Swing( TRUE );
+	if( !Swing( TRUE ) )
+		SendMeleeFeedback( m_pPlayer, MELEE_FEEDBACK_UMBRELLA_MISS );
 }
 
 void CUmbrella::FinishStrongAttack( float flRecoveryTime )
@@ -740,6 +744,8 @@ int CUmbrella::Swing( BOOL fStrong, BOOL fDelaySmack )
 #if !CLIENT_DLL
 		// hit
 		fDidHit = TRUE;
+		SendMeleeFeedback( m_pPlayer, MELEE_FEEDBACK_UMBRELLA_HIT );
+
 		CBaseEntity *pEntity = CBaseEntity::Instance( tr.pHit );
 
 		// play thwack, smack, or dong sound
