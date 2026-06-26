@@ -901,6 +901,7 @@ public:
 	int iItemSlot( void ) { return 1; }
 	int GetItemInfo( ItemInfo *p );
 	int AddToPlayer( CBasePlayer *pPlayer );
+	void AttachToPlayer( CBasePlayer *pPlayer );
 
 	BOOL Deploy( void );
 	void EXPORT DeploySoundThink( void );
@@ -929,8 +930,10 @@ public:
 	int m_fInAttack;
 	float m_flNextPrimaryHit;
 	float m_flNextPrimaryLoop;
+	float m_flDeploySoundTime;
 	int m_iSecondarySwing;
 	BOOL m_fSecondaryTickPending;
+	BOOL m_fDeploySoundPending;
 
 	virtual BOOL UseDecrement( void )
 	{

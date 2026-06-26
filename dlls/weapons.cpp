@@ -2366,6 +2366,8 @@ int CChainsaw::Restore( CRestore &restore )
 	pev->classname = MAKE_STRING( "weapon_chainsaw" );
 	m_iId = WEAPON_CHAINSAW;
 	SET_MODEL( ENT( pev ), "models/w_chainsaw.mdl" );
+	m_flDeploySoundTime = 0.0f;
+	m_fDeploySoundPending = FALSE;
 	return 1;
 }
 
