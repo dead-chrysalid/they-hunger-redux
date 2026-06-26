@@ -75,6 +75,136 @@ public:
 
 LINK_ENTITY_TO_CLASS( cycler, CGenericCycler )
 
+class CTreeCycler : public CCycler
+{
+public:
+	CTreeCycler() : m_vecHullMin( g_vecZero ), m_vecHullMax( g_vecZero ), m_fCustomHullMin( FALSE ), m_fCustomHullMax( FALSE ) {}
+	virtual const char *TreeModel( void ) { return "models/trees.mdl"; }
+	virtual Vector DefaultHullMin( void ) { return Vector( -14, -14, 0 ); }
+	virtual Vector DefaultHullMax( void ) { return Vector( 14, 14, 80 ); }
+	virtual float DefaultHealth( void ) { return 40.0f; }
+	void Spawn( void );
+	void KeyValue( KeyValueData *pkvd );
+	void TraceAttack( entvars_t *pevAttacker, float flDamage, Vector vecDir, TraceResult *ptr, int bitsDamageType );
+	int TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, float flDamage, int bitsDamageType );
+	void Killed( entvars_t *pevAttacker, int iGib );
+	int DamageDecal( int bitsDamageType );
+	int Classify( void ) { return CLASS_ALIEN_PASSIVE; }
+	int BloodColor( void ) { return DONT_BLEED; }
+	BOOL IsAlive( void ) { return FALSE; }
+
+	Vector m_vecHullMin;
+	Vector m_vecHullMax;
+	int m_fCustomHullMin;
+	int m_fCustomHullMax;
+};
+
+static BOOL IsChainsawDamage( entvars_t *pevAttacker, int bitsDamageType )
+{
+	if( !( bitsDamageType & DMG_SLASH ) )
+		return FALSE;
+
+	if( FNullEnt( pevAttacker ) || !( pevAttacker->flags & FL_CLIENT ) )
+		return FALSE;
+
+	CBasePlayer *pPlayer = (CBasePlayer *)CBaseEntity::Instance( pevAttacker );
+	return pPlayer && pPlayer->m_pActiveItem && pPlayer->m_pActiveItem->m_iId == WEAPON_CHAINSAW;
+}
+
+LINK_ENTITY_TO_CLASS( cycler_tree, CTreeCycler )
+
+class CTreeCyclerLarge : public CTreeCycler
+{
+public:
+	const char *TreeModel( void ) { return "models/trees_large.mdl"; }
+	Vector DefaultHullMin( void ) { return Vector( -20, -20, 0 ); }
+	Vector DefaultHullMax( void ) { return Vector( 20, 20, 100 ); }
+};
+
+LINK_ENTITY_TO_CLASS( cycler_tree_large, CTreeCyclerLarge )
+
+void CTreeCycler::KeyValue( KeyValueData *pkvd )
+{
+	if( FStrEq( pkvd->szKeyName, "hull_min" ) || FStrEq( pkvd->szKeyName, "hull_mins" ) )
+	{
+		UTIL_StringToVector( (float *)&m_vecHullMin, pkvd->szValue );
+		m_fCustomHullMin = TRUE;
+		pkvd->fHandled = TRUE;
+	}
+	else if( FStrEq( pkvd->szKeyName, "hull_max" ) || FStrEq( pkvd->szKeyName, "hull_maxs" ) )
+	{
+		UTIL_StringToVector( (float *)&m_vecHullMax, pkvd->szValue );
+		m_fCustomHullMax = TRUE;
+		pkvd->fHandled = TRUE;
+	}
+	else
+	{
+		CBaseAnimating::KeyValue( pkvd );
+	}
+}
+
+void CTreeCycler::Spawn( void )
+{
+	Vector vecMin = m_fCustomHullMin ? m_vecHullMin : DefaultHullMin();
+	Vector vecMax = m_fCustomHullMax ? m_vecHullMax : DefaultHullMax();
+	const char *szModel = TreeModel();
+	const float flHealth = pev->health > 0.0f ? pev->health : DefaultHealth();
+
+	PRECACHE_MODEL( szModel );
+	PRECACHE_SOUND( "tree/tree_scream.wav" );
+	SET_MODEL( ENT( pev ), szModel );
+
+	CCycler::Spawn();
+
+	pev->health = flHealth;
+	pev->max_health = flHealth;
+	pev->solid = SOLID_BBOX;
+	UTIL_SetSize( pev, vecMin, vecMax );
+	UTIL_SetOrigin( pev, pev->origin );
+}
+
+void CTreeCycler::TraceAttack( entvars_t *pevAttacker, float flDamage, Vector vecDir, TraceResult *ptr, int bitsDamageType )
+{
+	if( ptr && ( bitsDamageType & ( DMG_CLUB | DMG_SLASH ) ) )
+	{
+		SpawnBlood( ptr->vecEndPos, BLOOD_COLOR_RED, flDamage * 5.0f );
+	}
+
+	if( IsChainsawDamage( pevAttacker, bitsDamageType ) )
+	{
+		AddMultiDamage( pevAttacker, this, flDamage, bitsDamageType );
+	}
+}
+
+int CTreeCycler::TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, float flDamage, int bitsDamageType )
+{
+	if( !IsChainsawDamage( pevAttacker, bitsDamageType ) )
+		return 1;
+
+	pev->health -= flDamage;
+	if( pev->health <= 0.0f )
+	{
+		Killed( pevAttacker, GIB_NEVER );
+		return 0;
+	}
+
+	return 1;
+}
+
+void CTreeCycler::Killed( entvars_t *pevAttacker, int iGib )
+{
+	pev->takedamage = DAMAGE_NO;
+	pev->solid = SOLID_NOT;
+	pev->deadflag = DEAD_DEAD;
+	EMIT_SOUND( ENT( pev ), CHAN_VOICE, "tree/tree_scream.wav", 1.0f, ATTN_NORM );
+	UTIL_Remove( this );
+}
+
+int CTreeCycler::DamageDecal( int bitsDamageType )
+{
+	return -1;
+}
+
 // Probe droid imported for tech demo compatibility
 //
 // PROBE DROID
