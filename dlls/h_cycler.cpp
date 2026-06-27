@@ -31,6 +31,8 @@
 #define TEMP_FOR_SCREEN_SHOTS	1
 #if TEMP_FOR_SCREEN_SHOTS //===================================================
 
+#define TREE_HEARTBEAT_INTERVAL	21.5f
+
 class CCycler : public CBaseMonster
 {
 public:
@@ -78,23 +80,38 @@ LINK_ENTITY_TO_CLASS( cycler, CGenericCycler )
 class CTreeCycler : public CCycler
 {
 public:
-	CTreeCycler() : m_vecHullMin( g_vecZero ), m_vecHullMax( g_vecZero ), m_fCustomHullMin( FALSE ), m_fCustomHullMax( FALSE ) {}
+	CTreeCycler() : m_vecHullMin( g_vecZero ), m_vecHullMax( g_vecZero ), m_flHeartbeatVolume( 0.45f ), m_flHeartbeatAttenuation( 3.0f ), m_flNextHeartbeatTime( 0.0f ), m_fCustomHullMin( FALSE ), m_fCustomHullMax( FALSE ) {}
 	virtual const char *TreeModel( void ) { return "models/trees.mdl"; }
 	virtual Vector DefaultHullMin( void ) { return Vector( -14, -14, 0 ); }
 	virtual Vector DefaultHullMax( void ) { return Vector( 14, 14, 80 ); }
-	virtual float DefaultHealth( void ) { return 40.0f; }
+	virtual float DefaultHealth( void ) { return 100.0f; }
+	virtual BOOL ShouldBleed( void ) { return FALSE; }
+	virtual BOOL IsKillableTree( void ) { return FALSE; }
+	virtual BOOL HasHeartbeat( void ) { return FALSE; }
+	virtual int Save( CSave &save );
+	virtual int Restore( CRestore &restore );
+	static TYPEDESCRIPTION m_SaveData[];
 	void Spawn( void );
+	void Think( void );
 	void KeyValue( KeyValueData *pkvd );
 	void TraceAttack( entvars_t *pevAttacker, float flDamage, Vector vecDir, TraceResult *ptr, int bitsDamageType );
 	int TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, float flDamage, int bitsDamageType );
 	void Killed( entvars_t *pevAttacker, int iGib );
 	int DamageDecal( int bitsDamageType );
+	void UpdateOnRemove( void );
 	int Classify( void ) { return CLASS_ALIEN_PASSIVE; }
-	int BloodColor( void ) { return DONT_BLEED; }
+	int BloodColor( void ) { return ShouldBleed() ? BLOOD_COLOR_RED : DONT_BLEED; }
 	BOOL IsAlive( void ) { return FALSE; }
+	void StartHeartbeat( void );
+	void StopHeartbeat( void );
+	void EmitHeartbeat( int flags );
+	void SpawnDeathGibs( void );
 
 	Vector m_vecHullMin;
 	Vector m_vecHullMax;
+	float m_flHeartbeatVolume;
+	float m_flHeartbeatAttenuation;
+	float m_flNextHeartbeatTime;
 	int m_fCustomHullMin;
 	int m_fCustomHullMax;
 };
@@ -111,6 +128,37 @@ static BOOL IsChainsawDamage( entvars_t *pevAttacker, int bitsDamageType )
 	return pPlayer && pPlayer->m_pActiveItem && pPlayer->m_pActiveItem->m_iId == WEAPON_CHAINSAW;
 }
 
+TYPEDESCRIPTION	CTreeCycler::m_SaveData[] =
+{
+	DEFINE_FIELD( CTreeCycler, m_vecHullMin, FIELD_VECTOR ),
+	DEFINE_FIELD( CTreeCycler, m_vecHullMax, FIELD_VECTOR ),
+	DEFINE_FIELD( CTreeCycler, m_flHeartbeatVolume, FIELD_FLOAT ),
+	DEFINE_FIELD( CTreeCycler, m_flHeartbeatAttenuation, FIELD_FLOAT ),
+	DEFINE_FIELD( CTreeCycler, m_flNextHeartbeatTime, FIELD_TIME ),
+	DEFINE_FIELD( CTreeCycler, m_fCustomHullMin, FIELD_INTEGER ),
+	DEFINE_FIELD( CTreeCycler, m_fCustomHullMax, FIELD_INTEGER ),
+};
+
+int CTreeCycler::Save( CSave &save )
+{
+	if( !CCycler::Save( save ) )
+		return 0;
+
+	return save.WriteFields( "CTreeCycler", this, m_SaveData, ARRAYSIZE( m_SaveData ) );
+}
+
+int CTreeCycler::Restore( CRestore &restore )
+{
+	if( !CCycler::Restore( restore ) )
+		return 0;
+
+	if( !restore.ReadFields( "CTreeCycler", this, m_SaveData, ARRAYSIZE( m_SaveData ) ) )
+		return 0;
+
+	StartHeartbeat();
+	return 1;
+}
+
 LINK_ENTITY_TO_CLASS( cycler_tree, CTreeCycler )
 
 class CTreeCyclerLarge : public CTreeCycler
@@ -122,6 +170,16 @@ public:
 };
 
 LINK_ENTITY_TO_CLASS( cycler_tree_large, CTreeCyclerLarge )
+
+class CTreeCyclerBleeding : public CTreeCycler
+{
+public:
+	BOOL ShouldBleed( void ) { return TRUE; }
+	BOOL IsKillableTree( void ) { return TRUE; }
+	BOOL HasHeartbeat( void ) { return TRUE; }
+};
+
+LINK_ENTITY_TO_CLASS( cycler_tree_bleeding, CTreeCyclerBleeding )
 
 void CTreeCycler::KeyValue( KeyValueData *pkvd )
 {
@@ -137,6 +195,24 @@ void CTreeCycler::KeyValue( KeyValueData *pkvd )
 		m_fCustomHullMax = TRUE;
 		pkvd->fHandled = TRUE;
 	}
+	else if( FStrEq( pkvd->szKeyName, "heartbeat_volume" ) )
+	{
+		m_flHeartbeatVolume = atof( pkvd->szValue );
+		if( m_flHeartbeatVolume > 1.0f )
+			m_flHeartbeatVolume *= 0.1f;
+		if( m_flHeartbeatVolume < 0.0f )
+			m_flHeartbeatVolume = 0.0f;
+		if( m_flHeartbeatVolume > 1.0f )
+			m_flHeartbeatVolume = 1.0f;
+		pkvd->fHandled = TRUE;
+	}
+	else if( FStrEq( pkvd->szKeyName, "heartbeat_attenuation" ) )
+	{
+		m_flHeartbeatAttenuation = atof( pkvd->szValue );
+		if( m_flHeartbeatAttenuation < 0.0f )
+			m_flHeartbeatAttenuation = 0.0f;
+		pkvd->fHandled = TRUE;
+	}
 	else
 	{
 		CBaseAnimating::KeyValue( pkvd );
@@ -148,29 +224,47 @@ void CTreeCycler::Spawn( void )
 	Vector vecMin = m_fCustomHullMin ? m_vecHullMin : DefaultHullMin();
 	Vector vecMax = m_fCustomHullMax ? m_vecHullMax : DefaultHullMax();
 	const char *szModel = TreeModel();
-	const float flHealth = pev->health > 0.0f ? pev->health : DefaultHealth();
+	const float flHealth = IsKillableTree() && pev->health > 0.0f ? pev->health : DefaultHealth();
 
 	PRECACHE_MODEL( szModel );
-	PRECACHE_SOUND( "tree/tree_scream.wav" );
+	if( IsKillableTree() )
+		PRECACHE_SOUND( "tree/tree_scream.wav" );
+	if( HasHeartbeat() )
+		PRECACHE_SOUND( "tree/tree_heartbeat.wav" );
 	SET_MODEL( ENT( pev ), szModel );
 
 	CCycler::Spawn();
 
-	pev->health = flHealth;
-	pev->max_health = flHealth;
+	if( IsKillableTree() )
+	{
+		pev->health = flHealth;
+		pev->max_health = flHealth;
+	}
 	pev->solid = SOLID_BBOX;
 	UTIL_SetSize( pev, vecMin, vecMax );
 	UTIL_SetOrigin( pev, pev->origin );
+
+	StartHeartbeat();
+}
+
+void CTreeCycler::Think( void )
+{
+	CCycler::Think();
+
+	if( HasHeartbeat() && m_flHeartbeatVolume > 0.0f && gpGlobals->time >= m_flNextHeartbeatTime )
+	{
+		EmitHeartbeat( 0 );
+	}
 }
 
 void CTreeCycler::TraceAttack( entvars_t *pevAttacker, float flDamage, Vector vecDir, TraceResult *ptr, int bitsDamageType )
 {
-	if( ptr && ( bitsDamageType & ( DMG_CLUB | DMG_SLASH ) ) )
+	if( ShouldBleed() && ptr && ( bitsDamageType & ( DMG_CLUB | DMG_SLASH ) ) )
 	{
 		SpawnBlood( ptr->vecEndPos, BLOOD_COLOR_RED, flDamage * 5.0f );
 	}
 
-	if( IsChainsawDamage( pevAttacker, bitsDamageType ) )
+	if( IsKillableTree() && IsChainsawDamage( pevAttacker, bitsDamageType ) )
 	{
 		AddMultiDamage( pevAttacker, this, flDamage, bitsDamageType );
 	}
@@ -178,7 +272,7 @@ void CTreeCycler::TraceAttack( entvars_t *pevAttacker, float flDamage, Vector ve
 
 int CTreeCycler::TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, float flDamage, int bitsDamageType )
 {
-	if( !IsChainsawDamage( pevAttacker, bitsDamageType ) )
+	if( !IsKillableTree() || !IsChainsawDamage( pevAttacker, bitsDamageType ) )
 		return 1;
 
 	pev->health -= flDamage;
@@ -196,8 +290,50 @@ void CTreeCycler::Killed( entvars_t *pevAttacker, int iGib )
 	pev->takedamage = DAMAGE_NO;
 	pev->solid = SOLID_NOT;
 	pev->deadflag = DEAD_DEAD;
+	StopHeartbeat();
 	EMIT_SOUND( ENT( pev ), CHAN_VOICE, "tree/tree_scream.wav", 1.0f, ATTN_NORM );
+	SpawnDeathGibs();
 	UTIL_Remove( this );
+}
+
+void CTreeCycler::UpdateOnRemove( void )
+{
+	StopHeartbeat();
+	CBaseEntity::UpdateOnRemove();
+}
+
+void CTreeCycler::StartHeartbeat( void )
+{
+	if( !HasHeartbeat() || m_flHeartbeatVolume <= 0.0f )
+		return;
+
+	EmitHeartbeat( 0 );
+}
+
+void CTreeCycler::StopHeartbeat( void )
+{
+	if( !HasHeartbeat() )
+		return;
+
+	UTIL_EmitAmbientSound( ENT( pev ), pev->origin, "tree/tree_heartbeat.wav", 0, 0, SND_STOP, 0 );
+	m_flNextHeartbeatTime = 0.0f;
+}
+
+void CTreeCycler::EmitHeartbeat( int flags )
+{
+	UTIL_EmitAmbientSound( ENT( pev ), pev->origin, "tree/tree_heartbeat.wav", m_flHeartbeatVolume, m_flHeartbeatAttenuation, flags, PITCH_NORM );
+	m_flNextHeartbeatTime = gpGlobals->time + TREE_HEARTBEAT_INTERVAL;
+}
+
+void CTreeCycler::SpawnDeathGibs( void )
+{
+	if( !ShouldBleed() )
+		return;
+
+	pev->health = -120.0f;
+	SpawnBlood( Center(), BLOOD_COLOR_RED, 120.0f );
+	CGib::SpawnRandomGibs( pev, 18, TRUE );
+	CGib::SpawnStickyGibs( pev, Center(), 8 );
 }
 
 int CTreeCycler::DamageDecal( int bitsDamageType )
