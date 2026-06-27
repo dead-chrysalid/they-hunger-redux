@@ -379,6 +379,9 @@ int CHud::Redraw( float flTime, int intermission )
 
 	m_iHudNumbersYOffset = IsHL25() ? m_iFontHeight * 0.2 : 0;
 
+	if( m_pCvarDraw->value && !intermission )
+		m_Health.DrawDamageEffects( flTime );
+
 	if( m_pCvarDraw->value )
 	{
 		HUDLIST *pList = m_pHudList;
@@ -513,8 +516,6 @@ int CHud::Redraw( float flTime, int intermission )
 	}
 
 	gHUD.m_Ammo.DrawCrosshairOverlay();
-	if( m_pCvarDraw->value && !intermission )
-		m_Health.DrawDamageEffects( flTime );
 	m_ScreenOverlays.DrawTopmost( flTime );
 
 	return 1;

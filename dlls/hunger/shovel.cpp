@@ -113,6 +113,7 @@ void CWeaponEinarShovel::Precache()
 	PRECACHE_SOUND( "weapons/cbar_hitbod1.wav" );
 	PRECACHE_SOUND( "weapons/cbar_hitbod2.wav" );
 	PRECACHE_SOUND( "weapons/cbar_hitbod3.wav" );
+	PRECACHE_SOUND( "weapons/cbar_miss1.wav" );
 
 	PRECACHE_SOUND( "kelly/cbar_hitkelly1.wav" );
 	PRECACHE_SOUND( "kelly/cbar_hitkelly2.wav" );
@@ -340,7 +341,8 @@ void CWeaponEinarShovel::SecondaryAttackImpact()
 	SetThink( NULL );
 	pev->nextthink = 0;
 	SendMeleeFeedback( m_pPlayer, MELEE_FEEDBACK_SHOVEL_SECONDARY );
-	LightSwing();
+	if( !LightSwing() )
+		EMIT_SOUND_DYN( ENT( m_pPlayer->pev ), CHAN_WEAPON, "weapons/cbar_miss1.wav", 1, ATTN_NORM, 0, 94 + RANDOM_LONG( 0, 0xF ) );
 }
 
 void CWeaponEinarShovel::Swing()
