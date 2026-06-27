@@ -33,6 +33,7 @@ extern cvar_t satchelfix;
 extern cvar_t explosionfix;
 extern cvar_t monsteryawspeedfix;
 extern cvar_t corpsephysics;
+extern cvar_t sv_ignore_monster_fade_corpse;
 extern cvar_t pushablemode;
 extern cvar_t forcerespawn;
 extern cvar_t flashlight;

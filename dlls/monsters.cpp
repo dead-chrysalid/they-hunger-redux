@@ -3396,8 +3396,10 @@ CBaseEntity *CBaseMonster::DropItem( const char *pszItemName, const Vector &vecP
 
 BOOL CBaseMonster::ShouldFadeOnDeath( void )
 {
+	const BOOL shouldHonorFadeCorpseFlag = sv_ignore_monster_fade_corpse.value == 0;
+
 	// if flagged to fade out or I have an owner (I came from a monster spawner)
-	if( ( pev->spawnflags & SF_MONSTER_FADECORPSE ) || !FNullEnt( pev->owner ) )
+	if( ( ( pev->spawnflags & SF_MONSTER_FADECORPSE ) && shouldHonorFadeCorpseFlag ) || !FNullEnt( pev->owner ) )
 		return TRUE;
 
 	return FALSE;
