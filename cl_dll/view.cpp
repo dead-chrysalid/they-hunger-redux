@@ -902,7 +902,7 @@ static void V_AddViewModelSway( struct ref_params_s *pparams, cl_entity_t *view,
 	}
 
 	const float flDt = V_ClampFloat( pparams->frametime, 0.0f, 0.1f );
-	const float flPosScale = cl_viewmodel_sway_pos ? cl_viewmodel_sway_pos->value : 3.0f;
+	const float flPosScale = cl_viewmodel_sway_pos ? cl_viewmodel_sway_pos->value : 6.0f;
 	const float flAngScale = cl_viewmodel_sway_ang ? cl_viewmodel_sway_ang->value : 0.0f;
 	const float flLimit = cl_viewmodel_sway_limit ? cl_viewmodel_sway_limit->value : 1.5f;
 	const float flSpeed = cl_viewmodel_sway_speed ? cl_viewmodel_sway_speed->value : 5.0f;
@@ -952,8 +952,8 @@ static void V_AddViewModelSway( struct ref_params_s *pparams, cl_entity_t *view,
 		VectorClear( originDifference );
 	}
 
-	const float flMoveScale = cl_viewmodel_sway_move ? cl_viewmodel_sway_move->value : 0.08f;
-	const float flMoveSpeed = cl_viewmodel_sway_move_speed ? cl_viewmodel_sway_move_speed->value : 7.0f;
+	const float flMoveScale = cl_viewmodel_sway_move ? cl_viewmodel_sway_move->value : 0.12f;
+	const float flMoveSpeed = cl_viewmodel_sway_move_speed ? cl_viewmodel_sway_move_speed->value : 10.0f;
 	const float flMoveLimit = cl_viewmodel_sway_move_limit ? cl_viewmodel_sway_move_limit->value : 18.0f;
 	const float flMoveAlpha = 1.0f - expf( -flMoveSpeed * flDt );
 	float flForwardMove = V_DotProduct( originDifference, forward );
@@ -2505,13 +2505,13 @@ void V_Init( void )
 	cl_waterdist = gEngfuncs.pfnRegisterVariable( "cl_waterdist","4", 0 );
 	cl_chasedist = gEngfuncs.pfnRegisterVariable( "cl_chasedist","112", 0 );
 	cl_viewmodel_sway = gEngfuncs.pfnRegisterVariable( "cl_viewmodel_sway","1", FCVAR_ARCHIVE );
-	cl_viewmodel_sway_pos = gEngfuncs.pfnRegisterVariable( "cl_viewmodel_sway_pos","3", FCVAR_ARCHIVE );
+	cl_viewmodel_sway_pos = gEngfuncs.pfnRegisterVariable( "cl_viewmodel_sway_pos","6", FCVAR_ARCHIVE );
 	cl_viewmodel_sway_ang = gEngfuncs.pfnRegisterVariable( "cl_viewmodel_sway_ang","0", FCVAR_ARCHIVE );
 	cl_viewmodel_sway_speed = gEngfuncs.pfnRegisterVariable( "cl_viewmodel_sway_speed","5", FCVAR_ARCHIVE );
 	cl_viewmodel_sway_limit = gEngfuncs.pfnRegisterVariable( "cl_viewmodel_sway_limit","1.5", FCVAR_ARCHIVE );
 	cl_viewmodel_sway_ads = gEngfuncs.pfnRegisterVariable( "cl_viewmodel_sway_ads","0.35", FCVAR_ARCHIVE );
-	cl_viewmodel_sway_move = gEngfuncs.pfnRegisterVariable( "cl_viewmodel_sway_move","0.08", FCVAR_ARCHIVE );
-	cl_viewmodel_sway_move_speed = gEngfuncs.pfnRegisterVariable( "cl_viewmodel_sway_move_speed","7", FCVAR_ARCHIVE );
+	cl_viewmodel_sway_move = gEngfuncs.pfnRegisterVariable( "cl_viewmodel_sway_move","0.12", FCVAR_ARCHIVE );
+	cl_viewmodel_sway_move_speed = gEngfuncs.pfnRegisterVariable( "cl_viewmodel_sway_move_speed","10", FCVAR_ARCHIVE );
 	cl_viewmodel_sway_move_limit = gEngfuncs.pfnRegisterVariable( "cl_viewmodel_sway_move_limit","18", FCVAR_ARCHIVE );
 	cl_recoil_enabled = gEngfuncs.pfnRegisterVariable( "cl_recoil_enabled", "1", FCVAR_ARCHIVE );
 	cl_recoil_scale = gEngfuncs.pfnRegisterVariable( "cl_recoil_scale", "1", FCVAR_ARCHIVE );
@@ -2521,26 +2521,26 @@ void V_Init( void )
 	cl_melee_fx_enabled = gEngfuncs.pfnRegisterVariable( "cl_melee_fx_enabled", "1", FCVAR_ARCHIVE );
 	cl_melee_recoil_scale = gEngfuncs.pfnRegisterVariable( "cl_melee_recoil_scale", "1", FCVAR_ARCHIVE );
 	cl_melee_shake_scale = gEngfuncs.pfnRegisterVariable( "cl_melee_shake_scale", "1", FCVAR_ARCHIVE );
-	cl_melee_umbrella_miss_recoil_pitch = gEngfuncs.pfnRegisterVariable( "cl_melee_umbrella_miss_recoil_pitch", "1", FCVAR_ARCHIVE );
+	cl_melee_umbrella_miss_recoil_pitch = gEngfuncs.pfnRegisterVariable( "cl_melee_umbrella_miss_recoil_pitch", "3", FCVAR_ARCHIVE );
 	cl_melee_umbrella_miss_recoil_pitch_rand = gEngfuncs.pfnRegisterVariable( "cl_melee_umbrella_miss_recoil_pitch_rand", "0.15", FCVAR_ARCHIVE );
 	cl_melee_umbrella_miss_recoil_yaw_min = gEngfuncs.pfnRegisterVariable( "cl_melee_umbrella_miss_recoil_yaw_min", "-0.12", FCVAR_ARCHIVE );
 	cl_melee_umbrella_miss_recoil_yaw_max = gEngfuncs.pfnRegisterVariable( "cl_melee_umbrella_miss_recoil_yaw_max", "0.12", FCVAR_ARCHIVE );
-	cl_melee_umbrella_miss_recoil_attack = gEngfuncs.pfnRegisterVariable( "cl_melee_umbrella_miss_recoil_attack", "0.055", FCVAR_ARCHIVE );
+	cl_melee_umbrella_miss_recoil_attack = gEngfuncs.pfnRegisterVariable( "cl_melee_umbrella_miss_recoil_attack", "0.1", FCVAR_ARCHIVE );
 	cl_melee_umbrella_miss_recoil_return = gEngfuncs.pfnRegisterVariable( "cl_melee_umbrella_miss_recoil_return", "8", FCVAR_ARCHIVE );
-	cl_melee_umbrella_miss_recoil_max = gEngfuncs.pfnRegisterVariable( "cl_melee_umbrella_miss_recoil_max", "2.4", FCVAR_ARCHIVE );
-	cl_melee_shovel_recoil_pitch = gEngfuncs.pfnRegisterVariable( "cl_melee_shovel_recoil_pitch", "1.65", FCVAR_ARCHIVE );
+	cl_melee_umbrella_miss_recoil_max = gEngfuncs.pfnRegisterVariable( "cl_melee_umbrella_miss_recoil_max", "6", FCVAR_ARCHIVE );
+	cl_melee_shovel_recoil_pitch = gEngfuncs.pfnRegisterVariable( "cl_melee_shovel_recoil_pitch", "10", FCVAR_ARCHIVE );
 	cl_melee_shovel_recoil_pitch_rand = gEngfuncs.pfnRegisterVariable( "cl_melee_shovel_recoil_pitch_rand", "0.25", FCVAR_ARCHIVE );
 	cl_melee_shovel_recoil_yaw_min = gEngfuncs.pfnRegisterVariable( "cl_melee_shovel_recoil_yaw_min", "-0.18", FCVAR_ARCHIVE );
 	cl_melee_shovel_recoil_yaw_max = gEngfuncs.pfnRegisterVariable( "cl_melee_shovel_recoil_yaw_max", "0.18", FCVAR_ARCHIVE );
-	cl_melee_shovel_recoil_attack = gEngfuncs.pfnRegisterVariable( "cl_melee_shovel_recoil_attack", "0.07", FCVAR_ARCHIVE );
+	cl_melee_shovel_recoil_attack = gEngfuncs.pfnRegisterVariable( "cl_melee_shovel_recoil_attack", "0.1", FCVAR_ARCHIVE );
 	cl_melee_shovel_recoil_return = gEngfuncs.pfnRegisterVariable( "cl_melee_shovel_recoil_return", "7.5", FCVAR_ARCHIVE );
-	cl_melee_shovel_recoil_max = gEngfuncs.pfnRegisterVariable( "cl_melee_shovel_recoil_max", "3.2", FCVAR_ARCHIVE );
-	cl_melee_umbrella_hit_shake_amp = gEngfuncs.pfnRegisterVariable( "cl_melee_umbrella_hit_shake_amp", "0.35", FCVAR_ARCHIVE );
+	cl_melee_shovel_recoil_max = gEngfuncs.pfnRegisterVariable( "cl_melee_shovel_recoil_max", "10", FCVAR_ARCHIVE );
+	cl_melee_umbrella_hit_shake_amp = gEngfuncs.pfnRegisterVariable( "cl_melee_umbrella_hit_shake_amp", "0.6", FCVAR_ARCHIVE );
 	cl_melee_umbrella_hit_shake_freq = gEngfuncs.pfnRegisterVariable( "cl_melee_umbrella_hit_shake_freq", "48", FCVAR_ARCHIVE );
-	cl_melee_umbrella_hit_shake_duration = gEngfuncs.pfnRegisterVariable( "cl_melee_umbrella_hit_shake_duration", "0.12", FCVAR_ARCHIVE );
-	cl_melee_shovel_secondary_shake_amp = gEngfuncs.pfnRegisterVariable( "cl_melee_shovel_secondary_shake_amp", "0.4", FCVAR_ARCHIVE );
+	cl_melee_umbrella_hit_shake_duration = gEngfuncs.pfnRegisterVariable( "cl_melee_umbrella_hit_shake_duration", "0.14", FCVAR_ARCHIVE );
+	cl_melee_shovel_secondary_shake_amp = gEngfuncs.pfnRegisterVariable( "cl_melee_shovel_secondary_shake_amp", "0.7", FCVAR_ARCHIVE );
 	cl_melee_shovel_secondary_shake_freq = gEngfuncs.pfnRegisterVariable( "cl_melee_shovel_secondary_shake_freq", "44", FCVAR_ARCHIVE );
-	cl_melee_shovel_secondary_shake_duration = gEngfuncs.pfnRegisterVariable( "cl_melee_shovel_secondary_shake_duration", "0.12", FCVAR_ARCHIVE );
+	cl_melee_shovel_secondary_shake_duration = gEngfuncs.pfnRegisterVariable( "cl_melee_shovel_secondary_shake_duration", "0.16", FCVAR_ARCHIVE );
 }
 
 //#define TRACE_TEST	1

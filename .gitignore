@@ -31,6 +31,8 @@ CMakeCache.txt
 Makefile
 *.png
 
+latest_save_weapon_cvars.txt
+
 # Android Studio/Gradle
 .gradle/
 .externalNativeBuild

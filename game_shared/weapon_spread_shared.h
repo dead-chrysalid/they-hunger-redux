@@ -134,23 +134,23 @@ inline WeaponSpreadTuning WeaponSpreadGetTuning( int iWeaponId )
 	{
 	case WEAPON_GLOCK:
 		return WeaponSpreadMakeTuning(
-			0.030f, 0.060f, 0.016f, 0.015f,
+			0.020f, 0.080f, 0.100f, 0.020f,
 			flDefaultSprintMaxSpreadAddFraction,
-			WeaponSpreadMakeModifier( -0.027f, -0.030f, 0.010f, 0.015f ),
+			WeaponSpreadMakeModifier( -0.010f, 0.0f, 0.0f, 0.015f ),
 			WEAPON_SPREAD_DYNAMIC_CROSSHAIR );
 
 	case WEAPON_PYTHON:
 		return WeaponSpreadMakeTuning(
-			0.00873f, 0.022f, 0.008f, 0.006f,
+			0.010f, 0.100f, 0.070f, 0.070f,
 			flDefaultSprintMaxSpreadAddFraction,
-			WeaponSpreadMakeModifier( 0.0f, 0.0f, 0.004f, 0.0f ),
+			WeaponSpreadMakeModifier( -0.010f, 0.0f, 0.060f, 0.0f ),
 			WEAPON_SPREAD_DYNAMIC_CROSSHAIR );
 
 	case WEAPON_MP5:
 		return WeaponSpreadMakeTuning(
-			0.025, 0.050f, 0.022f, 0.008f,
+			0.015f, 0.050f, 0.100f, 0.015f,
 			flDefaultSprintMaxSpreadAddFraction,
-			noModifier,
+			WeaponSpreadMakeModifier( -0.005f, 0.0f, 0.0f, 0.0f ),
 			WEAPON_SPREAD_DYNAMIC_CROSSHAIR );
 
 	case WEAPON_CROSSBOW:
@@ -162,36 +162,42 @@ inline WeaponSpreadTuning WeaponSpreadGetTuning( int iWeaponId )
 
 	case WEAPON_SHOTGUN:
 		return WeaponSpreadMakeTuning(
-			0.08716f, 0.115f, 0.018f, 0.010f,
+			0.050f, 0.150f, 0.100f, 0.100f,
 			flDefaultSprintMaxSpreadAddFraction,
-			WeaponSpreadMakeModifier( -0.04354f, -0.050f, 0.008f, 0.0f ),
+			WeaponSpreadMakeModifier( 0.0f, -0.050f, 0.0f, -0.030f ),
 			WEAPON_SPREAD_DYNAMIC_CROSSHAIR );
 
 	case WEAPON_AP9:
 		return WeaponSpreadMakeTuning(
-			0.070f, 0.100f, 0.022f, 0.006f,
+			0.020f, 0.100f, 0.100f, 0.012f,
 			flDefaultSprintMaxSpreadAddFraction,
-			noModifier,
+			WeaponSpreadMakeModifier( -0.010f, 0.0f, 0.0f, 0.003f ),
 			WEAPON_SPREAD_DYNAMIC_CROSSHAIR );
 
 	case WEAPON_SNIPER:
+		return WeaponSpreadMakeTuning(
+			0.015f, 0.060f, 0.070f, 0.045f,
+			flDefaultSprintMaxSpreadAddFraction,
+			WeaponSpreadMakeModifier( -0.015f, -0.060f, 1.0f, -0.045f ),
+			WEAPON_SPREAD_DYNAMIC_CROSSHAIR );
+
 	case WEAPON_TFCSNIPER:
 		return WeaponSpreadMakeTuning(
-			0.020f, 0.055f, 0.010f, 0.008f,
+			0.010f, 0.080f, 0.070f, 0.060f,
 			flDefaultSprintMaxSpreadAddFraction,
-			WeaponSpreadMakeModifier( -0.016f, -0.047f, 0.006f, 0.0f ),
+			WeaponSpreadMakeModifier( -0.010f, -0.080f, 1.0f, -0.060f ),
 			WEAPON_SPREAD_DYNAMIC_CROSSHAIR );
 
 	case WEAPON_TAURUS:
 		return WeaponSpreadMakeTuning(
-			0.020f, 0.045f, 0.012f, 0.006f,
+			0.015f, 0.080f, 0.070f, 0.020f,
 			flDefaultSprintMaxSpreadAddFraction,
-			WeaponSpreadMakeModifier( -0.020f, -0.025f, 0.008f, 0.014f ),
+			WeaponSpreadMakeModifier( -0.010f, 0.0f, 0.030f, 0.015f ),
 			WEAPON_SPREAD_DYNAMIC_CROSSHAIR );
 
 	case WEAPON_CHAINGUN:
 		return WeaponSpreadMakeTuning(
-			0.040f, 0.150f, 0.015f, 0.004f,
+			0.040f, 0.070f, 0.070f, 0.013f,
 			flDefaultSprintMaxSpreadAddFraction,
 			noModifier,
 			WEAPON_SPREAD_DYNAMIC_CROSSHAIR );
