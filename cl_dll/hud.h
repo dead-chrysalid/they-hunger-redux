@@ -621,7 +621,7 @@ public:
 	int m_iLastHitGroup;
 	int m_iLastHitHpPercent;
 	int m_iLastHitFlags;
-	float m_flHitMarkerAlpha; // Current alpha state for smooth transitions
+	float m_flHitMarkerAlpha; // Current animated alpha, normalized to 0..1
 	Vector	m_vecOrigin;
 	Vector	m_vecAngles;
 	int		m_iKeyBits;
@@ -631,11 +631,22 @@ public:
 	int		m_iRes;
 	int		m_iMaxRes;
 	int		m_HUD_hitmarkers[4];
+	int		m_HUD_hitmarkerNeutral;
 	int		m_iHudNumbersYOffset;
 	cvar_t  *m_pCvarStealMouse;
 	cvar_t	*m_pCvarDraw;
 	cvar_t  *m_pAllowHD;
 	cvar_t  *m_pCvarHitMarker;
+	cvar_t  *m_pCvarHitMarkerSimple;
+	cvar_t  *m_pCvarHitMarkerSize;
+	cvar_t  *m_pCvarHitMarkerGap;
+	cvar_t  *m_pCvarHitMarkerOpacity;
+	cvar_t  *m_pCvarHitMarkerStartScale;
+	cvar_t  *m_pCvarHitMarkerPeakScale;
+	cvar_t  *m_pCvarHitMarkerEndScale;
+	cvar_t  *m_pCvarHitMarkerFadeInTime;
+	cvar_t  *m_pCvarHitMarkerPopTime;
+	cvar_t  *m_pCvarHitMarkerFadeOutTime;
 	cvar_t  *m_pCvarHitLogs;
 
 	int m_iFontHeight;
@@ -730,6 +741,7 @@ public:
 		m_rgiSpritePreserveColor = NULL;
 		m_rgszSpriteNames = NULL;
 		m_pSpriteList = NULL;
+		m_HUD_hitmarkerNeutral = -1;
 		for( int i = 0; i < 4; ++i )
 			m_HUD_hitmarkers[i] = -1;
 	}

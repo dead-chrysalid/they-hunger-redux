@@ -45,6 +45,61 @@ extern cvar_t *sensitivity;
 // This applies to all weapon-driven FOV changes (Glock ADS, snipers, crossbow, etc.).
 #define WEAPON_FOV_EASE_RATE	12.0f
 
+static float HitMarkerSmoothStep( float flValue )
+{
+	flValue = Q_max( 0.0f, Q_min( flValue, 1.0f ) );
+	return flValue * flValue * ( 3.0f - 2.0f * flValue );
+}
+
+static float HitMarkerLerp( float flStart, float flEnd, float flFraction )
+{
+	return flStart + ( flEnd - flStart ) * HitMarkerSmoothStep( flFraction );
+}
+
+static float HitMarkerGetSetting( const cvar_t *pCvar, float flFallback, float flMinimum, float flMaximum )
+{
+	float flValue = pCvar ? pCvar->value : flFallback;
+	if( flValue != flValue )
+		flValue = flFallback;
+	return Q_max( flMinimum, Q_min( flValue, flMaximum ) );
+}
+
+static float HitMarkerGetAlpha( float flAge, float flFadeInTime, float flPopTime, float flFadeOutTime )
+{
+	const float flAnimationTime = flPopTime + flFadeOutTime;
+	const float flEffectiveFadeInTime = Q_min( flFadeInTime, flPopTime );
+
+	if( flAge < 0.0f || flAge >= flAnimationTime )
+		return 0.0f;
+
+	if( flEffectiveFadeInTime > 0.0f && flAge < flEffectiveFadeInTime )
+		return HitMarkerSmoothStep( flAge / flEffectiveFadeInTime );
+
+	if( flAge <= flPopTime )
+		return 1.0f;
+
+	if( flFadeOutTime <= 0.0f )
+		return 0.0f;
+
+	const float flFadeFraction = ( flAge - flPopTime ) / flFadeOutTime;
+	return 1.0f - HitMarkerSmoothStep( flFadeFraction );
+}
+
+static float HitMarkerGetScale( float flAge, float flPopTime, float flFadeOutTime, float flStartScale, float flPeakScale, float flEndScale )
+{
+	if( flAge < 0.0f )
+		return 0.0f;
+
+	if( flPopTime > 0.0f && flAge < flPopTime )
+		return HitMarkerLerp( flStartScale, flPeakScale, flAge / flPopTime );
+
+	if( flFadeOutTime <= 0.0f )
+		return flEndScale;
+
+	const float flShrinkFraction = ( flAge - flPopTime ) / flFadeOutTime;
+	return HitMarkerLerp( flPeakScale, flEndScale, flShrinkFraction );
+}
+
 extern float g_flSniperAdsBlend;
 
 CHudScreenOverlays::CHudScreenOverlays()
@@ -251,22 +306,7 @@ void CHud::Think( void )
 		pList = pList->pNext;
 	}
 
-	// Update Hit Marker Alpha
-	float flTarget = 0.0f;
-	if ( m_flTime < m_flHitMarkerTime + 0.15f )
-	{
-		const bool bHeadshot = ( m_iLastHitGroup == 1 );
-		const bool bKillshot = ( m_iLastHitHpPercent <= 0 ) || ( ( m_iLastHitFlags & ( 1 << 0 ) ) != 0 );
-		flTarget = ( bHeadshot || bKillshot ) ? 1.0f : 0.75f;
-	}
-
 	float flDt = (float)m_flTimeDelta;
-	if ( flDt > 0.0f )
-	{
-		float flRate = ( flTarget > m_flHitMarkerAlpha ) ? 25.0f : 8.0f; // Rapid fade-in, slower fade-out
-		m_flHitMarkerAlpha += ( flTarget - m_flHitMarkerAlpha ) * ( 1.0f - expf( -flRate * flDt ) );
-	}
-
 	newfov = HUD_GetFOV();
 	const int defaultFov = Q_max( (int)default_fov->value, 90 );
 	const int targetFov = ( newfov == 0 ) ? defaultFov : newfov;
@@ -445,6 +485,26 @@ int CHud::Redraw( float flTime, int intermission )
 	}
 	*/
 
+	const float flHitMarkerAge = m_flHitMarkerTime >= 0.0f ? flTime - m_flHitMarkerTime : -1.0f;
+	const bool bHitMarkerSimple = m_pCvarHitMarkerSimple && m_pCvarHitMarkerSimple->value != 0.0f;
+	const bool bHeadshot = ( m_iLastHitGroup == 1 );
+	const bool bKillshot = ( m_iLastHitHpPercent <= 0 ) || ( ( m_iLastHitFlags & ( 1 << 0 ) ) != 0 );
+	const float flBaseSize = HitMarkerGetSetting( m_pCvarHitMarkerSize, 14.0f, 1.0f, 128.0f );
+	const float flBaseGap = HitMarkerGetSetting( m_pCvarHitMarkerGap, 7.0f, 0.0f, 128.0f );
+	const float flOpacity = HitMarkerGetSetting( m_pCvarHitMarkerOpacity, 1.0f, 0.0f, 1.0f );
+	const float flStartScale = HitMarkerGetSetting( m_pCvarHitMarkerStartScale, 0.8f, 0.0f, 4.0f );
+	const float flPeakScale = HitMarkerGetSetting( m_pCvarHitMarkerPeakScale, 1.0f, 0.0f, 4.0f );
+	const float flEndScale = HitMarkerGetSetting( m_pCvarHitMarkerEndScale, 0.7f, 0.0f, 4.0f );
+	const float flPopTime = HitMarkerGetSetting( m_pCvarHitMarkerPopTime, 0.05f, 0.0f, 2.0f );
+	const float flFadeInTime = HitMarkerGetSetting( m_pCvarHitMarkerFadeInTime, 0.025f, 0.0f, 2.0f );
+	const float flFadeOutTime = HitMarkerGetSetting( m_pCvarHitMarkerFadeOutTime, 0.28f, 0.0f, 2.0f );
+	const float flAnimationTime = flPopTime + flFadeOutTime;
+	const float flStyleAlpha = ( bHitMarkerSimple || bHeadshot || bKillshot ) ? 1.0f : 0.75f;
+	m_flHitMarkerAlpha = HitMarkerGetAlpha( flHitMarkerAge, flFadeInTime, flPopTime, flFadeOutTime ) * flStyleAlpha * flOpacity;
+
+	if( flHitMarkerAge >= flAnimationTime || flHitMarkerAge < 0.0f )
+		m_flHitMarkerTime = -1.0f;
+
 	if( m_pCvarHitMarker->value && m_flHitMarkerAlpha > 0.01f )
 	{
 		int alpha = (int)( m_flHitMarkerAlpha * 255 );
@@ -452,26 +512,48 @@ int CHud::Redraw( float flTime, int intermission )
 
 		const int centerX = ScreenWidth / 2;
 		const int centerY = ScreenHeight / 2;
-		const bool bKillshot = ( m_iLastHitHpPercent <= 0 ) || ( ( m_iLastHitFlags & ( 1 << 0 ) ) != 0 );
+		const float flMarkerScale = HitMarkerGetScale( flHitMarkerAge, flPopTime, flFadeOutTime, flStartScale, flPeakScale, flEndScale );
+		const int width = Q_max( 1, (int)( flBaseSize * flMarkerScale + 0.5f ) );
+		const int height = width;
+		const int offset = Q_max( 0, (int)( flBaseGap * flMarkerScale + 0.5f ) );
 		int markerSlot = 0;
+		int marker = -1;
+		int r = 255;
+		int g = 255;
+		int b = 255;
 
-		if( bKillshot )
-			markerSlot = 3;
-		else if( m_iLastHitHpPercent < 33 )
-			markerSlot = 2;
-		else if( m_iLastHitHpPercent < 66 )
-			markerSlot = 1;
+		if( bHitMarkerSimple )
+		{
+			marker = m_HUD_hitmarkerNeutral;
+			if( bHeadshot )
+			{
+				g = 40;
+				b = 40;
+			}
+		}
+		else
+		{
+			if( bKillshot )
+				markerSlot = 3;
+			else if( m_iLastHitHpPercent < 33 )
+				markerSlot = 2;
+			else if( m_iLastHitHpPercent < 66 )
+				markerSlot = 1;
 
-		const int marker = m_HUD_hitmarkers[markerSlot];
+			marker = m_HUD_hitmarkers[markerSlot];
+		}
+
+		// Keep a visible fallback if an older game-data install is missing the
+		// neutral asset. The post-build sprite deployment supplies it normally.
+		if( marker < 0 )
+			marker = m_HUD_hitmarkers[markerSlot];
+
 		if( marker >= 0 )
 		{
-			const int width = 14;
-			const int height = 14;
-			const int offset = 7;
-			DrawSpriteTransformed( marker, centerX + offset, centerY - offset - height, width, height, HUDSPR_ROT_0, 255, 255, 255, alpha );
-			DrawSpriteTransformed( marker, centerX + offset, centerY + offset, width, height, HUDSPR_ROT_90, 255, 255, 255, alpha );
-			DrawSpriteTransformed( marker, centerX - offset - width, centerY + offset, width, height, HUDSPR_ROT_180, 255, 255, 255, alpha );
-			DrawSpriteTransformed( marker, centerX - offset - width, centerY - offset - height, width, height, HUDSPR_ROT_270, 255, 255, 255, alpha );
+			DrawSpriteTransformed( marker, centerX + offset, centerY - offset - height, width, height, HUDSPR_ROT_0, r, g, b, alpha );
+			DrawSpriteTransformed( marker, centerX + offset, centerY + offset, width, height, HUDSPR_ROT_90, r, g, b, alpha );
+			DrawSpriteTransformed( marker, centerX - offset - width, centerY + offset, width, height, HUDSPR_ROT_180, r, g, b, alpha );
+			DrawSpriteTransformed( marker, centerX - offset - width, centerY - offset - height, width, height, HUDSPR_ROT_270, r, g, b, alpha );
 		}
 	}
 

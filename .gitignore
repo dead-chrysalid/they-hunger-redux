@@ -30,6 +30,7 @@ CMakeFiles
 CMakeCache.txt
 Makefile
 *.png
+!sprites/HUD/crosshair/hitmarker_neutral.png
 
 latest_save_weapon_cvars.txt
 

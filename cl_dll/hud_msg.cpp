@@ -50,6 +50,8 @@ int CHud::MsgFunc_ResetHUD( const char *pszName, int iSize, void *pbuf )
 	// reset concussion effect
 	m_iConcussionEffect = 0;
 	m_ScreenOverlays.Reset();
+	m_flHitMarkerTime = -1.0f;
+	m_flHitMarkerAlpha = 0.0f;
 
 	// Vit_amiN: reset the FOV
 	m_iFOV = 0;	// default_fov
@@ -141,6 +143,7 @@ int CHud::MsgFunc_HitMarker( const char *pszName, int iSize, void *pbuf )
 	m_iLastHitFlags = READ_BYTE();
 
 	m_flHitMarkerTime = m_flTime;
+	m_flHitMarkerAlpha = 0.0f;
 
 	// Play hit sound locally
 	gEngfuncs.pfnPlaySoundByName( "weapons/bullet_hit1.wav", 1.0 );

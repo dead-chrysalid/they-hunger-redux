@@ -552,6 +552,16 @@ void CHud::Init( void )
 	m_pCvarDraw = CVAR_CREATE( "hud_draw", "1", FCVAR_ARCHIVE );
 	m_pAllowHD = CVAR_CREATE ( "hud_allow_hd", "1", FCVAR_ARCHIVE );
 	m_pCvarHitMarker = CVAR_CREATE( "hit_markers", "1", FCVAR_ARCHIVE );
+	m_pCvarHitMarkerSimple = CVAR_CREATE( "hit_markers_simple", "0", FCVAR_ARCHIVE );
+	m_pCvarHitMarkerSize = CVAR_CREATE( "hit_markers_size", "14", FCVAR_ARCHIVE );
+	m_pCvarHitMarkerGap = CVAR_CREATE( "hit_markers_gap", "7", FCVAR_ARCHIVE );
+	m_pCvarHitMarkerOpacity = CVAR_CREATE( "hit_markers_opacity", "1.0", FCVAR_ARCHIVE );
+	m_pCvarHitMarkerStartScale = CVAR_CREATE( "hit_markers_start_scale", "0.8", FCVAR_ARCHIVE );
+	m_pCvarHitMarkerPeakScale = CVAR_CREATE( "hit_markers_peak_scale", "1.0", FCVAR_ARCHIVE );
+	m_pCvarHitMarkerEndScale = CVAR_CREATE( "hit_markers_end_scale", "0.7", FCVAR_ARCHIVE );
+	m_pCvarHitMarkerFadeInTime = CVAR_CREATE( "hit_markers_fade_in_time", "0.025", FCVAR_ARCHIVE );
+	m_pCvarHitMarkerPopTime = CVAR_CREATE( "hit_markers_pop_time", "0.05", FCVAR_ARCHIVE );
+	m_pCvarHitMarkerFadeOutTime = CVAR_CREATE( "hit_markers_fade_out_time", "0.28", FCVAR_ARCHIVE );
 	m_pCvarHitLogs = CVAR_CREATE( "hit_logs", "0", FCVAR_ARCHIVE );
 	cl_lw = gEngfuncs.pfnGetCvarPointer( "cl_lw" );
 	cl_viewbob = CVAR_CREATE( "cl_viewbob", "1", FCVAR_ARCHIVE );
@@ -658,7 +668,7 @@ void CHud::VidInit( void )
 
 	m_hsprLogo = 0;	
 	m_hsprCursor = 0;
-	m_flHitMarkerTime = 0.0f;
+	m_flHitMarkerTime = -1.0f;
 	m_flHitMarkerAlpha = 0.0f;
 	m_iLastHitGroup = 0;
 	m_iLastHitHpPercent = 0;
@@ -733,6 +743,7 @@ void CHud::VidInit( void )
 	m_HUD_hitmarkers[1] = GetSpriteIndex( "hitmarker_2" );
 	m_HUD_hitmarkers[2] = GetSpriteIndex( "hitmarker_3" );
 	m_HUD_hitmarkers[3] = GetSpriteIndex( "hitmarker_4" );
+	m_HUD_hitmarkerNeutral = GetSpriteIndex( "hitmarker_neutral" );
 
 	if( m_HUD_number_0 == -1 )
 	{
