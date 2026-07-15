@@ -72,7 +72,9 @@ public:
 	// No range attacks
 	BOOL CheckRangeAttack1( float flDot, float flDist ) { return FALSE; }
 	BOOL CheckRangeAttack2( float flDot, float flDist ) { return FALSE; }
+	void TraceAttack( entvars_t *pevAttacker, float flDamage, Vector vecDir, TraceResult *ptr, int bitsDamageType );
 	int TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, float flDamage, int bitsDamageType );
+	void Killed( entvars_t *pevAttacker, int iGib );
 
 	void RunAI();
 };
@@ -161,6 +163,72 @@ int CZombie::TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, float 
 	if( IsAlive() )
 		PainSound();
 	return CBaseMonster::TakeDamage( pevInflictor, pevAttacker, flDamage, bitsDamageType );
+}
+
+static BOOL ZombieIsHeadless( const entvars_t *pev )
+{
+	if( !pev->model )
+		return FALSE;
+
+	const char *modelName = STRING( pev->model );
+	if( !FStrEq( modelName, "models/zombie.mdl" ) && !FStrEq( modelName, "models/zombie_headless.mdl" ) )
+		return FALSE;
+
+	if( pev->body == 1 || pev->body == 3 )
+		return TRUE;
+
+	return FStrEq( modelName, "models/zombie_headless.mdl" ) && pev->body >= 11 && pev->body <= 17;
+}
+
+void CZombie::TraceAttack( entvars_t *pevAttacker, float flDamage, Vector vecDir, TraceResult *ptr, int bitsDamageType )
+{
+	if( ptr->iHitgroup == HITGROUP_HEAD && ZombieIsHeadless( pev ) )
+		ptr->iHitgroup = HITGROUP_GENERIC;
+
+	CBaseMonster::TraceAttack( pevAttacker, flDamage, vecDir, ptr, bitsDamageType );
+}
+
+static int ZombieHeadlessBody( int body )
+{
+	switch( body )
+	{
+	case 0: return 1;
+	case 2: return 3;
+	case 4: return 11;
+	case 5: return 12;
+	case 6: return 13;
+	case 7: return 14;
+	case 8: return 15;
+	case 9: return 16;
+	case 10: return 17;
+	default: return body;
+	}
+}
+
+void CZombie::Killed( entvars_t *pevAttacker, int iGib )
+{
+	const BOOL headshotByPlayer = !HasMemory( bits_MEMORY_KILLED ) && !ZombieIsHeadless( pev ) &&
+		m_LastHitGroup == HITGROUP_HEAD &&
+		pevAttacker && ( pevAttacker->flags & FL_CLIENT );
+	const BOOL usesDefaultModel = pev->model && FStrEq( STRING( pev->model ), "models/zombie.mdl" );
+
+	if( headshotByPlayer )
+	{
+		if( usesDefaultModel )
+		{
+			const int zombieBody = ZombieHeadlessBody( pev->body );
+			const int zombieSkin = pev->skin;
+			SET_MODEL( ENT( pev ), "models/zombie_headless.mdl" );
+			pev->body = zombieBody;
+			pev->skin = zombieSkin;
+		}
+
+		CGib::SpawnHeadGib( pev );
+		UTIL_BloodDrips( pev->origin + pev->view_ofs, g_vecAttackDir * -1.0f, m_bloodColor, 80 );
+		UTIL_KillEffect( CBaseEntity::Instance( pevAttacker ) );
+	}
+
+	CBaseMonster::Killed( pevAttacker, iGib );
 }
 
 void CZombie::PainSound( void )
@@ -336,10 +404,12 @@ void CZombie::Spawn()
 //=========================================================
 void CZombie::Precache()
 {
-	size_t i;
+	const char *modelName = pev->model ? STRING( pev->model ) : "models/zombie.mdl";
 
 	// Mapper can customize zombie's models and sounds
-	PRECACHE_MODEL( pev->model ? STRING( pev->model ) : "models/zombie.mdl" );
+	PRECACHE_MODEL( modelName );
+	if( FStrEq( modelName, "models/zombie.mdl" ) )
+		PRECACHE_MODEL( "models/zombie_headless.mdl" );
 
 	PRECACHE_SOUND_ARRAY( pAttackHitSounds );
         PRECACHE_SOUND_ARRAY( pAttackMissSounds );

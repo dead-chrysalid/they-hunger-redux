@@ -302,9 +302,19 @@ int __MsgFunc_MeleeFX( const char *pszName, int iSize, void *pbuf )
 	return gHUD.MsgFunc_MeleeFX( pszName, iSize, pbuf );
 }
 
+int __MsgFunc_KillEffect( const char *pszName, int iSize, void *pbuf )
+{
+	return gHUD.MsgFunc_KillEffect( pszName, iSize, pbuf );
+}
+
 int __MsgFunc_GameMode( const char *pszName, int iSize, void *pbuf )
 {
 	return gHUD.MsgFunc_GameMode( pszName, iSize, pbuf );
+}
+
+void __CmdFunc_KillEffectTest( void )
+{
+	gHUD.TriggerKillEffect();
 }
 
 // TFFree Command Menu
@@ -502,12 +512,14 @@ void CHud::Init( void )
 	HOOK_MESSAGE( HitMarker );
 	HOOK_MESSAGE( ScreenOverlay );
 	HOOK_MESSAGE( MeleeFX );
+	HOOK_MESSAGE( KillEffect );
 
 	// TFFree CommandMenu
 	HOOK_COMMAND( "+commandmenu", OpenCommandMenu );
 	HOOK_COMMAND( "-commandmenu", CloseCommandMenu );
 	HOOK_COMMAND( "ForceCloseCommandMenu", ForceCloseCommandMenu );
 	HOOK_COMMAND( "special", InputPlayerSpecial );
+	HOOK_COMMAND( "killfx_test", KillEffectTest );
 
 	HOOK_MESSAGE( ValClass );
 	HOOK_MESSAGE( TeamNames );
@@ -553,6 +565,7 @@ void CHud::Init( void )
 	m_pAllowHD = CVAR_CREATE ( "hud_allow_hd", "1", FCVAR_ARCHIVE );
 	m_pCvarHitMarker = CVAR_CREATE( "hit_markers", "1", FCVAR_ARCHIVE );
 	m_pCvarHitMarkerSimple = CVAR_CREATE( "hit_markers_simple", "0", FCVAR_ARCHIVE );
+	m_pCvarHitMarkerSimpleLength = CVAR_CREATE( "hit_markers_simple_length", "14", FCVAR_ARCHIVE );
 	m_pCvarHitMarkerSize = CVAR_CREATE( "hit_markers_size", "14", FCVAR_ARCHIVE );
 	m_pCvarHitMarkerGap = CVAR_CREATE( "hit_markers_gap", "7", FCVAR_ARCHIVE );
 	m_pCvarHitMarkerOpacity = CVAR_CREATE( "hit_markers_opacity", "1.0", FCVAR_ARCHIVE );
@@ -563,6 +576,18 @@ void CHud::Init( void )
 	m_pCvarHitMarkerPopTime = CVAR_CREATE( "hit_markers_pop_time", "0.05", FCVAR_ARCHIVE );
 	m_pCvarHitMarkerFadeOutTime = CVAR_CREATE( "hit_markers_fade_out_time", "0.28", FCVAR_ARCHIVE );
 	m_pCvarHitLogs = CVAR_CREATE( "hit_logs", "0", FCVAR_ARCHIVE );
+	m_pCvarKillFxEnable = CVAR_CREATE( "killfx_enable", "1", FCVAR_ARCHIVE );
+	m_pCvarKillFxSound = CVAR_CREATE( "killfx_sound", "1", FCVAR_ARCHIVE );
+	m_pCvarKillFxSoundVolume = CVAR_CREATE( "killfx_sound_volume", "1.0", FCVAR_ARCHIVE );
+	m_pCvarKillFxSoundBoost = CVAR_CREATE( "killfx_sound_boost", "3.2", FCVAR_ARCHIVE );
+	m_pCvarKillFxSoundDelay = CVAR_CREATE( "killfx_sound_delay", "0.05", FCVAR_ARCHIVE );
+	m_pCvarKillFxVignette = CVAR_CREATE( "killfx_vignette", "1", FCVAR_ARCHIVE );
+	m_pCvarKillFxVignetteAlpha = CVAR_CREATE( "killfx_vignette_alpha", "52", FCVAR_ARCHIVE );
+	m_pCvarKillFxVignetteSize = CVAR_CREATE( "killfx_vignette_size", "0.18", FCVAR_ARCHIVE );
+	m_pCvarKillFxFadeInTime = CVAR_CREATE( "killfx_fade_in_time", "0.025", FCVAR_ARCHIVE );
+	m_pCvarKillFxHoldTime = CVAR_CREATE( "killfx_hold_time", "0.04", FCVAR_ARCHIVE );
+	m_pCvarKillFxFadeOutTime = CVAR_CREATE( "killfx_fade_out_time", "0.32", FCVAR_ARCHIVE );
+	m_pCvarKillFxDistortion = CVAR_CREATE( "killfx_distortion", "1", FCVAR_ARCHIVE );
 	cl_lw = gEngfuncs.pfnGetCvarPointer( "cl_lw" );
 	cl_viewbob = CVAR_CREATE( "cl_viewbob", "1", FCVAR_ARCHIVE );
 
@@ -670,6 +695,8 @@ void CHud::VidInit( void )
 	m_hsprCursor = 0;
 	m_flHitMarkerTime = -1.0f;
 	m_flHitMarkerAlpha = 0.0f;
+	m_flKillEffectTime = -1.0f;
+	m_flKillEffectSoundTime = -1.0f;
 	m_iLastHitGroup = 0;
 	m_iLastHitHpPercent = 0;
 	m_iLastHitFlags = 0;

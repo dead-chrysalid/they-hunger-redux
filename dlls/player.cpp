@@ -184,6 +184,7 @@ int gmsgTeamNames = 0;
 int gmsgHitMarker = 0;
 int gmsgScreenOverlay = 0;
 int gmsgMeleeFX = 0;
+int gmsgKillEffect = 0;
 
 int gmsgStatusText = 0;
 int gmsgStatusValue = 0;
@@ -233,6 +234,7 @@ void LinkUserMessages( void )
 	gmsgHitMarker = REG_USER_MSG( "HitMarker", 3 );
 	gmsgScreenOverlay = REG_USER_MSG( "ScreenOverlay", 16 );
 	gmsgMeleeFX = REG_USER_MSG( "MeleeFX", MELEE_FEEDBACK_MESSAGE_SIZE );
+	gmsgKillEffect = REG_USER_MSG( "KillEffect", 1 );
 
 	gmsgStatusText = REG_USER_MSG( "StatusText", -1 );
 	gmsgStatusValue = REG_USER_MSG( "StatusValue", 3 );

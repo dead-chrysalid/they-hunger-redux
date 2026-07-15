@@ -622,6 +622,8 @@ public:
 	int m_iLastHitHpPercent;
 	int m_iLastHitFlags;
 	float m_flHitMarkerAlpha; // Current animated alpha, normalized to 0..1
+	float m_flKillEffectTime;
+	float m_flKillEffectSoundTime;
 	Vector	m_vecOrigin;
 	Vector	m_vecAngles;
 	int		m_iKeyBits;
@@ -638,6 +640,7 @@ public:
 	cvar_t  *m_pAllowHD;
 	cvar_t  *m_pCvarHitMarker;
 	cvar_t  *m_pCvarHitMarkerSimple;
+	cvar_t  *m_pCvarHitMarkerSimpleLength;
 	cvar_t  *m_pCvarHitMarkerSize;
 	cvar_t  *m_pCvarHitMarkerGap;
 	cvar_t  *m_pCvarHitMarkerOpacity;
@@ -648,6 +651,18 @@ public:
 	cvar_t  *m_pCvarHitMarkerPopTime;
 	cvar_t  *m_pCvarHitMarkerFadeOutTime;
 	cvar_t  *m_pCvarHitLogs;
+	cvar_t  *m_pCvarKillFxEnable;
+	cvar_t  *m_pCvarKillFxSound;
+	cvar_t  *m_pCvarKillFxSoundVolume;
+	cvar_t  *m_pCvarKillFxSoundBoost;
+	cvar_t  *m_pCvarKillFxSoundDelay;
+	cvar_t  *m_pCvarKillFxVignette;
+	cvar_t  *m_pCvarKillFxVignetteAlpha;
+	cvar_t  *m_pCvarKillFxVignetteSize;
+	cvar_t  *m_pCvarKillFxFadeInTime;
+	cvar_t  *m_pCvarKillFxHoldTime;
+	cvar_t  *m_pCvarKillFxFadeOutTime;
+	cvar_t  *m_pCvarKillFxDistortion;
 
 	int m_iFontHeight;
 	int DrawHudNumber( int x, int y, int iFlags, int iNumber, int r, int g, int b );
@@ -759,6 +774,10 @@ public:
 	int _cdecl MsgFunc_HitMarker( const char *pszName, int iSize, void *pbuf );
 	int _cdecl MsgFunc_ScreenOverlay( const char *pszName, int iSize, void *pbuf );
 	int _cdecl MsgFunc_MeleeFX( const char *pszName, int iSize, void *pbuf );
+	int _cdecl MsgFunc_KillEffect( const char *pszName, int iSize, void *pbuf );
+	void TriggerKillEffect( void );
+	void PlayPendingKillEffectSound( float flTime );
+	int DrawKillEffectVignette( float flTime );
 
 	// Screen information
 	SCREENINFO	m_scrinfo;

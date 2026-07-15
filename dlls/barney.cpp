@@ -492,6 +492,8 @@ void CBarney::Spawn()
 void CBarney::Precache()
 {
 	PRECACHE_MODEL( pev->model ? STRING( pev->model ) : "models/barney.mdl" );
+	if( FBitSet( pev->spawnflags, SF_MONSTER_ZOMBIECOP ) )
+		PRECACHE_MODEL( "models/barney_headless.mdl" );
 
 	PRECACHE_SOUND( "barney/ba_attack1.wav" );
 	PRECACHE_SOUND( "barney/ba_attack2.wav" );
@@ -671,6 +673,10 @@ void CBarney::TraceAttack( entvars_t *pevAttacker, float flDamage, Vector vecDir
 
 void CBarney::Killed( entvars_t *pevAttacker, int iGib )
 {
+	const BOOL headshotZombieCop = FBitSet( pev->spawnflags, SF_MONSTER_ZOMBIECOP ) &&
+		m_LastHitGroup == HITGROUP_HEAD && pevAttacker && ( pevAttacker->flags & FL_CLIENT );
+	const BOOL usesDefaultModel = pev->model && FStrEq( STRING( pev->model ), "models/barney.mdl" );
+
 	if( pev->body < BARNEY_BODY_GUNGONE )
 	{
 		// drop the gun!
@@ -682,6 +688,21 @@ void CBarney::Killed( entvars_t *pevAttacker, int iGib )
 		GetAttachment( 0, vecGunPos, vecGunAngles );
 
 		DropItem( "weapon_9mmhandgun", vecGunPos, vecGunAngles );
+	}
+
+	if( headshotZombieCop )
+	{
+		if( usesDefaultModel )
+		{
+			const int zombieCopSkin = pev->skin;
+			SET_MODEL( ENT( pev ), "models/barney_headless.mdl" );
+			pev->skin = zombieCopSkin;
+			pev->body = BARNEY_BODY_GUNGONE;
+		}
+
+		CGib::SpawnHeadGib( pev );
+		UTIL_BloodDrips( pev->origin + pev->view_ofs, g_vecAttackDir * -1.0f, m_bloodColor, 80 );
+		UTIL_KillEffect( CBaseEntity::Instance( pevAttacker ) );
 	}
 
 	SetUse( NULL );	

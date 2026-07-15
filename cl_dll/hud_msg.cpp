@@ -52,6 +52,8 @@ int CHud::MsgFunc_ResetHUD( const char *pszName, int iSize, void *pbuf )
 	m_ScreenOverlays.Reset();
 	m_flHitMarkerTime = -1.0f;
 	m_flHitMarkerAlpha = 0.0f;
+	m_flKillEffectTime = -1.0f;
+	m_flKillEffectSoundTime = -1.0f;
 
 	// Vit_amiN: reset the FOV
 	m_iFOV = 0;	// default_fov
@@ -193,5 +195,49 @@ int CHud::MsgFunc_MeleeFX( const char *pszName, int iSize, void *pbuf )
 	const unsigned int iRandomSeed = (unsigned int)READ_LONG();
 
 	V_ApplyMeleeFeedback( iEffect, iRandomSeed );
+	return 1;
+}
+
+void CHud::TriggerKillEffect( void )
+{
+	if( m_pCvarKillFxEnable && m_pCvarKillFxEnable->value == 0.0f )
+		return;
+
+	m_flKillEffectTime = m_flTime;
+	m_flKillEffectSoundTime = -1.0f;
+
+	if( !m_pCvarKillFxSound || m_pCvarKillFxSound->value != 0.0f )
+	{
+		const float delay = m_pCvarKillFxSoundDelay ? m_pCvarKillFxSoundDelay->value : 0.05f;
+		m_flKillEffectSoundTime = m_flTime + Q_max( 0.0f, Q_min( delay, 1.0f ) );
+	}
+
+	if( !m_pCvarKillFxDistortion || m_pCvarKillFxDistortion->value != 0.0f )
+		ClientCmd( "rt_killfx_trigger\n" );
+}
+
+void CHud::PlayPendingKillEffectSound( float flTime )
+{
+	if( m_flKillEffectSoundTime < 0.0f || flTime < m_flKillEffectSoundTime )
+		return;
+
+	m_flKillEffectSoundTime = -1.0f;
+	if( m_pCvarKillFxSound && m_pCvarKillFxSound->value == 0.0f )
+		return;
+
+	const float volumeSetting = m_pCvarKillFxSoundVolume ? m_pCvarKillFxSoundVolume->value : 1.0f;
+	const float volume = Q_max( 0.0f, Q_min( volumeSetting, 1.0f ) );
+	const float boostSetting = m_pCvarKillFxSoundBoost ? m_pCvarKillFxSoundBoost->value : 3.2f;
+	const float boost = Q_max( 1.0f, Q_min( boostSetting, 16.0f ) );
+	char command[128];
+	snprintf( command, sizeof( command ), "playvol_local ui/kill_effect.wav %.3f %.3f\n", volume, boost );
+	ClientCmd( command );
+}
+
+int CHud::MsgFunc_KillEffect( const char *pszName, int iSize, void *pbuf )
+{
+	BEGIN_READ( pbuf, iSize );
+	READ_BYTE(); // reserved for future kill-effect variants
+	TriggerKillEffect();
 	return 1;
 }

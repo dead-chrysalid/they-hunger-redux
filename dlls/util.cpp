@@ -780,6 +780,16 @@ void UTIL_ScreenOverlay( CBaseEntity *pEntity, int effectId, int alpha, float fa
 	MESSAGE_END();
 }
 
+void UTIL_KillEffect( CBaseEntity *pEntity )
+{
+	if( !pEntity || !pEntity->IsPlayer() || !gmsgKillEffect )
+		return;
+
+	MESSAGE_BEGIN( MSG_ONE, gmsgKillEffect, NULL, pEntity->edict() );
+		WRITE_BYTE( 0 ); // reserved for future kill-effect variants
+	MESSAGE_END();
+}
+
 void UTIL_HudMessage( CBaseEntity *pEntity, const hudtextparms_t &textparms, const char *pMessage )
 {
 	if( !pEntity || !pEntity->IsNetClient() )

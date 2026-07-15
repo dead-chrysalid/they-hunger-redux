@@ -6,14 +6,16 @@
 - `hit_markers_simple 0/1` selects the visual language. Default: `0`.
   - `0`: health-state mode. Red leaves become longer as the target's health falls;
     a yellow marker confirms a killing blow.
-  - `1`: simple mode. Body shots are white and headshots are red. Target health and
-    killing blows do not change the marker.
+  - `1`: simple mode. Body shots use the normal non-lethal red and headshots use the
+    normal death-marker yellow. Target health and killing blows do not change the marker.
 - `hit_logs 0/1` prints the received health percentage, hit group, and flags for
   troubleshooting. Default: `0`.
 
 Animation and geometry are also exposed as archived client cvars:
 
 - `hit_markers_size 14`: base leaf size in pixels.
+- `hit_markers_simple_length 14`: simple-mode leaf length in pixels, independent of
+  the health-state marker size.
 - `hit_markers_gap 7`: base distance from the crosshair center in pixels.
 - `hit_markers_opacity 1.0`: overall opacity multiplier, clamped to `0..1`.
 - `hit_markers_start_scale 0.8`: scale when the marker first appears.
@@ -53,4 +55,4 @@ The server sends the existing three-byte `HitMarker` message:
 The client owns animation and presentation. Health-state mode selects one of the four
 existing colored assets. Simple mode uses `hitmarker_neutral.png`, a tintable neutral
 version of the medium marker leaf. Keeping one neutral leaf lets the renderer produce
-both white and red variants without duplicated simple-mode art.
+both red and yellow variants without duplicated simple-mode art.

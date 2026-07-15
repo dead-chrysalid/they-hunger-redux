@@ -288,6 +288,56 @@ int CHudScreenOverlays::DrawTopmost( float flTime )
 	return 1;
 }
 
+int CHud::DrawKillEffectVignette( float flTime )
+{
+	if( m_flKillEffectTime < 0.0f || ( m_pCvarKillFxVignette && m_pCvarKillFxVignette->value == 0.0f ) )
+		return 1;
+
+	const float fadeInTime = HitMarkerGetSetting( m_pCvarKillFxFadeInTime, 0.025f, 0.0f, 3.0f );
+	const float holdTime = HitMarkerGetSetting( m_pCvarKillFxHoldTime, 0.04f, 0.0f, 3.0f );
+	const float fadeOutTime = HitMarkerGetSetting( m_pCvarKillFxFadeOutTime, 0.32f, 0.0f, 5.0f );
+	const float totalTime = fadeInTime + holdTime + fadeOutTime;
+	const float age = flTime - m_flKillEffectTime;
+
+	if( age < 0.0f || age >= totalTime )
+	{
+		m_flKillEffectTime = -1.0f;
+		return 1;
+	}
+
+	float envelope = 1.0f;
+	if( fadeInTime > 0.0f && age < fadeInTime )
+		envelope = HitMarkerSmoothStep( age / fadeInTime );
+	else if( fadeOutTime > 0.0f && age > fadeInTime + holdTime )
+		envelope = 1.0f - HitMarkerSmoothStep( ( age - fadeInTime - holdTime ) / fadeOutTime );
+
+	const int peakAlpha = (int)HitMarkerGetSetting( m_pCvarKillFxVignetteAlpha, 52.0f, 0.0f, 255.0f );
+	const float size = HitMarkerGetSetting( m_pCvarKillFxVignetteSize, 0.18f, 0.02f, 0.5f );
+	const int width = Q_max( 1, (int)( ScreenWidth * size ) );
+	const int height = Q_max( 1, (int)( ScreenHeight * size ) );
+	const int bands = 20;
+
+	for( int i = 0; i < bands; ++i )
+	{
+		const float edgeScale = 1.0f - ( (float)i + 0.5f ) / (float)bands;
+		const int alpha = (int)( peakAlpha * envelope * edgeScale * edgeScale + 0.5f );
+		if( alpha <= 0 )
+			continue;
+
+		const int x0 = i * width / bands;
+		const int x1 = ( i + 1 ) * width / bands;
+		const int y0 = i * height / bands;
+		const int y1 = ( i + 1 ) * height / bands;
+
+		gEngfuncs.pfnFillRGBABlend( x0, 0, Q_max( 1, x1 - x0 ), ScreenHeight, 0, 0, 0, alpha );
+		gEngfuncs.pfnFillRGBABlend( ScreenWidth - x1, 0, Q_max( 1, x1 - x0 ), ScreenHeight, 0, 0, 0, alpha );
+		gEngfuncs.pfnFillRGBABlend( 0, y0, ScreenWidth, Q_max( 1, y1 - y0 ), 0, 0, 0, alpha );
+		gEngfuncs.pfnFillRGBABlend( 0, ScreenHeight - y1, ScreenWidth, Q_max( 1, y1 - y0 ), 0, 0, 0, alpha );
+	}
+
+	return 1;
+}
+
 // Think
 void CHud::Think( void )
 {
@@ -490,6 +540,7 @@ int CHud::Redraw( float flTime, int intermission )
 	const bool bHeadshot = ( m_iLastHitGroup == 1 );
 	const bool bKillshot = ( m_iLastHitHpPercent <= 0 ) || ( ( m_iLastHitFlags & ( 1 << 0 ) ) != 0 );
 	const float flBaseSize = HitMarkerGetSetting( m_pCvarHitMarkerSize, 14.0f, 1.0f, 128.0f );
+	const float flSimpleLength = HitMarkerGetSetting( m_pCvarHitMarkerSimpleLength, 14.0f, 1.0f, 128.0f );
 	const float flBaseGap = HitMarkerGetSetting( m_pCvarHitMarkerGap, 7.0f, 0.0f, 128.0f );
 	const float flOpacity = HitMarkerGetSetting( m_pCvarHitMarkerOpacity, 1.0f, 0.0f, 1.0f );
 	const float flStartScale = HitMarkerGetSetting( m_pCvarHitMarkerStartScale, 0.8f, 0.0f, 4.0f );
@@ -513,7 +564,8 @@ int CHud::Redraw( float flTime, int intermission )
 		const int centerX = ScreenWidth / 2;
 		const int centerY = ScreenHeight / 2;
 		const float flMarkerScale = HitMarkerGetScale( flHitMarkerAge, flPopTime, flFadeOutTime, flStartScale, flPeakScale, flEndScale );
-		const int width = Q_max( 1, (int)( flBaseSize * flMarkerScale + 0.5f ) );
+		const float flMarkerLength = bHitMarkerSimple ? flSimpleLength : flBaseSize;
+		const int width = Q_max( 1, (int)( flMarkerLength * flMarkerScale + 0.5f ) );
 		const int height = width;
 		const int offset = Q_max( 0, (int)( flBaseGap * flMarkerScale + 0.5f ) );
 		int markerSlot = 0;
@@ -527,8 +579,15 @@ int CHud::Redraw( float flTime, int intermission )
 			marker = m_HUD_hitmarkerNeutral;
 			if( bHeadshot )
 			{
-				g = 40;
-				b = 40;
+				r = 255;
+				g = 153;
+				b = 0;
+			}
+			else
+			{
+				r = 246;
+				g = 0;
+				b = 0;
 			}
 		}
 		else
@@ -599,6 +658,8 @@ int CHud::Redraw( float flTime, int intermission )
 
 	gHUD.m_Ammo.DrawCrosshairOverlay();
 	m_ScreenOverlays.DrawTopmost( flTime );
+	PlayPendingKillEffectSound( flTime );
+	DrawKillEffectVignette( flTime );
 
 	return 1;
 }
