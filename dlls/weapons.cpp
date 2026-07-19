@@ -30,6 +30,7 @@
 #include "soundent.h"
 #include "decals.h"
 #include "gamerules.h"
+#include "ballistic_bullet.h"
 #include "../game_shared/weapon_recoil_shared.h"
 
 extern CGraph WorldGraph;
@@ -743,6 +744,7 @@ void W_Precache( void )
 	memset( CBasePlayerItem::ItemInfoArray, 0, sizeof(CBasePlayerItem::ItemInfoArray) );
 	memset( CBasePlayerItem::AmmoInfoArray, 0, sizeof(CBasePlayerItem::AmmoInfoArray) );
 	giAmmoIndex = 0;
+	PrecacheBallisticBulletModels();
 
 	// custom items...
 

@@ -3,6 +3,7 @@
 class CBaseEntity;
 
 bool BallisticBulletsEnabled( int iBulletType );
+void PrecacheBallisticBulletModels( void );
 
 void SpawnBallisticBullet(
 	CBaseEntity *pShooter,

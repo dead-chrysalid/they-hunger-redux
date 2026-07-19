@@ -58,6 +58,30 @@ static float BallisticBulletSize( void )
 	return Q_min( 32.0f, Q_max( 0.5f, sv_bullet_size.value ) );
 }
 
+static const char *BallisticBulletModelForType( int iBulletType )
+{
+	switch( iBulletType )
+	{
+	case BULLET_PLAYER_BUCKSHOT:
+		return BALLISTIC_BULLET_BUCKSHOT_MODEL;
+
+	case BULLET_PLAYER_357:
+	case BULLET_MONSTER_12MM:
+		return BALLISTIC_BULLET_MODEL;
+
+	default:
+		return BALLISTIC_BULLET_SMALL_MODEL;
+	}
+}
+
+void PrecacheBallisticBulletModels( void )
+{
+	PRECACHE_MODEL( BALLISTIC_BULLET_MODEL );
+	PRECACHE_MODEL( BALLISTIC_BULLET_SMALL_MODEL );
+	PRECACHE_MODEL( BALLISTIC_BULLET_BUCKSHOT_MODEL );
+	PRECACHE_MODEL( BALLISTIC_TRAIL_SPRITE );
+}
+
 bool BallisticBulletsEnabled( int iBulletType )
 {
 	if( sv_physical_bullets.value == 0.0f || sv_bullet_speed.value <= 0.0f )
@@ -74,8 +98,7 @@ bool BallisticBulletsEnabled( int iBulletType )
 
 void CBallisticBullet::Precache( void )
 {
-	PRECACHE_MODEL( BALLISTIC_BULLET_SPRITE );
-	PRECACHE_MODEL( BALLISTIC_TRAIL_SPRITE );
+	PrecacheBallisticBulletModels();
 }
 
 void CBallisticBullet::Spawn( void )
@@ -87,15 +110,17 @@ void CBallisticBullet::Spawn( void )
 	pev->movetype = MOVETYPE_NONE;
 	pev->solid = SOLID_NOT;
 
-	SET_MODEL( edict(), BALLISTIC_BULLET_SPRITE );
+	SET_MODEL( edict(), BallisticBulletModelForType( m_iBulletType ) );
 
 	const float flSize = BallisticBulletSize();
 	const float flHalfSize = flSize * 0.5f;
-	pev->scale = flSize / 16.0f;
-	pev->rendermode = kRenderTransAdd;
+	// All three MMOD projectile models have a roughly nine-unit cross-section.
+	// Scale that cross-section to the configured visual/collision diameter.
+	pev->scale = flSize / 9.0f;
+	pev->rendermode = kRenderNormal;
 	pev->renderfx = kRenderFxNone;
 	pev->renderamt = 255;
-	pev->rendercolor = Vector( BALLISTIC_COLOR_R, BALLISTIC_COLOR_G, BALLISTIC_COLOR_B );
+	pev->rendercolor = Vector( 255.0f, 255.0f, 255.0f );
 
 	UTIL_SetSize( pev, Vector( -flHalfSize, -flHalfSize, -flHalfSize ), Vector( flHalfSize, flHalfSize, flHalfSize ) );
 	UTIL_SetOrigin( pev, pev->origin );
