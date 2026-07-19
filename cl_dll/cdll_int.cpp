@@ -288,6 +288,8 @@ the hud variables.
 
 void DLLEXPORT HUD_Init( void )
 {
+	extern void BallisticBulletEffects_Init( void );
+	BallisticBulletEffects_Init();
 	InitInput();
 	gHUD.Init();
 #if USE_VGUI
