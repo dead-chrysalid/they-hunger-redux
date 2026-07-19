@@ -39,7 +39,6 @@
 #include "usercmd.h"
 #include "netadr.h"
 #include "pm_shared.h"
-#include "../game_shared/ballistic_bullet_shared.h"
 
 extern DLL_GLOBAL ULONG		g_ulModelIndexPlayer;
 extern DLL_GLOBAL BOOL		g_fGameOver;
@@ -1285,13 +1284,6 @@ int AddToFullPack( struct entity_state_s *state, int e, edict_t *ent, edict_t *h
 	state->rendercolor.r	= (byte)ent->v.rendercolor.x;
 	state->rendercolor.g	= (byte)ent->v.rendercolor.y;
 	state->rendercolor.b	= (byte)ent->v.rendercolor.z;
-
-	if( ent->v.iuser4 == BALLISTIC_BULLET_ENTITY_MARKER )
-	{
-		state->iuser4 = ent->v.iuser4;
-		state->fuser2 = ent->v.fuser2;
-		state->fuser3 = ent->v.fuser3;
-	}
 
 	state->aiment = 0;
 	if( ent->v.aiment )

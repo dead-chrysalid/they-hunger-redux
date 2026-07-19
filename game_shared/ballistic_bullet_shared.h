@@ -1,8 +1,9 @@
 #pragma once
 
-// Network marker and presentation values shared by the server bullet entity
-// and the client-side trail renderer.
-#define BALLISTIC_BULLET_ENTITY_MARKER 0x42554C54
+// The model path is also the client-side bullet identifier. Unlike the custom
+// entity user fields, modelindex and angles are present in the stock entity
+// delta, so trails do not require an engine protocol change.
+#define BALLISTIC_BULLET_SPRITE "sprites/dot.spr"
 #define BALLISTIC_TRAIL_SPRITE "sprites/laserbeam.spr"
 
 #define BALLISTIC_COLOR_R 255

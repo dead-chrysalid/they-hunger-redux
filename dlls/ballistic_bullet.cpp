@@ -12,8 +12,6 @@
 #include "ballistic_bullet.h"
 #include "../game_shared/ballistic_bullet_shared.h"
 
-#define BALLISTIC_BULLET_SPRITE "sprites/glow01.spr"
-
 #define BALLISTIC_THINK_INTERVAL 0.01f
 #define BALLISTIC_MAX_SUBSTEP_TIME 0.02f
 #define BALLISTIC_MAX_SUBSTEPS 64
@@ -41,14 +39,12 @@ public:
 private:
 	bool AdvanceFlight( float flDeltaTime );
 	void Impact( CBaseEntity *pOther, TraceResult *pTrace );
-	void UpdateClientState( void );
 	void FinishFlight( void );
 
 	EHANDLE m_hShooter;
 	EHANDLE m_hAttacker;
 	Vector m_vecVelocity;
 	float m_flDamage;
-	float m_flDistanceTravelled;
 	float m_flDistanceRemaining;
 	float m_flLastThinkTime;
 	int m_iBulletType;
@@ -60,11 +56,6 @@ LINK_ENTITY_TO_CLASS( ballistic_bullet, CBallisticBullet )
 static float BallisticBulletSize( void )
 {
 	return Q_min( 32.0f, Q_max( 0.5f, sv_bullet_size.value ) );
-}
-
-static float BallisticTrailLength( void )
-{
-	return Q_min( 2048.0f, Q_max( 0.0f, sv_bullet_trail_length.value ) );
 }
 
 bool BallisticBulletsEnabled( int iBulletType )
@@ -100,16 +91,14 @@ void CBallisticBullet::Spawn( void )
 
 	const float flSize = BallisticBulletSize();
 	const float flHalfSize = flSize * 0.5f;
-	pev->scale = flSize / 64.0f;
-	pev->rendermode = kRenderGlow;
-	pev->renderfx = kRenderFxNoDissipation;
+	pev->scale = flSize / 16.0f;
+	pev->rendermode = kRenderTransAdd;
+	pev->renderfx = kRenderFxNone;
 	pev->renderamt = 255;
 	pev->rendercolor = Vector( BALLISTIC_COLOR_R, BALLISTIC_COLOR_G, BALLISTIC_COLOR_B );
-	pev->iuser4 = BALLISTIC_BULLET_ENTITY_MARKER;
 
 	UTIL_SetSize( pev, Vector( -flHalfSize, -flHalfSize, -flHalfSize ), Vector( flHalfSize, flHalfSize, flHalfSize ) );
 	UTIL_SetOrigin( pev, pev->origin );
-	UpdateClientState();
 
 	SetThink( &CBallisticBullet::BulletThink );
 	pev->nextthink = gpGlobals->time + BALLISTIC_THINK_INTERVAL;
@@ -148,7 +137,6 @@ CBallisticBullet *CBallisticBullet::Create(
 	pBullet->m_hAttacker = CBaseEntity::Instance( pevAttacker );
 	pBullet->m_vecVelocity = vecDir * flSpeed;
 	pBullet->m_flDamage = flDamage;
-	pBullet->m_flDistanceTravelled = 0.0f;
 	pBullet->m_flDistanceRemaining = Q_max( 1.0f, flDistance );
 	pBullet->m_flLastThinkTime = gpGlobals->time;
 	pBullet->m_iBulletType = iBulletType;
@@ -162,14 +150,6 @@ CBallisticBullet *CBallisticBullet::Create(
 
 	pBullet->Spawn();
 	return pBullet;
-}
-
-void CBallisticBullet::UpdateClientState( void )
-{
-	// The client uses these networked fields to build the visual trail without
-	// allocating a second server edict for every airborne round.
-	pev->fuser2 = Q_min( m_flDistanceTravelled, BallisticTrailLength() );
-	pev->fuser3 = BallisticBulletSize();
 }
 
 void CBallisticBullet::BulletThink( void )
@@ -191,7 +171,6 @@ void CBallisticBullet::BulletThink( void )
 			return;
 	}
 
-	UpdateClientState();
 	pev->nextthink = gpGlobals->time + BALLISTIC_THINK_INTERVAL;
 }
 
@@ -218,8 +197,36 @@ bool CBallisticBullet::AdvanceFlight( float flDeltaTime )
 	CBaseEntity *pShooter = m_hShooter;
 	edict_t *pentIgnore = pShooter ? pShooter->edict() : edict();
 	UTIL_TraceLine( vecStart, vecEnd, dont_ignore_monsters, pentIgnore, &tr );
+
+	// A single ray can visibly skim through a model even though the configured
+	// bullet sprite overlaps it. Approximate a swept sphere with four additional
+	// rays around the centre line and keep the earliest contact. The centre ray
+	// remains authoritative when contacts are equal, preserving normal hitgroups.
+	const float flCollisionRadius = BallisticBulletSize() * 0.5f;
+	if( flCollisionRadius > 0.0f && flStepDistance > 0.0f )
+	{
+		const Vector vecForward = vecStep.Normalize();
+		const Vector vecReference = fabs( vecForward.z ) < 0.99f ? Vector( 0.0f, 0.0f, 1.0f ) : Vector( 1.0f, 0.0f, 0.0f );
+		const Vector vecRight = CrossProduct( vecForward, vecReference ).Normalize();
+		const Vector vecUp = CrossProduct( vecRight, vecForward ).Normalize();
+		const Vector vecOffsets[] =
+		{
+			vecRight * flCollisionRadius,
+			vecRight * -flCollisionRadius,
+			vecUp * flCollisionRadius,
+			vecUp * -flCollisionRadius
+		};
+
+		for( int i = 0; i < ARRAYSIZE( vecOffsets ); ++i )
+		{
+			TraceResult trCandidate;
+			UTIL_TraceLine( vecStart + vecOffsets[i], vecEnd + vecOffsets[i], dont_ignore_monsters, pentIgnore, &trCandidate );
+			if( trCandidate.flFraction < tr.flFraction )
+				tr = trCandidate;
+		}
+	}
+
 	const float flDistanceTravelled = flStepDistance * tr.flFraction;
-	m_flDistanceTravelled += flDistanceTravelled;
 	m_flDistanceRemaining -= flDistanceTravelled;
 	m_vecVelocity = m_vecVelocity + vecAcceleration * ( flDeltaTime * tr.flFraction );
 	pev->velocity = m_vecVelocity.Normalize() * Q_min( m_vecVelocity.Length(), Q_max( 1.0f, CVAR_GET_FLOAT( "sv_maxvelocity" ) ) );
@@ -253,6 +260,10 @@ void CBallisticBullet::Impact( CBaseEntity *pOther, TraceResult *pTrace )
 	if( pOther && pOther->pev->takedamage )
 	{
 		ClearMultiDamage();
+		// Match the original FireBullets damage accumulator. Besides gib policy,
+		// this avoids activating legacy exact-DMG_BULLET knockback code once per
+		// independently arriving pellet (notably the zombie movement jitter).
+		gMultiDamage.type = DMG_BULLET | DMG_NEVERGIB;
 		pOther->TraceAttack( pevAttacker, m_flDamage, vecDir, pTrace, m_bitsDamageType );
 		ApplyMultiDamage( pevInflictor, pevAttacker );
 	}

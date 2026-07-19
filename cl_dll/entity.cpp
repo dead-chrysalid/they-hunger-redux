@@ -47,20 +47,31 @@ static bool IsChainsawSoundEvent( const char *pszSound )
 	return pszSound && strncmp( pszSound, szChainsawSoundPath, sizeof( szChainsawSoundPath ) - 1 ) == 0;
 }
 
+static int g_iBallisticBulletSprite;
 static int g_iBallisticTrailSprite;
 static float g_flBallisticTrailTime;
 
 static void AddBallisticBulletTrail( cl_entity_t *ent )
 {
-	if( !ent || ent->curstate.iuser4 != BALLISTIC_BULLET_ENTITY_MARKER )
+	if( !ent )
 		return;
 
 	const float flClientTime = gEngfuncs.GetClientTime();
 	if( flClientTime < g_flBallisticTrailTime )
+	{
+		g_iBallisticBulletSprite = 0;
 		g_iBallisticTrailSprite = 0;
+	}
 	g_flBallisticTrailTime = flClientTime;
 
-	if( ent->curstate.fuser2 <= 0.0f )
+	if( g_iBallisticBulletSprite <= 0 )
+		g_iBallisticBulletSprite = gEngfuncs.pEventAPI->EV_FindModelIndex( BALLISTIC_BULLET_SPRITE );
+
+	if( g_iBallisticBulletSprite <= 0 || ent->curstate.modelindex != g_iBallisticBulletSprite )
+		return;
+
+	const float flTrailLength = Q_min( 2048.0f, Q_max( 0.0f, CVAR_GET_FLOAT( "sv_bullet_trail_length" ) ) );
+	if( flTrailLength <= 0.0f )
 		return;
 
 	if( g_iBallisticTrailSprite <= 0 )
@@ -69,18 +80,19 @@ static void AddBallisticBulletTrail( cl_entity_t *ent )
 	if( g_iBallisticTrailSprite <= 0 )
 		return;
 
-	Vector vecDirection( ent->curstate.velocity );
+	Vector vecDirection;
+	AngleVectors( ent->angles, vecDirection, NULL, NULL );
 	if( vecDirection.Length() <= 0.001f )
 		return;
 
 	vecDirection = vecDirection.Normalize();
 	Vector vecStart( ent->origin );
-	Vector vecEnd = vecStart - vecDirection * ent->curstate.fuser2;
+	Vector vecEnd = vecStart - vecDirection * flTrailLength;
 	// Rebuild a very short-lived segment each frame. This keeps the configured
 	// world-space length exact even when a fast round travels farther than that
 	// between rendered frames, which a sampled beam-follow trail cannot do.
 	const float flBeamLife = Q_min( 0.02f, Q_max( 0.001f, (float)gHUD.m_flTimeDelta * 1.5f ) );
-	const float flWidth = Q_max( 0.5f, ent->curstate.fuser3 );
+	const float flWidth = Q_min( 32.0f, Q_max( 0.5f, CVAR_GET_FLOAT( "sv_bullet_size" ) ) );
 	gEngfuncs.pEfxAPI->R_BeamPoints(
 		vecStart,
 		vecEnd,
