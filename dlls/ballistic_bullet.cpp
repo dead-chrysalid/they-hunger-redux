@@ -17,6 +17,7 @@
 #define BALLISTIC_THINK_INTERVAL 0.01f
 #define BALLISTIC_MAX_SUBSTEP_TIME 0.02f
 #define BALLISTIC_MAX_SUBSTEPS 64
+#define BALLISTIC_EDICT_HEADROOM 64
 
 class CBallisticBullet : public CBaseEntity
 {
@@ -69,6 +70,12 @@ static float BallisticTrailLength( void )
 bool BallisticBulletsEnabled( int iBulletType )
 {
 	if( sv_physical_bullets.value == 0.0f || sv_bullet_speed.value <= 0.0f )
+		return false;
+
+	// Entity allocation is a hard engine error when the edict array is full.
+	// Keep a reserve for map logic and let the caller's original hitscan path
+	// handle pathological low-speed/high-fire-rate configurations gracefully.
+	if( NUMBER_OF_ENTITIES() >= gpGlobals->maxEntities - BALLISTIC_EDICT_HEADROOM )
 		return false;
 
 	return iBulletType != BULLET_NONE && iBulletType != BULLET_PLAYER_MELEE;
