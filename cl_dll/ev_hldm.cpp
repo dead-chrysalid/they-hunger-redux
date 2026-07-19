@@ -479,6 +479,14 @@ Go to the trouble of combining multiple pellets into a single damage call.
 */
 void EV_HLDM_FireBullets( int idx, float *forward, float *right, float *up, int cShots, float *vecSrc, float *vecDirShooting, float flDistance, int iBulletType, int iTracerFreq, int *tracerCount, float flSpreadX, float flSpreadY )
 {
+	// The server owns physical-bullet flight and impact effects. Keeping this
+	// legacy client trace would paint decals and play hits before the round arrives.
+	if( iBulletType != BULLET_NONE && iBulletType != BULLET_PLAYER_MELEE &&
+		CVAR_GET_FLOAT( "sv_physical_bullets" ) != 0.0f && CVAR_GET_FLOAT( "sv_bullet_speed" ) > 0.0f )
+	{
+		return;
+	}
+
 	int i;
 	pmtrace_t tr;
 	int iShot;

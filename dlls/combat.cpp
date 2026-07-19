@@ -30,6 +30,7 @@
 #include "weapons.h"
 #include "func_break.h"
 #include "game.h"
+#include "ballistic_bullet.h"
 
 extern DLL_GLOBAL Vector		g_vecAttackDir;
 extern DLL_GLOBAL int			g_iSkillLevel;
@@ -1370,6 +1371,49 @@ void CBaseEntity::FireBullets( ULONG cShots, Vector vecSrc, Vector vecDirShootin
 	if( pevAttacker == NULL )
 		pevAttacker = pev;  // the default attacker is ourselves
 
+	if( BallisticBulletsEnabled( iBulletType ) )
+	{
+		float flDamage;
+		int bitsDamageType = DMG_BULLET;
+
+		if( iDamage )
+		{
+			flDamage = iDamage;
+			bitsDamageType |= ( iDamage > 16 ) ? DMG_ALWAYSGIB : DMG_NEVERGIB;
+		}
+		else
+		{
+			switch( iBulletType )
+			{
+			case BULLET_MONSTER_MP5:
+				flDamage = gSkillData.monDmgMP5;
+				break;
+			case BULLET_MONSTER_12MM:
+				flDamage = gSkillData.monDmg12MM;
+				break;
+			default:
+				flDamage = gSkillData.monDmg9MM;
+				break;
+			}
+		}
+
+		for( ULONG iShot = 1; iShot <= cShots; iShot++ )
+		{
+			float x, y, z;
+			do
+			{
+				x = RANDOM_FLOAT( -0.5f, 0.5f ) + RANDOM_FLOAT( -0.5f, 0.5f );
+				y = RANDOM_FLOAT( -0.5f, 0.5f ) + RANDOM_FLOAT( -0.5f, 0.5f );
+				z = x * x + y * y;
+			} while( z > 1.0f );
+
+			Vector vecDir = vecDirShooting + x * vecSpread.x * vecRight + y * vecSpread.y * vecUp;
+			SpawnBallisticBullet( this, pevAttacker, vecSrc, vecDir, flDistance, iBulletType, flDamage, bitsDamageType );
+		}
+
+		return;
+	}
+
 	ClearMultiDamage();
 	gMultiDamage.type = DMG_BULLET | DMG_NEVERGIB;
 
@@ -1499,6 +1543,47 @@ Vector CBaseEntity::FireBulletsPlayer( ULONG cShots, Vector vecSrc, Vector vecDi
 
 	if( pevAttacker == NULL )
 		pevAttacker = pev;  // the default attacker is ourselves
+
+	if( BallisticBulletsEnabled( iBulletType ) )
+	{
+		float flDamage;
+		int bitsDamageType = DMG_BULLET;
+
+		if( iDamage )
+		{
+			flDamage = iDamage;
+			bitsDamageType |= ( iDamage > 16 ) ? DMG_ALWAYSGIB : DMG_NEVERGIB;
+		}
+		else
+		{
+			switch( iBulletType )
+			{
+			case BULLET_PLAYER_MP5:
+				flDamage = gSkillData.plrDmgMP5;
+				break;
+			case BULLET_PLAYER_BUCKSHOT:
+				flDamage = gSkillData.plrDmgBuckshot;
+				break;
+			case BULLET_PLAYER_357:
+				flDamage = gSkillData.plrDmg357;
+				break;
+			default:
+				flDamage = gSkillData.plrDmg9MM;
+				break;
+			}
+		}
+
+		for( ULONG iShot = 1; iShot <= cShots; iShot++ )
+		{
+			x = UTIL_SharedRandomFloat( shared_rand + iShot, -0.5f, 0.5f ) + UTIL_SharedRandomFloat( shared_rand + ( 1 + iShot ), -0.5f, 0.5f );
+			y = UTIL_SharedRandomFloat( shared_rand + ( 2 + iShot ), -0.5f, 0.5f ) + UTIL_SharedRandomFloat( shared_rand + ( 3 + iShot ), -0.5f, 0.5f );
+
+			Vector vecDir = vecDirShooting + x * vecSpread.x * vecRight + y * vecSpread.y * vecUp;
+			SpawnBallisticBullet( this, pevAttacker, vecSrc, vecDir, flDistance, iBulletType, flDamage, bitsDamageType );
+		}
+
+		return Vector( x * vecSpread.x, y * vecSpread.y, 0.0f );
+	}
 
 	ClearMultiDamage();
 	gMultiDamage.type = DMG_BULLET | DMG_NEVERGIB;
