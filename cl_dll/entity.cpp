@@ -20,6 +20,7 @@
 #include "pm_defs.h"
 #include "pmtrace.h"	
 #include "pm_shared.h"
+#include "../game_shared/ballistic_bullet_shared.h"
 
 void Game_AddObjects( void );
 
@@ -46,6 +47,56 @@ static bool IsChainsawSoundEvent( const char *pszSound )
 	return pszSound && strncmp( pszSound, szChainsawSoundPath, sizeof( szChainsawSoundPath ) - 1 ) == 0;
 }
 
+static int g_iBallisticTrailSprite;
+static float g_flBallisticTrailTime;
+
+static void AddBallisticBulletTrail( cl_entity_t *ent )
+{
+	if( !ent || ent->curstate.iuser4 != BALLISTIC_BULLET_ENTITY_MARKER )
+		return;
+
+	const float flClientTime = gEngfuncs.GetClientTime();
+	if( flClientTime < g_flBallisticTrailTime )
+		g_iBallisticTrailSprite = 0;
+	g_flBallisticTrailTime = flClientTime;
+
+	if( ent->curstate.fuser2 <= 0.0f )
+		return;
+
+	if( g_iBallisticTrailSprite <= 0 )
+		g_iBallisticTrailSprite = gEngfuncs.pEventAPI->EV_FindModelIndex( BALLISTIC_TRAIL_SPRITE );
+
+	if( g_iBallisticTrailSprite <= 0 )
+		return;
+
+	Vector vecDirection( ent->curstate.velocity );
+	if( vecDirection.Length() <= 0.001f )
+		return;
+
+	vecDirection = vecDirection.Normalize();
+	Vector vecStart( ent->origin );
+	Vector vecEnd = vecStart - vecDirection * ent->curstate.fuser2;
+	// Rebuild a very short-lived segment each frame. This keeps the configured
+	// world-space length exact even when a fast round travels farther than that
+	// between rendered frames, which a sampled beam-follow trail cannot do.
+	const float flBeamLife = Q_min( 0.02f, Q_max( 0.001f, (float)gHUD.m_flTimeDelta * 1.5f ) );
+	const float flWidth = Q_max( 0.5f, ent->curstate.fuser3 );
+	gEngfuncs.pEfxAPI->R_BeamPoints(
+		vecStart,
+		vecEnd,
+		g_iBallisticTrailSprite,
+		flBeamLife,
+		flWidth,
+		0.0f,
+		1.0f,
+		0.0f,
+		0,
+		0.0f,
+		BALLISTIC_COLOR_R / 255.0f,
+		BALLISTIC_COLOR_G / 255.0f,
+		BALLISTIC_COLOR_B / 255.0f );
+}
+
 /*
 ========================
 HUD_AddEntity
@@ -54,6 +105,8 @@ HUD_AddEntity
 */
 int DLLEXPORT HUD_AddEntity( int type, struct cl_entity_s *ent, const char *modelname )
 {
+	AddBallisticBulletTrail( ent );
+
 	switch( type )
 	{
 	case ET_NORMAL:

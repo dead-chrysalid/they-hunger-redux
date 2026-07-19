@@ -7,20 +7,16 @@
 #include "extdll.h"
 #include "util.h"
 #include "cbase.h"
-#include "effects.h"
 #include "weapons.h"
 #include "game.h"
 #include "ballistic_bullet.h"
+#include "../game_shared/ballistic_bullet_shared.h"
 
 #define BALLISTIC_BULLET_SPRITE "sprites/glow01.spr"
-#define BALLISTIC_TRAIL_SPRITE "sprites/laserbeam.spr"
 
 #define BALLISTIC_THINK_INTERVAL 0.01f
-#define BALLISTIC_TRAIL_LINGER 0.05f
-
-#define BALLISTIC_COLOR_R 255
-#define BALLISTIC_COLOR_G 220
-#define BALLISTIC_COLOR_B 32
+#define BALLISTIC_MAX_SUBSTEP_TIME 0.02f
+#define BALLISTIC_MAX_SUBSTEPS 64
 
 class CBallisticBullet : public CBaseEntity
 {
@@ -42,16 +38,16 @@ public:
 		int bitsDamageType );
 
 private:
+	bool AdvanceFlight( float flDeltaTime );
 	void Impact( CBaseEntity *pOther, TraceResult *pTrace );
-	void UpdateTrail( void );
+	void UpdateClientState( void );
 	void FinishFlight( void );
 
 	EHANDLE m_hShooter;
 	EHANDLE m_hAttacker;
-	EHANDLE m_hTrail;
-	Vector m_vecSpawnOrigin;
 	Vector m_vecVelocity;
 	float m_flDamage;
+	float m_flDistanceTravelled;
 	float m_flDistanceRemaining;
 	float m_flLastThinkTime;
 	int m_iBulletType;
@@ -102,14 +98,14 @@ void CBallisticBullet::Spawn( void )
 	pev->renderfx = kRenderFxNoDissipation;
 	pev->renderamt = 255;
 	pev->rendercolor = Vector( BALLISTIC_COLOR_R, BALLISTIC_COLOR_G, BALLISTIC_COLOR_B );
+	pev->iuser4 = BALLISTIC_BULLET_ENTITY_MARKER;
 
 	UTIL_SetSize( pev, Vector( -flHalfSize, -flHalfSize, -flHalfSize ), Vector( flHalfSize, flHalfSize, flHalfSize ) );
 	UTIL_SetOrigin( pev, pev->origin );
+	UpdateClientState();
 
 	SetThink( &CBallisticBullet::BulletThink );
 	pev->nextthink = gpGlobals->time + BALLISTIC_THINK_INTERVAL;
-
-	UpdateTrail();
 }
 
 CBallisticBullet *CBallisticBullet::Create(
@@ -143,9 +139,9 @@ CBallisticBullet *CBallisticBullet::Create(
 	pBullet->pev->classname = MAKE_STRING( "ballistic_bullet" );
 	pBullet->m_hShooter = pShooter;
 	pBullet->m_hAttacker = CBaseEntity::Instance( pevAttacker );
-	pBullet->m_vecSpawnOrigin = vecMuzzle;
 	pBullet->m_vecVelocity = vecDir * flSpeed;
 	pBullet->m_flDamage = flDamage;
+	pBullet->m_flDistanceTravelled = 0.0f;
 	pBullet->m_flDistanceRemaining = Q_max( 1.0f, flDistance );
 	pBullet->m_flLastThinkTime = gpGlobals->time;
 	pBullet->m_iBulletType = iBulletType;
@@ -161,42 +157,39 @@ CBallisticBullet *CBallisticBullet::Create(
 	return pBullet;
 }
 
-void CBallisticBullet::UpdateTrail( void )
+void CBallisticBullet::UpdateClientState( void )
 {
-	const float flConfiguredLength = BallisticTrailLength();
-	if( flConfiguredLength <= 0.0f )
-	{
-		CBeam *pOldTrail = (CBeam *)(CBaseEntity *)m_hTrail;
-		if( pOldTrail )
-			UTIL_Remove( pOldTrail );
-		m_hTrail = NULL;
-		return;
-	}
-
-	CBeam *pTrail = (CBeam *)(CBaseEntity *)m_hTrail;
-	if( !pTrail )
-	{
-		const int iWidth = Q_min( 255, Q_max( 1, (int)( BallisticBulletSize() * 10.0f + 0.5f ) ) );
-		pTrail = CBeam::BeamCreate( BALLISTIC_TRAIL_SPRITE, iWidth );
-		pTrail->pev->spawnflags |= SF_BEAM_TEMPORARY;
-		pTrail->SetColor( BALLISTIC_COLOR_R, BALLISTIC_COLOR_G, BALLISTIC_COLOR_B );
-		pTrail->SetBrightness( 255 );
-		pTrail->SetNoise( 0 );
-		m_hTrail = pTrail;
-	}
-
-	Vector vecDir = m_vecVelocity.Normalize();
-	float flTrailLength = Q_min( flConfiguredLength, ( pev->origin - m_vecSpawnOrigin ).Length() );
-	pTrail->SetStartPos( pev->origin );
-	pTrail->SetEndPos( pev->origin - vecDir * flTrailLength );
-	pTrail->RelinkBeam();
+	// The client uses these networked fields to build the visual trail without
+	// allocating a second server edict for every airborne round.
+	pev->fuser2 = Q_min( m_flDistanceTravelled, BallisticTrailLength() );
+	pev->fuser3 = BallisticBulletSize();
 }
 
 void CBallisticBullet::BulletThink( void )
 {
-	float flDeltaTime = gpGlobals->time - m_flLastThinkTime;
+	float flTimeRemaining = Q_max( 0.0f, gpGlobals->time - m_flLastThinkTime );
 	m_flLastThinkTime = gpGlobals->time;
-	flDeltaTime = Q_min( 0.1f, Q_max( 0.001f, flDeltaTime ) );
+
+	// Normally this is one 10 ms step. After a hitch, consume the elapsed time
+	// in short swept segments so gravity does not turn one delayed frame into a
+	// visibly incorrect chord through the world.
+	for( int i = 0; flTimeRemaining > 0.0f; ++i )
+	{
+		float flStepTime = Q_min( BALLISTIC_MAX_SUBSTEP_TIME, flTimeRemaining );
+		if( i == BALLISTIC_MAX_SUBSTEPS - 1 )
+			flStepTime = flTimeRemaining;
+
+		flTimeRemaining -= flStepTime;
+		if( !AdvanceFlight( flStepTime ) )
+			return;
+	}
+
+	UpdateClientState();
+	pev->nextthink = gpGlobals->time + BALLISTIC_THINK_INTERVAL;
+}
+
+bool CBallisticBullet::AdvanceFlight( float flDeltaTime )
+{
 
 	const float flGravityScale = Q_min( 10.0f, Q_max( 0.0f, sv_bullet_gravity.value ) );
 	const float flGravity = g_psv_gravity ? g_psv_gravity->value * flGravityScale : 800.0f * flGravityScale;
@@ -218,26 +211,27 @@ void CBallisticBullet::BulletThink( void )
 	CBaseEntity *pShooter = m_hShooter;
 	edict_t *pentIgnore = pShooter ? pShooter->edict() : edict();
 	UTIL_TraceLine( vecStart, vecEnd, dont_ignore_monsters, pentIgnore, &tr );
-	m_flDistanceRemaining -= flStepDistance * tr.flFraction;
+	const float flDistanceTravelled = flStepDistance * tr.flFraction;
+	m_flDistanceTravelled += flDistanceTravelled;
+	m_flDistanceRemaining -= flDistanceTravelled;
 	m_vecVelocity = m_vecVelocity + vecAcceleration * ( flDeltaTime * tr.flFraction );
 	pev->velocity = m_vecVelocity.Normalize() * Q_min( m_vecVelocity.Length(), Q_max( 1.0f, CVAR_GET_FLOAT( "sv_maxvelocity" ) ) );
 	pev->angles = UTIL_VecToAngles( m_vecVelocity );
 	UTIL_SetOrigin( pev, vecStart + ( vecEnd - vecStart ) * tr.flFraction );
-	UpdateTrail();
 
 	if( tr.flFraction < 1.0f )
 	{
 		Impact( CBaseEntity::Instance( tr.pHit ), &tr );
-		return;
+		return false;
 	}
 
 	if( fReachedMaxDistance || m_flDistanceRemaining <= 0.0f )
 	{
 		FinishFlight();
-		return;
+		return false;
 	}
 
-	pev->nextthink = gpGlobals->time + BALLISTIC_THINK_INTERVAL;
+	return true;
 }
 
 void CBallisticBullet::Impact( CBaseEntity *pOther, TraceResult *pTrace )
@@ -265,13 +259,6 @@ void CBallisticBullet::Impact( CBaseEntity *pOther, TraceResult *pTrace )
 void CBallisticBullet::FinishFlight( void )
 {
 	SetThink( NULL );
-	UpdateTrail();
-
-	CBeam *pTrail = (CBeam *)(CBaseEntity *)m_hTrail;
-	if( pTrail )
-		pTrail->LiveForTime( BALLISTIC_TRAIL_LINGER );
-
-	m_hTrail = NULL;
 	UTIL_Remove( this );
 }
 

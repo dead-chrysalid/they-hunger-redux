@@ -1,0 +1,23 @@
+// Source-controlled StillHunger game metadata.
+
+basedir		"valve"
+gamedir		"StillHunger"
+title		"They Still Hunger"
+startmap		"thintro"
+trainmap		"they30"
+version		3
+size		142600000
+url_info		"www.planethalflife.com/manke"
+type		"Single"
+dllpath		"cl_dlls"
+gamedll		"dlls/einar.dll"
+gamedll_linux		"dlls/einar.so"
+gamedll_osx		"dlls/einar.dylib"
+icon		"game.ico"
+sp_entity		"info_player_start"
+mp_entity		"info_player_deathmatch"
+max_edicts	2048
+max_tempents	500
+max_beams		512
+max_particles	4096
+gamemode	"singleplayer_only"
