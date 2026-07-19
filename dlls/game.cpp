@@ -46,6 +46,8 @@ cvar_t sv_bullet_speed = { "sv_bullet_speed", "6000", FCVAR_SERVER | FCVAR_ARCHI
 cvar_t sv_bullet_gravity = { "sv_bullet_gravity", "0.5", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_bullet_size = { "sv_bullet_size", "4", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_bullet_trail_length = { "sv_bullet_trail_length", "96", FCVAR_SERVER | FCVAR_ARCHIVE };
+cvar_t sv_bullet_aim_mode = { "sv_bullet_aim_mode", "1", FCVAR_SERVER | FCVAR_ARCHIVE };
+cvar_t sv_bullet_zero_distance = { "sv_bullet_zero_distance", "1024", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t pushablemode = { "pushablemode", "0", FCVAR_SERVER };
 cvar_t forcerespawn	= { "mp_forcerespawn","1", FCVAR_SERVER };
 cvar_t flashlight	= { "mp_flashlight","0", FCVAR_SERVER };
@@ -503,6 +505,8 @@ void GameDLLInit( void )
 	CVAR_REGISTER( &sv_bullet_gravity );
 	CVAR_REGISTER( &sv_bullet_size );
 	CVAR_REGISTER( &sv_bullet_trail_length );
+	CVAR_REGISTER( &sv_bullet_aim_mode );
+	CVAR_REGISTER( &sv_bullet_zero_distance );
 	CVAR_REGISTER( &pushablemode );
 	CVAR_REGISTER( &forcerespawn );
 	CVAR_REGISTER( &flashlight );

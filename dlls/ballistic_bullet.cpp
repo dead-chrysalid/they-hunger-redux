@@ -58,6 +58,49 @@ static float BallisticBulletSize( void )
 	return Q_min( 32.0f, Q_max( 0.5f, sv_bullet_size.value ) );
 }
 
+static Vector BallisticPlayerAimDirection(
+	CBaseEntity *pShooter,
+	const Vector &vecSrc,
+	const Vector &vecMuzzle,
+	const Vector &vecViewDirection,
+	float flDistance )
+{
+	if( !pShooter || !pShooter->IsPlayer() || sv_bullet_aim_mode.value < 1.0f )
+		return vecViewDirection;
+
+	const float flMaxDistance = Q_max( 1.0f, flDistance );
+	TraceResult trAim;
+	UTIL_TraceLine(
+		vecSrc,
+		vecSrc + vecViewDirection * flMaxDistance,
+		dont_ignore_monsters,
+		pShooter->edict(),
+		&trAim );
+
+	Vector vecAimPoint;
+	if( trAim.flFraction < 1.0f )
+	{
+		// A visible target owns the crosshair. The physical round still starts at
+		// the muzzle and can strike nearer cover along that path.
+		vecAimPoint = trAim.vecEndPos;
+	}
+	else
+	{
+		// With no target under the crosshair, use a predictable sight-zero point
+		// instead of leaving the muzzle ray permanently parallel to the view ray.
+		const float flZeroDistance = Q_min(
+			flMaxDistance,
+			Q_max( 64.0f, sv_bullet_zero_distance.value ) );
+		vecAimPoint = vecSrc + vecViewDirection * flZeroDistance;
+	}
+
+	const Vector vecToAimPoint = vecAimPoint - vecMuzzle;
+	if( vecToAimPoint.Length() <= 0.001f || DotProduct( vecToAimPoint, vecViewDirection ) <= 0.0f )
+		return vecViewDirection;
+
+	return vecToAimPoint.Normalize();
+}
+
 static const char *BallisticBulletModelForType( int iBulletType )
 {
 	switch( iBulletType )
@@ -154,6 +197,7 @@ CBallisticBullet *CBallisticBullet::Create(
 		TraceResult trMuzzle;
 		UTIL_TraceLine( vecSrc, vecRequestedMuzzle, dont_ignore_monsters, pShooter->edict(), &trMuzzle );
 		vecMuzzle = trMuzzle.vecEndPos;
+		vecDir = BallisticPlayerAimDirection( pShooter, vecSrc, vecMuzzle, vecDir, flDistance );
 	}
 
 	CBallisticBullet *pBullet = GetClassPtr( (CBallisticBullet *)NULL );
