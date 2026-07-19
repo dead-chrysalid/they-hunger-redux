@@ -13,10 +13,14 @@ The client weapon event keeps muzzle flash, recoil, sound, and brass ejection, b
 | `sv_bullet_gravity` | `0.5` | Gravity multiplier relative to `sv_gravity`. |
 | `sv_bullet_size` | `4` | Projectile-model cross-section and swept collision diameter in world units. |
 | `sv_bullet_trail_length` | `96` | Maximum yellow trail length in world units. Set to `0` to hide trails. |
+| `sv_bullet_aim_mode` | `1` | Player aiming mode: `0` keeps the legacy parallel muzzle path; `1` converges the muzzle toward the camera trace. NPC aiming is unchanged. |
+| `sv_bullet_zero_distance` | `1024` | Fallback convergence distance when the camera trace does not hit anything. Clamped to `64` and the weapon's range. |
 | `cl_bullet_trail_width` | `1.25` | Client tracer width in world units. |
 | `cl_bullet_trail_alpha` | `0.5` | Client tracer opacity/brightness from `0` to `1`. |
 
-Travel speed and projectile size are sampled when a round is spawned. Gravity and swept collision size are refreshed during flight; the local single-player client reads trail length directly from the server cvar and owns the archived width/alpha controls. Weapon-defined range still limits total travel distance.
+Travel speed, player aim mode, fallback zero distance, and projectile size are sampled when a round is spawned. Gravity and swept collision size are refreshed during flight; the local single-player client reads trail length directly from the server cvar and owns the archived width/alpha controls. Weapon-defined range still limits total travel distance.
+
+In convergence mode, spread first selects a ray through the camera. If that ray hits something, the player bullet leaves the visible muzzle aimed geometrically toward the hit point. If it misses, the bullet aims toward the configured zero point on the camera ray. Gravity is deliberately not compensated, so the crosshair remains a line-of-sight reference and long-range drop stays part of the ballistic behavior. The actual swept projectile remains authoritative and can hit nearby cover between the muzzle and the camera-selected point.
 
 Visuals use Half-Life MMOD's exact type-specific physical projectile models (`bullet`, `bullet_small`, and `bullet_buckshot`) together with its dedicated `bullet_tracer` artwork. Their studio textures retain MMOD's `STUDIO_NF_ADDITIVE` flag. The matching xash-rt renderer translates only additive studio textures from RGB intensity to smooth straight alpha at load time, then submits only those meshes to RayTracedGL1 as translucent and emissive; ordinary studio-model textures are unaffected. The tracer sprite is stored as GoldSrc `SPR_INDEXALPHA`: the original MMOD grayscale streak supplies per-pixel opacity while the client beam supplies its yellow color. The client derives the tracer direction from successive rendered/network positions rather than entity angles, so the streak follows gravity and shots fired above or below the horizon. The observed distance also limits a newly spawned trail so it grows from the muzzle instead of extending behind it immediately.
 

@@ -39,6 +39,8 @@ extern cvar_t sv_bullet_speed;
 extern cvar_t sv_bullet_gravity;
 extern cvar_t sv_bullet_size;
 extern cvar_t sv_bullet_trail_length;
+extern cvar_t sv_bullet_aim_mode;
+extern cvar_t sv_bullet_zero_distance;
 extern cvar_t pushablemode;
 extern cvar_t forcerespawn;
 extern cvar_t flashlight;
