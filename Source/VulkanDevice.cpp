@@ -492,6 +492,21 @@ void RTGL1::VulkanDevice::Render( VkCommandBuffer cmd, const RgDrawFrameInfo& dr
 
     sceneImportExport->TryExport( *textureManager );
 
+    if( liveEditor )
+    {
+        liveEditor->Draw( drawInfo,
+                          swapchain->GetWidth(),
+                          swapchain->GetHeight(),
+                          currentFrameState.GetFrameIndex(),
+                          currentFrameState.GetCmdBufferForMaterials( cmdManager ),
+                          *scene,
+                          *sceneImportExport,
+                          *sceneMetaManager,
+                          *textureMetaManager,
+                          *textureManager,
+                          *rasterizer );
+    }
+
 
     bool mipLodBiasUpdated =
         worldSamplerManager->TryChangeMipLodBias( frameIndex, renderResolution.GetMipLodBias() );
@@ -760,6 +775,47 @@ void RTGL1::VulkanDevice::Render( VkCommandBuffer cmd, const RgDrawFrameInfo& dr
     if( debugWindows )
     {
         debugWindows->SubmitForFrame( cmd, frameIndex );
+    }
+}
+
+void RTGL1::VulkanDevice::EditorSetEnabled( bool enabled )
+{
+    if( liveEditor )
+    {
+        liveEditor->SetEnabled( enabled, *scene, *sceneImportExport );
+    }
+}
+
+bool RTGL1::VulkanDevice::EditorSubmitInput( const RgEditorInputEvent* event )
+{
+    if( !liveEditor || !event )
+    {
+        return false;
+    }
+    return liveEditor->SubmitInput( *event, *scene );
+}
+
+void RTGL1::VulkanDevice::EditorGetStatus( RgEditorStatus* status ) const
+{
+    if( !status )
+    {
+        throw RgException( RG_RESULT_WRONG_FUNCTION_ARGUMENT, "Editor status is null" );
+    }
+    if( liveEditor )
+    {
+        liveEditor->GetStatus( *status );
+    }
+    else
+    {
+        *status = {};
+    }
+}
+
+void RTGL1::VulkanDevice::EditorRetrySave()
+{
+    if( liveEditor )
+    {
+        liveEditor->RetrySave();
     }
 }
 

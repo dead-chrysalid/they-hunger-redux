@@ -260,6 +260,26 @@ RgResult rgDrawFrame( RgInstance instance, const RgDrawFrameInfo* pInfo )
     return Call( instance, &RTGL1::VulkanDevice::DrawFrame, pInfo );
 }
 
+RgResult rgEditorSetEnabled( RgInstance instance, RgBool32 enabled )
+{
+    return Call( instance, &RTGL1::VulkanDevice::EditorSetEnabled, enabled != 0 );
+}
+
+RgBool32 rgEditorSubmitInput( RgInstance instance, const RgEditorInputEvent* pEvent )
+{
+    return Call( instance, &RTGL1::VulkanDevice::EditorSubmitInput, pEvent ) ? 1u : 0u;
+}
+
+RgResult rgEditorGetStatus( RgInstance instance, RgEditorStatus* pStatus )
+{
+    return Call( instance, &RTGL1::VulkanDevice::EditorGetStatus, pStatus );
+}
+
+RgResult rgEditorRetrySave( RgInstance instance )
+{
+    return Call( instance, &RTGL1::VulkanDevice::EditorRetrySave );
+}
+
 RgPrimitiveVertex* rgUtilScratchAllocForVertices( RgInstance instance, uint32_t vertexCount )
 {
     return Call( instance, &RTGL1::VulkanDevice::ScratchAllocForVertices, vertexCount );

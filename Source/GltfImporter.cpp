@@ -892,8 +892,92 @@ void RTGL1::GltfImporter::UploadToScene( VkCommandBuffer           cmd,
     bool     foundLight = false;
     uint64_t counter    = 0;
 
+    bool editorOwnsLights = false;
+    if( auto editor = json_parser::ReadEditorGltf( gltfPath );
+        editor && editor->rt_suppress_original_lights )
+    {
+        editorOwnsLights = true;
+        for( const EditorGltfLight& light : editor->rt_editor_lights )
+        {
+            uint64_t uniqueId = UINT64_MAX - counter++;
+            if( !light.rt_editor_id.empty() )
+            {
+                try
+                {
+                    uniqueId = std::stoull( light.rt_editor_id );
+                }
+                catch( const std::exception& )
+                {
+                    uniqueId = std::hash< std::string >{}( light.rt_editor_id );
+                }
+            }
+            const RgLightExtraInfo extra = {
+                .exists = true,
+                .lightstyle = std::clamp( light.lightstyle, 0, 63 ),
+                .isVolumetric = light.isVolumetric,
+            };
+            const auto color = Utils::PackColor( light.color[ 0 ],
+                                                 light.color[ 1 ],
+                                                 light.color[ 2 ],
+                                                 255 );
+            const RgFloat3D position{ RG_ACCESS_VEC3( light.position ) };
+            const RgFloat3D direction =
+                Utils::SafeNormalize( RgFloat3D{ RG_ACCESS_VEC3( light.direction ) },
+                                      { 0, 0, -1 } );
+
+            if( light.type == "directional" )
+            {
+                RgDirectionalLightUploadInfo info = {
+                    .uniqueID = uniqueId,
+                    .isExportable = true,
+                    .extra = extra,
+                    .color = color,
+                    .intensity = std::max( light.intensity, 0.0f ),
+                    .direction = direction,
+                    .angularDiameterDegrees =
+                        std::max( light.rt_angular_diameter_degrees, 0.0f ),
+                };
+                scene.UploadLight( frameIndex, &info, nullptr, true );
+            }
+            else if( light.type == "spot" )
+            {
+                RgSpotLightUploadInfo info = {
+                    .uniqueID = uniqueId,
+                    .isExportable = true,
+                    .extra = extra,
+                    .color = color,
+                    .intensity = std::max( light.intensity, 0.0f ),
+                    .position = position,
+                    .direction = direction,
+                    .radius = std::max( light.rt_source_radius, 0.0f ),
+                    .angleOuter = std::max( light.outerConeAngle, 0.0f ),
+                    .angleInner = std::clamp( light.innerConeAngle,
+                                              0.0f,
+                                              std::max( light.outerConeAngle, 0.0f ) ),
+                };
+                scene.UploadLight( frameIndex, &info, nullptr, true );
+            }
+            else
+            {
+                RgSphericalLightUploadInfo info = {
+                    .uniqueID = uniqueId,
+                    .isExportable = true,
+                    .extra = extra,
+                    .color = color,
+                    .intensity = std::max( light.intensity, 0.0f ),
+                    .position = position,
+                    .radius = std::max( light.rt_source_radius, 0.0f ),
+                };
+                scene.UploadLight( frameIndex, &info, nullptr, true );
+            }
+            foundLight = true;
+        }
+    }
+
     // lights
-    for( cgltf_node* srcNode : std::span( mainNode->children, mainNode->children_count ) )
+    for( cgltf_node* srcNode : editorOwnsLights
+                                   ? std::span< cgltf_node* >{}
+                                   : std::span( mainNode->children, mainNode->children_count ) )
     {
         if( !srcNode || !srcNode->light )
         {
@@ -993,7 +1077,7 @@ void RTGL1::GltfImporter::UploadToScene( VkCommandBuffer           cmd,
         }
     }
 
-    if( !foundLight )
+    if( !foundLight && !editorOwnsLights )
     {
         debug::Warning( "Haven't found any lights in {}: "
                         "Original exportable lights will be used",

@@ -799,6 +799,18 @@ std::array< RgColor4DPacked32, 4 > TextureManager::GetColorForLayers(
     };
 }
 
+std::vector< std::string > TextureManager::GetMaterialNames() const
+{
+    std::vector< std::string > result;
+    result.reserve( materials.size() );
+    for( const auto& [ name, unused ] : materials )
+    {
+        result.push_back( name );
+    }
+    std::ranges::sort( result );
+    return result;
+}
+
 auto TextureManager::ExportMaterialTextures( const char*                  materialName,
                                              const std::filesystem::path& folder,
                                              bool                         overwriteExisting ) const

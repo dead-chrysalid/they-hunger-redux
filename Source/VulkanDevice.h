@@ -64,6 +64,7 @@
 #include "SceneMeta.h"
 #include "DrawFrameInfo.h"
 #include "VulkanDevice_Dev.h"
+#include "LiveEditor.h"
 // clang-format on
 
 namespace RTGL1
@@ -129,6 +130,11 @@ public:
 
     void Print( std::string_view msg, RgMessageSeverityFlags severity ) const;
     bool IsDevMode() const { return devmode != nullptr; }
+
+    void EditorSetEnabled( bool enabled );
+    bool EditorSubmitInput( const RgEditorInputEvent* event );
+    void EditorGetStatus( RgEditorStatus* status ) const;
+    void EditorRetrySave();
 
 private:
     void CreateInstance( const RgInstanceCreateInfo& info );
@@ -234,6 +240,7 @@ private:
     std::vector< RgSpotLightUploadInfo > tempStorageLights;
 
     std::unique_ptr< Devmode > devmode;
+    std::unique_ptr< LiveEditor > liveEditor;
 
     bool rayCullBackFacingTriangles;
     bool allowGeometryWithSkyFlag;

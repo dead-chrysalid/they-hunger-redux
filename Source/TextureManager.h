@@ -101,6 +101,8 @@ public:
     auto GetColorForLayers( const RgMeshPrimitiveInfo& primitive ) const
         -> std::array< RgColor4DPacked32, 4 >;
 
+    std::vector< std::string > GetMaterialNames() const;
+
 
     struct ExportResult
     {

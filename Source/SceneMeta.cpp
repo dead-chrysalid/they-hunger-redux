@@ -33,14 +33,13 @@ void RTGL1::SceneMetaManager::Modify( std::string_view             sceneName,
                                       RgDrawFrameVolumetricParams& volumetric,
                                       RgDrawFrameSkyParams&        sky ) const
 {
+    auto live = liveData.find( std::string( sceneName ) );
     auto iter = data.find( std::string( sceneName ) );
-    if( iter == data.end() )
+    if( live == liveData.end() && iter == data.end() )
     {
         return;
     }
-    assert( iter->first == sceneName );
-
-    const SceneMeta& m = iter->second;
+    const SceneMeta& m = live != liveData.end() ? live->second : iter->second;
 
     if( m.scatter )
     {
@@ -83,6 +82,32 @@ void RTGL1::SceneMetaManager::Modify( std::string_view             sceneName,
         volumetric.allowTintUnderwater = true;
         volumetric.underwaterColor     = { RG_ACCESS_VEC3( *m.volumeUnderwaterColor ) };
     }
+}
+
+auto RTGL1::SceneMetaManager::Access( std::string_view sceneName ) const
+    -> std::optional< SceneMeta >
+{
+    const std::string key( sceneName );
+    if( auto found = liveData.find( key ); found != liveData.end() )
+    {
+        return found->second;
+    }
+    if( auto found = data.find( key ); found != data.end() )
+    {
+        return found->second;
+    }
+    return std::nullopt;
+}
+
+void RTGL1::SceneMetaManager::SetLiveOverride( std::string sceneName, SceneMeta value )
+{
+    value.sceneName = sceneName;
+    liveData.insert_or_assign( std::move( sceneName ), std::move( value ) );
+}
+
+void RTGL1::SceneMetaManager::ClearLiveOverrides()
+{
+    liveData.clear();
 }
 
 void RTGL1::SceneMetaManager::OnFileChanged( FileType type, const std::filesystem::path& filepath )

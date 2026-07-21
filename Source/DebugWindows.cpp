@@ -261,7 +261,7 @@ RTGL1::DebugWindows::DebugWindows( VkInstance                               _ins
         .ImageCount      = swapchainImageCount,
         .MSAASamples     = VK_SAMPLE_COUNT_1_BIT,
         .Allocator       = nullptr,
-        .CheckVkResultFn = VK_CHECKERROR,
+        .CheckVkResultFn = []( VkResult result ) { VK_CHECKERROR( result ); },
     };
     ImGui_ImplVulkan_Init( &init_info, renderPass );
 

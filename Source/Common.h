@@ -24,6 +24,7 @@
 #include <cstring>
 #include <functional>
 #include <memory>
+#include <source_location>
 #include <variant>
 
 #include <vulkan/vulkan.h>
@@ -75,8 +76,18 @@ void InitDeviceExtensionFunctions_DebugUtils( VkDevice device );
 #pragma endregion
 
 
-inline void VK_CHECKERROR( const VkResult r )
+inline void VK_CHECKERROR(
+    const VkResult r,
+    const std::source_location location = std::source_location::current() )
 {
+    if( r != VK_SUCCESS )
+    {
+        debug::Warning( "Vulkan call failed with result {} at {}:{} ({})",
+                        static_cast< int >( r ),
+                        location.file_name(),
+                        location.line(),
+                        location.function_name() );
+    }
     assert( r == VK_SUCCESS );
 }
 

@@ -1,0 +1,177 @@
+// Copyright (c) 2026 They Still Hunger contributors
+// SPDX-License-Identifier: MIT
+
+#pragma once
+
+#include "Common.h"
+#include "JsonParser.h"
+#include "LiveEditorPersistence.h"
+
+#include <deque>
+#include <memory>
+
+struct ImGuiContext;
+
+namespace RTGL1
+{
+class Rasterizer;
+class Scene;
+class SceneImportExport;
+class SceneMetaManager;
+class TextureManager;
+class TextureMetaManager;
+
+class LiveEditor final
+{
+public:
+    explicit LiveEditor( std::filesystem::path overrideFolder );
+    ~LiveEditor();
+
+    LiveEditor( const LiveEditor& ) = delete;
+    LiveEditor& operator=( const LiveEditor& ) = delete;
+
+    void SetEnabled( bool enabled, Scene& scene, SceneImportExport& sceneImportExport );
+    bool SubmitInput( const RgEditorInputEvent& event, Scene& scene );
+    void GetStatus( RgEditorStatus& status ) const;
+    void RetrySave();
+
+    void Draw( const RgDrawFrameInfo& drawInfo,
+               uint32_t displayWidth,
+               uint32_t displayHeight,
+               uint32_t frameIndex,
+               VkCommandBuffer materialCmd,
+               Scene& scene,
+               SceneImportExport& sceneImportExport,
+               SceneMetaManager& sceneMeta,
+               TextureMetaManager& textureMeta,
+               TextureManager& textureManager,
+               Rasterizer& rasterizer );
+
+private:
+    enum class WorkspaceTab
+    {
+        None,
+        Lights,
+        Atmosphere,
+        Textures,
+        Surface,
+    };
+
+    struct EditableLight
+    {
+        std::string id;
+        std::string name;
+        GenericLight value;
+        RgFloat3D nodePosition{};
+    };
+
+    struct SurfaceSelection
+    {
+        bool valid{};
+        uint32_t objectId{};
+        uint32_t primitiveIndex{};
+        std::string meshName;
+        std::string primitiveName;
+        std::string textureName;
+        RgFloat3D hitPosition{};
+    };
+
+    void OnMap( std::string_view mapName,
+                Scene& scene,
+                SceneImportExport& sceneImportExport,
+                SceneMetaManager& sceneMeta,
+                TextureMetaManager& textureMeta );
+    void SeedLights( const Scene& scene );
+    bool LoadStoredLights();
+    void ApplyLights( Scene& scene ) const;
+    void PickAtReticle( const RgDrawFrameInfo& drawInfo, const Scene& scene );
+    void PollExternalChanges( SceneImportExport& sceneImportExport,
+                              SceneMetaManager& sceneMeta,
+                              TextureMetaManager& textureMeta );
+    void DiscardConflictsAndReload( SceneImportExport& sceneImportExport,
+                                    SceneMetaManager& sceneMeta,
+                                    TextureMetaManager& textureMeta );
+
+    void DrawWorkspace( const RgDrawFrameInfo& drawInfo,
+                        Scene& scene,
+                        SceneImportExport& sceneImportExport,
+                        SceneMetaManager& sceneMeta,
+                        TextureMetaManager& textureMeta,
+                        TextureManager& textureManager );
+    void DrawLightPanel( const RgDrawFrameInfo& drawInfo, Scene& scene );
+    void DrawAtmospherePanel( SceneMetaManager& manager );
+    void DrawTexturePanel( TextureMetaManager& manager,
+                           TextureManager& textures,
+                           SceneImportExport& sceneImportExport );
+    void DrawMeshPanel();
+    void DrawReticleAndGlyphs( const RgDrawFrameInfo& drawInfo );
+
+    void RenderImGui( uint32_t frameIndex,
+                      VkCommandBuffer materialCmd,
+                      TextureManager& textures,
+                      Rasterizer& rasterizer );
+    void EnsureFontTexture( uint32_t frameIndex,
+                            VkCommandBuffer materialCmd,
+                            TextureManager& textures );
+
+    bool SaveLights();
+    uint64_t NewLightId();
+    void BeginLightAction();
+    void EndLightAction( bool changed, Scene& scene );
+    void UndoLights( Scene& scene );
+    void RedoLights( Scene& scene );
+
+    bool SaveSceneField( std::string_view field, std::optional< std::string_view > value );
+    bool SaveTextureField( std::string_view texture,
+                           bool perScene,
+                           std::string_view field,
+                           std::optional< std::string_view > value );
+
+    static std::string SerializeLights( const std::vector< EditableLight >& lights );
+    static bool ValidateGltf( const std::filesystem::path& path, std::string& error );
+    static bool ValidateScenes( const std::filesystem::path& path, std::string& error );
+    static bool ValidateTextures( const std::filesystem::path& path, std::string& error );
+
+private:
+    std::filesystem::path overrideFolder;
+    std::filesystem::path backupFolder;
+    ImGuiContext* imguiContext{};
+
+    bool enabled{};
+    bool workspaceOpen{};
+    bool requestPick{};
+    WorkspaceTab requestedTab{ WorkspaceTab::None };
+    bool fontUploaded{};
+    bool lightsSeeded{};
+    bool deferLightSeed{};
+    bool lightAction{};
+    bool hasUnsavedChanges{};
+    uint32_t mapSerial{};
+    uint64_t lightIdCounter{ 1 };
+    std::string currentMap;
+    std::string statusMessage;
+
+    float mouseX{};
+    float mouseY{};
+
+    std::vector< EditableLight > lights;
+    std::vector< EditableLight > lightActionStart;
+    std::vector< std::vector< EditableLight > > lightUndo;
+    std::vector< std::vector< EditableLight > > lightRedo;
+    int selectedLight{ -1 };
+    SurfaceSelection selectedSurface;
+
+    SceneMeta sceneEdit;
+    TextureMetaConfig textureEdit;
+    std::string selectedTexture;
+    bool texturePerScene{ true };
+    bool textureEditPerScene{ true };
+    char textureSearch[ 128 ]{};
+
+    std::unique_ptr< LiveEditorDocument > scenesDocument;
+    std::unique_ptr< LiveEditorDocument > globalTexturesDocument;
+    std::unique_ptr< LiveEditorDocument > sceneTexturesDocument;
+    std::unique_ptr< LiveEditorDocument > gltfDocument;
+};
+
+} // namespace RTGL1

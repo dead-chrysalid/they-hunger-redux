@@ -3,6 +3,17 @@ project(RayTracedGL1 CXX C)
 
 set(CMAKE_CXX_STANDARD 23)
 
+# Some embedders configure RTGL1 with empty CMake configuration flag cache
+# entries. Keep non-Debug binaries production-optimized regardless, otherwise
+# a nominal RelWithDebInfo build retains assertions and runs at Debug speed.
+if (MSVC)
+    add_compile_options(
+        "$<$<OR:$<CONFIG:Release>,$<CONFIG:RelWithDebInfo>>:/O2>"
+        "$<$<OR:$<CONFIG:Release>,$<CONFIG:RelWithDebInfo>>:/Ob2>"
+        "$<$<CONFIG:MinSizeRel>:/O1>")
+    add_compile_definitions("$<$<NOT:$<CONFIG:Debug>>:NDEBUG>")
+endif()
+
 string(TOUPPER "${CMAKE_BUILD_TYPE}" BUILD_TYPE )
 
 include(CheckIPOSupported)
@@ -98,6 +109,8 @@ set(Sources
     "Source/VulkanDevice_Dev.cpp"
     "Source/JsonParser.cpp"
     "Source/SceneMeta.cpp"
+    "Source/LiveEditor.cpp"
+    "Source/LiveEditorPersistence.cpp"
 )
 
 
@@ -135,6 +148,7 @@ option(RG_WITH_IMGUI            "Build RTGL1 with ImGui debug windows"      ON)
 option(RG_WITH_AMD_FSR2         "Build RTGL1 with AMD FSR2"                 ON)
 
 option(RG_WITH_EXAMPLES         "Build with examples executable"            ON)
+option(RG_WITH_EDITOR_TESTS     "Build RT live editor persistence tests"     OFF)
 
 
 # for KTX-Software
@@ -189,8 +203,9 @@ if (RG_WITH_IMGUI)
         ${ImGuiSourceFolder}/imgui.cpp
         ${ImGuiSourceFolder}/backends/imgui_impl_vulkan.cpp
         ${ImGuiSourceFolder}/backends/imgui_impl_glfw.cpp
+        Source/ImGuizmo/ImGuizmo.cpp
     )
-    target_include_directories(ImGui PUBLIC ${ImGuiSourceFolder} ${ImGuiSourceFolder}/backends)
+    target_include_directories(ImGui PUBLIC ${ImGuiSourceFolder} ${ImGuiSourceFolder}/backends Source/ImGuizmo)
     # Use Vulkan and GLFW as ImGui backend
     target_link_libraries(ImGui PUBLIC Vulkan)
     set(GLFW_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
@@ -281,6 +296,36 @@ if (RG_WITH_EXAMPLES)
     target_link_libraries(RtglExample RayTracedGL1)
     target_link_libraries(RtglExample glfw)
     target_include_directories(RtglExample PUBLIC Tests/Libs/glm)
+endif()
+
+if (RG_WITH_EDITOR_TESTS)
+    enable_testing()
+    add_executable(RtglLiveEditorPersistenceTests
+        Tests/LiveEditorPersistenceTests.cpp
+        Source/LiveEditorPersistence.cpp)
+    target_include_directories(RtglLiveEditorPersistenceTests PRIVATE Source)
+    target_compile_definitions(RtglLiveEditorPersistenceTests PRIVATE NOMINMAX)
+    if (MSVC)
+        target_compile_options(RtglLiveEditorPersistenceTests PRIVATE /UNDEBUG)
+    endif()
+    add_test(NAME RtglLiveEditorPersistenceTests COMMAND RtglLiveEditorPersistenceTests)
+    add_executable(RtglTextureInheritanceTests Tests/TextureInheritanceTests.cpp)
+    target_include_directories(RtglTextureInheritanceTests PRIVATE Source Include)
+    target_link_libraries(RtglTextureInheritanceTests PRIVATE Vulkan)
+    if (MSVC)
+        target_compile_options(RtglTextureInheritanceTests PRIVATE /UNDEBUG)
+    endif()
+    add_test(NAME RtglTextureInheritanceTests COMMAND RtglTextureInheritanceTests)
+    add_executable(RtglEditorGltfParserTests
+        Tests/EditorGltfParserTests.cpp
+        Source/JsonParser.cpp)
+    target_include_directories(RtglEditorGltfParserTests PRIVATE Source Include)
+    target_link_libraries(RtglEditorGltfParserTests PRIVATE Vulkan glaze::glaze)
+    target_compile_definitions(RtglEditorGltfParserTests PRIVATE NOMINMAX)
+    if (MSVC)
+        target_compile_options(RtglEditorGltfParserTests PRIVATE /UNDEBUG)
+    endif()
+    add_test(NAME RtglEditorGltfParserTests COMMAND RtglEditorGltfParserTests)
 endif()
 
 # VS hot-reload - disabled because of glaze

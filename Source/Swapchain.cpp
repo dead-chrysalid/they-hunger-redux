@@ -131,12 +131,13 @@ bool RTGL1::Swapchain::IsExtentOptimal() const
     VkResult                 r =
         vkGetPhysicalDeviceSurfaceCapabilitiesKHR( physDevice, surface, &surfCapabilities );
 
-    if( r == VK_ERROR_SURFACE_LOST_KHR )
+    // This is also polled while the host window is being torn down. Some
+    // Windows drivers report VK_ERROR_UNKNOWN rather than SURFACE_LOST once
+    // the HWND is gone; either result simply means there is no usable extent.
+    if( r != VK_SUCCESS )
     {
         return false;
     }
-
-    VK_CHECKERROR( r );
 
     return !IsNullExtent( surfCapabilities.maxImageExtent ) &&
            !IsNullExtent( surfCapabilities.currentExtent );

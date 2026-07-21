@@ -1,4 +1,4 @@
-// Copyright (c) 2020-2021 Sultim Tsyrendashiev
+﻿// Copyright (c) 2020-2021 Sultim Tsyrendashiev
 //
 // Permission is hereby granted, free of charge, to any person obtaining a copy
 // of this software and associated documentation files (the "Software"), to deal
@@ -712,7 +712,7 @@ typedef struct RgDrawFrameVolumetricParams
     RgFloat3D       ambientColor;
     // Default: 0.2
     float           scaterring;
-    // g parameter [-1..1] for the Henyey�Greenstein phase function.
+    // g parameter [-1..1] for the Henyey–Greenstein phase function.
     // Default: 0.0 (isotropic)
     float           assymetry;
     // If true, maintain a world-space grid, each cell of which contains
@@ -959,6 +959,53 @@ typedef struct RgDrawFrameInfo
 } RgDrawFrameInfo;
 
 RGAPI RgResult RGCONV           rgDrawFrame( RgInstance instance, const RgDrawFrameInfo* pInfo );
+
+
+
+// Developer live editor. The host owns input capture and forwards normalized events here.
+typedef enum RgEditorInputType
+{
+    RG_EDITOR_INPUT_NONE = 0,
+    RG_EDITOR_INPUT_KEY,
+    RG_EDITOR_INPUT_TEXT,
+    RG_EDITOR_INPUT_MOUSE_MOVE,
+    RG_EDITOR_INPUT_MOUSE_BUTTON,
+    RG_EDITOR_INPUT_MOUSE_WHEEL,
+} RgEditorInputType;
+
+typedef struct RgEditorInputEvent
+{
+    RgEditorInputType type;
+    int32_t           key;
+    RgBool32          down;
+    int32_t           button;
+    uint32_t          modifiers;
+    float             x;
+    float             y;
+    float             dx;
+    float             dy;
+    float             wheel;
+    char              text[ 32 ];
+} RgEditorInputEvent;
+
+typedef struct RgEditorStatus
+{
+    RgBool32 available;
+    RgBool32 active;
+    RgBool32 workspaceOpen;
+    RgBool32 wantsInput;
+    RgBool32 wantsCursor;
+    RgBool32 hasUnsavedChanges;
+    uint32_t mapSerial;
+    char     mapName[ 64 ];
+    char     message[ 256 ];
+} RgEditorStatus;
+
+RGAPI RgResult RGCONV rgEditorSetEnabled( RgInstance instance, RgBool32 enabled );
+RGAPI RgBool32 RGCONV rgEditorSubmitInput( RgInstance instance,
+                                           const RgEditorInputEvent* pEvent );
+RGAPI RgResult RGCONV rgEditorGetStatus( RgInstance instance, RgEditorStatus* pStatus );
+RGAPI RgResult RGCONV rgEditorRetrySave( RgInstance instance );
 
 
 

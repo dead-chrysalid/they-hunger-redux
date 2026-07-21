@@ -62,8 +62,10 @@ namespace debug
                 return;
             }
 
-            auto str =
-                std::vformat( msg, std::make_format_args( std::forward< Args >( args )... ) );
+            // C++23 make_format_args accepts lvalue references. The named
+            // forwarding-reference parameters are lvalues for the duration of
+            // this call, so forwarding them here breaks on current MSVC.
+            auto str = std::vformat( msg, std::make_format_args( args... ) );
 
             Print( severity, std::string_view( str ) );
         }
