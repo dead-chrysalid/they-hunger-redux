@@ -243,7 +243,8 @@ void CHeadCrab::Spawn()
 {
 	Precache();
 
-	SET_MODEL( ENT( pev ), "models/headcrab.mdl" );
+	SET_MODEL( ENT( pev ), GetModelName() );
+	SetRandomBodygroup( "heads" );
 	UTIL_SetSize( pev, Vector( -12, -12, 0 ), Vector( 12, 12, 24 ) );
 
 	pev->solid		= SOLID_SLIDEBOX;
@@ -271,7 +272,7 @@ void CHeadCrab::Precache()
 	PRECACHE_SOUND_ARRAY( pDeathSounds );
 	PRECACHE_SOUND_ARRAY( pBiteSounds );
 
-	PRECACHE_MODEL( "models/headcrab.mdl" );
+	PRECACHE_MODEL( GetModelName() );
 }
 
 //=========================================================
@@ -480,6 +481,7 @@ public:
 	Schedule_t *GetScheduleOfType ( int Type );
 	virtual int GetVoicePitch( void ) { return PITCH_NORM + RANDOM_LONG( 40, 50 ); }
 	virtual float GetSoundVolue( void ) { return 0.8f; }
+	virtual const char *GetModelName( void ) { return "models/baby_headcrab.mdl"; }
 };
 
 LINK_ENTITY_TO_CLASS( monster_babycrab, CBabyCrab )
@@ -487,7 +489,6 @@ LINK_ENTITY_TO_CLASS( monster_babycrab, CBabyCrab )
 void CBabyCrab::Spawn( void )
 {
 	CHeadCrab::Spawn();
-	SET_MODEL( ENT( pev ), "models/baby_headcrab.mdl" );
 	pev->rendermode = kRenderTransTexture;
 	pev->renderamt = 192;
 	UTIL_SetSize( pev, Vector( -12, -12, 0 ), Vector( 12, 12, 24 ) );
@@ -497,7 +498,6 @@ void CBabyCrab::Spawn( void )
 
 void CBabyCrab::Precache( void )
 {
-	PRECACHE_MODEL( "models/baby_headcrab.mdl" );
 	CHeadCrab::Precache();
 }
 

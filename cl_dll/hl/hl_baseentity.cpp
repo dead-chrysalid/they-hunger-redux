@@ -192,6 +192,9 @@ int CBaseAnimating::FindTransition( int iEndingSequence, int iGoalSequence, int 
 void CBaseAnimating::GetAutomovement( Vector &origin, Vector &angles, float flInterval ) { }
 void CBaseAnimating::SetBodygroup( int iGroup, int iValue ) { }
 int CBaseAnimating::GetBodygroup( int iGroup ) { return 0; }
+int CBaseAnimating::LookupBodygroup( const char *name ) { return -1; }
+int CBaseAnimating::GetBodygroupCount( int iGroup ) { return 0; }
+int CBaseAnimating::SetRandomBodygroup( const char *name ) { return -1; }
 Vector CBaseMonster::GetGunPosition( void ) { return g_vecZero; }
 void CBaseEntity::TraceAttack( entvars_t *pevAttacker, float flDamage, Vector vecDir, TraceResult *ptr, int bitsDamageType ) { }
 void CBaseEntity::FireBullets( ULONG cShots, Vector vecSrc, Vector vecDirShooting, Vector vecSpread, float flDistance, int iBulletType, int iTracerFreq, int iDamage, entvars_t *pevAttacker ) { }

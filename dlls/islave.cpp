@@ -205,6 +205,31 @@ int CISlave::ISoundMask( void )
 
 void CISlave::Killed( entvars_t *pevAttacker, int iGib )
 {
+	const BOOL usesDefaultModel = pev->model && FStrEq( STRING( pev->model ), "models/islave.mdl" );
+	const BOOL headshotByPlayer = !HasMemory( bits_MEMORY_KILLED ) && usesDefaultModel &&
+		m_LastHitGroup == HITGROUP_HEAD && pevAttacker && ( pevAttacker->flags & FL_CLIENT );
+
+	if( headshotByPlayer )
+	{
+		const int skeletonSkin = pev->skin;
+		SET_MODEL( ENT( pev ), "models/skeleton_headless.mdl" );
+		pev->skin = skeletonSkin;
+
+		CGib *pHead = GetClassPtr( (CGib *)NULL );
+		pHead->Spawn( "models/skeleton_head.mdl" );
+		pHead->pev->origin = pev->origin + Vector( 0, 0, 48 );
+		pHead->pev->velocity = g_vecAttackDir * -180.0f;
+		pHead->pev->velocity.x += RANDOM_FLOAT( -60.0f, 60.0f );
+		pHead->pev->velocity.y += RANDOM_FLOAT( -60.0f, 60.0f );
+		pHead->pev->velocity.z += RANDOM_FLOAT( 160.0f, 240.0f );
+		pHead->pev->avelocity.x = RANDOM_FLOAT( 120.0f, 240.0f );
+		pHead->pev->avelocity.y = RANDOM_FLOAT( 120.0f, 300.0f );
+		pHead->m_bloodColor = DONT_BLEED;
+		pHead->LimitVelocity();
+
+		UTIL_KillEffect( CBaseEntity::Instance( pevAttacker ) );
+	}
+
 	ClearBeams();
 	CSquadMonster::Killed( pevAttacker, iGib );
 }
@@ -288,13 +313,17 @@ void CISlave::HandleAnimEvent( MonsterEvent_t *pEvent )
 			break;
 		case ISLAVE_AE_ZAP_POWERUP:
 		{
+			const BOOL suppressesChargeLight =
+				( pev->model && FStrEq( STRING( pev->model ), "models/islave.mdl" ) ) ||
+				FClassnameIs( pev, "monster_th_babykelly" );
+
 			// speed up attack when on hard
 			if( g_iSkillLevel == SKILL_HARD )
 				pev->framerate = 1.5;
 
 			UTIL_MakeAimVectors( pev->angles );
 
-			if( m_iBeams == 0 )
+			if( m_iBeams == 0 && !suppressesChargeLight )
 			{
 				Vector vecSrc = pev->origin + gpGlobals->v_forward * 2;
 				MESSAGE_BEGIN( MSG_PVS, SVC_TEMPENTITY, vecSrc );
@@ -478,8 +507,14 @@ void CISlave::Spawn()
 //=========================================================
 void CISlave::Precache()
 {
-	PRECACHE_MODEL( pev->model ? STRING( pev->model ) : "models/islave.mdl" );
-	PRECACHE_MODEL( "sprites/lgtning.spr" );
+	const char *modelName = pev->model ? STRING( pev->model ) : "models/islave.mdl";
+	PRECACHE_MODEL( modelName );
+	if( FStrEq( modelName, "models/islave.mdl" ) )
+	{
+		PRECACHE_MODEL( "models/skeleton_headless.mdl" );
+		PRECACHE_MODEL( "models/skeleton_head.mdl" );
+	}
+	PRECACHE_MODEL( LIGHTNING_BEAM_SPRITE );
 	PRECACHE_SOUND( "debris/zap1.wav" );
 	PRECACHE_SOUND( "debris/zap4.wav" );
 	PRECACHE_SOUND( "weapons/electro4.wav" );
@@ -521,6 +556,11 @@ void CISlave::TraceAttack( entvars_t *pevAttacker, float flDamage, Vector vecDir
 {
 	if( bitsDamageType & DMG_SHOCK )
 		return;
+	if( pev->model && FStrEq( STRING( pev->model ), "models/skeleton_headless.mdl" ) &&
+		ptr->iHitgroup == HITGROUP_HEAD )
+	{
+		ptr->iHitgroup = HITGROUP_GENERIC;
+	}
 
 	CSquadMonster::TraceAttack( pevAttacker, flDamage, vecDir, ptr, bitsDamageType );
 }
@@ -669,14 +709,13 @@ void CISlave::ArmBeam( int side )
 
 	DecalGunshot( &tr, BULLET_PLAYER_MELEE );
 
-	m_pBeam[m_iBeams] = CBeam::BeamCreate( "sprites/lgtning.spr", 30 );
+	m_pBeam[m_iBeams] = CBeam::BeamCreate( LIGHTNING_BEAM_SPRITE, 30 );
 	if( !m_pBeam[m_iBeams] )
 		return;
 
 	m_pBeam[m_iBeams]->PointEntInit( tr.vecEndPos, entindex() );
 	m_pBeam[m_iBeams]->SetEndAttachment( side < 0 ? 2 : 1 );
-	// m_pBeam[m_iBeams]->SetColor( 180, 255, 96 );
-	m_pBeam[m_iBeams]->SetColor( 96, 128, 16 );
+	m_pBeam[m_iBeams]->SetColor( LIGHTNING_BEAM_COLOR_R, LIGHTNING_BEAM_COLOR_G, LIGHTNING_BEAM_COLOR_B );
 	m_pBeam[m_iBeams]->SetBrightness( 64 );
 	m_pBeam[m_iBeams]->SetNoise( 80 );
 	m_pBeam[m_iBeams]->pev->spawnflags |= SF_BEAM_TEMPORARY; // Flag these to be destroyed on save/restore or level transition
@@ -715,13 +754,13 @@ void CISlave::WackBeam( int side, CBaseEntity *pEntity )
 	if( pEntity == NULL )
 		return;
 
-	m_pBeam[m_iBeams] = CBeam::BeamCreate( "sprites/lgtning.spr", 30 );
+	m_pBeam[m_iBeams] = CBeam::BeamCreate( LIGHTNING_BEAM_SPRITE, 30 );
 	if( !m_pBeam[m_iBeams] )
 		return;
 
 	m_pBeam[m_iBeams]->PointEntInit( pEntity->Center(), entindex() );
 	m_pBeam[m_iBeams]->SetEndAttachment( side < 0 ? 2 : 1 );
-	m_pBeam[m_iBeams]->SetColor( 180, 255, 96 );
+	m_pBeam[m_iBeams]->SetColor( LIGHTNING_BEAM_COLOR_R, LIGHTNING_BEAM_COLOR_G, LIGHTNING_BEAM_COLOR_B );
 	m_pBeam[m_iBeams]->SetBrightness( 255 );
 	m_pBeam[m_iBeams]->SetNoise( 80 );
 	m_pBeam[m_iBeams]->pev->spawnflags |= SF_BEAM_TEMPORARY; // Flag these to be destroyed on save/restore or level transition
@@ -746,13 +785,13 @@ void CISlave::ZapBeam( int side )
 	vecAim = vecAim + side * gpGlobals->v_right * RANDOM_FLOAT( 0, deflection ) + gpGlobals->v_up * RANDOM_FLOAT( -deflection, deflection );
 	UTIL_TraceLine( vecSrc, vecSrc + vecAim * 1024, dont_ignore_monsters, ENT( pev ), &tr );
 
-	m_pBeam[m_iBeams] = CBeam::BeamCreate( "sprites/lgtning.spr", 50 );
+	m_pBeam[m_iBeams] = CBeam::BeamCreate( LIGHTNING_BEAM_SPRITE, 50 );
 	if( !m_pBeam[m_iBeams] )
 		return;
 
 	m_pBeam[m_iBeams]->PointEntInit( tr.vecEndPos, entindex() );
 	m_pBeam[m_iBeams]->SetEndAttachment( side < 0 ? 2 : 1 );
-	m_pBeam[m_iBeams]->SetColor( 180, 255, 96 );
+	m_pBeam[m_iBeams]->SetColor( LIGHTNING_BEAM_COLOR_R, LIGHTNING_BEAM_COLOR_G, LIGHTNING_BEAM_COLOR_B );
 	m_pBeam[m_iBeams]->SetBrightness( 255 );
 	m_pBeam[m_iBeams]->SetNoise( 20 );
 	m_pBeam[m_iBeams]->pev->spawnflags |= SF_BEAM_TEMPORARY; // Flag these to be destroyed on save/restore or level transition

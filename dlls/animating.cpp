@@ -241,6 +241,28 @@ int CBaseAnimating::GetBodygroup( int iGroup )
 	return ::GetBodygroup( GET_MODEL_PTR( ENT( pev ) ), pev, iGroup );
 }
 
+int CBaseAnimating::LookupBodygroup( const char *name )
+{
+	return ::LookupBodygroup( GET_MODEL_PTR( ENT( pev ) ), name );
+}
+
+int CBaseAnimating::GetBodygroupCount( int iGroup )
+{
+	return ::GetBodygroupCount( GET_MODEL_PTR( ENT( pev ) ), iGroup );
+}
+
+int CBaseAnimating::SetRandomBodygroup( const char *name )
+{
+	int iGroup = LookupBodygroup( name );
+	int iCount = GetBodygroupCount( iGroup );
+	if( iCount <= 0 )
+		return -1;
+
+	int iValue = RANDOM_LONG( 0, iCount - 1 );
+	SetBodygroup( iGroup, iValue );
+	return iValue;
+}
+
 int CBaseAnimating::ExtractBbox( int sequence, float *mins, float *maxs )
 {
 	return ::ExtractBbox( GET_MODEL_PTR( ENT( pev ) ), sequence, mins, maxs );

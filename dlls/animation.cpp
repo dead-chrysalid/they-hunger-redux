@@ -492,12 +492,12 @@ void SetBodygroup( void *pmodel, entvars_t *pev, int iGroup, int iValue )
 	if( !pstudiohdr )
 		return;
 
-	if( iGroup > pstudiohdr->numbodyparts )
+	if( iGroup < 0 || iGroup >= pstudiohdr->numbodyparts )
 		return;
 
 	mstudiobodyparts_t *pbodypart = (mstudiobodyparts_t *)( (byte *)pstudiohdr + pstudiohdr->bodypartindex ) + iGroup;
 
-	if( iValue >= pbodypart->nummodels )
+	if( iValue < 0 || iValue >= pbodypart->nummodels )
 		return;
 
 	int iCurrent = ( pev->body / pbodypart->base ) % pbodypart->nummodels;
@@ -513,7 +513,7 @@ int GetBodygroup( void *pmodel, entvars_t *pev, int iGroup )
 	if( !pstudiohdr )
 		return 0;
 
-	if( iGroup > pstudiohdr->numbodyparts )
+	if( iGroup < 0 || iGroup >= pstudiohdr->numbodyparts )
 		return 0;
 
 	mstudiobodyparts_t *pbodypart = (mstudiobodyparts_t *)( (byte *)pstudiohdr + pstudiohdr->bodypartindex ) + iGroup;
@@ -524,4 +524,30 @@ int GetBodygroup( void *pmodel, entvars_t *pev, int iGroup )
 	int iCurrent = ( pev->body / pbodypart->base ) % pbodypart->nummodels;
 
 	return iCurrent;
+}
+
+int LookupBodygroup( void *pmodel, const char *name )
+{
+	studiohdr_t *pstudiohdr = (studiohdr_t *)pmodel;
+	if( !pstudiohdr || !name )
+		return -1;
+
+	mstudiobodyparts_t *pbodyparts = (mstudiobodyparts_t *)( (byte *)pstudiohdr + pstudiohdr->bodypartindex );
+	for( int i = 0; i < pstudiohdr->numbodyparts; ++i )
+	{
+		if( stricmp( pbodyparts[i].name, name ) == 0 )
+			return i;
+	}
+
+	return -1;
+}
+
+int GetBodygroupCount( void *pmodel, int iGroup )
+{
+	studiohdr_t *pstudiohdr = (studiohdr_t *)pmodel;
+	if( !pstudiohdr || iGroup < 0 || iGroup >= pstudiohdr->numbodyparts )
+		return 0;
+
+	mstudiobodyparts_t *pbodypart = (mstudiobodyparts_t *)( (byte *)pstudiohdr + pstudiohdr->bodypartindex ) + iGroup;
+	return pbodypart->nummodels;
 }

@@ -55,6 +55,9 @@ public:
 	virtual void AttackSound();
 	void PrescheduleThink();
 	void TraceAttack( entvars_t *pevAttacker, float flDamage, Vector vecDir, TraceResult *ptr, int bitsDamageType );
+	int TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, float flDamage, int bitsDamageType );
+	void Killed( entvars_t *pevAttacker, int iGib );
+	BOOL IsHeartShot( Vector vecDir, TraceResult *ptr );
 	int IRelationship( CBaseEntity *pTarget );
 	void StopTalking();
 	BOOL ShouldSpeak();
@@ -87,5 +90,10 @@ public:
 	float m_flNextSpeakTime;
 	float m_flNextWordTime;
 	int m_iLastWord;
+
+	void ExposeHeart();
+
+	BOOL m_fHeartExposed;
+	BOOL m_fHeartDamagePending;
 };
 #endif // AGRUNT_H

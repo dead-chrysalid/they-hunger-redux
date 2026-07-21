@@ -27,6 +27,7 @@
 #include "weapons.h"
 #include "decals.h"
 #include "soundent.h"
+#include "effects.h"
 
 class CFuncMortarField : public CBaseToggle
 {
@@ -111,7 +112,7 @@ void CFuncMortarField::Precache( void )
 {
 	PRECACHE_SOUND( "weapons/mortar.wav" );
 	PRECACHE_SOUND( "weapons/mortarhit.wav" );
-	PRECACHE_MODEL( "sprites/lgtning.spr" );
+	PRECACHE_MODEL( LIGHTNING_BEAM_SPRITE );
 }
 
 // If connected to a table, then use the table controllers, else hit where the trigger is.
@@ -216,7 +217,7 @@ void CMortar::Spawn()
 
 void CMortar::Precache()
 {
-	m_spriteTexture = PRECACHE_MODEL( "sprites/lgtning.spr" );
+	m_spriteTexture = PRECACHE_MODEL( LIGHTNING_BEAM_SPRITE );
 }
 
 void CMortar::MortarExplode( void )
@@ -237,9 +238,9 @@ void CMortar::MortarExplode( void )
 		WRITE_BYTE( 1 ); // life
 		WRITE_BYTE( 40 );  // width
 		WRITE_BYTE( 0 );   // noise
-		WRITE_BYTE( 255 );   // r, g, b
-		WRITE_BYTE( 160 );   // r, g, b
-		WRITE_BYTE( 100 );   // r, g, b
+		WRITE_BYTE( LIGHTNING_BEAM_COLOR_R );   // r, g, b
+		WRITE_BYTE( LIGHTNING_BEAM_COLOR_G );   // r, g, b
+		WRITE_BYTE( LIGHTNING_BEAM_COLOR_B );   // r, g, b
 		WRITE_BYTE( 128 );	// brightness
 		WRITE_BYTE( 0 );		// speed
 	MESSAGE_END();
@@ -261,9 +262,9 @@ void CMortar::MortarExplode( void )
 		WRITE_BYTE( 2 ); // life
 		WRITE_BYTE( 12 );  // width
 		WRITE_BYTE( 0 );   // noise
-		WRITE_BYTE( 255 );   // r, g, b
-		WRITE_BYTE( 160 );   // r, g, b
-		WRITE_BYTE( 100 );   // r, g, b
+		WRITE_BYTE( LIGHTNING_BEAM_COLOR_R );   // r, g, b
+		WRITE_BYTE( LIGHTNING_BEAM_COLOR_G );   // r, g, b
+		WRITE_BYTE( LIGHTNING_BEAM_COLOR_B );   // r, g, b
 		WRITE_BYTE( 255 );	// brightness
 		WRITE_BYTE( 0 );		// speed
 	MESSAGE_END();

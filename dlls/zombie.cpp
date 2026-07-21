@@ -170,7 +170,18 @@ static BOOL ZombieIsHeadless( const entvars_t *pev )
 	if( !pev->model )
 		return FALSE;
 
-	const char *modelName = STRING( pev->model );
+    const char *modelName = STRING( pev->model );
+    if( FStrEq( modelName, "models/nursezombie_headless.mdl" ) )
+        return TRUE;
+    if( FStrEq( modelName, "models/zombie3_headless.mdl" ) )
+        return TRUE;
+    if( FStrEq( modelName, "models/zombie2_headless.mdl" ) )
+        return TRUE;
+    if( FStrEq( modelName, "models/nurse_headless.mdl" ) )
+        return TRUE;
+    if( FStrEq( modelName, "models/lpzombie_headless.mdl" ) )
+        return TRUE;
+
 	if( !FStrEq( modelName, "models/zombie.mdl" ) && !FStrEq( modelName, "models/zombie_headless.mdl" ) )
 		return FALSE;
 
@@ -210,7 +221,12 @@ void CZombie::Killed( entvars_t *pevAttacker, int iGib )
 	const BOOL headshotByPlayer = !HasMemory( bits_MEMORY_KILLED ) && !ZombieIsHeadless( pev ) &&
 		m_LastHitGroup == HITGROUP_HEAD &&
 		pevAttacker && ( pevAttacker->flags & FL_CLIENT );
-	const BOOL usesDefaultModel = pev->model && FStrEq( STRING( pev->model ), "models/zombie.mdl" );
+    const BOOL usesDefaultModel = pev->model && FStrEq( STRING( pev->model ), "models/zombie.mdl" );
+    const BOOL usesNurseModel = pev->model && FStrEq( STRING( pev->model ), "models/nursezombie.mdl" );
+    const BOOL usesVillagerModel = pev->model && FStrEq( STRING( pev->model ), "models/zombie3.mdl" );
+    const BOOL usesZombie2Model = pev->model && FStrEq( STRING( pev->model ), "models/zombie2.mdl" );
+    const BOOL usesNurseCivilianModel = pev->model && FStrEq( STRING( pev->model ), "models/nurse.mdl" );
+    const BOOL usesLowPolyModel = pev->model && FStrEq( STRING( pev->model ), "models/lpzombie.mdl" );
 
 	if( headshotByPlayer )
 	{
@@ -222,6 +238,46 @@ void CZombie::Killed( entvars_t *pevAttacker, int iGib )
 			pev->body = zombieBody;
 			pev->skin = zombieSkin;
 		}
+        else if( usesNurseModel )
+		{
+			const int nurseBody = pev->body;
+			const int nurseSkin = pev->skin;
+			SET_MODEL( ENT( pev ), "models/nursezombie_headless.mdl" );
+			pev->body = nurseBody;
+            pev->skin = nurseSkin;
+        }
+        else if( usesVillagerModel )
+        {
+            const int villagerBody = pev->body;
+            const int villagerSkin = pev->skin;
+            SET_MODEL( ENT( pev ), "models/zombie3_headless.mdl" );
+            pev->body = villagerBody;
+            pev->skin = villagerSkin;
+        }
+        else if( usesZombie2Model )
+        {
+            const int zombie2Body = pev->body;
+            const int zombie2Skin = pev->skin;
+            SET_MODEL( ENT( pev ), "models/zombie2_headless.mdl" );
+            pev->body = zombie2Body;
+            pev->skin = zombie2Skin;
+        }
+        else if( usesNurseCivilianModel )
+        {
+            const int nurseBody = pev->body;
+            const int nurseSkin = pev->skin;
+            SET_MODEL( ENT( pev ), "models/nurse_headless.mdl" );
+            pev->body = nurseBody;
+            pev->skin = nurseSkin;
+        }
+        else if( usesLowPolyModel )
+        {
+            const int lowPolyBody = pev->body;
+            const int lowPolySkin = pev->skin;
+            SET_MODEL( ENT( pev ), "models/lpzombie_headless.mdl" );
+            pev->body = lowPolyBody;
+            pev->skin = lowPolySkin;
+        }
 
 		CGib::SpawnHeadGib( pev );
 		UTIL_BloodDrips( pev->origin + pev->view_ofs, g_vecAttackDir * -1.0f, m_bloodColor, 80 );
@@ -410,6 +466,16 @@ void CZombie::Precache()
 	PRECACHE_MODEL( modelName );
 	if( FStrEq( modelName, "models/zombie.mdl" ) )
 		PRECACHE_MODEL( "models/zombie_headless.mdl" );
+    else if( FStrEq( modelName, "models/nursezombie.mdl" ) )
+        PRECACHE_MODEL( "models/nursezombie_headless.mdl" );
+    else if( FStrEq( modelName, "models/zombie3.mdl" ) )
+        PRECACHE_MODEL( "models/zombie3_headless.mdl" );
+    else if( FStrEq( modelName, "models/zombie2.mdl" ) )
+        PRECACHE_MODEL( "models/zombie2_headless.mdl" );
+    else if( FStrEq( modelName, "models/nurse.mdl" ) )
+        PRECACHE_MODEL( "models/nurse_headless.mdl" );
+    else if( FStrEq( modelName, "models/lpzombie.mdl" ) )
+        PRECACHE_MODEL( "models/lpzombie_headless.mdl" );
 
 	PRECACHE_SOUND_ARRAY( pAttackHitSounds );
         PRECACHE_SOUND_ARRAY( pAttackMissSounds );

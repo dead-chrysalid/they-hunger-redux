@@ -617,8 +617,18 @@ BOOL CHGrunt::CheckRangeAttack2( float flDot, float flDist )
 //=========================================================
 void CHGrunt::TraceAttack( entvars_t *pevAttacker, float flDamage, Vector vecDir, TraceResult *ptr, int bitsDamageType )
 {
+    const char *modelName = pev->model ? STRING( pev->model ) : "";
+    const BOOL usesHeadlessModel = FStrEq( modelName, "models/hgrunt_headless.mdl" ) ||
+        FStrEq( modelName, "models/zgrunt_headless.mdl" );
+    const BOOL usesBuiltInHeadlessZombie = FBitSet( pev->spawnflags, SF_HGRUNT_ZSOLDIER ) &&
+        FStrEq( modelName, "models/zgrunt.mdl" ) && GetBodygroup( HEAD_GROUP ) == HEAD_GRUNT;
+    if( ( usesHeadlessModel || usesBuiltInHeadlessZombie ) &&
+        ( ptr->iHitgroup == HITGROUP_HEAD || ptr->iHitgroup == 11 ) )
+    {
+        ptr->iHitgroup = HITGROUP_GENERIC;
+	}
 	// check for helmet shot
-	if( ptr->iHitgroup == 11 )
+	else if( ptr->iHitgroup == 11 )
 	{
 		// make sure we're wearing one
 		if( GetBodygroup( HEAD_GROUP ) == HEAD_GRUNT && ( bitsDamageType & (DMG_BULLET | DMG_SLASH | DMG_BLAST | DMG_CLUB ) ) )
@@ -651,6 +661,16 @@ int CHGrunt::TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, float 
 
 void CHGrunt::Killed( entvars_t *pevAttacker, int iGib )
 {
+    const char *modelName = pev->model ? STRING( pev->model ) : "";
+    const BOOL usesHumanSoldierModel = FStrEq( modelName, "models/hgrunt.mdl" );
+    const BOOL usesZombieSoldierModel = FStrEq( modelName, "models/zgrunt.mdl" );
+    const BOOL usesBuiltInHeadlessZombie = usesZombieSoldierModel &&
+        FBitSet( pev->spawnflags, SF_HGRUNT_ZSOLDIER ) && GetBodygroup( HEAD_GROUP ) == HEAD_GRUNT;
+    const BOOL headshotSoldier = !HasMemory( bits_MEMORY_KILLED ) &&
+        ( usesHumanSoldierModel || usesZombieSoldierModel ) && !usesBuiltInHeadlessZombie &&
+        m_LastHitGroup == HITGROUP_HEAD &&
+        pevAttacker && ( pevAttacker->flags & FL_CLIENT );
+
 	//
 	// If a grunt is killed while using a parachute, update
 	// bodygroup to make it invisible.
@@ -659,6 +679,23 @@ void CHGrunt::Killed( entvars_t *pevAttacker, int iGib )
 	{
 		SetBodygroup( PARACHUTE_GROUP, PARACHUTE_OFF );
 	}
+
+    if( headshotSoldier )
+    {
+        // Each head bodygroup in these models is actually a complete character.
+        // Switch to a parallel model and retain the encoded character, weapon,
+        // skin, and parachute choices instead of selecting zgrunt's default body.
+        const int soldierBody = pev->body;
+        const int soldierSkin = pev->skin;
+        SET_MODEL( ENT( pev ), usesZombieSoldierModel ?
+            "models/zgrunt_headless.mdl" : "models/hgrunt_headless.mdl" );
+        pev->body = soldierBody;
+        pev->skin = soldierSkin;
+
+        CGib::SpawnHeadGib( pev );
+		UTIL_BloodDrips( pev->origin + pev->view_ofs, g_vecAttackDir * -1.0f, m_bloodColor, 80 );
+		UTIL_KillEffect( CBaseEntity::Instance( pevAttacker ) );
+    }
 
 	CSquadMonster::Killed( pevAttacker, iGib );
 }
@@ -1108,8 +1145,12 @@ void CHGrunt::Precache()
 			// Pick regular grunt model.
 			pev->model = MAKE_STRING( "models/hgrunt.mdl" );
 		}
-	}
-	PRECACHE_MODEL( STRING( pev->model ) );
+    }
+    PRECACHE_MODEL( STRING( pev->model ) );
+    if( FStrEq( STRING( pev->model ), "models/hgrunt.mdl" ) )
+        PRECACHE_MODEL( "models/hgrunt_headless.mdl" );
+    else if( FStrEq( STRING( pev->model ), "models/zgrunt.mdl" ) )
+        PRECACHE_MODEL( "models/zgrunt_headless.mdl" );
 
 	PRECACHE_SOUND( "hgrunt/gr_mgun1.wav" );
 	PRECACHE_SOUND( "hgrunt/gr_mgun2.wav" );

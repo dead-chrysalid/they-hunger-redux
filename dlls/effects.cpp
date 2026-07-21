@@ -223,7 +223,10 @@ CBeam *CBeam::BeamCreate( const char *pSpriteName, int width )
 void CBeam::BeamInit( const char *pSpriteName, int width )
 {
 	pev->flags |= FL_CUSTOMENTITY;
-	SetColor( 255, 255, 255 );
+	if( FStrEq( pSpriteName, LIGHTNING_BEAM_SPRITE ) )
+		SetColor( LIGHTNING_BEAM_COLOR_R, LIGHTNING_BEAM_COLOR_G, LIGHTNING_BEAM_COLOR_B );
+	else
+		SetColor( 255, 255, 255 );
 	SetBrightness( 255 );
 	SetNoise( 0 );
 	SetFrame( 0 );
@@ -444,6 +447,8 @@ void CLightning::Spawn( void )
 	}
 	pev->solid = SOLID_NOT;							// Remove model & collisions
 	Precache();
+	if( FStrEq( STRING( m_iszSpriteName ), LIGHTNING_BEAM_SPRITE ) )
+		SetColor( LIGHTNING_BEAM_COLOR_R, LIGHTNING_BEAM_COLOR_G, LIGHTNING_BEAM_COLOR_B );
 
 	pev->dmgtime = gpGlobals->time;
 
@@ -1562,7 +1567,7 @@ void CTestEffect::Spawn( void )
 
 void CTestEffect::Precache( void )
 {
-	PRECACHE_MODEL( "sprites/lgtning.spr" );
+	PRECACHE_MODEL( LIGHTNING_BEAM_SPRITE );
 }
 
 void CTestEffect::TestThink( void )
@@ -1572,7 +1577,7 @@ void CTestEffect::TestThink( void )
 
 	if( m_iBeam < 24 )
 	{
-		CBeam *pbeam = CBeam::BeamCreate( "sprites/lgtning.spr", 100 );
+		CBeam *pbeam = CBeam::BeamCreate( LIGHTNING_BEAM_SPRITE, 100 );
 
 		TraceResult tr;
 
@@ -1582,8 +1587,7 @@ void CTestEffect::TestThink( void )
 		UTIL_TraceLine( vecSrc, vecSrc + vecDir * 128, ignore_monsters, ENT( pev ), &tr );
 
 		pbeam->PointsInit( vecSrc, tr.vecEndPos );
-		// pbeam->SetColor( 80, 100, 255 );
-		pbeam->SetColor( 255, 180, 100 );
+		pbeam->SetColor( LIGHTNING_BEAM_COLOR_R, LIGHTNING_BEAM_COLOR_G, LIGHTNING_BEAM_COLOR_B );
 		pbeam->SetWidth( 100 );
 		pbeam->SetScrollRate( 12 );
 		

@@ -144,7 +144,7 @@ void CEinarBabyKelly::Precache()
 	int i;
 
 	PRECACHE_MODEL( pev->model ? STRING( pev->model ) : "models/babykelly.mdl" );
-	PRECACHE_MODEL( "sprites/lgtning.spr" );
+	PRECACHE_MODEL( LIGHTNING_BEAM_SPRITE );
 	PRECACHE_SOUND( "debris/zap1.wav" );
 	PRECACHE_SOUND( "debris/zap4.wav" );
 	PRECACHE_SOUND( "weapons/electro4.wav" );

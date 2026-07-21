@@ -94,6 +94,8 @@ public:
 	void SonicAttack( void );
 	void PrescheduleThink( void );
 	void SetActivity( Activity NewActivity );
+	void TraceAttack( entvars_t *pevAttacker, float flDamage, Vector vecDir, TraceResult *ptr, int bitsDamageType );
+	void Killed( entvars_t *pevAttacker, int iGib );
 	void WriteBeamColor( void );
 	BOOL CheckRangeAttack1( float flDot, float flDist );
 	BOOL FValidateHintType( short sHint );
@@ -327,7 +329,7 @@ void CHoundeye::Spawn()
 {
 	Precache();
 
-	SET_MODEL( ENT( pev ), "models/houndeye.mdl" );
+	SET_MODEL( ENT( pev ), "models/houndeye_killfx.mdl" );
 	UTIL_SetSize( pev, Vector( -16, -16, 0 ), Vector( 16, 16, 36 ) );
 
 	pev->solid		= SOLID_SLIDEBOX;
@@ -350,7 +352,8 @@ void CHoundeye::Spawn()
 //=========================================================
 void CHoundeye::Precache()
 {
-	PRECACHE_MODEL( "models/houndeye.mdl" );
+	PRECACHE_MODEL( "models/houndeye_killfx.mdl" );
+	PRECACHE_MODEL( "models/houndeye_headless.mdl" );
 
 	PRECACHE_SOUND( "houndeye/rex_bite1.wav" );
 	PRECACHE_SOUND( "houndeye/rex_bite2.wav" );
@@ -389,6 +392,37 @@ void CHoundeye::Precache()
 
 		m_iSpriteTexture = PRECACHE_MODEL( "sprites/shockwave.spr" );
 	}
+}
+
+void CHoundeye::TraceAttack( entvars_t *pevAttacker, float flDamage, Vector vecDir, TraceResult *ptr, int bitsDamageType )
+{
+	if( pev->model && FStrEq( STRING( pev->model ), "models/houndeye_headless.mdl" ) &&
+		ptr->iHitgroup == HITGROUP_HEAD )
+	{
+		ptr->iHitgroup = HITGROUP_GENERIC;
+	}
+
+	CSquadMonster::TraceAttack( pevAttacker, flDamage, vecDir, ptr, bitsDamageType );
+}
+
+void CHoundeye::Killed( entvars_t *pevAttacker, int iGib )
+{
+	const BOOL usesKillFxModel = pev->model && FStrEq( STRING( pev->model ), "models/houndeye_killfx.mdl" );
+	const BOOL headshotByPlayer = !HasMemory( bits_MEMORY_KILLED ) && usesKillFxModel &&
+		m_LastHitGroup == HITGROUP_HEAD && pevAttacker && ( pevAttacker->flags & FL_CLIENT );
+
+	if( headshotByPlayer )
+	{
+		const int dogSkin = pev->skin;
+		SET_MODEL( ENT( pev ), "models/houndeye_headless.mdl" );
+		pev->skin = dogSkin;
+
+		// The dog gets a fitted flesh stump and blood burst, never a human skull.
+		UTIL_BloodDrips( pev->origin + pev->view_ofs, g_vecAttackDir * -1.0f, m_bloodColor, 80 );
+		UTIL_KillEffect( CBaseEntity::Instance( pevAttacker ) );
+	}
+
+	CSquadMonster::Killed( pevAttacker, iGib );
 }
 
 //=========================================================

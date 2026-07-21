@@ -17,6 +17,7 @@
 //=========================================================
 
 #include	"agrunt.h"
+#include	"game.h"
 
 //=========================================================
 // monster-specific schedule types
@@ -24,7 +25,8 @@
 enum
 {
 	SCHED_AGRUNT_SUPPRESS = LAST_COMMON_SCHEDULE + 1,
-	SCHED_AGRUNT_THREAT_DISPLAY
+	SCHED_AGRUNT_THREAT_DISPLAY,
+	SCHED_ZORK_HEART_REVEAL
 };
 
 //=========================================================
@@ -37,6 +39,12 @@ enum
 };
 
 int iAgruntMuzzleFlash;
+
+#define ZORK_MODEL "models/agrunt.mdl"
+#define ZORK_BODY_NORMAL 0
+#define ZORK_BODY_HURT_HEART 1
+#define ZORK_BODY_HURT_EMPTY 2
+#define ZORK_HEART_BONE 23
 
 //=========================================================
 // Monster's Anim Events Go Here
@@ -70,6 +78,8 @@ TYPEDESCRIPTION	CAGrunt::m_SaveData[] =
 	DEFINE_FIELD( CAGrunt, m_flNextSpeakTime, FIELD_TIME ),
 	DEFINE_FIELD( CAGrunt, m_flNextWordTime, FIELD_TIME ),
 	DEFINE_FIELD( CAGrunt, m_iLastWord, FIELD_INTEGER ),
+	DEFINE_FIELD( CAGrunt, m_fHeartExposed, FIELD_BOOLEAN ),
+	DEFINE_FIELD( CAGrunt, m_fHeartDamagePending, FIELD_BOOLEAN ),
 };
 
 IMPLEMENT_SAVERESTORE( CAGrunt, CSquadMonster )
@@ -146,54 +156,135 @@ int CAGrunt::ISoundMask( void )
 //=========================================================
 // TraceAttack
 //=========================================================
+BOOL CAGrunt::IsHeartShot( Vector vecDir, TraceResult *ptr )
+{
+	if( !m_fHeartExposed )
+		return FALSE;
+
+	vecDir = vecDir.Normalize();
+	Vector vecFacing;
+	UTIL_MakeVectorsPrivate( pev->angles, vecFacing, NULL, NULL );
+	if( DotProduct( vecDir, vecFacing ) > 0.35f )
+		return FALSE; // The exposed heart cannot be shot through Zork's back.
+
+	if( ptr->iHitgroup == HITGROUP_HEAD )
+		return TRUE;
+
+	// GoldSrc returns the first surface of the large animated torso hitboxes,
+	// which can hide the smaller heart box even after the surrounding Spine2
+	// box is split. Promote a torso impact when its bullet ray actually passes
+	// through the visible heart. This preserves the normal body hitboxes while
+	// making the weakpoint reliable in every animation.
+	Vector vecHeartOrigin, vecHeartAngles;
+	GetBonePosition( ZORK_HEART_BONE, vecHeartOrigin, vecHeartAngles );
+	const float flAlongRay = DotProduct( vecHeartOrigin - ptr->vecEndPos, vecDir );
+	if( flAlongRay < -2.0f || flAlongRay > 48.0f )
+		return FALSE;
+
+	float flRadius = sv_zork_heart_hit_radius.value;
+	if( flRadius < 1.0f )
+		flRadius = 1.0f;
+	else if( flRadius > 16.0f )
+		flRadius = 16.0f;
+
+	const Vector vecClosest = ptr->vecEndPos + vecDir * flAlongRay;
+	const Vector vecMiss = vecClosest - vecHeartOrigin;
+	return DotProduct( vecMiss, vecMiss ) <= flRadius * flRadius;
+}
+
 void CAGrunt::TraceAttack( entvars_t *pevAttacker, float flDamage, Vector vecDir, TraceResult *ptr, int bitsDamageType )
 {
-	if( ptr->iHitgroup == 10 && ( bitsDamageType & ( DMG_BULLET | DMG_SLASH | DMG_CLUB ) ) )
+	if( !IsHeartShot( vecDir, ptr ) )
 	{
-		// hit armor
-		if( pev->dmgtime != gpGlobals->time || ( RANDOM_LONG( 0, 10 ) < 1 ) )
-		{
-			UTIL_Ricochet( ptr->vecEndPos, RANDOM_FLOAT( 1.0f, 2.0f ) );
-			pev->dmgtime = gpGlobals->time;
-		}
+		// The literal head is never a Zork weakpoint. In the integrated model,
+		// the only head-group hitbox belongs to the heart bone.
+		if( ptr->iHitgroup == HITGROUP_HEAD )
+			ptr->iHitgroup = HITGROUP_GENERIC;
 
-		if( RANDOM_LONG( 0, 1 ) == 0 )
-		{
-			Vector vecTracerDir = vecDir;
-
-			vecTracerDir.x += RANDOM_FLOAT( -0.3f, 0.3f );
-			vecTracerDir.y += RANDOM_FLOAT( -0.3f, 0.3f );
-			vecTracerDir.z += RANDOM_FLOAT( -0.3f, 0.3f );
-
-			vecTracerDir = vecTracerDir * -512.0f;
-
-			Vector vecTracerEnd = ptr->vecEndPos + vecTracerDir;
-
-			MESSAGE_BEGIN( MSG_PVS, SVC_TEMPENTITY, ptr->vecEndPos );
-			WRITE_BYTE( TE_TRACER );
-				WRITE_COORD( ptr->vecEndPos.x );
-				WRITE_COORD( ptr->vecEndPos.y );
-				WRITE_COORD( ptr->vecEndPos.z );
-
-				WRITE_COORD( vecTracerEnd.x );
-				WRITE_COORD( vecTracerEnd.y );
-				WRITE_COORD( vecTracerEnd.z );
-			MESSAGE_END();
-		}
-
-		flDamage -= 20.0f;
-		if( flDamage <= 0.0f )
-			flDamage = 0.1f;// don't hurt the monster much, but allow bits_COND_LIGHT_DAMAGE to be generated
-	}
-	else
-	{
-		SpawnBlood( ptr->vecEndPos, BloodColor(), flDamage );// a little surface blood.
-		TraceBleed( flDamage, vecDir, ptr, bitsDamageType );
+		CSquadMonster::TraceAttack( pevAttacker, flDamage, vecDir, ptr, bitsDamageType );
+		if( m_fHeartDamagePending )
+			m_LastHitGroup = HITGROUP_HEAD;
+		return;
 	}
 
+	m_fHeartDamagePending = TRUE;
+	m_LastHitGroup = HITGROUP_HEAD;
+	flDamage *= sv_zork_heart_damage_scale.value > 0.0f ? sv_zork_heart_damage_scale.value : 0.0f;
+	SpawnBlood( ptr->vecEndPos, BloodColor(), flDamage );
+	TraceBleed( flDamage, vecDir, ptr, bitsDamageType );
 	AddMultiDamage( pevAttacker, this, flDamage, bitsDamageType );
 }
 
+int CAGrunt::TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, float flDamage, int bitsDamageType )
+{
+	float flHurtFraction = sv_zork_hurt_fraction.value;
+	if( flHurtFraction < 0.05f )
+		flHurtFraction = 0.05f;
+	else if( flHurtFraction > 0.95f )
+		flHurtFraction = 0.95f;
+
+	const float flHurtHealth = pev->max_health * flHurtFraction;
+	if( !m_fHeartExposed && pev->max_health > 0.0f )
+	{
+		if( pev->health <= flHurtHealth + 0.01f )
+		{
+			ExposeHeart();
+		}
+		else if( flDamage > 0.0f && pev->health - flDamage < flHurtHealth )
+		{
+			// The first phase cannot be skipped by one oversized hit.  Overflow
+			// is discarded so the player gets a clean chance to read the heart.
+			flDamage = pev->health - flHurtHealth;
+		}
+	}
+
+	const int iResult = CSquadMonster::TakeDamage( pevInflictor, pevAttacker, flDamage, bitsDamageType );
+	if( !m_fHeartExposed && IsAlive() && pev->health <= flHurtHealth + 0.01f )
+		ExposeHeart();
+
+	// TraceAttack and TakeDamage are paired through the multidamage system.
+	// Clearing here prevents a later blast from inheriting a heart hit.
+	m_fHeartDamagePending = FALSE;
+	return iResult;
+}
+
+void CAGrunt::ExposeHeart()
+{
+	if( m_fHeartExposed )
+		return;
+
+	m_fHeartExposed = TRUE;
+	SetBodygroup( 0, ZORK_BODY_HURT_HEART );
+
+	Vector vecHeartOrigin, vecHeartAngles, vecFacing;
+	GetBonePosition( ZORK_HEART_BONE, vecHeartOrigin, vecHeartAngles );
+	UTIL_MakeVectorsPrivate( pev->angles, vecFacing, NULL, NULL );
+	UTIL_BloodDrips( vecHeartOrigin, vecFacing, m_bloodColor, 255 );
+
+	// Play the full large-flinch sequence as an uninterruptible one-shot reveal.
+	ChangeSchedule( GetScheduleOfType( SCHED_ZORK_HEART_REVEAL ) );
+}
+
+void CAGrunt::Killed( entvars_t *pevAttacker, int iGib )
+{
+	const BOOL fHeartKill = !HasMemory( bits_MEMORY_KILLED ) && m_fHeartExposed &&
+		m_fHeartDamagePending;
+	const BOOL fHeartKillByPlayer = fHeartKill && pevAttacker && ( pevAttacker->flags & FL_CLIENT );
+
+	if( fHeartKill )
+	{
+		Vector vecHeartOrigin, vecHeartAngles;
+		GetBonePosition( ZORK_HEART_BONE, vecHeartOrigin, vecHeartAngles );
+		SetBodygroup( 0, ZORK_BODY_HURT_EMPTY );
+
+		UTIL_BloodDrips( vecHeartOrigin, g_vecAttackDir * -1.0f, m_bloodColor, 255 );
+	}
+
+	if( fHeartKillByPlayer )
+		UTIL_KillEffect( CBaseEntity::Instance( pevAttacker ) );
+
+	CSquadMonster::Killed( pevAttacker, iGib );
+}
 //=========================================================
 // StopTalking - won't speak again for 10-20 seconds.
 //=========================================================
@@ -557,7 +648,8 @@ void CAGrunt::Spawn()
 {
 	Precache();
 
-	SET_MODEL( ENT( pev ), "models/agrunt.mdl" );
+	SET_MODEL( ENT( pev ), ZORK_MODEL );
+	SetBodygroup( 0, ZORK_BODY_NORMAL );
 	UTIL_SetSize( pev, Vector( -32.0f, -32.0f, 0.0f ), Vector( 32.0f, 32.0f, 64.0f ) );
 
 	pev->solid = SOLID_SLIDEBOX;
@@ -565,15 +657,19 @@ void CAGrunt::Spawn()
 	m_bloodColor = BLOOD_COLOR_RED;
 	pev->effects = 0;
 	if( !pev->health )
-		pev->health = gSkillData.agruntHealth;
-	m_flFieldOfView = 0.2f;// indicates the width of this monster's forward view cone ( as a dotproduct result )
-	pev->health = gSkillData.agruntHealth;
+	{
+		const float flHealthScale = sv_zork_health_scale.value > 0.0f ? sv_zork_health_scale.value : 1.0f;
+		pev->health = gSkillData.agruntHealth * flHealthScale;
+	}
+	pev->max_health = pev->health;
 	m_flFieldOfView = 0.2f;// indicates the width of this monster's forward view cone ( as a dotproduct result )
 	m_MonsterState = MONSTERSTATE_NONE;
 	m_afCapability = 0;
 	m_afCapability |= bits_CAP_SQUAD;
 
 	m_HackedGunPos = Vector( 24.0f, 64.0f, 48.0f );
+	m_fHeartExposed = FALSE;
+	m_fHeartDamagePending = FALSE;
 
 	//m_flNextSpeakTime = m_flNextWordTime = gpGlobals->time + 10 + RANDOM_LONG( 0, 10 );
 
@@ -585,7 +681,7 @@ void CAGrunt::Spawn()
 //=========================================================
 void CAGrunt::Precache()
 {
-	PRECACHE_MODEL( "models/agrunt.mdl" );
+	PRECACHE_MODEL( ZORK_MODEL );
 
 	PRECACHE_SOUND_ARRAY( pAttackHitSounds );
         PRECACHE_SOUND_ARRAY( pAttackMissSounds );
@@ -885,6 +981,27 @@ Schedule_t slAGruntThreatDisplay[] =
 	},
 };
 
+//=========================================================
+// Zork heart reveal: the bodygroup changes immediately, then the monster
+// commits to one large stagger before resuming combat.
+//=========================================================
+Task_t tlZorkHeartReveal[] =
+{
+	{ TASK_STOP_MOVING, 0.0f },
+	{ TASK_PLAY_SEQUENCE, (float)ACT_BIG_FLINCH },
+};
+
+Schedule_t slZorkHeartReveal[] =
+{
+	{
+		tlZorkHeartReveal,
+		ARRAYSIZE( tlZorkHeartReveal ),
+		0,
+		0,
+		"ZorkHeartReveal"
+	},
+};
+
 DEFINE_CUSTOM_SCHEDULES( CAGrunt )
 {
 	slAGruntFail,
@@ -896,6 +1013,7 @@ DEFINE_CUSTOM_SCHEDULES( CAGrunt )
 	slAGruntTakeCoverFromEnemy,
 	slAGruntVictoryDance,
 	slAGruntThreatDisplay,
+	slZorkHeartReveal,
 };
 
 IMPLEMENT_CUSTOM_SCHEDULES( CAGrunt, CSquadMonster )
@@ -1164,6 +1282,9 @@ Schedule_t *CAGrunt::GetScheduleOfType( int Type )
 		break;
 	case SCHED_AGRUNT_SUPPRESS:
 		return &slAGruntSuppress[0];
+		break;
+	case SCHED_ZORK_HEART_REVEAL:
+		return &slZorkHeartReveal[0];
 		break;
 	case SCHED_STANDOFF:
 		return &slAGruntStandoff[0];

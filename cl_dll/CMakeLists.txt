@@ -218,14 +218,6 @@ set_target_postfix(${CLDLL_LIBRARY})
 
 set_property(TARGET ${CLDLL_LIBRARY} PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
-if(WIN32)
-	set_property(TARGET ${CLDLL_LIBRARY} PROPERTY RUNTIME_OUTPUT_DIRECTORY "D:/Games/Xash3d/StillHunger/cl_dlls")
-	set_property(TARGET ${CLDLL_LIBRARY} PROPERTY RUNTIME_OUTPUT_DIRECTORY_DEBUG "D:/Games/Xash3d/StillHunger/cl_dlls")
-	set_property(TARGET ${CLDLL_LIBRARY} PROPERTY RUNTIME_OUTPUT_DIRECTORY_RELEASE "D:/Games/Xash3d/StillHunger/cl_dlls")
-	set_property(TARGET ${CLDLL_LIBRARY} PROPERTY RUNTIME_OUTPUT_DIRECTORY_RELWITHDEBINFO "D:/Games/Xash3d/StillHunger/cl_dlls")
-	set_property(TARGET ${CLDLL_LIBRARY} PROPERTY RUNTIME_OUTPUT_DIRECTORY_MINSIZEREL "D:/Games/Xash3d/StillHunger/cl_dlls")
-endif()
-
 if(EXISTS "${CMAKE_SOURCE_DIR}/sprites")
 	add_custom_command(TARGET ${CLDLL_LIBRARY}
 		POST_BUILD

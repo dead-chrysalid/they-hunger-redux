@@ -108,7 +108,7 @@ void CApache::Precache( void )
 
 	PRECACHE_SOUND( "turret/tu_fire1.wav" );
 
-	PRECACHE_MODEL( "sprites/lgtning.spr" );
+	PRECACHE_MODEL( LIGHTNING_BEAM_SPRITE );
 
 	m_iExplode = PRECACHE_MODEL( "sprites/fexplo.spr" );
 	m_iBodyGibs = PRECACHE_MODEL( "models/metalplategibs_green.mdl" );
@@ -782,10 +782,10 @@ BOOL CApache::FireGun()
 
 		if( !m_pBeam )
 		{
-			m_pBeam = CBeam::BeamCreate( "sprites/lgtning.spr", 80 );
+			m_pBeam = CBeam::BeamCreate( LIGHTNING_BEAM_SPRITE, 80 );
 			m_pBeam->PointEntInit( pev->origin, entindex() );
 			m_pBeam->SetEndAttachment( 1 );
-			m_pBeam->SetColor( 255, 180, 96 );
+			m_pBeam->SetColor( LIGHTNING_BEAM_COLOR_R, LIGHTNING_BEAM_COLOR_G, LIGHTNING_BEAM_COLOR_B );
 			m_pBeam->SetBrightness( 192 );
 		}
 
