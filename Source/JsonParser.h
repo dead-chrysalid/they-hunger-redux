@@ -44,42 +44,70 @@ struct LibraryConfig
 
 
 
-struct TextureMeta
+// Authored texture values. Optional fields are important: absence means
+// "inherit" for a per-map entry and "renderer default" for a global entry.
+struct TextureMetaConfig
 {
     constexpr static int Version{ 0 };
     constexpr static int RequiredVersion{ 0 };
 
     std::string textureName = {};
 
+    std::optional< bool > forceIgnore;
+    std::optional< bool > forceIgnoreIfRasterized;
+
+    std::optional< bool > forceAlphaTest;
+    std::optional< bool > forceTranslucent;
+    std::optional< bool > forceOpaque;
+
+    std::optional< bool > forceGenerateNormals;
+    std::optional< bool > forceExactNormals;
+
+    std::optional< bool > isMirror;
+    std::optional< bool > isWater;
+    std::optional< bool > isWaterIfTranslucent;
+    std::optional< bool > isGlass;
+    std::optional< bool > isGlassIfTranslucent;
+    std::optional< bool > isAcid;
+
+    std::optional< bool > isGlassIfSmooth;
+    std::optional< bool > isMirrorIfSmooth;
+
+    std::optional< bool > isThinMedia;
+
+    std::optional< float > metallicDefault;
+    std::optional< float > roughnessDefault;
+    std::optional< float > emissiveMult;
+
+    std::optional< float >                    attachedLightIntensity;
+    std::optional< std::array< uint8_t, 3 > > attachedLightColor;
+    std::optional< bool >                     attachedLightEvenOnDynamic;
+};
+
+struct TextureMeta
+{
     bool forceIgnore             = false;
     bool forceIgnoreIfRasterized = false;
-
-    bool forceAlphaTest   = false;
-    bool forceTranslucent = false;
-    bool forceOpaque      = false;
-
-    bool forceGenerateNormals = false;
-    bool forceExactNormals    = false;
-
-    bool isMirror             = false;
-    bool isWater              = false;
-    bool isWaterIfTranslucent = false;
-    bool isGlass              = false;
-    bool isGlassIfTranslucent = false;
-    bool isAcid               = false;
-
-    bool isGlassIfSmooth  = false;
-    bool isMirrorIfSmooth = false;
-
-    bool isThinMedia = false;
-
-    float metallicDefault  = 0.0f;
-    float roughnessDefault = 1.0f;
-    float emissiveMult     = 0.0f;
-
-    float                    attachedLightIntensity     = 0.0f;
-    std::array< uint8_t, 3 > attachedLightColor         = { { 255, 255, 255 } };
-    bool                     attachedLightEvenOnDynamic = false;
+    bool forceAlphaTest          = false;
+    bool forceTranslucent        = false;
+    bool forceOpaque             = false;
+    bool forceGenerateNormals    = false;
+    bool forceExactNormals       = false;
+    bool isMirror                = false;
+    bool isWater                 = false;
+    bool isWaterIfTranslucent    = false;
+    bool isGlass                 = false;
+    bool isGlassIfTranslucent    = false;
+    bool isAcid                  = false;
+    bool isGlassIfSmooth         = false;
+    bool isMirrorIfSmooth        = false;
+    bool isThinMedia             = false;
+    float metallicDefault        = 0.0f;
+    float roughnessDefault       = 1.0f;
+    float emissiveMult           = 0.0f;
+    float attachedLightIntensity = 0.0f;
+    std::array< uint8_t, 3 > attachedLightColor{ { 255, 255, 255 } };
+    bool attachedLightEvenOnDynamic = false;
 };
 
 struct TextureMetaArray
@@ -87,7 +115,7 @@ struct TextureMetaArray
     constexpr static int Version{ 0 };
     constexpr static int RequiredVersion{ 0 };
 
-    std::vector< TextureMeta > array;
+    std::vector< TextureMetaConfig > array;
 };
 
 
@@ -131,6 +159,29 @@ struct PrimitiveExtraInfo
     int isThinMedia     = 0;
 };
 
+struct EditorGltfLight
+{
+    std::string rt_editor_id;
+    std::string name;
+    std::string type;
+    std::array< float, 3 > position{ 0, 0, 0 };
+    std::array< float, 3 > direction{ 0, 0, -1 };
+    std::array< uint8_t, 3 > color{ 255, 255, 255 };
+    float intensity{ 100.0f };
+    float innerConeAngle{ 0.0f };
+    float outerConeAngle{ 0.7853982f };
+    float rt_source_radius{ 0.05f };
+    float rt_angular_diameter_degrees{ 0.5f };
+    int lightstyle{ 0 };
+    bool isVolumetric{ false };
+};
+
+struct EditorGltfData
+{
+    bool rt_suppress_original_lights{ false };
+    std::vector< EditorGltfLight > rt_editor_lights;
+};
+
 
 
 namespace json_parser
@@ -149,6 +200,9 @@ namespace json_parser
         auto ReadLightExtraInfo( const std::string_view& data ) -> RgLightExtraInfo;
 
         auto ReadPrimitiveExtraInfo( const std::string_view& data ) -> PrimitiveExtraInfo;
+
+        auto ReadEditorGltfData( const std::filesystem::path& path )
+            -> std::optional< EditorGltfData >;
     }
 
 
@@ -194,6 +248,11 @@ namespace json_parser
 
 
     std::string MakeJsonString( const RgLightExtraInfo& info );
+
+    inline auto ReadEditorGltf( const std::filesystem::path& path )
+    {
+        return detail::ReadEditorGltfData( path );
+    }
 }
 
 }

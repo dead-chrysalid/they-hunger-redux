@@ -31,6 +31,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <cctype>
 #include <optional>
 
 
@@ -64,6 +65,97 @@ JSON_TYPE_END;
 
 namespace
 {
+// The pinned Glaze version can propagate an enclosing array's whitespace state
+// into object members. It then rejects otherwise valid whitespace (or JSONC
+// comments) between ':' and a member value. Normalize only the in-memory parse
+// copy; the token-aware editor document still preserves the original bytes.
+std::string NormalizeObjectValueSpacing( std::string_view input )
+{
+    std::string result;
+    result.reserve( input.size() );
+    bool inString = false;
+    bool escaped = false;
+    bool inLineComment = false;
+    bool inBlockComment = false;
+
+    for( size_t i = 0; i < input.size(); )
+    {
+        const char c = input[ i ];
+        result.push_back( c );
+        ++i;
+
+        if( inLineComment )
+        {
+            inLineComment = c != '\n';
+            continue;
+        }
+        if( inBlockComment )
+        {
+            if( c == '*' && i < input.size() && input[ i ] == '/' )
+            {
+                result.push_back( input[ i++ ] );
+                inBlockComment = false;
+            }
+            continue;
+        }
+        if( inString )
+        {
+            if( escaped )
+                escaped = false;
+            else if( c == '\\' )
+                escaped = true;
+            else if( c == '"' )
+                inString = false;
+            continue;
+        }
+
+        if( c == '"' )
+        {
+            inString = true;
+            continue;
+        }
+        if( c == '/' && i < input.size() && input[ i ] == '/' )
+        {
+            result.push_back( input[ i++ ] );
+            inLineComment = true;
+            continue;
+        }
+        if( c == '/' && i < input.size() && input[ i ] == '*' )
+        {
+            result.push_back( input[ i++ ] );
+            inBlockComment = true;
+            continue;
+        }
+        if( c != ':' )
+            continue;
+
+        for( ;; )
+        {
+            while( i < input.size() && std::isspace( static_cast< unsigned char >( input[ i ] ) ) )
+                ++i;
+
+            if( i + 1 < input.size() && input[ i ] == '/' && input[ i + 1 ] == '/' )
+            {
+                i += 2;
+                while( i < input.size() && input[ i ] != '\n' )
+                    ++i;
+                continue;
+            }
+            if( i + 1 < input.size() && input[ i ] == '/' && input[ i + 1 ] == '*' )
+            {
+                i += 2;
+                while( i + 1 < input.size() && !( input[ i ] == '*' && input[ i + 1 ] == '/' ) )
+                    ++i;
+                i = std::min( i + 2, input.size() );
+                continue;
+            }
+            break;
+        }
+    }
+
+    return result;
+}
+
 template< typename T, bool NoException = false >
 T ReadJson( const std::string& buffer )
 {
@@ -141,7 +233,7 @@ std::optional< T > LoadFileAs( const std::filesystem::path& path )
 
 
 // clang-format off
-JSON_TYPE( RTGL1::TextureMeta )
+JSON_TYPE( RTGL1::TextureMetaConfig )
       "textureName", &T::textureName
     , "forceIgnore", &T::forceIgnore
     , "forceIgnoreIfRasterized", &T::forceIgnoreIfRasterized
@@ -321,4 +413,67 @@ std::string RTGL1::json_parser::MakeJsonString( const RgLightExtraInfo& info )
     }
 
     return {};
+}
+
+// clang-format off
+JSON_TYPE( RTGL1::EditorGltfLight )
+      "rt_editor_id", &T::rt_editor_id
+    , "name", &T::name
+    , "type", &T::type
+    , "position", &T::position
+    , "direction", &T::direction
+    , "color", &T::color
+    , "intensity", &T::intensity
+    , "innerConeAngle", &T::innerConeAngle
+    , "outerConeAngle", &T::outerConeAngle
+    , "rt_source_radius", &T::rt_source_radius
+    , "rt_angular_diameter_degrees", &T::rt_angular_diameter_degrees
+    , "lightstyle", &T::lightstyle
+    , "isVolumetric", &T::isVolumetric
+JSON_TYPE_END;
+JSON_TYPE( RTGL1::EditorGltfData )
+      "rt_suppress_original_lights", &T::rt_suppress_original_lights
+    , "rt_editor_lights", &T::rt_editor_lights
+JSON_TYPE_END;
+struct EditorGltfRoot
+{
+    RTGL1::EditorGltfData extras;
+    bool rt_suppress_original_lights{ false };
+    std::vector< RTGL1::EditorGltfLight > rt_editor_lights;
+};
+JSON_TYPE( EditorGltfRoot )
+      "extras", &T::extras
+    , "rt_suppress_original_lights", &T::rt_suppress_original_lights
+    , "rt_editor_lights", &T::rt_editor_lights
+JSON_TYPE_END;
+// clang-format on
+
+auto RTGL1::json_parser::detail::ReadEditorGltfData( const std::filesystem::path& path )
+    -> std::optional< EditorGltfData >
+{
+    std::ifstream file( path );
+    if( !file )
+    {
+        return std::nullopt;
+    }
+    std::stringstream stream;
+    stream << file.rdbuf();
+    try
+    {
+        EditorGltfRoot root =
+            ReadJson< EditorGltfRoot >( NormalizeObjectValueSpacing( stream.str() ) );
+        if( root.extras.rt_suppress_original_lights )
+            return root.extras;
+        // Read the short-lived pre-extras format for migration, but all new
+        // saves use legal glTF root extras.
+        return EditorGltfData{
+            .rt_suppress_original_lights = root.rt_suppress_original_lights,
+            .rt_editor_lights = std::move( root.rt_editor_lights ),
+        };
+    }
+    catch( const std::exception& e )
+    {
+        debug::Warning( "Editor glTF metadata read failed for {}: {}", path.string(), e.what() );
+        return std::nullopt;
+    }
 }

@@ -294,6 +294,8 @@ RTGL1::VulkanDevice::VulkanDevice( const RgInstanceCreateInfo* info )
     sceneMetaManager = std::make_shared< SceneMetaManager >(
         ovrdFolder / DATABASE_FOLDER / "scenes.json" );
 
+    liveEditor = std::make_unique< LiveEditor >( ovrdFolder );
+
     cubemapManager = std::make_shared< CubemapManager >(
         device, 
         memAllocator, 
@@ -502,6 +504,10 @@ RTGL1::VulkanDevice::~VulkanDevice()
 {
     vkDeviceWaitIdle( device );
 
+    // The live editor owns an ImGui context and a texture managed by the
+    // renderer. Tear it down while both the texture system and the device are
+    // still valid instead of relying on post-destructor member order.
+    liveEditor.reset();
     observer.reset();
     physDevice.reset();
     queues.reset();

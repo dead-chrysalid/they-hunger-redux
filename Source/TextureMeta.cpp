@@ -19,6 +19,7 @@
 // SOFTWARE.
 
 #include "TextureMeta.h"
+#include "TextureMetaResolve.h"
 
 #include "Const.h"
 #include "Utils.h"
@@ -55,6 +56,7 @@ RgColor4DPacked32 ClampAndPackColor( std::array< int, N > color )
     assert( 0 );
     return 0;
 }
+
 }
 
 RTGL1::TextureMetaManager::TextureMetaManager( std::filesystem::path _databaseFolder )
@@ -71,22 +73,85 @@ auto RTGL1::TextureMetaManager::Access( const char* pTextureName ) const
         return std::nullopt;
     }
 
-    auto strTextureName = std::string( pTextureName );
-    {
-        auto found = dataScene.find( strTextureName );
-        if( found != dataScene.end() )
+    const std::string name( pTextureName );
+    TextureMeta result{};
+    bool foundAny = false;
+    auto apply = [ & ]( const auto& source ) {
+        if( auto found = source.find( name ); found != source.end() )
         {
-            return found->second;
+            ApplyTextureMetaPatch( result, found->second );
+            foundAny = true;
         }
-    }
-    {
-        auto found = dataGlobal.find( strTextureName );
-        if( found != dataGlobal.end() )
+    };
+    // Field-level inheritance, from renderer defaults through global and map layers.
+    apply( dataGlobal );
+    apply( liveGlobal );
+    apply( dataScene );
+    apply( liveScene );
+    return foundAny ? std::optional< TextureMeta >( result ) : std::nullopt;
+}
+
+auto RTGL1::TextureMetaManager::AccessConfig( std::string_view textureName,
+                                               bool perScene ) const
+    -> std::optional< TextureMetaConfig >
+{
+    const std::string name( textureName );
+    TextureMetaConfig result{};
+    result.textureName = name;
+    bool foundAny = false;
+    auto merge = [ & ]( const auto& source ) {
+        if( auto found = source.find( name ); found != source.end() )
         {
-            return found->second;
+            MergeTextureMetaPatch( result, found->second );
+            foundAny = true;
         }
+    };
+    if( perScene )
+    {
+        merge( dataScene );
+        merge( liveScene );
     }
-    return std::nullopt;
+    else
+    {
+        merge( dataGlobal );
+        merge( liveGlobal );
+    }
+    return foundAny ? std::optional< TextureMetaConfig >( std::move( result ) ) : std::nullopt;
+}
+
+void RTGL1::TextureMetaManager::SetLiveOverride( std::string textureName,
+                                                  TextureMetaConfig value,
+                                                  bool perScene )
+{
+    value.textureName = textureName;
+    ( perScene ? liveScene : liveGlobal ).insert_or_assign( std::move( textureName ),
+                                                            std::move( value ) );
+}
+
+void RTGL1::TextureMetaManager::ClearLiveOverrides()
+{
+    liveGlobal.clear();
+    liveScene.clear();
+}
+
+std::vector< std::string > RTGL1::TextureMetaManager::GetConfiguredTextureNames() const
+{
+    std::vector< std::string > result;
+    auto append = [ &result ]( const auto& source ) {
+        for( const auto& [ name, unused ] : source )
+        {
+            if( std::ranges::find( result, name ) == result.end() )
+            {
+                result.push_back( name );
+            }
+        }
+    };
+    append( dataGlobal );
+    append( dataScene );
+    append( liveGlobal );
+    append( liveScene );
+    std::ranges::sort( result );
+    return result;
 }
 
 void RTGL1::TextureMetaManager::RereadFromFiles( std::filesystem::path sceneFile )
@@ -104,7 +169,7 @@ void RTGL1::TextureMetaManager::RereadFromFiles( std::filesystem::path sceneFile
 
         if( auto arr = json_parser::ReadFileAs< TextureMetaArray >( filepath ) )
         {
-            for( TextureMeta& v : arr->array )
+            for( TextureMetaConfig& v : arr->array )
             {
                 if( !data.contains( v.textureName ) )
                 {

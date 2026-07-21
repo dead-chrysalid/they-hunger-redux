@@ -26,6 +26,7 @@
 #include "JsonParser.h"
 
 #include <string>
+#include <vector>
 
 namespace RTGL1
 {
@@ -43,6 +44,16 @@ public:
 
     bool Modify( RgMeshPrimitiveInfo& prim, RgEditorInfo& editor, bool isStatic ) const;
     std::optional< TextureMeta > Access( const char* pTextureName ) const;
+    std::optional< TextureMetaConfig > AccessConfig( std::string_view textureName,
+                                                     bool perScene ) const;
+    void SetLiveOverride( std::string textureName,
+                          TextureMetaConfig value,
+                          bool perScene );
+    void ClearLiveOverrides();
+    std::vector< std::string > GetConfiguredTextureNames() const;
+
+    const std::filesystem::path& GetGlobalPath() const { return sourceGlobal; }
+    const std::filesystem::path& GetScenePath() const { return sourceScene; }
 
     void RereadFromFiles( std::string_view currentSceneName );
     void OnFileChanged( FileType type, const std::filesystem::path& filepath ) override;
@@ -56,8 +67,10 @@ private:
     std::filesystem::path sourceGlobal;
     std::filesystem::path sourceScene;
 
-    rgl::unordered_map< std::string, TextureMeta > dataGlobal;
-    rgl::unordered_map< std::string, TextureMeta > dataScene;
+    rgl::unordered_map< std::string, TextureMetaConfig > dataGlobal;
+    rgl::unordered_map< std::string, TextureMetaConfig > dataScene;
+    rgl::unordered_map< std::string, TextureMetaConfig > liveGlobal;
+    rgl::unordered_map< std::string, TextureMetaConfig > liveScene;
 };
 
 }

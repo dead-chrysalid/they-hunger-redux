@@ -45,12 +45,18 @@ public:
                  RgDrawFrameVolumetricParams& volumetric,
                  RgDrawFrameSkyParams&        sky ) const;
 
+    std::optional< SceneMeta > Access( std::string_view sceneName ) const;
+    void SetLiveOverride( std::string sceneName, SceneMeta value );
+    void ClearLiveOverrides();
+    const std::filesystem::path& GetPath() const { return metafile; }
+
     void OnFileChanged( FileType type, const std::filesystem::path& filepath ) override;
     
 private:
     std::filesystem::path metafile;
 
     rgl::unordered_map< std::string, SceneMeta > data;
+    rgl::unordered_map< std::string, SceneMeta > liveData;
 };
 
 }

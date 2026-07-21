@@ -28,6 +28,8 @@
 
 #include "Generated/ShaderCommonC.h"
 
+#include <numeric>
+
 RTGL1::Scene::Scene( VkDevice                                _device,
                      const PhysicalDevice&                   _physDevice,
                      std::shared_ptr< MemoryAllocator >&     _allocator,
@@ -67,6 +69,9 @@ void RTGL1::Scene::PrepareForFrame( VkCommandBuffer cmd,
 
     makingDynamic = asManager->BeginDynamicGeometry( cmd, frameIndex );
     dynamicUniqueIDs.clear();
+    dynamicPickPrimitives.clear();
+    editorDynamicCaptureThisFrame = editorDynamicCaptureRequested;
+    editorDynamicCaptureRequested = false;
 }
 
 void RTGL1::Scene::SubmitForFrame( VkCommandBuffer                         cmd,
@@ -139,6 +144,8 @@ RTGL1::UploadResult RTGL1::Scene::UploadPrimitive( uint32_t                   fr
         return UploadResult::Fail;
     }
 
+    CapturePickPrimitive( mesh, primitive, isStatic );
+
     return isStatic
                ? ( mesh.isExportable ? UploadResult::ExportableStatic : UploadResult::Static )
                : ( mesh.isExportable ? UploadResult::ExportableDynamic : UploadResult::Dynamic );
@@ -188,7 +195,8 @@ void RTGL1::Scene::SubmitStaticLights( uint32_t          frameIndex,
                                        bool              isUnderwater,
                                        RgColor4DPacked32 underwaterColor ) const
 {
-    for( const GenericLight& l : staticLights )
+    const auto& lights = editorLights ? *editorLights : staticLights;
+    for( const GenericLight& l : lights )
     {
         std::visit(
             [ & ]< typename T >( const T& specific ) {
@@ -303,6 +311,8 @@ void RTGL1::Scene::NewScene( VkCommandBuffer           cmd,
     staticUniqueIDs.clear();
     staticMeshNames.clear();
     staticLights.clear();
+    staticPickPrimitives.clear();
+    editorLights.reset();
 
     textureManager.FreeAllImportedMaterials( frameIndex );
 
@@ -339,13 +349,14 @@ std::optional< uint64_t > RTGL1::Scene::TryGetVolumetricLight(
 {
     auto lightstyles = std::span( params.pLightstyleValues, params.lightstyleValuesCount );
 
-    if( auto best = LightManager::TryGetVolumetricLight( staticLights, lightstyles ) )
+    const auto& lights = editorLights ? *editorLights : staticLights;
+    if( auto best = LightManager::TryGetVolumetricLight( lights, lightstyles ) )
     {
         return best;
     }
 
     // if nothing, just try find sun
-    for( const GenericLight& var : staticLights )
+    for( const GenericLight& var : lights )
     {
         if( auto sun = std::get_if< RgDirectionalLightUploadInfo >( &var ) )
         {
@@ -373,7 +384,67 @@ bool RTGL1::Scene::StaticLightExists( const GenericLightPtr& light ) const
     std::visit( []( auto&& specific ) { assert( specific->isExportable ); }, light );
 
     // TODO: compare ID-s?
-    return !staticLights.empty();
+    return editorLights ? true : !staticLights.empty();
+}
+
+void RTGL1::Scene::SetEditorLights( std::optional< std::vector< GenericLight > > lights )
+{
+    editorLights = std::move( lights );
+}
+
+void RTGL1::Scene::SetEditorCaptureEnabled( bool enabled )
+{
+    editorCaptureEnabled = enabled;
+    if( !enabled )
+    {
+        staticPickPrimitives.clear();
+        dynamicPickPrimitives.clear();
+        editorLights.reset();
+        editorDynamicCaptureRequested = false;
+        editorDynamicCaptureThisFrame = false;
+    }
+}
+
+void RTGL1::Scene::RequestEditorDynamicCapture()
+{
+    editorDynamicCaptureRequested = editorCaptureEnabled;
+}
+
+void RTGL1::Scene::CapturePickPrimitive( const RgMeshInfo&          mesh,
+                                         const RgMeshPrimitiveInfo& primitive,
+                                         bool                       isStatic )
+{
+    if( !editorCaptureEnabled || ( !isStatic && !editorDynamicCaptureThisFrame ) ||
+        primitive.pVertices == nullptr || primitive.vertexCount == 0 )
+    {
+        return;
+    }
+
+    PickPrimitive captured{
+        .uniqueObjectID = mesh.uniqueObjectID,
+        .primitiveIndex = primitive.primitiveIndexInMesh,
+        .meshName = Utils::SafeCstr( mesh.pMeshName ),
+        .primitiveName = Utils::SafeCstr( primitive.pPrimitiveNameInMesh ),
+        .textureName = Utils::SafeCstr( primitive.pTextureName ),
+        .rasterized = false,
+    };
+    captured.positions.reserve( primitive.vertexCount );
+    for( uint32_t i = 0; i < primitive.vertexCount; i++ )
+    {
+        const auto& p = primitive.pVertices[ i ].position;
+        captured.positions.push_back(
+            Utils::ApplyTransform( mesh.transform, RgFloat3D{ p[ 0 ], p[ 1 ], p[ 2 ] } ) );
+    }
+    if( primitive.pIndices && primitive.indexCount > 0 )
+    {
+        captured.indices.assign( primitive.pIndices, primitive.pIndices + primitive.indexCount );
+    }
+    else
+    {
+        captured.indices.resize( primitive.vertexCount );
+        std::iota( captured.indices.begin(), captured.indices.end(), 0u );
+    }
+    ( isStatic ? staticPickPrimitives : dynamicPickPrimitives ).push_back( std::move( captured ) );
 }
 
 

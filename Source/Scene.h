@@ -44,6 +44,18 @@ enum class UploadResult
 class Scene
 {
 public:
+    struct PickPrimitive
+    {
+        uint32_t uniqueObjectID{};
+        uint32_t primitiveIndex{};
+        std::string meshName;
+        std::string primitiveName;
+        std::string textureName;
+        std::vector< RgFloat3D > positions;
+        std::vector< uint32_t > indices;
+        bool rasterized{};
+    };
+
     explicit Scene( VkDevice                                device,
                     const PhysicalDevice&                   physDevice,
                     std::shared_ptr< MemoryAllocator >&     allocator,
@@ -96,6 +108,13 @@ public:
     std::optional< uint64_t > TryGetVolumetricLight(
         const RgDrawFrameIlluminationParams& params ) const;
 
+    const std::vector< GenericLight >& GetStaticLights() const { return staticLights; }
+    void SetEditorLights( std::optional< std::vector< GenericLight > > lights );
+    const std::vector< PickPrimitive >& GetStaticPickPrimitives() const { return staticPickPrimitives; }
+    const std::vector< PickPrimitive >& GetDynamicPickPrimitives() const { return dynamicPickPrimitives; }
+    void SetEditorCaptureEnabled( bool enabled );
+    void RequestEditorDynamicCapture();
+
 private:
     bool StaticMeshExists( const RgMeshInfo& mesh ) const;
     bool StaticLightExists( const GenericLightPtr& light ) const;
@@ -106,6 +125,9 @@ private:
                               const RgMeshPrimitiveInfo& primitive );
 
     bool InsertLightInfo( bool isStatic, const GenericLightPtr& light );
+    void CapturePickPrimitive( const RgMeshInfo& mesh,
+                               const RgMeshPrimitiveInfo& primitive,
+                               bool isStatic );
 
 private:
     std::shared_ptr< ASManager >           asManager;
@@ -117,6 +139,12 @@ private:
     rgl::unordered_set< uint64_t >    staticUniqueIDs;
     rgl::unordered_set< std::string > staticMeshNames;
     std::vector< GenericLight >       staticLights;
+    std::optional< std::vector< GenericLight > > editorLights;
+    std::vector< PickPrimitive > staticPickPrimitives;
+    std::vector< PickPrimitive > dynamicPickPrimitives;
+    bool editorCaptureEnabled{};
+    bool editorDynamicCaptureRequested{};
+    bool editorDynamicCaptureThisFrame{};
 
     StaticGeometryToken  makingStatic{};
     DynamicGeometryToken makingDynamic{};
