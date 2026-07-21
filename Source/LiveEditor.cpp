@@ -74,6 +74,17 @@ std::string JsonArray( const std::array< T, N >& values )
     return result + "]";
 }
 
+std::string JsonIndexArray( const std::vector< size_t >& values )
+{
+    std::string result = "[";
+    for( size_t i = 0; i < values.size(); i++ )
+    {
+        if( i ) result += ", ";
+        result += std::to_string( values[ i ] );
+    }
+    return result + "]";
+}
+
 RgFloat3D LightPosition( const RTGL1::GenericLight& light, const RgFloat3D& nodePosition )
 {
     return std::visit(
@@ -114,9 +125,19 @@ float& LightIntensity( RTGL1::GenericLight& light )
     return std::visit( []( auto& value ) -> float& { return value.intensity; }, light );
 }
 
+float LightIntensity( const RTGL1::GenericLight& light )
+{
+    return std::visit( []( const auto& value ) { return value.intensity; }, light );
+}
+
 RgColor4DPacked32& LightColor( RTGL1::GenericLight& light )
 {
     return std::visit( []( auto& value ) -> RgColor4DPacked32& { return value.color; }, light );
+}
+
+RgColor4DPacked32 LightColor( const RTGL1::GenericLight& light )
+{
+    return std::visit( []( const auto& value ) { return value.color; }, light );
 }
 
 RgLightExtraInfo& LightExtra( RTGL1::GenericLight& light )
@@ -305,8 +326,18 @@ bool Project( const float* view,
     {
         return false;
     }
-    result.x = ( clip[ 0 ] / clip[ 3 ] * 0.5f + 0.5f ) * width;
-    result.y = ( -clip[ 1 ] / clip[ 3 ] * 0.5f + 0.5f ) * height;
+    const float ndcX = clip[ 0 ] / clip[ 3 ];
+    const float ndcY = clip[ 1 ] / clip[ 3 ];
+    // Do not generate ImGui triangles at enormous off-screen coordinates. Apart
+    // from being invisible, those triangles are particularly expensive in the
+    // swapchain raster path and used to make looking toward a dense light set
+    // much slower than looking away from it.
+    if( ndcX < -1.05f || ndcX > 1.05f || ndcY < -1.05f || ndcY > 1.05f )
+    {
+        return false;
+    }
+    result.x = ( ndcX * 0.5f + 0.5f ) * width;
+    result.y = ( -ndcY * 0.5f + 0.5f ) * height;
     return true;
 }
 
@@ -339,11 +370,15 @@ void DrawProjectedSpotCone( ImDrawList* draw,
                                                          { 1, 0, 0 } );
     const RgFloat3D up = RTGL1::Utils::SafeNormalize( Cross( right, direction ), { 0, 1, 0 } );
 
-    const float safeAngle = std::max( 0.0f, std::min( angle, 1.55334306f ) );
-    const float radius = std::tan( safeAngle ) * length;
-    const RgFloat3D center{ spot.position.data[ 0 ] + direction.data[ 0 ] * length,
-                           spot.position.data[ 1 ] + direction.data[ 1 ] * length,
-                           spot.position.data[ 2 ] + direction.data[ 2 ] * length };
+    const float safeAngle = std::clamp( angle, 0.0f, 1.55334306f );
+    // Treat length as the slant length of the editor visualization. A fixed
+    // axial length makes tan(angle) approach infinity near 90 degrees, which
+    // was why valid wide spotlights produced map-sized wireframes.
+    const float axialLength = std::cos( safeAngle ) * length;
+    const float radius      = std::sin( safeAngle ) * length;
+    const RgFloat3D center{ spot.position.data[ 0 ] + direction.data[ 0 ] * axialLength,
+                           spot.position.data[ 1 ] + direction.data[ 1 ] * axialLength,
+                           spot.position.data[ 2 ] + direction.data[ 2 ] * axialLength };
 
     ImVec2 apex{};
     const bool apexVisible = Project( drawInfo.view,
@@ -384,6 +419,98 @@ void DrawProjectedSpotCone( ImDrawList* draw,
         }
     }
 }
+
+struct UiClipVertex
+{
+    ImVec2 position;
+    ImVec2 uv;
+    ImU32  color;
+};
+
+ImU32 LerpUiColor( ImU32 a, ImU32 b, float t )
+{
+    auto channel = [ t ]( ImU32 lhs, ImU32 rhs, int shift ) {
+        const float x = static_cast< float >( ( lhs >> shift ) & 0xFF );
+        const float y = static_cast< float >( ( rhs >> shift ) & 0xFF );
+        return static_cast< ImU32 >( std::clamp( std::lround( x + ( y - x ) * t ),
+                                                0L,
+                                                255L ) );
+    };
+    return channel( a, b, IM_COL32_R_SHIFT ) << IM_COL32_R_SHIFT |
+           channel( a, b, IM_COL32_G_SHIFT ) << IM_COL32_G_SHIFT |
+           channel( a, b, IM_COL32_B_SHIFT ) << IM_COL32_B_SHIFT |
+           channel( a, b, IM_COL32_A_SHIFT ) << IM_COL32_A_SHIFT;
+}
+
+UiClipVertex LerpUiVertex( const UiClipVertex& a, const UiClipVertex& b, float t )
+{
+    return {
+        .position = { a.position.x + ( b.position.x - a.position.x ) * t,
+                      a.position.y + ( b.position.y - a.position.y ) * t },
+        .uv = { a.uv.x + ( b.uv.x - a.uv.x ) * t,
+                a.uv.y + ( b.uv.y - a.uv.y ) * t },
+        .color = LerpUiColor( a.color, b.color, t ),
+    };
+}
+
+size_t ClipUiTriangle( const std::array< UiClipVertex, 3 >& triangle,
+                       const ImVec4& clip,
+                       std::array< UiClipVertex, 12 >& result )
+{
+    std::array< UiClipVertex, 12 > polygon{};
+    std::copy( triangle.begin(), triangle.end(), polygon.begin() );
+    size_t polygonCount = triangle.size();
+    for( int edge = 0; edge < 4 && polygonCount > 0; edge++ )
+    {
+        auto distance = [ edge, &clip ]( const UiClipVertex& v ) {
+            switch( edge )
+            {
+                case 0: return v.position.x - clip.x;
+                case 1: return clip.z - v.position.x;
+                case 2: return v.position.y - clip.y;
+                default: return clip.w - v.position.y;
+            }
+        };
+        std::array< UiClipVertex, 12 > clipped{};
+        size_t clippedCount = 0;
+        UiClipVertex previous = polygon[ polygonCount - 1 ];
+        float previousDistance = distance( previous );
+        for( size_t i = 0; i < polygonCount; i++ )
+        {
+            const UiClipVertex& current = polygon[ i ];
+            const float currentDistance = distance( current );
+            const bool previousInside = previousDistance >= 0.0f;
+            const bool currentInside  = currentDistance >= 0.0f;
+            if( previousInside != currentInside )
+            {
+                const float denominator = previousDistance - currentDistance;
+                const float t = std::abs( denominator ) > 0.000001f
+                                    ? previousDistance / denominator
+                                    : 0.0f;
+                clipped[ clippedCount++ ] = LerpUiVertex( previous, current, t );
+            }
+            if( currentInside ) clipped[ clippedCount++ ] = current;
+            previous = current;
+            previousDistance = currentDistance;
+        }
+        polygon = clipped;
+        polygonCount = clippedCount;
+    }
+    std::copy_n( polygon.begin(), polygonCount, result.begin() );
+    return polygonCount;
+}
+
+RgPrimitiveVertex MakeUiPrimitiveVertex( const UiClipVertex& source )
+{
+    RgPrimitiveVertex result{};
+    result.position[ 0 ] = source.position.x;
+    result.position[ 1 ] = source.position.y;
+    result.normal[ 2 ]   = 1.0f;
+    result.texCoord[ 0 ] = source.uv.x;
+    result.texCoord[ 1 ] = source.uv.y;
+    result.color         = source.color;
+    return result;
+}
 } // namespace
 
 RTGL1::LiveEditor::LiveEditor( std::filesystem::path _overrideFolder )
@@ -423,12 +550,16 @@ RTGL1::LiveEditor::~LiveEditor()
 }
 
 void RTGL1::LiveEditor::SetEnabled( bool value,
-                                    Scene& scene,
-                                    SceneImportExport& sceneImportExport )
+                                   Scene& scene,
+                                   SceneImportExport& sceneImportExport )
 {
     if( enabled == value )
     {
         return;
+    }
+    if( !value && lightAction )
+    {
+        EndLightAction( SerializeLights( lights ) != SerializeLights( lightActionStart ), scene );
     }
     enabled = value;
     workspaceOpen = requestPick = false;
@@ -467,6 +598,11 @@ bool RTGL1::LiveEditor::SubmitInput( const RgEditorInputEvent& event, Scene& sce
         }
         if( event.down && event.key == 41 )
         {
+            if( lightAction )
+            {
+                EndLightAction( SerializeLights( lights ) != SerializeLights( lightActionStart ),
+                                scene );
+            }
             workspaceOpen = false;
             selectedLight = -1;
             selectedSurface = {};
@@ -574,7 +710,8 @@ void RTGL1::LiveEditor::OnMap( std::string_view mapName,
         }
     }
 
-    LoadStoredLights();
+    ReadGltfLayout();
+    needsGltfMirror = LoadStoredLights() && !gltfHasEditorPunctualMirror;
     scene.SetEditorCaptureEnabled( enabled );
     if( enabled )
     {
@@ -636,6 +773,57 @@ bool RTGL1::LiveEditor::LoadStoredLights()
     return false;
 }
 
+void RTGL1::LiveEditor::ReadGltfLayout()
+{
+    gltfMainNodeIndex = SIZE_MAX;
+    gltfNodeCount = 0;
+    gltfLightNodeSlots.clear();
+    gltfMainNonLightChildren.clear();
+    gltfHasEditorPunctualMirror = false;
+    if( !gltfDocument ) return;
+
+    cgltf_options options{};
+    cgltf_data* data{};
+    if( cgltf_parse_file( &options, gltfDocument->Path().string().c_str(), &data ) !=
+            cgltf_result_success ||
+        !data )
+    {
+        if( data ) cgltf_free( data );
+        return;
+    }
+    gltfNodeCount = data->nodes_count;
+    for( size_t i = 0; i < data->nodes_count; i++ )
+    {
+        if( data->nodes[ i ].light )
+        {
+            gltfLightNodeSlots.push_back( i );
+            const char* nodeExtras = data->nodes[ i ].extras.data;
+            const char* lightExtras = data->nodes[ i ].light->extras.data;
+            gltfHasEditorPunctualMirror |=
+                ( nodeExtras && std::strstr( nodeExtras, "rt_editor_id" ) ) ||
+                ( lightExtras && std::strstr( lightExtras, "rt_editor_id" ) );
+        }
+    }
+
+    cgltf_scene* activeScene = data->scene;
+    if( !activeScene && data->scenes_count > 0 ) activeScene = &data->scenes[ 0 ];
+    if( activeScene && activeScene->nodes_count == 1 && activeScene->nodes[ 0 ] )
+    {
+        cgltf_node* mainNode = activeScene->nodes[ 0 ];
+        gltfMainNodeIndex = static_cast< size_t >( mainNode - data->nodes );
+        for( size_t i = 0; i < mainNode->children_count; i++ )
+        {
+            cgltf_node* child = mainNode->children[ i ];
+            if( child && !child->light )
+            {
+                gltfMainNonLightChildren.push_back(
+                    static_cast< size_t >( child - data->nodes ) );
+            }
+        }
+    }
+    cgltf_free( data );
+}
+
 void RTGL1::LiveEditor::PollExternalChanges( SceneImportExport& sceneImportExport,
                                              SceneMetaManager& sceneMeta,
                                              TextureMetaManager& textureMeta )
@@ -682,7 +870,10 @@ void RTGL1::LiveEditor::PollExternalChanges( SceneImportExport& sceneImportExpor
         lightUndo.clear();
         lightRedo.clear();
         lightsSeeded = false;
-        if( !LoadStoredLights() ) deferLightSeed = true;
+        ReadGltfLayout();
+        const bool loadedStoredLights = LoadStoredLights();
+        needsGltfMirror = loadedStoredLights && !gltfHasEditorPunctualMirror;
+        if( !loadedStoredLights ) deferLightSeed = true;
         sceneImportExport.RequestReimport();
         statusMessage = "Reloaded externally changed map glTF";
     }
@@ -725,7 +916,10 @@ void RTGL1::LiveEditor::DiscardConflictsAndReload( SceneImportExport& sceneImpor
     lightUndo.clear();
     lightRedo.clear();
     lightsSeeded = false;
-    if( !LoadStoredLights() ) deferLightSeed = true;
+    ReadGltfLayout();
+    const bool loadedStoredLights = LoadStoredLights();
+    needsGltfMirror = loadedStoredLights && !gltfHasEditorPunctualMirror;
+    if( !loadedStoredLights ) deferLightSeed = true;
     sceneImportExport.RequestReimport();
     statusMessage = "Discarded the conflicting editor action and reloaded external files";
 }
@@ -897,6 +1091,7 @@ void RTGL1::LiveEditor::Draw( const RgDrawFrameInfo& drawInfo,
     }
 
     PollExternalChanges( sceneImportExport, sceneMeta, textureMeta );
+    RefreshUnsavedStatus();
     if( deferLightSeed )
     {
         deferLightSeed = false;
@@ -905,6 +1100,16 @@ void RTGL1::LiveEditor::Draw( const RgDrawFrameInfo& drawInfo,
     {
         SeedLights( scene );
         ApplyLights( scene );
+    }
+    if( needsGltfMirror && lightsSeeded && gltfDocument && !lightAction )
+    {
+        // Older editor builds stored only the RT-specific authoritative extras.
+        // Migrate them on first editor entry so existing work becomes visible to
+        // Blender without requiring a meaningless nudge to one of the fields.
+        needsGltfMirror = false;
+        gltfDocument->BeginAction();
+        if( SaveLights() )
+            statusMessage = "Migrated existing lights to standard glTF and saved";
     }
     if( requestPick )
     {
@@ -933,11 +1138,7 @@ void RTGL1::LiveEditor::Draw( const RgDrawFrameInfo& drawInfo,
     ImGui::Render();
     RenderImGui( frameIndex, materialCmd, textureManager, rasterizer );
 
-    hasUnsavedChanges =
-        ( scenesDocument && scenesDocument->IsDirty() ) ||
-        ( globalTexturesDocument && globalTexturesDocument->IsDirty() ) ||
-        ( sceneTexturesDocument && sceneTexturesDocument->IsDirty() ) ||
-        ( gltfDocument && gltfDocument->IsDirty() );
+    RefreshUnsavedStatus();
 #endif
 }
 
@@ -1069,6 +1270,16 @@ void RTGL1::LiveEditor::EndLightAction( bool changed, Scene& scene )
     SaveLights();
 }
 
+void RTGL1::LiveEditor::RefreshUnsavedStatus()
+{
+    const auto pending = []( const std::unique_ptr< LiveEditorDocument >& document ) {
+        return document && ( document->IsDirty() || document->IsInAction() );
+    };
+    hasUnsavedChanges = lightAction || pending( scenesDocument ) ||
+                        pending( globalTexturesDocument ) ||
+                        pending( sceneTexturesDocument ) || pending( gltfDocument );
+}
+
 void RTGL1::LiveEditor::UndoLights( Scene& scene )
 {
     if( lightUndo.empty() )
@@ -1185,13 +1396,18 @@ void RTGL1::LiveEditor::DrawLightPanel( const RgDrawFrameInfo& drawInfo, Scene& 
     }
 
     ImGui::BeginChild( "LightList", ImVec2( 0, 150 ), true );
-    for( size_t i = 0; i < lights.size(); i++ )
+    ImGuiListClipper lightClipper;
+    lightClipper.Begin( static_cast< int >( lights.size() ) );
+    while( lightClipper.Step() )
     {
-        std::string label = lights[ i ].name + "##" + lights[ i ].id;
-        if( ImGui::Selectable( label.c_str(), selectedLight == static_cast< int >( i ) ) )
+        for( int i = lightClipper.DisplayStart; i < lightClipper.DisplayEnd; i++ )
         {
-            selectedLight = static_cast< int >( i );
-            selectedSurface = {};
+            std::string label = lights[ i ].name + "##" + lights[ i ].id;
+            if( ImGui::Selectable( label.c_str(), selectedLight == i ) )
+            {
+                selectedLight = i;
+                selectedSurface = {};
+            }
         }
     }
     ImGui::EndChild();
@@ -1217,10 +1433,12 @@ void RTGL1::LiveEditor::DrawLightPanel( const RgDrawFrameInfo& drawInfo, Scene& 
         editable.name = name;
     }
     if( ImGui::IsItemActivated() ) BeginLightAction();
-    if( ImGui::IsItemDeactivatedAfterEdit() )
+    const bool nameDeactivated = ImGui::IsItemDeactivated();
+    const bool nameEdited      = ImGui::IsItemDeactivatedAfterEdit();
+    if( nameDeactivated )
     {
-        editable.name = name;
-        EndLightAction( true, scene );
+        if( nameEdited ) editable.name = name;
+        EndLightAction( nameEdited, scene );
     }
 
     int type = std::strcmp( LightType( editable.value ), "point" ) == 0 ? 0
@@ -1241,9 +1459,10 @@ void RTGL1::LiveEditor::DrawLightPanel( const RgDrawFrameInfo& drawInfo, Scene& 
     }
 
     RgFloat3D position = LightPosition( editable.value, editable.nodePosition );
-    if( ImGui::DragFloat3( "Translation", position.data, 1.0f ) )
+    const bool positionChanged = ImGui::DragFloat3( "Translation", position.data, 1.0f );
+    if( ImGui::IsItemActivated() ) BeginLightAction();
+    if( positionChanged )
     {
-        if( ImGui::IsItemActivated() ) BeginLightAction();
         editable.nodePosition = position;
         if( auto point = std::get_if< RgSphericalLightUploadInfo >( &editable.value ) )
             point->position = position;
@@ -1251,12 +1470,15 @@ void RTGL1::LiveEditor::DrawLightPanel( const RgDrawFrameInfo& drawInfo, Scene& 
             spot->position = position;
         ApplyLights( scene );
     }
-    if( ImGui::IsItemDeactivatedAfterEdit() ) EndLightAction( true, scene );
+    if( ImGui::IsItemDeactivated() )
+        EndLightAction( ImGui::IsItemDeactivatedAfterEdit(), scene );
 
     RgFloat3D direction = LightDirection( editable.value );
-    if( ImGui::DragFloat3( "Direction", direction.data, 0.01f, -1.0f, 1.0f ) )
+    const bool directionChanged =
+        ImGui::DragFloat3( "Direction", direction.data, 0.01f, -1.0f, 1.0f );
+    if( ImGui::IsItemActivated() ) BeginLightAction();
+    if( directionChanged )
     {
-        if( ImGui::IsItemActivated() ) BeginLightAction();
         direction = Utils::SafeNormalize( direction, { 0, 0, -1 } );
         if( auto sun = std::get_if< RgDirectionalLightUploadInfo >( &editable.value ) )
             sun->direction = direction;
@@ -1264,82 +1486,102 @@ void RTGL1::LiveEditor::DrawLightPanel( const RgDrawFrameInfo& drawInfo, Scene& 
             spot->direction = direction;
         ApplyLights( scene );
     }
-    if( ImGui::IsItemDeactivatedAfterEdit() ) EndLightAction( true, scene );
+    if( ImGui::IsItemDeactivated() )
+        EndLightAction( ImGui::IsItemDeactivatedAfterEdit(), scene );
 
     auto colorBytes = Utils::UnpackColor4DPacked32Components( LightColor( editable.value ) );
     float color[] = { colorBytes[ 0 ] / 255.0f,
                       colorBytes[ 1 ] / 255.0f,
                       colorBytes[ 2 ] / 255.0f };
-    if( ImGui::ColorEdit3( "Color", color ) )
+    const bool colorChanged = ImGui::ColorEdit3( "Color", color );
+    if( ImGui::IsItemActivated() ) BeginLightAction();
+    if( colorChanged )
     {
-        if( ImGui::IsItemActivated() ) BeginLightAction();
         LightColor( editable.value ) = Utils::PackColorFromFloat( color[ 0 ], color[ 1 ], color[ 2 ], 1 );
         ApplyLights( scene );
     }
-    if( ImGui::IsItemDeactivatedAfterEdit() ) EndLightAction( true, scene );
+    if( ImGui::IsItemDeactivated() )
+        EndLightAction( ImGui::IsItemDeactivatedAfterEdit(), scene );
 
-    if( ImGui::DragFloat( "Intensity", &LightIntensity( editable.value ), 1.0f, 0.0f, 1000000.0f ) )
+    const bool intensityChanged = ImGui::DragFloat(
+        "Intensity", &LightIntensity( editable.value ), 1.0f, 0.0f, 1000000.0f );
+    if( ImGui::IsItemActivated() ) BeginLightAction();
+    if( intensityChanged )
     {
-        if( ImGui::IsItemActivated() ) BeginLightAction();
         LightIntensity( editable.value ) = std::max( 0.0f, LightIntensity( editable.value ) );
         ApplyLights( scene );
     }
-    if( ImGui::IsItemDeactivatedAfterEdit() ) EndLightAction( true, scene );
+    if( ImGui::IsItemDeactivated() )
+        EndLightAction( ImGui::IsItemDeactivatedAfterEdit(), scene );
 
     if( auto point = std::get_if< RgSphericalLightUploadInfo >( &editable.value ) )
     {
-        if( ImGui::DragFloat( "Source radius", &point->radius, 0.01f, 0.0f, 10000.0f ) )
+        const bool radiusChanged =
+            ImGui::DragFloat( "Source radius", &point->radius, 0.01f, 0.0f, 10000.0f );
+        if( ImGui::IsItemActivated() ) BeginLightAction();
+        if( radiusChanged )
         {
-            if( ImGui::IsItemActivated() ) BeginLightAction();
             ApplyLights( scene );
         }
-        if( ImGui::IsItemDeactivatedAfterEdit() ) EndLightAction( true, scene );
+        if( ImGui::IsItemDeactivated() )
+            EndLightAction( ImGui::IsItemDeactivatedAfterEdit(), scene );
     }
     if( auto spot = std::get_if< RgSpotLightUploadInfo >( &editable.value ) )
     {
-        if( ImGui::DragFloat( "Source radius", &spot->radius, 0.01f, 0.0f, 10000.0f ) )
+        const bool radiusChanged =
+            ImGui::DragFloat( "Source radius", &spot->radius, 0.01f, 0.0f, 10000.0f );
+        if( ImGui::IsItemActivated() ) BeginLightAction();
+        if( radiusChanged )
         {
-            if( ImGui::IsItemActivated() ) BeginLightAction();
             ApplyLights( scene );
         }
-        if( ImGui::IsItemDeactivatedAfterEdit() ) EndLightAction( true, scene );
-        if( ImGui::SliderAngle( "Inner cone", &spot->angleInner, 0, 89 ) )
+        if( ImGui::IsItemDeactivated() )
+            EndLightAction( ImGui::IsItemDeactivatedAfterEdit(), scene );
+        const bool innerChanged = ImGui::SliderAngle( "Inner cone", &spot->angleInner, 0, 89 );
+        if( ImGui::IsItemActivated() ) BeginLightAction();
+        if( innerChanged )
         {
-            if( ImGui::IsItemActivated() ) BeginLightAction();
             spot->angleInner = std::min( spot->angleInner, spot->angleOuter );
             ApplyLights( scene );
         }
-        if( ImGui::IsItemDeactivatedAfterEdit() ) EndLightAction( true, scene );
-        if( ImGui::SliderAngle( "Outer cone", &spot->angleOuter, 0, 89 ) )
+        if( ImGui::IsItemDeactivated() )
+            EndLightAction( ImGui::IsItemDeactivatedAfterEdit(), scene );
+        const bool outerChanged = ImGui::SliderAngle( "Outer cone", &spot->angleOuter, 0, 89 );
+        if( ImGui::IsItemActivated() ) BeginLightAction();
+        if( outerChanged )
         {
-            if( ImGui::IsItemActivated() ) BeginLightAction();
             spot->angleOuter = std::max( spot->angleOuter, spot->angleInner );
             ApplyLights( scene );
         }
-        if( ImGui::IsItemDeactivatedAfterEdit() ) EndLightAction( true, scene );
+        if( ImGui::IsItemDeactivated() )
+            EndLightAction( ImGui::IsItemDeactivatedAfterEdit(), scene );
     }
     if( auto sun = std::get_if< RgDirectionalLightUploadInfo >( &editable.value ) )
     {
-        if( ImGui::DragFloat( "Angular diameter (degrees)",
-                              &sun->angularDiameterDegrees,
-                              0.01f,
-                              0.0f,
-                              180.0f ) )
+        const bool angularChanged = ImGui::DragFloat( "Angular diameter (degrees)",
+                                                       &sun->angularDiameterDegrees,
+                                                       0.01f,
+                                                       0.0f,
+                                                       180.0f );
+        if( ImGui::IsItemActivated() ) BeginLightAction();
+        if( angularChanged )
         {
-            if( ImGui::IsItemActivated() ) BeginLightAction();
             ApplyLights( scene );
         }
-        if( ImGui::IsItemDeactivatedAfterEdit() ) EndLightAction( true, scene );
+        if( ImGui::IsItemDeactivated() )
+            EndLightAction( ImGui::IsItemDeactivatedAfterEdit(), scene );
     }
 
     auto& extra = LightExtra( editable.value );
     extra.exists = true;
-    if( ImGui::SliderInt( "Lightstyle", &extra.lightstyle, 0, 63 ) )
+    const bool lightstyleChanged = ImGui::SliderInt( "Lightstyle", &extra.lightstyle, 0, 63 );
+    if( ImGui::IsItemActivated() ) BeginLightAction();
+    if( lightstyleChanged )
     {
-        if( ImGui::IsItemActivated() ) BeginLightAction();
         ApplyLights( scene );
     }
-    if( ImGui::IsItemDeactivatedAfterEdit() ) EndLightAction( true, scene );
+    if( ImGui::IsItemDeactivated() )
+        EndLightAction( ImGui::IsItemDeactivatedAfterEdit(), scene );
     bool volumetric = extra.isVolumetric != 0;
     if( ImGui::Checkbox( "Volumetric source", &volumetric ) )
     {
@@ -1585,16 +1827,31 @@ void RTGL1::LiveEditor::DrawTexturePanel( TextureMetaManager& manager,
         if( std::ranges::find( names, configured ) == names.end() ) names.push_back( configured );
     }
     std::ranges::sort( names );
-    ImGui::BeginChild( "TextureBrowser", ImVec2( 0, 180 ), true );
+    std::vector< const std::string* > filteredNames;
+    filteredNames.reserve( names.size() );
     for( const std::string& name : names )
     {
-        if( textureSearch[ 0 ] && name.find( textureSearch ) == std::string::npos ) continue;
-        if( ImGui::Selectable( name.c_str(), selectedTexture == name ) )
+        if( !textureSearch[ 0 ] || name.find( textureSearch ) != std::string::npos )
         {
-            selectedTexture = name;
-            textureEdit = manager.AccessConfig( name, texturePerScene ).value_or( TextureMetaConfig{} );
-            textureEdit.textureName = name;
-            textureEditPerScene = texturePerScene;
+            filteredNames.push_back( &name );
+        }
+    }
+    ImGui::BeginChild( "TextureBrowser", ImVec2( 0, 180 ), true );
+    ImGuiListClipper textureClipper;
+    textureClipper.Begin( static_cast< int >( filteredNames.size() ) );
+    while( textureClipper.Step() )
+    {
+        for( int i = textureClipper.DisplayStart; i < textureClipper.DisplayEnd; i++ )
+        {
+            const std::string& name = *filteredNames[ i ];
+            if( ImGui::Selectable( name.c_str(), selectedTexture == name ) )
+            {
+                selectedTexture = name;
+                textureEdit = manager.AccessConfig( name, texturePerScene )
+                                  .value_or( TextureMetaConfig{} );
+                textureEdit.textureName = name;
+                textureEditPerScene = texturePerScene;
+            }
         }
     }
     ImGui::EndChild();
@@ -1957,39 +2214,71 @@ void RTGL1::LiveEditor::RenderImGui( uint32_t frameIndex,
     for( int listIndex = 0; listIndex < data->CmdListsCount; listIndex++ )
     {
         const ImDrawList* list = data->CmdLists[ listIndex ];
-        std::vector< RgPrimitiveVertex > vertices( list->VtxBuffer.Size );
-        for( int i = 0; i < list->VtxBuffer.Size; i++ )
-        {
-            const ImDrawVert& src = list->VtxBuffer[ i ];
-            vertices[ i ].position[ 0 ] = src.pos.x;
-            vertices[ i ].position[ 1 ] = src.pos.y;
-            vertices[ i ].position[ 2 ] = 0;
-            vertices[ i ].normal[ 2 ] = 1;
-            vertices[ i ].texCoord[ 0 ] = src.uv.x;
-            vertices[ i ].texCoord[ 1 ] = src.uv.y;
-            vertices[ i ].color = src.col;
-        }
         for( const ImDrawCmd& command : list->CmdBuffer )
         {
             if( command.UserCallback || command.ElemCount == 0 ) continue;
+            ImVec4 clip{ command.ClipRect.x - data->DisplayPos.x,
+                         command.ClipRect.y - data->DisplayPos.y,
+                         command.ClipRect.z - data->DisplayPos.x,
+                         command.ClipRect.w - data->DisplayPos.y };
+            clip.x = std::clamp( clip.x, 0.0f, data->DisplaySize.x );
+            clip.y = std::clamp( clip.y, 0.0f, data->DisplaySize.y );
+            clip.z = std::clamp( clip.z, 0.0f, data->DisplaySize.x );
+            clip.w = std::clamp( clip.w, 0.0f, data->DisplaySize.y );
+            if( clip.x >= clip.z || clip.y >= clip.w ) continue;
+
+            // ImGui relies on a per-command scissor. The RT raster collector has
+            // no scissor in its public primitive description, so clip triangles
+            // here while also emitting only the vertices referenced by this
+            // command. Previously every command recopied the full draw-list
+            // vertex buffer and rendered list contents outside their child box.
+            std::vector< RgPrimitiveVertex > vertices;
+            vertices.reserve( command.ElemCount );
+            for( unsigned int element = 0; element + 2 < command.ElemCount; element += 3 )
+            {
+                std::array< UiClipVertex, 3 > triangle{};
+                bool valid = true;
+                for( unsigned int corner = 0; corner < 3; corner++ )
+                {
+                    const uint32_t index =
+                        uint32_t( list->IdxBuffer[ command.IdxOffset + element + corner ] ) +
+                        command.VtxOffset;
+                    if( index >= static_cast< uint32_t >( list->VtxBuffer.Size ) )
+                    {
+                        valid = false;
+                        break;
+                    }
+                    const ImDrawVert& source = list->VtxBuffer[ index ];
+                    triangle[ corner ] = {
+                        .position = { source.pos.x - data->DisplayPos.x,
+                                      source.pos.y - data->DisplayPos.y },
+                        .uv = source.uv,
+                        .color = source.col,
+                    };
+                }
+                if( !valid ) continue;
+                std::array< UiClipVertex, 12 > polygon{};
+                const size_t polygonCount = ClipUiTriangle( triangle, clip, polygon );
+                for( size_t i = 1; i + 1 < polygonCount; i++ )
+                {
+                    vertices.push_back( MakeUiPrimitiveVertex( polygon[ 0 ] ) );
+                    vertices.push_back( MakeUiPrimitiveVertex( polygon[ i ] ) );
+                    vertices.push_back( MakeUiPrimitiveVertex( polygon[ i + 1 ] ) );
+                }
+            }
+            if( vertices.empty() ) continue;
+
             const char* drawTexture = command.TextureId
                                           ? reinterpret_cast< const char* >( command.TextureId )
                                           : EDITOR_FONT_TEXTURE;
-            std::vector< uint32_t > indices;
-            indices.reserve( command.ElemCount );
-            for( unsigned int i = 0; i < command.ElemCount; i++ )
-            {
-                indices.push_back( uint32_t( list->IdxBuffer[ command.IdxOffset + i ] ) +
-                                   command.VtxOffset );
-            }
             const RgMeshPrimitiveInfo primitive = {
                 .pPrimitiveNameInMesh = "RT editor UI",
                 .primitiveIndexInMesh = primitiveIndex++,
                 .flags = RG_MESH_PRIMITIVE_TRANSLUCENT,
                 .pVertices = vertices.data(),
                 .vertexCount = uint32_t( vertices.size() ),
-                .pIndices = indices.data(),
-                .indexCount = uint32_t( indices.size() ),
+                .pIndices = nullptr,
+                .indexCount = 0,
                 .pTextureName = drawTexture,
                 .color = 0xFFFFFFFF,
                 .emissive = 0,
@@ -2050,6 +2339,99 @@ std::string RTGL1::LiveEditor::SerializeLights( const std::vector< EditableLight
     return json + "    ]";
 }
 
+std::string RTGL1::LiveEditor::SerializePunctualLights(
+    const std::vector< EditableLight >& values )
+{
+    std::string json = "[\n";
+    for( size_t i = 0; i < values.size(); i++ )
+    {
+        const EditableLight& editable = values[ i ];
+        const auto color = Utils::UnpackColor4DPacked32Components( LightColor( editable.value ) );
+        const bool directional =
+            std::holds_alternative< RgDirectionalLightUploadInfo >( editable.value );
+        const bool spot = std::holds_alternative< RgSpotLightUploadInfo >( editable.value );
+        const float intensity = directional
+                                    ? LightIntensity( editable.value )
+                                    : LightIntensity( editable.value ) /
+                                          ( 4.0f * float( Utils::M_PI ) );
+        float sourceRadius = 0.05f;
+        float angularDiameter = 0.5f;
+        float inner = 0.0f;
+        float outer = 0.7853982f;
+        if( const auto* point = std::get_if< RgSphericalLightUploadInfo >( &editable.value ) )
+            sourceRadius = point->radius;
+        if( const auto* spotValue = std::get_if< RgSpotLightUploadInfo >( &editable.value ) )
+        {
+            sourceRadius = spotValue->radius;
+            inner = spotValue->angleInner;
+            outer = spotValue->angleOuter;
+        }
+        if( const auto* sun = std::get_if< RgDirectionalLightUploadInfo >( &editable.value ) )
+            angularDiameter = sun->angularDiameterDegrees;
+        const auto& extra = std::visit(
+            []( const auto& v ) -> const RgLightExtraInfo& { return v.extra; }, editable.value );
+
+        json += "        {\n";
+        json += "            \"name\": " + LiveEditorDocument::Quote( editable.name ) + ",\n";
+        json += "            \"color\": [" + JsonFloat( color[ 0 ] / 255.0f ) + ", " +
+                JsonFloat( color[ 1 ] / 255.0f ) + ", " +
+                JsonFloat( color[ 2 ] / 255.0f ) + "],\n";
+        json += "            \"intensity\": " + JsonFloat( std::max( intensity, 0.0f ) ) +
+                ",\n";
+        json += "            \"type\": " +
+                LiveEditorDocument::Quote( LightType( editable.value ) );
+        if( spot )
+        {
+            json += ",\n            \"spot\": { \"innerConeAngle\": " + JsonFloat( inner ) +
+                    ", \"outerConeAngle\": " + JsonFloat( outer ) + " }";
+        }
+        json += ",\n            \"extras\": {\n";
+        json += "                \"rt_editor_id\": " +
+                LiveEditorDocument::Quote( editable.id ) + ",\n";
+        json += "                \"rt_source_radius\": " + JsonFloat( sourceRadius ) + ",\n";
+        json += "                \"rt_angular_diameter_degrees\": " +
+                JsonFloat( angularDiameter ) + ",\n";
+        json += "                \"lightstyle\": " +
+                std::to_string( std::clamp( extra.lightstyle, 0, 63 ) ) + ",\n";
+        json += std::string( "                \"isVolumetric\": " ) +
+                ( extra.isVolumetric ? "true" : "false" ) + "\n";
+        json += "            }\n        }";
+        if( i + 1 < values.size() ) json += ',';
+        json += '\n';
+    }
+    return json + "    ]";
+}
+
+std::string RTGL1::LiveEditor::SerializePunctualLightNode( const EditableLight& editable,
+                                                           size_t lightIndex )
+{
+    const RgFloat3D position = LightPosition( editable.value, editable.nodePosition );
+    std::string json = "{\n";
+    json += "            \"extensions\": { \"KHR_lights_punctual\": { \"light\": " +
+            std::to_string( lightIndex ) + " } },\n";
+    json += "            \"name\": " + LiveEditorDocument::Quote( editable.name ) + ",\n";
+    if( std::holds_alternative< RgSphericalLightUploadInfo >( editable.value ) )
+    {
+        json += "            \"translation\": " +
+                JsonArray( std::array{ position.data[ 0 ], position.data[ 1 ], position.data[ 2 ] } ) +
+                ",\n";
+    }
+    else
+    {
+        const RgFloat3D direction = LightDirection( editable.value );
+        const RgTransform transform = Utils::MakeTransform(
+            position,
+            { -direction.data[ 0 ], -direction.data[ 1 ], -direction.data[ 2 ] } );
+        const float matrix[ 16 ] = RG_TRANSFORM_TO_GLTF_MATRIX( transform );
+        std::array< float, 16 > matrixArray{};
+        std::copy( std::begin( matrix ), std::end( matrix ), matrixArray.begin() );
+        json += "            \"matrix\": " + JsonArray( matrixArray ) + ",\n";
+    }
+    json += "            \"extras\": { \"rt_editor_id\": " +
+            LiveEditorDocument::Quote( editable.id ) + " }\n";
+    return json + "        }";
+}
+
 bool RTGL1::LiveEditor::SaveLights()
 {
     if( !gltfDocument ) return false;
@@ -2057,14 +2439,80 @@ bool RTGL1::LiveEditor::SaveLights()
     std::string error;
     const std::string serialized = SerializeLights( lights );
     if( !gltfDocument->SetRootObjectField( "extras", "rt_suppress_original_lights", "true", error ) ||
-        !gltfDocument->SetRootObjectField( "extras", "rt_editor_lights", serialized, error ) ||
-        !gltfDocument->EndActionAndSave( ValidateGltf, error ) )
+        !gltfDocument->SetRootObjectField( "extras", "rt_editor_lights", serialized, error ) )
     {
         statusMessage = error;
         hasUnsavedChanges = true;
         return false;
     }
-    statusMessage = "Saved light action";
+
+    const bool canMirrorForStandardGltf = gltfMainNodeIndex != SIZE_MAX;
+    if( canMirrorForStandardGltf )
+    {
+        const std::string punctualLights = SerializePunctualLights( lights );
+        if( !gltfDocument->EnsureRootStringArrayContains(
+                "extensionsUsed", "KHR_lights_punctual", error ) ||
+            !gltfDocument->SetRootNestedObjectField(
+                "extensions", "KHR_lights_punctual", "lights", punctualLights, error ) )
+        {
+            statusMessage = error;
+            hasUnsavedChanges = true;
+            return false;
+        }
+
+        while( gltfLightNodeSlots.size() < lights.size() )
+        {
+            const size_t lightIndex = gltfLightNodeSlots.size();
+            const size_t nodeIndex = gltfNodeCount++;
+            if( !gltfDocument->AppendRootArrayElement(
+                    "nodes", SerializePunctualLightNode( lights[ lightIndex ], lightIndex ), error ) )
+            {
+                statusMessage = error;
+                hasUnsavedChanges = true;
+                return false;
+            }
+            gltfLightNodeSlots.push_back( nodeIndex );
+        }
+
+        for( size_t i = 0; i < gltfLightNodeSlots.size(); i++ )
+        {
+            const std::string node = i < lights.size()
+                                         ? SerializePunctualLightNode( lights[ i ], i )
+                                         : "{ \"name\": \"rt_editor_unused_light_node\", "
+                                           "\"extras\": { \"rt_editor_unused\": true } }";
+            if( !gltfDocument->SetRootArrayElement(
+                    "nodes", gltfLightNodeSlots[ i ], node, error ) )
+            {
+                statusMessage = error;
+                hasUnsavedChanges = true;
+                return false;
+            }
+        }
+
+        std::vector< size_t > rootChildren = gltfMainNonLightChildren;
+        rootChildren.insert( rootChildren.end(),
+                             gltfLightNodeSlots.begin(),
+                             gltfLightNodeSlots.begin() + lights.size() );
+        const std::string childrenJson = JsonIndexArray( rootChildren );
+        if( !gltfDocument->SetRootArrayObjectField(
+                "nodes", gltfMainNodeIndex, "children", childrenJson, error ) )
+        {
+            statusMessage = error;
+            hasUnsavedChanges = true;
+            return false;
+        }
+    }
+
+    if( !gltfDocument->EndActionAndSave( ValidateGltf, error ) )
+    {
+        statusMessage = error;
+        hasUnsavedChanges = true;
+        return false;
+    }
+    if( canMirrorForStandardGltf ) gltfHasEditorPunctualMirror = true;
+    statusMessage = canMirrorForStandardGltf
+                        ? "Saved light action (RT and standard glTF)"
+                        : "Saved light action (RT data; standard glTF layout unavailable)";
     return true;
 }
 

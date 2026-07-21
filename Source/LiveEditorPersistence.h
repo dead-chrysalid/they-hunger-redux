@@ -50,6 +50,26 @@ public:
                              std::string_view field,
                              std::optional< std::string_view > jsonValue,
                              std::string& error );
+    bool SetRootNestedObjectField( std::string_view objectField,
+                                   std::string_view nestedObjectField,
+                                   std::string_view field,
+                                   std::optional< std::string_view > jsonValue,
+                                   std::string& error );
+    bool SetRootArrayElement( std::string_view arrayField,
+                              size_t index,
+                              std::string_view jsonValue,
+                              std::string& error );
+    bool SetRootArrayObjectField( std::string_view arrayField,
+                                  size_t index,
+                                  std::string_view field,
+                                  std::optional< std::string_view > jsonValue,
+                                  std::string& error );
+    bool AppendRootArrayElement( std::string_view arrayField,
+                                 std::string_view jsonValue,
+                                 std::string& error );
+    bool EnsureRootStringArrayContains( std::string_view arrayField,
+                                        std::string_view value,
+                                        std::string& error );
 
     const std::filesystem::path& Path() const { return path; }
     const std::string& Text() const { return text; }

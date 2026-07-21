@@ -83,6 +83,7 @@ private:
                 TextureMetaManager& textureMeta );
     void SeedLights( const Scene& scene );
     bool LoadStoredLights();
+    void ReadGltfLayout();
     void ApplyLights( Scene& scene ) const;
     void PickAtReticle( const RgDrawFrameInfo& drawInfo, const Scene& scene );
     void PollExternalChanges( SceneImportExport& sceneImportExport,
@@ -120,6 +121,7 @@ private:
     void EndLightAction( bool changed, Scene& scene );
     void UndoLights( Scene& scene );
     void RedoLights( Scene& scene );
+    void RefreshUnsavedStatus();
 
     bool SaveSceneField( std::string_view field, std::optional< std::string_view > value );
     bool SaveTextureField( std::string_view texture,
@@ -128,6 +130,9 @@ private:
                            std::optional< std::string_view > value );
 
     static std::string SerializeLights( const std::vector< EditableLight >& lights );
+    static std::string SerializePunctualLights( const std::vector< EditableLight >& lights );
+    static std::string SerializePunctualLightNode( const EditableLight& light,
+                                                   size_t lightIndex );
     static bool ValidateGltf( const std::filesystem::path& path, std::string& error );
     static bool ValidateScenes( const std::filesystem::path& path, std::string& error );
     static bool ValidateTextures( const std::filesystem::path& path, std::string& error );
@@ -144,6 +149,8 @@ private:
     bool fontUploaded{};
     bool lightsSeeded{};
     bool deferLightSeed{};
+    bool needsGltfMirror{};
+    bool gltfHasEditorPunctualMirror{};
     bool lightAction{};
     bool hasUnsavedChanges{};
     uint32_t mapSerial{};
@@ -172,6 +179,11 @@ private:
     std::unique_ptr< LiveEditorDocument > globalTexturesDocument;
     std::unique_ptr< LiveEditorDocument > sceneTexturesDocument;
     std::unique_ptr< LiveEditorDocument > gltfDocument;
+
+    size_t gltfMainNodeIndex{ SIZE_MAX };
+    size_t gltfNodeCount{};
+    std::vector< size_t > gltfLightNodeSlots;
+    std::vector< size_t > gltfMainNonLightChildren;
 };
 
 } // namespace RTGL1

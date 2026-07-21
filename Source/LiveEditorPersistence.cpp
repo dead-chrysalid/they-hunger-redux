@@ -234,6 +234,60 @@ std::optional< Range > ArrayObjectWithKey( std::string_view s,
     return std::nullopt;
 }
 
+std::optional< Range > ArrayElement( std::string_view s, const Range& array, size_t index )
+{
+    size_t current = 0;
+    for( size_t i = array.first + 1; i < array.second; )
+    {
+        i = SkipTrivia( s, i );
+        if( i >= array.second ) break;
+        if( s[ i ] == ',' )
+        {
+            i++;
+            continue;
+        }
+
+        const size_t begin = i;
+        size_t end = i;
+        if( s[ i ] == '{' || s[ i ] == '[' )
+        {
+            const auto close = Matching( s, i );
+            if( !close || *close > array.second ) return std::nullopt;
+            end = *close + 1;
+        }
+        else if( s[ i ] == '"' || s[ i ] == '\'' )
+        {
+            end = SkipString( s, i );
+        }
+        else
+        {
+            while( end < array.second && s[ end ] != ',' ) end++;
+            while( end > begin &&
+                   std::isspace( static_cast< unsigned char >( s[ end - 1 ] ) ) )
+            {
+                end--;
+            }
+        }
+        if( current++ == index ) return Range{ begin, end };
+        i = end;
+    }
+    return std::nullopt;
+}
+
+std::optional< Range > RootArray( std::string_view s,
+                                  const Range& root,
+                                  std::string_view field )
+{
+    const auto property = Property( s, root.first, root.second, field );
+    const auto value = property ? PropertyValue( s, *property ) : std::nullopt;
+    if( !value || value->first >= s.size() || s[ value->first ] != '[' )
+    {
+        return std::nullopt;
+    }
+    const auto close = Matching( s, value->first );
+    return close ? std::optional< Range >( Range{ value->first, *close } ) : std::nullopt;
+}
+
 std::string IndentAt( std::string_view s, size_t at )
 {
     size_t line = s.rfind( '\n', at );
@@ -734,4 +788,144 @@ bool RTGL1::LiveEditorDocument::SetRootObjectField(
         return false;
     }
     return SetObjectProperty( text, Range{ value->first, *close }, field, jsonValue, error );
+}
+
+bool RTGL1::LiveEditorDocument::SetRootNestedObjectField(
+    std::string_view                 objectField,
+    std::string_view                 nestedObjectField,
+    std::string_view                 field,
+    std::optional< std::string_view > jsonValue,
+    std::string&                     error )
+{
+    auto root = RootObject( text );
+    if( !root )
+    {
+        error = "The document has no valid root object";
+        return false;
+    }
+    auto outerProperty = Property( text, root->first, root->second, objectField );
+    if( !outerProperty )
+    {
+        if( !jsonValue ) return true;
+        if( !SetObjectProperty( text, *root, objectField, "{}", error ) ) return false;
+        root = RootObject( text );
+        outerProperty = root ? Property( text, root->first, root->second, objectField )
+                             : std::nullopt;
+    }
+    auto outerValue = outerProperty ? PropertyValue( text, *outerProperty ) : std::nullopt;
+    auto outerClose = outerValue ? Matching( text, outerValue->first ) : std::nullopt;
+    if( !outerValue || !outerClose || text[ outerValue->first ] != '{' )
+    {
+        error = "Root property is not an object: " + std::string( objectField );
+        return false;
+    }
+    Range outer{ outerValue->first, *outerClose };
+    auto nestedProperty = Property( text, outer.first, outer.second, nestedObjectField );
+    if( !nestedProperty )
+    {
+        if( !jsonValue ) return true;
+        if( !SetObjectProperty( text, outer, nestedObjectField, "{}", error ) ) return false;
+        root = RootObject( text );
+        outerProperty = root ? Property( text, root->first, root->second, objectField )
+                             : std::nullopt;
+        outerValue = outerProperty ? PropertyValue( text, *outerProperty ) : std::nullopt;
+        outerClose = outerValue ? Matching( text, outerValue->first ) : std::nullopt;
+        if( !outerValue || !outerClose ) return false;
+        outer = { outerValue->first, *outerClose };
+        nestedProperty = Property( text, outer.first, outer.second, nestedObjectField );
+    }
+    auto nestedValue = nestedProperty ? PropertyValue( text, *nestedProperty ) : std::nullopt;
+    auto nestedClose = nestedValue ? Matching( text, nestedValue->first ) : std::nullopt;
+    if( !nestedValue || !nestedClose || text[ nestedValue->first ] != '{' )
+    {
+        error = "Nested property is not an object: " + std::string( nestedObjectField );
+        return false;
+    }
+    return SetObjectProperty(
+        text, Range{ nestedValue->first, *nestedClose }, field, jsonValue, error );
+}
+
+bool RTGL1::LiveEditorDocument::SetRootArrayElement( std::string_view arrayField,
+                                                     size_t index,
+                                                     std::string_view jsonValue,
+                                                     std::string& error )
+{
+    const auto root = RootObject( text );
+    const auto array = root ? RootArray( text, *root, arrayField ) : std::nullopt;
+    const auto element = array ? ArrayElement( text, *array, index ) : std::nullopt;
+    if( !element )
+    {
+        error = "Missing JSON array element " + std::to_string( index ) + " in " +
+                std::string( arrayField );
+        return false;
+    }
+    text.replace( element->first, element->second - element->first, jsonValue );
+    return true;
+}
+
+bool RTGL1::LiveEditorDocument::SetRootArrayObjectField(
+    std::string_view                 arrayField,
+    size_t                           index,
+    std::string_view                 field,
+    std::optional< std::string_view > jsonValue,
+    std::string&                     error )
+{
+    const auto root = RootObject( text );
+    const auto array = root ? RootArray( text, *root, arrayField ) : std::nullopt;
+    const auto element = array ? ArrayElement( text, *array, index ) : std::nullopt;
+    if( !element || element->first >= text.size() || text[ element->first ] != '{' )
+    {
+        error = "JSON array element is not an object: " + std::string( arrayField ) + "[" +
+                std::to_string( index ) + "]";
+        return false;
+    }
+    return SetObjectProperty(
+        text, Range{ element->first, element->second - 1 }, field, jsonValue, error );
+}
+
+bool RTGL1::LiveEditorDocument::AppendRootArrayElement( std::string_view arrayField,
+                                                        std::string_view jsonValue,
+                                                        std::string& error )
+{
+    const auto root = RootObject( text );
+    const auto array = root ? RootArray( text, *root, arrayField ) : std::nullopt;
+    if( !array )
+    {
+        error = "Missing JSON array property: " + std::string( arrayField );
+        return false;
+    }
+    const bool empty = SkipTrivia( text, array->first + 1 ) >= array->second;
+    const std::string indent = IndentAt( text, array->first ) + "    ";
+    text.insert( array->second,
+                 ( empty ? "\n" : ",\n" ) + indent + std::string( jsonValue ) );
+    return true;
+}
+
+bool RTGL1::LiveEditorDocument::EnsureRootStringArrayContains( std::string_view arrayField,
+                                                               std::string_view value,
+                                                               std::string& error )
+{
+    auto root = RootObject( text );
+    if( !root )
+    {
+        error = "The document has no valid root object";
+        return false;
+    }
+    auto array = RootArray( text, *root, arrayField );
+    if( !array )
+    {
+        return SetObjectProperty(
+            text, *root, arrayField, "[" + Quote( value ) + "]", error );
+    }
+    for( size_t i = 0;; i++ )
+    {
+        const auto element = ArrayElement( text, *array, i );
+        if( !element ) break;
+        const std::string_view raw( text.data() + element->first,
+                                    element->second - element->first );
+        if( raw == Quote( value ) ) return true;
+    }
+    const bool empty = SkipTrivia( text, array->first + 1 ) >= array->second;
+    text.insert( array->second, ( empty ? "" : ", " ) + Quote( value ) );
+    return true;
 }

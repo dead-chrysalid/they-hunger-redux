@@ -109,6 +109,26 @@ int main()
     assert( withExtras.find( "\"unknownRoot\"" ) != std::string::npos );
 
     document.BeginAction();
+    assert( document.SetRootNestedObjectField(
+        "extensions", "KHR_lights_punctual", "lights", "[]", error ) );
+    assert( document.SetRootArrayObjectField(
+        "array", 0, "editorTag", "\"preserved-object\"", error ) );
+    assert( document.AppendRootArrayElement(
+        "array", "{ \"textureName\": \"metal\", \"keep\": 3 }", error ) );
+    assert( document.SetRootArrayElement(
+        "array", 1, "{ \"textureName\": \"metal-edited\", \"keep\": 3 }", error ) );
+    assert( document.EnsureRootStringArrayContains(
+        "extensionsUsed", "KHR_lights_punctual", error ) );
+    assert( document.EnsureRootStringArrayContains(
+        "extensionsUsed", "KHR_lights_punctual", error ) );
+    assert( document.EndActionAndSave( ValidJsonShape, error ) );
+    const std::string withGltfFields = Read( path );
+    assert( withGltfFields.find( "KHR_lights_punctual" ) != std::string::npos );
+    assert( withGltfFields.find( "preserved-object" ) != std::string::npos );
+    assert( withGltfFields.find( "metal-edited" ) != std::string::npos );
+    assert( withGltfFields.find( "\"keep\": 3" ) != std::string::npos );
+
+    document.BeginAction();
     assert( document.SetArrayObjectField(
         "array", "textureName", "brick", "roughnessDefault", "0.2", error ) );
     const std::string external = original + "\n";
