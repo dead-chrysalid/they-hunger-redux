@@ -98,6 +98,7 @@ set (CLDLL_SOURCES
 	menu.cpp
 	message.cpp
 	parsemsg.cpp
+	rt_live_editor.cpp
 	../pm_shared/pm_debug.c
 	../pm_shared/pm_math.c
 	../pm_shared/pm_shared.c

@@ -22,6 +22,7 @@
 #include "cl_util.h"
 #include "netadr.h"
 #include "parsemsg.h"
+#include "rt_live_editor.h"
 
 #if USE_VGUI
 #include "vgui_int.h"
@@ -308,6 +309,9 @@ redraw the HUD.
 
 int DLLEXPORT HUD_Redraw( float time, int intermission )
 {
+	if( RTEditor_IsActive() )
+		return 1;
+
 	gHUD.Redraw( time, intermission );
 
 	return 1;
@@ -356,6 +360,10 @@ Called by engine every frame that client .dll is loaded
 
 void DLLEXPORT HUD_Frame( double time )
 {
+	RTEditor_UpdateVGUI();
+	if( RTEditor_IsActive() )
+		return;
+
 #if USE_VGUI
 	GetClientVoiceMgr()->Frame(time);
 #elif USE_FAKE_VGUI
