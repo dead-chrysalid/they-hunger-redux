@@ -17,8 +17,10 @@ struct EditorCameraState
 {
 	bool active{};
 	bool viewModelHidden{};
+	bool drawViewModelOverridden{};
 	bool vguiHidden{};
 	float mapSerial{};
+	float savedDrawViewModel{};
 	vec3_t angles{};
 	cl_entity_t *hiddenViewModel{};
 	int savedViewModelEffects{};
@@ -35,9 +37,12 @@ void RestoreViewModel()
 {
 	if( g_editorCamera.viewModelHidden && g_editorCamera.hiddenViewModel )
 		g_editorCamera.hiddenViewModel->curstate.effects = g_editorCamera.savedViewModelEffects;
+	if( g_editorCamera.drawViewModelOverridden )
+		gEngfuncs.Cvar_SetValue( "r_drawviewmodel", g_editorCamera.savedDrawViewModel );
 
 	g_editorCamera.viewModelHidden = false;
 	g_editorCamera.hiddenViewModel = nullptr;
+	g_editorCamera.drawViewModelOverridden = false;
 }
 
 void UpdateActivation()
@@ -68,17 +73,24 @@ void UpdateActivation()
 void HideViewModel()
 {
 	cl_entity_t *viewModel = gEngfuncs.GetViewModel ? gEngfuncs.GetViewModel() : nullptr;
-	if( !viewModel )
-		return;
-
-	if( !g_editorCamera.viewModelHidden || g_editorCamera.hiddenViewModel != viewModel )
+	if( viewModel &&
+		( !g_editorCamera.viewModelHidden || g_editorCamera.hiddenViewModel != viewModel ) )
 	{
-		RestoreViewModel();
+		if( g_editorCamera.viewModelHidden && g_editorCamera.hiddenViewModel )
+			g_editorCamera.hiddenViewModel->curstate.effects = g_editorCamera.savedViewModelEffects;
 		g_editorCamera.hiddenViewModel = viewModel;
 		g_editorCamera.savedViewModelEffects = viewModel->curstate.effects;
 		g_editorCamera.viewModelHidden = true;
 	}
-	viewModel->curstate.effects |= EF_NODRAW;
+	if( viewModel )
+		viewModel->curstate.effects |= EF_NODRAW;
+
+	if( !g_editorCamera.drawViewModelOverridden )
+	{
+		g_editorCamera.savedDrawViewModel = EditorCvar( "r_drawviewmodel" );
+		g_editorCamera.drawViewModelOverridden = true;
+	}
+	gEngfuncs.Cvar_SetValue( "r_drawviewmodel", 0.0f );
 }
 }
 
