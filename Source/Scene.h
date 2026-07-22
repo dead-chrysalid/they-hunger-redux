@@ -53,6 +53,7 @@ public:
         std::string textureName;
         std::vector< RgFloat3D > positions;
         std::vector< uint32_t > indices;
+        uint32_t flags{};
         bool rasterized{};
     };
 
