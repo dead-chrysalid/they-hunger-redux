@@ -5,8 +5,10 @@
 
 #include "Common.h"
 #include "JsonParser.h"
+#include "LiveEditorLogic.h"
 #include "LiveEditorPersistence.h"
 
+#include <array>
 #include <deque>
 #include <memory>
 
@@ -85,7 +87,7 @@ private:
     bool LoadStoredLights();
     void ReadGltfLayout();
     void ApplyLights( Scene& scene ) const;
-    void PickAtReticle( const RgDrawFrameInfo& drawInfo, const Scene& scene );
+    void PickAtCursor( const RgDrawFrameInfo& drawInfo, const Scene& scene );
     void PollExternalChanges( SceneImportExport& sceneImportExport,
                               SceneMetaManager& sceneMeta,
                               TextureMetaManager& textureMeta );
@@ -103,9 +105,14 @@ private:
     void DrawAtmospherePanel( SceneMetaManager& manager );
     void DrawTexturePanel( TextureMetaManager& manager,
                            TextureManager& textures,
-                           SceneImportExport& sceneImportExport );
+                           SceneImportExport& sceneImportExport,
+                           Scene& scene );
     void DrawMeshPanel();
     void DrawReticleAndGlyphs( const RgDrawFrameInfo& drawInfo );
+    void HandleHotkeys( Scene& scene,
+                        SceneImportExport& sceneImportExport,
+                        SceneMetaManager& sceneMeta,
+                        TextureMetaManager& textureMeta );
 
     void RenderImGui( uint32_t frameIndex,
                       VkCommandBuffer materialCmd,
@@ -122,6 +129,18 @@ private:
     void UndoLights( Scene& scene );
     void RedoLights( Scene& scene );
     void RefreshUnsavedStatus();
+    void UndoAtmosphere( SceneMetaManager& manager, bool redo );
+    void UndoTexture( TextureMetaManager& manager,
+                      SceneImportExport& sceneImportExport,
+                      bool redo );
+
+    std::string DescribeVolumetricSource() const;
+    bool NormalizeVolumetric( std::optional< size_t > preferred = std::nullopt );
+    void ShowVolumetricChange( std::string_view previous );
+    void NormalizeVolumetricAfterLoad( Scene& scene );
+    void DuplicateSelectedLight( Scene& scene );
+    void DeleteSelectedLight( Scene& scene );
+    void PasteSelectedLight( Scene& scene );
 
     bool SaveSceneField( std::string_view field, std::optional< std::string_view > value );
     bool SaveTextureField( std::string_view texture,
@@ -145,13 +164,16 @@ private:
     bool enabled{};
     bool workspaceOpen{};
     bool requestPick{};
+    live_editor_logic::ModeState mode;
     WorkspaceTab requestedTab{ WorkspaceTab::None };
+    WorkspaceTab activeTab{ WorkspaceTab::Lights };
     bool fontUploaded{};
     bool lightsSeeded{};
     bool deferLightSeed{};
     bool needsGltfMirror{};
     bool gltfHasEditorPunctualMirror{};
     bool lightAction{};
+    bool normalizeVolumetricOnNextFrame{};
     bool hasUnsavedChanges{};
     uint32_t mapSerial{};
     uint64_t lightIdCounter{ 1 };
@@ -160,11 +182,15 @@ private:
 
     float mouseX{};
     float mouseY{};
+    float defaultEmitterRadius{ 2.0f };
+    bool rotateGizmo{};
+    std::array< bool, 512 > keyDown{};
 
     std::vector< EditableLight > lights;
     std::vector< EditableLight > lightActionStart;
     std::vector< std::vector< EditableLight > > lightUndo;
     std::vector< std::vector< EditableLight > > lightRedo;
+    std::optional< EditableLight > lightClipboard;
     int selectedLight{ -1 };
     SurfaceSelection selectedSurface;
 

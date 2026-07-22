@@ -326,6 +326,13 @@ if (RG_WITH_EDITOR_TESTS)
         target_compile_options(RtglEditorGltfParserTests PRIVATE /UNDEBUG)
     endif()
     add_test(NAME RtglEditorGltfParserTests COMMAND RtglEditorGltfParserTests)
+    add_executable(RtglLiveEditorLogicTests Tests/LiveEditorLogicTests.cpp)
+    target_include_directories(RtglLiveEditorLogicTests PRIVATE Source Include)
+    target_compile_definitions(RtglLiveEditorLogicTests PRIVATE NOMINMAX)
+    if (MSVC)
+        target_compile_options(RtglLiveEditorLogicTests PRIVATE /UNDEBUG)
+    endif()
+    add_test(NAME RtglLiveEditorLogicTests COMMAND RtglLiveEditorLogicTests)
 endif()
 
 # VS hot-reload - disabled because of glaze

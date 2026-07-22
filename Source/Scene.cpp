@@ -426,6 +426,7 @@ void RTGL1::Scene::CapturePickPrimitive( const RgMeshInfo&          mesh,
         .meshName = Utils::SafeCstr( mesh.pMeshName ),
         .primitiveName = Utils::SafeCstr( primitive.pPrimitiveNameInMesh ),
         .textureName = Utils::SafeCstr( primitive.pTextureName ),
+        .flags = primitive.flags,
         .rasterized = false,
     };
     captured.positions.reserve( primitive.vertexCount );
