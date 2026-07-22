@@ -243,14 +243,17 @@ RTGL1::VulkanDevice::VulkanDevice( const RgInstanceCreateInfo* info )
     
     if( libconfig.developerMode )
     {
-        debugWindows = std::make_shared< DebugWindows >( 
-            instance,
-            physDevice->Get(),
-            device,
-            queues->GetIndexGraphics(),
-            queues->GetGraphics(),
-            cmdManager );
-        debugWindows->Init( debugWindows );
+        if( libconfig.developerWindow )
+        {
+            debugWindows = std::make_shared< DebugWindows >(
+                instance,
+                physDevice->Get(),
+                device,
+                queues->GetIndexGraphics(),
+                queues->GetGraphics(),
+                cmdManager );
+            debugWindows->Init( debugWindows );
+        }
 
         devmode = std::make_unique<Devmode>();
 

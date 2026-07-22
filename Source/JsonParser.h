@@ -37,6 +37,7 @@ struct LibraryConfig
     constexpr static int RequiredVersion{ 0 };
 
     bool developerMode    = false;
+    bool developerWindow  = true;
     bool vulkanValidation = false;
     bool dlssValidation   = false;
     bool fpsMonitor       = false;
