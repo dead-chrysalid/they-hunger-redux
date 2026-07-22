@@ -28,8 +28,50 @@
 #include "RenderResolutionHelper.h"
 #include "RgException.h"
 
+#if defined( _WIN32 )
+#define WIN32_LEAN_AND_MEAN
+#include <Windows.h>
+#endif
+
 namespace
 {
+#if defined( _WIN32 )
+void TryOptiScalerModuleHook()
+{
+    HMODULE proxy = GetModuleHandleW( L"dbghelp.dll" );
+    if( proxy == nullptr )
+    {
+        return;
+    }
+
+    using HookFn = BOOL( WINAPI* )( HMODULE );
+    auto hook = reinterpret_cast< HookFn >(
+        GetProcAddress( proxy, "OptiScalerHookFSR2VkModule" ) );
+    if( hook == nullptr )
+    {
+        return;
+    }
+
+    HMODULE renderer = nullptr;
+    if( !GetModuleHandleExW(
+            GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+            reinterpret_cast< LPCWSTR >( &TryOptiScalerModuleHook ),
+            &renderer ) ||
+        renderer == nullptr )
+    {
+        RTGL1::debug::Warning(
+            "FSR2: OptiScaler hook export found, but renderer module lookup failed" );
+        return;
+    }
+
+    if( !hook( renderer ) )
+    {
+        RTGL1::debug::Warning( "FSR2: OptiScaler rejected the renderer FSR2 hook request" );
+    }
+}
+#endif
+
 void CheckError( FfxErrorCode r )
 {
     if( r != FFX_OK )
@@ -45,6 +87,13 @@ RTGL1::FSR2::FSR2( VkDevice _device, VkPhysicalDevice _physDevice )
     , physDevice( _physDevice )
     , context( std::make_unique< std::optional< FfxFsr2Context > >() )
 {
+#if defined( _WIN32 )
+    static const bool optiScalerHookRequested = []() {
+        TryOptiScalerModuleHook();
+        return true;
+    }();
+    (void)optiScalerHookRequested;
+#endif
 }
 
 RTGL1::FSR2::~FSR2()
