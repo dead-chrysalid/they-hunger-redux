@@ -282,6 +282,16 @@ JSON_TYPE( RTGL1::SceneMeta )
     , "volumeLightMultiplier", &T::volumeLightMultiplier
     , "volumeAmbient", &T::volumeAmbient
     , "volumeUnderwaterColor", &T::volumeUnderwaterColor
+    , "tonemapDisableEyeAdaptation", &T::tonemapDisableEyeAdaptation
+    , "tonemapEv100Min", &T::tonemapEv100Min
+    , "tonemapEv100Max", &T::tonemapEv100Max
+    , "tonemapWhitePoint", &T::tonemapWhitePoint
+    , "tonemapSaturation", &T::tonemapSaturation
+    , "tonemapCrosstalk", &T::tonemapCrosstalk
+    , "bloomIntensity", &T::bloomIntensity
+    , "bloomInputThreshold", &T::bloomInputThreshold
+    , "bloomEmissionMultiplier", &T::bloomEmissionMultiplier
+    , "bloomLensDirtIntensity", &T::bloomLensDirtIntensity
 JSON_TYPE_END;
 JSON_TYPE( RTGL1::SceneMetaArray )
     "array", &T::array

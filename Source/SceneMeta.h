@@ -43,7 +43,9 @@ public:
 
     void Modify( std::string_view             sceneName,
                  RgDrawFrameVolumetricParams& volumetric,
-                 RgDrawFrameSkyParams&        sky ) const;
+                 RgDrawFrameSkyParams&        sky,
+                 RgDrawFrameTonemappingParams& tonemapping,
+                 RgDrawFrameBloomParams&      bloom ) const;
 
     std::optional< SceneMeta > Access( std::string_view sceneName ) const;
     void SetLiveOverride( std::string sceneName, SceneMeta value );

@@ -38,6 +38,15 @@ int main()
     assert( IntegerIntensity( 160999.75f ) == 160999.0f );
     assert( IntegerIntensity( -1.0f ) == 0.0f );
 
+    const auto crosstalk = NormalizeCrosstalk( { 0.375f, 0.5f, 0.25f } );
+    assert( std::abs( crosstalk[ 0 ] - 0.75f ) < 0.0001f );
+    assert( std::abs( crosstalk[ 1 ] - 1.0f ) < 0.0001f );
+    assert( std::abs( crosstalk[ 2 ] - 0.5f ) < 0.0001f );
+    const auto clampedCrosstalk = NormalizeCrosstalk( { 0.0f, 2.0f, -1.0f } );
+    assert( clampedCrosstalk[ 0 ] == 0.001f );
+    assert( clampedCrosstalk[ 1 ] == 1.0f );
+    assert( clampedCrosstalk[ 2 ] == 0.001f );
+
     enum class Tab
     {
         None,
