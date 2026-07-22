@@ -55,6 +55,7 @@ private:
         None,
         Lights,
         Atmosphere,
+        Tonemapping,
         Textures,
         Surface,
     };
@@ -103,6 +104,8 @@ private:
                         TextureManager& textureManager );
     void DrawLightPanel( const RgDrawFrameInfo& drawInfo, Scene& scene );
     void DrawAtmospherePanel( SceneMetaManager& manager );
+    void DrawTonemappingPanel( const RgDrawFrameInfo& drawInfo,
+                               SceneMetaManager& manager );
     void DrawTexturePanel( TextureMetaManager& manager,
                            TextureManager& textures,
                            SceneImportExport& sceneImportExport,
@@ -129,7 +132,7 @@ private:
     void UndoLights( Scene& scene );
     void RedoLights( Scene& scene );
     void RefreshUnsavedStatus();
-    void UndoAtmosphere( SceneMetaManager& manager, bool redo );
+    void UndoSceneSettings( SceneMetaManager& manager, bool redo );
     void UndoTexture( TextureMetaManager& manager,
                       SceneImportExport& sceneImportExport,
                       bool redo );

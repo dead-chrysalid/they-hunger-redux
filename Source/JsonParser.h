@@ -138,6 +138,18 @@ struct SceneMeta
 
     std::optional< std::array< float, 3 > > volumeAmbient;
     std::optional< std::array< float, 3 > > volumeUnderwaterColor;
+
+    std::optional< bool > tonemapDisableEyeAdaptation;
+    std::optional< float > tonemapEv100Min;
+    std::optional< float > tonemapEv100Max;
+    std::optional< float > tonemapWhitePoint;
+    std::optional< std::array< float, 3 > > tonemapSaturation;
+    std::optional< std::array< float, 3 > > tonemapCrosstalk;
+
+    std::optional< float > bloomIntensity;
+    std::optional< float > bloomInputThreshold;
+    std::optional< float > bloomEmissionMultiplier;
+    std::optional< float > bloomLensDirtIntensity;
 };
 
 struct SceneMetaArray

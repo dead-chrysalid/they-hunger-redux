@@ -912,7 +912,9 @@ void RTGL1::VulkanDevice::DrawFrame( const RgDrawFrameInfo* pOriginalInfo )
         sceneMetaManager->Modify(
             sceneImportExport->GetImportMapName(),
             *AccessParamsForWrite< RgDrawFrameVolumetricParams >( modifiedCopy.info ),
-            *AccessParamsForWrite< RgDrawFrameSkyParams >( modifiedCopy.info ) );
+            *AccessParamsForWrite< RgDrawFrameSkyParams >( modifiedCopy.info ),
+            *AccessParamsForWrite< RgDrawFrameTonemappingParams >( modifiedCopy.info ),
+            *AccessParamsForWrite< RgDrawFrameBloomParams >( modifiedCopy.info ) );
 
         Dev_Override( modifiedCopy );
     }
