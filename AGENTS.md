@@ -1,11 +1,9 @@
-# StillHunger project contract
+# They Still Hunger SDK contract
 
-- This repository is the game-code half of They Still Hunger. The matching Sultim RayTracedGL1 engine is `D:\Modding\theyhunger\xash-rt`.
-- The live installation is `D:\Games\Xash3d`; the game token/folder is `StillHunger`.
-- Keep durable game development on local branch `master`.
-- Keep `engine\cdll_int.h` compatible with `xash-rt\engine\cdll_int.h`; the current client API is 10.
-- Build both x64 game DLLs inside `build`: `cl_dll\Release\client_amd64.dll` and `dlls\Release\einar_amd64.dll`.
-- Never configure CMake to link directly into the live game directory. Stage, hash, and deploy both DLLs only after both build successfully.
-- Use the personal `$stillhunger-workspace` and `$hlsdk-build-deploy` skills for project routing and builds.
-- Preserve unrelated dirty gameplay/model work.
-
+- The project root is `D:\Modding\theyhunger\They Still Hunger`; resolve paths from its `project.json`.
+- Start new work with the root `tools\StillHunger.ps1 new` command. Develop in matching feature worktrees, then finish by merging intended work into local `master` or explicitly record why it remains experimental.
+- Keep `engine\cdll_int.h` compatible with the engine copy. `CLDLL_INTERFACE_VERSION` is 10 and the paired renderer uses `REF_API_VERSION` 4.
+- A valid x64 SDK build contains both `client_amd64.dll` and `einar_amd64.dll`. Never stage or release only one.
+- Builds are build-only by default. Never configure CMake or a post-build action to write into production.
+- Stage and smoke-test only through the project command. Agents may launch project-owned feature, preprod, and production runtimes, but must never terminate or control a process they did not start.
+- Preserve unrelated user content. Completed feature branches and worktrees must be consolidated into local `master` or explicitly retained at handoff.
