@@ -98,7 +98,10 @@ void main()
         }
         ldrEmis *= rasterizerFragInfo.emissiveMult;
 
-        outScreenEmission = ldrEmis;
+        // The emission attachment is additively blended, so it must carry the
+        // same coverage as the translucent color attachment. Otherwise fully
+        // transparent texels still bloom as opaque rectangles.
+        outScreenEmission = ldrEmis * ldrColor.a;
     }
 
     if( alphaTest != 0 )

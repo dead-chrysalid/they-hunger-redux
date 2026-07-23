@@ -40,6 +40,19 @@ vec3 applyTint(vec3 color)
     return mix(color, tint, t);
 }
 
+vec3 applyImpactLens(ivec2 pix)
+{
+    vec2 c = effect_getCenteredFromPix(pix);
+    float radiusSquared = dot(c, c);
+    float edgeWeight = smoothstep(0.04, 1.5, radiusSquared);
+    float strength = clamp(push.custom.intensity, 0.0, 0.5) * getProgress();
+
+    // Pull edge samples toward the center. This expands the middle of the
+    // image while progressively bending the perimeter like a short lens hit.
+    vec2 sampleCoord = c * (1.0 - strength * edgeWeight);
+    return effect_loadFromSource_Centered(sampleCoord);
+}
+
 #define APPLY_RADIAL_OFFSET 1
 
 void main()
@@ -51,14 +64,22 @@ void main()
         return;
     }
 
+    vec3 rgb;
+    if (push.custom.r < 0.0)
+    {
+        rgb = applyImpactLens(pix);
+    }
+    else
+    {
 #if APPLY_RADIAL_OFFSET
-    vec2 c = effect_getCenteredFromPix(pix);
-    c *= mix(1, 0.985, getProgress());
-    
-    vec3 rgb = mix(effect_loadFromSource(pix), applyTint(effect_loadFromSource_Centered(c)), 0.5 * dot(c, c));
+        vec2 c = effect_getCenteredFromPix(pix);
+        c *= mix(1, 0.985, getProgress());
+
+        rgb = mix(effect_loadFromSource(pix), applyTint(effect_loadFromSource_Centered(c)), 0.5 * dot(c, c));
 #else
-    vec3 rgb = applyTint(effect_loadFromSource(pix));
+        rgb = applyTint(effect_loadFromSource(pix));
 #endif
+    }
 
     effect_storeToTarget(rgb, pix);
 }
