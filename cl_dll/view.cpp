@@ -27,6 +27,7 @@
 #include "hltv.h"
 #include "view.h"
 #include "com_weapons.h"
+#include "rt_live_editor.h"
 float HUD_GetFOV( void );
 extern int g_iPlayerMoveFlags;
 
@@ -2430,6 +2431,8 @@ void DLLEXPORT V_CalcRefdef( struct ref_params_s *pparams )
 	{
 		V_CalcNormalRefdef( pparams );
 	}
+
+	RTEditor_OverrideView( pparams );
 /*
 // Example of how to overlay the whole screen with red at 50 % alpha
 #define SF_TEST	1

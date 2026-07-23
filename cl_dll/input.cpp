@@ -24,6 +24,7 @@ extern "C"
 #include "const.h"
 #include "camera.h"
 #include "in_defs.h"
+#include "rt_live_editor.h"
 //#include "view.h"
 #include <string.h>
 #include <ctype.h>
@@ -887,6 +888,8 @@ void DLLEXPORT CL_CreateMove( float frametime, struct usercmd_s *cmd, int active
 	{
 		VectorCopy( oldangles, cmd->viewangles );
 	}
+
+	RTEditor_CreateMove( frametime, cmd );
 
 }
 

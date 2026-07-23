@@ -831,6 +831,44 @@ void ParmsChangeLevel( void )
 void StartFrame( void )
 {
 	//ALERT( at_console, "SV_Physics( %g, frametime %g )\n", gpGlobals->time, gpGlobals->frametime );
+	struct EditorPlayerState
+	{
+		CBasePlayer *player;
+		int movetype;
+		int hadNoTarget;
+		float takedamage;
+		bool saved;
+	};
+	static EditorPlayerState editorState = {};
+
+	CBasePlayer *editorPlayer = (CBasePlayer *)UTIL_PlayerByIndex( 1 );
+	const bool editorActive = editorPlayer && CVAR_GET_FLOAT( "rt_editor_active" ) > 0.5f;
+	if( editorActive )
+	{
+		if( !editorState.saved || editorState.player != editorPlayer )
+		{
+			editorState.player = editorPlayer;
+			editorState.movetype = editorPlayer->pev->movetype;
+			editorState.hadNoTarget = editorPlayer->pev->flags & FL_NOTARGET;
+			editorState.takedamage = editorPlayer->pev->takedamage;
+			editorState.saved = true;
+		}
+
+		editorPlayer->pev->movetype = MOVETYPE_NOCLIP;
+		editorPlayer->pev->flags |= FL_NOTARGET;
+		editorPlayer->pev->takedamage = DAMAGE_NO;
+	}
+	else if( editorState.saved )
+	{
+		if( editorState.player == editorPlayer && editorPlayer )
+		{
+			editorPlayer->pev->movetype = editorState.movetype;
+			editorPlayer->pev->takedamage = editorState.takedamage;
+			if( !editorState.hadNoTarget )
+				editorPlayer->pev->flags &= ~FL_NOTARGET;
+		}
+		editorState = {};
+	}
 
 	if( g_pGameRules )
 		g_pGameRules->Think();
