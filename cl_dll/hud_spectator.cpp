@@ -574,7 +574,7 @@ int CHudSpectator::VidInit()
 	if( HUD_IsGame( "StillHunger" ) )
 	{
 		m_hsprPlayer = m_hsprPlayerBlue = m_hsprPlayerRed = m_hsprPlayerDead = 0;
-		m_hsprUnkownMap = m_hsprBeam = m_hsprCamera = m_hCrosshair = 0;
+		m_hsprUnkownMap = m_hsprBeam = m_hsprCamera = 0;
 		m_lastPrimaryObject = m_lastSecondaryObject = 0;
 		m_flNextObserverInput = 0.0f;
 		m_lastHudMessage = 0;
@@ -591,8 +591,6 @@ int CHudSpectator::VidInit()
 	m_hsprUnkownMap		= SPR_Load( "sprites/tile.spr" );
 	m_hsprBeam		= SPR_Load( "sprites/laserbeam.spr" );
 	m_hsprCamera		= SPR_Load( "sprites/camera.spr" );
-	m_hCrosshair		= SPR_Load( "sprites/crosshairs.spr" );
-
 	m_lastPrimaryObject = m_lastSecondaryObject = 0;
 	m_flNextObserverInput = 0.0f;
 	m_lastHudMessage = 0;
@@ -1206,24 +1204,6 @@ void CHudSpectator::SetModes( int iNewMainMode, int iNewInsetMode )
 				m_mapZoom = m_OverviewData.zoom;
 				m_mapOrigin = m_OverviewData.origin;
 				break;
-		}
-
-		if( ( g_iUser1 == OBS_IN_EYE ) || ( g_iUser1 == OBS_ROAMING ) ) 
-		{
-			m_crosshairRect.left = 24;
-			m_crosshairRect.top = 0;
-			m_crosshairRect.right = 48;
-			m_crosshairRect.bottom = 24;
-
-			if( gHUD.m_iHideHUDDisplay & HIDEHUD_NOHEV )
-				SetCrosshair( m_hCrosshair, m_crosshairRect, 255, 16, 16 );
-			else
-				SetCrosshair( m_hCrosshair, m_crosshairRect, 255, 255, 255 );
-		}
-		else
-		{
-			memset( &m_crosshairRect, 0, sizeof(m_crosshairRect) );
-			SetCrosshair( 0, m_crosshairRect, 0, 0, 0 );
 		}
 
 #if USE_VGUI
@@ -1864,22 +1844,6 @@ void CHudSpectator::CheckSettings()
 			safe_snprintf( chatcmd, sizeof( chatcmd ), "ignoremsg %i", m_chatEnabled ? 0 : 1 );
 			gEngfuncs.pfnServerCmd( chatcmd );
 		}
-	}
-
-	// HL/TFC has no oberserver corsshair, so set it client side
-	if( ( g_iUser1 == OBS_IN_EYE ) || ( g_iUser1 == OBS_ROAMING ) ) 
-	{
-		m_crosshairRect.left = 24;
-		m_crosshairRect.top = 0;
-		m_crosshairRect.right = 48;
-		m_crosshairRect.bottom = 24;
-					
-		SetCrosshair( m_hCrosshair, m_crosshairRect, 255, 255, 255 );
-	}
-	else
-	{
-		memset( &m_crosshairRect, 0, sizeof(m_crosshairRect) );
-		SetCrosshair( 0, m_crosshairRect, 0, 0, 0 );
 	}
 
 	// if we are a real player on server don't allow inset window

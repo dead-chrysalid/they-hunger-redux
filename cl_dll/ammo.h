@@ -64,22 +64,10 @@ struct WEAPON
 	wrect_t rcAmmo2;
 	wrect_t rcAmmo2Logical;
 	int bAmmo2PreserveColor;
-	HSPRITE hCrosshair;
-	wrect_t rcCrosshair;
-	wrect_t rcCrosshairLogical;
-	int bCrosshairPreserveColor;
-	HSPRITE hAutoaim;
-	wrect_t rcAutoaim;
-	wrect_t rcAutoaimLogical;
-	int bAutoaimPreserveColor;
 	HSPRITE hZoomedCrosshair;
 	wrect_t rcZoomedCrosshair;
 	wrect_t rcZoomedCrosshairLogical;
 	int bZoomedCrosshairPreserveColor;
-	HSPRITE hZoomedAutoaim;
-	wrect_t rcZoomedAutoaim;
-	wrect_t rcZoomedAutoaimLogical;
-	int bZoomedAutoaimPreserveColor;
 };
 
 typedef int AMMO;

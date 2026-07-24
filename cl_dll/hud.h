@@ -162,8 +162,6 @@ private:
 	int m_HUD_ammoCounterDigits[10];
 	int m_HUD_weaponSelectAmmoCounts[WEAPON_SELECT_AMMO_COUNT_FRAMES];
 
-	HSPRITE m_hDot;
-	wrect_t m_rcDot;
 	float m_flSpreadBase[MAX_WEAPONS];
 	float m_flSpreadLastUpdate[MAX_WEAPONS];
 };

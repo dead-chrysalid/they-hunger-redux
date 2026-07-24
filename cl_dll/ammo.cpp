@@ -1407,10 +1407,7 @@ void WeaponsResource::LoadWeaponSprites( WEAPON *pWeapon )
 	memset( &pWeapon->rcInactive, 0, sizeof(wrect_t) );
 	memset( &pWeapon->rcAmmo, 0, sizeof(wrect_t) );
 	memset( &pWeapon->rcAmmo2, 0, sizeof(wrect_t) );
-	memset( &pWeapon->rcCrosshair, 0, sizeof(wrect_t) );
-	memset( &pWeapon->rcAutoaim, 0, sizeof(wrect_t) );
 	memset( &pWeapon->rcZoomedCrosshair, 0, sizeof(wrect_t) );
-	memset( &pWeapon->rcZoomedAutoaim, 0, sizeof(wrect_t) );
 	memset( &pWeapon->rcActiveLogical, 0, sizeof(wrect_t) );
 	memset( &pWeapon->rcInactiveLogical, 0, sizeof(wrect_t) );
 	memset( &pWeapon->rcMenuIcon, 0, sizeof(wrect_t) );
@@ -1419,30 +1416,21 @@ void WeaponsResource::LoadWeaponSprites( WEAPON *pWeapon )
 	memset( &pWeapon->rcMenuShadowLogical, 0, sizeof(wrect_t) );
 	memset( &pWeapon->rcAmmoLogical, 0, sizeof(wrect_t) );
 	memset( &pWeapon->rcAmmo2Logical, 0, sizeof(wrect_t) );
-	memset( &pWeapon->rcCrosshairLogical, 0, sizeof(wrect_t) );
-	memset( &pWeapon->rcAutoaimLogical, 0, sizeof(wrect_t) );
 	memset( &pWeapon->rcZoomedCrosshairLogical, 0, sizeof(wrect_t) );
-	memset( &pWeapon->rcZoomedAutoaimLogical, 0, sizeof(wrect_t) );
 	pWeapon->hInactive = 0;
 	pWeapon->hActive = 0;
 	pWeapon->hMenuIcon = 0;
 	pWeapon->hMenuShadow = 0;
 	pWeapon->hAmmo = 0;
 	pWeapon->hAmmo2 = 0;
-	pWeapon->hCrosshair = 0;
-	pWeapon->hAutoaim = 0;
 	pWeapon->hZoomedCrosshair = 0;
-	pWeapon->hZoomedAutoaim = 0;
 	pWeapon->bActivePreserveColor = 0;
 	pWeapon->bInactivePreserveColor = 0;
 	pWeapon->bMenuIconPreserveColor = 0;
 	pWeapon->bMenuShadowPreserveColor = 0;
 	pWeapon->bAmmoPreserveColor = 0;
 	pWeapon->bAmmo2PreserveColor = 0;
-	pWeapon->bCrosshairPreserveColor = 0;
-	pWeapon->bAutoaimPreserveColor = 0;
 	pWeapon->bZoomedCrosshairPreserveColor = 0;
-	pWeapon->bZoomedAutoaimPreserveColor = 0;
 
 	HudAssetEntry *sharedManifestEntries = NULL;
 	const int sharedManifestCount = Hud_LoadAssetManifestFile( "sprites/hud.json", &sharedManifestEntries );
@@ -1677,14 +1665,6 @@ void CHudAmmo::Reset( void )
 int CHudAmmo::VidInit( void )
 {
 	gWR.LoadAllWeaponSprites();
-
-	// a1ba: Force load a dot crosshair from the common crosshairs sprite.
-	// We use standard coordinates for the 357 dot as a reliable fallback.
-	m_hDot = 0;
-	m_rcDot.left = 48;
-	m_rcDot.top = 0;
-	m_rcDot.right = 72;
-	m_rcDot.bottom = 24;
 
 	// Load sprites for buckets (top row of weapon menu)
 	m_HUD_bucket0 = gHUD.GetSpriteIndex( "bucket1" );
