@@ -139,7 +139,7 @@ model_s *mdl = (model_s *)gEngfuncs.GetSpritePointer( h );
 - `pfnSPR_DrawTrans` is the preferred draw path for migrated HUD images.
 - It replaces the old split between `SPR_Draw`, `SPR_DrawHoles`, and `SPR_DrawAdditive` for normal image-backed HUD rendering.
 - Transparency comes from the source image alpha channel. Black RGB pixels are not transparent by themselves.
-- This path is only used when the client loads a real image path through `SPR_Load`. Old `hud.txt` atlas names do not automatically use it.
+- This path is used when the client loads an image path through `SPR_Load`; the shipped HUD is sourced exclusively from `sprites/hud.json`.
 
 
 ## `hud.json` Manifest Format
