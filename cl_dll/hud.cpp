@@ -179,78 +179,6 @@ void AppendManifestHudSprites( LoadedHudSprite *sprites, int maxCount, int& coun
 	}
 }
 
-client_sprite_t *FindBestLegacyHudSprite( client_sprite_t *legacyList, int legacyCount, const char *name, int preferredRes )
-{
-	if( !legacyList || legacyCount <= 0 || !name || !name[0] )
-	{
-		return NULL;
-	}
-
-	client_sprite_t *best = NULL;
-
-	for( int i = 0; i < legacyCount; ++i )
-	{
-		client_sprite_t *candidate = &legacyList[i];
-		if( stricmp( candidate->szName, name ) )
-		{
-			continue;
-		}
-
-		if( candidate->iRes == preferredRes )
-		{
-			return candidate;
-		}
-
-		if( !best || candidate->iRes > best->iRes )
-		{
-			best = candidate;
-		}
-	}
-
-	return best;
-}
-
-void AppendLegacyHudSprites( LoadedHudSprite *sprites, int maxCount, int& count, client_sprite_t *legacyList, int legacyCount, int legacyRes )
-{
-	if( !legacyList || legacyCount <= 0 )
-	{
-		return;
-	}
-
-	for( int i = 0; i < legacyCount; ++i )
-	{
-		client_sprite_t& sprite = legacyList[i];
-
-		if( HasLoadedHudSprite( sprites, count, sprite.szName ) )
-		{
-			continue;
-		}
-
-		client_sprite_t *selected = FindBestLegacyHudSprite( legacyList, legacyCount, sprite.szName, legacyRes );
-		if( !selected )
-		{
-			continue;
-		}
-
-		char spritePath[256];
-		sprintf( spritePath, "sprites/%s.spr", selected->szSprite );
-
-		HSPRITE handle = SPR_Load( spritePath );
-		if( !handle )
-		{
-			gEngfuncs.Con_Printf( "HUD asset fallback: failed to load legacy sprite %s from %s\n", selected->szName, spritePath );
-			continue;
-		}
-
-		wrect_t logicalRect;
-		logicalRect.left = 0;
-		logicalRect.top = 0;
-		logicalRect.right = selected->rc.right - selected->rc.left;
-		logicalRect.bottom = selected->rc.bottom - selected->rc.top;
-
-		AppendLoadedHudSprite( sprites, maxCount, count, selected->szName, handle, selected->rc, logicalRect, 0 );
-	}
-}
 }
 
 //DECLARE_MESSAGE( m_Logo, Logo )
@@ -638,8 +566,6 @@ void CHud::Init( void )
 	m_Menu.Init();
 
 	MsgFunc_ResetHUD( 0, 0, NULL );
-	ClientCmd( "richpresence_gamemode\n" );
-	ClientCmd( "richpresence_update\n" );
 }
 
 // CHud destructor
@@ -666,7 +592,7 @@ CHud::~CHud()
 }
 
 // GetSpriteIndex()
-// searches through the sprite list loaded from hud.txt for a name matching SpriteName
+// searches through the sprites loaded from the HUD manifest for a matching name
 // returns an index into the gHUD.m_rghSprites[] array
 // returns 0 if sprite not found
 int CHud::GetSpriteIndex( const char *SpriteName )
@@ -701,31 +627,19 @@ void CHud::VidInit( void )
 	m_iLastHitHpPercent = 0;
 	m_iLastHitFlags = 0;
 
-	// Keep the legacy hud.txt list available as a temporary fallback while the
-	// manifest-based asset library is being populated.
 	m_iMaxRes = 640;
-	client_sprite_t *pSpriteList = m_pSpriteList ? m_pSpriteList : SPR_GetList( "sprites/hud.txt", &m_iSpriteCountAllRes );
-	if( pSpriteList )
-	{
-		for( int i = 0; i < m_iSpriteCountAllRes; i++ )
-		{
-			if( m_iMaxRes < pSpriteList[i].iRes )
-				m_iMaxRes = pSpriteList[i].iRes;
-		}
-	}
-
 	m_iRes = GetSpriteRes( ScreenWidth, ScreenHeight );
-	m_pSpriteList = pSpriteList;
+	m_iSpriteCountAllRes = 0;
+	m_pSpriteList = NULL;
 
 	HudAssetEntry *manifestEntries = NULL;
 	const int manifestCount = Hud_LoadAssetManifestFile( "sprites/hud.json", &manifestEntries );
 
-	const int maxLoadedSprites = Q_max( manifestCount, 0 ) + Q_max( m_iSpriteCountAllRes, 0 );
+	const int maxLoadedSprites = Q_max( manifestCount, 0 );
 	LoadedHudSprite *loadedSprites = maxLoadedSprites > 0 ? new LoadedHudSprite[maxLoadedSprites] : NULL;
 	int loadedSpriteCount = 0;
 
 	AppendManifestHudSprites( loadedSprites, maxLoadedSprites, loadedSpriteCount, manifestEntries, manifestCount );
-	AppendLegacyHudSprites( loadedSprites, maxLoadedSprites, loadedSpriteCount, m_pSpriteList, m_iSpriteCountAllRes, m_iRes );
 	Hud_FreeAssetManifestEntries( manifestEntries );
 
 	delete[] m_rghSprites;

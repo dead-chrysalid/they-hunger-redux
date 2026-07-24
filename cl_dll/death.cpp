@@ -87,6 +87,12 @@ void CHudDeathNotice::InitHUDData( void )
 
 int CHudDeathNotice::VidInit( void )
 {
+	if( HUD_IsGame( "StillHunger" ) )
+	{
+		m_HUD_d_skull = -1;
+		return 1;
+	}
+
 	m_HUD_d_skull = gHUD.GetSpriteIndex( "d_skull" );
 
 	return 1;
@@ -94,6 +100,9 @@ int CHudDeathNotice::VidInit( void )
 
 int CHudDeathNotice::Draw( float flTime )
 {
+	if( HUD_IsGame( "StillHunger" ) )
+		return 1;
+
 	int x, y, r, g, b;
 
 	int gap = 20;
@@ -173,6 +182,12 @@ int CHudDeathNotice::Draw( float flTime )
 // This message handler may be better off elsewhere
 int CHudDeathNotice::MsgFunc_DeathMsg( const char *pszName, int iSize, void *pbuf )
 {
+	if( HUD_IsGame( "StillHunger" ) )
+	{
+		m_iFlags &= ~HUD_ACTIVE;
+		return 1;
+	}
+
 	int i;
 	m_iFlags |= HUD_ACTIVE;
 

@@ -608,58 +608,6 @@ static void TryLoadAmmoManifestSprite( const HudAssetEntry *entries, int count, 
 	}
 }
 
-static int LoadLegacyWeaponManifestEntries( const char *weaponName, HudAssetEntry **outEntries )
-{
-	if( outEntries )
-	{
-		*outEntries = NULL;
-	}
-
-	if( !weaponName || !weaponName[0] || !outEntries )
-	{
-		return 0;
-	}
-
-	char manifestPath[256];
-	sprintf( manifestPath, "sprites/hud/weapons/%s.json", weaponName );
-
-	int count = Hud_LoadAssetManifestFile( manifestPath, outEntries );
-	if( count > 0 )
-	{
-		return count;
-	}
-
-	sprintf( manifestPath, "sprites/%s.json", weaponName );
-	return Hud_LoadAssetManifestFile( manifestPath, outEntries );
-}
-
-static void TryLoadWeaponLegacyManifestSprite( const HudAssetEntry *entries, int count, const char *id, HSPRITE& sprite, wrect_t& rect, wrect_t& logicalRect, int& preserveColor )
-{
-	if( sprite )
-	{
-		return;
-	}
-
-	const HudAssetEntry *entry = Hud_FindAssetManifestEntryById( entries, count, id );
-	if( !entry )
-	{
-		return;
-	}
-
-	HSPRITE loadedSprite = 0;
-	wrect_t loadedRect;
-	memset( &loadedRect, 0, sizeof( loadedRect ) );
-
-	if( Hud_LoadManifestSpriteById( entries, count, id, &loadedSprite, &loadedRect ) )
-	{
-		sprite = loadedSprite;
-		rect = loadedRect;
-		FillWeaponLogicalRect( rect, entry, logicalRect );
-		preserveColor = entry->preserveColor;
-		UpdateWeaponHistoryGap( rect, logicalRect );
-	}
-}
-
 static void DrawWeaponHudSprite( HSPRITE sprite, const wrect_t& rect, const wrect_t& logicalRect, int preserveColor, int x, int y, int r, int g, int b, int a, int forcedWidth = 0, int forcedHeight = 0 )
 {
 	if( !sprite )
@@ -1361,38 +1309,6 @@ static void DrawWeaponMenuAmmoIcon( WEAPON *pWeapon, int x, int y, float menuSca
 	DrawWeaponHudSprite( sprite, rect, logicalRect, drawPreserveColor, drawX, drawY, r, g, b, a, drawWidth, drawHeight );
 }
 
-static bool AssignWeaponMissingDummy( const char *weaponName, const char *assetName, HSPRITE& sprite, wrect_t& rect, wrect_t& logicalRect, int& preserveColor )
-{
-	if( sprite )
-	{
-		return false;
-	}
-
-	static const char *fallbackNames[] = { "d_skull", "cross", "selection" };
-
-	for( int i = 0; i < (int)( sizeof( fallbackNames ) / sizeof( fallbackNames[0] ) ); ++i )
-	{
-		const int spriteIndex = gHUD.GetSpriteIndex( fallbackNames[i] );
-		if( spriteIndex < 0 )
-		{
-			continue;
-		}
-
-		sprite = gHUD.GetSprite( spriteIndex );
-		rect = gHUD.GetSpriteRect( spriteIndex );
-		logicalRect = gHUD.GetSpriteLogicalRect( spriteIndex );
-		preserveColor = 0;
-
-		gEngfuncs.Con_Printf( "HUD weapon asset missing: weapon/%s/%s, using %s placeholder\n",
-			weaponName ? weaponName : "<null>",
-			assetName ? assetName : "<null>",
-			fallbackNames[i] );
-		return true;
-	}
-
-	return false;
-}
-
 void WeaponsResource::LoadAllWeaponSprites( void )
 {
 	HudAssetEntry *sharedManifestEntries = NULL;
@@ -1532,33 +1448,13 @@ void WeaponsResource::LoadWeaponSprites( WEAPON *pWeapon )
 	const int sharedManifestCount = Hud_LoadAssetManifestFile( "sprites/hud.json", &sharedManifestEntries );
 
 	LoadAmmoSprites( sharedManifestEntries, sharedManifestCount );
-	TryLoadWeaponSharedManifestSprite( sharedManifestEntries, sharedManifestCount, pWeapon->szName, "crosshair", pWeapon->hCrosshair, pWeapon->rcCrosshair, pWeapon->rcCrosshairLogical, pWeapon->bCrosshairPreserveColor );
-	TryLoadWeaponSharedManifestSprite( sharedManifestEntries, sharedManifestCount, pWeapon->szName, "autoaim", pWeapon->hAutoaim, pWeapon->rcAutoaim, pWeapon->rcAutoaimLogical, pWeapon->bAutoaimPreserveColor );
 	TryLoadWeaponSharedManifestSprite( sharedManifestEntries, sharedManifestCount, pWeapon->szName, "zoom", pWeapon->hZoomedCrosshair, pWeapon->rcZoomedCrosshair, pWeapon->rcZoomedCrosshairLogical, pWeapon->bZoomedCrosshairPreserveColor );
-	TryLoadWeaponSharedManifestSprite( sharedManifestEntries, sharedManifestCount, pWeapon->szName, "zoom_autoaim", pWeapon->hZoomedAutoaim, pWeapon->rcZoomedAutoaim, pWeapon->rcZoomedAutoaimLogical, pWeapon->bZoomedAutoaimPreserveColor );
 	TryLoadWeaponSharedManifestSprite( sharedManifestEntries, sharedManifestCount, pWeapon->szName, "weapon", pWeapon->hInactive, pWeapon->rcInactive, pWeapon->rcInactiveLogical, pWeapon->bInactivePreserveColor );
 	TryLoadWeaponSharedManifestSprite( sharedManifestEntries, sharedManifestCount, pWeapon->szName, "weapon_s", pWeapon->hActive, pWeapon->rcActive, pWeapon->rcActiveLogical, pWeapon->bActivePreserveColor );
 	TryLoadWeaponSharedManifestSprite( sharedManifestEntries, sharedManifestCount, pWeapon->szName, "icon", pWeapon->hMenuIcon, pWeapon->rcMenuIcon, pWeapon->rcMenuIconLogical, pWeapon->bMenuIconPreserveColor );
 	TryLoadWeaponSharedManifestSprite( sharedManifestEntries, sharedManifestCount, pWeapon->szName, "shadow", pWeapon->hMenuShadow, pWeapon->rcMenuShadow, pWeapon->rcMenuShadowLogical, pWeapon->bMenuShadowPreserveColor );
 	AssignAmmoSpriteToWeapon( pWeapon );
 	Hud_FreeAssetManifestEntries( sharedManifestEntries );
-
-	HudAssetEntry *legacyManifestEntries = NULL;
-	const int legacyManifestCount = LoadLegacyWeaponManifestEntries( pWeapon->szName, &legacyManifestEntries );
-
-	TryLoadWeaponLegacyManifestSprite( legacyManifestEntries, legacyManifestCount, "crosshair", pWeapon->hCrosshair, pWeapon->rcCrosshair, pWeapon->rcCrosshairLogical, pWeapon->bCrosshairPreserveColor );
-	TryLoadWeaponLegacyManifestSprite( legacyManifestEntries, legacyManifestCount, "autoaim", pWeapon->hAutoaim, pWeapon->rcAutoaim, pWeapon->rcAutoaimLogical, pWeapon->bAutoaimPreserveColor );
-	TryLoadWeaponLegacyManifestSprite( legacyManifestEntries, legacyManifestCount, "zoom", pWeapon->hZoomedCrosshair, pWeapon->rcZoomedCrosshair, pWeapon->rcZoomedCrosshairLogical, pWeapon->bZoomedCrosshairPreserveColor );
-	TryLoadWeaponLegacyManifestSprite( legacyManifestEntries, legacyManifestCount, "zoom_autoaim", pWeapon->hZoomedAutoaim, pWeapon->rcZoomedAutoaim, pWeapon->rcZoomedAutoaimLogical, pWeapon->bZoomedAutoaimPreserveColor );
-	TryLoadWeaponLegacyManifestSprite( legacyManifestEntries, legacyManifestCount, "weapon", pWeapon->hInactive, pWeapon->rcInactive, pWeapon->rcInactiveLogical, pWeapon->bInactivePreserveColor );
-	TryLoadWeaponLegacyManifestSprite( legacyManifestEntries, legacyManifestCount, "weapon_s", pWeapon->hActive, pWeapon->rcActive, pWeapon->rcActiveLogical, pWeapon->bActivePreserveColor );
-	TryLoadWeaponLegacyManifestSprite( legacyManifestEntries, legacyManifestCount, "icon", pWeapon->hMenuIcon, pWeapon->rcMenuIcon, pWeapon->rcMenuIconLogical, pWeapon->bMenuIconPreserveColor );
-	TryLoadWeaponLegacyManifestSprite( legacyManifestEntries, legacyManifestCount, "shadow", pWeapon->hMenuShadow, pWeapon->rcMenuShadow, pWeapon->rcMenuShadowLogical, pWeapon->bMenuShadowPreserveColor );
-	Hud_FreeAssetManifestEntries( legacyManifestEntries );
-
-	// Intentionally stop short of legacy weapon .txt fallback here.
-	// The new migration path should surface missing manifest-backed assets clearly
-	// instead of silently pulling old sprite-sheet definitions back in.
 
 	if( !pWeapon->hMenuIcon )
 	{
@@ -1594,28 +1490,9 @@ void WeaponsResource::LoadWeaponSprites( WEAPON *pWeapon )
 		pWeapon->bActivePreserveColor = pWeapon->bMenuIconPreserveColor;
 	}
 
-	AssignWeaponMissingDummy( pWeapon->szName, "crosshair", pWeapon->hCrosshair, pWeapon->rcCrosshair, pWeapon->rcCrosshairLogical, pWeapon->bCrosshairPreserveColor );
-	AssignWeaponMissingDummy( pWeapon->szName, "autoaim", pWeapon->hAutoaim, pWeapon->rcAutoaim, pWeapon->rcAutoaimLogical, pWeapon->bAutoaimPreserveColor );
-	AssignWeaponMissingDummy( pWeapon->szName, "zoom", pWeapon->hZoomedCrosshair, pWeapon->rcZoomedCrosshair, pWeapon->rcZoomedCrosshairLogical, pWeapon->bZoomedCrosshairPreserveColor );
-	AssignWeaponMissingDummy( pWeapon->szName, "zoom_autoaim", pWeapon->hZoomedAutoaim, pWeapon->rcZoomedAutoaim, pWeapon->rcZoomedAutoaimLogical, pWeapon->bZoomedAutoaimPreserveColor );
-	AssignWeaponMissingDummy( pWeapon->szName, "weapon", pWeapon->hInactive, pWeapon->rcInactive, pWeapon->rcInactiveLogical, pWeapon->bInactivePreserveColor );
-	AssignWeaponMissingDummy( pWeapon->szName, "weapon_s", pWeapon->hActive, pWeapon->rcActive, pWeapon->rcActiveLogical, pWeapon->bActivePreserveColor );
-	AssignWeaponMissingDummy( pWeapon->szName, "icon", pWeapon->hMenuIcon, pWeapon->rcMenuIcon, pWeapon->rcMenuIconLogical, pWeapon->bMenuIconPreserveColor );
-
-	if( !pWeapon->hZoomedCrosshair )
+	if( !pWeapon->hMenuIcon )
 	{
-		pWeapon->hZoomedCrosshair = pWeapon->hCrosshair; //default to non-zoomed crosshair
-		pWeapon->rcZoomedCrosshair = pWeapon->rcCrosshair;
-		pWeapon->rcZoomedCrosshairLogical = pWeapon->rcCrosshairLogical;
-		pWeapon->bZoomedCrosshairPreserveColor = pWeapon->bCrosshairPreserveColor;
-	}
-
-	if( !pWeapon->hZoomedAutoaim )
-	{
-		pWeapon->hZoomedAutoaim = pWeapon->hZoomedCrosshair;  //default to zoomed crosshair
-		pWeapon->rcZoomedAutoaim = pWeapon->rcZoomedCrosshair;
-		pWeapon->rcZoomedAutoaimLogical = pWeapon->rcZoomedCrosshairLogical;
-		pWeapon->bZoomedAutoaimPreserveColor = pWeapon->bZoomedCrosshairPreserveColor;
+		gEngfuncs.Con_Printf( "HUD required weapon icon missing: weapon/%s/icon\n", pWeapon->szName );
 	}
 }
 
@@ -1803,7 +1680,7 @@ int CHudAmmo::VidInit( void )
 
 	// a1ba: Force load a dot crosshair from the common crosshairs sprite.
 	// We use standard coordinates for the 357 dot as a reliable fallback.
-	m_hDot = SPR_Load( "sprites/crosshairs.spr" );
+	m_hDot = 0;
 	m_rcDot.left = 48;
 	m_rcDot.top = 0;
 	m_rcDot.right = 72;

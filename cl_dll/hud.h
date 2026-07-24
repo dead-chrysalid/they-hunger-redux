@@ -58,6 +58,8 @@ typedef struct
 
 typedef struct cvar_s cvar_t;
 
+int HUD_IsGame( const char *game );
+
 #define HUD_ACTIVE	1
 #define HUD_INTERMISSION 2
 
@@ -224,7 +226,7 @@ public:
 	int MsgFunc_Train( const char *pszName, int iSize, void *pbuf );
 
 private:
-	HSPRITE m_hSprite;
+	int m_iSprites[5];
 	int m_iPos;
 };
 
@@ -680,9 +682,9 @@ public:
 	void DrawSpriteTransformed( int index, int x, int y, int width, int height, int flags, int r, int g, int b, int a = 255 );
 
 private:
-	// the memory for these arrays are allocated in the first call to CHud::VidInit(), when the hud.txt and associated sprites are loaded.
+	// Allocated in the first call to CHud::VidInit() when hud.json is loaded.
 	// freed in ~CHud()
-	HSPRITE *m_rghSprites;	/*[HUD_SPRITE_COUNT]*/			// the sprites loaded from hud.txt
+	HSPRITE *m_rghSprites;	/*[HUD_SPRITE_COUNT]*/			// sprites loaded from hud.json
 	wrect_t *m_rgrcRects;	/*[HUD_SPRITE_COUNT]*/
 	wrect_t *m_rgrcLogicalRects;	/*[HUD_SPRITE_COUNT]*/
 	int *m_rgiSpritePreserveColor;	/*[HUD_SPRITE_COUNT]*/

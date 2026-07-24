@@ -31,6 +31,7 @@ int CHudTrain::Init( void )
 	HOOK_MESSAGE( Train );
 
 	m_iPos = 0;
+	memset( m_iSprites, -1, sizeof( m_iSprites ) );
 	m_iFlags = 0;
 	gHUD.AddHudElem( this );
 
@@ -39,17 +40,24 @@ int CHudTrain::Init( void )
 
 int CHudTrain::VidInit( void )
 {
-	m_hSprite = 0;
+	static const char *spriteNames[] = {
+		"train_back",
+		"train_stop",
+		"train_forward1",
+		"train_forward2",
+		"train_forward3"
+	};
+
+	for( int i = 0; i < 5; ++i )
+		m_iSprites[i] = gHUD.GetSpriteIndex( spriteNames[i] );
 
 	return 1;
 }
 
 int CHudTrain::Draw( float fTime )
 {
-	if( !m_hSprite )
-		m_hSprite = LoadSprite( "sprites/%d_train.spr" );
-
-	if( m_iPos )
+	const int spriteIndex = m_iPos - 1;
+	if( spriteIndex >= 0 && spriteIndex < 5 && m_iSprites[spriteIndex] >= 0 )
 	{
 		int r, g, b, x, y;
 
@@ -62,13 +70,13 @@ int CHudTrain::Draw( float fTime )
 			UnpackRGB( r, g, b, RGB_YELLOWISH );
 		}
 
-		SPR_Set( m_hSprite, r, g, b );
-
 		// This should show up to the right and part way up the armor number
-		y = ScreenHeight - SPR_Height( m_hSprite, 0 ) - gHUD.m_iFontHeight;
-		x = ScreenWidth / 3 + SPR_Width( m_hSprite, 0 ) / 4;
+		const int width = gHUD.GetSpriteLogicalWidth( m_iSprites[spriteIndex] );
+		const int height = gHUD.GetSpriteLogicalHeight( m_iSprites[spriteIndex] );
+		y = ScreenHeight - height - gHUD.m_iFontHeight;
+		x = ScreenWidth / 3 + width / 4;
 
-		SPR_DrawAdditive( m_iPos - 1, x, y, NULL );
+		gHUD.DrawSprite( m_iSprites[spriteIndex], x, y, r, g, b, 255 );
 	}
 
 	return 1;

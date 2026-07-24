@@ -571,6 +571,19 @@ bool CHudSpectator::GetDirectorCamera( vec3_t &position, vec3_t &angle )
 //-----------------------------------------------------------------------------
 int CHudSpectator::VidInit()
 {
+	if( HUD_IsGame( "StillHunger" ) )
+	{
+		m_hsprPlayer = m_hsprPlayerBlue = m_hsprPlayerRed = m_hsprPlayerDead = 0;
+		m_hsprUnkownMap = m_hsprBeam = m_hsprCamera = m_hCrosshair = 0;
+		m_lastPrimaryObject = m_lastSecondaryObject = 0;
+		m_flNextObserverInput = 0.0f;
+		m_lastHudMessage = 0;
+		m_iSpectatorNumber = 0;
+		iJumpSpectator = 0;
+		g_iUser1 = g_iUser2 = 0;
+		return 1;
+	}
+
 	m_hsprPlayer		= SPR_Load( "sprites/iplayer.spr" );
 	m_hsprPlayerBlue	= SPR_Load( "sprites/iplayerblue.spr" );
 	m_hsprPlayerRed		= SPR_Load( "sprites/iplayerred.spr" );
