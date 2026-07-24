@@ -266,7 +266,7 @@ int UTFToCP1251( char *out, const char *instr, int len, int maxoutlen )
 	return out - outbegin;
 }
 
-static void Localize_AddToDictionary( const char *name, const char *lang )
+static void Localize_AddToDictionary( const char *name, const char *lang, bool required )
 {
 	char filename[64], token[4096];
 	char *pfile, *afile = nullptr, *pFileBuf;
@@ -279,7 +279,8 @@ static void Localize_AddToDictionary( const char *name, const char *lang )
 
 	if( !pFileBuf )
 	{
-		Con_Printf( "Localize_AddToDict( %s ): couldn't open file. Some strings will not be localized!.\n", filename );
+		if( required )
+			Con_Printf( "Localize_AddToDict( %s ): couldn't open required localization file\n", filename );
 		return;
 	}
 
@@ -401,18 +402,18 @@ static void Localize_InitLanguage( const char *language )
 
 	// if gamedir isn't gameui, then load standard gameui strings
 	if( strcmp( gamedir, "gameui" ))
-		Localize_AddToDictionary( "gameui", language );
+		Localize_AddToDictionary( "gameui", language, true );
 
 	// if gamedir isn't valve, then load standard HL1 strings
 	if( strcmp( gamedir, "valve" ))
-		Localize_AddToDictionary( "valve",  language );
+		Localize_AddToDictionary( "valve",  language, true );
 
 	// if gamedir isn't mainui, then load standard mainui strings
 	if( strcmp( gamedir, "mainui" ))
-		Localize_AddToDictionary( "mainui", language );
+		Localize_AddToDictionary( "mainui", language, false );
 
 	// mod strings override default ones
-	Localize_AddToDictionary( gamedir,  language );
+	Localize_AddToDictionary( gamedir,  language, false );
 }
 
 static void Localize_Init( void )

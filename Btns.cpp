@@ -79,7 +79,7 @@ void UI_LoadBmpButtons( void )
 
 	if( !bmp_buffer || !bmp_filesize )
 	{
-		Con_Printf( "UI_LoadBmpButtons: btns_main.bmp not found\n" );
+		// Text/image-backed themes do not require the legacy bitmap atlas.
 		return;
 	}
 
