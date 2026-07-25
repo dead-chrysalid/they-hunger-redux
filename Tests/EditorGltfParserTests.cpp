@@ -53,6 +53,20 @@ int main( int argc, char** argv )
         std::cerr << message << '\n';
     };
 
+    const auto booleanExtra =
+        RTGL1::json_parser::ReadStringAs< RgLightExtraInfo >(
+            R"({"lightstyle":8,"isVolumetric":true})" );
+    const auto numericExtra =
+        RTGL1::json_parser::ReadStringAs< RgLightExtraInfo >(
+            R"({"lightstyle":9,"isVolumetric":1})" );
+    if( !booleanExtra.exists || booleanExtra.lightstyle != 8 || !booleanExtra.isVolumetric ||
+        !numericExtra.exists || numericExtra.lightstyle != 9 || !numericExtra.isVolumetric )
+        return 1;
+
+    const auto serializedExtra = RTGL1::json_parser::MakeJsonString( booleanExtra );
+    if( serializedExtra.find( "\"isVolumetric\": true" ) == std::string::npos )
+        return 1;
+
     const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
     const auto path = std::filesystem::temp_directory_path() /
                       ( "rtgl-editor-gltf-parser-" + std::to_string( stamp ) + ".gltf" );
