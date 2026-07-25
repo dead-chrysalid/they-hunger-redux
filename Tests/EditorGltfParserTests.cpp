@@ -67,6 +67,34 @@ int main( int argc, char** argv )
     if( serializedExtra.find( "\"isVolumetric\": true" ) == std::string::npos )
         return 1;
 
+    const RTGL1::EditorGltfLight clipboardSource{
+        .rt_editor_id = "42",
+        .name = "Cross-map light",
+        .type = "spot",
+        .position = { 1.0f, 2.0f, 3.0f },
+        .direction = { 0.0f, 1.0f, 0.0f },
+        .color = { 255, 128, 64 },
+        .intensity = 1200.0f,
+        .innerConeAngle = 0.25f,
+        .outerConeAngle = 0.5f,
+        .rt_source_radius = 3.0f,
+        .rt_angular_diameter_degrees = 0.75f,
+        .lightstyle = 8,
+        .isVolumetric = true,
+    };
+    const std::string clipboardJson =
+        RTGL1::json_parser::MakeEditorLightClipboard( clipboardSource );
+    const auto clipboardRoundTrip =
+        RTGL1::json_parser::ReadEditorLightClipboard( clipboardJson );
+    if( !clipboardRoundTrip || clipboardRoundTrip->name != clipboardSource.name ||
+        clipboardRoundTrip->type != clipboardSource.type ||
+        clipboardRoundTrip->position != clipboardSource.position ||
+        clipboardRoundTrip->color != clipboardSource.color ||
+        clipboardRoundTrip->lightstyle != clipboardSource.lightstyle ||
+        !clipboardRoundTrip->isVolumetric ||
+        RTGL1::json_parser::ReadEditorLightClipboard( "ordinary clipboard text" ) )
+        return 1;
+
     const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
     const auto path = std::filesystem::temp_directory_path() /
                       ( "rtgl-editor-gltf-parser-" + std::to_string( stamp ) + ".gltf" );

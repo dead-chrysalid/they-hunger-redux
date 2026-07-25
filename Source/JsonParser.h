@@ -296,6 +296,9 @@ namespace json_parser
 
 
     std::string MakeJsonString( const RgLightExtraInfo& info );
+    std::string MakeEditorLightClipboard( const EditorGltfLight& light );
+    auto ReadEditorLightClipboard( std::string_view data )
+        -> std::optional< EditorGltfLight >;
 
     inline auto ReadEditorGltf( const std::filesystem::path& path )
     {

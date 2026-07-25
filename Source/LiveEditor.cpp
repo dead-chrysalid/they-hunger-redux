@@ -1049,45 +1049,7 @@ bool RTGL1::LiveEditor::LoadStoredLights()
                 lightDataNeedsRepair = true;
                 continue;
             }
-            uint64_t id{};
-            try
-            {
-                id = std::stoull( source.rt_editor_id );
-            }
-            catch( const std::exception& )
-            {
-                id = std::hash< std::string >{}( source.rt_editor_id );
-            }
-            const int type = source.type == "spot" ? 1 : source.type == "directional" ? 2 : 0;
-            const RgFloat3D position{ RG_ACCESS_VEC3( source.position ) };
-            const RgFloat3D direction =
-                Utils::SafeNormalize( { RG_ACCESS_VEC3( source.direction ) }, { 0, 0, -1 } );
-            GenericLight value = MakeLight( type,
-                                            id,
-                                            position,
-                                            direction,
-                                            Utils::PackColor( source.color[ 0 ],
-                                                              source.color[ 1 ],
-                                                              source.color[ 2 ],
-                                                              255 ),
-                                            source.intensity,
-                                            { .exists = true,
-                                              .lightstyle = source.lightstyle,
-                                              .isVolumetric = source.isVolumetric } );
-            if( auto point = std::get_if< RgSphericalLightUploadInfo >( &value ) )
-                point->radius = source.rt_source_radius;
-            if( auto spot = std::get_if< RgSpotLightUploadInfo >( &value ) )
-            {
-                spot->radius = source.rt_source_radius;
-                spot->angleInner = source.innerConeAngle;
-                spot->angleOuter = source.outerConeAngle;
-            }
-            if( auto sun = std::get_if< RgDirectionalLightUploadInfo >( &value ) )
-                sun->angularDiameterDegrees = source.rt_angular_diameter_degrees;
-            lights.push_back( { .id = source.rt_editor_id,
-                                .name = source.name,
-                                .value = value,
-                                .nodePosition = position } );
+            lights.push_back( FromEditorGltfLight( source ) );
         }
         lightsSeeded = true;
         if( lightDataNeedsRepair )
@@ -2097,11 +2059,47 @@ void RTGL1::LiveEditor::DeleteSelectedLight( Scene& scene )
     ShowVolumetricChange( previousVolumetric );
 }
 
+void RTGL1::LiveEditor::CopySelectedLight()
+{
+    if( selectedLight < 0 || selectedLight >= static_cast< int >( lights.size() ) )
+        return;
+
+    lightClipboard = lights[ selectedLight ];
+    const std::string serialized =
+        json_parser::MakeEditorLightClipboard( ToEditorGltfLight( *lightClipboard ) );
+    if( serialized.empty() )
+    {
+        statusMessage = "Failed to serialize copied light";
+        return;
+    }
+
+    ImGui::SetClipboardText( serialized.c_str() );
+    statusMessage = "Copied light to clipboard: " + lightClipboard->name;
+}
+
 void RTGL1::LiveEditor::PasteSelectedLight( Scene& scene )
 {
-    if( !lightClipboard || selectedLight < 0 ||
-        selectedLight >= static_cast< int >( lights.size() ) )
+    if( selectedLight < 0 || selectedLight >= static_cast< int >( lights.size() ) )
     {
+        return;
+    }
+
+    if( const char* clipboardText = ImGui::GetClipboardText();
+        clipboardText && clipboardText[ 0 ] != '\0' )
+    {
+        if( auto copied = json_parser::ReadEditorLightClipboard( clipboardText ) )
+        {
+            lightClipboard = FromEditorGltfLight( *copied );
+        }
+        else
+        {
+            statusMessage = "Clipboard does not contain an RT editor light";
+            return;
+        }
+    }
+    else if( !lightClipboard )
+    {
+        statusMessage = "No copied light available";
         return;
     }
 
@@ -2220,8 +2218,7 @@ void RTGL1::LiveEditor::HandleHotkeys( Scene& scene,
     if( control && ImGui::IsKeyPressed( ImGuiKey_C, false ) && selectedLight >= 0 &&
         selectedLight < static_cast< int >( lights.size() ) )
     {
-        lightClipboard = lights[ selectedLight ];
-        statusMessage = "Copied light: " + lights[ selectedLight ].name;
+        CopySelectedLight();
     }
     if( control && ImGui::IsKeyPressed( ImGuiKey_V, false ) )
     {
@@ -3839,6 +3836,85 @@ void RTGL1::LiveEditor::RenderImGui( uint32_t frameIndex,
                                &viewport );
         }
     }
+}
+
+RTGL1::EditorGltfLight RTGL1::LiveEditor::ToEditorGltfLight(
+    const EditableLight& editable )
+{
+    const auto color =
+        Utils::UnpackColor4DPacked32Components( LightColor( editable.value ) );
+    const RgFloat3D position = LightPosition( editable.value, editable.nodePosition );
+    const RgFloat3D direction = LightDirection( editable.value );
+    const RgLightExtraInfo& extra = LightExtra( editable.value );
+
+    EditorGltfLight result{
+        .rt_editor_id = editable.id,
+        .name = editable.name,
+        .type = LightType( editable.value ),
+        .position = { position.data[ 0 ], position.data[ 1 ], position.data[ 2 ] },
+        .direction = { direction.data[ 0 ], direction.data[ 1 ], direction.data[ 2 ] },
+        .color = { color[ 0 ], color[ 1 ], color[ 2 ] },
+        .intensity = LightIntensity( editable.value ),
+        .lightstyle = std::clamp( extra.lightstyle, 0, 63 ),
+        .isVolumetric = extra.isVolumetric != 0,
+    };
+    if( const auto* point = std::get_if< RgSphericalLightUploadInfo >( &editable.value ) )
+        result.rt_source_radius = point->radius;
+    if( const auto* spot = std::get_if< RgSpotLightUploadInfo >( &editable.value ) )
+    {
+        result.rt_source_radius = spot->radius;
+        result.innerConeAngle = spot->angleInner;
+        result.outerConeAngle = spot->angleOuter;
+    }
+    if( const auto* sun = std::get_if< RgDirectionalLightUploadInfo >( &editable.value ) )
+        result.rt_angular_diameter_degrees = sun->angularDiameterDegrees;
+    return result;
+}
+
+RTGL1::LiveEditor::EditableLight RTGL1::LiveEditor::FromEditorGltfLight(
+    const EditorGltfLight& source )
+{
+    uint64_t id{};
+    try
+    {
+        id = std::stoull( source.rt_editor_id );
+    }
+    catch( const std::exception& )
+    {
+        id = std::hash< std::string >{}( source.rt_editor_id );
+    }
+    const int type = source.type == "spot" ? 1 : source.type == "directional" ? 2 : 0;
+    const RgFloat3D position{ RG_ACCESS_VEC3( source.position ) };
+    const RgFloat3D direction =
+        Utils::SafeNormalize( { RG_ACCESS_VEC3( source.direction ) }, { 0, 0, -1 } );
+    GenericLight value = MakeLight( type,
+                                    id,
+                                    position,
+                                    direction,
+                                    Utils::PackColor( source.color[ 0 ],
+                                                      source.color[ 1 ],
+                                                      source.color[ 2 ],
+                                                      255 ),
+                                    source.intensity,
+                                    { .exists = true,
+                                      .lightstyle = source.lightstyle,
+                                      .isVolumetric = source.isVolumetric } );
+    if( auto* point = std::get_if< RgSphericalLightUploadInfo >( &value ) )
+        point->radius = source.rt_source_radius;
+    if( auto* spot = std::get_if< RgSpotLightUploadInfo >( &value ) )
+    {
+        spot->radius = source.rt_source_radius;
+        spot->angleInner = source.innerConeAngle;
+        spot->angleOuter = source.outerConeAngle;
+    }
+    if( auto* sun = std::get_if< RgDirectionalLightUploadInfo >( &value ) )
+        sun->angularDiameterDegrees = source.rt_angular_diameter_degrees;
+    return EditableLight{
+        .id = source.rt_editor_id,
+        .name = source.name,
+        .value = value,
+        .nodePosition = position,
+    };
 }
 
 std::string RTGL1::LiveEditor::SerializeLights( const std::vector< EditableLight >& values )

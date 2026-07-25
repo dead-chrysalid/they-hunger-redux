@@ -150,6 +150,7 @@ private:
     void NormalizeVolumetricAfterLoad( Scene& scene );
     void DuplicateSelectedLight( Scene& scene );
     void DeleteSelectedLight( Scene& scene );
+    void CopySelectedLight();
     void PasteSelectedLight( Scene& scene );
 
     bool SaveSceneField( std::string_view field,
@@ -164,6 +165,8 @@ private:
     static std::string SerializePunctualLights( const std::vector< EditableLight >& lights );
     static std::string SerializePunctualLightNode( const EditableLight& light,
                                                    size_t lightIndex );
+    static EditorGltfLight ToEditorGltfLight( const EditableLight& light );
+    static EditableLight FromEditorGltfLight( const EditorGltfLight& light );
     static bool ValidateGltf( const std::filesystem::path& path, std::string& error );
     static bool ValidateScenes( const std::filesystem::path& path, std::string& error );
     static bool ValidateTextures( const std::filesystem::path& path, std::string& error );

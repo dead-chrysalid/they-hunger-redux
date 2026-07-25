@@ -511,6 +511,17 @@ JSON_TYPE( RTGL1::EditorGltfData )
       "rt_suppress_original_lights", &T::rt_suppress_original_lights
     , "rt_editor_lights", &T::rt_editor_lights
 JSON_TYPE_END;
+struct EditorLightClipboard
+{
+    std::string format;
+    int version{};
+    RTGL1::EditorGltfLight light;
+};
+JSON_TYPE( EditorLightClipboard )
+      "format", &T::format
+    , "version", &T::version
+    , "light", &T::light
+JSON_TYPE_END;
 struct EditorGltfRoot
 {
     RTGL1::EditorGltfData extras;
@@ -550,6 +561,53 @@ auto RTGL1::json_parser::detail::ReadEditorGltfData( const std::filesystem::path
     catch( const std::exception& e )
     {
         debug::Warning( "Editor glTF metadata read failed for {}: {}", path.string(), e.what() );
+        return std::nullopt;
+    }
+}
+
+std::string RTGL1::json_parser::MakeEditorLightClipboard( const EditorGltfLight& light )
+{
+    try
+    {
+        const auto clipboard = EditorLightClipboard{
+            .format = "they-still-hunger-live-editor-light",
+            .version = 1,
+            .light = light,
+        };
+        std::string result;
+        glz::write< glz::opts{
+            .error_on_unknown_keys = false,
+            .no_except             = false,
+            .prettify              = true,
+            .indentation_width     = 2,
+        } >( clipboard, result );
+        return result;
+    }
+    catch( const std::exception& e )
+    {
+        debug::Warning( "Editor light clipboard write failed: {}", e.what() );
+        return {};
+    }
+}
+
+auto RTGL1::json_parser::ReadEditorLightClipboard( std::string_view data )
+    -> std::optional< EditorGltfLight >
+{
+    try
+    {
+        const EditorLightClipboard clipboard =
+            ReadJson< EditorLightClipboard >( NormalizeObjectValueSpacing( data ) );
+        if( clipboard.format != "they-still-hunger-live-editor-light" ||
+            clipboard.version != 1 )
+        {
+            return std::nullopt;
+        }
+        return clipboard.light;
+    }
+    catch( const std::exception& )
+    {
+        // The system clipboard commonly contains unrelated text. Treat it as
+        // a normal format mismatch rather than emitting a renderer warning.
         return std::nullopt;
     }
 }
