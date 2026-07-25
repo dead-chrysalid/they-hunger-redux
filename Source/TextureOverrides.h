@@ -46,7 +46,8 @@ struct TextureOverrides
                                const void*                  defaultPixels,
                                const RgExtent2D&            defaultSize,
                                VkFormat                     defaultFormat,
-                               Loader                       loader );
+                               Loader                       loader,
+                               std::string_view             fallbackName = {} );
 
     explicit TextureOverrides( const std::filesystem::path& fullPath, bool isSRGB, Loader loader );
 
