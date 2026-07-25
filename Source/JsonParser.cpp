@@ -324,7 +324,17 @@ auto RTGL1::json_parser::detail::ReadLibraryConfig( const std::filesystem::path&
 
 
 
+struct LightExtraInfoJson
+{
+    int  lightstyle{ 0 };
+    bool isVolumetric{ false };
+};
+
 // clang-format off
+JSON_TYPE( LightExtraInfoJson )
+      "lightstyle",   &T::lightstyle
+    , "isVolumetric", &T::isVolumetric
+JSON_TYPE_END;
 JSON_TYPE( RgLightExtraInfo )
       "lightstyle",   &T::lightstyle
     , "isVolumetric", &T::isVolumetric
@@ -338,18 +348,38 @@ auto RTGL1::json_parser::detail::ReadLightExtraInfo( const std::string_view& dat
     {
         if( !data.empty() )
         {
-            auto value = RgLightExtraInfo{
-                .exists       = true,
-                .lightstyle   = 0,
-                .isVolumetric = 0,
-            };
+            try
+            {
+                auto value = LightExtraInfoJson{};
 
-            glz::read< glz::opts{
-                .error_on_unknown_keys = false,
-                .no_except             = false,
-            } >( value, data.data() );
+                glz::read< glz::opts{
+                    .error_on_unknown_keys = false,
+                    .no_except             = false,
+                } >( value, data.data() );
 
-            return value;
+                return RgLightExtraInfo{
+                    .exists       = true,
+                    .lightstyle   = value.lightstyle,
+                    .isVolumetric = value.isVolumetric,
+                };
+            }
+            catch( const std::exception& )
+            {
+                // Older scene exports stored RgBool32 as JSON 0/1. Keep those
+                // files readable while treating JSON booleans as canonical.
+                auto legacy = RgLightExtraInfo{
+                    .exists       = true,
+                    .lightstyle   = 0,
+                    .isVolumetric = 0,
+                };
+
+                glz::read< glz::opts{
+                    .error_on_unknown_keys = false,
+                    .no_except             = false,
+                } >( legacy, data.data() );
+
+                return legacy;
+            }
         }
     }
     catch( std::exception& e )
@@ -407,13 +437,17 @@ std::string RTGL1::json_parser::MakeJsonString( const RgLightExtraInfo& info )
         if( info.exists )
         {
             std::string str;
+            const auto value = LightExtraInfoJson{
+                .lightstyle   = info.lightstyle,
+                .isVolumetric = info.isVolumetric != 0,
+            };
 
             glz::write< glz::opts{
                 .error_on_unknown_keys = false,
                 .no_except             = false,
                 .prettify              = true,
                 .indentation_width     = 4,
-            } >( info, str );
+            } >( value, str );
 
             return str;
         }
