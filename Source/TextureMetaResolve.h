@@ -7,6 +7,21 @@
 
 namespace RTGL1
 {
+inline std::string CanonicalTextureRuleName( std::string_view textureName )
+{
+    std::string result( textureName );
+    const size_t separator = result.find_last_of( "/\\:" );
+    const size_t leaf = separator == std::string::npos ? 0 : separator + 1;
+    if( leaf + 1 < result.size() && result[ leaf ] == '-' &&
+        result[ leaf + 1 ] >= '0' && result[ leaf + 1 ] <= '9' )
+    {
+        // GoldSrc -0/-1/... textures are random tiling frames of one material.
+        // Rules target the family so every surface receives the same metadata.
+        result[ leaf + 1 ] = '0';
+    }
+    return result;
+}
+
 #define RT_TEXTURE_META_OPTIONAL_FIELDS( F ) \
     F( forceIgnore ) F( forceIgnoreIfRasterized ) F( forceAlphaTest ) \
     F( forceTranslucent ) F( forceOpaque ) F( forceGenerateNormals ) \

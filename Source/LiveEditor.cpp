@@ -1364,7 +1364,7 @@ void RTGL1::LiveEditor::PickAtCursor( const RgDrawFrameInfo& drawInfo, const Sce
     selectedLight = -1;
     if( selectedSurface.valid )
     {
-        selectedTexture = selectedSurface.textureName;
+        selectedTexture = CanonicalTextureRuleName( selectedSurface.textureName );
         requestedTab = WorkspaceTab::Surface;
     }
 }
@@ -3261,13 +3261,14 @@ bool RTGL1::LiveEditor::SaveTextureField( std::string_view texture,
                                           std::string_view field,
                                           std::optional< std::string_view > value )
 {
+    const std::string ruleName = CanonicalTextureRuleName( texture );
     LiveEditorDocument* document =
         perScene ? sceneTexturesDocument.get() : globalTexturesDocument.get();
     if( !document ) return false;
     if( !document->IsInAction() ) document->BeginAction();
     std::string error;
     if( !document->SetArrayObjectField(
-            "array", "textureName", texture, field, value, error ) ||
+            "array", "textureName", ruleName, field, value, error ) ||
         !document->EndActionAndSave( ValidateTextures, error ) )
     {
         statusMessage = error;
@@ -3284,15 +3285,28 @@ void RTGL1::LiveEditor::DrawTexturePanel( TextureMetaManager& manager,
                                           Scene& scene )
 {
     ImGui::InputTextWithHint( "Search", "texture name", textureSearch, std::size( textureSearch ) );
-    ImGui::Checkbox( "Per-map override", &texturePerScene );
+    int ruleScope = texturePerScene ? 1 : 0;
+    const char* ruleScopes[] = { "Global (all maps)", "Current map only" };
+    if( ImGui::Combo( "Rule scope", &ruleScope, ruleScopes, std::size( ruleScopes ) ) )
+    {
+        texturePerScene = ruleScope == 1;
+    }
     if( ImGui::IsItemHovered() )
-        ImGui::SetTooltip( "Used per-map fields override global fields; unused fields inherit." );
+        ImGui::SetTooltip( "Choose which textures.json receives edits. Current-map fields override global fields; unused fields inherit." );
 
-    std::vector< std::string > names = textures.GetMaterialNames();
-    const std::vector< std::string > loadedNames = names;
+    std::vector< std::string > names;
+    std::vector< std::string > loadedNames;
+    for( const std::string& material : textures.GetMaterialNames() )
+    {
+        const std::string ruleName = CanonicalTextureRuleName( material );
+        if( std::ranges::find( loadedNames, ruleName ) == loadedNames.end() )
+            loadedNames.push_back( ruleName );
+    }
+    names = loadedNames;
     for( const std::string& configured : manager.GetConfiguredTextureNames() )
     {
-        if( std::ranges::find( names, configured ) == names.end() ) names.push_back( configured );
+        const std::string ruleName = CanonicalTextureRuleName( configured );
+        if( std::ranges::find( names, ruleName ) == names.end() ) names.push_back( ruleName );
     }
     std::ranges::sort( names );
     std::vector< const std::string* > filteredNames;
@@ -3530,7 +3544,8 @@ void RTGL1::LiveEditor::DrawTexturePanel( TextureMetaManager& manager,
             }
         }
         optionalBool( "Light on dynamic models", "lightEvenOnDynamic", textureEdit.attachedLightEvenOnDynamic );
-        if( selectedSurface.valid && selectedSurface.textureName == selectedTexture &&
+        if( selectedSurface.valid &&
+            CanonicalTextureRuleName( selectedSurface.textureName ) == selectedTexture &&
             ImGui::Button( "Create punctual light here" ) )
         {
             const std::string previousVolumetric = DescribeVolumetricSource();
@@ -3571,7 +3586,7 @@ void RTGL1::LiveEditor::DrawMeshPanel()
     ImGui::TextDisabled( "Mesh transforms, geometry, UVs, and glTF materials are read-only." );
     if( ImGui::Button( "Open texture configuration" ) )
     {
-        selectedTexture = selectedSurface.textureName;
+        selectedTexture = CanonicalTextureRuleName( selectedSurface.textureName );
         requestedTab = WorkspaceTab::Textures;
     }
 }

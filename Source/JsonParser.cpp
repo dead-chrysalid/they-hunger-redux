@@ -200,7 +200,8 @@ std::optional< T > LoadFileAs( const std::filesystem::path& path )
 
     try
     {
-        auto [ version ] = ReadJson< Version, true >( buffer.str() );
+        const std::string normalized = NormalizeObjectValueSpacing( buffer.str() );
+        auto [ version ] = ReadJson< Version, true >( normalized );
 
         if( version < 0 )
         {
@@ -219,7 +220,7 @@ std::optional< T > LoadFileAs( const std::filesystem::path& path )
             return std::nullopt;
         }
 
-        return ReadJson< T >( buffer.str() );
+        return ReadJson< T >( normalized );
     }
     catch( std::exception& e )
     {

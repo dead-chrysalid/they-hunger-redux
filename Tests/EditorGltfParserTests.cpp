@@ -182,6 +182,29 @@ int main( int argc, char** argv )
         tone.bloomEmissionMultiplier != 20.0f || tone.bloomLensDirtIntensity != 1.5f )
         return 1;
 
+    const auto texturesPath = std::filesystem::temp_directory_path() /
+                              ( "rtgl-editor-textures-parser-" + std::to_string( stamp ) +
+                                ".json" );
+    {
+        std::ofstream file( texturesPath, std::ios::binary | std::ios::trunc );
+        file << R"({
+  "version": 0,
+  "array": [
+    {
+      "textureName": "#maps/-0glassbrick.mip",
+      "isGlass": true
+    }
+  ]
+})";
+    }
+    const auto textures =
+        RTGL1::json_parser::ReadFileAs< RTGL1::TextureMetaArray >( texturesPath );
+    std::filesystem::remove( texturesPath, ignored );
+    if( !textures || textures->array.size() != 1 ||
+        textures->array.front().textureName != "#maps/-0glassbrick.mip" ||
+        !textures->array.front().isGlass || !*textures->array.front().isGlass )
+        return 1;
+
     if( argc > 1 && !VerifyParsedFile( argv[ 1 ], false ) )
         return 1;
 
