@@ -73,7 +73,7 @@ auto RTGL1::TextureMetaManager::Access( const char* pTextureName ) const
         return std::nullopt;
     }
 
-    const std::string name( pTextureName );
+    const std::string name = CanonicalTextureRuleName( pTextureName );
     TextureMeta result{};
     bool foundAny = false;
     auto apply = [ & ]( const auto& source ) {
@@ -95,7 +95,7 @@ auto RTGL1::TextureMetaManager::AccessConfig( std::string_view textureName,
                                                bool perScene ) const
     -> std::optional< TextureMetaConfig >
 {
-    const std::string name( textureName );
+    const std::string name = CanonicalTextureRuleName( textureName );
     TextureMetaConfig result{};
     result.textureName = name;
     bool foundAny = false;
@@ -123,6 +123,7 @@ void RTGL1::TextureMetaManager::SetLiveOverride( std::string textureName,
                                                   TextureMetaConfig value,
                                                   bool perScene )
 {
+    textureName = CanonicalTextureRuleName( textureName );
     value.textureName = textureName;
     ( perScene ? liveScene : liveGlobal ).insert_or_assign( std::move( textureName ),
                                                             std::move( value ) );
@@ -171,16 +172,17 @@ void RTGL1::TextureMetaManager::RereadFromFiles( std::filesystem::path sceneFile
         {
             for( TextureMetaConfig& v : arr->array )
             {
-                if( !data.contains( v.textureName ) )
+                const std::string key = CanonicalTextureRuleName( v.textureName );
+                if( !data.contains( key ) )
                 {
-                    std::string key = v.textureName;
+                    v.textureName = key;
                     data.insert_or_assign( key, std::move( v ) );
                 }
                 else
                 {
                     debug::Warning( "{}: textureName \"{}\" seen not once in the array, ignoring",
                                     filepath.string(),
-                                    v.textureName );
+                                    key );
                 }
             }
 
