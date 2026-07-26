@@ -146,7 +146,7 @@ void CMenuAudio::_Init( void )
 	lerping.SetNameAndStatus( L( "Sound interpolation" ), L( "Enable/disable interpolation on sound output" ) );
 	lerping.Setup( &model );
 	lerping.onChanged = CMenuEditable::WriteCvarCb;
-	lerping.font = QM_SMALLFONT;
+	lerping.SetCharSize( QM_SMALLFONT );
 	lerping.SetRect( 320, 470, 300, 32 );
 
 	noDSP.SetNameAndStatus( L( "Disable DSP effects" ), L( "Disable sound processing (like echo, flanger, etc)" ) );

@@ -104,11 +104,11 @@ typedef struct
 	HFont hDefaultFont;
 	HFont hSmallFont;
 	HFont hBigFont;
+	HFont hMenuFont;
 	HFont hConsoleFont;
 	HFont hBoldFont;
 	HFont hLightBlur;
 	HFont hHeavyBlur;
-	HFont hHudFont;
 
 	bool	m_fDemosPlayed;
 	bool	m_fNoOldBackground;
@@ -174,6 +174,15 @@ extern char		uiMenuFont[256];
 extern char		uiConsoleFont[256];
 extern float		uiMenuFontScale;
 extern float		uiConsoleFontScale;
+extern char		uiMenuOptionFont[256];
+extern char		uiSmallFont[256];
+extern char		uiMediumFont[256];
+extern char		uiLargeFont[256];
+extern int		uiMenuOptionFontSize;
+extern int		uiSmallFontSize;
+extern int		uiMediumFontSize;
+extern int		uiLargeFontSize;
+extern bool		uiFontSchemeLoaded;
 
 // TODO: Move it under namespace?
 

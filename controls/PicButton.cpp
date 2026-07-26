@@ -47,7 +47,7 @@ CMenuPicButton::CMenuPicButton() : BaseClass()
 
 	SetSize( UI_BUTTONS_WIDTH, UI_BUTTONS_HEIGHT );
 
-	SetCharSize( QM_DEFAULTFONT );
+	SetCharSize( QM_MENUFONT );
 }
 
 /*

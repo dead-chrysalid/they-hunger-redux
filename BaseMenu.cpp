@@ -84,6 +84,15 @@ char			uiMenuFont[256]   = "";
 char			uiConsoleFont[256] = "";
 float			uiMenuFontScale = 1.0f;
 float			uiConsoleFontScale = 1.0f;
+char			uiMenuOptionFont[256] = "";
+char			uiSmallFont[256] = "";
+char			uiMediumFont[256] = "";
+char			uiLargeFont[256] = "";
+int			uiMenuOptionFontSize = UI_MENU_CHAR_HEIGHT;
+int			uiSmallFontSize = UI_SMALL_CHAR_HEIGHT;
+int			uiMediumFontSize = UI_MED_CHAR_HEIGHT;
+int			uiLargeFontSize = UI_BIG_CHAR_HEIGHT;
+bool			uiFontSchemeLoaded = false;
 
 // color presets (this is nasty hack to allow color presets to part of text)
 unsigned int g_iColorTable[8] =
@@ -976,6 +985,63 @@ static void UI_ParseFloatValue( char *&pfile, float *out, bool &hasPendingToken,
 	*out = (float)atof( token );
 }
 
+static void UI_ParseFontSize( char *&pfile, int *out, bool &hasPendingToken, char *pendingToken )
+{
+	float value = (float)*out;
+
+	UI_ParseFloatValue( pfile, &value, hasPendingToken, pendingToken );
+	*out = (int)( bound( 4.0f, value, 96.0f ) + 0.5f );
+}
+
+static void UI_LoadFontScheme( void )
+{
+	char *afile = (char *)EngFuncs::COM_LoadFile( "gfx/shell/fonts.lst" );
+	char *pfile = afile;
+	char token[1024];
+	char pendingToken[1024];
+	bool hasPendingToken = false;
+
+	uiFontSchemeLoaded = false;
+	uiMenuOptionFont[0] = '\0';
+	uiSmallFont[0] = '\0';
+	uiMediumFont[0] = '\0';
+	uiLargeFont[0] = '\0';
+	uiMenuOptionFontSize = UI_MENU_CHAR_HEIGHT;
+	uiSmallFontSize = UI_SMALL_CHAR_HEIGHT;
+	uiMediumFontSize = UI_MED_CHAR_HEIGHT;
+	uiLargeFontSize = UI_BIG_CHAR_HEIGHT;
+
+	if( !afile )
+	{
+		Con_DPrintf( "UI_LoadFontScheme: fonts.lst not found, using colors.lst font fallback\n" );
+		return;
+	}
+
+	uiFontSchemeLoaded = true;
+
+	while( UI_NextToken( pfile, token, sizeof( token ), hasPendingToken, pendingToken ))
+	{
+		if( !stricmp( token, "MENU_OPTION_FONT" ))
+			UI_ParseStringValue( pfile, uiMenuOptionFont, sizeof( uiMenuOptionFont ), hasPendingToken, pendingToken );
+		else if( !stricmp( token, "MENU_OPTION_SIZE" ))
+			UI_ParseFontSize( pfile, &uiMenuOptionFontSize, hasPendingToken, pendingToken );
+		else if( !stricmp( token, "SMALL_FONT" ))
+			UI_ParseStringValue( pfile, uiSmallFont, sizeof( uiSmallFont ), hasPendingToken, pendingToken );
+		else if( !stricmp( token, "SMALL_SIZE" ))
+			UI_ParseFontSize( pfile, &uiSmallFontSize, hasPendingToken, pendingToken );
+		else if( !stricmp( token, "MEDIUM_FONT" ))
+			UI_ParseStringValue( pfile, uiMediumFont, sizeof( uiMediumFont ), hasPendingToken, pendingToken );
+		else if( !stricmp( token, "MEDIUM_SIZE" ))
+			UI_ParseFontSize( pfile, &uiMediumFontSize, hasPendingToken, pendingToken );
+		else if( !stricmp( token, "LARGE_FONT" ))
+			UI_ParseStringValue( pfile, uiLargeFont, sizeof( uiLargeFont ), hasPendingToken, pendingToken );
+		else if( !stricmp( token, "LARGE_SIZE" ))
+			UI_ParseFontSize( pfile, &uiLargeFontSize, hasPendingToken, pendingToken );
+	}
+
+	EngFuncs::COM_FreeFile( afile );
+}
+
 void UI_ParseColor( char *&pfile, unsigned int *outColor, bool &hasPendingToken, char *pendingToken )
 {
 	int color[4];
@@ -1237,6 +1303,9 @@ int UI_VidInit( void )
 
 	// reload all menu buttons
 	UI_LoadBmpButtons ();
+
+	// reload the semantic font roles on every video restart
+	UI_LoadFontScheme();
 
 	// VidInit FontManager
 	g_FontMgr->VidInit();
