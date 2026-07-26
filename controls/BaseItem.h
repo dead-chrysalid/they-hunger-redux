@@ -211,6 +211,9 @@ protected:
 	Point m_scPos;
 	Size m_scSize;
 	int m_scChSize;
+	EFontSizes m_eFontSize;
+
+	void ApplyFontStyle();
 };
 
 #include "ItemsHolder.h"

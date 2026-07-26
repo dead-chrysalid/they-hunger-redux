@@ -59,6 +59,7 @@ void CMenuBaseItem::Init()
 
 void CMenuBaseItem::VidInit()
 {
+	ApplyFontStyle();
 	CalcPosition();
 	CalcSizes();
 
@@ -99,19 +100,33 @@ bool CMenuBaseItem::KeyDown( int key )
 
 void CMenuBaseItem::SetCharSize( EFontSizes fs )
 {
-	font = fs + 1; // It's guaranteed that handles will match font sizes
+	m_eFontSize = fs;
+	ApplyFontStyle();
+}
 
-	switch( fs )
+void CMenuBaseItem::ApplyFontStyle()
+{
+	switch( m_eFontSize )
 	{
 	case QM_DEFAULTFONT:
+		font = uiStatic.hDefaultFont;
+		charSize = uiMediumFontSize;
+		break;
 	case QM_BOLDFONT:
-		charSize = UI_MED_CHAR_HEIGHT;
+		font = uiStatic.hBoldFont;
+		charSize = uiMediumFontSize;
 		break;
 	case QM_SMALLFONT:
-		charSize = UI_SMALL_CHAR_HEIGHT;
+		font = uiStatic.hSmallFont;
+		charSize = uiSmallFontSize;
 		break;
 	case QM_BIGFONT:
-		charSize = UI_BIG_CHAR_HEIGHT;
+		font = uiStatic.hBigFont;
+		charSize = uiLargeFontSize;
+		break;
+	case QM_MENUFONT:
+		font = uiStatic.hMenuFont;
+		charSize = uiMenuOptionFontSize;
 		break;
 	}
 }

@@ -64,33 +64,34 @@ void CFontManager::VidInit( void )
 {
 	const char *menuFont = uiMenuFont[0] ? uiMenuFont : DEFAULT_MENUFONT;
 	const char *consoleFont = uiConsoleFont[0] ? uiConsoleFont : DEFAULT_CONFONT;
+	const char *menuOptionFont = uiMenuOptionFont[0] ? uiMenuOptionFont : menuFont;
+	const char *smallFont = uiSmallFont[0] ? uiSmallFont : menuFont;
+	const char *mediumFont = uiMediumFont[0] ? uiMediumFont : menuFont;
+	const char *largeFont = uiLargeFont[0] ? uiLargeFont : menuFont;
 
 	float scale = uiStatic.scaleY;
-	float menuScale = scale * uiMenuFontScale;
+	float menuScale = scale * ( uiFontSchemeLoaded ? 1.0f : uiMenuFontScale );
 	float consoleScale = scale * uiConsoleFontScale;
 
 	DeleteAllFonts();
-	uiStatic.hHudFont = 0;
-	uiStatic.hDefaultFont = CFontBuilder( menuFont, UI_MED_CHAR_HEIGHT * menuScale, DEFAULT_WEIGHT )
-		.SetHandleNum( QM_DEFAULTFONT )
+	uiStatic.hDefaultFont = CFontBuilder( mediumFont, uiMediumFontSize * menuScale, DEFAULT_WEIGHT )
 		.Create();
-	uiStatic.hSmallFont   = CFontBuilder( menuFont, UI_SMALL_CHAR_HEIGHT * menuScale, DEFAULT_WEIGHT )
-		.SetHandleNum( QM_SMALLFONT )
+	uiStatic.hSmallFont   = CFontBuilder( smallFont, uiSmallFontSize * menuScale, DEFAULT_WEIGHT )
 		.Create();
-	uiStatic.hBigFont     = CFontBuilder( menuFont, UI_BIG_CHAR_HEIGHT * menuScale, DEFAULT_WEIGHT )
-		.SetHandleNum( QM_BIGFONT )
+	uiStatic.hBigFont     = CFontBuilder( largeFont, uiLargeFontSize * menuScale, DEFAULT_WEIGHT )
 		.Create();
-	uiStatic.hBoldFont = CFontBuilder( menuFont, UI_MED_CHAR_HEIGHT * menuScale, 1000 )
-		.SetHandleNum( QM_BOLDFONT )
+	uiStatic.hBoldFont = CFontBuilder( mediumFont, uiMediumFontSize * menuScale, 1000 )
+		.Create();
+	uiStatic.hMenuFont = CFontBuilder( menuOptionFont, uiMenuOptionFontSize * menuScale, DEFAULT_WEIGHT )
 		.Create();
 
 	if( !uiStatic.lowmemory )
 	{
-		uiStatic.hLightBlur = CFontBuilder( menuFont, UI_MED_CHAR_HEIGHT * menuScale, 1000 )
+		uiStatic.hLightBlur = CFontBuilder( mediumFont, uiMediumFontSize * menuScale, 1000 )
 			.SetBlurParams( 2, 1.0f )
 			.Create();
 
-		uiStatic.hHeavyBlur = CFontBuilder( menuFont, UI_MED_CHAR_HEIGHT * menuScale, 1000 )
+		uiStatic.hHeavyBlur = CFontBuilder( mediumFont, uiMediumFontSize * menuScale, 1000 )
 			.SetBlurParams( 8, 1.75f )
 			.Create();
 	}
