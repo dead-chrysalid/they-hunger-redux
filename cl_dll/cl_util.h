@@ -22,6 +22,7 @@
 #include "cvardef.h"
 #include "const.h"
 #include "triangleapi.h"
+#include "hud_text.h"
 
 #if !defined(TRUE)
 #define TRUE 1

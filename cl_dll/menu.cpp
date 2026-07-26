@@ -163,7 +163,8 @@ int CHudMenu::Draw( float flTime )
 		if( g_szMenuString[i] == '\n' )
 			nlc++;
 
-	int nFontHeight = Q_max( 12, screenInfo.iCharHeight );
+	int nFontHeight = Q_max( 12, HudTextAvailable( HUD_TEXT_STYLE_MEDIUM )
+		? HudTextHeight( HUD_TEXT_STYLE_MEDIUM ) : screenInfo.iCharHeight );
 
 	// center it
 	int y = ( ScreenHeight / 2 ) - (( nlc / 2 )* nFontHeight ) - ( 3 * nFontHeight + nFontHeight / 3 ); // make sure it is above the say text

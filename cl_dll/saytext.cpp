@@ -98,6 +98,9 @@ int ScrollTextUp( void )
 int CHudSayText::Draw( float flTime )
 {
 	int y = Y_START;
+	const bool styledText = HudTextAvailable( HUD_TEXT_STYLE_SMALL );
+	if( styledText )
+		line_height = HudTextHeight( HUD_TEXT_STYLE_SMALL );
 
 #if USE_VGUI
 	if( ( gViewPort && gViewPort->AllowedToPrintText() == FALSE ) )
@@ -135,16 +138,35 @@ int CHudSayText::Draw( float flTime )
 
 				// draw the first x characters in the player color
 				strlcpy( buf, g_szLineBuffer[i], Q_min(g_iNameLengths[i] + 1, MAX_PLAYER_NAME_LENGTH + 32 ) );
-				DrawSetTextColor( g_pflNameColors[i][0], g_pflNameColors[i][1], g_pflNameColors[i][2] );
-				int x = DrawConsoleString( LINE_START, y, buf );
+				int x;
+				if( styledText )
+				{
+					x = HudTextDrawString( HUD_TEXT_STYLE_SMALL, LINE_START, y, ScreenWidth, buf,
+						(int)( g_pflNameColors[i][0] * 255.0f ),
+						(int)( g_pflNameColors[i][1] * 255.0f ),
+						(int)( g_pflNameColors[i][2] * 255.0f ));
+				}
+				else
+				{
+					DrawSetTextColor( g_pflNameColors[i][0], g_pflNameColors[i][1], g_pflNameColors[i][2] );
+					x = DrawConsoleString( LINE_START, y, buf );
+				}
 
 				// color is reset after each string draw
-				DrawConsoleString( x, y, g_szLineBuffer[i] + g_iNameLengths[i] );
+				if( styledText )
+					HudTextDrawString( HUD_TEXT_STYLE_SMALL, x, y, ScreenWidth,
+						g_szLineBuffer[i] + g_iNameLengths[i], 255, 180, 0 );
+				else
+					DrawConsoleString( x, y, g_szLineBuffer[i] + g_iNameLengths[i] );
 			}
 			else
 			{
 				// normal draw
-				DrawConsoleString( LINE_START, y, g_szLineBuffer[i] );
+				if( styledText )
+					HudTextDrawString( HUD_TEXT_STYLE_SMALL, LINE_START, y, ScreenWidth,
+						g_szLineBuffer[i], 255, 180, 0 );
+				else
+					DrawConsoleString( LINE_START, y, g_szLineBuffer[i] );
 			}
 		}
 
@@ -234,7 +256,11 @@ void CHudSayText::SayTextPrint( const char *pszBuf, int iBufSize, int clientInde
 void CHudSayText::EnsureTextFitsInOneLineAndWrapIfHaveTo( int line )
 {
 	int line_width = 0;
-	GetConsoleStringSize( g_szLineBuffer[line], &line_width, &line_height );
+	const bool styledText = HudTextAvailable( HUD_TEXT_STYLE_SMALL );
+	if( styledText )
+		line_width = HudTextMeasureString( HUD_TEXT_STYLE_SMALL, g_szLineBuffer[line], &line_height );
+	else
+		GetConsoleStringSize( g_szLineBuffer[line], &line_width, &line_height );
 
 	if( ( line_width + LINE_START ) > MAX_LINE_WIDTH )
 	{
@@ -267,7 +293,10 @@ void CHudSayText::EnsureTextFitsInOneLineAndWrapIfHaveTo( int line )
 				last_break = x;
 
 			buf[0] = *x;  // get the length of the current character
-			GetConsoleStringSize( buf, &tmp_len, &line_height );
+			if( styledText )
+				tmp_len = HudTextMeasureString( HUD_TEXT_STYLE_SMALL, buf, &line_height );
+			else
+				GetConsoleStringSize( buf, &tmp_len, &line_height );
 			length += tmp_len;
 
 			if( length > MAX_LINE_WIDTH )

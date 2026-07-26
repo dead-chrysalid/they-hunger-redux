@@ -24,6 +24,27 @@
 #include <stdio.h>
 #include "parsemsg.h"
 
+static int MessageFontHeight( void )
+{
+	if( HudTextAvailable( HUD_TEXT_STYLE_MEDIUM ))
+		return HudTextHeight( HUD_TEXT_STYLE_MEDIUM );
+	return gHUD.m_scrinfo.iCharHeight;
+}
+
+static int MessageCharWidth( int ch )
+{
+	if( HudTextAvailable( HUD_TEXT_STYLE_MEDIUM ))
+		return HudTextCharWidth( HUD_TEXT_STYLE_MEDIUM, ch );
+	return gHUD.m_scrinfo.charWidths[(unsigned char)ch];
+}
+
+static int DrawMessageChar( int x, int y, int ch, int r, int g, int b )
+{
+	if( HudTextAvailable( HUD_TEXT_STYLE_MEDIUM ))
+		return HudTextDrawCharacter( HUD_TEXT_STYLE_MEDIUM, x, y, ch, r, g, b );
+	return TextMessageDrawChar( x, y, ch, r, g, b );
+}
+
 DECLARE_MESSAGE( m_Message, HudText )
 DECLARE_MESSAGE( m_Message, GameTitle )
 
@@ -193,8 +214,8 @@ void CHudMessage::MessageScanNextChar( void )
 
 	if( m_parms.pMessage->effect == 1 && m_parms.charTime != 0 )
 	{
-		if( m_parms.x >= 0 && m_parms.y >= 0 && ( m_parms.x + gHUD.m_scrinfo.charWidths[m_parms.text] ) <= ScreenWidth )
-			TextMessageDrawChar( m_parms.x, m_parms.y, m_parms.text, m_parms.pMessage->r2, m_parms.pMessage->g2, m_parms.pMessage->b2 );
+		if( m_parms.x >= 0 && m_parms.y >= 0 && ( m_parms.x + MessageCharWidth( m_parms.text )) <= ScreenWidth )
+			DrawMessageChar( m_parms.x, m_parms.y, m_parms.text, m_parms.pMessage->r2, m_parms.pMessage->g2, m_parms.pMessage->b2 );
 	}
 }
 
@@ -262,12 +283,12 @@ void CHudMessage::MessageDrawScan( client_textmessage_t *pMessage, float time )
 			width = 0;
 		}
 		else
-			width += gHUD.m_scrinfo.charWidths[(unsigned char)*pText];
+			width += MessageCharWidth( (unsigned char)*pText );
 		pText++;
 		length++;
 	}
 	m_parms.length = length;
-	m_parms.totalHeight = ( m_parms.lines * gHUD.m_scrinfo.iCharHeight );
+	m_parms.totalHeight = ( m_parms.lines * MessageFontHeight() );
 
 	m_parms.y = YPosition( pMessage->y, m_parms.totalHeight );
 	pText = pMessage->pMessage;
@@ -284,7 +305,7 @@ void CHudMessage::MessageDrawScan( client_textmessage_t *pMessage, float time )
 		while( *pText && *pText != '\n' )
 		{
 			unsigned char c = *pText;
-			m_parms.width += gHUD.m_scrinfo.charWidths[c];
+			m_parms.width += MessageCharWidth( c );
 			m_parms.lineLength++;
 			pText++;
 		}
@@ -295,15 +316,15 @@ void CHudMessage::MessageDrawScan( client_textmessage_t *pMessage, float time )
 		for( j = 0; j < m_parms.lineLength; j++ )
 		{
 			m_parms.text = (unsigned char)pLineStart[j];
-			int next = m_parms.x + gHUD.m_scrinfo.charWidths[m_parms.text];
+			int next = m_parms.x + MessageCharWidth( m_parms.text );
 			MessageScanNextChar();
 
 			if( m_parms.x >= 0 && m_parms.y >= 0 && next <= ScreenWidth )
-				TextMessageDrawChar( m_parms.x, m_parms.y, m_parms.text, m_parms.r, m_parms.g, m_parms.b );
+				DrawMessageChar( m_parms.x, m_parms.y, m_parms.text, m_parms.r, m_parms.g, m_parms.b );
 			m_parms.x = next;
 		}
 
-		m_parms.y += gHUD.m_scrinfo.iCharHeight;
+		m_parms.y += MessageFontHeight();
 	}
 }
 

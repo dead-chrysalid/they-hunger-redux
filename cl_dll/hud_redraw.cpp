@@ -686,6 +686,9 @@ const unsigned char colors[8][3] =
 
 int CHud::DrawHudString( int xpos, int ypos, int iMaxX, const char *szIt, int r, int g, int b )
 {
+	if( HudTextAvailable( HUD_TEXT_STYLE_MEDIUM ))
+		return HudTextDrawString( HUD_TEXT_STYLE_MEDIUM, xpos, ypos, iMaxX, szIt, r, g, b );
+
 	if( hud_textmode->value == 2 )
 	{
 		gEngfuncs.pfnDrawSetTextColor( r / 255.0, g / 255.0, b / 255.0 );
@@ -720,6 +723,9 @@ int CHud::DrawHudString( int xpos, int ypos, int iMaxX, const char *szIt, int r,
 
 int DrawUtfString( int xpos, int ypos, int iMaxX, const char *szIt, int r, int g, int b )
 {
+	if( HudTextAvailable( HUD_TEXT_STYLE_MEDIUM ))
+		return HudTextDrawString( HUD_TEXT_STYLE_MEDIUM, xpos, ypos, iMaxX, szIt, r, g, b );
+
 	if (IsXashFWGS())
 	{
 		// xash3d: reset unicode state
@@ -753,6 +759,9 @@ int DrawUtfString( int xpos, int ypos, int iMaxX, const char *szIt, int r, int g
 
 int CHud::DrawHudStringLen( const char *szIt )
 {
+	if( HudTextAvailable( HUD_TEXT_STYLE_MEDIUM ))
+		return HudTextMeasureString( HUD_TEXT_STYLE_MEDIUM, szIt );
+
 	int l = 0;
 	for( ; *szIt != 0 && *szIt != '\n'; szIt++ )
 	{
@@ -771,6 +780,9 @@ int CHud::DrawHudNumberString( int xpos, int ypos, int iMinX, int iNumber, int r
 // draws a string from right to left (right-aligned)
 int CHud::DrawHudStringReverse( int xpos, int ypos, int iMinX, const char *szString, int r, int g, int b )
 {
+	if( HudTextAvailable( HUD_TEXT_STYLE_MEDIUM ))
+		return HudTextDrawStringReverse( HUD_TEXT_STYLE_MEDIUM, xpos, ypos, iMinX, szString, r, g, b );
+
 	// find the end of the string
 	for( const char *szIt = szString; *szIt != 0; szIt++ )
 		xpos -= gHUD.m_scrinfo.charWidths[(unsigned char)*szIt];
