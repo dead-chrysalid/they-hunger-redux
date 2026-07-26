@@ -184,12 +184,16 @@ int CHudStatusBar::Draw( float fTime )
 	}
 
 	int Y_START = ScreenHeight - YRES( 32 + 4 );
+	const bool styledText = HudTextAvailable( HUD_TEXT_STYLE_SMALL );
 
 	// Draw the status bar lines
 	for( int i = 0; i < MAX_STATUSBAR_LINES; i++ )
 	{
 		int TextHeight, TextWidth;
-		GetConsoleStringSize( m_szStatusBar[i], &TextWidth, &TextHeight );
+		if( styledText )
+			TextWidth = HudTextMeasureString( HUD_TEXT_STYLE_SMALL, m_szStatusBar[i], &TextHeight );
+		else
+			GetConsoleStringSize( m_szStatusBar[i], &TextWidth, &TextHeight );
 
 		int x = 4;
 		int y = Y_START - ( 4 + TextHeight * i ); // draw along bottom of screen
@@ -201,10 +205,17 @@ int CHudStatusBar::Draw( float fTime )
 			y = ( ScreenHeight / 2 ) + ( TextHeight * CVAR_GET_FLOAT( "hud_centerid" ) );
 		}
 
-		if( m_pflNameColors[i] )
+		if( styledText )
+		{
+			float *color = m_pflNameColors[i] ? m_pflNameColors[i] : g_ColorYellow;
+			HudTextDrawString( HUD_TEXT_STYLE_SMALL, x, y, ScreenWidth, m_szStatusBar[i],
+				(int)( color[0] * 255.0f ), (int)( color[1] * 255.0f ), (int)( color[2] * 255.0f ));
+		}
+		else if( m_pflNameColors[i] )
 			DrawSetTextColor( m_pflNameColors[i][0], m_pflNameColors[i][1], m_pflNameColors[i][2] );
 
-		DrawConsoleString( x, y, m_szStatusBar[i] );
+		if( !styledText )
+			DrawConsoleString( x, y, m_szStatusBar[i] );
 	}
 
 	return 1;

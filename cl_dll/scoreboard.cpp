@@ -107,9 +107,30 @@ We have a minimum width of 1-320 - we could have the field widths scale with it?
 int SCOREBOARD_WIDTH = 320;
 
 // Y positions
-#define ROW_GAP  (gHUD.m_scrinfo.iCharHeight)
+#define ROW_GAP  (HudTextAvailable( HUD_TEXT_STYLE_SMALL ) ? HudTextHeight( HUD_TEXT_STYLE_SMALL ) : gHUD.m_scrinfo.iCharHeight)
 #define ROW_RANGE_MIN 15
 #define ROW_RANGE_MAX ( ScreenHeight - 50 )
+
+static int ScoreText( int x, int y, int maxX, const char *text, int r, int g, int b )
+{
+	if( HudTextAvailable( HUD_TEXT_STYLE_SMALL ))
+		return HudTextDrawString( HUD_TEXT_STYLE_SMALL, x, y, maxX, text, r, g, b );
+	return DrawUtfString( x, y, maxX, text, r, g, b );
+}
+
+static int ScoreTextReverse( int x, int y, int minX, const char *text, int r, int g, int b )
+{
+	if( HudTextAvailable( HUD_TEXT_STYLE_SMALL ))
+		return HudTextDrawStringReverse( HUD_TEXT_STYLE_SMALL, x, y, minX, text, r, g, b );
+	return gHUD.DrawHudStringReverse( x, y, minX, text, r, g, b );
+}
+
+static int ScoreNumberReverse( int x, int y, int minX, int number, int r, int g, int b )
+{
+	char text[32];
+	sprintf( text, "%d", number );
+	return ScoreTextReverse( x, y, minX, text, r, g, b );
+}
 
 int CHudScoreboard::Draw( float fTime )
 {
@@ -162,18 +183,18 @@ int CHudScoreboard::Draw( float fTime )
 		UnpackRGB( r, g, b, RGB_YELLOWISH );
 
 	if( !gHUD.m_Teamplay )
-		DrawUtfString( xpos, ypos, NAME_RANGE_MAX + xpos_rel, "Player", r, g, b );
+		ScoreText( xpos, ypos, NAME_RANGE_MAX + xpos_rel, "Player", r, g, b );
 	else
-		DrawUtfString( xpos, ypos, NAME_RANGE_MAX + xpos_rel, "Teams", r, g, b );
+		ScoreText( xpos, ypos, NAME_RANGE_MAX + xpos_rel, "Teams", r, g, b );
 
-	gHUD.DrawHudStringReverse( KILLS_RANGE_MAX + xpos_rel, ypos, 0, "kills", r, g, b );
-	DrawUtfString( DIVIDER_POS + xpos_rel, ypos, ScreenWidth, "/", r, g, b );
-	DrawUtfString( DEATHS_RANGE_MIN + xpos_rel + 5, ypos, ScreenWidth, "deaths", r, g, b );
-	DrawUtfString( PING_RANGE_MAX + xpos_rel - 35, ypos, ScreenWidth, "latency", r, g, b );
+	ScoreTextReverse( KILLS_RANGE_MAX + xpos_rel, ypos, 0, "kills", r, g, b );
+	ScoreText( DIVIDER_POS + xpos_rel, ypos, ScreenWidth, "/", r, g, b );
+	ScoreText( DEATHS_RANGE_MIN + xpos_rel + 5, ypos, ScreenWidth, "deaths", r, g, b );
+	ScoreText( PING_RANGE_MAX + xpos_rel - 35, ypos, ScreenWidth, "latency", r, g, b );
 
 	if( can_show_packetloss )
 	{
-		DrawUtfString( PL_RANGE_MAX + xpos_rel - 35, ypos, ScreenWidth, "pkt loss", 255, 140, 0 );
+		ScoreText( PL_RANGE_MAX + xpos_rel - 35, ypos, ScreenWidth, "pkt loss", 255, 140, 0 );
 	}
 
 	list_slot += 1.2f;
@@ -294,19 +315,19 @@ int CHudScoreboard::Draw( float fTime )
 		}
 
 		// draw their name (left to right)
-		DrawUtfString( xpos, ypos, NAME_RANGE_MAX + xpos_rel, team_info->name, r, g, b );
+		ScoreText( xpos, ypos, NAME_RANGE_MAX + xpos_rel, team_info->name, r, g, b );
 
 		// draw kills (right to left)
 		xpos = KILLS_RANGE_MAX + xpos_rel;
-		gHUD.DrawHudNumberString( xpos, ypos, KILLS_RANGE_MIN + xpos_rel, team_info->frags, r, g, b );
+		ScoreNumberReverse( xpos, ypos, KILLS_RANGE_MIN + xpos_rel, team_info->frags, r, g, b );
 
 		// draw divider
 		xpos = DIVIDER_POS + xpos_rel;
-		DrawUtfString( xpos, ypos, xpos + 20, "/", r, g, b );
+		ScoreText( xpos, ypos, xpos + 20, "/", r, g, b );
 
 		// draw deaths
 		xpos = DEATHS_RANGE_MAX + xpos_rel;
-		gHUD.DrawHudNumberString( xpos, ypos, DEATHS_RANGE_MIN + xpos_rel, team_info->deaths, r, g, b );
+		ScoreNumberReverse( xpos, ypos, DEATHS_RANGE_MIN + xpos_rel, team_info->deaths, r, g, b );
 
 		// draw ping
 		// draw ping & packetloss
@@ -317,7 +338,7 @@ int CHudScoreboard::Draw( float fTime )
 			UnpackRGB( r, g, b, RGB_REDISH );
 		else
 			UnpackRGB( r, g, b, RGB_YELLOWISH );
-		gHUD.DrawHudStringReverse( xpos, ypos, xpos - 50, buf, r, g, b );
+		ScoreTextReverse( xpos, ypos, xpos - 50, buf, r, g, b );
 
 		//  Packetloss removed on Kelly 'shipping nazi' Bailey's orders
 		if( can_show_packetloss )
@@ -325,7 +346,7 @@ int CHudScoreboard::Draw( float fTime )
 			xpos = ( ( PL_RANGE_MAX - PL_RANGE_MIN ) / 2) + PL_RANGE_MIN + xpos_rel + 25;
 
 			sprintf( buf, "  %d", team_info->packetloss );
-			DrawUtfString( xpos, ypos, xpos+50, buf, r, g, b );
+			ScoreText( xpos, ypos, xpos+50, buf, r, g, b );
 		}
 
 		team_info->already_drawn = TRUE;  // set the already_drawn to be TRUE, so this team won't get drawn again
@@ -436,25 +457,25 @@ int CHudScoreboard::DrawPlayers( int xpos_rel, float list_slot, int nameoffset, 
 		}
 
 		// draw their name (left to right)
-		DrawUtfString( xpos + nameoffset, ypos, NAME_RANGE_MAX + xpos_rel, pl_info->name, r, g, b );
+		ScoreText( xpos + nameoffset, ypos, NAME_RANGE_MAX + xpos_rel, pl_info->name, r, g, b );
 
 		// draw kills (right to left)
 		xpos = KILLS_RANGE_MAX + xpos_rel;
-		gHUD.DrawHudNumberString( xpos, ypos, KILLS_RANGE_MIN + xpos_rel, g_PlayerExtraInfo[best_player].frags, r, g, b );
+		ScoreNumberReverse( xpos, ypos, KILLS_RANGE_MIN + xpos_rel, g_PlayerExtraInfo[best_player].frags, r, g, b );
 
 		// draw divider
 		xpos = DIVIDER_POS + xpos_rel;
-		DrawUtfString( xpos, ypos, xpos + 20, "/", r, g, b );
+		ScoreText( xpos, ypos, xpos + 20, "/", r, g, b );
 
 		// draw deaths
 		xpos = DEATHS_RANGE_MAX + xpos_rel;
-		gHUD.DrawHudNumberString( xpos, ypos, DEATHS_RANGE_MIN + xpos_rel, g_PlayerExtraInfo[best_player].deaths, r, g, b );
+		ScoreNumberReverse( xpos, ypos, DEATHS_RANGE_MIN + xpos_rel, g_PlayerExtraInfo[best_player].deaths, r, g, b );
 
 		// draw ping & packetloss
 		static char buf[64];
 		sprintf( buf, "%d", g_PlayerInfoList[best_player].ping );
 		xpos = ( ( PING_RANGE_MAX - PING_RANGE_MIN ) / 2 ) + PING_RANGE_MIN + xpos_rel + 25;
-		gHUD.DrawHudStringReverse( xpos, ypos, xpos - 50, buf, r, g, b );
+		ScoreTextReverse( xpos, ypos, xpos - 50, buf, r, g, b );
 
 		//  Packetloss removed on Kelly 'shipping nazi' Bailey's orders
 		if( can_show_packetloss )
@@ -471,7 +492,7 @@ int CHudScoreboard::DrawPlayers( int xpos_rel, float list_slot, int nameoffset, 
 
 			xpos = ( ( PL_RANGE_MAX - PL_RANGE_MIN ) / 2 ) + PL_RANGE_MIN + xpos_rel + 25;
 
-			DrawUtfString( xpos, ypos, xpos+50, buf, r, g, b );
+			ScoreText( xpos, ypos, xpos+50, buf, r, g, b );
 		}
 
 		pl_info->name = NULL;  // set the name to be NULL, so this client won't get drawn again

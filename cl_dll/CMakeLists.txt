@@ -87,6 +87,7 @@ set (CLDLL_SOURCES
 	hud.cpp
 	hud_msg.cpp
 	hud_redraw.cpp
+	hud_text.cpp
 	hud_spectator.cpp
 	hud_update.cpp
 	in_camera.cpp

@@ -216,11 +216,16 @@ void DrawPickupRecordBackground( int spriteIndex, int x, int y, int width, int h
 
 int GetHudTTFCharHeight()
 {
+	if( HudTextAvailable( HUD_TEXT_STYLE_SMALL ))
+		return Q_max( 1, HudTextHeight( HUD_TEXT_STYLE_SMALL ));
 	return Q_max( 1, gHUD.m_scrinfo.iCharHeight );
 }
 
 int MeasureHudTTFString( const char *text, int *height )
 {
+	if( HudTextAvailable( HUD_TEXT_STYLE_SMALL ))
+		return HudTextMeasureString( HUD_TEXT_STYLE_SMALL, text, height );
+
 	if( !text || !text[0] )
 	{
 		if( height )
@@ -251,12 +256,17 @@ int MeasureHudTTFString( const char *text, int *height )
 	return maxWidth;
 }
 
-int DrawHudTTFString( int x, int y, const char *text, int r, int g, int b )
+int DrawHudTTFString( int x, int y, const char *text, int r, int g, int b, int alpha )
 {
 	if( !text || !text[0] || !gEngfuncs.pfnDrawCharacter )
 		return 0;
 
 	const int startX = x;
+	if( HudTextAvailable( HUD_TEXT_STYLE_SMALL ))
+		return HudTextDrawString( HUD_TEXT_STYLE_SMALL, x, y, gHUD.m_scrinfo.iWidth,
+			text, r, g, b, alpha ) - startX;
+
+	ScaleColors( r, g, b, alpha );
 	gEngfuncs.pfnDrawCharacter( 0, 0, 0, r, g, b );
 
 	for( const unsigned char *p = (const unsigned char*)text; *p; ++p )
@@ -319,8 +329,8 @@ int DrawPickupText( const char *text, int x, int y, int maxX, int recordHeight, 
 
 	textWidth = MeasureHudTTFString( drawText, &textHeight );
 	const int textY = y + Q_max( 0, ( recordHeight - textHeight ) / 2 );
-	const int textColor = ScaleAlpha( 196, (float)alpha / 196.0f );
-	const int drawnWidth = DrawHudTTFString( x, textY, drawText, textColor, textColor, textColor );
+	const int textColor = 196;
+	const int drawnWidth = DrawHudTTFString( x, textY, drawText, textColor, textColor, textColor, alpha );
 
 	return x + Q_max( drawnWidth, textWidth );
 }

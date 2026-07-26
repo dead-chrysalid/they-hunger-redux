@@ -60,7 +60,6 @@ void CHudMOTD::Reset( void )
 	m_bShow = 0;
 }
 
-#define LINE_HEIGHT  (gHUD.m_scrinfo.iCharHeight)
 #define ROW_GAP  13
 #define ROW_RANGE_MIN 30
 #define ROW_RANGE_MAX ( ScreenHeight - 100 )
@@ -70,15 +69,18 @@ int CHudMOTD::Draw( float fTime )
 	if( !m_bShow )
 		return 1;
 	gHUD.m_iNoConsolePrint |= 1 << 1;
+	const bool styledText = HudTextAvailable( HUD_TEXT_STYLE_SMALL );
+	const int lineHeight = styledText ? HudTextHeight( HUD_TEXT_STYLE_SMALL ) : gHUD.m_scrinfo.iCharHeight;
+	const int charWidth = styledText ? HudTextCharWidth( HUD_TEXT_STYLE_SMALL, 'M' ) : gHUD.m_scrinfo.charWidths['M'];
 	//bool bScroll;
 	// find the top of where the MOTD should be drawn,  so the whole thing is centered in the screen
-	int ypos = ( ScreenHeight - LINE_HEIGHT * m_iLines ) / 2; // shift it up slightly
+	int ypos = ( ScreenHeight - lineHeight * m_iLines ) / 2; // shift it up slightly
 	unsigned char *ch = (unsigned char*)m_szMOTD;
-	int xpos = ( ScreenWidth - gHUD.m_scrinfo.charWidths['M'] * m_iMaxLength ) / 2;
+	int xpos = ( ScreenWidth - charWidth * m_iMaxLength ) / 2;
 	if( xpos < 30 )
 		xpos = 30;
-	int xmax = xpos + gHUD.m_scrinfo.charWidths['M'] * m_iMaxLength;
-	int height = LINE_HEIGHT * m_iLines;
+	int xmax = xpos + charWidth * m_iMaxLength;
+	int height = lineHeight * m_iLines;
 	int ypos_r=ypos;
 	if( height > ROW_RANGE_MAX )
 	{
@@ -108,10 +110,15 @@ int CHudMOTD::Draw( float fTime )
 			top = NULL;
 
 		// find where to start drawing the line
-		if( ( ypos > ROW_RANGE_MIN ) && ( ypos + LINE_HEIGHT <= ypos_r + height ) )
-			DrawUtfString( xpos, ypos, xmax, (const char*)ch, 255, 180, 0 );
+		if( ( ypos > ROW_RANGE_MIN ) && ( ypos + lineHeight <= ypos_r + height ) )
+		{
+			if( styledText )
+				HudTextDrawString( HUD_TEXT_STYLE_SMALL, xpos, ypos, xmax, (const char*)ch, 255, 180, 0 );
+			else
+				DrawUtfString( xpos, ypos, xmax, (const char*)ch, 255, 180, 0 );
+		}
 
-		ypos += LINE_HEIGHT;
+		ypos += lineHeight;
 
 		if( top )  // restore
 			*top = '\n';
