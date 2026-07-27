@@ -148,19 +148,8 @@ private:
 	float m_fFade;
 	RGBA  m_rgba;
 	WEAPON *m_pWeapon;
-	int m_HUD_bucket0;
-	int m_HUD_buckets[MAX_WEAPON_SLOTS];
-	int m_HUD_bucketBelt;
-	int m_HUD_selection;
-	int m_HUD_weaponSlotBg;
-	int m_HUD_weaponSelectNoAmmo;
-	int m_HUD_bucketTop;
-	int m_HUD_bucketBottom;
 	int m_HUD_crosshairLeaf;
 	int m_HUD_crosshairDot;
-	int m_HUD_ammoCounterBackground;
-	int m_HUD_ammoCounterDigits[10];
-	int m_HUD_weaponSelectAmmoCounts[WEAPON_SELECT_AMMO_COUNT_FRAMES];
 
 	float m_flSpreadBase[MAX_WEAPONS];
 	float m_flSpreadLastUpdate[MAX_WEAPONS];

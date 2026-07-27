@@ -104,7 +104,7 @@ public:
 
 extern WeaponsResource gWR;
 
-#define MAX_HISTORY 6
+#define MAX_HISTORY 12
 enum {
 	HISTSLOT_EMPTY,
 	HISTSLOT_AMMO,
@@ -115,55 +115,33 @@ enum {
 class HistoryResource
 {
 private:
-	struct HIST_ITEM {
-		int type;
+	struct TOAST_LINE
+	{
 		float CreateTime;
-		float MoveStartTime;
-		float MoveFromY;
-		int iCount;
-		int iId;
-		char szName[64];
+		char text[256];
 	};
 
-	HIST_ITEM rgAmmoHistory[MAX_HISTORY];
-	HIST_ITEM m_LeavingHistory;
-	HIST_ITEM *m_PendingHistory;
-	int m_iPendingHistoryCount;
-	int m_iPendingHistoryCapacity;
-	float m_flNextHistoryClearTime;
-	bool m_bHistoryClearing;
-	int m_HUD_pickupHistoryBackground;
+	TOAST_LINE m_Lines[MAX_HISTORY];
+	int m_iLineCount;
+	char m_szLevelName[64];
+	char m_szEpisodeTitle[128];
+	bool m_bSuppressChapterTitle;
 
-	int GetRecordHeight( const HIST_ITEM& item ) const;
-	int GetRecordTop( int index ) const;
-	void ClearRecord( HIST_ITEM& item );
-	bool EnsurePendingCapacity( int capacity );
-	void QueueRecord( const HIST_ITEM& item );
-	bool PopQueuedRecord( HIST_ITEM& item );
-	void InsertVisibleRecord( const HIST_ITEM& item );
-	void FillVisibleFromQueue( bool delayClear );
-	void ClearBottomRecord( void );
-	void AdvanceHistory( float flTime );
-	void DrawRecord( const HIST_ITEM& item, int x, int y, int alpha );
+	void AddLine( const char *text, float createTime );
+	void AddWrappedText( const char *text );
+	void AddSystemText( const char *text );
+	void CheckMapAnnouncement();
+	void LoadEpisodeTitle( const char *levelName );
+	void ExpireLines( float time );
 
 public:
-	HistoryResource() :
-		m_PendingHistory( NULL ),
-		m_iPendingHistoryCount( 0 ),
-		m_iPendingHistoryCapacity( 0 ),
-		m_flNextHistoryClearTime( 0.0f ),
-		m_bHistoryClearing( false ),
-		m_HUD_pickupHistoryBackground( -1 )
+	HistoryResource() : m_iLineCount( 0 ), m_bSuppressChapterTitle( false )
 	{
-		memset( rgAmmoHistory, 0, sizeof rgAmmoHistory );
-		memset( &m_LeavingHistory, 0, sizeof m_LeavingHistory );
+		memset( m_Lines, 0, sizeof m_Lines );
+		m_szLevelName[0] = '\0';
+		m_szEpisodeTitle[0] = '\0';
 		iHistoryGap = 0;
 		iCurrentHistorySlot = 0;
-	}
-
-	~HistoryResource()
-	{
-		delete[] m_PendingHistory;
 	}
 
 	void Init( void )
@@ -175,11 +153,8 @@ public:
 
 	void Reset( void )
 	{
-		memset( rgAmmoHistory, 0, sizeof rgAmmoHistory );
-		memset( &m_LeavingHistory, 0, sizeof m_LeavingHistory );
-		m_iPendingHistoryCount = 0;
-		m_flNextHistoryClearTime = 0.0f;
-		m_bHistoryClearing = false;
+		memset( m_Lines, 0, sizeof m_Lines );
+		m_iLineCount = 0;
 		iCurrentHistorySlot = 0;
 	}
 
@@ -188,6 +163,7 @@ public:
 
 	void AddToHistory( int iType, int iId, int iCount = 0 );
 	void AddToHistory( int iType, const char *szName, int iCount = 0 );
+	void AddHudText( const char *text );
 
 	void CheckClearHistory( void );
 	int DrawAmmoHistory( float flTime );

@@ -23,6 +23,7 @@
 #include <string.h>
 #include <stdio.h>
 #include "parsemsg.h"
+#include "ammohistory.h"
 
 static int MessageFontHeight( void )
 {
@@ -430,66 +431,12 @@ int CHudMessage::Draw( float fTime )
 
 void CHudMessage::MessageAdd( const char *pName, float time )
 {
-	int i, j;
-	client_textmessage_t *tempMessage;
+	if( !pName || !pName[0] )
+		return;
 
-	for( i = 0; i < maxHUDMessages; i++ )
-	{
-		if( !m_pMessages[i] )
-		{
-			// Trim off a leading # if it's there
-			if( pName[0] == '#' ) 
-				tempMessage = TextMessageGet( pName + 1 );
-			else
-				tempMessage = TextMessageGet( pName );
-			// If we couldnt find it in the titles.txt, just create it
-			if( !tempMessage )
-			{
-				g_pCustomMessage.effect = 2;
-				g_pCustomMessage.r1 = g_pCustomMessage.g1 = g_pCustomMessage.b1 = g_pCustomMessage.a1 = 100;
-				g_pCustomMessage.r2 = 240;
-				g_pCustomMessage.g2 = 110;
-				g_pCustomMessage.b2 = 0;
-				g_pCustomMessage.a2 = 0;
-				g_pCustomMessage.x = -1.0f;		// Centered
-				g_pCustomMessage.y = 0.7f;
-				g_pCustomMessage.fadein = 0.01f;
-				g_pCustomMessage.fadeout = 1.5f;
-				g_pCustomMessage.fxtime = 0.25f;
-				g_pCustomMessage.holdtime = 5;
-				g_pCustomMessage.pName = g_pCustomName;
-				strcpy( g_pCustomText, pName );
-				g_pCustomMessage.pMessage = g_pCustomText;
-
-				tempMessage = &g_pCustomMessage;
-			}
-
-			for( j = 0; j < maxHUDMessages; j++ )
-			{
-				if( m_pMessages[j] )
-				{
-					// is this message already in the list
-					if( !strcmp( tempMessage->pMessage, m_pMessages[j]->pMessage ) )
-					{
-						return;
-					}
-
-					// get rid of any other messages in same location (only one displays at a time)
-					if( fabs( tempMessage->y - m_pMessages[j]->y ) < 0.0001f )
-					{
-						if( fabs( tempMessage->x - m_pMessages[j]->x ) < 0.0001f )
-						{
-							m_pMessages[j] = NULL;
-						}
-					}
-				}
-			}
-
-			m_pMessages[i] = tempMessage;
-			m_startTime[i] = time;
-			return;
-		}
-	}
+	const char *lookupName = pName[0] == '#' ? pName + 1 : pName;
+	client_textmessage_t *message = TextMessageGet( lookupName );
+	gHR.AddHudText( message && message->pMessage ? message->pMessage : pName );
 }
 
 int CHudMessage::MsgFunc_HudText( const char *pszName,  int iSize, void *pbuf )
@@ -499,13 +446,6 @@ int CHudMessage::MsgFunc_HudText( const char *pszName,  int iSize, void *pbuf )
 	char *pString = READ_STRING();
 
 	MessageAdd( pString, gHUD.m_flTime );
-
-	// Remember the time -- to fix up level transitions
-	m_parms.time = gHUD.m_flTime;
-
-	// Turn on drawing
-	if( !( m_iFlags & HUD_ACTIVE ) )
-		m_iFlags |= HUD_ACTIVE;
 
 	return 1;
 }
@@ -527,19 +467,6 @@ int CHudMessage::MsgFunc_GameTitle( const char *pszName,  int iSize, void *pbuf 
 
 void CHudMessage::MessageAdd( client_textmessage_t * newMessage )
 {
-	m_parms.time = gHUD.m_flTime;
-
-	// Turn on drawing
-	if( !( m_iFlags & HUD_ACTIVE ) )
-		m_iFlags |= HUD_ACTIVE;
-
-	for( int i = 0; i < maxHUDMessages; i++ )
-	{
-		if( !m_pMessages[i] )
-		{
-			m_pMessages[i] = newMessage;
-			m_startTime[i] = gHUD.m_flTime;
-			return;
-		}
-	}
+	if( newMessage && newMessage->pMessage )
+		gHR.AddHudText( newMessage->pMessage );
 }
