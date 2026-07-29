@@ -19,9 +19,11 @@
 
 #include "cgltf/cgltf.h"
 
+#include <algorithm>
 #include <array>
 #include <charconv>
 #include <chrono>
+#include <cctype>
 #include <cmath>
 #include <cstring>
 #include <limits>
@@ -41,6 +43,35 @@ struct ImGuiContextScope
     }
     ~ImGuiContextScope() { ImGui::SetCurrentContext( previous ); }
 };
+
+bool TextContainsInsensitive( const char* text, const char* filter )
+{
+    if( !filter || !filter[ 0 ] )
+    {
+        return true;
+    }
+    if( !text )
+    {
+        return false;
+    }
+
+    const size_t filterLength = std::strlen( filter );
+    for( const char* start = text; *start; start++ )
+    {
+        size_t i = 0;
+        while( i < filterLength && start[ i ] &&
+               std::tolower( static_cast< unsigned char >( start[ i ] ) ) ==
+                   std::tolower( static_cast< unsigned char >( filter[ i ] ) ) )
+        {
+            i++;
+        }
+        if( i == filterLength )
+        {
+            return true;
+        }
+    }
+    return false;
+}
 
 std::string JsonFloat( float value )
 {
@@ -679,28 +710,39 @@ void RTGL1::LiveEditor::SetEnabled( bool value,
     {
         return;
     }
-    if( !value && lightAction )
+    if( !value && editorMode == RG_EDITOR_MODE_MAP && lightAction )
     {
         EndLightAction( SerializeLights( lights ) != SerializeLights( lightActionStart ), scene );
+    }
+    if( !value && editorMode == RG_EDITOR_MODE_CVARS )
+    {
+        CommitCvars();
     }
     enabled = value;
     requestPick = false;
     selectedLight = -1;
     selectedSurface = {};
     keyDown.fill( false );
-    scene.SetEditorCaptureEnabled( enabled );
+    scene.SetEditorCaptureEnabled( enabled && editorMode == RG_EDITOR_MODE_MAP );
     if( enabled )
     {
-        mode.ResetToEdit();
         workspaceOpen = true;
-        activeTab = WorkspaceTab::Lights;
-        requestedTab = WorkspaceTab::None;
-        defaultEmitterRadius = live_editor_logic::DefaultEmitterRadius(
-            sceneImportExport.GetWorldScale() );
-        lightsSeeded = false;
-        normalizeVolumetricOnNextFrame = true;
-        statusMessage = "RT editor edit mode";
-        sceneImportExport.RequestReimport();
+        if( editorMode == RG_EDITOR_MODE_MAP )
+        {
+            mode.ResetToEdit();
+            activeTab = WorkspaceTab::Lights;
+            requestedTab = WorkspaceTab::None;
+            defaultEmitterRadius = live_editor_logic::DefaultEmitterRadius(
+                sceneImportExport.GetWorldScale() );
+            lightsSeeded = false;
+            normalizeVolumetricOnNextFrame = true;
+            statusMessage = "RT editor edit mode";
+            sceneImportExport.RequestReimport();
+        }
+        else
+        {
+            statusMessage = "Cvar Editor";
+        }
     }
     else
     {
@@ -708,9 +750,54 @@ void RTGL1::LiveEditor::SetEnabled( bool value,
         mode.ResetToEdit();
         lightClipboard.reset();
         normalizeVolumetricOnNextFrame = false;
-        statusMessage = "RT editor disabled";
+        statusMessage = editorMode == RG_EDITOR_MODE_CVARS
+                            ? "Cvar Editor disabled"
+                            : "RT editor disabled";
         scene.SetEditorLights( std::nullopt );
     }
+}
+
+void RTGL1::LiveEditor::SetMode( RgEditorMode value,
+                                Scene& scene,
+                                SceneImportExport& sceneImportExport )
+{
+    if( value != RG_EDITOR_MODE_MAP && value != RG_EDITOR_MODE_CVARS )
+    {
+        return;
+    }
+    if( editorMode == value )
+    {
+        return;
+    }
+
+    const bool wasEnabled = enabled;
+    if( wasEnabled )
+    {
+        SetEnabled( false, scene, sceneImportExport );
+    }
+    editorMode = value;
+    if( wasEnabled )
+    {
+        SetEnabled( true, scene, sceneImportExport );
+    }
+}
+
+void RTGL1::LiveEditor::SetCvarHost( const RgEditorCvarHost* host )
+{
+    cvarHost = host ? *host : RgEditorCvarHost{};
+}
+
+void RTGL1::LiveEditor::CommitCvars()
+{
+    if( !cvarCommit.Consume() )
+    {
+        return;
+    }
+    if( cvarHost.pfnCommit )
+    {
+        cvarHost.pfnCommit( cvarHost.pUserData );
+    }
+    statusMessage = "Cvar changes saved";
 }
 
 bool RTGL1::LiveEditor::SubmitInput( const RgEditorInputEvent& event, Scene& scene )
@@ -721,6 +808,59 @@ bool RTGL1::LiveEditor::SubmitInput( const RgEditorInputEvent& event, Scene& sce
     }
     ImGuiContextScope scope( imguiContext );
     ImGuiIO& io = ImGui::GetIO();
+
+    if( editorMode == RG_EDITOR_MODE_CVARS )
+    {
+        if( event.type == RG_EDITOR_INPUT_KEY )
+        {
+            bool wasDown = false;
+            if( event.key >= 0 && event.key < static_cast< int >( keyDown.size() ) )
+            {
+                wasDown = keyDown[ event.key ];
+                keyDown[ event.key ] = event.down != 0;
+            }
+            const bool pressed = event.down && !wasDown;
+            if( pressed && event.key == 41 )
+            {
+                CommitCvars();
+                enabled = false;
+                workspaceOpen = false;
+                keyDown.fill( false );
+                statusMessage = "Cvar Editor disabled";
+                return true;
+            }
+            if( ImGuiKey key = ToImGuiKey( event.key ); key != ImGuiKey_None )
+            {
+                io.AddKeyEvent( key, event.down != 0 );
+            }
+            io.AddKeyEvent( ImGuiMod_Ctrl, ( event.modifiers & 1 ) != 0 );
+            io.AddKeyEvent( ImGuiMod_Shift, ( event.modifiers & 2 ) != 0 );
+            io.AddKeyEvent( ImGuiMod_Alt, ( event.modifiers & 4 ) != 0 );
+            io.AddKeyEvent( ImGuiMod_Super, ( event.modifiers & 8 ) != 0 );
+        }
+        else if( event.type == RG_EDITOR_INPUT_TEXT )
+        {
+            io.AddInputCharactersUTF8( event.text );
+        }
+        else if( event.type == RG_EDITOR_INPUT_MOUSE_MOVE )
+        {
+            mouseX = event.x;
+            mouseY = event.y;
+            io.AddMousePosEvent( event.x, event.y );
+        }
+        else if( event.type == RG_EDITOR_INPUT_MOUSE_BUTTON )
+        {
+            if( event.button >= 0 && event.button < 5 )
+            {
+                io.AddMouseButtonEvent( event.button, event.down != 0 );
+            }
+        }
+        else if( event.type == RG_EDITOR_INPUT_MOUSE_WHEEL )
+        {
+            io.AddMouseWheelEvent( 0.0f, event.wheel );
+        }
+        return true;
+    }
 
     if( event.type == RG_EDITOR_INPUT_KEY )
     {
@@ -816,7 +956,9 @@ void RTGL1::LiveEditor::GetStatus( RgEditorStatus& status ) const
     status.workspaceOpen = workspaceOpen;
     status.wantsInput = workspaceOpen;
     status.wantsCursor = workspaceOpen;
-    status.hasUnsavedChanges = hasUnsavedChanges;
+    status.hasUnsavedChanges = editorMode == RG_EDITOR_MODE_CVARS
+                                   ? cvarCommit.IsDirty()
+                                   : hasUnsavedChanges;
     status.mapSerial = mapSerial;
     std::snprintf( status.mapName, std::size( status.mapName ), "%s", currentMap.c_str() );
     std::snprintf( status.message, std::size( status.message ), "%s", statusMessage.c_str() );
@@ -1249,40 +1391,51 @@ void RTGL1::LiveEditor::Draw( const RgDrawFrameInfo& drawInfo,
 #ifndef RG_USE_IMGUI
     return;
 #else
-    OnMap( sceneImportExport.GetImportMapName(),
-           scene,
-           sceneImportExport,
-           sceneMeta,
-           textureMeta );
+    if( editorMode == RG_EDITOR_MODE_MAP )
+    {
+        OnMap( sceneImportExport.GetImportMapName(),
+               scene,
+               sceneImportExport,
+               sceneMeta,
+               textureMeta );
+    }
+    else if( currentMap != sceneImportExport.GetImportMapName() )
+    {
+        currentMap = sceneImportExport.GetImportMapName();
+        mapSerial++;
+    }
     if( !enabled || !imguiContext )
     {
         return;
     }
 
-    PollExternalChanges( sceneImportExport, sceneMeta, textureMeta );
-    RefreshUnsavedStatus();
-    if( deferLightSeed )
+    if( editorMode == RG_EDITOR_MODE_MAP )
     {
-        deferLightSeed = false;
-    }
-    else
-    {
-        SeedLights( scene );
-        if( normalizeVolumetricOnNextFrame && lightsSeeded && !lightAction )
+        PollExternalChanges( sceneImportExport, sceneMeta, textureMeta );
+        RefreshUnsavedStatus();
+        if( deferLightSeed )
         {
-            NormalizeVolumetricAfterLoad( scene );
+            deferLightSeed = false;
         }
-        ApplyLights( scene );
-    }
-    if( needsGltfMirror && lightsSeeded && gltfDocument && !lightAction )
-    {
-        // Older editor builds stored only the RT-specific authoritative extras.
-        // Migrate them on first editor entry so existing work becomes visible to
-        // Blender without requiring a meaningless nudge to one of the fields.
-        needsGltfMirror = false;
-        gltfDocument->BeginAction();
-        if( SaveLights() )
-            statusMessage = "Migrated existing lights to standard glTF and saved";
+        else
+        {
+            SeedLights( scene );
+            if( normalizeVolumetricOnNextFrame && lightsSeeded && !lightAction )
+            {
+                NormalizeVolumetricAfterLoad( scene );
+            }
+            ApplyLights( scene );
+        }
+        if( needsGltfMirror && lightsSeeded && gltfDocument && !lightAction )
+        {
+            // Older editor builds stored only the RT-specific authoritative extras.
+            // Migrate them on first editor entry so existing work becomes visible to
+            // Blender without requiring a meaningless nudge to one of the fields.
+            needsGltfMirror = false;
+            gltfDocument->BeginAction();
+            if( SaveLights() )
+                statusMessage = "Migrated existing lights to standard glTF and saved";
+        }
     }
     ImGuiContextScope scope( imguiContext );
     ImGuiIO& io = ImGui::GetIO();
@@ -1294,14 +1447,21 @@ void RTGL1::LiveEditor::Draw( const RgDrawFrameInfo& drawInfo,
 
     if( workspaceOpen )
     {
-        DrawWorkspace( drawInfo,
-                       scene,
-                       sceneImportExport,
-                       sceneMeta,
-                       textureMeta,
-                       textureManager );
+        if( editorMode == RG_EDITOR_MODE_CVARS )
+        {
+            DrawCvarWorkspace();
+        }
+        else
+        {
+            DrawWorkspace( drawInfo,
+                           scene,
+                           sceneImportExport,
+                           sceneMeta,
+                           textureMeta,
+                           textureManager );
+        }
     }
-    if( requestPick )
+    if( editorMode == RG_EDITOR_MODE_MAP && requestPick )
     {
         if( !io.WantCaptureMouse && !ImGuizmo::IsOver() && !ImGuizmo::IsUsing() )
         {
@@ -1312,12 +1472,18 @@ void RTGL1::LiveEditor::Draw( const RgDrawFrameInfo& drawInfo,
             requestPick = false;
         }
     }
-    DrawReticleAndGlyphs( drawInfo );
+    if( editorMode == RG_EDITOR_MODE_MAP )
+    {
+        DrawReticleAndGlyphs( drawInfo );
+    }
 
     ImGui::Render();
     RenderImGui( frameIndex, materialCmd, textureManager, rasterizer );
 
-    RefreshUnsavedStatus();
+    if( editorMode == RG_EDITOR_MODE_MAP )
+    {
+        RefreshUnsavedStatus();
+    }
 #endif
 }
 
@@ -1437,6 +1603,175 @@ void RTGL1::LiveEditor::DrawWorkspace( const RgDrawFrameInfo& drawInfo,
     ImGui::TextDisabled( "Tab: flight/edit   Hold Shift: temporary flight   F10: exit" );
     ImGui::TextDisabled( "R: move/rotate   Del: delete   Ctrl+C/V/D: copy/paste/duplicate   Ctrl+Z/Y: undo/redo" );
     ImGui::End();
+}
+
+void RTGL1::LiveEditor::DrawCvarWorkspace()
+{
+    ImGui::SetNextWindowSize( ImVec2( 560, 720 ), ImGuiCond_FirstUseEver );
+    ImGui::SetNextWindowPos( ImVec2( 16, 16 ), ImGuiCond_FirstUseEver );
+    bool open = true;
+    if( !ImGui::Begin( "Cvar Editor", &open, ImGuiWindowFlags_MenuBar ) )
+    {
+        ImGui::End();
+        if( !open )
+        {
+            CommitCvars();
+            enabled = false;
+            workspaceOpen = false;
+            keyDown.fill( false );
+            statusMessage = "Cvar Editor disabled";
+        }
+        return;
+    }
+
+    if( ImGui::BeginMenuBar() )
+    {
+        ImGui::TextUnformatted( currentMap.c_str() );
+        ImGui::Separator();
+        ImGui::TextColored( cvarCommit.IsDirty() ? ImVec4( 1, 0.65f, 0.2f, 1 )
+                                      : ImVec4( 0.45f, 1, 0.45f, 1 ),
+                            cvarCommit.IsDirty() ? "Editing" : "Saved" );
+        ImGui::EndMenuBar();
+    }
+
+    ImGui::SetNextItemWidth( -FLT_MIN );
+    ImGui::InputTextWithHint(
+        "##cvar-filter", "Filter by label, category, or cvar name",
+        cvarSearch, std::size( cvarSearch ) );
+    ImGui::Separator();
+
+    if( !cvarHost.pDescriptors || cvarHost.descriptorCount == 0 ||
+        !cvarHost.pfnGetValue || !cvarHost.pfnSetValue )
+    {
+        ImGui::TextWrapped( "No cvar controls are available from the active host." );
+    }
+    else
+    {
+        const char* activeCategory = nullptr;
+        bool categoryOpen = false;
+        for( uint32_t i = 0; i < cvarHost.descriptorCount; i++ )
+        {
+            const RgEditorCvarDescriptor& descriptor = cvarHost.pDescriptors[ i ];
+            if( !cvar_editor_logic::IsValidDescriptor( descriptor ) )
+            {
+                continue;
+            }
+            const bool matches =
+                TextContainsInsensitive( descriptor.pName, cvarSearch ) ||
+                TextContainsInsensitive( descriptor.pLabel, cvarSearch ) ||
+                TextContainsInsensitive( descriptor.pCategory, cvarSearch );
+            if( !matches )
+            {
+                continue;
+            }
+
+            if( !activeCategory || std::strcmp( activeCategory, descriptor.pCategory ) != 0 )
+            {
+                activeCategory = descriptor.pCategory;
+                categoryOpen = ImGui::CollapsingHeader(
+                    activeCategory ? activeCategory : "Other",
+                    cvarSearch[ 0 ] ? ImGuiTreeNodeFlags_DefaultOpen : ImGuiTreeNodeFlags_None );
+            }
+            if( !categoryOpen )
+            {
+                continue;
+            }
+
+            float value = 0.0f;
+            const bool available =
+                cvarHost.pfnGetValue(
+                    cvarHost.pUserData, descriptor.pName, &value ) != 0;
+            bool changed = false;
+            bool editFinished = false;
+
+            ImGui::PushID( descriptor.pName );
+            ImGui::BeginDisabled( !available );
+            ImGui::SetNextItemWidth( 260.0f );
+            if( descriptor.type == RG_EDITOR_CVAR_BOOL )
+            {
+                bool enabledValue = value > 0.5f;
+                changed = ImGui::Checkbox( descriptor.pLabel, &enabledValue );
+                value = enabledValue ? 1.0f : 0.0f;
+                editFinished = changed;
+            }
+            else if( descriptor.type == RG_EDITOR_CVAR_INT )
+            {
+                int integerValue = static_cast< int >( std::lround( value ) );
+                changed = ImGui::DragInt(
+                    descriptor.pLabel,
+                    &integerValue,
+                    descriptor.step,
+                    static_cast< int >( std::lround( descriptor.minimum ) ),
+                    static_cast< int >( std::lround( descriptor.maximum ) ),
+                    descriptor.pFormat ? descriptor.pFormat : "%d" );
+                value = static_cast< float >( integerValue );
+                editFinished = ImGui::IsItemDeactivatedAfterEdit();
+            }
+            else
+            {
+                changed = ImGui::DragFloat(
+                    descriptor.pLabel,
+                    &value,
+                    descriptor.step,
+                    descriptor.minimum,
+                    descriptor.maximum,
+                    descriptor.pFormat ? descriptor.pFormat : "%.3f" );
+                editFinished = ImGui::IsItemDeactivatedAfterEdit();
+            }
+            if( ImGui::IsItemHovered() )
+            {
+                ImGui::SetTooltip( "%s", descriptor.pName );
+            }
+            ImGui::SameLine();
+            const bool reset = ImGui::SmallButton( "Reset" );
+            ImGui::EndDisabled();
+
+            if( !available )
+            {
+                ImGui::SameLine();
+                ImGui::TextDisabled( "Unavailable" );
+            }
+            else if( changed )
+            {
+                value = cvar_editor_logic::NormalizeValue( descriptor, value );
+                if( cvarHost.pfnSetValue(
+                        cvarHost.pUserData, descriptor.pName, value ) )
+                {
+                    cvarCommit.MarkDirty();
+                }
+            }
+
+            if( available && reset )
+            {
+                const float resetValue = cvar_editor_logic::ResetValue( descriptor );
+                if( cvarHost.pfnSetValue(
+                        cvarHost.pUserData, descriptor.pName, resetValue ) )
+                {
+                    cvarCommit.MarkDirty();
+                    editFinished = true;
+                }
+            }
+            if( editFinished )
+            {
+                CommitCvars();
+            }
+            ImGui::PopID();
+        }
+    }
+
+    ImGui::Separator();
+    ImGui::TextDisabled(
+        "Drag to tune live. Ctrl-click a field to type. F9 or Escape closes." );
+    ImGui::End();
+
+    if( !open )
+    {
+        CommitCvars();
+        enabled = false;
+        workspaceOpen = false;
+        keyDown.fill( false );
+        statusMessage = "Cvar Editor disabled";
+    }
 }
 
 void RTGL1::LiveEditor::BeginLightAction()

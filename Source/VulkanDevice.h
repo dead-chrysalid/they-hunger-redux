@@ -132,6 +132,8 @@ public:
     bool IsDevMode() const { return devmode != nullptr; }
 
     void EditorSetEnabled( bool enabled );
+    void EditorSetMode( RgEditorMode mode );
+    void EditorSetCvarHost( const RgEditorCvarHost* host );
     bool EditorSubmitInput( const RgEditorInputEvent* event );
     void EditorGetStatus( RgEditorStatus* status ) const;
     void EditorRetrySave();

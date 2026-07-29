@@ -4,6 +4,7 @@
 #pragma once
 
 #include "Common.h"
+#include "CvarEditorLogic.h"
 #include "JsonParser.h"
 #include "LiveEditorLogic.h"
 #include "LiveEditorPersistence.h"
@@ -33,6 +34,8 @@ public:
     LiveEditor& operator=( const LiveEditor& ) = delete;
 
     void SetEnabled( bool enabled, Scene& scene, SceneImportExport& sceneImportExport );
+    void SetMode( RgEditorMode mode, Scene& scene, SceneImportExport& sceneImportExport );
+    void SetCvarHost( const RgEditorCvarHost* host );
     bool SubmitInput( const RgEditorInputEvent& event, Scene& scene );
     void GetStatus( RgEditorStatus& status ) const;
     void RetrySave();
@@ -102,6 +105,8 @@ private:
                         SceneMetaManager& sceneMeta,
                         TextureMetaManager& textureMeta,
                         TextureManager& textureManager );
+    void DrawCvarWorkspace();
+    void CommitCvars();
     void DrawLightPanel( const RgDrawFrameInfo& drawInfo, Scene& scene );
     void DrawAtmospherePanel( SceneMetaManager& manager );
     void DrawTonemappingPanel( const RgDrawFrameInfo& drawInfo,
@@ -167,6 +172,10 @@ private:
     bool enabled{};
     bool workspaceOpen{};
     bool requestPick{};
+    RgEditorMode editorMode{ RG_EDITOR_MODE_MAP };
+    RgEditorCvarHost cvarHost{};
+    cvar_editor_logic::CommitLatch cvarCommit;
+    char cvarSearch[ 128 ]{};
     live_editor_logic::ModeState mode;
     WorkspaceTab requestedTab{ WorkspaceTab::None };
     WorkspaceTab activeTab{ WorkspaceTab::Lights };
