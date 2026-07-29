@@ -8,6 +8,7 @@ struct ref_params_s;
 // unchanged.
 bool RTEditor_IsActive();
 bool RTEditor_IsWorkspaceOpen();
+bool RTEditor_IsMapModeActive();
 void RTEditor_CreateMove( float frametime, usercmd_s *cmd );
 void RTEditor_OverrideView( ref_params_s *params );
 void RTEditor_UpdateVGUI();

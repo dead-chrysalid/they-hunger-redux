@@ -113,9 +113,9 @@ bool RTEditor_IsWorkspaceOpen()
 	return RTEditor_IsActive() && EditorCvar( "rt_editor_workspace" ) > 0.5f;
 }
 
-static bool RTEditor_IsMapMode()
+bool RTEditor_IsMapModeActive()
 {
-	return EditorCvar( "rt_editor_mode" ) < 1.5f;
+	return RTEditor_IsActive() && EditorCvar( "rt_editor_mode" ) < 1.5f;
 }
 
 void RTEditor_CreateMove( float frametime, usercmd_s *cmd )
@@ -196,7 +196,7 @@ void RTEditor_OverrideView( ref_params_s *params )
 		AngleVectors( params->viewangles, params->forward, params->right, params->up );
 		gEngfuncs.SetViewAngles( g_editorCamera.angles );
 	}
-	if( RTEditor_IsMapMode() )
+	if( RTEditor_IsMapModeActive() )
 		HideViewModel();
 	else
 		RestoreViewModel();
@@ -206,7 +206,7 @@ void RTEditor_UpdateVGUI()
 {
 	UpdateActivation();
 #if USE_VGUI
-	const bool shouldHide = g_editorCamera.active && RTEditor_IsMapMode();
+	const bool shouldHide = RTEditor_IsMapModeActive();
 	if( gViewPort && shouldHide != g_editorCamera.vguiHidden )
 	{
 		gViewPort->setVisible( !shouldHide );
