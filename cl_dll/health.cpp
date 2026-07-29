@@ -137,10 +137,14 @@ void DrawItemCounterV6( int x, int y, int panelWidth, int panelHeight,
 		"hud_v6_item_amount_y", 4, -128, 256 );
 	const int labelY = HudV6DesignValue(
 		"hud_v6_item_label_y", 34, -128, 256 );
+	const unsigned int amountStyle = HudV6FontStyle(
+		"hud_v6_item_amount_font_size", 36 );
+	const unsigned int labelStyle = HudV6FontStyle(
+		"hud_v6_item_label_font_size", 18 );
 
 	HudV6DrawGradient( x, y, panelWidth, panelHeight, HUD_V6_GRADIENT_LEFT_TO_RIGHT );
-	DrawHealthText( HUD_TEXT_STYLE_LARGE, x + paddingX, y + amountY, amount );
-	DrawHealthText( HUD_TEXT_STYLE_SMALL, x + paddingX, y + labelY, label );
+	DrawHealthText( amountStyle, x + paddingX, y + amountY, amount );
+	DrawHealthText( labelStyle, x + paddingX, y + labelY, label );
 }
 
 const char *GetHazardCode( int index )
@@ -331,7 +335,12 @@ int CHudHealth::Draw( float flTime )
 	if( !( gHUD.m_iWeaponBits & ( 1 << ( WEAPON_SUIT ) ) ) )
 		return 1;
 
-	const int largeHeight = HealthTextHeight( HUD_TEXT_STYLE_LARGE );
+	const unsigned int stateStyle = HudV6FontStyle(
+		"hud_v6_health_state_font_size", 36 );
+	const unsigned int bracketStyle = HudV6FontStyle(
+		"hud_v6_health_bracket_font_size", 36 );
+	const int stateHeight = HealthTextHeight( stateStyle );
+	const int bracketHeight = HealthTextHeight( bracketStyle );
 	const int stackX = HudV6DesignValue( "hud_v6_stack_x", 8, 0, 512 );
 	const int stackBottom = HudV6DesignValue( "hud_v6_stack_bottom", 8, 0, 512 );
 	const int panelHeight = HudV6DesignValue(
@@ -368,10 +377,10 @@ int CHudHealth::Draw( float flTime )
 		"hud_v6_health_state_width", 60, 16, 384 );
 	const int stateYOffset = HudV6DesignValue(
 		"hud_v6_health_state_y_offset", 0, -128, 128 );
-	const int stateTextWidth = HealthTextWidth( HUD_TEXT_STYLE_LARGE, state );
+	const int stateTextWidth = HealthTextWidth( stateStyle, state );
 	const int stateX = healthX + Q_max( 0, ( stateWidth - stateTextWidth ) / 2 );
-	const int stateY = healthY + ( panelHeight - largeHeight ) / 2 + stateYOffset;
-	DrawHealthText( HUD_TEXT_STYLE_LARGE, stateX, stateY, state );
+	const int stateY = healthY + ( panelHeight - stateHeight ) / 2 + stateYOffset;
+	DrawHealthText( stateStyle, stateX, stateY, state );
 
 	const int stateToBracketGap = HudV6DesignValue(
 		"hud_v6_health_state_to_bracket_gap", 10, 0, 256 );
@@ -380,9 +389,9 @@ int CHudHealth::Draw( float flTime )
 	const int rightPadding = HudV6DesignValue(
 		"hud_v6_health_padding_right", 8, 0, 256 );
 	const int bracketX = healthX + stateWidth + stateToBracketGap;
-	const int bracketY = healthY + ( panelHeight - largeHeight ) / 2;
-	const int leftBracketWidth = HealthTextWidth( HUD_TEXT_STYLE_LARGE, "[" );
-	const int rightBracketWidth = HealthTextWidth( HUD_TEXT_STYLE_LARGE, "]" );
+	const int bracketY = healthY + ( panelHeight - bracketHeight ) / 2;
+	const int leftBracketWidth = HealthTextWidth( bracketStyle, "[" );
+	const int rightBracketWidth = HealthTextWidth( bracketStyle, "]" );
 	const int barX = bracketX + leftBracketWidth + bracketBarGap;
 	const int barRight = healthX + healthPanelWidth - rightPadding
 		- rightBracketWidth - bracketBarGap;
@@ -391,14 +400,14 @@ int CHudHealth::Draw( float flTime )
 		"hud_v6_health_bar_height", 3, 1, 64 );
 	const int barYOffset = HudV6DesignValue(
 		"hud_v6_health_bar_y_offset", 0, -128, 128 );
-	const int barY = bracketY + largeHeight / 2 - barHeight / 2 + barYOffset;
+	const int barY = bracketY + bracketHeight / 2 - barHeight / 2 + barYOffset;
 
 	DrawHealthText(
-		HUD_TEXT_STYLE_LARGE, bracketX, bracketY, "[",
+		bracketStyle, bracketX, bracketY, "[",
 		HUD_V6_DARK_RED_R, HUD_V6_DARK_RED_G, HUD_V6_DARK_RED_B );
 	DrawHealthBarSegments( barX, barY, barWidth, barHeight, m_iHealth );
 	DrawHealthText(
-		HUD_TEXT_STYLE_LARGE, barRight + bracketBarGap, bracketY, "]",
+		bracketStyle, barRight + bracketBarGap, bracketY, "]",
 		HUD_V6_TEXT_R, HUD_V6_TEXT_G, HUD_V6_TEXT_B );
 
 	return 1;

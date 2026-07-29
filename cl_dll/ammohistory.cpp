@@ -23,10 +23,16 @@ HistoryResource gHR;
 
 namespace
 {
+unsigned int ToastTextStyle()
+{
+	return HudV6FontStyle( "hud_v6_toast_font_size", 28 );
+}
+
 int MeasureToastText( const char *text )
 {
-	if( HudTextAvailable( HUD_TEXT_STYLE_MEDIUM ))
-		return HudTextMeasureString( HUD_TEXT_STYLE_MEDIUM, text, NULL );
+	const unsigned int style = ToastTextStyle();
+	if( HudTextAvailable( style ))
+		return HudTextMeasureString( style, text, NULL );
 
 	int width = 0;
 	if( text )
@@ -39,16 +45,18 @@ int MeasureToastText( const char *text )
 
 int ToastLineHeight()
 {
-	if( HudTextAvailable( HUD_TEXT_STYLE_MEDIUM ))
-		return Q_max( 1, HudTextHeight( HUD_TEXT_STYLE_MEDIUM ));
+	const unsigned int style = ToastTextStyle();
+	if( HudTextAvailable( style ))
+		return Q_max( 1, HudTextHeight( style ));
 	return Q_max( 1, gHUD.m_scrinfo.iCharHeight );
 }
 
 void DrawToastText( int x, int y, const char *text )
 {
-	if( HudTextAvailable( HUD_TEXT_STYLE_MEDIUM ))
+	const unsigned int style = ToastTextStyle();
+	if( HudTextAvailable( style ))
 	{
-		HudTextDrawString( HUD_TEXT_STYLE_MEDIUM, x, y, ScreenWidth, text,
+		HudTextDrawString( style, x, y, ScreenWidth, text,
 			HUD_V6_TEXT_R, HUD_V6_TEXT_G, HUD_V6_TEXT_B, 255, false );
 		return;
 	}

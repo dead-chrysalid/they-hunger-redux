@@ -57,6 +57,36 @@ inline int HudV6DesignValue( const char *name, int fallback, int minimum, int ma
 	return HudV6ScaleValue((float)HudV6CvarInt( name, fallback, minimum, maximum ));
 }
 
+inline int HudV6FontSize( const char *name, int fallback )
+{
+	static const int supportedSizes[] = { 18, 28, 36, 64 };
+	const int requested = HudV6CvarInt( name, fallback, 18, 64 );
+	int nearest = supportedSizes[0];
+	int nearestDistance = requested > nearest ? requested - nearest : nearest - requested;
+	for( int i = 1; i < (int)( sizeof( supportedSizes ) / sizeof( supportedSizes[0] )); ++i )
+	{
+		const int distance = requested > supportedSizes[i]
+			? requested - supportedSizes[i] : supportedSizes[i] - requested;
+		if( distance < nearestDistance )
+		{
+			nearest = supportedSizes[i];
+			nearestDistance = distance;
+		}
+	}
+	return nearest;
+}
+
+inline unsigned int HudV6FontStyle( const char *name, int fallback )
+{
+	switch( HudV6FontSize( name, fallback ))
+	{
+	case 18: return HUD_TEXT_STYLE_SMALL;
+	case 28: return HUD_TEXT_STYLE_MEDIUM;
+	case 64: return HUD_TEXT_STYLE_XLARGE;
+	default: return HUD_TEXT_STYLE_LARGE;
+	}
+}
+
 inline int HudV6ClampCount( int value )
 {
 	return Q_max( 0, Q_min( value, 999 ));
