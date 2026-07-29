@@ -1721,7 +1721,7 @@ void CHudAmmo::Think( void )
 		g_iWeaponMenuDisplaySlot = -1;
 		gHUD.m_iKeyBits &= ~IN_ATTACK;
 
-		PlaySound( "common/wpn_select.wav", 1 );
+		PlaySound( "common/weapon_menu_apply.wav", 1 );
 	}
 
 }
@@ -1904,7 +1904,7 @@ void WeaponsResource::SelectSlot( int iSlot, int fAdvance, int iDirection )
 	}
 	else
 	{
-		PlaySound( "common/wpn_moveselect.wav", 1 );
+		PlaySound( "common/weapon_menu_select.wav", 1 );
 		if ( gpActiveSel )
 			p = GetNextActivePos( gpActiveSel->iSlot, gpActiveSel->iSlotPos );
 		if ( !p )
@@ -2213,7 +2213,7 @@ void CHudAmmo::UserCmd_NextWeapon( void )
 				{
 					gpActiveSel = wsp;
 					g_iWeaponMenuDisplaySlot = wsp->iSlot;
-					PlaySound( bWasSelecting ? "common/wpn_moveselect.wav" : "common/wpn_hudon.wav", 1 );
+					PlaySound( bWasSelecting ? "common/weapon_menu_select.wav" : "common/wpn_hudon.wav", 1 );
 					return;
 				}
 			}
@@ -2259,7 +2259,7 @@ void CHudAmmo::UserCmd_PrevWeapon( void )
 				{
 					gpActiveSel = wsp;
 					g_iWeaponMenuDisplaySlot = wsp->iSlot;
-					PlaySound( bWasSelecting ? "common/wpn_moveselect.wav" : "common/wpn_hudon.wav", 1 );
+					PlaySound( bWasSelecting ? "common/weapon_menu_select.wav" : "common/wpn_hudon.wav", 1 );
 					return;
 				}
 			}
