@@ -1694,6 +1694,46 @@ void RTGL1::LiveEditor::DrawCvarWorkspace()
                 value = enabledValue ? 1.0f : 0.0f;
                 editFinished = changed;
             }
+            else if( cvar_editor_logic::IsFontSizeDescriptor( descriptor ) )
+            {
+                static constexpr const char* fontSizeLabels[] = {
+                    "18", "28", "36", "64"
+                };
+                int integerValue = cvar_editor_logic::NormalizeFontSize(
+                    static_cast< int >( std::lround( value ) ) );
+                int selectedIndex = 0;
+                for( int option = 0;
+                     option < cvar_editor_logic::FontSizeOptionCount();
+                     option++ )
+                {
+                    if( cvar_editor_logic::FontSizeOptionAt( option ) == integerValue )
+                    {
+                        selectedIndex = option;
+                        break;
+                    }
+                }
+                if( ImGui::BeginCombo( descriptor.pLabel, fontSizeLabels[ selectedIndex ] ) )
+                {
+                    for( int option = 0;
+                         option < cvar_editor_logic::FontSizeOptionCount();
+                         option++ )
+                    {
+                        const bool selected = option == selectedIndex;
+                        if( ImGui::Selectable( fontSizeLabels[ option ], selected ) )
+                        {
+                            integerValue = cvar_editor_logic::FontSizeOptionAt( option );
+                            changed = true;
+                        }
+                        if( selected )
+                        {
+                            ImGui::SetItemDefaultFocus();
+                        }
+                    }
+                    ImGui::EndCombo();
+                }
+                value = static_cast< float >( integerValue );
+                editFinished = changed;
+            }
             else if( descriptor.type == RG_EDITOR_CVAR_INT )
             {
                 int integerValue = static_cast< int >( std::lround( value ) );
@@ -1761,7 +1801,7 @@ void RTGL1::LiveEditor::DrawCvarWorkspace()
 
     ImGui::Separator();
     ImGui::TextDisabled(
-        "Drag to tune live. Ctrl-click a field to type. F9 or Escape closes." );
+        "Drag to tune live. Font sizes use pickers. F9 or Escape closes." );
     ImGui::End();
 
     if( !open )

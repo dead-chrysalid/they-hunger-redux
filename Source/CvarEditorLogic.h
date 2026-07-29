@@ -7,9 +7,51 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 
 namespace RTGL1::cvar_editor_logic
 {
+inline bool IsFontSizeDescriptor( const RgEditorCvarDescriptor& descriptor )
+{
+    static constexpr char suffix[] = "_font_size";
+    if( descriptor.type != RG_EDITOR_CVAR_INT || !descriptor.pName )
+    {
+        return false;
+    }
+    const size_t nameLength = std::strlen( descriptor.pName );
+    const size_t suffixLength = sizeof( suffix ) - 1;
+    return nameLength >= suffixLength &&
+           std::strcmp( descriptor.pName + nameLength - suffixLength, suffix ) == 0;
+}
+
+inline int FontSizeOptionCount()
+{
+    return 4;
+}
+
+inline int FontSizeOptionAt( int index )
+{
+    static constexpr int sizes[] = { 18, 28, 36, 64 };
+    return sizes[ std::clamp( index, 0, FontSizeOptionCount() - 1 ) ];
+}
+
+inline int NormalizeFontSize( int value )
+{
+    int nearest = FontSizeOptionAt( 0 );
+    int nearestDistance = std::abs( value - nearest );
+    for( int i = 1; i < FontSizeOptionCount(); i++ )
+    {
+        const int candidate = FontSizeOptionAt( i );
+        const int distance = std::abs( value - candidate );
+        if( distance < nearestDistance )
+        {
+            nearest = candidate;
+            nearestDistance = distance;
+        }
+    }
+    return nearest;
+}
+
 inline bool IsValidDescriptor( const RgEditorCvarDescriptor& descriptor )
 {
     const bool validType =
@@ -42,6 +84,11 @@ inline float NormalizeValue( const RgEditorCvarDescriptor& descriptor, float val
     }
     if( descriptor.type == RG_EDITOR_CVAR_INT )
     {
+        if( IsFontSizeDescriptor( descriptor ) )
+        {
+            return static_cast< float >( NormalizeFontSize(
+                static_cast< int >( std::lround( value ) ) ) );
+        }
         return std::round( value );
     }
     return value;
