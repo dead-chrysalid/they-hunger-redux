@@ -20,6 +20,7 @@ struct EditorCameraState
 	bool drawViewModelOverridden{};
 	bool vguiHidden{};
 	float mapSerial{};
+	float mode{};
 	float savedDrawViewModel{};
 	vec3_t angles{};
 	cl_entity_t *hiddenViewModel{};
@@ -49,12 +50,14 @@ void UpdateActivation()
 {
 	const bool requested = EditorCvar( "rt_editor_active" ) > 0.5f;
 	const float mapSerial = EditorCvar( "rt_editor_map_serial" );
+	const float editorMode = EditorCvar( "rt_editor_mode" );
 
 	if( requested && !g_editorCamera.active )
 	{
 		g_editorCamera = {};
 		g_editorCamera.active = true;
 		g_editorCamera.mapSerial = mapSerial;
+		g_editorCamera.mode = editorMode;
 		gEngfuncs.GetViewAngles( g_editorCamera.angles );
 	}
 	else if( !requested && g_editorCamera.active )
@@ -65,6 +68,12 @@ void UpdateActivation()
 	else if( requested && mapSerial != g_editorCamera.mapSerial )
 	{
 		g_editorCamera.mapSerial = mapSerial;
+		gEngfuncs.GetViewAngles( g_editorCamera.angles );
+		RestoreViewModel();
+	}
+	else if( requested && editorMode != g_editorCamera.mode )
+	{
+		g_editorCamera.mode = editorMode;
 		gEngfuncs.GetViewAngles( g_editorCamera.angles );
 		RestoreViewModel();
 	}
@@ -102,6 +111,11 @@ bool RTEditor_IsActive()
 bool RTEditor_IsWorkspaceOpen()
 {
 	return RTEditor_IsActive() && EditorCvar( "rt_editor_workspace" ) > 0.5f;
+}
+
+static bool RTEditor_IsMapMode()
+{
+	return EditorCvar( "rt_editor_mode" ) < 1.5f;
 }
 
 void RTEditor_CreateMove( float frametime, usercmd_s *cmd )
@@ -182,14 +196,17 @@ void RTEditor_OverrideView( ref_params_s *params )
 		AngleVectors( params->viewangles, params->forward, params->right, params->up );
 		gEngfuncs.SetViewAngles( g_editorCamera.angles );
 	}
-	HideViewModel();
+	if( RTEditor_IsMapMode() )
+		HideViewModel();
+	else
+		RestoreViewModel();
 }
 
 void RTEditor_UpdateVGUI()
 {
 	UpdateActivation();
 #if USE_VGUI
-	const bool shouldHide = g_editorCamera.active;
+	const bool shouldHide = g_editorCamera.active && RTEditor_IsMapMode();
 	if( gViewPort && shouldHide != g_editorCamera.vguiHidden )
 	{
 		gViewPort->setVisible( !shouldHide );

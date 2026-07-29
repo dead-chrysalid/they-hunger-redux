@@ -19,6 +19,23 @@
 #if !defined(AMMOHISTORY_H)
 #define AMMOHISTORY_H
 
+#if defined(min)
+#undef min
+#endif
+#if defined(max)
+#undef max
+#endif
+#if defined(fabs)
+#pragma push_macro("fabs")
+#undef fabs
+#define HUD_V6_RESTORE_FABS_MACRO
+#endif
+#include "hud_v6_toast_logic.h"
+#if defined(HUD_V6_RESTORE_FABS_MACRO)
+#pragma pop_macro("fabs")
+#undef HUD_V6_RESTORE_FABS_MACRO
+#endif
+
 // this is the max number of items in each bucket
 #define MAX_WEAPON_POSITIONS		MAX_WEAPON_SLOTS
 
@@ -115,14 +132,7 @@ enum {
 class HistoryResource
 {
 private:
-	struct TOAST_LINE
-	{
-		float CreateTime;
-		char text[256];
-	};
-
-	TOAST_LINE m_Lines[MAX_HISTORY];
-	int m_iLineCount;
+	HudV6ToastQueue m_ToastQueue;
 	char m_szLevelName[64];
 	char m_szEpisodeTitle[128];
 	bool m_bSuppressChapterTitle;
@@ -135,9 +145,8 @@ private:
 	void ExpireLines( float time );
 
 public:
-	HistoryResource() : m_iLineCount( 0 ), m_bSuppressChapterTitle( false )
+	HistoryResource() : m_bSuppressChapterTitle( false )
 	{
-		memset( m_Lines, 0, sizeof m_Lines );
 		m_szLevelName[0] = '\0';
 		m_szEpisodeTitle[0] = '\0';
 		iHistoryGap = 0;
@@ -153,8 +162,7 @@ public:
 
 	void Reset( void )
 	{
-		memset( m_Lines, 0, sizeof m_Lines );
-		m_iLineCount = 0;
+		m_ToastQueue.Reset();
 		iCurrentHistorySlot = 0;
 	}
 

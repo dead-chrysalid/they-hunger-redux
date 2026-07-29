@@ -24,6 +24,7 @@
 
 #include "hud.h"
 #include "hud_asset_manifest.h"
+#include "hud_v6_cvars.h"
 #include "cl_util.h"
 #include <string.h>
 #include <stdio.h>
@@ -481,6 +482,7 @@ void CHud::Init( void )
 	CVAR_CREATE( "hud_classautokill", "1", FCVAR_ARCHIVE | FCVAR_USERINFO );		// controls whether or not to suicide immediately on TF class switch
 	CVAR_CREATE( "hud_takesshots", "0", FCVAR_ARCHIVE );		// controls whether or not to automatically take screenshots at the end of a round
 	hud_textmode = CVAR_CREATE ( "hud_textmode", "0", FCVAR_ARCHIVE );
+	HudV6RegisterCvars();
 
 	m_iLogo = 0;
 	m_iFOV = 0;

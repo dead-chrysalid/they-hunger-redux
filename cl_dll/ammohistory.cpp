@@ -23,13 +23,6 @@ HistoryResource gHR;
 
 namespace
 {
-const float TOAST_CHARACTER_TIME = 0.02f;
-const float TOAST_HOLD_TIME = 8.0f;
-const int TOAST_HORIZONTAL_PADDING = 8;
-const int TOAST_VERTICAL_PADDING = 4;
-const int TOAST_BOTTOM_OFFSET = 216;
-const int TOAST_MIN_WIDTH = 300;
-
 int MeasureToastText( const char *text )
 {
 	if( HudTextAvailable( HUD_TEXT_STYLE_MEDIUM ))
@@ -161,21 +154,10 @@ void HistoryResource::VidInit( void )
 
 void HistoryResource::AddLine( const char *text, float createTime )
 {
-	if( !text || !text[0] )
-		return;
-
-	if( m_iLineCount >= MAX_HISTORY )
-	{
-		for( int i = 1; i < MAX_HISTORY; ++i )
-			m_Lines[i - 1] = m_Lines[i];
-		m_iLineCount = MAX_HISTORY - 1;
-	}
-
-	TOAST_LINE& line = m_Lines[m_iLineCount++];
-	memset( &line, 0, sizeof( line ));
-	line.CreateTime = createTime;
-	strlcpy( line.text, text, sizeof( line.text ));
-	iCurrentHistorySlot = m_iLineCount;
+	const int visibleLimit = HudV6CvarInt(
+		"hud_v6_toast_visible_rows", MAX_HISTORY, 1, MAX_HISTORY );
+	m_ToastQueue.Add( text, createTime, visibleLimit );
+	iCurrentHistorySlot = m_ToastQueue.ActiveCount();
 }
 
 void HistoryResource::AddWrappedText( const char *text )
@@ -188,61 +170,13 @@ void HistoryResource::AddWrappedText( const char *text )
 	HudV6Uppercase( normalized );
 
 	const float createTime = gHUD.m_flTime;
-	const int padding = HudV6Scale( TOAST_HORIZONTAL_PADDING );
-	const int maximumWidth = Q_max( 1, ( ScreenWidth * 45 ) / 100 - ( padding * 2 ));
-	char *cursor = normalized;
-
-	while( cursor && *cursor )
-	{
-		char *newline = strchr( cursor, '\n' );
-		if( newline )
-			*newline = '\0';
-
-		char source[512];
-		strlcpy( source, cursor, sizeof( source ));
-		TrimText( source );
-
-		char *remaining = source;
-		while( remaining[0] )
-		{
-			if( MeasureToastText( remaining ) <= maximumWidth )
-			{
-				AddLine( remaining, createTime );
-				break;
-			}
-
-			int fit = 0;
-			int lastSpace = -1;
-			char probe[512];
-			for( int i = 1; remaining[i - 1] && i < (int)sizeof( probe ); ++i )
-			{
-				memcpy( probe, remaining, i );
-				probe[i] = '\0';
-				if( isspace((unsigned char)remaining[i - 1] ))
-					lastSpace = i - 1;
-				if( MeasureToastText( probe ) > maximumWidth )
-					break;
-				fit = i;
-			}
-
-			int cut = lastSpace > 0 && lastSpace <= fit ? lastSpace : fit;
-			if( cut <= 0 )
-				cut = 1;
-
-			char row[512];
-			memcpy( row, remaining, cut );
-			row[cut] = '\0';
-			TrimText( row );
-			if( row[0] )
-				AddLine( row, createTime );
-
-			remaining += cut;
-			while( *remaining && isspace((unsigned char)*remaining ))
-				remaining++;
-		}
-
-		cursor = newline ? newline + 1 : NULL;
-	}
+	const float widthFraction = HudV6CvarFloat(
+		"hud_v6_toast_max_width_fraction", 0.45f, 0.1f, 0.9f );
+	const int maximumWidth = Q_max( 1, (int)( ScreenWidth * widthFraction + 0.5f ));
+	const std::vector<std::string> rows =
+		HudV6ToastWrap( normalized, maximumWidth, MeasureToastText );
+	for( const std::string& row : rows )
+		AddLine( row.c_str(), createTime );
 }
 
 void HistoryResource::AddSystemText( const char *text )
@@ -312,21 +246,12 @@ void HistoryResource::CheckMapAnnouncement()
 
 void HistoryResource::ExpireLines( float time )
 {
-	for( int i = 0; i < m_iLineCount; )
-	{
-		const float completeTime = m_Lines[i].CreateTime
-			+ ( strlen( m_Lines[i].text ) * TOAST_CHARACTER_TIME );
-		if( time < completeTime + TOAST_HOLD_TIME )
-		{
-			i++;
-			continue;
-		}
-
-		for( int j = i + 1; j < m_iLineCount; ++j )
-			m_Lines[j - 1] = m_Lines[j];
-		m_iLineCount--;
-	}
-	iCurrentHistorySlot = m_iLineCount;
+	const float lifetime = HudV6CvarFloat(
+		"hud_v6_toast_lifetime", 8.0f, 0.05f, 120.0f );
+	const int visibleLimit = HudV6CvarInt(
+		"hud_v6_toast_visible_rows", MAX_HISTORY, 1, MAX_HISTORY );
+	m_ToastQueue.Update( time, lifetime, visibleLimit );
+	iCurrentHistorySlot = m_ToastQueue.ActiveCount();
 }
 
 void HistoryResource::AddToHistory( int iType, int iId, int iCount )
@@ -408,37 +333,36 @@ int HistoryResource::DrawAmmoHistory( float flTime )
 {
 	CheckMapAnnouncement();
 	ExpireLines( flTime );
-	if( m_iLineCount <= 0 || ( gHUD.m_iHideHUDDisplay & HIDEHUD_ALL ))
+	const int lineCount = m_ToastQueue.ActiveCount();
+	if( lineCount <= 0 || ( gHUD.m_iHideHUDDisplay & HIDEHUD_ALL ))
 		return 1;
 
 	const int lineHeight = ToastLineHeight();
-	const int horizontalPadding = HudV6Scale( TOAST_HORIZONTAL_PADDING );
-	const int verticalPadding = HudV6Scale( TOAST_VERTICAL_PADDING );
-	const int maximumWidth = ( ScreenWidth * 45 ) / 100;
-	int contentWidth = 0;
-	for( int i = 0; i < m_iLineCount; ++i )
-		contentWidth = Q_max( contentWidth, MeasureToastText( m_Lines[i].text ));
+	const int lineGap = HudV6DesignValue(
+		"hud_v6_toast_line_gap", 0, 0, 64 );
+	const int rowPitch = lineHeight + lineGap;
+	const int blockHeight = lineCount * lineHeight
+		+ Q_max( 0, lineCount - 1 ) * lineGap;
+	const int x = HudV6DesignValue( "hud_v6_toast_x", 8, 0, 1024 );
+	const int bottom = ScreenHeight - HudV6DesignValue(
+		"hud_v6_toast_bottom", 216, 0, 1024 );
+	const int y = Q_max( 0, bottom - blockHeight );
+	const float characterTime = HudV6CvarFloat(
+		"hud_v6_toast_character_time", 0.02f, 0.001f, 1.0f );
 
-	const int panelWidth = Q_min( maximumWidth,
-		Q_max( HudV6Scale( TOAST_MIN_WIDTH ), contentWidth + horizontalPadding * 2 ));
-	const int panelHeight = m_iLineCount * lineHeight + verticalPadding * 2;
-	const int x = HudV6Scale( 8 );
-	const int bottom = ScreenHeight - HudV6Scale( TOAST_BOTTOM_OFFSET );
-	const int y = Q_max( 0, bottom - panelHeight );
+	const std::vector<int> drawOrder = m_ToastQueue.BuildDrawOrder();
 
-	HudV6DrawGradient( x, y, panelWidth, panelHeight, HUD_V6_GRADIENT_LEFT_TO_RIGHT );
-
-	for( int i = 0; i < m_iLineCount; ++i )
+	for( int row = 0; row < static_cast<int>( drawOrder.size() ); ++row )
 	{
-		const float elapsed = Q_max( 0.0f, flTime - m_Lines[i].CreateTime );
-		int visibleCharacters = (int)( elapsed / TOAST_CHARACTER_TIME ) + 1;
-		visibleCharacters = Q_min( visibleCharacters, (int)strlen( m_Lines[i].text ));
+		const HudV6ToastLine& line = m_ToastQueue.ActiveAt( drawOrder[row] );
+		const float elapsed = Q_max( 0.0f, flTime - line.activationTime );
+		int visibleCharacters = (int)( elapsed / characterTime ) + 1;
+		visibleCharacters = Q_min( visibleCharacters, (int)line.text.size() );
 
 		char visible[256];
-		memcpy( visible, m_Lines[i].text, visibleCharacters );
+		memcpy( visible, line.text.data(), visibleCharacters );
 		visible[visibleCharacters] = '\0';
-		DrawToastText( x + horizontalPadding,
-			y + verticalPadding + i * lineHeight, visible );
+		DrawToastText( x, y + row * rowPitch, visible );
 	}
 
 	return 1;

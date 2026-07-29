@@ -100,7 +100,7 @@ int g_weaponselect = 0;
 #define WEAPON_SPREAD_CVAR_VALUE_LENGTH 16
 #define WEAPON_SPREAD_CVAR_COUNT 10
 #define HUD_V6_WEAPON_SLOTS 4
-#define HUD_V6_WEAPON_INNER_COLUMNS 17
+#define HUD_V6_WEAPON_MAX_INNER_COLUMNS 24
 
 #define AMMO_COUNTER_OFFSET_X 10
 #define AMMO_COUNTER_OFFSET_Y 10
@@ -2341,60 +2341,74 @@ static void DrawAmmoCounterV6( WEAPON *weapon )
 		return;
 
 	const int reserve = HudV6ClampCount( gWR.CountAmmo( weapon->iAmmoType ));
-	const int padding = HudV6Scale( 8 );
-	const int edge = HudV6Scale( 8 );
 	const unsigned int slashStyle = HudTextAvailable( HUD_TEXT_STYLE_XLARGE )
 		? HUD_TEXT_STYLE_XLARGE : HUD_TEXT_STYLE_LARGE;
-	const int largeHeight = HudV6TextHeight( HUD_TEXT_STYLE_LARGE );
-	const int mediumHeight = HudV6TextHeight( HUD_TEXT_STYLE_MEDIUM );
-	const int slashHeight = HudV6TextHeight( slashStyle );
-	const int smallHeight = HudV6TextHeight( HUD_TEXT_STYLE_SMALL );
+	const int panelWidth = HudV6DesignValue(
+		"hud_v6_ammo_panel_width", 128, 64, 512 );
+	const int panelHeight = HudV6DesignValue(
+		"hud_v6_ammo_panel_height", 83, 32, 384 );
+	const int rightMargin = HudV6DesignValue(
+		"hud_v6_ammo_right", 16, 0, 512 );
+	const int bottomMargin = HudV6DesignValue(
+		"hud_v6_ammo_bottom", 16, 0, 512 );
+	const int x = ScreenWidth - panelWidth - rightMargin;
+	const int y = ScreenHeight - panelHeight - bottomMargin;
+	const int backgroundLeft = HudV6DesignValue(
+		"hud_v6_ammo_background_inset_left", 0, -64, 64 );
+	const int backgroundRight = HudV6DesignValue(
+		"hud_v6_ammo_background_inset_right", 0, -64, 64 );
+	const int backgroundTop = HudV6DesignValue(
+		"hud_v6_ammo_background_inset_top", 0, -64, 64 );
+	const int backgroundBottom = HudV6DesignValue(
+		"hud_v6_ammo_background_inset_bottom", 0, -64, 64 );
 	char ammoName[128];
 	char currentText[16];
 	char reserveText[16];
 	HudV6AmmoCounterName( weapon, ammoName, sizeof( ammoName ));
 	snprintf( reserveText, sizeof( reserveText ), "%d", reserve );
 
+	HudV6DrawGradient(
+		x + backgroundLeft,
+		y + backgroundTop,
+		Q_max( 1, panelWidth - backgroundLeft - backgroundRight ),
+		Q_max( 1, panelHeight - backgroundTop - backgroundBottom ),
+		HUD_V6_GRADIENT_RIGHT_TO_LEFT );
+
+	const int labelRight = x + panelWidth - HudV6DesignValue(
+		"hud_v6_ammo_label_right", 8, -128, 256 );
+	const int labelY = y + HudV6DesignValue(
+		"hud_v6_ammo_label_y", 64, -128, 384 );
+
 	if( weapon->iClip < 0 )
 	{
-		const int numberWidth = HudV6MeasureText( HUD_TEXT_STYLE_LARGE, reserveText );
-		const int nameWidth = HudV6MeasureText( HUD_TEXT_STYLE_SMALL, ammoName );
-		const int panelWidth = Q_max( HudV6Scale( 128 ),
-			Q_max( numberWidth, nameWidth ) + padding * 2 );
-		const int panelHeight = largeHeight + smallHeight + padding * 3;
-		const int x = ScreenWidth - panelWidth - edge;
-		const int y = ScreenHeight - panelHeight - edge;
-		HudV6DrawGradient( x, y, panelWidth, panelHeight, HUD_V6_GRADIENT_RIGHT_TO_LEFT );
-		HudV6DrawTextRight( HUD_TEXT_STYLE_LARGE, x + panelWidth - padding, y + padding, reserveText );
-		HudV6DrawTextRight( HUD_TEXT_STYLE_SMALL, x + panelWidth - padding,
-			y + panelHeight - padding - smallHeight, ammoName );
+		const int reserveRight = x + panelWidth - HudV6DesignValue(
+			"hud_v6_ammo_clipless_reserve_right", 8, -128, 256 );
+		const int reserveY = y + HudV6DesignValue(
+			"hud_v6_ammo_clipless_reserve_y", 8, -128, 384 );
+		HudV6DrawTextRight( HUD_TEXT_STYLE_LARGE, reserveRight, reserveY, reserveText );
+		HudV6DrawTextRight( HUD_TEXT_STYLE_SMALL, labelRight, labelY, ammoName );
 		return;
 	}
 
 	snprintf( currentText, sizeof( currentText ), "%d", HudV6ClampCount( weapon->iClip ));
-	const int currentWidth = HudV6MeasureText( HUD_TEXT_STYLE_LARGE, currentText );
 	const int slashWidth = HudV6MeasureText( slashStyle, "/" );
-	const int reserveWidth = HudV6MeasureText( HUD_TEXT_STYLE_MEDIUM, reserveText );
-	const int nameWidth = HudV6MeasureText( HUD_TEXT_STYLE_SMALL, ammoName );
-	const int numberWidth = currentWidth + slashWidth + reserveWidth;
-	const int panelWidth = Q_max( HudV6Scale( 160 ),
-		Q_max( numberWidth + padding * 2, nameWidth + padding * 2 ));
-	const int numberHeight = Q_max( slashHeight, largeHeight + mediumHeight / 2 );
-	const int panelHeight = numberHeight + smallHeight + padding * 3;
-	const int x = ScreenWidth - panelWidth - edge;
-	const int y = ScreenHeight - panelHeight - edge;
-	const int right = x + panelWidth - padding;
-	const int currentX = x + padding;
-	const int slashX = currentX + currentWidth - HudV6Scale( 2 );
-	const int reserveX = slashX + slashWidth - HudV6Scale( 2 );
+	const int currentRight = x + HudV6DesignValue(
+		"hud_v6_ammo_current_right", 46, -128, 512 );
+	const int currentY = y + HudV6DesignValue(
+		"hud_v6_ammo_current_y", 8, -128, 384 );
+	const int slashCenterX = x + HudV6DesignValue(
+		"hud_v6_ammo_slash_center_x", 64, -128, 512 );
+	const int slashY = y + HudV6DesignValue(
+		"hud_v6_ammo_slash_y", 12, -128, 384 );
+	const int reserveLeft = x + HudV6DesignValue(
+		"hud_v6_ammo_reserve_left", 76, -128, 512 );
+	const int reserveY = y + HudV6DesignValue(
+		"hud_v6_ammo_reserve_y", 42, -128, 384 );
 
-	HudV6DrawGradient( x, y, panelWidth, panelHeight, HUD_V6_GRADIENT_RIGHT_TO_LEFT );
-	HudV6DrawText( HUD_TEXT_STYLE_LARGE, currentX, y + padding, currentText );
-	HudV6DrawText( slashStyle, slashX, y + padding + largeHeight / 4, "/" );
-	HudV6DrawText( HUD_TEXT_STYLE_MEDIUM, reserveX,
-		y + padding + Q_max( largeHeight, slashHeight / 2 ), reserveText );
-	HudV6DrawTextRight( HUD_TEXT_STYLE_SMALL, right,
-		y + panelHeight - padding - smallHeight, ammoName );
+	HudV6DrawTextRight( HUD_TEXT_STYLE_LARGE, currentRight, currentY, currentText );
+	HudV6DrawText( slashStyle, slashCenterX - slashWidth / 2, slashY, "/" );
+	HudV6DrawText( HUD_TEXT_STYLE_MEDIUM, reserveLeft, reserveY, reserveText );
+	HudV6DrawTextRight( HUD_TEXT_STYLE_SMALL, labelRight, labelY, ammoName );
 }
 
 int CHudAmmo::Draw( float flTime )
@@ -2446,13 +2460,9 @@ static void BuildWeaponMenuAmmoText( const WEAPON *weapon, char *out, size_t out
 	snprintf( out, outSize, "%d/%d", clip, reserve );
 }
 
-static void BuildWeaponMenuInner( const WEAPON *weapon, char *out, size_t outSize )
+static void DrawWeaponMenuContents( int x, int y, int charWidth, int lineHeight,
+	int innerColumns, const WEAPON *weapon )
 {
-	if( !out || outSize < HUD_V6_WEAPON_INNER_COLUMNS + 1 )
-		return;
-
-	memset( out, ' ', HUD_V6_WEAPON_INNER_COLUMNS );
-	out[HUD_V6_WEAPON_INNER_COLUMNS] = '\0';
 	if( !weapon )
 		return;
 
@@ -2461,19 +2471,26 @@ static void BuildWeaponMenuInner( const WEAPON *weapon, char *out, size_t outSiz
 	HudV6WeaponName( weapon->szName, name, sizeof( name ));
 	BuildWeaponMenuAmmoText( weapon, ammo, sizeof( ammo ));
 
-	const int ammoLength = Q_min((int)strlen( ammo ), HUD_V6_WEAPON_INNER_COLUMNS );
-	const int ammoStart = HUD_V6_WEAPON_INNER_COLUMNS - ammoLength;
-	memcpy( out + ammoStart, ammo, ammoLength );
+	const int inset = HudV6DesignValue( "hud_v6_weapon_text_inset", 4, 0, 64 );
+	const int yOffset = HudV6DesignValue(
+		"hud_v6_weapon_text_y_offset", 0, -64, 64 );
+	const int smallHeight = HudV6TextHeight( HUD_TEXT_STYLE_SMALL );
+	const int smallSpace = Q_max( 1, HudV6MeasureText( HUD_TEXT_STYLE_SMALL, " " ));
+	const int contentLeft = x + charWidth + inset;
+	const int contentRight = x + ( innerColumns + 1 ) * charWidth - inset;
+	const int ammoWidth = HudV6MeasureText( HUD_TEXT_STYLE_SMALL, ammo );
+	const int nameRoom = Q_max( 0, contentRight - ammoWidth - smallSpace - contentLeft );
 
-	const int nameStart = 1;
-	const int nameRoom = Q_max( 0, ammoStart - nameStart - 1 );
-	const int nameLength = Q_min((int)strlen( name ), nameRoom );
-	if( nameLength > 0 )
-		memcpy( out + nameStart, name, nameLength );
+	while( name[0] && HudV6MeasureText( HUD_TEXT_STYLE_SMALL, name ) > nameRoom )
+		name[strlen( name ) - 1] = '\0';
+
+	const int textY = y + ( lineHeight - smallHeight ) / 2 + yOffset;
+	HudV6DrawText( HUD_TEXT_STYLE_SMALL, contentLeft, textY, name );
+	HudV6DrawTextRight( HUD_TEXT_STYLE_SMALL, contentRight, textY, ammo );
 }
 
-static void DrawWeaponMenuLine( int x, int y, int charWidth, const WEAPON *weapon,
-	bool selected, bool drawContents )
+static void DrawWeaponMenuLine( int x, int y, int charWidth, int lineHeight,
+	int innerColumns, const WEAPON *weapon, bool selected, bool drawContents )
 {
 	const char *left = selected ? "|" : "[";
 	const char *right = selected ? "|" : "]";
@@ -2482,35 +2499,40 @@ static void DrawWeaponMenuLine( int x, int y, int charWidth, const WEAPON *weapo
 	const int borderB = selected ? HUD_V6_RED_B : HUD_V6_TEXT_B;
 	HudV6DrawText( HUD_TEXT_STYLE_LARGE, x, y, left, borderR, borderG, borderB );
 	HudV6DrawText( HUD_TEXT_STYLE_LARGE,
-		x + ( HUD_V6_WEAPON_INNER_COLUMNS + 1 ) * charWidth, y,
+		x + ( innerColumns + 1 ) * charWidth, y,
 		right, borderR, borderG, borderB );
 
 	if( drawContents )
-	{
-		char inner[HUD_V6_WEAPON_INNER_COLUMNS + 1];
-		BuildWeaponMenuInner( weapon, inner, sizeof( inner ));
-		HudV6DrawText( HUD_TEXT_STYLE_LARGE, x + charWidth, y, inner );
-	}
+		DrawWeaponMenuContents( x, y, charWidth, lineHeight, innerColumns, weapon );
 }
 
 static void DrawSelectedWeaponIconV6( WEAPON *weapon, int x, int y,
-	int charWidth, int lineHeight )
+	int charWidth, int lineHeight, int rowGap, int innerColumns )
 {
 	if( !weapon || !weapon->hMenuIcon )
 		return;
 
-	const int padding = HudV6Scale( 3 );
+	const int paddingX = HudV6DesignValue(
+		"hud_v6_weapon_icon_inset_x", 3, 0, 64 );
+	const int paddingY = HudV6DesignValue(
+		"hud_v6_weapon_icon_inset_y", 3, 0, 64 );
+	const int offsetX = HudV6DesignValue(
+		"hud_v6_weapon_icon_offset_x", 0, -128, 128 );
+	const int offsetY = HudV6DesignValue(
+		"hud_v6_weapon_icon_offset_y", 0, -128, 128 );
+	const float iconScale = HudV6CvarFloat(
+		"hud_v6_weapon_icon_scale", 1.0f, 0.1f, 3.0f );
 	const int sourceWidth = WeaponHudSpriteWidth( weapon->rcMenuIcon, weapon->rcMenuIconLogical );
 	const int sourceHeight = WeaponHudSpriteHeight( weapon->rcMenuIcon, weapon->rcMenuIconLogical );
 	int drawX, drawY, drawWidth, drawHeight;
 	ComputeContainedRect(
 		sourceWidth,
 		sourceHeight,
-		x + charWidth + padding,
-		y + padding,
-		HUD_V6_WEAPON_INNER_COLUMNS * charWidth - padding * 2,
-		lineHeight * 2 - padding * 2,
-		1.0f,
+		x + charWidth + paddingX + offsetX,
+		y + paddingY + offsetY,
+		innerColumns * charWidth - paddingX * 2,
+		lineHeight * 2 + rowGap - paddingY * 2,
+		iconScale,
 		drawX,
 		drawY,
 		drawWidth,
@@ -2565,14 +2587,28 @@ static int DrawWeaponMenuV6()
 		? HudTextCharWidth( HUD_TEXT_STYLE_LARGE, 'M' )
 		: gHUD.m_scrinfo.charWidths['M'] );
 	const int lineHeight = HudV6TextHeight( HUD_TEXT_STYLE_LARGE );
-	const int bucketWidth = ( HUD_V6_WEAPON_INNER_COLUMNS + 2 ) * charWidth;
-	const int x = HudV6Scale( 8 );
-	const int y = HudV6Scale( 8 );
+	const int innerColumns = HudV6CvarInt(
+		"hud_v6_weapon_columns", 15, 8, HUD_V6_WEAPON_MAX_INNER_COLUMNS );
+	const int rowGap = HudV6DesignValue( "hud_v6_weapon_row_gap", 0, 0, 32 );
+	const int rowPitch = lineHeight + rowGap;
+	const int bucketWidth = ( innerColumns + 2 ) * charWidth;
+	const int x = HudV6DesignValue( "hud_v6_weapon_x", 16, 0, 512 );
+	const int y = HudV6DesignValue( "hud_v6_weapon_y", 16, 0, 512 );
 	const int bucketX = x + charWidth + activeSlot * 2 * charWidth;
-	const int headerWidth = bucketWidth + 8 * charWidth;
-
-	HudV6DrawGradient( x, y, headerWidth, lineHeight, HUD_V6_GRADIENT_LEFT_TO_RIGHT );
-	HudV6DrawGradient( bucketX, y, bucketWidth, rowCount * lineHeight,
+	const int backgroundLeft = HudV6DesignValue(
+		"hud_v6_weapon_background_inset_left", 2, -64, 64 );
+	const int backgroundRight = HudV6DesignValue(
+		"hud_v6_weapon_background_inset_right", 2, -64, 64 );
+	const int backgroundTop = HudV6DesignValue(
+		"hud_v6_weapon_background_inset_top", 2, -64, 64 );
+	const int backgroundBottom = HudV6DesignValue(
+		"hud_v6_weapon_background_inset_bottom", 2, -64, 64 );
+	const int rowsHeight = rowCount * lineHeight + Q_max( 0, rowCount - 1 ) * rowGap;
+	HudV6DrawGradient(
+		bucketX + backgroundLeft,
+		y + backgroundTop,
+		Q_max( 1, bucketWidth - backgroundLeft - backgroundRight ),
+		Q_max( 1, rowsHeight - backgroundTop - backgroundBottom ),
 		HUD_V6_GRADIENT_CENTER_TO_SIDES );
 
 	int headerX = x;
@@ -2602,18 +2638,25 @@ static int DrawWeaponMenuV6()
 	{
 		WEAPON *weapon = weapons[i];
 		const bool selected = gpActiveSel == weapon;
-		const int rowY = y + row * lineHeight;
+		const int rowY = y + row * rowPitch;
 		if( selected )
 		{
-			DrawSelectedWeaponIconV6( weapon, bucketX, rowY, charWidth, lineHeight );
-			DrawWeaponMenuLine( bucketX, rowY, charWidth, weapon, true, false );
-			DrawWeaponMenuLine( bucketX, rowY + lineHeight, charWidth, weapon, true, false );
-			DrawWeaponMenuLine( bucketX, rowY + lineHeight * 2, charWidth, weapon, true, true );
+			DrawSelectedWeaponIconV6(
+				weapon, bucketX, rowY, charWidth, lineHeight, rowGap, innerColumns );
+			DrawWeaponMenuLine(
+				bucketX, rowY, charWidth, lineHeight, innerColumns, weapon, true, false );
+			DrawWeaponMenuLine(
+				bucketX, rowY + rowPitch, charWidth, lineHeight,
+				innerColumns, weapon, true, false );
+			DrawWeaponMenuLine(
+				bucketX, rowY + rowPitch * 2, charWidth, lineHeight,
+				innerColumns, weapon, true, true );
 			row += 3;
 		}
 		else
 		{
-			DrawWeaponMenuLine( bucketX, rowY, charWidth, weapon, false, true );
+			DrawWeaponMenuLine(
+				bucketX, rowY, charWidth, lineHeight, innerColumns, weapon, false, true );
 			row++;
 		}
 	}

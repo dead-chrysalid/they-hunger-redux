@@ -9,6 +9,8 @@ hud_v6.h - shared layout, palette, gradients, and display-name helpers
 #include <stddef.h>
 #include <string.h>
 
+#include "hud_v6_cvars.h"
+
 enum HudV6GradientDirection
 {
 	HUD_V6_GRADIENT_LEFT_TO_RIGHT,
@@ -44,6 +46,17 @@ inline int HudV6Scale( int value )
 	return Q_max( 1, (int)( scaled + 0.5f ));
 }
 
+inline int HudV6ScaleValue( float value )
+{
+	const float scaled = value * HudV6ScaleFactor();
+	return (int)( scaled < 0.0f ? scaled - 0.5f : scaled + 0.5f );
+}
+
+inline int HudV6DesignValue( const char *name, int fallback, int minimum, int maximum )
+{
+	return HudV6ScaleValue((float)HudV6CvarInt( name, fallback, minimum, maximum ));
+}
+
 inline int HudV6ClampCount( int value )
 {
 	return Q_max( 0, Q_min( value, 999 ));
@@ -51,19 +64,24 @@ inline int HudV6ClampCount( int value )
 
 inline void HudV6DrawGradient( int x, int y, int width, int height, HudV6GradientDirection direction )
 {
-	const int steps = Q_max( 1, Q_min( width, 48 ));
+	if( width <= 0 || height <= 0 )
+		return;
+
+	const int peakAlpha = HudV6CvarInt(
+		"hud_v6_gradient_alpha", HUD_V6_GRADIENT_ALPHA, 0, 255 );
+	const int steps = Q_max( 1, Q_min( width, 96 ));
 	for( int i = 0; i < steps; ++i )
 	{
 		const int x0 = x + ( i * width ) / steps;
 		const int x1 = x + ( ( i + 1 ) * width ) / steps;
-		const float t = steps > 1 ? (float)i / (float)( steps - 1 ) : 0.0f;
+		const float t = ((float)i + 0.5f) / (float)steps;
 		float darkness = 1.0f - t;
 		if( direction == HUD_V6_GRADIENT_RIGHT_TO_LEFT )
 			darkness = t;
 		else if( direction == HUD_V6_GRADIENT_CENTER_TO_SIDES )
 			darkness = (float)fabs( ( t * 2.0f ) - 1.0f );
 
-		const int alpha = (int)( darkness * HUD_V6_GRADIENT_ALPHA + 0.5f );
+		const int alpha = (int)( darkness * peakAlpha + 0.5f );
 		gEngfuncs.pfnFillRGBABlend( x0, y, Q_max( 1, x1 - x0 ), height, 0, 0, 0, alpha );
 	}
 }
