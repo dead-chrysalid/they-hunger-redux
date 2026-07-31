@@ -1,5 +1,5 @@
 /*
-hud_v6_cvars.h - archived HUD v6 tuning controls
+hud_v6_cvars.h - archived toast controls and live HUD v7 tuning controls
 */
 #ifndef CLDLL_HUD_V6_CVARS_H
 #define CLDLL_HUD_V6_CVARS_H

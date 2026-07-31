@@ -1,5 +1,5 @@
 /*
-hud_v6.h - shared layout, palette, gradients, and display-name helpers
+hud_v6.h - shared HUD scaling, font, and display-name helpers
 */
 #ifndef CLDLL_HUD_V6_H
 #define CLDLL_HUD_V6_H
@@ -11,28 +11,11 @@ hud_v6.h - shared layout, palette, gradients, and display-name helpers
 
 #include "hud_v6_cvars.h"
 
-enum HudV6GradientDirection
-{
-	HUD_V6_GRADIENT_LEFT_TO_RIGHT,
-	HUD_V6_GRADIENT_RIGHT_TO_LEFT,
-	HUD_V6_GRADIENT_CENTER_TO_SIDES
-};
-
 enum
 {
-	HUD_V6_DARK_RED_R = 0x7F,
-	HUD_V6_DARK_RED_G = 0x00,
-	HUD_V6_DARK_RED_B = 0x00,
-	HUD_V6_RED_R = 0xC1,
-	HUD_V6_RED_G = 0x00,
-	HUD_V6_RED_B = 0x00,
-	HUD_V6_PINK_R = 0xFF,
-	HUD_V6_PINK_G = 0x77,
-	HUD_V6_PINK_B = 0x77,
 	HUD_V6_TEXT_R = 0xCC,
 	HUD_V6_TEXT_G = 0xCC,
-	HUD_V6_TEXT_B = 0xCC,
-	HUD_V6_GRADIENT_ALPHA = 175
+	HUD_V6_TEXT_B = 0xCC
 };
 
 inline float HudV6ScaleFactor()
@@ -59,8 +42,8 @@ inline int HudV6DesignValue( const char *name, int fallback, int minimum, int ma
 
 inline int HudV6FontSize( const char *name, int fallback )
 {
-	static const int supportedSizes[] = { 18, 28, 36, 64 };
-	const int requested = HudV6CvarInt( name, fallback, 18, 64 );
+	static const int supportedSizes[] = { 14, 18, 22, 28, 36, 48, 64 };
+	const int requested = HudV6CvarInt( name, fallback, 14, 64 );
 	int nearest = supportedSizes[0];
 	int nearestDistance = requested > nearest ? requested - nearest : nearest - requested;
 	for( int i = 1; i < (int)( sizeof( supportedSizes ) / sizeof( supportedSizes[0] )); ++i )
@@ -80,8 +63,11 @@ inline unsigned int HudV6FontStyle( const char *name, int fallback )
 {
 	switch( HudV6FontSize( name, fallback ))
 	{
+	case 14: return HUD_TEXT_STYLE_TINY;
 	case 18: return HUD_TEXT_STYLE_SMALL;
+	case 22: return HUD_TEXT_STYLE_COMPACT;
 	case 28: return HUD_TEXT_STYLE_MEDIUM;
+	case 48: return HUD_TEXT_STYLE_DISPLAY;
 	case 64: return HUD_TEXT_STYLE_XLARGE;
 	default: return HUD_TEXT_STYLE_LARGE;
 	}
@@ -90,30 +76,6 @@ inline unsigned int HudV6FontStyle( const char *name, int fallback )
 inline int HudV6ClampCount( int value )
 {
 	return Q_max( 0, Q_min( value, 999 ));
-}
-
-inline void HudV6DrawGradient( int x, int y, int width, int height, HudV6GradientDirection direction )
-{
-	if( width <= 0 || height <= 0 )
-		return;
-
-	const int peakAlpha = HudV6CvarInt(
-		"hud_v6_gradient_alpha", HUD_V6_GRADIENT_ALPHA, 0, 255 );
-	const int steps = Q_max( 1, Q_min( width, 96 ));
-	for( int i = 0; i < steps; ++i )
-	{
-		const int x0 = x + ( i * width ) / steps;
-		const int x1 = x + ( ( i + 1 ) * width ) / steps;
-		const float t = ((float)i + 0.5f) / (float)steps;
-		float darkness = 1.0f - t;
-		if( direction == HUD_V6_GRADIENT_RIGHT_TO_LEFT )
-			darkness = t;
-		else if( direction == HUD_V6_GRADIENT_CENTER_TO_SIDES )
-			darkness = (float)fabs( ( t * 2.0f ) - 1.0f );
-
-		const int alpha = (int)( darkness * peakAlpha + 0.5f );
-		gEngfuncs.pfnFillRGBABlend( x0, y, Q_max( 1, x1 - x0 ), height, 0, 0, 0, alpha );
-	}
 }
 
 inline void HudV6Uppercase( char *text )

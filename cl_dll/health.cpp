@@ -57,10 +57,6 @@ DECLARE_MESSAGE( m_Health, Damage )
 #ifndef WEAPON_SYRINGE
 #define WEAPON_SYRINGE 23
 #endif
-#ifndef WEAPON_HANDGRENADE
-#define WEAPON_HANDGRENADE 12
-#endif
-
 extern int giDmgFlags[NUM_DMG_TYPES];
 
 namespace
@@ -74,39 +70,6 @@ int GetSyringeAmmoCount()
 	}
 
 	return gWR.CountAmmo( pSyringe->iAmmoType );
-}
-
-int GetDynamiteAmmoCount()
-{
-	WEAPON *pDynamite = gWR.GetWeapon( WEAPON_HANDGRENADE );
-	if( !pDynamite || pDynamite->iId != WEAPON_HANDGRENADE ||
-		pDynamite->iAmmoType <= 0 || pDynamite->iAmmoType >= MAX_AMMO_TYPES )
-	{
-		return 0;
-	}
-
-	return gWR.CountAmmo( pDynamite->iAmmoType );
-}
-
-int HealthTextHeight( unsigned int style )
-{
-	if( HudTextAvailable( style ))
-		return Q_max( 1, HudTextHeight( style ));
-	return Q_max( 1, gHUD.m_scrinfo.iCharHeight );
-}
-
-int HealthTextWidth( unsigned int style, const char *text )
-{
-	if( HudTextAvailable( style ))
-		return HudTextMeasureString( style, text, NULL );
-
-	int width = 0;
-	if( text )
-	{
-		for( const unsigned char *cursor = (const unsigned char *)text; *cursor; ++cursor )
-			width += gHUD.m_scrinfo.charWidths[*cursor];
-	}
-	return width;
 }
 
 void DrawHealthText( unsigned int style, int x, int y, const char *text,
@@ -123,28 +86,6 @@ void DrawHealthText( unsigned int style, int x, int y, const char *text,
 
 	for( const unsigned char *cursor = (const unsigned char *)text; *cursor; ++cursor )
 		x += gEngfuncs.pfnDrawCharacter( x, y, *cursor, r, g, b );
-}
-
-void DrawItemCounterV6( int x, int y, int panelWidth, int panelHeight,
-	int count, const char *label )
-{
-	char amount[16];
-	snprintf( amount, sizeof( amount ), "%d", HudV6ClampCount( count ));
-
-	const int paddingX = HudV6DesignValue(
-		"hud_v6_item_padding_x", 8, 0, 128 );
-	const int amountY = HudV6DesignValue(
-		"hud_v6_item_amount_y", 4, -128, 256 );
-	const int labelY = HudV6DesignValue(
-		"hud_v6_item_label_y", 34, -128, 256 );
-	const unsigned int amountStyle = HudV6FontStyle(
-		"hud_v6_item_amount_font_size", 36 );
-	const unsigned int labelStyle = HudV6FontStyle(
-		"hud_v6_item_label_font_size", 18 );
-
-	HudV6DrawGradient( x, y, panelWidth, panelHeight, HUD_V6_GRADIENT_LEFT_TO_RIGHT );
-	DrawHealthText( amountStyle, x + paddingX, y + amountY, amount );
-	DrawHealthText( labelStyle, x + paddingX, y + labelY, label );
 }
 
 const char *GetHazardCode( int index )
@@ -171,7 +112,7 @@ int GetActiveHazardIndex( long bitsDamage, float time )
 		return -1;
 
 	const float cycleTime = HudV6CvarFloat(
-		"hud_v6_health_hazard_cycle_time", 0.5f, 0.05f, 10.0f );
+		"hud_v7_status_hazard_cycle_time", 0.5f, 0.05f, 10.0f );
 	const int cycle = Q_max( 0, (int)floorf( time / cycleTime ));
 	return active[cycle % count];
 }
@@ -179,33 +120,39 @@ int GetActiveHazardIndex( long bitsDamage, float time )
 float GetHazardLifetime()
 {
 	return HudV6CvarFloat(
-		"hud_v6_health_hazard_lifetime", 2.0f, 0.05f, 30.0f );
+		"hud_v7_status_hazard_lifetime", 2.0f, 0.05f, 30.0f );
 }
 
-void DrawHealthBarSegments( int x, int y, int width, int height, int health )
+float GetStatusWidgetScale()
 {
-	static const int colors[4][3] =
-	{
-		{ HUD_V6_DARK_RED_R, HUD_V6_DARK_RED_G, HUD_V6_DARK_RED_B },
-		{ HUD_V6_RED_R, HUD_V6_RED_G, HUD_V6_RED_B },
-		{ HUD_V6_PINK_R, HUD_V6_PINK_G, HUD_V6_PINK_B },
-		{ HUD_V6_TEXT_R, HUD_V6_TEXT_G, HUD_V6_TEXT_B }
-	};
+	return HudV6CvarFloat( "hud_v7_status_scale", 1.0f, 0.25f, 4.0f );
+}
 
-	health = Q_max( 0, Q_min( health, 100 ));
-	const int visibleWidth = ( width * health ) / 100;
-	for( int i = 0; i < 4; ++i )
-	{
-		const int segmentStart = ( width * i ) / 4;
-		const int segmentEnd = ( width * ( i + 1 )) / 4;
-		const int drawEnd = Q_min( segmentEnd, visibleWidth );
-		if( drawEnd <= segmentStart )
-			continue;
+int StatusLocalValue( const char *name, int fallback, int minimum, int maximum,
+	float widgetScale )
+{
+	return HudV6ScaleValue(
+		(float)HudV6CvarInt( name, fallback, minimum, maximum ) * widgetScale );
+}
 
-		gEngfuncs.pfnFillRGBABlend(
-			x + segmentStart, y, drawEnd - segmentStart, height,
-			colors[i][0], colors[i][1], colors[i][2], 255 );
-	}
+void DrawHealthSpriteCrop( int spriteIndex, int x, int y, int width, int height,
+	float visibleFraction, int r, int g, int b, int alpha )
+{
+	if( spriteIndex < 0 || width <= 0 || height <= 0 || visibleFraction <= 0.0f )
+		return;
+
+	visibleFraction = Q_max( 0.0f, Q_min( visibleFraction, 1.0f ));
+	wrect_t source = gHUD.GetSpriteRect( spriteIndex );
+	const int sourceWidth = source.right - source.left;
+	if( sourceWidth <= 0 )
+		return;
+
+	const int croppedSourceWidth = Q_max( 1, (int)( sourceWidth * visibleFraction + 0.5f ));
+	const int croppedWidth = Q_max( 1, (int)( width * visibleFraction + 0.5f ));
+	source.right = source.left + croppedSourceWidth;
+	SPR_DrawTrans( gHUD.GetSprite( spriteIndex ), 0, x, y, croppedWidth, height,
+		&source, HUDSPR_ROT_0, r, g, b, alpha );
+	HUD_ResetRenderState();
 }
 
 }
@@ -242,6 +189,8 @@ int CHudHealth::Init( void )
 		m_HUD_damageBullets[i] = -1;
 	}
 	m_HUD_damageGeneral = -1;
+	m_HUD_healthBar = -1;
+	m_HUD_healthItem = -1;
 
 	memset( m_dmg, 0, sizeof(DAMAGE_IMAGE) * NUM_DMG_TYPES );
 	ResetIncomingDamageEffects();
@@ -268,6 +217,8 @@ int CHudHealth::VidInit( void )
 		m_HUD_damageBullets[i] = gHUD.GetSpriteIndex( spriteName );
 	}
 	m_HUD_damageGeneral = gHUD.GetSpriteIndex( "damage_effect/general" );
+	m_HUD_healthBar = gHUD.GetSpriteIndex( "hud_v7/healthbar" );
+	m_HUD_healthItem = gHUD.GetSpriteIndex( "hud_v7/health_symbol" );
 	ResetIncomingDamageEffects();
 
 	return 1;
@@ -335,80 +286,75 @@ int CHudHealth::Draw( float flTime )
 	if( !( gHUD.m_iWeaponBits & ( 1 << ( WEAPON_SUIT ) ) ) )
 		return 1;
 
+	const float widgetScale = GetStatusWidgetScale();
+	const int widgetX = HudV6DesignValue( "hud_v7_status_x", 16, 0, 1024 );
+	const int widgetBottom = HudV6DesignValue( "hud_v7_status_bottom", 16, 0, 1024 );
+	const int widgetHeight = StatusLocalValue(
+		"hud_v7_status_height", 96, 32, 512, widgetScale );
+	const int widgetY = ScreenHeight - widgetBottom - widgetHeight;
 	const unsigned int stateStyle = HudV6FontStyle(
-		"hud_v6_health_state_font_size", 36 );
-	const unsigned int bracketStyle = HudV6FontStyle(
-		"hud_v6_health_bracket_font_size", 36 );
-	const int stateHeight = HealthTextHeight( stateStyle );
-	const int bracketHeight = HealthTextHeight( bracketStyle );
-	const int stackX = HudV6DesignValue( "hud_v6_stack_x", 8, 0, 512 );
-	const int stackBottom = HudV6DesignValue( "hud_v6_stack_bottom", 8, 0, 512 );
-	const int panelHeight = HudV6DesignValue(
-		"hud_v6_stack_panel_height", 55, 24, 256 );
-	const int panelGap = HudV6DesignValue( "hud_v6_stack_gap", 4, 0, 128 );
-	const int itemWidth = HudV6DesignValue( "hud_v6_item_width", 112, 32, 512 );
-	const int healthPanelWidth = HudV6DesignValue(
-		"hud_v6_health_width", 306, 96, 1024 );
-	const int healthX = stackX;
-	const int healthY = ScreenHeight - stackBottom - panelHeight;
-	const int counterY2 = healthY - panelGap - panelHeight;
-	const int counterY1 = counterY2 - panelGap - panelHeight;
-
-	DrawItemCounterV6(
-		stackX, counterY1, itemWidth, panelHeight, GetSyringeAmmoCount(), "SYRINGE" );
-	DrawItemCounterV6(
-		stackX, counterY2, itemWidth, panelHeight, GetDynamiteAmmoCount(), "DYNAMITE" );
-
-	HudV6DrawGradient(
-		healthX, healthY, healthPanelWidth, panelHeight,
-		HUD_V6_GRADIENT_LEFT_TO_RIGHT );
-
+		"hud_v7_status_health_font_size", 22 );
 	char state[16];
 	snprintf( state, sizeof( state ), "%d", HudV6ClampCount( m_iHealth ));
 	const int hazard = GetActiveHazardIndex( m_bitsDamage, flTime );
 	if( hazard >= 0 )
 	{
 		const float blinkTime = HudV6CvarFloat(
-			"hud_v6_health_hazard_blink_time", 0.25f, 0.02f, 10.0f );
+			"hud_v7_status_hazard_blink_time", 0.25f, 0.02f, 10.0f );
 		const bool visible = ( (int)floorf( flTime / blinkTime ) & 1 ) == 0;
 		strlcpy( state, visible ? GetHazardCode( hazard ) : "", sizeof( state ));
 	}
-	const int stateWidth = HudV6DesignValue(
-		"hud_v6_health_state_width", 60, 16, 384 );
-	const int stateYOffset = HudV6DesignValue(
-		"hud_v6_health_state_y_offset", 0, -128, 128 );
-	const int stateTextWidth = HealthTextWidth( stateStyle, state );
-	const int stateX = healthX + Q_max( 0, ( stateWidth - stateTextWidth ) / 2 );
-	const int stateY = healthY + ( panelHeight - stateHeight ) / 2 + stateYOffset;
-	DrawHealthText( stateStyle, stateX, stateY, state );
+	const int stateX = widgetX + StatusLocalValue(
+		"hud_v7_status_health_x", 12, -256, 1024, widgetScale );
+	const int stateY = widgetY + StatusLocalValue(
+		"hud_v7_status_health_y", 72, -256, 512, widgetScale );
+	DrawHealthText( stateStyle, stateX, stateY, state, 255, 255, 255 );
 
-	const int stateToBracketGap = HudV6DesignValue(
-		"hud_v6_health_state_to_bracket_gap", 10, 0, 256 );
-	const int bracketBarGap = HudV6DesignValue(
-		"hud_v6_health_bracket_bar_gap", 3, 0, 128 );
-	const int rightPadding = HudV6DesignValue(
-		"hud_v6_health_padding_right", 8, 0, 256 );
-	const int bracketX = healthX + stateWidth + stateToBracketGap;
-	const int bracketY = healthY + ( panelHeight - bracketHeight ) / 2;
-	const int leftBracketWidth = HealthTextWidth( bracketStyle, "[" );
-	const int rightBracketWidth = HealthTextWidth( bracketStyle, "]" );
-	const int barX = bracketX + leftBracketWidth + bracketBarGap;
-	const int barRight = healthX + healthPanelWidth - rightPadding
-		- rightBracketWidth - bracketBarGap;
-	const int barWidth = Q_max( 1, barRight - barX );
-	const int barHeight = HudV6DesignValue(
-		"hud_v6_health_bar_height", 3, 1, 64 );
-	const int barYOffset = HudV6DesignValue(
-		"hud_v6_health_bar_y_offset", 0, -128, 128 );
-	const int barY = bracketY + bracketHeight / 2 - barHeight / 2 + barYOffset;
+	const float barScale = HudV6CvarFloat(
+		"hud_v7_status_bar_scale", 1.0f, 0.1f, 4.0f );
+	const int barX = widgetX + StatusLocalValue(
+		"hud_v7_status_bar_x", 55, -256, 1024, widgetScale );
+	const int barY = widgetY + StatusLocalValue(
+		"hud_v7_status_bar_y", 78, -256, 512, widgetScale );
+	const int barWidth = StatusLocalValue(
+		"hud_v7_status_bar_width", 151, 1, 1024, widgetScale * barScale );
+	const int barHeight = StatusLocalValue(
+		"hud_v7_status_bar_height", 11, 1, 256, widgetScale * barScale );
+	const int shadowX = StatusLocalValue(
+		"hud_v7_status_bar_shadow_x", 0, -64, 64, widgetScale );
+	const int shadowY = StatusLocalValue(
+		"hud_v7_status_bar_shadow_y", 1, -64, 64, widgetScale );
+	const int shadowAlpha = HudV6CvarInt(
+		"hud_v7_status_bar_shadow_alpha", 160, 0, 255 );
+	const float healthFraction = (float)Q_max( 0, Q_min( m_iHealth, 100 )) / 100.0f;
+	DrawHealthSpriteCrop( m_HUD_healthBar, barX + shadowX, barY + shadowY,
+		barWidth, barHeight, healthFraction, 0, 0, 0, shadowAlpha );
+	DrawHealthSpriteCrop( m_HUD_healthBar, barX, barY,
+		barWidth, barHeight, healthFraction, 255, 255, 255, 255 );
 
-	DrawHealthText(
-		bracketStyle, bracketX, bracketY, "[",
-		HUD_V6_DARK_RED_R, HUD_V6_DARK_RED_G, HUD_V6_DARK_RED_B );
-	DrawHealthBarSegments( barX, barY, barWidth, barHeight, m_iHealth );
-	DrawHealthText(
-		bracketStyle, barRight + bracketBarGap, bracketY, "]",
-		HUD_V6_TEXT_R, HUD_V6_TEXT_G, HUD_V6_TEXT_B );
+	const float itemScale = HudV6CvarFloat(
+		"hud_v7_status_item_icon_scale", 1.0f, 0.1f, 4.0f );
+	const int itemX = widgetX + StatusLocalValue(
+		"hud_v7_status_item_icon_x", 218, -256, 1024, widgetScale );
+	const int itemY = widgetY + StatusLocalValue(
+		"hud_v7_status_item_icon_y", 69, -256, 512, widgetScale );
+	const int itemWidth = StatusLocalValue(
+		"hud_v7_status_item_icon_width", 24, 1, 512, widgetScale * itemScale );
+	const int itemHeight = StatusLocalValue(
+		"hud_v7_status_item_icon_height", 24, 1, 512, widgetScale * itemScale );
+	gHUD.DrawSpriteScaled(
+		m_HUD_healthItem, itemX, itemY, itemWidth, itemHeight, 255, 255, 255, 255 );
+
+	char itemCount[16];
+	snprintf( itemCount, sizeof( itemCount ), "+ %d",
+		HudV6ClampCount( GetSyringeAmmoCount() ));
+	const unsigned int itemStyle = HudV6FontStyle(
+		"hud_v7_status_item_count_font_size", 22 );
+	const int itemCountX = widgetX + StatusLocalValue(
+		"hud_v7_status_item_count_x", 244, -256, 1024, widgetScale );
+	const int itemCountY = widgetY + StatusLocalValue(
+		"hud_v7_status_item_count_y", 72, -256, 512, widgetScale );
+	DrawHealthText( itemStyle, itemCountX, itemCountY, itemCount, 255, 255, 255 );
 
 	return 1;
 }
