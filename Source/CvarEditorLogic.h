@@ -26,12 +26,12 @@ inline bool IsFontSizeDescriptor( const RgEditorCvarDescriptor& descriptor )
 
 inline int FontSizeOptionCount()
 {
-    return 4;
+    return 7;
 }
 
 inline int FontSizeOptionAt( int index )
 {
-    static constexpr int sizes[] = { 18, 28, 36, 64 };
+    static constexpr int sizes[] = { 14, 18, 22, 28, 36, 48, 64 };
     return sizes[ std::clamp( index, 0, FontSizeOptionCount() - 1 ) ];
 }
 
