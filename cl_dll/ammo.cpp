@@ -1610,6 +1610,8 @@ int CHudAmmo::Init( void )
 
 	m_HUD_crosshairLeaf = -1;
 	m_HUD_crosshairDot = -1;
+	m_HUD_weaponCardBackground = -1;
+	m_HUD_weaponCardGlow = -1;
 	Reset();
 
 	CVAR_CREATE( "hud_fastswitch", "0", FCVAR_ARCHIVE );		// controls whether or not weapons can be selected in one keypress
@@ -1657,6 +1659,8 @@ int CHudAmmo::VidInit( void )
 
 	m_HUD_crosshairLeaf = gHUD.GetSpriteIndex( "crosshair_leaf" );
 	m_HUD_crosshairDot = gHUD.GetSpriteIndex( "crosshair_dot" );
+	m_HUD_weaponCardBackground = gHUD.GetSpriteIndex( "hud_v7/weapon_card_background" );
+	m_HUD_weaponCardGlow = gHUD.GetSpriteIndex( "hud_v7/weapon_card_glow" );
 	gHR.VidInit();
 
 	ghsprBuckets = 0;
@@ -2357,22 +2361,19 @@ static void DrawStatusWeaponAmmoV7( WEAPON *weapon )
 	if( weapon->hMenuIcon )
 	{
 		const float iconScale = HudV6CvarFloat(
-			"hud_v7_status_weapon_icon_scale", 1.0f, 0.1f, 4.0f );
-		const int boundsX = widgetX + HudV7StatusLocal(
+			"hud_v7_status_weapon_icon_scale", 0.54f, 0.01f, 4.0f );
+		const int drawX = widgetX + HudV7StatusLocal(
 			"hud_v7_status_weapon_icon_x", 14, -256, 1024, widgetScale );
-		const int boundsY = widgetY + HudV7StatusLocal(
+		const int drawY = widgetY + HudV7StatusLocal(
 			"hud_v7_status_weapon_icon_y", 10, -256, 512, widgetScale );
-		const int boundsWidth = HudV7StatusLocal(
-			"hud_v7_status_weapon_icon_width", 95, 1, 512, widgetScale );
-		const int boundsHeight = HudV7StatusLocal(
-			"hud_v7_status_weapon_icon_height", 38, 1, 512, widgetScale );
 		const int sourceWidth = WeaponHudSpriteWidth(
 			weapon->rcMenuIcon, weapon->rcMenuIconLogical );
 		const int sourceHeight = WeaponHudSpriteHeight(
 			weapon->rcMenuIcon, weapon->rcMenuIconLogical );
-		int drawX, drawY, drawWidth, drawHeight;
-		ComputeContainedRect( sourceWidth, sourceHeight, boundsX, boundsY,
-			boundsWidth, boundsHeight, iconScale, drawX, drawY, drawWidth, drawHeight );
+		const int drawWidth = Q_max( 1, HudV6ScaleValue(
+			(float)sourceWidth * widgetScale * iconScale ));
+		const int drawHeight = Q_max( 1, HudV6ScaleValue(
+			(float)sourceHeight * widgetScale * iconScale ));
 		DrawWeaponHudSprite( weapon->hMenuIcon, weapon->rcMenuIcon,
 			weapon->rcMenuIconLogical, weapon->bMenuIconPreserveColor,
 			drawX, drawY, 255, 255, 255, 255, drawWidth, drawHeight );
@@ -2456,88 +2457,6 @@ static int HudV7WeaponLocal( const char *name, int fallback, int minimum,
 		(float)HudV6CvarInt( name, fallback, minimum, maximum ) * widgetScale );
 }
 
-static void HudV7DrawRoundedFill( int x, int y, int width, int height,
-	int radius, int r, int g, int b, int alpha )
-{
-	if( width <= 0 || height <= 0 || alpha <= 0 )
-		return;
-	radius = Q_max( 0, Q_min( radius, Q_min( width, height ) / 2 ));
-	if( radius <= 0 )
-	{
-		gEngfuncs.pfnFillRGBABlend( x, y, width, height, r, g, b, alpha );
-		return;
-	}
-
-	for( int row = 0; row < height; ++row )
-	{
-		int inset = 0;
-		if( row < radius )
-		{
-			const float dy = (float)radius - (float)row - 0.5f;
-			inset = (int)( (float)radius - sqrtf(
-				Q_max( 0.0f, (float)( radius * radius ) - dy * dy )) + 0.5f );
-		}
-		else if( row >= height - radius )
-		{
-			const float dy = (float)row - (float)( height - radius ) + 0.5f;
-			inset = (int)( (float)radius - sqrtf(
-				Q_max( 0.0f, (float)( radius * radius ) - dy * dy )) + 0.5f );
-		}
-		gEngfuncs.pfnFillRGBABlend(
-			x + inset, y + row, Q_max( 1, width - inset * 2 ), 1,
-			r, g, b, alpha );
-	}
-}
-
-static void HudV7DrawRoundedOutline( int x, int y, int width, int height,
-	int radius, int thickness, int alpha )
-{
-	if( width <= 0 || height <= 0 || alpha <= 0 )
-		return;
-	thickness = Q_max( 1, Q_min( thickness, Q_min( width, height ) / 2 ));
-	for( int stroke = 0; stroke < thickness; ++stroke )
-	{
-		const int sx = x + stroke;
-		const int sy = y + stroke;
-		const int sw = width - stroke * 2;
-		const int sh = height - stroke * 2;
-		const int sr = Q_max( 0, Q_min( radius - stroke, Q_min( sw, sh ) / 2 ));
-		if( sw <= 0 || sh <= 0 )
-			break;
-		if( sr <= 0 )
-		{
-			gEngfuncs.pfnFillRGBABlend( sx, sy, sw, 1, 255, 255, 255, alpha );
-			gEngfuncs.pfnFillRGBABlend( sx, sy + sh - 1, sw, 1, 255, 255, 255, alpha );
-			gEngfuncs.pfnFillRGBABlend( sx, sy, 1, sh, 255, 255, 255, alpha );
-			gEngfuncs.pfnFillRGBABlend( sx + sw - 1, sy, 1, sh, 255, 255, 255, alpha );
-			continue;
-		}
-
-		gEngfuncs.pfnFillRGBABlend( sx + sr, sy, Q_max( 1, sw - sr * 2 ), 1,
-			255, 255, 255, alpha );
-		gEngfuncs.pfnFillRGBABlend( sx + sr, sy + sh - 1,
-			Q_max( 1, sw - sr * 2 ), 1, 255, 255, 255, alpha );
-		gEngfuncs.pfnFillRGBABlend( sx, sy + sr, 1, Q_max( 1, sh - sr * 2 ),
-			255, 255, 255, alpha );
-		gEngfuncs.pfnFillRGBABlend( sx + sw - 1, sy + sr, 1,
-			Q_max( 1, sh - sr * 2 ), 255, 255, 255, alpha );
-		for( int row = 0; row < sr; ++row )
-		{
-			const float dy = (float)sr - (float)row - 0.5f;
-			const int curve = (int)( (float)sr - sqrtf(
-				Q_max( 0.0f, (float)( sr * sr ) - dy * dy )) + 0.5f );
-			gEngfuncs.pfnFillRGBABlend( sx + curve, sy + row, 1, 1,
-				255, 255, 255, alpha );
-			gEngfuncs.pfnFillRGBABlend( sx + sw - curve - 1, sy + row, 1, 1,
-				255, 255, 255, alpha );
-			gEngfuncs.pfnFillRGBABlend( sx + curve, sy + sh - row - 1, 1, 1,
-				255, 255, 255, alpha );
-			gEngfuncs.pfnFillRGBABlend( sx + sw - curve - 1,
-				sy + sh - row - 1, 1, 1, 255, 255, 255, alpha );
-		}
-	}
-}
-
 static void BuildWeaponCardAmmoText( const WEAPON *weapon, char *out, size_t outSize )
 {
 	if( !weapon || !out || outSize == 0 )
@@ -2553,34 +2472,31 @@ static void BuildWeaponCardAmmoText( const WEAPON *weapon, char *out, size_t out
 		HudV6ClampCount( gWR.CountAmmo( ammoType )), HudV6ClampCount( maxAmmo ));
 }
 
-static void DrawWeaponCardV7( WEAPON *weapon, int cardX, int cardY,
-	int cardWidth, int cardHeight, int roundness, float widgetScale )
+static void DrawWeaponCardV7( WEAPON *weapon, int backgroundSprite,
+	int cardX, int cardY, int cardWidth, int cardHeight, float widgetScale )
 {
-	const int backgroundAlpha = HudV6CvarInt(
-		"hud_v7_weapon_card_background_alpha", 150, 0, 255 );
-	HudV7DrawRoundedFill( cardX, cardY, cardWidth, cardHeight, roundness,
-		0, 0, 0, backgroundAlpha );
+	if( backgroundSprite >= 0 )
+	{
+		gHUD.DrawSpriteScaled( backgroundSprite, cardX, cardY,
+			cardWidth, cardHeight, 255, 255, 255, 255 );
+	}
 
 	if( weapon && weapon->hMenuIcon )
 	{
 		const float iconScale = HudV6CvarFloat(
-			"hud_v7_weapon_icon_scale", 1.0f, 0.1f, 4.0f );
-		const int boundsX = cardX + HudV7WeaponLocal(
+			"hud_v7_weapon_icon_scale", 0.27f, 0.01f, 4.0f );
+		const int drawX = cardX + HudV7WeaponLocal(
 			"hud_v7_weapon_icon_x", 8, -256, 512, widgetScale );
-		const int boundsY = cardY + HudV7WeaponLocal(
+		const int drawY = cardY + HudV7WeaponLocal(
 			"hud_v7_weapon_icon_y", 4, -256, 512, widgetScale );
-		const int boundsWidth = HudV7WeaponLocal(
-			"hud_v7_weapon_icon_width", 68, 1, 512, widgetScale );
-		const int boundsHeight = HudV7WeaponLocal(
-			"hud_v7_weapon_icon_height", 25, 1, 512, widgetScale );
 		const int sourceWidth = WeaponHudSpriteWidth(
 			weapon->rcMenuIcon, weapon->rcMenuIconLogical );
 		const int sourceHeight = WeaponHudSpriteHeight(
 			weapon->rcMenuIcon, weapon->rcMenuIconLogical );
-		int drawX, drawY, drawWidth, drawHeight;
-		ComputeContainedRect( sourceWidth, sourceHeight, boundsX, boundsY,
-			boundsWidth, boundsHeight, iconScale,
-			drawX, drawY, drawWidth, drawHeight );
+		const int drawWidth = Q_max( 1, HudV6ScaleValue(
+			(float)sourceWidth * widgetScale * iconScale ));
+		const int drawHeight = Q_max( 1, HudV6ScaleValue(
+			(float)sourceHeight * widgetScale * iconScale ));
 		DrawWeaponHudSprite( weapon->hMenuIcon, weapon->rcMenuIcon,
 			weapon->rcMenuIconLogical, weapon->bMenuIconPreserveColor,
 			drawX, drawY, 255, 255, 255, 255, drawWidth, drawHeight );
@@ -2610,7 +2526,8 @@ static void DrawWeaponCardV7( WEAPON *weapon, int cardX, int cardY,
 	HudV6DrawTextRight( ammoStyle, ammoRight, ammoY, ammo, 255, 255, 255 );
 }
 
-static int DrawWeaponMenuV7( float flTime )
+static int DrawWeaponMenuV7( float flTime, int cardBackgroundSprite,
+	int cardGlowSprite )
 {
 	if( !gpActiveSel )
 	{
@@ -2659,15 +2576,19 @@ static int DrawWeaponMenuV7( float flTime )
 		"hud_v7_weapon_cards_x", 0, -256, 512, widgetScale );
 	const int cardsY = y + HudV7WeaponLocal(
 		"hud_v7_weapon_cards_y", 16, -256, 512, widgetScale );
-	const int cardWidth = HudV7WeaponLocal(
-		"hud_v7_weapon_card_width", 84, 24, 512, widgetScale );
-	const int cardHeight = HudV7WeaponLocal(
-		"hud_v7_weapon_card_height", 44, 16, 512, widgetScale );
+	if( cardBackgroundSprite < 0 || cardGlowSprite < 0 )
+		return 0;
+	const float cardScale = HudV6CvarFloat(
+		"hud_v7_weapon_card_scale", 0.34f, 0.01f, 4.0f );
+	const int cardWidth = Q_max( 1, HudV6ScaleValue(
+		(float)GetHudSpriteWidth( cardBackgroundSprite )
+			* widgetScale * cardScale ));
+	const int cardHeight = Q_max( 1, HudV6ScaleValue(
+		(float)GetHudSpriteHeight( cardBackgroundSprite )
+			* widgetScale * cardScale ));
 	const int cardGap = HudV7WeaponLocal(
 		"hud_v7_weapon_card_gap", 8, 0, 256, widgetScale );
 	const int cardPitch = cardHeight + cardGap;
-	const int roundness = HudV7WeaponLocal(
-		"hud_v7_weapon_card_roundness", 4, 0, 128, widgetScale );
 	int selectedIndex = 0;
 	for( int i = 0; i < weaponCount; ++i )
 	{
@@ -2695,49 +2616,32 @@ static int DrawWeaponMenuV7( float flTime )
 	}
 	g_flWeaponMenuSelectionTime = flTime;
 	const int selectionY = (int)( g_flWeaponMenuSelectionY + 0.5f );
-	const int selectionPadding = HudV7WeaponLocal(
-		"hud_v7_weapon_selection_padding", 2, 0, 64, widgetScale );
-	const int selectionRoundness = HudV7WeaponLocal(
-		"hud_v7_weapon_selection_roundness", 5, 0, 128, widgetScale );
-	const int glowSize = HudV7WeaponLocal(
-		"hud_v7_weapon_selection_glow_size", 4, 0, 64, widgetScale );
-	const int glowAlpha = HudV6CvarInt(
-		"hud_v7_weapon_selection_glow_alpha", 110, 0, 255 );
-	const int glowLayers = HudV6CvarInt(
-		"hud_v7_weapon_selection_glow_layers", 4, 1, 16 );
-	for( int layer = glowLayers; layer >= 1 && glowSize > 0; --layer )
-	{
-		const int expansion = Q_max( 1, ( glowSize * layer + glowLayers - 1 ) / glowLayers );
-		const int alpha = Q_max( 1, glowAlpha * ( glowLayers - layer + 1 ) / glowLayers );
-		HudV7DrawRoundedOutline(
-			cardsX - selectionPadding - expansion,
-			selectionY - selectionPadding - expansion,
-			cardWidth + ( selectionPadding + expansion ) * 2,
-			cardHeight + ( selectionPadding + expansion ) * 2,
-			selectionRoundness + expansion, 1, alpha );
-	}
 
 	for( int i = 0; i < weaponCount; ++i )
 	{
-		DrawWeaponCardV7( weapons[i], cardsX, cardsY + i * cardPitch,
-			cardWidth, cardHeight, roundness, widgetScale );
+		DrawWeaponCardV7( weapons[i], cardBackgroundSprite,
+			cardsX, cardsY + i * cardPitch,
+			cardWidth, cardHeight, widgetScale );
 	}
 
-	const int selectionThickness = HudV7WeaponLocal(
-		"hud_v7_weapon_selection_thickness", 2, 1, 32, widgetScale );
-	const int selectionAlpha = HudV6CvarInt(
-		"hud_v7_weapon_selection_alpha", 255, 0, 255 );
-	HudV7DrawRoundedOutline(
-		cardsX - selectionPadding, selectionY - selectionPadding,
-		cardWidth + selectionPadding * 2, cardHeight + selectionPadding * 2,
-		selectionRoundness, selectionThickness, selectionAlpha );
+	const int glowWidth = Q_max( 1, HudV6ScaleValue(
+		(float)GetHudSpriteWidth( cardGlowSprite )
+			* widgetScale * cardScale ));
+	const int glowHeight = Q_max( 1, HudV6ScaleValue(
+		(float)GetHudSpriteHeight( cardGlowSprite )
+			* widgetScale * cardScale ));
+	gHUD.DrawSpriteScaled( cardGlowSprite,
+		cardsX + ( cardWidth - glowWidth ) / 2,
+		selectionY + ( cardHeight - glowHeight ) / 2,
+		glowWidth, glowHeight, 255, 255, 255, 255 );
 
 	return 1;
 }
 
 int CHudAmmo::DrawWList( float flTime )
 {
-	return DrawWeaponMenuV7( flTime );
+	return DrawWeaponMenuV7(
+		flTime, m_HUD_weaponCardBackground, m_HUD_weaponCardGlow );
 #if 0
 	int r, g, b, x, y, a, i;
 

@@ -150,6 +150,8 @@ private:
 	WEAPON *m_pWeapon;
 	int m_HUD_crosshairLeaf;
 	int m_HUD_crosshairDot;
+	int m_HUD_weaponCardBackground;
+	int m_HUD_weaponCardGlow;
 
 	float m_flSpreadBase[MAX_WEAPONS];
 	float m_flSpreadLastUpdate[MAX_WEAPONS];

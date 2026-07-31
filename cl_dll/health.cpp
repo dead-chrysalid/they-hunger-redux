@@ -135,6 +135,28 @@ int StatusLocalValue( const char *name, int fallback, int minimum, int maximum,
 		(float)HudV6CvarInt( name, fallback, minimum, maximum ) * widgetScale );
 }
 
+int HealthSpriteWidth( int spriteIndex )
+{
+	if( spriteIndex < 0 )
+		return 0;
+	const int logicalWidth = gHUD.GetSpriteLogicalWidth( spriteIndex );
+	if( logicalWidth > 0 )
+		return logicalWidth;
+	const wrect_t& rect = gHUD.GetSpriteRect( spriteIndex );
+	return rect.right - rect.left;
+}
+
+int HealthSpriteHeight( int spriteIndex )
+{
+	if( spriteIndex < 0 )
+		return 0;
+	const int logicalHeight = gHUD.GetSpriteLogicalHeight( spriteIndex );
+	if( logicalHeight > 0 )
+		return logicalHeight;
+	const wrect_t& rect = gHUD.GetSpriteRect( spriteIndex );
+	return rect.bottom - rect.top;
+}
+
 void DrawHealthSpriteCrop( int spriteIndex, int x, int y, int width, int height,
 	float visibleFraction, int r, int g, int b, int alpha )
 {
@@ -311,37 +333,31 @@ int CHudHealth::Draw( float flTime )
 	DrawHealthText( stateStyle, stateX, stateY, state, 255, 255, 255 );
 
 	const float barScale = HudV6CvarFloat(
-		"hud_v7_status_bar_scale", 1.0f, 0.1f, 4.0f );
+		"hud_v7_status_bar_scale", 0.18f, 0.01f, 4.0f );
 	const int barX = widgetX + StatusLocalValue(
 		"hud_v7_status_bar_x", 55, -256, 1024, widgetScale );
 	const int barY = widgetY + StatusLocalValue(
 		"hud_v7_status_bar_y", 78, -256, 512, widgetScale );
-	const int barWidth = StatusLocalValue(
-		"hud_v7_status_bar_width", 151, 1, 1024, widgetScale * barScale );
-	const int barHeight = StatusLocalValue(
-		"hud_v7_status_bar_height", 11, 1, 256, widgetScale * barScale );
-	const int shadowX = StatusLocalValue(
-		"hud_v7_status_bar_shadow_x", 0, -64, 64, widgetScale );
-	const int shadowY = StatusLocalValue(
-		"hud_v7_status_bar_shadow_y", 1, -64, 64, widgetScale );
-	const int shadowAlpha = HudV6CvarInt(
-		"hud_v7_status_bar_shadow_alpha", 160, 0, 255 );
+	const int barWidth = Q_max( 1, HudV6ScaleValue(
+		(float)HealthSpriteWidth( m_HUD_healthBar ) * widgetScale * barScale ));
+	const int barHeight = Q_max( 1, HudV6ScaleValue(
+		(float)HealthSpriteHeight( m_HUD_healthBar ) * widgetScale * barScale ));
 	const float healthFraction = (float)Q_max( 0, Q_min( m_iHealth, 100 )) / 100.0f;
-	DrawHealthSpriteCrop( m_HUD_healthBar, barX + shadowX, barY + shadowY,
-		barWidth, barHeight, healthFraction, 0, 0, 0, shadowAlpha );
+	DrawHealthSpriteCrop( m_HUD_healthBar, barX, barY,
+		barWidth, barHeight, 1.0f, 0, 0, 0, 160 );
 	DrawHealthSpriteCrop( m_HUD_healthBar, barX, barY,
 		barWidth, barHeight, healthFraction, 255, 255, 255, 255 );
 
 	const float itemScale = HudV6CvarFloat(
-		"hud_v7_status_item_icon_scale", 1.0f, 0.1f, 4.0f );
+		"hud_v7_status_item_icon_scale", 0.36f, 0.01f, 4.0f );
 	const int itemX = widgetX + StatusLocalValue(
 		"hud_v7_status_item_icon_x", 218, -256, 1024, widgetScale );
 	const int itemY = widgetY + StatusLocalValue(
 		"hud_v7_status_item_icon_y", 69, -256, 512, widgetScale );
-	const int itemWidth = StatusLocalValue(
-		"hud_v7_status_item_icon_width", 24, 1, 512, widgetScale * itemScale );
-	const int itemHeight = StatusLocalValue(
-		"hud_v7_status_item_icon_height", 24, 1, 512, widgetScale * itemScale );
+	const int itemWidth = Q_max( 1, HudV6ScaleValue(
+		(float)HealthSpriteWidth( m_HUD_healthItem ) * widgetScale * itemScale ));
+	const int itemHeight = Q_max( 1, HudV6ScaleValue(
+		(float)HealthSpriteHeight( m_HUD_healthItem ) * widgetScale * itemScale ));
 	gHUD.DrawSpriteScaled(
 		m_HUD_healthItem, itemX, itemY, itemWidth, itemHeight, 255, 255, 255, 255 );
 

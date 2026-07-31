@@ -57,13 +57,13 @@ void DrawToastText( int x, int y, const char *text )
 	if( HudTextAvailable( style ))
 	{
 		HudTextDrawString( style, x, y, ScreenWidth, text,
-			HUD_V6_TEXT_R, HUD_V6_TEXT_G, HUD_V6_TEXT_B, 255, false );
+			255, 255, 255, 255, false );
 		return;
 	}
 
 	for( const unsigned char *cursor = (const unsigned char *)text; *cursor; ++cursor )
 		x += gEngfuncs.pfnDrawCharacter( x, y, *cursor,
-			HUD_V6_TEXT_R, HUD_V6_TEXT_G, HUD_V6_TEXT_B );
+			255, 255, 255 );
 }
 
 void TrimText( char *text )
