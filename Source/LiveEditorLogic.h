@@ -68,6 +68,14 @@ inline float IntegerIntensity( float intensity )
     return std::trunc( std::max( 0.0f, intensity ) );
 }
 
+inline bool AcceptUniqueDirectionalLight( bool directional, bool& directionalSeen )
+{
+    if( !directional ) return true;
+    if( directionalSeen ) return false;
+    directionalSeen = true;
+    return true;
+}
+
 inline std::array< float, 3 > NormalizeCrosstalk( std::array< float, 3 > value )
 {
     for( float& channel : value ) channel = std::clamp( channel, 0.001f, 1.0f );

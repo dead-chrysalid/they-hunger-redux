@@ -134,6 +134,8 @@ private:
     uint64_t NewLightId();
     void BeginLightAction();
     void EndLightAction( bool changed, Scene& scene );
+    bool HasDirectionalLight( std::optional< size_t > except = std::nullopt ) const;
+    bool HasValidDirectionalLightSet() const;
     void UndoLights( Scene& scene );
     void RedoLights( Scene& scene );
     void RefreshUnsavedStatus();
@@ -185,6 +187,7 @@ private:
     bool lightsSeeded{};
     bool deferLightSeed{};
     bool needsGltfMirror{};
+    bool lightDataNeedsRepair{};
     bool gltfHasEditorPunctualMirror{};
     bool lightAction{};
     bool normalizeVolumetricOnNextFrame{};

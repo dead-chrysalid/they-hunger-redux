@@ -21,6 +21,7 @@
 #include "GltfImporter.h"
 
 #include "Const.h"
+#include "LiveEditorLogic.h"
 #include "Matrix.h"
 #include "Scene.h"
 #include "Utils.h"
@@ -890,6 +891,7 @@ void RTGL1::GltfImporter::UploadToScene( VkCommandBuffer           cmd,
     }
 
     bool     foundLight = false;
+    bool     directionalSeen = false;
     uint64_t counter    = 0;
 
     bool editorOwnsLights = false;
@@ -927,6 +929,14 @@ void RTGL1::GltfImporter::UploadToScene( VkCommandBuffer           cmd,
 
             if( light.type == "directional" )
             {
+                if( !live_editor_logic::AcceptUniqueDirectionalLight( true, directionalSeen ) )
+                {
+                    debug::Warning(
+                        "{}: Ignoring additional editor directional light \"{}\"; only one sun is supported",
+                        gltfPath,
+                        light.name );
+                    continue;
+                }
                 RgDirectionalLightUploadInfo info = {
                     .uniqueID = uniqueId,
                     .isExportable = true,
@@ -1025,6 +1035,14 @@ void RTGL1::GltfImporter::UploadToScene( VkCommandBuffer           cmd,
         switch( srcNode->light->type )
         {
             case cgltf_light_type_directional: {
+                if( !live_editor_logic::AcceptUniqueDirectionalLight( true, directionalSeen ) )
+                {
+                    debug::Warning(
+                        "{}: Ignoring additional directional light \"{}\"; only one sun is supported",
+                        gltfPath,
+                        Utils::SafeCstr( srcNode->name ) );
+                    break;
+                }
                 RgDirectionalLightUploadInfo info = {
                     .uniqueID               = uniqueId,
                     .isExportable           = true,

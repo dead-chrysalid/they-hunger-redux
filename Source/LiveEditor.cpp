@@ -986,6 +986,7 @@ void RTGL1::LiveEditor::OnMap( std::string_view mapName,
     lightUndo.clear();
     lightRedo.clear();
     lightsSeeded = false;
+    lightDataNeedsRepair = false;
     normalizeVolumetricOnNextFrame = true;
     lightIdCounter = 1;
     selectedTexture.clear();
@@ -1021,7 +1022,9 @@ void RTGL1::LiveEditor::OnMap( std::string_view mapName,
     }
 
     ReadGltfLayout();
-    needsGltfMirror = LoadStoredLights() && !gltfHasEditorPunctualMirror;
+    const bool loadedStoredLights = LoadStoredLights();
+    needsGltfMirror = loadedStoredLights &&
+                      ( !gltfHasEditorPunctualMirror || lightDataNeedsRepair );
     scene.SetEditorCaptureEnabled( enabled );
     if( enabled )
     {
@@ -1031,12 +1034,21 @@ void RTGL1::LiveEditor::OnMap( std::string_view mapName,
 
 bool RTGL1::LiveEditor::LoadStoredLights()
 {
+    lightDataNeedsRepair = false;
     if( !gltfDocument ) return false;
     if( auto stored = json_parser::ReadEditorGltf( gltfDocument->Path() );
         stored && stored->rt_suppress_original_lights )
     {
+        bool directionalSeen = false;
         for( const EditorGltfLight& source : stored->rt_editor_lights )
         {
+            const bool directional = source.type == "directional";
+            if( !live_editor_logic::AcceptUniqueDirectionalLight( directional,
+                                                                   directionalSeen ) )
+            {
+                lightDataNeedsRepair = true;
+                continue;
+            }
             uint64_t id{};
             try
             {
@@ -1078,6 +1090,10 @@ bool RTGL1::LiveEditor::LoadStoredLights()
                                 .nodePosition = position } );
         }
         lightsSeeded = true;
+        if( lightDataNeedsRepair )
+        {
+            statusMessage = "Ignored an extra Sun in the saved map lights; open the editor to repair the glTF";
+        }
         return true;
     }
     return false;
@@ -1185,7 +1201,8 @@ void RTGL1::LiveEditor::PollExternalChanges( SceneImportExport& sceneImportExpor
         normalizeVolumetricOnNextFrame = true;
         ReadGltfLayout();
         const bool loadedStoredLights = LoadStoredLights();
-        needsGltfMirror = loadedStoredLights && !gltfHasEditorPunctualMirror;
+        needsGltfMirror = loadedStoredLights &&
+                          ( !gltfHasEditorPunctualMirror || lightDataNeedsRepair );
         if( !loadedStoredLights ) deferLightSeed = true;
         sceneImportExport.RequestReimport();
         statusMessage = "Reloaded externally changed map glTF";
@@ -1234,7 +1251,8 @@ void RTGL1::LiveEditor::DiscardConflictsAndReload( SceneImportExport& sceneImpor
     normalizeVolumetricOnNextFrame = true;
     ReadGltfLayout();
     const bool loadedStoredLights = LoadStoredLights();
-    needsGltfMirror = loadedStoredLights && !gltfHasEditorPunctualMirror;
+    needsGltfMirror = loadedStoredLights &&
+                      ( !gltfHasEditorPunctualMirror || lightDataNeedsRepair );
     if( !loadedStoredLights ) deferLightSeed = true;
     sceneImportExport.RequestReimport();
     statusMessage = "Discarded the conflicting editor action and reloaded external files";
@@ -1254,13 +1272,20 @@ void RTGL1::LiveEditor::SeedLights( const Scene& scene )
         {
             continue;
         }
+        const bool directional =
+            std::holds_alternative< RgDirectionalLightUploadInfo >( value );
+        const bool spot = std::holds_alternative< RgSpotLightUploadInfo >( value );
+        const std::string name = directional ? "Sun"
+                                 : spot      ? "Spot " + std::to_string( index )
+                                             : "Point " + std::to_string( index );
         EditableLight editable{
             .id = std::to_string( LightId( value ) ),
-            .name = "Light " + std::to_string( index++ ),
+            .name = name,
             .value = value,
             .nodePosition = LightPosition( value, {} ),
         };
         lights.push_back( std::move( editable ) );
+        index++;
     }
     lightsSeeded = true;
     normalizeVolumetricOnNextFrame = true;
@@ -1849,10 +1874,43 @@ void RTGL1::LiveEditor::EndLightAction( bool changed, Scene& scene )
         }
         return;
     }
+    if( !HasValidDirectionalLightSet() )
+    {
+        lights = std::move( lightActionStart );
+        selectedLight = std::min( selectedLight, static_cast< int >( lights.size() ) - 1 );
+        if( gltfDocument ) gltfDocument->CancelAction();
+        ApplyLights( scene );
+        statusMessage = "A map can only contain one Sun; the existing Sun was kept";
+        return;
+    }
     lightUndo.push_back( std::move( lightActionStart ) );
     lightRedo.clear();
     ApplyLights( scene );
     SaveLights();
+}
+
+bool RTGL1::LiveEditor::HasDirectionalLight( std::optional< size_t > except ) const
+{
+    for( size_t i = 0; i < lights.size(); i++ )
+    {
+        if( except && i == *except ) continue;
+        if( std::holds_alternative< RgDirectionalLightUploadInfo >( lights[ i ].value ) )
+            return true;
+    }
+    return false;
+}
+
+bool RTGL1::LiveEditor::HasValidDirectionalLightSet() const
+{
+    bool directionalSeen = false;
+    for( const EditableLight& light : lights )
+    {
+        const bool directional =
+            std::holds_alternative< RgDirectionalLightUploadInfo >( light.value );
+        if( !live_editor_logic::AcceptUniqueDirectionalLight( directional, directionalSeen ) )
+            return false;
+    }
+    return true;
 }
 
 void RTGL1::LiveEditor::RefreshUnsavedStatus()
@@ -2247,6 +2305,8 @@ void RTGL1::LiveEditor::DrawLightPanel( const RgDrawFrameInfo& drawInfo, Scene& 
         ShowVolumetricChange( previousVolumetric );
     }
     ImGui::SameLine();
+    const bool hasSun = HasDirectionalLight();
+    ImGui::BeginDisabled( hasSun );
     if( ImGui::Button( "Create sun" ) )
     {
         const std::string previousVolumetric = DescribeVolumetricSource();
@@ -2267,6 +2327,9 @@ void RTGL1::LiveEditor::DrawLightPanel( const RgDrawFrameInfo& drawInfo, Scene& 
         EndLightAction( true, scene );
         ShowVolumetricChange( previousVolumetric );
     }
+    if( hasSun && ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
+        ImGui::SetTooltip( "This map already has a Sun" );
+    ImGui::EndDisabled();
 
     ImGui::BeginChild( "LightList", ImVec2( 0, 150 ), true );
     ImGuiListClipper lightClipper;
