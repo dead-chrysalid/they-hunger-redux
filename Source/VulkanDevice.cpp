@@ -786,6 +786,22 @@ void RTGL1::VulkanDevice::EditorSetEnabled( bool enabled )
     }
 }
 
+void RTGL1::VulkanDevice::EditorSetMode( RgEditorMode mode )
+{
+    if( liveEditor )
+    {
+        liveEditor->SetMode( mode, *scene, *sceneImportExport );
+    }
+}
+
+void RTGL1::VulkanDevice::EditorSetCvarHost( const RgEditorCvarHost* host )
+{
+    if( liveEditor )
+    {
+        liveEditor->SetCvarHost( host );
+    }
+}
+
 bool RTGL1::VulkanDevice::EditorSubmitInput( const RgEditorInputEvent* event )
 {
     if( !liveEditor || !event )

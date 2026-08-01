@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "LiveEditorLogic.h"
+#include "CvarEditorLogic.h"
 
 #include <cassert>
 #include <cmath>
@@ -99,6 +100,84 @@ int main()
     assert( SelectVolumetricCandidate( candidates, false, 0 ) == 0 );
     candidates.clear();
     assert( !SelectVolumetricCandidate( candidates, false ) );
+
+    using namespace RTGL1::cvar_editor_logic;
+    const RgEditorCvarDescriptor floatDescriptor = {
+        "hud_v6_test_float",
+        "Test float",
+        "HUD v6 / Tests",
+        RG_EDITOR_CVAR_FLOAT,
+        4.0f,
+        0.0f,
+        10.0f,
+        0.1f,
+        "%.2f",
+    };
+    assert( IsValidDescriptor( floatDescriptor ) );
+    assert( CanEditDescriptor( floatDescriptor, true ) );
+    assert( !CanEditDescriptor( floatDescriptor, false ) ); // missing host cvar
+    assert( NormalizeValue( floatDescriptor, -1.0f ) == 0.0f );
+    assert( NormalizeValue( floatDescriptor, 12.0f ) == 10.0f );
+    assert( ResetValue( floatDescriptor ) == 4.0f );
+
+    RgEditorCvarDescriptor invalidDescriptor = floatDescriptor;
+    invalidDescriptor.pName = "";
+    assert( !IsValidDescriptor( invalidDescriptor ) );
+    invalidDescriptor = floatDescriptor;
+    invalidDescriptor.minimum = 5.0f;
+    invalidDescriptor.maximum = 1.0f;
+    assert( !IsValidDescriptor( invalidDescriptor ) );
+    invalidDescriptor = floatDescriptor;
+    invalidDescriptor.step = 0.0f;
+    assert( !IsValidDescriptor( invalidDescriptor ) );
+
+    RgEditorCvarDescriptor integerDescriptor = floatDescriptor;
+    integerDescriptor.type = RG_EDITOR_CVAR_INT;
+    assert( NormalizeValue( integerDescriptor, 4.6f ) == 5.0f );
+    RgEditorCvarDescriptor fontDescriptor = integerDescriptor;
+    fontDescriptor.pName = "hud_v6_test_font_size";
+    fontDescriptor.defaultValue = 28.0f;
+    fontDescriptor.minimum = 14.0f;
+    fontDescriptor.maximum = 64.0f;
+    assert( IsFontSizeDescriptor( fontDescriptor ) );
+    assert( !IsFontSizeDescriptor( integerDescriptor ) );
+    assert( FontSizeOptionCount() == 7 );
+    assert( FontSizeOptionAt( 0 ) == 14 );
+    assert( FontSizeOptionAt( 6 ) == 64 );
+    assert( std::strcmp( FontSizeOptionLabelAt( 0 ), "14" ) == 0 );
+    assert( std::strcmp( FontSizeOptionLabelAt( 4 ), "36" ) == 0 );
+    assert( std::strcmp( FontSizeOptionLabelAt( 6 ), "64" ) == 0 );
+    assert( NormalizeFontSize( 15 ) == 14 );
+    assert( NormalizeFontSize( 20 ) == 18 );
+    assert( NormalizeFontSize( 23 ) == 22 );
+    assert( NormalizeFontSize( 29 ) == 28 );
+    assert( NormalizeFontSize( 35 ) == 36 );
+    assert( NormalizeFontSize( 47 ) == 48 );
+    assert( NormalizeFontSize( 60 ) == 64 );
+    assert( NormalizeValue( fontDescriptor, 29.0f ) == 28.0f );
+    assert( ResetValue( fontDescriptor ) == 28.0f );
+    RgEditorCvarDescriptor boolDescriptor = floatDescriptor;
+    boolDescriptor.type = RG_EDITOR_CVAR_BOOL;
+    assert( NormalizeValue( boolDescriptor, 0.5f ) == 0.0f );
+    assert( NormalizeValue( boolDescriptor, 0.51f ) == 1.0f );
+
+    CommitLatch commits;
+    assert( !commits.Consume() );
+    commits.MarkDirty();
+    commits.MarkDirty(); // many live drag frames coalesce into one config commit
+    assert( commits.IsDirty() );
+    assert( commits.Consume() );
+    assert( !commits.Consume() );
+
+    EditorToggleState editor;
+    editor.Toggle( RG_EDITOR_MODE_CVARS );
+    assert( editor.enabled && editor.mode == RG_EDITOR_MODE_CVARS );
+    editor.Toggle( RG_EDITOR_MODE_MAP );
+    assert( editor.enabled && editor.mode == RG_EDITOR_MODE_MAP );
+    editor.Toggle( RG_EDITOR_MODE_MAP );
+    assert( !editor.enabled && editor.mode == RG_EDITOR_MODE_MAP );
+    editor.Toggle( RG_EDITOR_MODE_CVARS );
+    assert( editor.enabled && editor.mode == RG_EDITOR_MODE_CVARS );
 
     return 0;
 }
