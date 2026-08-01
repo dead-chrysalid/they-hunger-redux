@@ -121,7 +121,8 @@ public:
 
 extern WeaponsResource gWR;
 
-#define MAX_HISTORY 12
+#define DEFAULT_HISTORY 12
+#define MAX_HISTORY 32
 enum {
 	HISTSLOT_EMPTY,
 	HISTSLOT_AMMO,
@@ -138,7 +139,7 @@ private:
 	bool m_bSuppressChapterTitle;
 
 	void AddLine( const char *text, float createTime );
-	void AddWrappedText( const char *text );
+	void AddWrappedText( const char *text, bool uppercase = true );
 	void AddSystemText( const char *text );
 	void CheckMapAnnouncement();
 	void LoadEpisodeTitle( const char *levelName );

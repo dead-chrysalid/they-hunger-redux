@@ -86,12 +86,18 @@ int g_weaponselect = 0;
 #define CROSSHAIR_BAR_OPACITY_DEFAULT "128"
 #define CROSSHAIR_DOT_GAP_THRESHOLD_DEFAULT "2"
 #define CROSSHAIR_DOT_SIZE_DEFAULT "2"
+#define CROSSHAIR_COLOR_RED_DEFAULT "255"
+#define CROSSHAIR_COLOR_GREEN_DEFAULT "160"
+#define CROSSHAIR_COLOR_BLUE_DEFAULT "0"
 #define CROSSHAIR_BAR_MIN_LENGTH_DEFAULT_INT 4
 #define CROSSHAIR_BAR_MAX_LENGTH_DEFAULT_INT 14
 #define CROSSHAIR_BAR_THICKNESS_DEFAULT_INT 1
 #define CROSSHAIR_BAR_OPACITY_DEFAULT_INT 128
 #define CROSSHAIR_DOT_GAP_THRESHOLD_DEFAULT_INT 2
 #define CROSSHAIR_DOT_SIZE_DEFAULT_INT 2
+#define CROSSHAIR_COLOR_RED_DEFAULT_INT 255
+#define CROSSHAIR_COLOR_GREEN_DEFAULT_INT 160
+#define CROSSHAIR_COLOR_BLUE_DEFAULT_INT 0
 #define SCOPE_CROSSHAIR_SCALE_DEFAULT "1"
 #define SCOPE_CROSSHAIR_SIZE_DEFAULT "0"
 #define SCOPE_CROSSHAIR_SCREEN_FRACTION 0.90f
@@ -187,6 +193,14 @@ static int CrosshairGetCvarAlpha( const char *pszCvarName, int iDefaultValue )
 		iAlpha = 255;
 
 	return iAlpha;
+}
+
+static int CrosshairGetCvarColor( const char *pszCvarName, int iDefaultValue )
+{
+	const float flValue = CVAR_GET_FLOAT( pszCvarName );
+	if( flValue != flValue )
+		return iDefaultValue;
+	return Q_max( 0, Q_min( (int)( flValue + 0.5f ), 255 ) );
 }
 
 static float CrosshairGetTime()
@@ -463,12 +477,12 @@ static void CrosshairDrawDynamicBars( CHudAmmo *pAmmo, WEAPON *pWeapon, float fl
 	const int iAlpha = CrosshairGetCvarAlpha( "hud_crosshair_bar_opacity", CROSSHAIR_BAR_OPACITY_DEFAULT_INT );
 	const int iDotGapThreshold = CrosshairGetCvarPositiveInt( "hud_crosshair_dot_gap_threshold", CROSSHAIR_DOT_GAP_THRESHOLD_DEFAULT_INT );
 	const int iHalfThickness = iThickness / 2;
-	int r, g, b;
-
-	if( gHUD.m_iHideHUDDisplay & HIDEHUD_NOHEV )
-		UnpackRGB( r, g, b, RGB_REDISH );
-	else
-		UnpackRGB( r, g, b, RGB_YELLOWISH );
+	const int r = CrosshairGetCvarColor(
+		"hud_crosshair_color_red", CROSSHAIR_COLOR_RED_DEFAULT_INT );
+	const int g = CrosshairGetCvarColor(
+		"hud_crosshair_color_green", CROSSHAIR_COLOR_GREEN_DEFAULT_INT );
+	const int b = CrosshairGetCvarColor(
+		"hud_crosshair_color_blue", CROSSHAIR_COLOR_BLUE_DEFAULT_INT );
 
 	if( iCrosshairDot >= 0 && flGap <= (float)iDotGapThreshold )
 	{
@@ -1621,6 +1635,9 @@ int CHudAmmo::Init( void )
 	CVAR_CREATE( "hud_crosshair_bar_opacity", CROSSHAIR_BAR_OPACITY_DEFAULT, FCVAR_ARCHIVE );
 	CVAR_CREATE( "hud_crosshair_dot_gap_threshold", CROSSHAIR_DOT_GAP_THRESHOLD_DEFAULT, FCVAR_ARCHIVE );
 	CVAR_CREATE( "hud_crosshair_dot_size", CROSSHAIR_DOT_SIZE_DEFAULT, FCVAR_ARCHIVE );
+	CVAR_CREATE( "hud_crosshair_color_red", CROSSHAIR_COLOR_RED_DEFAULT, FCVAR_ARCHIVE );
+	CVAR_CREATE( "hud_crosshair_color_green", CROSSHAIR_COLOR_GREEN_DEFAULT, FCVAR_ARCHIVE );
+	CVAR_CREATE( "hud_crosshair_color_blue", CROSSHAIR_COLOR_BLUE_DEFAULT, FCVAR_ARCHIVE );
 	CVAR_CREATE( "hud_scope_crosshair_scale", SCOPE_CROSSHAIR_SCALE_DEFAULT, FCVAR_ARCHIVE );
 	CVAR_CREATE( "hud_scope_crosshair_size", SCOPE_CROSSHAIR_SIZE_DEFAULT, FCVAR_ARCHIVE );
 	CrosshairRegisterWeaponSpreadCvars();

@@ -88,14 +88,24 @@ void DrawHealthText( unsigned int style, int x, int y, const char *text,
 		x += gEngfuncs.pfnDrawCharacter( x, y, *cursor, r, g, b );
 }
 
-const char *GetHazardCode( int index )
+const char *GetHazardSpriteName( int index )
 {
-	static const char *codes[NUM_DMG_TYPES] =
+	static const char *sprites[NUM_DMG_TYPES] =
 	{
-		"PSN", "ACD", "ICE", "O2!", "FIR", "GAS",
-		"RAD", "ELC", "CAL", "TRQ", "CON", "HAL"
+		"hud_v7/hazard_poison",
+		"hud_v7/hazard_caustic",
+		"hud_v7/hazard_entropy",
+		"hud_v7/hazard_exclamation",
+		"hud_v7/hazard_fire",
+		"hud_v7/hazard_poison",
+		"hud_v7/hazard_radiation",
+		"hud_v7/hazard_electricity",
+		"hud_v7/hazard_mechanical",
+		"hud_v7/hazard_poison",
+		"hud_v7/hazard_explosion",
+		"hud_v7/hazard_entropy"
 	};
-	return index >= 0 && index < NUM_DMG_TYPES ? codes[index] : "";
+	return index >= 0 && index < NUM_DMG_TYPES ? sprites[index] : "";
 }
 
 int GetActiveHazardIndex( long bitsDamage, float time )
@@ -213,6 +223,8 @@ int CHudHealth::Init( void )
 	m_HUD_damageGeneral = -1;
 	m_HUD_healthBar = -1;
 	m_HUD_healthItem = -1;
+	for( int i = 0; i < NUM_DMG_TYPES; ++i )
+		m_HUD_hazards[i] = -1;
 
 	memset( m_dmg, 0, sizeof(DAMAGE_IMAGE) * NUM_DMG_TYPES );
 	ResetIncomingDamageEffects();
@@ -241,6 +253,8 @@ int CHudHealth::VidInit( void )
 	m_HUD_damageGeneral = gHUD.GetSpriteIndex( "damage_effect/general" );
 	m_HUD_healthBar = gHUD.GetSpriteIndex( "hud_v7/healthbar" );
 	m_HUD_healthItem = gHUD.GetSpriteIndex( "hud_v7/health_symbol" );
+	for( int i = 0; i < NUM_DMG_TYPES; ++i )
+		m_HUD_hazards[i] = gHUD.GetSpriteIndex( GetHazardSpriteName( i ));
 	ResetIncomingDamageEffects();
 
 	return 1;
@@ -314,23 +328,41 @@ int CHudHealth::Draw( float flTime )
 	const int widgetHeight = StatusLocalValue(
 		"hud_v7_status_height", 96, 32, 512, widgetScale );
 	const int widgetY = ScreenHeight - widgetBottom - widgetHeight;
-	const unsigned int stateStyle = HudV6FontStyle(
-		"hud_v7_status_health_font_size", 22 );
-	char state[16];
-	snprintf( state, sizeof( state ), "%d", HudV6ClampCount( m_iHealth ));
 	const int hazard = GetActiveHazardIndex( m_bitsDamage, flTime );
-	if( hazard >= 0 )
+	if( hazard < 0 )
+	{
+		const unsigned int stateStyle = HudV6FontStyle(
+			"hud_v7_status_health_font_size", 22 );
+		char state[16];
+		snprintf( state, sizeof( state ), "%d", HudV6ClampCount( m_iHealth ));
+		const int stateX = widgetX + StatusLocalValue(
+			"hud_v7_status_health_x", 12, -256, 1024, widgetScale );
+		const int stateY = widgetY + StatusLocalValue(
+			"hud_v7_status_health_y", 72, -256, 512, widgetScale );
+		DrawHealthText( stateStyle, stateX, stateY, state, 255, 255, 255 );
+	}
+	else
 	{
 		const float blinkTime = HudV6CvarFloat(
 			"hud_v7_status_hazard_blink_time", 0.25f, 0.02f, 10.0f );
 		const bool visible = ( (int)floorf( flTime / blinkTime ) & 1 ) == 0;
-		strlcpy( state, visible ? GetHazardCode( hazard ) : "", sizeof( state ));
+		const int sprite = m_HUD_hazards[hazard];
+		if( visible && sprite >= 0 )
+		{
+			const float hazardScale = HudV6CvarFloat(
+				"hud_v7_status_hazard_icon_scale", 0.055f, 0.005f, 1.0f );
+			const int hazardX = widgetX + StatusLocalValue(
+				"hud_v7_status_hazard_icon_x", 12, -256, 1024, widgetScale );
+			const int hazardY = widgetY + StatusLocalValue(
+				"hud_v7_status_hazard_icon_y", 72, -256, 512, widgetScale );
+			const int hazardWidth = Q_max( 1, HudV6ScaleValue(
+				(float)HealthSpriteWidth( sprite ) * widgetScale * hazardScale ));
+			const int hazardHeight = Q_max( 1, HudV6ScaleValue(
+				(float)HealthSpriteHeight( sprite ) * widgetScale * hazardScale ));
+			gHUD.DrawSpriteScaled( sprite, hazardX, hazardY,
+				hazardWidth, hazardHeight, 255, 255, 255, 255 );
+		}
 	}
-	const int stateX = widgetX + StatusLocalValue(
-		"hud_v7_status_health_x", 12, -256, 1024, widgetScale );
-	const int stateY = widgetY + StatusLocalValue(
-		"hud_v7_status_health_y", 72, -256, 512, widgetScale );
-	DrawHealthText( stateStyle, stateX, stateY, state, 255, 255, 255 );
 
 	const float barScale = HudV6CvarFloat(
 		"hud_v7_status_bar_scale", 0.18f, 0.01f, 4.0f );
@@ -362,7 +394,7 @@ int CHudHealth::Draw( float flTime )
 		m_HUD_healthItem, itemX, itemY, itemWidth, itemHeight, 255, 255, 255, 255 );
 
 	char itemCount[16];
-	snprintf( itemCount, sizeof( itemCount ), "+ %d",
+	snprintf( itemCount, sizeof( itemCount ), "%d",
 		HudV6ClampCount( GetSyringeAmmoCount() ));
 	const unsigned int itemStyle = HudV6FontStyle(
 		"hud_v7_status_item_count_font_size", 22 );

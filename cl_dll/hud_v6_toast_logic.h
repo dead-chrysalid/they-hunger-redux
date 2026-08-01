@@ -13,7 +13,7 @@ struct HudV6ToastLine
 class HudV6ToastQueue
 {
 public:
-	static const int MAX_ACTIVE = 12;
+	static const int MAX_ACTIVE = 32;
 
 	void Reset();
 	void Add( const char *text, float activationTime, int visibleLimit );

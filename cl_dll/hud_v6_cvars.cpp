@@ -56,6 +56,9 @@ const HudV6CvarDefinition g_HudV6Cvars[] =
 	{ "hud_v7_status_hazard_cycle_time", "0.5" },
 	{ "hud_v7_status_hazard_blink_time", "0.25" },
 	{ "hud_v7_status_hazard_lifetime", "2.0" },
+	{ "hud_v7_status_hazard_icon_x", "12" },
+	{ "hud_v7_status_hazard_icon_y", "72" },
+	{ "hud_v7_status_hazard_icon_scale", "0.055" },
 
 	{ "hud_v7_weapon_x", "28" },
 	{ "hud_v7_weapon_y", "103" },

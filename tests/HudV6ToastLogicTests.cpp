@@ -74,6 +74,21 @@ int main()
 	overflow.Update( 26.0f, 8.0f, 12 );
 	assert( overflow.ActiveCount() == 0 );
 
+	HudV6ToastQueue configurableCapacity;
+	for( int i = 0; i < 13; ++i )
+	{
+		const std::string text = "ROW " + std::to_string( i + 1 );
+		configurableCapacity.Add( text.c_str(), 3.0f, 13 );
+	}
+	assert( configurableCapacity.ActiveCount() == 13 );
+	assert( configurableCapacity.PendingCount() == 0 );
+
+	HudV6ToastQueue clampedCapacity;
+	for( int i = 0; i < HudV6ToastQueue::MAX_ACTIVE + 1; ++i )
+		clampedCapacity.Add( "ROW", 4.0f, HudV6ToastQueue::MAX_ACTIVE + 10 );
+	assert( clampedCapacity.ActiveCount() == HudV6ToastQueue::MAX_ACTIVE );
+	assert( clampedCapacity.PendingCount() == 1 );
+
 	HudV6ToastQueue draining;
 	for( int i = 0; i < 5; ++i )
 	{

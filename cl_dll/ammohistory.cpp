@@ -163,19 +163,20 @@ void HistoryResource::VidInit( void )
 void HistoryResource::AddLine( const char *text, float createTime )
 {
 	const int visibleLimit = HudV6CvarInt(
-		"hud_v6_toast_visible_rows", MAX_HISTORY, 1, MAX_HISTORY );
+		"hud_v6_toast_visible_rows", DEFAULT_HISTORY, 1, MAX_HISTORY );
 	m_ToastQueue.Add( text, createTime, visibleLimit );
 	iCurrentHistorySlot = m_ToastQueue.ActiveCount();
 }
 
-void HistoryResource::AddWrappedText( const char *text )
+void HistoryResource::AddWrappedText( const char *text, bool uppercase )
 {
 	if( !text || !text[0] )
 		return;
 
 	char normalized[1024];
 	strlcpy( normalized, text, sizeof( normalized ));
-	HudV6Uppercase( normalized );
+	if( uppercase )
+		HudV6Uppercase( normalized );
 
 	const float createTime = gHUD.m_flTime;
 	const float widthFraction = HudV6CvarFloat(
@@ -228,7 +229,6 @@ void HistoryResource::LoadEpisodeTitle( const char *levelName )
 
 	if( !m_szEpisodeTitle[0] )
 		GetLevelBaseName( levelName, m_szEpisodeTitle, sizeof( m_szEpisodeTitle ));
-	HudV6Uppercase( m_szEpisodeTitle );
 }
 
 void HistoryResource::CheckMapAnnouncement()
@@ -247,8 +247,8 @@ void HistoryResource::CheckMapAnnouncement()
 		return;
 
 	char announcement[256];
-	snprintf( announcement, sizeof( announcement ), "> NOW PLAYING: %s", m_szEpisodeTitle );
-	AddWrappedText( announcement );
+	snprintf( announcement, sizeof( announcement ), "> %s", m_szEpisodeTitle );
+	AddWrappedText( announcement, false );
 	m_bSuppressChapterTitle = true;
 }
 
@@ -257,7 +257,7 @@ void HistoryResource::ExpireLines( float time )
 	const float lifetime = HudV6CvarFloat(
 		"hud_v6_toast_lifetime", 8.0f, 0.05f, 120.0f );
 	const int visibleLimit = HudV6CvarInt(
-		"hud_v6_toast_visible_rows", MAX_HISTORY, 1, MAX_HISTORY );
+		"hud_v6_toast_visible_rows", DEFAULT_HISTORY, 1, MAX_HISTORY );
 	m_ToastQueue.Update( time, lifetime, visibleLimit );
 	iCurrentHistorySlot = m_ToastQueue.ActiveCount();
 }

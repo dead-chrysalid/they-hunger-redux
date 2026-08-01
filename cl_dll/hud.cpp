@@ -494,11 +494,19 @@ void CHud::Init( void )
 	m_pCvarDraw = CVAR_CREATE( "hud_draw", "1", FCVAR_ARCHIVE );
 	m_pAllowHD = CVAR_CREATE ( "hud_allow_hd", "1", FCVAR_ARCHIVE );
 	m_pCvarHitMarker = CVAR_CREATE( "hit_markers", "1", FCVAR_ARCHIVE );
-	m_pCvarHitMarkerSimple = CVAR_CREATE( "hit_markers_simple", "0", FCVAR_ARCHIVE );
-	m_pCvarHitMarkerSimpleLength = CVAR_CREATE( "hit_markers_simple_length", "14", FCVAR_ARCHIVE );
-	m_pCvarHitMarkerSize = CVAR_CREATE( "hit_markers_size", "14", FCVAR_ARCHIVE );
+	// Accept retired style settings from existing configs without persisting or
+	// using them. The simple hitmarker is now the only rendering path.
+	CVAR_CREATE( "hit_markers_simple", "1", 0 );
+	CVAR_CREATE( "hit_markers_size", "14", 0 );
+	m_pCvarHitMarkerLength = CVAR_CREATE( "hit_markers_simple_length", "14", FCVAR_ARCHIVE );
 	m_pCvarHitMarkerGap = CVAR_CREATE( "hit_markers_gap", "7", FCVAR_ARCHIVE );
 	m_pCvarHitMarkerOpacity = CVAR_CREATE( "hit_markers_opacity", "1.0", FCVAR_ARCHIVE );
+	m_pCvarHitMarkerBodyRed = CVAR_CREATE( "hit_markers_body_color_red", "246", FCVAR_ARCHIVE );
+	m_pCvarHitMarkerBodyGreen = CVAR_CREATE( "hit_markers_body_color_green", "0", FCVAR_ARCHIVE );
+	m_pCvarHitMarkerBodyBlue = CVAR_CREATE( "hit_markers_body_color_blue", "0", FCVAR_ARCHIVE );
+	m_pCvarHitMarkerHeadRed = CVAR_CREATE( "hit_markers_head_color_red", "255", FCVAR_ARCHIVE );
+	m_pCvarHitMarkerHeadGreen = CVAR_CREATE( "hit_markers_head_color_green", "153", FCVAR_ARCHIVE );
+	m_pCvarHitMarkerHeadBlue = CVAR_CREATE( "hit_markers_head_color_blue", "0", FCVAR_ARCHIVE );
 	m_pCvarHitMarkerStartScale = CVAR_CREATE( "hit_markers_start_scale", "0.8", FCVAR_ARCHIVE );
 	m_pCvarHitMarkerPeakScale = CVAR_CREATE( "hit_markers_peak_scale", "1.0", FCVAR_ARCHIVE );
 	m_pCvarHitMarkerEndScale = CVAR_CREATE( "hit_markers_end_scale", "0.7", FCVAR_ARCHIVE );
@@ -682,11 +690,7 @@ void CHud::VidInit( void )
 
 	// assumption: number_1, number_2, etc, are all listed and loaded sequentially
 	m_HUD_number_0 = GetSpriteIndex( "number_0" );
-	m_HUD_hitmarkers[0] = GetSpriteIndex( "hitmarker_1" );
-	m_HUD_hitmarkers[1] = GetSpriteIndex( "hitmarker_2" );
-	m_HUD_hitmarkers[2] = GetSpriteIndex( "hitmarker_3" );
-	m_HUD_hitmarkers[3] = GetSpriteIndex( "hitmarker_4" );
-	m_HUD_hitmarkerNeutral = GetSpriteIndex( "hitmarker_neutral" );
+	m_HUD_hitmarker = GetSpriteIndex( "hitmarker" );
 
 	if( m_HUD_number_0 == -1 )
 	{

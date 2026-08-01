@@ -623,18 +623,21 @@ public:
 	int		m_Teamplay;
 	int		m_iRes;
 	int		m_iMaxRes;
-	int		m_HUD_hitmarkers[4];
-	int		m_HUD_hitmarkerNeutral;
+	int		m_HUD_hitmarker;
 	int		m_iHudNumbersYOffset;
 	cvar_t  *m_pCvarStealMouse;
 	cvar_t	*m_pCvarDraw;
 	cvar_t  *m_pAllowHD;
 	cvar_t  *m_pCvarHitMarker;
-	cvar_t  *m_pCvarHitMarkerSimple;
-	cvar_t  *m_pCvarHitMarkerSimpleLength;
-	cvar_t  *m_pCvarHitMarkerSize;
+	cvar_t  *m_pCvarHitMarkerLength;
 	cvar_t  *m_pCvarHitMarkerGap;
 	cvar_t  *m_pCvarHitMarkerOpacity;
+	cvar_t  *m_pCvarHitMarkerBodyRed;
+	cvar_t  *m_pCvarHitMarkerBodyGreen;
+	cvar_t  *m_pCvarHitMarkerBodyBlue;
+	cvar_t  *m_pCvarHitMarkerHeadRed;
+	cvar_t  *m_pCvarHitMarkerHeadGreen;
+	cvar_t  *m_pCvarHitMarkerHeadBlue;
 	cvar_t  *m_pCvarHitMarkerStartScale;
 	cvar_t  *m_pCvarHitMarkerPeakScale;
 	cvar_t  *m_pCvarHitMarkerEndScale;
@@ -747,9 +750,7 @@ public:
 		m_rgiSpritePreserveColor = NULL;
 		m_rgszSpriteNames = NULL;
 		m_pSpriteList = NULL;
-		m_HUD_hitmarkerNeutral = -1;
-		for( int i = 0; i < 4; ++i )
-			m_HUD_hitmarkers[i] = -1;
+		m_HUD_hitmarker = -1;
 	}
 	~CHud();			// destructor, frees allocated memory
 

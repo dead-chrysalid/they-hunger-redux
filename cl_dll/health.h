@@ -146,6 +146,7 @@ private:
 	int m_HUD_damageGeneral;
 	int m_HUD_healthBar;
 	int m_HUD_healthItem;
+	int m_HUD_hazards[NUM_DMG_TYPES];
 	INCOMING_DAMAGE_FADE m_ClawDamage[MAX_ACTIVE_CLAW_EFFECTS];
 	INCOMING_DAMAGE_FADE m_GeneralDamage;
 	INCOMING_BULLET_HOLE m_BulletHoles[MAX_ACTIVE_BULLET_HOLES];
