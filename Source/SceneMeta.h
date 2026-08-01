@@ -48,7 +48,9 @@ public:
                  RgDrawFrameBloomParams&      bloom ) const;
 
     std::optional< SceneMeta > Access( std::string_view sceneName ) const;
-    void SetLiveOverride( std::string sceneName, SceneMeta value );
+    std::optional< SceneMeta > AccessConfig( std::string_view sceneName,
+                                             bool perScene ) const;
+    void SetLiveOverride( std::string sceneName, SceneMeta value, bool perScene = true );
     void ClearLiveOverrides();
     const std::filesystem::path& GetPath() const { return metafile; }
 
@@ -57,8 +59,10 @@ public:
 private:
     std::filesystem::path metafile;
 
-    rgl::unordered_map< std::string, SceneMeta > data;
-    rgl::unordered_map< std::string, SceneMeta > liveData;
+    SceneMeta globalData;
+    std::optional< SceneMeta > liveGlobalData;
+    rgl::unordered_map< std::string, SceneMeta > sceneData;
+    rgl::unordered_map< std::string, SceneMeta > liveSceneData;
 };
 
 }

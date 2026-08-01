@@ -150,7 +150,9 @@ private:
     void DeleteSelectedLight( Scene& scene );
     void PasteSelectedLight( Scene& scene );
 
-    bool SaveSceneField( std::string_view field, std::optional< std::string_view > value );
+    bool SaveSceneField( std::string_view field,
+                         std::optional< std::string_view > value,
+                         bool perScene = true );
     bool SaveTextureField( std::string_view texture,
                            bool perScene,
                            std::string_view field,
@@ -207,6 +209,8 @@ private:
     SurfaceSelection selectedSurface;
 
     SceneMeta sceneEdit;
+    SceneMeta globalSceneEdit;
+    bool toneEditPerScene{};
     TextureMetaConfig textureEdit;
     std::string selectedTexture;
     bool texturePerScene{ true };

@@ -21,6 +21,7 @@
 #include "SceneMeta.h"
 
 #include "LiveEditorLogic.h"
+#include "SceneMetaResolve.h"
 #include "Utils.h"
 
 RTGL1::SceneMetaManager::SceneMetaManager( std::filesystem::path filepath )
@@ -36,13 +37,9 @@ void RTGL1::SceneMetaManager::Modify( std::string_view             sceneName,
                                       RgDrawFrameTonemappingParams& tonemapping,
                                       RgDrawFrameBloomParams&      bloom ) const
 {
-    auto live = liveData.find( std::string( sceneName ) );
-    auto iter = data.find( std::string( sceneName ) );
-    if( live == liveData.end() && iter == data.end() )
-    {
-        return;
-    }
-    const SceneMeta& m = live != liveData.end() ? live->second : iter->second;
+    const auto effective = Access( sceneName );
+    if( !effective ) return;
+    const SceneMeta& m = *effective;
 
     if( m.scatter )
     {
@@ -143,26 +140,53 @@ auto RTGL1::SceneMetaManager::Access( std::string_view sceneName ) const
     -> std::optional< SceneMeta >
 {
     const std::string key( sceneName );
-    if( auto found = liveData.find( key ); found != liveData.end() )
+    SceneMeta result{};
+    result.sceneName = key;
+    MergeSceneMetaPatch( result, globalData );
+    if( liveGlobalData ) MergeSceneMetaPatch( result, *liveGlobalData );
+    if( auto found = sceneData.find( key ); found != sceneData.end() )
+        MergeSceneMetaPatch( result, found->second );
+    if( auto found = liveSceneData.find( key ); found != liveSceneData.end() )
+        MergeSceneMetaPatch( result, found->second );
+    return CountConfiguredSceneFields( result ) > 0 ? std::optional( result ) : std::nullopt;
+}
+
+auto RTGL1::SceneMetaManager::AccessConfig( std::string_view sceneName, bool perScene ) const
+    -> std::optional< SceneMeta >
+{
+    if( !perScene )
     {
-        return found->second;
+        if( liveGlobalData ) return liveGlobalData;
+        return CountConfiguredSceneFields( globalData ) > 0 ? std::optional( globalData )
+                                                            : std::nullopt;
     }
-    if( auto found = data.find( key ); found != data.end() )
-    {
+
+    const std::string key( sceneName );
+    if( auto found = liveSceneData.find( key ); found != liveSceneData.end() )
         return found->second;
-    }
+    if( auto found = sceneData.find( key ); found != sceneData.end() )
+        return found->second;
     return std::nullopt;
 }
 
-void RTGL1::SceneMetaManager::SetLiveOverride( std::string sceneName, SceneMeta value )
+void RTGL1::SceneMetaManager::SetLiveOverride( std::string sceneName,
+                                               SceneMeta value,
+                                               bool perScene )
 {
+    if( !perScene )
+    {
+        value.sceneName.clear();
+        liveGlobalData = std::move( value );
+        return;
+    }
     value.sceneName = sceneName;
-    liveData.insert_or_assign( std::move( sceneName ), std::move( value ) );
+    liveSceneData.insert_or_assign( std::move( sceneName ), std::move( value ) );
 }
 
 void RTGL1::SceneMetaManager::ClearLiveOverrides()
 {
-    liveData.clear();
+    liveGlobalData.reset();
+    liveSceneData.clear();
 }
 
 void RTGL1::SceneMetaManager::OnFileChanged( FileType type, const std::filesystem::path& filepath )
@@ -171,16 +195,18 @@ void RTGL1::SceneMetaManager::OnFileChanged( FileType type, const std::filesyste
     {
         if( metafile == filepath )
         {
-            data.clear();
+            globalData = {};
+            sceneData.clear();
 
             if( auto arr = json_parser::ReadFileAs< SceneMetaArray >( metafile ) )
             {
+                if( arr->defaults ) globalData = std::move( *arr->defaults );
                 for( SceneMeta& m : arr->array )
                 {
-                    if( !data.contains( m.sceneName ) )
+                    if( !sceneData.contains( m.sceneName ) )
                     {
                         std::string key = m.sceneName;
-                        data.insert_or_assign( key, std::move( m ) );
+                        sceneData.insert_or_assign( key, std::move( m ) );
                     }
                     else
                     {
