@@ -1696,9 +1696,6 @@ void RTGL1::LiveEditor::DrawCvarWorkspace()
             }
             else if( cvar_editor_logic::IsFontSizeDescriptor( descriptor ) )
             {
-                static constexpr const char* fontSizeLabels[] = {
-                    "18", "28", "36", "64"
-                };
                 int integerValue = cvar_editor_logic::NormalizeFontSize(
                     static_cast< int >( std::lround( value ) ) );
                 int selectedIndex = 0;
@@ -1712,14 +1709,16 @@ void RTGL1::LiveEditor::DrawCvarWorkspace()
                         break;
                     }
                 }
-                if( ImGui::BeginCombo( descriptor.pLabel, fontSizeLabels[ selectedIndex ] ) )
+                if( ImGui::BeginCombo( descriptor.pLabel,
+                     cvar_editor_logic::FontSizeOptionLabelAt( selectedIndex ) ) )
                 {
                     for( int option = 0;
                          option < cvar_editor_logic::FontSizeOptionCount();
                          option++ )
                     {
                         const bool selected = option == selectedIndex;
-                        if( ImGui::Selectable( fontSizeLabels[ option ], selected ) )
+                        if( ImGui::Selectable(
+                            cvar_editor_logic::FontSizeOptionLabelAt( option ), selected ) )
                         {
                             integerValue = cvar_editor_logic::FontSizeOptionAt( option );
                             changed = true;

@@ -144,6 +144,9 @@ int main()
     assert( FontSizeOptionCount() == 7 );
     assert( FontSizeOptionAt( 0 ) == 14 );
     assert( FontSizeOptionAt( 6 ) == 64 );
+    assert( std::strcmp( FontSizeOptionLabelAt( 0 ), "14" ) == 0 );
+    assert( std::strcmp( FontSizeOptionLabelAt( 4 ), "36" ) == 0 );
+    assert( std::strcmp( FontSizeOptionLabelAt( 6 ), "64" ) == 0 );
     assert( NormalizeFontSize( 15 ) == 14 );
     assert( NormalizeFontSize( 20 ) == 18 );
     assert( NormalizeFontSize( 23 ) == 22 );

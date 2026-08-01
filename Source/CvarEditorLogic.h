@@ -35,6 +35,14 @@ inline int FontSizeOptionAt( int index )
     return sizes[ std::clamp( index, 0, FontSizeOptionCount() - 1 ) ];
 }
 
+inline const char* FontSizeOptionLabelAt( int index )
+{
+    static constexpr const char* labels[] = {
+        "14", "18", "22", "28", "36", "48", "64"
+    };
+    return labels[ std::clamp( index, 0, FontSizeOptionCount() - 1 ) ];
+}
+
 inline int NormalizeFontSize( int value )
 {
     int nearest = FontSizeOptionAt( 0 );
