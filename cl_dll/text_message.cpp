@@ -22,6 +22,7 @@
 
 #include "hud.h"
 #include "cl_util.h"
+#include "ammohistory.h"
 #include <string.h>
 #include <stdio.h>
 #include "parsemsg.h"
@@ -189,7 +190,7 @@ int CHudTextMessage::MsgFunc_TextMsg( const char *pszName, int iSize, void *pbuf
 	{
 	case HUD_PRINTCENTER:
 		safe_snprintf( psz, MSG_BUF_SIZE, szBuf[0], szBuf[1], szBuf[2], szBuf[3], szBuf[4] );
-		CenterPrint( ConvertCRtoNL( psz ) );
+		gHR.AddHudText( ConvertCRtoNL( psz ) );
 		break;
 	case HUD_PRINTNOTIFY:
 		psz[0] = 1;  // mark this message to go into the notify buffer

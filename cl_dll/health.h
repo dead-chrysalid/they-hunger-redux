@@ -127,18 +127,6 @@ public:
 	int MsgFunc_Health( const char *pszName,  int iSize, void *pbuf );
 	int MsgFunc_Damage( const char *pszName,  int iSize, void *pbuf );
 	int m_iHealth;
-	int m_HUD_damageIcons[NUM_DMG_TYPES];
-	int m_HUD_healthDevice;
-	int m_HUD_healthDeviceBackground;
-	int m_HUD_healthDeviceHeartrate;
-	int m_HUD_healthDeviceHeartrateEffect;
-	int m_HUD_healthDeviceFlashlightKnobOff;
-	int m_HUD_healthDeviceFlashlightKnobOn;
-	int m_HUD_healthDeviceFlashlightLight;
-	int m_HUD_healthkitOff;
-	int m_HUD_healthkitOn;
-	void GetPainColor( int &r, int &g, int &b );
-	float m_fFade;
 
 private:
 	enum
@@ -156,6 +144,9 @@ private:
 	int m_HUD_damageClaws[DAMAGE_SIDE_COUNT];
 	int m_HUD_damageBullets[DAMAGE_BULLET_VARIANT_COUNT];
 	int m_HUD_damageGeneral;
+	int m_HUD_healthBar;
+	int m_HUD_healthItem;
+	int m_HUD_hazards[NUM_DMG_TYPES];
 	INCOMING_DAMAGE_FADE m_ClawDamage[MAX_ACTIVE_CLAW_EFFECTS];
 	INCOMING_DAMAGE_FADE m_GeneralDamage;
 	INCOMING_BULLET_HOLE m_BulletHoles[MAX_ACTIVE_BULLET_HOLES];
@@ -170,13 +161,5 @@ private:
 	void DrawFadingEffectFullscreen( INCOMING_DAMAGE_FADE& effect, float fTime );
 	void ResetIncomingDamageEffects( void );
 	void UpdateTiles( float fTime, long bits );
-	void SetDisplayedHealth( int health, float flTime );
-	float GetDisplayedHealth( float flTime ) const;
-	bool IsHealthAnimating( float flTime ) const;
-	void StartHealthAnimation( int health, float flTime );
-	float m_flDisplayedHealthStart;
-	float m_flDisplayedHealthTarget;
-	float m_flDisplayedHealthStartTime;
-	bool m_bHealthInitialized;
 };
 #endif // HEALTH_H

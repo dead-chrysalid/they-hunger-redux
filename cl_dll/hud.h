@@ -148,19 +148,10 @@ private:
 	float m_fFade;
 	RGBA  m_rgba;
 	WEAPON *m_pWeapon;
-	int m_HUD_bucket0;
-	int m_HUD_buckets[MAX_WEAPON_SLOTS];
-	int m_HUD_bucketBelt;
-	int m_HUD_selection;
-	int m_HUD_weaponSlotBg;
-	int m_HUD_weaponSelectNoAmmo;
-	int m_HUD_bucketTop;
-	int m_HUD_bucketBottom;
 	int m_HUD_crosshairLeaf;
 	int m_HUD_crosshairDot;
-	int m_HUD_ammoCounterBackground;
-	int m_HUD_ammoCounterDigits[10];
-	int m_HUD_weaponSelectAmmoCounts[WEAPON_SELECT_AMMO_COUNT_FRAMES];
+	int m_HUD_weaponCardBackground;
+	int m_HUD_weaponCardGlow;
 
 	float m_flSpreadBase[MAX_WEAPONS];
 	float m_flSpreadLastUpdate[MAX_WEAPONS];
@@ -632,18 +623,21 @@ public:
 	int		m_Teamplay;
 	int		m_iRes;
 	int		m_iMaxRes;
-	int		m_HUD_hitmarkers[4];
-	int		m_HUD_hitmarkerNeutral;
+	int		m_HUD_hitmarker;
 	int		m_iHudNumbersYOffset;
 	cvar_t  *m_pCvarStealMouse;
 	cvar_t	*m_pCvarDraw;
 	cvar_t  *m_pAllowHD;
 	cvar_t  *m_pCvarHitMarker;
-	cvar_t  *m_pCvarHitMarkerSimple;
-	cvar_t  *m_pCvarHitMarkerSimpleLength;
-	cvar_t  *m_pCvarHitMarkerSize;
+	cvar_t  *m_pCvarHitMarkerLength;
 	cvar_t  *m_pCvarHitMarkerGap;
 	cvar_t  *m_pCvarHitMarkerOpacity;
+	cvar_t  *m_pCvarHitMarkerBodyRed;
+	cvar_t  *m_pCvarHitMarkerBodyGreen;
+	cvar_t  *m_pCvarHitMarkerBodyBlue;
+	cvar_t  *m_pCvarHitMarkerHeadRed;
+	cvar_t  *m_pCvarHitMarkerHeadGreen;
+	cvar_t  *m_pCvarHitMarkerHeadBlue;
 	cvar_t  *m_pCvarHitMarkerStartScale;
 	cvar_t  *m_pCvarHitMarkerPeakScale;
 	cvar_t  *m_pCvarHitMarkerEndScale;
@@ -756,9 +750,7 @@ public:
 		m_rgiSpritePreserveColor = NULL;
 		m_rgszSpriteNames = NULL;
 		m_pSpriteList = NULL;
-		m_HUD_hitmarkerNeutral = -1;
-		for( int i = 0; i < 4; ++i )
-			m_HUD_hitmarkers[i] = -1;
+		m_HUD_hitmarker = -1;
 	}
 	~CHud();			// destructor, frees allocated memory
 

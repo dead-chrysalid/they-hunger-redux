@@ -47,6 +47,7 @@ option(USE_NOVGUI_SCOREBOARD "Prefer non-VGUI Scoreboard when USE_VGUI is enable
 option(USE_VOICEMGR "Enable VOICE MANAGER." OFF)
 option(BUILD_CLIENT "Build client dll" ON)
 option(BUILD_SERVER "Build server dll" ON)
+option(HUD_V6_TESTS "Build deterministic HUD v6 behavior tests" ON)
 option(LTO "Enable interprocedural optimization" OFF)
 option(POLLY "Enable pollyhedral optimization" OFF)
 option(ANDROID_APK "Enable APK styled deploy" OFF)
@@ -215,6 +216,18 @@ endif()
 if(BUILD_SERVER)
 	message(STATUS "Building server enabled")
 	add_subdirectory(dlls)
+endif()
+
+if(HUD_V6_TESTS)
+	enable_testing()
+	add_executable(HudV6ToastLogicTests
+		tests/HudV6ToastLogicTests.cpp
+		cl_dll/hud_v6_toast_logic.cpp)
+	target_include_directories(HudV6ToastLogicTests PRIVATE cl_dll)
+	if(MSVC)
+		target_compile_options(HudV6ToastLogicTests PRIVATE /UNDEBUG)
+	endif()
+	add_test(NAME HudV6ToastLogicTests COMMAND HudV6ToastLogicTests)
 endif()
 
 if(NOT BUILD_SERVER AND NOT BUILD_CLIENT)

@@ -978,7 +978,8 @@ void ClientPrecache( void )
 	// hud sounds
 	PRECACHE_SOUND( "common/wpn_hudoff.wav" );
 	PRECACHE_SOUND( "common/wpn_hudon.wav" );
-	PRECACHE_SOUND( "common/wpn_moveselect.wav" );
+	PRECACHE_SOUND( "common/weapon_menu_select.wav" );
+	PRECACHE_SOUND( "common/weapon_menu_apply.wav" );
 	PRECACHE_SOUND( "common/wpn_select.wav" );
 	PRECACHE_SOUND( "common/wpn_denyselect.wav" );
 

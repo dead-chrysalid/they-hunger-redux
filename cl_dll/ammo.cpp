@@ -56,6 +56,8 @@
 #include <stdio.h>
 
 #include "ammohistory.h"
+#include "hud_text.h"
+#include "hud_v6.h"
 #include "../game_shared/weapon_spread_shared.h"
 #if USE_VGUI
 #include "vgui_TeamFortressViewport.h"
@@ -84,12 +86,18 @@ int g_weaponselect = 0;
 #define CROSSHAIR_BAR_OPACITY_DEFAULT "128"
 #define CROSSHAIR_DOT_GAP_THRESHOLD_DEFAULT "2"
 #define CROSSHAIR_DOT_SIZE_DEFAULT "2"
+#define CROSSHAIR_COLOR_RED_DEFAULT "255"
+#define CROSSHAIR_COLOR_GREEN_DEFAULT "160"
+#define CROSSHAIR_COLOR_BLUE_DEFAULT "0"
 #define CROSSHAIR_BAR_MIN_LENGTH_DEFAULT_INT 4
 #define CROSSHAIR_BAR_MAX_LENGTH_DEFAULT_INT 14
 #define CROSSHAIR_BAR_THICKNESS_DEFAULT_INT 1
 #define CROSSHAIR_BAR_OPACITY_DEFAULT_INT 128
 #define CROSSHAIR_DOT_GAP_THRESHOLD_DEFAULT_INT 2
 #define CROSSHAIR_DOT_SIZE_DEFAULT_INT 2
+#define CROSSHAIR_COLOR_RED_DEFAULT_INT 255
+#define CROSSHAIR_COLOR_GREEN_DEFAULT_INT 160
+#define CROSSHAIR_COLOR_BLUE_DEFAULT_INT 0
 #define SCOPE_CROSSHAIR_SCALE_DEFAULT "1"
 #define SCOPE_CROSSHAIR_SIZE_DEFAULT "0"
 #define SCOPE_CROSSHAIR_SCREEN_FRACTION 0.90f
@@ -97,6 +105,7 @@ int g_weaponselect = 0;
 #define WEAPON_SPREAD_CVAR_NAME_LENGTH 64
 #define WEAPON_SPREAD_CVAR_VALUE_LENGTH 16
 #define WEAPON_SPREAD_CVAR_COUNT 10
+#define HUD_V6_WEAPON_SLOTS 4
 
 #define AMMO_COUNTER_OFFSET_X 10
 #define AMMO_COUNTER_OFFSET_Y 10
@@ -184,6 +193,14 @@ static int CrosshairGetCvarAlpha( const char *pszCvarName, int iDefaultValue )
 		iAlpha = 255;
 
 	return iAlpha;
+}
+
+static int CrosshairGetCvarColor( const char *pszCvarName, int iDefaultValue )
+{
+	const float flValue = CVAR_GET_FLOAT( pszCvarName );
+	if( flValue != flValue )
+		return iDefaultValue;
+	return Q_max( 0, Q_min( (int)( flValue + 0.5f ), 255 ) );
 }
 
 static float CrosshairGetTime()
@@ -460,12 +477,12 @@ static void CrosshairDrawDynamicBars( CHudAmmo *pAmmo, WEAPON *pWeapon, float fl
 	const int iAlpha = CrosshairGetCvarAlpha( "hud_crosshair_bar_opacity", CROSSHAIR_BAR_OPACITY_DEFAULT_INT );
 	const int iDotGapThreshold = CrosshairGetCvarPositiveInt( "hud_crosshair_dot_gap_threshold", CROSSHAIR_DOT_GAP_THRESHOLD_DEFAULT_INT );
 	const int iHalfThickness = iThickness / 2;
-	int r, g, b;
-
-	if( gHUD.m_iHideHUDDisplay & HIDEHUD_NOHEV )
-		UnpackRGB( r, g, b, RGB_REDISH );
-	else
-		UnpackRGB( r, g, b, RGB_YELLOWISH );
+	const int r = CrosshairGetCvarColor(
+		"hud_crosshair_color_red", CROSSHAIR_COLOR_RED_DEFAULT_INT );
+	const int g = CrosshairGetCvarColor(
+		"hud_crosshair_color_green", CROSSHAIR_COLOR_GREEN_DEFAULT_INT );
+	const int b = CrosshairGetCvarColor(
+		"hud_crosshair_color_blue", CROSSHAIR_COLOR_BLUE_DEFAULT_INT );
 
 	if( iCrosshairDot >= 0 && flGap <= (float)iDotGapThreshold )
 	{
@@ -1049,7 +1066,6 @@ static void DrawWeaponMenuIcon( WEAPON *pWeapon, int x, int y, int cardWidth, in
 
 	const float selectedScale = 1.1f;
 	const float iconScale = bSelected ? selectedScale : 1.0f;
-	const int shadowOffsetY = bSelected ? ScaleWeaponSelectMenuValue( 3, menuScale ) : 0;
 	const int iconOffsetY = bSelected ? -ScaleWeaponSelectMenuValue( 2, menuScale ) : 0;
 
 	int drawX, drawY, drawWidth, drawHeight;
@@ -1060,7 +1076,6 @@ static void DrawWeaponMenuIcon( WEAPON *pWeapon, int x, int y, int cardWidth, in
 	}
 
 	const int alpha = bDimmed ? WEAPON_MENU_NO_AMMO_WEAPON_ALPHA : 255;
-	DrawWeaponMenuSpriteLayer( pWeapon->hMenuShadow, pWeapon->rcMenuShadow, pWeapon->rcMenuShadowLogical, pWeapon->bMenuShadowPreserveColor, drawX, drawY, drawWidth, drawHeight, shadowOffsetY, alpha );
 	DrawWeaponMenuSpriteLayer( pWeapon->hMenuIcon, pWeapon->rcMenuIcon, pWeapon->rcMenuIconLogical, pWeapon->bMenuIconPreserveColor, drawX, drawY, drawWidth, drawHeight, iconOffsetY, alpha );
 }
 
@@ -1114,6 +1129,11 @@ static bool WeaponMenuCanSelect( WEAPON *pWeapon )
 	}
 
 	if( !( gHUD.m_iWeaponBits & ( 1 << pWeapon->iId ) ) )
+	{
+		return false;
+	}
+
+	if( pWeapon->iSlot < 0 || pWeapon->iSlot >= HUD_V6_WEAPON_SLOTS )
 	{
 		return false;
 	}
@@ -1412,22 +1432,18 @@ void WeaponsResource::LoadWeaponSprites( WEAPON *pWeapon )
 	memset( &pWeapon->rcInactiveLogical, 0, sizeof(wrect_t) );
 	memset( &pWeapon->rcMenuIcon, 0, sizeof(wrect_t) );
 	memset( &pWeapon->rcMenuIconLogical, 0, sizeof(wrect_t) );
-	memset( &pWeapon->rcMenuShadow, 0, sizeof(wrect_t) );
-	memset( &pWeapon->rcMenuShadowLogical, 0, sizeof(wrect_t) );
 	memset( &pWeapon->rcAmmoLogical, 0, sizeof(wrect_t) );
 	memset( &pWeapon->rcAmmo2Logical, 0, sizeof(wrect_t) );
 	memset( &pWeapon->rcZoomedCrosshairLogical, 0, sizeof(wrect_t) );
 	pWeapon->hInactive = 0;
 	pWeapon->hActive = 0;
 	pWeapon->hMenuIcon = 0;
-	pWeapon->hMenuShadow = 0;
 	pWeapon->hAmmo = 0;
 	pWeapon->hAmmo2 = 0;
 	pWeapon->hZoomedCrosshair = 0;
 	pWeapon->bActivePreserveColor = 0;
 	pWeapon->bInactivePreserveColor = 0;
 	pWeapon->bMenuIconPreserveColor = 0;
-	pWeapon->bMenuShadowPreserveColor = 0;
 	pWeapon->bAmmoPreserveColor = 0;
 	pWeapon->bAmmo2PreserveColor = 0;
 	pWeapon->bZoomedCrosshairPreserveColor = 0;
@@ -1440,7 +1456,6 @@ void WeaponsResource::LoadWeaponSprites( WEAPON *pWeapon )
 	TryLoadWeaponSharedManifestSprite( sharedManifestEntries, sharedManifestCount, pWeapon->szName, "weapon", pWeapon->hInactive, pWeapon->rcInactive, pWeapon->rcInactiveLogical, pWeapon->bInactivePreserveColor );
 	TryLoadWeaponSharedManifestSprite( sharedManifestEntries, sharedManifestCount, pWeapon->szName, "weapon_s", pWeapon->hActive, pWeapon->rcActive, pWeapon->rcActiveLogical, pWeapon->bActivePreserveColor );
 	TryLoadWeaponSharedManifestSprite( sharedManifestEntries, sharedManifestCount, pWeapon->szName, "icon", pWeapon->hMenuIcon, pWeapon->rcMenuIcon, pWeapon->rcMenuIconLogical, pWeapon->bMenuIconPreserveColor );
-	TryLoadWeaponSharedManifestSprite( sharedManifestEntries, sharedManifestCount, pWeapon->szName, "shadow", pWeapon->hMenuShadow, pWeapon->rcMenuShadow, pWeapon->rcMenuShadowLogical, pWeapon->bMenuShadowPreserveColor );
 	AssignAmmoSpriteToWeapon( pWeapon );
 	Hud_FreeAssetManifestEntries( sharedManifestEntries );
 
@@ -1609,12 +1624,10 @@ int CHudAmmo::Init( void )
 
 	m_HUD_crosshairLeaf = -1;
 	m_HUD_crosshairDot = -1;
+	m_HUD_weaponCardBackground = -1;
+	m_HUD_weaponCardGlow = -1;
 	Reset();
 
-	CVAR_CREATE( "hud_drawhistory_time", HISTORY_DRAW_TIME, 0 );
-	CVAR_CREATE( "hud_pickuphistory_x_offset", "320", FCVAR_ARCHIVE );
-	CVAR_CREATE( "hud_pickuphistory_y_offset", "40", FCVAR_ARCHIVE );
-	CVAR_CREATE( "hud_pickuphistory_clear_interval", "0.5", 0 );
 	CVAR_CREATE( "hud_fastswitch", "0", FCVAR_ARCHIVE );		// controls whether or not weapons can be selected in one keypress
 	CVAR_CREATE( "hud_crosshair_bar_min_length", CROSSHAIR_BAR_MIN_LENGTH_DEFAULT, FCVAR_ARCHIVE );
 	CVAR_CREATE( "hud_crosshair_bar_max_length", CROSSHAIR_BAR_MAX_LENGTH_DEFAULT, FCVAR_ARCHIVE );
@@ -1622,17 +1635,12 @@ int CHudAmmo::Init( void )
 	CVAR_CREATE( "hud_crosshair_bar_opacity", CROSSHAIR_BAR_OPACITY_DEFAULT, FCVAR_ARCHIVE );
 	CVAR_CREATE( "hud_crosshair_dot_gap_threshold", CROSSHAIR_DOT_GAP_THRESHOLD_DEFAULT, FCVAR_ARCHIVE );
 	CVAR_CREATE( "hud_crosshair_dot_size", CROSSHAIR_DOT_SIZE_DEFAULT, FCVAR_ARCHIVE );
+	CVAR_CREATE( "hud_crosshair_color_red", CROSSHAIR_COLOR_RED_DEFAULT, FCVAR_ARCHIVE );
+	CVAR_CREATE( "hud_crosshair_color_green", CROSSHAIR_COLOR_GREEN_DEFAULT, FCVAR_ARCHIVE );
+	CVAR_CREATE( "hud_crosshair_color_blue", CROSSHAIR_COLOR_BLUE_DEFAULT, FCVAR_ARCHIVE );
 	CVAR_CREATE( "hud_scope_crosshair_scale", SCOPE_CROSSHAIR_SCALE_DEFAULT, FCVAR_ARCHIVE );
 	CVAR_CREATE( "hud_scope_crosshair_size", SCOPE_CROSSHAIR_SIZE_DEFAULT, FCVAR_ARCHIVE );
 	CrosshairRegisterWeaponSpreadCvars();
-	CVAR_CREATE( "hud_weaponselect_scale", WEAPON_SELECT_MENU_SCALE_DEFAULT, FCVAR_ARCHIVE );
-	CVAR_CREATE( "hud_weaponselect_ammo_count_x", WEAPON_SELECT_AMMO_COUNT_X_DEFAULT, FCVAR_ARCHIVE );
-	CVAR_CREATE( "hud_weaponselect_ammo_count_y", WEAPON_SELECT_AMMO_COUNT_Y_DEFAULT, FCVAR_ARCHIVE );
-	CVAR_CREATE( "hud_weaponselect_ammo_count_scale", WEAPON_SELECT_AMMO_COUNT_SCALE_DEFAULT, FCVAR_ARCHIVE );
-	CVAR_CREATE( "hud_weaponselect_ammo_icon_x", WEAPON_SELECT_AMMO_ICON_X_DEFAULT, FCVAR_ARCHIVE );
-	CVAR_CREATE( "hud_weaponselect_ammo_icon_y", WEAPON_SELECT_AMMO_ICON_Y_DEFAULT, FCVAR_ARCHIVE );
-	CVAR_CREATE( "hud_weaponselect_ammo_icon_scale", WEAPON_SELECT_AMMO_ICON_SCALE_DEFAULT, FCVAR_ARCHIVE );
-	CVAR_CREATE( "hud_weaponselect_ammo_icon_selected_scale", WEAPON_SELECT_AMMO_ICON_SELECTED_SCALE_DEFAULT, FCVAR_ARCHIVE );
 
 	m_iFlags |= HUD_ACTIVE; //!!!
 
@@ -1666,43 +1674,16 @@ int CHudAmmo::VidInit( void )
 {
 	gWR.LoadAllWeaponSprites();
 
-	// Load sprites for buckets (top row of weapon menu)
-	m_HUD_bucket0 = gHUD.GetSpriteIndex( "bucket1" );
-	for( int i = 0; i < MAX_WEAPON_SLOTS; ++i )
-	{
-		char bucketName[16];
-		snprintf( bucketName, sizeof( bucketName ), "bucket%d", i + 1 );
-		m_HUD_buckets[i] = gHUD.GetSpriteIndex( bucketName );
-	}
-
-	m_HUD_bucketBelt = gHUD.GetSpriteIndex( "bucket_belt" );
-	m_HUD_selection = gHUD.GetSpriteIndex( "selection" );
-	m_HUD_weaponSlotBg = gHUD.GetSpriteIndex( "weapon_slot_bg" );
-	m_HUD_weaponSelectNoAmmo = gHUD.GetSpriteIndex( "weapon_select_no_ammo" );
-	m_HUD_bucketTop = gHUD.GetSpriteIndex( "bucket_top" );
-	m_HUD_bucketBottom = gHUD.GetSpriteIndex( "bucket_bottom" );
 	m_HUD_crosshairLeaf = gHUD.GetSpriteIndex( "crosshair_leaf" );
 	m_HUD_crosshairDot = gHUD.GetSpriteIndex( "crosshair_dot" );
-	m_HUD_ammoCounterBackground = gHUD.GetSpriteIndex( "ammo_counter_background" );
-	for( int i = 0; i < 10; ++i )
-	{
-		char digitName[32];
-		snprintf( digitName, sizeof( digitName ), "ammo_digit_%d", i );
-		m_HUD_ammoCounterDigits[i] = gHUD.GetSpriteIndex( digitName );
-	}
-	for( int i = 0; i < WEAPON_SELECT_AMMO_COUNT_FRAMES; ++i )
-	{
-		char ammoCountName[64];
-		snprintf( ammoCountName, sizeof( ammoCountName ), "weapon_select_ammo_count_%d", i );
-		m_HUD_weaponSelectAmmoCounts[i] = gHUD.GetSpriteIndex( ammoCountName );
-	}
+	m_HUD_weaponCardBackground = gHUD.GetSpriteIndex( "hud_v7/weapon_card_background" );
+	m_HUD_weaponCardGlow = gHUD.GetSpriteIndex( "hud_v7/weapon_card_glow" );
 	gHR.VidInit();
 
-	ghsprBuckets = gHUD.GetSprite( m_HUD_bucket0 );
-	giBucketWidth = gHUD.GetSpriteLogicalWidth( m_HUD_bucket0 );
-	giBucketHeight = gHUD.GetSpriteLogicalHeight( m_HUD_bucket0 );
-
-	gHR.iHistoryGap = gHUD.GetSpriteRect( m_HUD_bucket0 ).bottom - gHUD.GetSpriteRect( m_HUD_bucket0 ).top;
+	ghsprBuckets = 0;
+	giBucketWidth = 0;
+	giBucketHeight = 0;
+	gHR.iHistoryGap = 0;
 
 	// If we've already loaded weapons, let's get new sprites
 	gWR.LoadAllWeaponSprites();
@@ -1760,7 +1741,7 @@ void CHudAmmo::Think( void )
 		g_iWeaponMenuDisplaySlot = -1;
 		gHUD.m_iKeyBits &= ~IN_ATTACK;
 
-		PlaySound( "common/wpn_select.wav", 1 );
+		PlaySound( "common/weapon_menu_apply.wav", 1 );
 	}
 
 }
@@ -1905,7 +1886,7 @@ void WeaponsResource::SelectSlot( int iSlot, int fAdvance, int iDirection )
 		return;
 	}
 
-	if( iSlot < 0 || iSlot >= MAX_WEAPON_SLOTS )
+	if( iSlot < 0 || iSlot >= HUD_V6_WEAPON_SLOTS )
 		return;
 
 	if( gHUD.m_fPlayerDead || gHUD.m_iHideHUDDisplay & ( HIDEHUD_WEAPONS | HIDEHUD_ALL ) )
@@ -1943,7 +1924,7 @@ void WeaponsResource::SelectSlot( int iSlot, int fAdvance, int iDirection )
 	}
 	else
 	{
-		PlaySound( "common/wpn_moveselect.wav", 1 );
+		PlaySound( "common/weapon_menu_select.wav", 1 );
 		if ( gpActiveSel )
 			p = GetNextActivePos( gpActiveSel->iSlot, gpActiveSel->iSlotPos );
 		if ( !p )
@@ -2242,7 +2223,7 @@ void CHudAmmo::UserCmd_NextWeapon( void )
 
 	for( int loop = 0; loop <= 1; loop++ )
 	{
-		for( ; slot < MAX_WEAPON_SLOTS; slot++ )
+		for( ; slot < HUD_V6_WEAPON_SLOTS; slot++ )
 		{
 			for( ; pos < MAX_WEAPON_POSITIONS; pos++ )
 			{
@@ -2252,7 +2233,7 @@ void CHudAmmo::UserCmd_NextWeapon( void )
 				{
 					gpActiveSel = wsp;
 					g_iWeaponMenuDisplaySlot = wsp->iSlot;
-					PlaySound( bWasSelecting ? "common/wpn_moveselect.wav" : "common/wpn_hudon.wav", 1 );
+					PlaySound( bWasSelecting ? "common/weapon_menu_select.wav" : "common/wpn_hudon.wav", 1 );
 					return;
 				}
 			}
@@ -2279,7 +2260,7 @@ void CHudAmmo::UserCmd_PrevWeapon( void )
 		gpActiveSel = m_pWeapon;
 
 	int pos = MAX_WEAPON_POSITIONS - 1;
-	int slot = MAX_WEAPON_SLOTS - 1;
+	int slot = HUD_V6_WEAPON_SLOTS - 1;
 	if( gpActiveSel )
 	{
 		pos = gpActiveSel->iSlotPos - 1;
@@ -2298,7 +2279,7 @@ void CHudAmmo::UserCmd_PrevWeapon( void )
 				{
 					gpActiveSel = wsp;
 					g_iWeaponMenuDisplaySlot = wsp->iSlot;
-					PlaySound( bWasSelecting ? "common/wpn_moveselect.wav" : "common/wpn_hudon.wav", 1 );
+					PlaySound( bWasSelecting ? "common/weapon_menu_select.wav" : "common/wpn_hudon.wav", 1 );
 					return;
 				}
 			}
@@ -2306,7 +2287,7 @@ void CHudAmmo::UserCmd_PrevWeapon( void )
 			pos = MAX_WEAPON_POSITIONS - 1;
 		}
 		
-		slot = MAX_WEAPON_SLOTS - 1;
+		slot = HUD_V6_WEAPON_SLOTS - 1;
 	}
 
 	gpActiveSel = NULL;
@@ -2316,9 +2297,146 @@ void CHudAmmo::UserCmd_PrevWeapon( void )
 //-------------------------------------------------------------------------
 // Drawing code
 //-------------------------------------------------------------------------
+static int HudV6MeasureText( unsigned int style, const char *text )
+{
+	if( HudTextAvailable( style ))
+		return HudTextMeasureString( style, text, NULL );
+
+	int width = 0;
+	if( text )
+	{
+		for( const unsigned char *cursor = (const unsigned char *)text; *cursor; ++cursor )
+			width += gHUD.m_scrinfo.charWidths[*cursor];
+	}
+	return width;
+}
+
+static void HudV6DrawText( unsigned int style, int x, int y, const char *text,
+	int r = HUD_V6_TEXT_R, int g = HUD_V6_TEXT_G, int b = HUD_V6_TEXT_B )
+{
+	if( !text || !text[0] )
+		return;
+
+	if( HudTextAvailable( style ))
+	{
+		HudTextDrawString( style, x, y, ScreenWidth, text, r, g, b, 255, false );
+		return;
+	}
+
+	for( const unsigned char *cursor = (const unsigned char *)text; *cursor; ++cursor )
+		x += gEngfuncs.pfnDrawCharacter( x, y, *cursor, r, g, b );
+}
+
+static void HudV6DrawTextRight( unsigned int style, int right, int y, const char *text,
+	int r = HUD_V6_TEXT_R, int g = HUD_V6_TEXT_G, int b = HUD_V6_TEXT_B )
+{
+	HudV6DrawText( style, right - HudV6MeasureText( style, text ), y, text, r, g, b );
+}
+
+static void HudV6AmmoCounterName( WEAPON *weapon, char *out, size_t outSize )
+{
+	if( !weapon || !out || outSize == 0 )
+		return;
+
+	const int ammoType = weapon->iAmmoType > 0
+		? weapon->iAmmoType : weapon->iAmmo2Type;
+	const char *source = weapon->szAmmo1Name[0]
+		? weapon->szAmmo1Name : gWR.GetAmmoName( ammoType );
+	HudV6AmmoName( source, out, outSize );
+
+	const char suffix[] = " AMMO";
+	const size_t length = strlen( out );
+	const size_t suffixLength = sizeof( suffix ) - 1;
+	if( length > suffixLength && !stricmp( out + length - suffixLength, suffix ))
+		out[length - suffixLength] = '\0';
+}
+
+static float HudV7StatusScale()
+{
+	return HudV6CvarFloat( "hud_v7_status_scale", 1.0f, 0.25f, 4.0f );
+}
+
+static int HudV7StatusLocal( const char *name, int fallback, int minimum,
+	int maximum, float widgetScale )
+{
+	return HudV6ScaleValue(
+		(float)HudV6CvarInt( name, fallback, minimum, maximum ) * widgetScale );
+}
+
+static void DrawStatusWeaponAmmoV7( WEAPON *weapon )
+{
+	if( !weapon )
+		return;
+
+	const float widgetScale = HudV7StatusScale();
+	const int widgetX = HudV6DesignValue( "hud_v7_status_x", 16, 0, 1024 );
+	const int widgetBottom = HudV6DesignValue( "hud_v7_status_bottom", 16, 0, 1024 );
+	const int widgetHeight = HudV7StatusLocal(
+		"hud_v7_status_height", 96, 32, 512, widgetScale );
+	const int widgetY = ScreenHeight - widgetBottom - widgetHeight;
+
+	if( weapon->hMenuIcon )
+	{
+		const float iconScale = HudV6CvarFloat(
+			"hud_v7_status_weapon_icon_scale", 0.54f, 0.01f, 4.0f );
+		const int drawX = widgetX + HudV7StatusLocal(
+			"hud_v7_status_weapon_icon_x", 14, -256, 1024, widgetScale );
+		const int drawY = widgetY + HudV7StatusLocal(
+			"hud_v7_status_weapon_icon_y", 10, -256, 512, widgetScale );
+		const int sourceWidth = WeaponHudSpriteWidth(
+			weapon->rcMenuIcon, weapon->rcMenuIconLogical );
+		const int sourceHeight = WeaponHudSpriteHeight(
+			weapon->rcMenuIcon, weapon->rcMenuIconLogical );
+		const int drawWidth = Q_max( 1, HudV6ScaleValue(
+			(float)sourceWidth * widgetScale * iconScale ));
+		const int drawHeight = Q_max( 1, HudV6ScaleValue(
+			(float)sourceHeight * widgetScale * iconScale ));
+		DrawWeaponHudSprite( weapon->hMenuIcon, weapon->rcMenuIcon,
+			weapon->rcMenuIconLogical, weapon->bMenuIconPreserveColor,
+			drawX, drawY, 255, 255, 255, 255, drawWidth, drawHeight );
+	}
+
+	const int ammoType = weapon->iAmmoType > 0
+		? weapon->iAmmoType : weapon->iAmmo2Type;
+	if( ammoType <= 0 )
+		return;
+
+	char ammoCount[32];
+	const int reserve = HudV6ClampCount( gWR.CountAmmo( ammoType ));
+	if( weapon->iClip >= 0 )
+		snprintf( ammoCount, sizeof( ammoCount ), "%d | %d", reserve,
+			HudV6ClampCount( weapon->iClip ));
+	else
+		snprintf( ammoCount, sizeof( ammoCount ), "%d", reserve );
+
+	char ammoName[128];
+	HudV6AmmoCounterName( weapon, ammoName, sizeof( ammoName ));
+	const unsigned int countStyle = HudV6FontStyle(
+		"hud_v7_status_ammo_count_font_size", 28 );
+	const unsigned int slashStyle = HudV6FontStyle(
+		"hud_v7_status_ammo_slash_font_size", 22 );
+	const unsigned int nameStyle = HudV6FontStyle(
+		"hud_v7_status_ammo_name_font_size", 18 );
+	const int countX = widgetX + HudV7StatusLocal(
+		"hud_v7_status_ammo_count_x", 120, -256, 1024, widgetScale );
+	const int countY = widgetY + HudV7StatusLocal(
+		"hud_v7_status_ammo_count_y", 20, -256, 512, widgetScale );
+	const int slashX = widgetX + HudV7StatusLocal(
+		"hud_v7_status_ammo_slash_x", 105, -256, 1024, widgetScale );
+	const int slashY = widgetY + HudV7StatusLocal(
+		"hud_v7_status_ammo_slash_y", 46, -256, 512, widgetScale );
+	const int nameX = widgetX + HudV7StatusLocal(
+		"hud_v7_status_ammo_name_x", 122, -256, 1024, widgetScale );
+	const int nameY = widgetY + HudV7StatusLocal(
+		"hud_v7_status_ammo_name_y", 48, -256, 512, widgetScale );
+	HudV6DrawText( countStyle, countX, countY, ammoCount, 255, 255, 255 );
+	HudV6DrawText( slashStyle, slashX, slashY, "/", 255, 255, 255 );
+	HudV6DrawText( nameStyle, nameX, nameY, ammoName, 255, 255, 255 );
+}
+
 int CHudAmmo::Draw( float flTime )
 {
-	int x, y;
+	gHR.DrawAmmoHistory( flTime );
 
 	if( !( gHUD.m_iWeaponBits & ( 1 << ( WEAPON_SUIT ) ) ) )
 		return 1;
@@ -2329,9 +2447,6 @@ int CHudAmmo::Draw( float flTime )
 	// Draw Weapon Menu
 	DrawWList( flTime );
 
-	// Draw ammo pickup history
-	gHR.DrawAmmoHistory( flTime );
-
 	if( !( m_iFlags & HUD_ACTIVE ) )
 		return 0;
 
@@ -2340,53 +2455,7 @@ int CHudAmmo::Draw( float flTime )
 
 	WEAPON *pw = m_pWeapon; // shorthand
 
-	// SPR_Draw Ammo
-	if( ( pw->iAmmoType < 0 ) && ( pw->iAmmo2Type < 0 ) )
-		return 0;
-
-	if( m_fFade > 0 )
-		m_fFade -= ( (float)gHUD.m_flTimeDelta * 20.0f );
-
-	if( m_pWeapon->iAmmoType > 0 )
-	{
-		const int BackgroundWidth = GetHudSpriteWidth( m_HUD_ammoCounterBackground );
-		const int BackgroundHeight = GetHudSpriteHeight( m_HUD_ammoCounterBackground );
-		const int WidgetWidth = AMMO_COUNTER_WIDTH > 0 ? AMMO_COUNTER_WIDTH : BackgroundWidth;
-		const int WidgetHeight = AMMO_COUNTER_HEIGHT > 0 ? AMMO_COUNTER_HEIGHT : BackgroundHeight;
-		const int iCurrentAmmo = pw->iClip >= 0 ? pw->iClip : gWR.CountAmmo( pw->iAmmoType );
-		const int iTotalAmmo = pw->iClip >= 0 ? gWR.CountAmmo( pw->iAmmoType ) : -1;
-
-		x = ScreenWidth - WidgetWidth - AMMO_COUNTER_OFFSET_X;
-		y = ScreenHeight - WidgetHeight - AMMO_COUNTER_OFFSET_Y;
-
-		DrawAmmoCounterSprite( m_HUD_ammoCounterBackground, x, y, WidgetWidth, WidgetHeight );
-		DrawAmmoCounterDigits(
-			m_HUD_ammoCounterDigits,
-			x,
-			y,
-			iCurrentAmmo,
-			AMMO_COUNTER_CURRENT_X,
-			AMMO_COUNTER_CURRENT_Y,
-			AMMO_COUNTER_CURRENT_SCALE,
-			AMMO_COUNTER_CURRENT_RED,
-			AMMO_COUNTER_CURRENT_GREEN,
-			AMMO_COUNTER_CURRENT_BLUE,
-			AMMO_COUNTER_CURRENT_ALPHA );
-		DrawAmmoCounterDigits(
-			m_HUD_ammoCounterDigits,
-			x,
-			y,
-			iTotalAmmo,
-			AMMO_COUNTER_TOTAL_X,
-			AMMO_COUNTER_TOTAL_Y,
-			AMMO_COUNTER_TOTAL_SCALE,
-			AMMO_COUNTER_TOTAL_RED,
-			AMMO_COUNTER_TOTAL_GREEN,
-			AMMO_COUNTER_TOTAL_BLUE,
-			AMMO_COUNTER_TOTAL_ALPHA,
-			true );
-		DrawAmmoCounterIcon( m_pWeapon, x, y );
-	}
+	DrawStatusWeaponAmmoV7( pw );
 
 	return 1;
 }
@@ -2394,8 +2463,203 @@ int CHudAmmo::Draw( float flTime )
 //
 // Draw Weapon Menu
 //
+static float g_flWeaponMenuSelectionY;
+static float g_flWeaponMenuSelectionTime;
+static bool g_bWeaponMenuSelectionInitialized;
+
+static int HudV7WeaponLocal( const char *name, int fallback, int minimum,
+	int maximum, float widgetScale )
+{
+	return HudV6ScaleValue(
+		(float)HudV6CvarInt( name, fallback, minimum, maximum ) * widgetScale );
+}
+
+static void BuildWeaponCardAmmoText( const WEAPON *weapon, char *out, size_t outSize )
+{
+	if( !weapon || !out || outSize == 0 )
+		return;
+	int ammoType;
+	int maxAmmo;
+	if( !GetWeaponMenuAmmoStateInfo( weapon, ammoType, maxAmmo ) )
+	{
+		strlcpy( out, "0/0", outSize );
+		return;
+	}
+	snprintf( out, outSize, "%d/%d",
+		HudV6ClampCount( gWR.CountAmmo( ammoType )), HudV6ClampCount( maxAmmo ));
+}
+
+static void DrawWeaponCardV7( WEAPON *weapon, int backgroundSprite,
+	int cardX, int cardY, int cardWidth, int cardHeight, float widgetScale )
+{
+	if( backgroundSprite >= 0 )
+	{
+		gHUD.DrawSpriteScaled( backgroundSprite, cardX, cardY,
+			cardWidth, cardHeight, 255, 255, 255, 255 );
+	}
+
+	if( weapon && weapon->hMenuIcon )
+	{
+		const float iconScale = HudV6CvarFloat(
+			"hud_v7_weapon_icon_scale", 0.27f, 0.01f, 4.0f );
+		const int drawX = cardX + HudV7WeaponLocal(
+			"hud_v7_weapon_icon_x", 8, -256, 512, widgetScale );
+		const int drawY = cardY + HudV7WeaponLocal(
+			"hud_v7_weapon_icon_y", 4, -256, 512, widgetScale );
+		const int sourceWidth = WeaponHudSpriteWidth(
+			weapon->rcMenuIcon, weapon->rcMenuIconLogical );
+		const int sourceHeight = WeaponHudSpriteHeight(
+			weapon->rcMenuIcon, weapon->rcMenuIconLogical );
+		const int drawWidth = Q_max( 1, HudV6ScaleValue(
+			(float)sourceWidth * widgetScale * iconScale ));
+		const int drawHeight = Q_max( 1, HudV6ScaleValue(
+			(float)sourceHeight * widgetScale * iconScale ));
+		DrawWeaponHudSprite( weapon->hMenuIcon, weapon->rcMenuIcon,
+			weapon->rcMenuIconLogical, weapon->bMenuIconPreserveColor,
+			drawX, drawY, 255, 255, 255, 255, drawWidth, drawHeight );
+	}
+
+	char name[128];
+	char ammo[32];
+	HudV6WeaponName( weapon ? weapon->szName : "", name, sizeof( name ));
+	BuildWeaponCardAmmoText( weapon, ammo, sizeof( ammo ));
+	const unsigned int nameStyle = HudV6FontStyle(
+		"hud_v7_weapon_name_font_size", 14 );
+	const unsigned int ammoStyle = HudV6FontStyle(
+		"hud_v7_weapon_ammo_font_size", 14 );
+	const int nameX = cardX + HudV7WeaponLocal(
+		"hud_v7_weapon_name_x", 7, -256, 512, widgetScale );
+	const int nameY = cardY + HudV7WeaponLocal(
+		"hud_v7_weapon_name_y", 31, -256, 512, widgetScale );
+	const int ammoRight = cardX + cardWidth - HudV7WeaponLocal(
+		"hud_v7_weapon_ammo_right", 7, -256, 512, widgetScale );
+	const int ammoY = cardY + HudV7WeaponLocal(
+		"hud_v7_weapon_ammo_y", 31, -256, 512, widgetScale );
+	const int nameRoom = Q_max( 0, ammoRight - HudV6MeasureText( ammoStyle, ammo )
+		- HudV6MeasureText( nameStyle, " " ) - nameX );
+	while( name[0] && HudV6MeasureText( nameStyle, name ) > nameRoom )
+		name[strlen( name ) - 1] = '\0';
+	HudV6DrawText( nameStyle, nameX, nameY, name, 255, 255, 255 );
+	HudV6DrawTextRight( ammoStyle, ammoRight, ammoY, ammo, 255, 255, 255 );
+}
+
+static int DrawWeaponMenuV7( float flTime, int cardBackgroundSprite,
+	int cardGlowSprite )
+{
+	if( !gpActiveSel )
+	{
+		g_bWeaponMenuSelectionInitialized = false;
+		return 0;
+	}
+
+	int activeSlot = gpActiveSel == (WEAPON *)1
+		? g_iWeaponMenuDisplaySlot : gpActiveSel->iSlot;
+	if( activeSlot < 0 || activeSlot >= HUD_V6_WEAPON_SLOTS
+		|| !gWR.GetFirstWeapon( activeSlot ))
+	{
+		gpActiveSel = NULL;
+		g_iWeaponMenuDisplaySlot = -1;
+		return 0;
+	}
+	g_iWeaponMenuDisplaySlot = activeSlot;
+
+	WEAPON *weapons[MAX_WEAPON_POSITIONS];
+	int weaponCount = 0;
+	for( int position = 0; position < MAX_WEAPON_POSITIONS; ++position )
+	{
+		WEAPON *weapon = gWR.GetWeaponSlot( activeSlot, position );
+		if( !weapon || !weapon->iId )
+			continue;
+		weapons[weaponCount++] = weapon;
+	}
+	if( weaponCount <= 0 )
+		return 0;
+
+	const float widgetScale = HudV6CvarFloat(
+		"hud_v7_weapon_scale", 1.0f, 0.25f, 4.0f );
+	const int x = HudV6DesignValue( "hud_v7_weapon_x", 28, 0, 1024 );
+	const int y = HudV6DesignValue( "hud_v7_weapon_y", 103, 0, 1024 );
+	const unsigned int bucketStyle = HudV6FontStyle(
+		"hud_v7_weapon_bucket_font_size", 18 );
+	const int bucketX = x + HudV7WeaponLocal(
+		"hud_v7_weapon_bucket_x", 3, -256, 512, widgetScale );
+	const int bucketY = y + HudV7WeaponLocal(
+		"hud_v7_weapon_bucket_y", 0, -256, 512, widgetScale );
+	char bucketText[8];
+	snprintf( bucketText, sizeof( bucketText ), "%d.", activeSlot + 1 );
+	HudV6DrawText( bucketStyle, bucketX, bucketY, bucketText, 255, 255, 255 );
+
+	const int cardsX = x + HudV7WeaponLocal(
+		"hud_v7_weapon_cards_x", 0, -256, 512, widgetScale );
+	const int cardsY = y + HudV7WeaponLocal(
+		"hud_v7_weapon_cards_y", 16, -256, 512, widgetScale );
+	if( cardBackgroundSprite < 0 || cardGlowSprite < 0 )
+		return 0;
+	const float cardScale = HudV6CvarFloat(
+		"hud_v7_weapon_card_scale", 0.34f, 0.01f, 4.0f );
+	const int cardWidth = Q_max( 1, HudV6ScaleValue(
+		(float)GetHudSpriteWidth( cardBackgroundSprite )
+			* widgetScale * cardScale ));
+	const int cardHeight = Q_max( 1, HudV6ScaleValue(
+		(float)GetHudSpriteHeight( cardBackgroundSprite )
+			* widgetScale * cardScale ));
+	const int cardGap = HudV7WeaponLocal(
+		"hud_v7_weapon_card_gap", 8, 0, 256, widgetScale );
+	const int cardPitch = cardHeight + cardGap;
+	int selectedIndex = 0;
+	for( int i = 0; i < weaponCount; ++i )
+	{
+		if( gpActiveSel == weapons[i] )
+		{
+			selectedIndex = i;
+			break;
+		}
+	}
+	const float targetY = (float)( cardsY + selectedIndex * cardPitch );
+	const float deltaTime = flTime - g_flWeaponMenuSelectionTime;
+	if( !g_bWeaponMenuSelectionInitialized || deltaTime < 0.0f || deltaTime > 0.5f )
+	{
+		g_flWeaponMenuSelectionY = targetY;
+		g_bWeaponMenuSelectionInitialized = true;
+	}
+	else
+	{
+		const float response = HudV6CvarFloat(
+			"hud_v7_weapon_selection_slide_speed", 18.0f, 1.0f, 60.0f );
+		const float blend = 1.0f - expf( -response * deltaTime );
+		g_flWeaponMenuSelectionY += ( targetY - g_flWeaponMenuSelectionY ) * blend;
+		if( fabsf( targetY - g_flWeaponMenuSelectionY ) < 0.25f )
+			g_flWeaponMenuSelectionY = targetY;
+	}
+	g_flWeaponMenuSelectionTime = flTime;
+	const int selectionY = (int)( g_flWeaponMenuSelectionY + 0.5f );
+
+	for( int i = 0; i < weaponCount; ++i )
+	{
+		DrawWeaponCardV7( weapons[i], cardBackgroundSprite,
+			cardsX, cardsY + i * cardPitch,
+			cardWidth, cardHeight, widgetScale );
+	}
+
+	const int glowWidth = Q_max( 1, HudV6ScaleValue(
+		(float)GetHudSpriteWidth( cardGlowSprite )
+			* widgetScale * cardScale ));
+	const int glowHeight = Q_max( 1, HudV6ScaleValue(
+		(float)GetHudSpriteHeight( cardGlowSprite )
+			* widgetScale * cardScale ));
+	gHUD.DrawSpriteScaled( cardGlowSprite,
+		cardsX + ( cardWidth - glowWidth ) / 2,
+		selectionY + ( cardHeight - glowHeight ) / 2,
+		glowWidth, glowHeight, 255, 255, 255, 255 );
+
+	return 1;
+}
+
 int CHudAmmo::DrawWList( float flTime )
 {
+	return DrawWeaponMenuV7(
+		flTime, m_HUD_weaponCardBackground, m_HUD_weaponCardGlow );
+#if 0
 	int r, g, b, x, y, a, i;
 
 	if( !gpActiveSel )
@@ -2560,6 +2824,7 @@ int CHudAmmo::DrawWList( float flTime )
 	}
 
 	return 1;
+#endif
 }
 
 /* =================================

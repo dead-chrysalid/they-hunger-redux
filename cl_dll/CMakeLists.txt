@@ -71,6 +71,7 @@ set (CLDLL_SOURCES
 	ammo.cpp
 	ammo_secondary.cpp
 	ammohistory.cpp
+	hud_v6_toast_logic.cpp
 	battery.cpp
 	cdll_int.cpp
 	com_weapons.cpp
@@ -88,6 +89,7 @@ set (CLDLL_SOURCES
 	hud_msg.cpp
 	hud_redraw.cpp
 	hud_text.cpp
+	hud_v6_cvars.cpp
 	hud_spectator.cpp
 	hud_update.cpp
 	in_camera.cpp

@@ -309,7 +309,7 @@ redraw the HUD.
 
 int DLLEXPORT HUD_Redraw( float time, int intermission )
 {
-	if( RTEditor_IsActive() )
+	if( RTEditor_IsMapModeActive() )
 		return 1;
 
 	gHUD.Redraw( time, intermission );
@@ -361,7 +361,7 @@ Called by engine every frame that client .dll is loaded
 void DLLEXPORT HUD_Frame( double time )
 {
 	RTEditor_UpdateVGUI();
-	if( RTEditor_IsActive() )
+	if( RTEditor_IsMapModeActive() )
 		return;
 
 #if USE_VGUI

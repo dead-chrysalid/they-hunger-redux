@@ -64,6 +64,11 @@ static float HitMarkerGetSetting( const cvar_t *pCvar, float flFallback, float f
 	return Q_max( flMinimum, Q_min( flValue, flMaximum ) );
 }
 
+static int HitMarkerGetColor( const cvar_t *pCvar, int iFallback )
+{
+	return (int)( HitMarkerGetSetting( pCvar, (float)iFallback, 0.0f, 255.0f ) + 0.5f );
+}
+
 static float HitMarkerGetAlpha( float flAge, float flFadeInTime, float flPopTime, float flFadeOutTime )
 {
 	const float flAnimationTime = flPopTime + flFadeOutTime;
@@ -536,11 +541,8 @@ int CHud::Redraw( float flTime, int intermission )
 	*/
 
 	const float flHitMarkerAge = m_flHitMarkerTime >= 0.0f ? flTime - m_flHitMarkerTime : -1.0f;
-	const bool bHitMarkerSimple = m_pCvarHitMarkerSimple && m_pCvarHitMarkerSimple->value != 0.0f;
 	const bool bHeadshot = ( m_iLastHitGroup == 1 );
-	const bool bKillshot = ( m_iLastHitHpPercent <= 0 ) || ( ( m_iLastHitFlags & ( 1 << 0 ) ) != 0 );
-	const float flBaseSize = HitMarkerGetSetting( m_pCvarHitMarkerSize, 14.0f, 1.0f, 128.0f );
-	const float flSimpleLength = HitMarkerGetSetting( m_pCvarHitMarkerSimpleLength, 14.0f, 1.0f, 128.0f );
+	const float flMarkerLength = HitMarkerGetSetting( m_pCvarHitMarkerLength, 14.0f, 1.0f, 128.0f );
 	const float flBaseGap = HitMarkerGetSetting( m_pCvarHitMarkerGap, 7.0f, 0.0f, 128.0f );
 	const float flOpacity = HitMarkerGetSetting( m_pCvarHitMarkerOpacity, 1.0f, 0.0f, 1.0f );
 	const float flStartScale = HitMarkerGetSetting( m_pCvarHitMarkerStartScale, 0.8f, 0.0f, 4.0f );
@@ -550,8 +552,7 @@ int CHud::Redraw( float flTime, int intermission )
 	const float flFadeInTime = HitMarkerGetSetting( m_pCvarHitMarkerFadeInTime, 0.025f, 0.0f, 2.0f );
 	const float flFadeOutTime = HitMarkerGetSetting( m_pCvarHitMarkerFadeOutTime, 0.28f, 0.0f, 2.0f );
 	const float flAnimationTime = flPopTime + flFadeOutTime;
-	const float flStyleAlpha = ( bHitMarkerSimple || bHeadshot || bKillshot ) ? 1.0f : 0.75f;
-	m_flHitMarkerAlpha = HitMarkerGetAlpha( flHitMarkerAge, flFadeInTime, flPopTime, flFadeOutTime ) * flStyleAlpha * flOpacity;
+	m_flHitMarkerAlpha = HitMarkerGetAlpha( flHitMarkerAge, flFadeInTime, flPopTime, flFadeOutTime ) * flOpacity;
 
 	if( flHitMarkerAge >= flAnimationTime || flHitMarkerAge < 0.0f )
 		m_flHitMarkerTime = -1.0f;
@@ -564,48 +565,18 @@ int CHud::Redraw( float flTime, int intermission )
 		const int centerX = ScreenWidth / 2;
 		const int centerY = ScreenHeight / 2;
 		const float flMarkerScale = HitMarkerGetScale( flHitMarkerAge, flPopTime, flFadeOutTime, flStartScale, flPeakScale, flEndScale );
-		const float flMarkerLength = bHitMarkerSimple ? flSimpleLength : flBaseSize;
 		const int width = Q_max( 1, (int)( flMarkerLength * flMarkerScale + 0.5f ) );
 		const int height = width;
 		const int offset = Q_max( 0, (int)( flBaseGap * flMarkerScale + 0.5f ) );
-		int markerSlot = 0;
-		int marker = -1;
-		int r = 255;
-		int g = 255;
-		int b = 255;
-
-		if( bHitMarkerSimple )
-		{
-			marker = m_HUD_hitmarkerNeutral;
-			if( bHeadshot )
-			{
-				r = 255;
-				g = 153;
-				b = 0;
-			}
-			else
-			{
-				r = 246;
-				g = 0;
-				b = 0;
-			}
-		}
-		else
-		{
-			if( bKillshot )
-				markerSlot = 3;
-			else if( m_iLastHitHpPercent < 33 )
-				markerSlot = 2;
-			else if( m_iLastHitHpPercent < 66 )
-				markerSlot = 1;
-
-			marker = m_HUD_hitmarkers[markerSlot];
-		}
-
-		// Keep a visible fallback if an older game-data install is missing the
-		// neutral asset. The post-build sprite deployment supplies it normally.
-		if( marker < 0 )
-			marker = m_HUD_hitmarkers[markerSlot];
+		const int marker = m_HUD_hitmarker;
+		const int r = HitMarkerGetColor(
+			bHeadshot ? m_pCvarHitMarkerHeadRed : m_pCvarHitMarkerBodyRed,
+			bHeadshot ? 255 : 246 );
+		const int g = HitMarkerGetColor(
+			bHeadshot ? m_pCvarHitMarkerHeadGreen : m_pCvarHitMarkerBodyGreen,
+			bHeadshot ? 153 : 0 );
+		const int b = HitMarkerGetColor(
+			bHeadshot ? m_pCvarHitMarkerHeadBlue : m_pCvarHitMarkerBodyBlue, 0 );
 
 		if( marker >= 0 )
 		{
