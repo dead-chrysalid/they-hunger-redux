@@ -93,6 +93,15 @@ int main( int argc, char** argv )
         std::ofstream file( scenesPath, std::ios::binary | std::ios::trunc );
         file << R"({
   "version": 0,
+  "defaults": {
+    "colorGradeEnabled": true,
+    "colorGradeSaturation": -0.45,
+    "filmGrainEnabled": true,
+    "filmGrainIntensity": 0.5,
+    "dofEnabled": false,
+    "dofFocusDistance": 256,
+    "chromaticAberrationIntensity": 0.1
+  },
   "array": [
     {
       "sceneName":"tone_test",
@@ -112,7 +121,14 @@ int main( int argc, char** argv )
     }
     const auto scenes = RTGL1::json_parser::ReadFileAs< RTGL1::SceneMetaArray >( scenesPath );
     std::filesystem::remove( scenesPath, ignored );
-    if( !scenes || scenes->array.size() != 1 )
+    if( !scenes || !scenes->defaults || scenes->array.size() != 1 )
+        return 1;
+    const auto& defaults = *scenes->defaults;
+    if( !defaults.colorGradeEnabled || !*defaults.colorGradeEnabled ||
+        defaults.colorGradeSaturation != -0.45f || !defaults.filmGrainEnabled ||
+        !*defaults.filmGrainEnabled || defaults.filmGrainIntensity != 0.5f ||
+        !defaults.dofEnabled || *defaults.dofEnabled || defaults.dofFocusDistance != 256.0f ||
+        defaults.chromaticAberrationIntensity != 0.1f )
         return 1;
     const auto& tone = scenes->array.front();
     if( tone.sceneName != "tone_test" || !tone.tonemapDisableEyeAdaptation ||

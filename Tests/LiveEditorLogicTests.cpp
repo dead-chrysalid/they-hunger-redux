@@ -39,6 +39,14 @@ int main()
     assert( IntegerIntensity( 160999.75f ) == 160999.0f );
     assert( IntegerIntensity( -1.0f ) == 0.0f );
 
+    bool directionalSeen = false;
+    assert( AcceptUniqueDirectionalLight( false, directionalSeen ) );
+    assert( !directionalSeen );
+    assert( AcceptUniqueDirectionalLight( true, directionalSeen ) );
+    assert( directionalSeen );
+    assert( !AcceptUniqueDirectionalLight( true, directionalSeen ) );
+    assert( AcceptUniqueDirectionalLight( false, directionalSeen ) );
+
     const auto crosstalk = NormalizeCrosstalk( { 0.375f, 0.5f, 0.25f } );
     assert( std::abs( crosstalk[ 0 ] - 0.75f ) < 0.0001f );
     assert( std::abs( crosstalk[ 1 ] - 1.0f ) < 0.0001f );

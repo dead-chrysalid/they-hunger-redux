@@ -21,6 +21,7 @@
 #pragma once
 
 #include "EffectSimple.h"
+#include "JsonParser.h"
 
 namespace RTGL1
 {
@@ -65,6 +66,115 @@ struct EffectChromaticAberration final : public EffectSimple<EffectChromaticAber
 
         GetPush().intensity = params->intensity;
         return EffectSimple::Setup(args, params->isActive, params->transitionDurationIn, params->transitionDurationOut);
+    }
+};
+
+
+// ------------------ //
+
+
+struct EffectDepthOfField_PushConst
+{
+    float focusDistance;
+    float focusRange;
+    float nearStrength;
+    float farStrength;
+    float maxBlurPixels;
+    float sampleCount;
+};
+
+struct EffectDepthOfField final : public EffectSimple< EffectDepthOfField_PushConst >
+{
+    RTGL1_EFFECT_SIMPLE_INHERIT_CONSTRUCTOR( EffectDepthOfField, "EffectDepthOfField" )
+
+    bool Setup( const CommonnlyUsedEffectArguments& args, const SceneMeta& params )
+    {
+        const bool enabled = params.dofEnabled.value_or( false );
+        const float radius = std::clamp( params.dofMaxBlurPixels.value_or( 12.0f ), 0.0f, 32.0f );
+        if( !enabled || radius <= 0.0f ) return SetupNull();
+
+        GetPush().focusDistance =
+            std::clamp( params.dofFocusDistance.value_or( 256.0f ), 0.001f, 1000000.0f );
+        GetPush().focusRange =
+            std::clamp( params.dofFocusRange.value_or( 128.0f ), 0.001f, 1000000.0f );
+        GetPush().nearStrength =
+            std::clamp( params.dofNearStrength.value_or( 1.0f ), 0.0f, 1.0f );
+        GetPush().farStrength =
+            std::clamp( params.dofFarStrength.value_or( 1.0f ), 0.0f, 1.0f );
+        GetPush().maxBlurPixels = radius;
+        GetPush().sampleCount =
+            std::clamp( params.dofSampleCount.value_or( 16.0f ), 4.0f, 24.0f );
+        return EffectSimple::Setup( args, true, 0.0f, 0.0f );
+    }
+};
+
+
+// ------------------ //
+
+
+struct EffectFilmLook_PushConst
+{
+    uint32_t colorGradeEnabled;
+    uint32_t filmGrainEnabled;
+    float saturation;
+    float vibrance;
+    float temperature;
+    float tint;
+    float redHueCenter;
+    float redHueWidth;
+    float redHueSoftness;
+    float redHueShift;
+    float redSaturation;
+    float redExposure;
+    float redMinSaturation;
+    float redMinLuminance;
+    float redMaxLuminance;
+    float grainIntensity;
+    float grainMean;
+    float grainVariance;
+    float grainSignalToNoise;
+    float grainSize;
+    float grainColorAmount;
+    float grainAnimationSpeed;
+};
+
+struct EffectFilmLook final : public EffectSimple< EffectFilmLook_PushConst >
+{
+    RTGL1_EFFECT_SIMPLE_INHERIT_CONSTRUCTOR( EffectFilmLook, "EffectFilmLook" )
+
+    bool Setup( const CommonnlyUsedEffectArguments& args, const SceneMeta& params )
+    {
+        const bool grade = params.colorGradeEnabled.value_or( false );
+        const bool grain = params.filmGrainEnabled.value_or( false ) &&
+                           params.filmGrainIntensity.value_or( 0.5f ) > 0.0f;
+        if( !grade && !grain ) return SetupNull();
+
+        auto& p = GetPush();
+        p.colorGradeEnabled = grade;
+        p.filmGrainEnabled = grain;
+        p.saturation = std::clamp( params.colorGradeSaturation.value_or( 0.0f ), -1.0f, 1.0f );
+        p.vibrance = std::clamp( params.colorGradeVibrance.value_or( 0.0f ), -1.0f, 1.0f );
+        p.temperature = std::clamp( params.colorGradeTemperature.value_or( 0.0f ), -1.0f, 1.0f );
+        p.tint = std::clamp( params.colorGradeTint.value_or( 0.0f ), -1.0f, 1.0f );
+        p.redHueCenter = params.colorGradeRedHueCenter.value_or( 0.0f ) / 360.0f;
+        p.redHueWidth = std::clamp( params.colorGradeRedHueWidth.value_or( 8.0f ), 0.0f, 180.0f ) / 360.0f;
+        p.redHueSoftness = std::clamp( params.colorGradeRedHueSoftness.value_or( 12.0f ), 0.0f, 180.0f ) / 360.0f;
+        p.redHueShift = std::clamp( params.colorGradeRedHueShift.value_or( 0.0f ), -180.0f, 180.0f ) / 360.0f;
+        p.redSaturation = std::clamp( params.colorGradeRedSaturation.value_or( 0.0f ), -1.0f, 2.0f );
+        p.redExposure = std::clamp( params.colorGradeRedExposure.value_or( 0.0f ), -4.0f, 4.0f );
+        p.redMinSaturation = std::clamp( params.colorGradeRedMinSaturation.value_or( 0.25f ), 0.0f, 1.0f );
+        p.redMinLuminance = std::clamp( params.colorGradeRedMinLuminance.value_or( 0.0f ), 0.0f, 1.0f );
+        p.redMaxLuminance = std::clamp( params.colorGradeRedMaxLuminance.value_or( 1.0f ), 0.0f, 1.0f );
+        if( p.redMinLuminance > p.redMaxLuminance )
+            std::swap( p.redMinLuminance, p.redMaxLuminance );
+        p.grainIntensity = std::clamp( params.filmGrainIntensity.value_or( 0.5f ), 0.0f, 1.0f );
+        p.grainMean = std::clamp( params.filmGrainMean.value_or( 0.5f ), 0.0f, 1.0f );
+        p.grainVariance = std::clamp( params.filmGrainVariance.value_or( 0.5f ), 0.0f, 1.0f );
+        p.grainSignalToNoise = std::clamp( params.filmGrainSignalToNoise.value_or( 6.0f ), 0.0f, 16.0f );
+        p.grainSize = std::clamp( params.filmGrainSize.value_or( 1.0f ), 0.5f, 8.0f );
+        p.grainColorAmount = std::clamp( params.filmGrainColorAmount.value_or( 0.0f ), 0.0f, 1.0f );
+        p.grainAnimationSpeed = std::clamp( params.filmGrainAnimationSpeed.value_or( 1.0f ), 0.0f, 4.0f );
+        return EffectSimple::Setup( args, true, 0.0f, 0.0f );
     }
 };
 

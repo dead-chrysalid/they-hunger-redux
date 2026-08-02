@@ -134,6 +134,8 @@ private:
     uint64_t NewLightId();
     void BeginLightAction();
     void EndLightAction( bool changed, Scene& scene );
+    bool HasDirectionalLight( std::optional< size_t > except = std::nullopt ) const;
+    bool HasValidDirectionalLightSet() const;
     void UndoLights( Scene& scene );
     void RedoLights( Scene& scene );
     void RefreshUnsavedStatus();
@@ -150,7 +152,9 @@ private:
     void DeleteSelectedLight( Scene& scene );
     void PasteSelectedLight( Scene& scene );
 
-    bool SaveSceneField( std::string_view field, std::optional< std::string_view > value );
+    bool SaveSceneField( std::string_view field,
+                         std::optional< std::string_view > value,
+                         bool perScene = true );
     bool SaveTextureField( std::string_view texture,
                            bool perScene,
                            std::string_view field,
@@ -183,6 +187,7 @@ private:
     bool lightsSeeded{};
     bool deferLightSeed{};
     bool needsGltfMirror{};
+    bool lightDataNeedsRepair{};
     bool gltfHasEditorPunctualMirror{};
     bool lightAction{};
     bool normalizeVolumetricOnNextFrame{};
@@ -207,6 +212,8 @@ private:
     SurfaceSelection selectedSurface;
 
     SceneMeta sceneEdit;
+    SceneMeta globalSceneEdit;
+    bool toneEditPerScene{};
     TextureMetaConfig textureEdit;
     std::string selectedTexture;
     bool texturePerScene{ true };

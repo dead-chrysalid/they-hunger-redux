@@ -292,9 +292,40 @@ JSON_TYPE( RTGL1::SceneMeta )
     , "bloomInputThreshold", &T::bloomInputThreshold
     , "bloomEmissionMultiplier", &T::bloomEmissionMultiplier
     , "bloomLensDirtIntensity", &T::bloomLensDirtIntensity
+    , "colorGradeEnabled", &T::colorGradeEnabled
+    , "colorGradeSaturation", &T::colorGradeSaturation
+    , "colorGradeVibrance", &T::colorGradeVibrance
+    , "colorGradeTemperature", &T::colorGradeTemperature
+    , "colorGradeTint", &T::colorGradeTint
+    , "colorGradeRedHueCenter", &T::colorGradeRedHueCenter
+    , "colorGradeRedHueWidth", &T::colorGradeRedHueWidth
+    , "colorGradeRedHueSoftness", &T::colorGradeRedHueSoftness
+    , "colorGradeRedHueShift", &T::colorGradeRedHueShift
+    , "colorGradeRedSaturation", &T::colorGradeRedSaturation
+    , "colorGradeRedExposure", &T::colorGradeRedExposure
+    , "colorGradeRedMinSaturation", &T::colorGradeRedMinSaturation
+    , "colorGradeRedMinLuminance", &T::colorGradeRedMinLuminance
+    , "colorGradeRedMaxLuminance", &T::colorGradeRedMaxLuminance
+    , "filmGrainEnabled", &T::filmGrainEnabled
+    , "filmGrainIntensity", &T::filmGrainIntensity
+    , "filmGrainMean", &T::filmGrainMean
+    , "filmGrainVariance", &T::filmGrainVariance
+    , "filmGrainSignalToNoise", &T::filmGrainSignalToNoise
+    , "filmGrainSize", &T::filmGrainSize
+    , "filmGrainColorAmount", &T::filmGrainColorAmount
+    , "filmGrainAnimationSpeed", &T::filmGrainAnimationSpeed
+    , "dofEnabled", &T::dofEnabled
+    , "dofFocusDistance", &T::dofFocusDistance
+    , "dofFocusRange", &T::dofFocusRange
+    , "dofNearStrength", &T::dofNearStrength
+    , "dofFarStrength", &T::dofFarStrength
+    , "dofMaxBlurPixels", &T::dofMaxBlurPixels
+    , "dofSampleCount", &T::dofSampleCount
+    , "chromaticAberrationIntensity", &T::chromaticAberrationIntensity
 JSON_TYPE_END;
 JSON_TYPE( RTGL1::SceneMetaArray )
-    "array", &T::array
+      "defaults", &T::defaults
+    , "array", &T::array
 JSON_TYPE_END;
 // clang-format on
 

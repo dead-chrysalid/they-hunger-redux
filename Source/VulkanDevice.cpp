@@ -700,6 +700,13 @@ void RTGL1::VulkanDevice::Render( VkCommandBuffer cmd, const RgDrawFrameInfo& dr
         }
 
         const auto& postef = AccessParams< RgDrawFramePostEffectsParams >( drawInfo );
+        const SceneMeta scenePost =
+            sceneMetaManager->Access( sceneImportExport->GetImportMapName() ).value_or( SceneMeta{} );
+
+        if( effectDepthOfField->Setup( args, scenePost ) )
+        {
+            accum = effectDepthOfField->Apply( args, accum );
+        }
 
         if( effectTeleport->Setup( args, postef.pTeleport ) )
         {
@@ -717,7 +724,20 @@ void RTGL1::VulkanDevice::Render( VkCommandBuffer cmd, const RgDrawFrameInfo& dr
         {
             accum = effectHueShift->Apply( args, accum );
         }
-        if( effectChromaticAberration->Setup( args, postef.pChromaticAberration ) )
+        RgPostEffectChromaticAberration chromaticAberrationOverride{};
+        const RgPostEffectChromaticAberration* chromaticAberration =
+            postef.pChromaticAberration;
+        if( scenePost.chromaticAberrationIntensity )
+        {
+            chromaticAberrationOverride = {
+                .isActive = *scenePost.chromaticAberrationIntensity > 0.0f,
+                .transitionDurationIn = 0.0f,
+                .transitionDurationOut = 0.0f,
+                .intensity = std::clamp( *scenePost.chromaticAberrationIntensity, 0.0f, 2.0f ),
+            };
+            chromaticAberration = &chromaticAberrationOverride;
+        }
+        if( effectChromaticAberration->Setup( args, chromaticAberration ) )
         {
             accum = effectChromaticAberration->Apply( args, accum );
         }
@@ -732,6 +752,10 @@ void RTGL1::VulkanDevice::Render( VkCommandBuffer cmd, const RgDrawFrameInfo& dr
         if( effectRadialBlur->Setup( args, postef.pRadialBlur ) )
         {
             accum = effectRadialBlur->Apply( args, accum );
+        }
+        if( effectFilmLook->Setup( args, scenePost ) )
+        {
+            accum = effectFilmLook->Apply( args, accum );
         }
     }
 
