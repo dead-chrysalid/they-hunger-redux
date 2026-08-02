@@ -132,6 +132,8 @@ public:
     bool IsDevMode() const { return devmode != nullptr; }
 
     void EditorSetEnabled( bool enabled );
+    void EditorSetMode( RgEditorMode mode );
+    void EditorSetCvarHost( const RgEditorCvarHost* host );
     bool EditorSubmitInput( const RgEditorInputEvent* event );
     void EditorGetStatus( RgEditorStatus* status ) const;
     void EditorRetrySave();
@@ -209,6 +211,8 @@ private:
     std::shared_ptr< EffectWipe >                effectWipe;
     std::shared_ptr< EffectRadialBlur >          effectRadialBlur;
     std::shared_ptr< EffectChromaticAberration > effectChromaticAberration;
+    std::shared_ptr< EffectDepthOfField >        effectDepthOfField;
+    std::shared_ptr< EffectFilmLook >            effectFilmLook;
     std::shared_ptr< EffectInverseBW >           effectInverseBW;
     std::shared_ptr< EffectHueShift >            effectHueShift;
     std::shared_ptr< EffectDistortedSides >      effectDistortedSides;

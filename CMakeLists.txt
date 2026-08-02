@@ -317,6 +317,13 @@ if (RG_WITH_EDITOR_TESTS)
         target_compile_options(RtglTextureInheritanceTests PRIVATE /UNDEBUG)
     endif()
     add_test(NAME RtglTextureInheritanceTests COMMAND RtglTextureInheritanceTests)
+    add_executable(RtglSceneInheritanceTests Tests/SceneInheritanceTests.cpp)
+    target_include_directories(RtglSceneInheritanceTests PRIVATE Source Include)
+    target_link_libraries(RtglSceneInheritanceTests PRIVATE Vulkan)
+    if (MSVC)
+        target_compile_options(RtglSceneInheritanceTests PRIVATE /UNDEBUG)
+    endif()
+    add_test(NAME RtglSceneInheritanceTests COMMAND RtglSceneInheritanceTests)
     add_executable(RtglEditorGltfParserTests
         Tests/EditorGltfParserTests.cpp
         Source/JsonParser.cpp)

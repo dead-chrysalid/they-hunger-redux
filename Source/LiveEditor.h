@@ -4,6 +4,7 @@
 #pragma once
 
 #include "Common.h"
+#include "CvarEditorLogic.h"
 #include "JsonParser.h"
 #include "LiveEditorLogic.h"
 #include "LiveEditorPersistence.h"
@@ -33,6 +34,8 @@ public:
     LiveEditor& operator=( const LiveEditor& ) = delete;
 
     void SetEnabled( bool enabled, Scene& scene, SceneImportExport& sceneImportExport );
+    void SetMode( RgEditorMode mode, Scene& scene, SceneImportExport& sceneImportExport );
+    void SetCvarHost( const RgEditorCvarHost* host );
     bool SubmitInput( const RgEditorInputEvent& event, Scene& scene );
     void GetStatus( RgEditorStatus& status ) const;
     void RetrySave();
@@ -102,6 +105,8 @@ private:
                         SceneMetaManager& sceneMeta,
                         TextureMetaManager& textureMeta,
                         TextureManager& textureManager );
+    void DrawCvarWorkspace();
+    void CommitCvars();
     void DrawLightPanel( const RgDrawFrameInfo& drawInfo, Scene& scene );
     void DrawAtmospherePanel( SceneMetaManager& manager );
     void DrawTonemappingPanel( const RgDrawFrameInfo& drawInfo,
@@ -129,6 +134,8 @@ private:
     uint64_t NewLightId();
     void BeginLightAction();
     void EndLightAction( bool changed, Scene& scene );
+    bool HasDirectionalLight( std::optional< size_t > except = std::nullopt ) const;
+    bool HasValidDirectionalLightSet() const;
     void UndoLights( Scene& scene );
     void RedoLights( Scene& scene );
     void RefreshUnsavedStatus();
@@ -143,10 +150,11 @@ private:
     void NormalizeVolumetricAfterLoad( Scene& scene );
     void DuplicateSelectedLight( Scene& scene );
     void DeleteSelectedLight( Scene& scene );
-    void CopySelectedLight();
     void PasteSelectedLight( Scene& scene );
 
-    bool SaveSceneField( std::string_view field, std::optional< std::string_view > value );
+    bool SaveSceneField( std::string_view field,
+                         std::optional< std::string_view > value,
+                         bool perScene = true );
     bool SaveTextureField( std::string_view texture,
                            bool perScene,
                            std::string_view field,
@@ -156,8 +164,6 @@ private:
     static std::string SerializePunctualLights( const std::vector< EditableLight >& lights );
     static std::string SerializePunctualLightNode( const EditableLight& light,
                                                    size_t lightIndex );
-    static EditorGltfLight ToEditorGltfLight( const EditableLight& light );
-    static EditableLight FromEditorGltfLight( const EditorGltfLight& light );
     static bool ValidateGltf( const std::filesystem::path& path, std::string& error );
     static bool ValidateScenes( const std::filesystem::path& path, std::string& error );
     static bool ValidateTextures( const std::filesystem::path& path, std::string& error );
@@ -170,6 +176,10 @@ private:
     bool enabled{};
     bool workspaceOpen{};
     bool requestPick{};
+    RgEditorMode editorMode{ RG_EDITOR_MODE_MAP };
+    RgEditorCvarHost cvarHost{};
+    cvar_editor_logic::CommitLatch cvarCommit;
+    char cvarSearch[ 128 ]{};
     live_editor_logic::ModeState mode;
     WorkspaceTab requestedTab{ WorkspaceTab::None };
     WorkspaceTab activeTab{ WorkspaceTab::Lights };
@@ -177,6 +187,7 @@ private:
     bool lightsSeeded{};
     bool deferLightSeed{};
     bool needsGltfMirror{};
+    bool lightDataNeedsRepair{};
     bool gltfHasEditorPunctualMirror{};
     bool lightAction{};
     bool normalizeVolumetricOnNextFrame{};
@@ -201,6 +212,8 @@ private:
     SurfaceSelection selectedSurface;
 
     SceneMeta sceneEdit;
+    SceneMeta globalSceneEdit;
+    bool toneEditPerScene{};
     TextureMetaConfig textureEdit;
     std::string selectedTexture;
     bool texturePerScene{ true };

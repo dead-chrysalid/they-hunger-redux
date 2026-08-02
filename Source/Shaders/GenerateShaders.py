@@ -193,10 +193,6 @@ def main():
             if not isDependentOn:
                 continue
 
-            if ' ' in folder + filename:
-                print("> File \"" + folder + filename + "\" has spaces in its path. Skipping.")
-                continue
-
             lastModifTime = int(pathlib.Path(filename).stat().st_mtime)
 
             isOutdated = filename in cache and lastModifTime != cache[filename]
@@ -226,10 +222,6 @@ def main():
         isShader = any([filename.endswith(ext) for ext in EXTENSIONS])
 
         if not isShader:
-            continue
-
-        if ' ' in filename:
-            print("> File \"" + filename + "\" has spaces in its name. Skipping.")
             continue
 
         targetSpvFile = TARGET_FOLDER_PATH + os.path.basename(filename) + ".spv"
@@ -301,6 +293,9 @@ def main():
         printInPowerShell(msg, color)
     else:
         print(msg)
+
+    if msgErrorCount > 0:
+        raise SystemExit(1)
 
 
 # main

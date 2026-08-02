@@ -265,6 +265,16 @@ RgResult rgEditorSetEnabled( RgInstance instance, RgBool32 enabled )
     return Call( instance, &RTGL1::VulkanDevice::EditorSetEnabled, enabled != 0 );
 }
 
+RgResult rgEditorSetMode( RgInstance instance, RgEditorMode mode )
+{
+    return Call( instance, &RTGL1::VulkanDevice::EditorSetMode, mode );
+}
+
+RgResult rgEditorSetCvarHost( RgInstance instance, const RgEditorCvarHost* pHost )
+{
+    return Call( instance, &RTGL1::VulkanDevice::EditorSetCvarHost, pHost );
+}
+
 RgBool32 rgEditorSubmitInput( RgInstance instance, const RgEditorInputEvent* pEvent )
 {
     return Call( instance, &RTGL1::VulkanDevice::EditorSubmitInput, pEvent ) ? 1u : 0u;

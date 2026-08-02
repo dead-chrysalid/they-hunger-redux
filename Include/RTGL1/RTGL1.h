@@ -1001,7 +1001,46 @@ typedef struct RgEditorStatus
     char     message[ 256 ];
 } RgEditorStatus;
 
+typedef enum RgEditorMode
+{
+    RG_EDITOR_MODE_MAP = 1,
+    RG_EDITOR_MODE_CVARS = 2,
+} RgEditorMode;
+
+typedef enum RgEditorCvarType
+{
+    RG_EDITOR_CVAR_BOOL = 0,
+    RG_EDITOR_CVAR_INT,
+    RG_EDITOR_CVAR_FLOAT,
+} RgEditorCvarType;
+
+typedef struct RgEditorCvarDescriptor
+{
+    const char*      pName;
+    const char*      pLabel;
+    const char*      pCategory;
+    RgEditorCvarType type;
+    float            defaultValue;
+    float            minimum;
+    float            maximum;
+    float            step;
+    const char*      pFormat;
+} RgEditorCvarDescriptor;
+
+typedef struct RgEditorCvarHost
+{
+    void*                         pUserData;
+    const RgEditorCvarDescriptor* pDescriptors;
+    uint32_t                      descriptorCount;
+    RgBool32( RGCONV* pfnGetValue )( void* pUserData, const char* pName, float* pValue );
+    RgBool32( RGCONV* pfnSetValue )( void* pUserData, const char* pName, float value );
+    void( RGCONV* pfnCommit )( void* pUserData );
+} RgEditorCvarHost;
+
 RGAPI RgResult RGCONV rgEditorSetEnabled( RgInstance instance, RgBool32 enabled );
+RGAPI RgResult RGCONV rgEditorSetMode( RgInstance instance, RgEditorMode mode );
+RGAPI RgResult RGCONV rgEditorSetCvarHost( RgInstance instance,
+                                           const RgEditorCvarHost* pHost );
 RGAPI RgBool32 RGCONV rgEditorSubmitInput( RgInstance instance,
                                            const RgEditorInputEvent* pEvent );
 RGAPI RgResult RGCONV rgEditorGetStatus( RgInstance instance, RgEditorStatus* pStatus );

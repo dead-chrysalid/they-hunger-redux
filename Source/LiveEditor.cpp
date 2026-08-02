@@ -19,9 +19,11 @@
 
 #include "cgltf/cgltf.h"
 
+#include <algorithm>
 #include <array>
 #include <charconv>
 #include <chrono>
+#include <cctype>
 #include <cmath>
 #include <cstring>
 #include <limits>
@@ -41,6 +43,35 @@ struct ImGuiContextScope
     }
     ~ImGuiContextScope() { ImGui::SetCurrentContext( previous ); }
 };
+
+bool TextContainsInsensitive( const char* text, const char* filter )
+{
+    if( !filter || !filter[ 0 ] )
+    {
+        return true;
+    }
+    if( !text )
+    {
+        return false;
+    }
+
+    const size_t filterLength = std::strlen( filter );
+    for( const char* start = text; *start; start++ )
+    {
+        size_t i = 0;
+        while( i < filterLength && start[ i ] &&
+               std::tolower( static_cast< unsigned char >( start[ i ] ) ) ==
+                   std::tolower( static_cast< unsigned char >( filter[ i ] ) ) )
+        {
+            i++;
+        }
+        if( i == filterLength )
+        {
+            return true;
+        }
+    }
+    return false;
+}
 
 std::string JsonFloat( float value )
 {
@@ -679,28 +710,39 @@ void RTGL1::LiveEditor::SetEnabled( bool value,
     {
         return;
     }
-    if( !value && lightAction )
+    if( !value && editorMode == RG_EDITOR_MODE_MAP && lightAction )
     {
         EndLightAction( SerializeLights( lights ) != SerializeLights( lightActionStart ), scene );
+    }
+    if( !value && editorMode == RG_EDITOR_MODE_CVARS )
+    {
+        CommitCvars();
     }
     enabled = value;
     requestPick = false;
     selectedLight = -1;
     selectedSurface = {};
     keyDown.fill( false );
-    scene.SetEditorCaptureEnabled( enabled );
+    scene.SetEditorCaptureEnabled( enabled && editorMode == RG_EDITOR_MODE_MAP );
     if( enabled )
     {
-        mode.ResetToEdit();
         workspaceOpen = true;
-        activeTab = WorkspaceTab::Lights;
-        requestedTab = WorkspaceTab::None;
-        defaultEmitterRadius = live_editor_logic::DefaultEmitterRadius(
-            sceneImportExport.GetWorldScale() );
-        lightsSeeded = false;
-        normalizeVolumetricOnNextFrame = true;
-        statusMessage = "RT editor edit mode";
-        sceneImportExport.RequestReimport();
+        if( editorMode == RG_EDITOR_MODE_MAP )
+        {
+            mode.ResetToEdit();
+            activeTab = WorkspaceTab::Lights;
+            requestedTab = WorkspaceTab::None;
+            defaultEmitterRadius = live_editor_logic::DefaultEmitterRadius(
+                sceneImportExport.GetWorldScale() );
+            lightsSeeded = false;
+            normalizeVolumetricOnNextFrame = true;
+            statusMessage = "RT editor edit mode";
+            sceneImportExport.RequestReimport();
+        }
+        else
+        {
+            statusMessage = "Cvar Editor";
+        }
     }
     else
     {
@@ -708,9 +750,54 @@ void RTGL1::LiveEditor::SetEnabled( bool value,
         mode.ResetToEdit();
         lightClipboard.reset();
         normalizeVolumetricOnNextFrame = false;
-        statusMessage = "RT editor disabled";
+        statusMessage = editorMode == RG_EDITOR_MODE_CVARS
+                            ? "Cvar Editor disabled"
+                            : "RT editor disabled";
         scene.SetEditorLights( std::nullopt );
     }
+}
+
+void RTGL1::LiveEditor::SetMode( RgEditorMode value,
+                                Scene& scene,
+                                SceneImportExport& sceneImportExport )
+{
+    if( value != RG_EDITOR_MODE_MAP && value != RG_EDITOR_MODE_CVARS )
+    {
+        return;
+    }
+    if( editorMode == value )
+    {
+        return;
+    }
+
+    const bool wasEnabled = enabled;
+    if( wasEnabled )
+    {
+        SetEnabled( false, scene, sceneImportExport );
+    }
+    editorMode = value;
+    if( wasEnabled )
+    {
+        SetEnabled( true, scene, sceneImportExport );
+    }
+}
+
+void RTGL1::LiveEditor::SetCvarHost( const RgEditorCvarHost* host )
+{
+    cvarHost = host ? *host : RgEditorCvarHost{};
+}
+
+void RTGL1::LiveEditor::CommitCvars()
+{
+    if( !cvarCommit.Consume() )
+    {
+        return;
+    }
+    if( cvarHost.pfnCommit )
+    {
+        cvarHost.pfnCommit( cvarHost.pUserData );
+    }
+    statusMessage = "Cvar changes saved";
 }
 
 bool RTGL1::LiveEditor::SubmitInput( const RgEditorInputEvent& event, Scene& scene )
@@ -721,6 +808,59 @@ bool RTGL1::LiveEditor::SubmitInput( const RgEditorInputEvent& event, Scene& sce
     }
     ImGuiContextScope scope( imguiContext );
     ImGuiIO& io = ImGui::GetIO();
+
+    if( editorMode == RG_EDITOR_MODE_CVARS )
+    {
+        if( event.type == RG_EDITOR_INPUT_KEY )
+        {
+            bool wasDown = false;
+            if( event.key >= 0 && event.key < static_cast< int >( keyDown.size() ) )
+            {
+                wasDown = keyDown[ event.key ];
+                keyDown[ event.key ] = event.down != 0;
+            }
+            const bool pressed = event.down && !wasDown;
+            if( pressed && event.key == 41 )
+            {
+                CommitCvars();
+                enabled = false;
+                workspaceOpen = false;
+                keyDown.fill( false );
+                statusMessage = "Cvar Editor disabled";
+                return true;
+            }
+            if( ImGuiKey key = ToImGuiKey( event.key ); key != ImGuiKey_None )
+            {
+                io.AddKeyEvent( key, event.down != 0 );
+            }
+            io.AddKeyEvent( ImGuiMod_Ctrl, ( event.modifiers & 1 ) != 0 );
+            io.AddKeyEvent( ImGuiMod_Shift, ( event.modifiers & 2 ) != 0 );
+            io.AddKeyEvent( ImGuiMod_Alt, ( event.modifiers & 4 ) != 0 );
+            io.AddKeyEvent( ImGuiMod_Super, ( event.modifiers & 8 ) != 0 );
+        }
+        else if( event.type == RG_EDITOR_INPUT_TEXT )
+        {
+            io.AddInputCharactersUTF8( event.text );
+        }
+        else if( event.type == RG_EDITOR_INPUT_MOUSE_MOVE )
+        {
+            mouseX = event.x;
+            mouseY = event.y;
+            io.AddMousePosEvent( event.x, event.y );
+        }
+        else if( event.type == RG_EDITOR_INPUT_MOUSE_BUTTON )
+        {
+            if( event.button >= 0 && event.button < 5 )
+            {
+                io.AddMouseButtonEvent( event.button, event.down != 0 );
+            }
+        }
+        else if( event.type == RG_EDITOR_INPUT_MOUSE_WHEEL )
+        {
+            io.AddMouseWheelEvent( 0.0f, event.wheel );
+        }
+        return true;
+    }
 
     if( event.type == RG_EDITOR_INPUT_KEY )
     {
@@ -816,7 +956,9 @@ void RTGL1::LiveEditor::GetStatus( RgEditorStatus& status ) const
     status.workspaceOpen = workspaceOpen;
     status.wantsInput = workspaceOpen;
     status.wantsCursor = workspaceOpen;
-    status.hasUnsavedChanges = hasUnsavedChanges;
+    status.hasUnsavedChanges = editorMode == RG_EDITOR_MODE_CVARS
+                                   ? cvarCommit.IsDirty()
+                                   : hasUnsavedChanges;
     status.mapSerial = mapSerial;
     std::snprintf( status.mapName, std::size( status.mapName ), "%s", currentMap.c_str() );
     std::snprintf( status.message, std::size( status.message ), "%s", statusMessage.c_str() );
@@ -844,14 +986,17 @@ void RTGL1::LiveEditor::OnMap( std::string_view mapName,
     lightUndo.clear();
     lightRedo.clear();
     lightsSeeded = false;
+    lightDataNeedsRepair = false;
     normalizeVolumetricOnNextFrame = true;
     lightIdCounter = 1;
     selectedTexture.clear();
     textureEdit = {};
     textureEditPerScene = texturePerScene;
-    sceneEdit = sceneMeta.Access( currentMap ).value_or( SceneMeta{} );
+    sceneEdit = sceneMeta.AccessConfig( currentMap, true ).value_or( SceneMeta{} );
     sceneEdit.sceneName = currentMap;
     sceneMeta.SetLiveOverride( currentMap, sceneEdit );
+    globalSceneEdit = sceneMeta.AccessConfig( currentMap, false ).value_or( SceneMeta{} );
+    sceneMeta.SetLiveOverride( {}, globalSceneEdit, false );
     textureMeta.ClearLiveOverrides();
     defaultEmitterRadius = live_editor_logic::DefaultEmitterRadius(
         sceneImportExport.GetWorldScale() );
@@ -877,7 +1022,9 @@ void RTGL1::LiveEditor::OnMap( std::string_view mapName,
     }
 
     ReadGltfLayout();
-    needsGltfMirror = LoadStoredLights() && !gltfHasEditorPunctualMirror;
+    const bool loadedStoredLights = LoadStoredLights();
+    needsGltfMirror = loadedStoredLights &&
+                      ( !gltfHasEditorPunctualMirror || lightDataNeedsRepair );
     scene.SetEditorCaptureEnabled( enabled );
     if( enabled )
     {
@@ -887,15 +1034,66 @@ void RTGL1::LiveEditor::OnMap( std::string_view mapName,
 
 bool RTGL1::LiveEditor::LoadStoredLights()
 {
+    lightDataNeedsRepair = false;
     if( !gltfDocument ) return false;
     if( auto stored = json_parser::ReadEditorGltf( gltfDocument->Path() );
         stored && stored->rt_suppress_original_lights )
     {
+        bool directionalSeen = false;
         for( const EditorGltfLight& source : stored->rt_editor_lights )
         {
-            lights.push_back( FromEditorGltfLight( source ) );
+            const bool directional = source.type == "directional";
+            if( !live_editor_logic::AcceptUniqueDirectionalLight( directional,
+                                                                   directionalSeen ) )
+            {
+                lightDataNeedsRepair = true;
+                continue;
+            }
+            uint64_t id{};
+            try
+            {
+                id = std::stoull( source.rt_editor_id );
+            }
+            catch( const std::exception& )
+            {
+                id = std::hash< std::string >{}( source.rt_editor_id );
+            }
+            const int type = source.type == "spot" ? 1 : source.type == "directional" ? 2 : 0;
+            const RgFloat3D position{ RG_ACCESS_VEC3( source.position ) };
+            const RgFloat3D direction =
+                Utils::SafeNormalize( { RG_ACCESS_VEC3( source.direction ) }, { 0, 0, -1 } );
+            GenericLight value = MakeLight( type,
+                                            id,
+                                            position,
+                                            direction,
+                                            Utils::PackColor( source.color[ 0 ],
+                                                              source.color[ 1 ],
+                                                              source.color[ 2 ],
+                                                              255 ),
+                                            source.intensity,
+                                            { .exists = true,
+                                              .lightstyle = source.lightstyle,
+                                              .isVolumetric = source.isVolumetric } );
+            if( auto point = std::get_if< RgSphericalLightUploadInfo >( &value ) )
+                point->radius = source.rt_source_radius;
+            if( auto spot = std::get_if< RgSpotLightUploadInfo >( &value ) )
+            {
+                spot->radius = source.rt_source_radius;
+                spot->angleInner = source.innerConeAngle;
+                spot->angleOuter = source.outerConeAngle;
+            }
+            if( auto sun = std::get_if< RgDirectionalLightUploadInfo >( &value ) )
+                sun->angularDiameterDegrees = source.rt_angular_diameter_degrees;
+            lights.push_back( { .id = source.rt_editor_id,
+                                .name = source.name,
+                                .value = value,
+                                .nodePosition = position } );
         }
         lightsSeeded = true;
+        if( lightDataNeedsRepair )
+        {
+            statusMessage = "Ignored an extra Sun in the saved map lights; open the editor to repair the glTF";
+        }
         return true;
     }
     return false;
@@ -974,9 +1172,11 @@ void RTGL1::LiveEditor::PollExternalChanges( SceneImportExport& sceneImportExpor
     {
         sceneMeta.ClearLiveOverrides();
         sceneMeta.OnFileChanged( FileType::JSON, sceneMeta.GetPath() );
-        sceneEdit = sceneMeta.Access( currentMap ).value_or( SceneMeta{} );
+        sceneEdit = sceneMeta.AccessConfig( currentMap, true ).value_or( SceneMeta{} );
         sceneEdit.sceneName = currentMap;
         sceneMeta.SetLiveOverride( currentMap, sceneEdit );
+        globalSceneEdit = sceneMeta.AccessConfig( currentMap, false ).value_or( SceneMeta{} );
+        sceneMeta.SetLiveOverride( {}, globalSceneEdit, false );
         statusMessage = "Reloaded externally changed scenes.json";
     }
     if( globalReloaded || mapTexturesReloaded )
@@ -1001,7 +1201,8 @@ void RTGL1::LiveEditor::PollExternalChanges( SceneImportExport& sceneImportExpor
         normalizeVolumetricOnNextFrame = true;
         ReadGltfLayout();
         const bool loadedStoredLights = LoadStoredLights();
-        needsGltfMirror = loadedStoredLights && !gltfHasEditorPunctualMirror;
+        needsGltfMirror = loadedStoredLights &&
+                          ( !gltfHasEditorPunctualMirror || lightDataNeedsRepair );
         if( !loadedStoredLights ) deferLightSeed = true;
         sceneImportExport.RequestReimport();
         statusMessage = "Reloaded externally changed map glTF";
@@ -1030,9 +1231,11 @@ void RTGL1::LiveEditor::DiscardConflictsAndReload( SceneImportExport& sceneImpor
 
     sceneMeta.ClearLiveOverrides();
     sceneMeta.OnFileChanged( FileType::JSON, sceneMeta.GetPath() );
-    sceneEdit = sceneMeta.Access( currentMap ).value_or( SceneMeta{} );
+    sceneEdit = sceneMeta.AccessConfig( currentMap, true ).value_or( SceneMeta{} );
     sceneEdit.sceneName = currentMap;
     sceneMeta.SetLiveOverride( currentMap, sceneEdit );
+    globalSceneEdit = sceneMeta.AccessConfig( currentMap, false ).value_or( SceneMeta{} );
+    sceneMeta.SetLiveOverride( {}, globalSceneEdit, false );
     textureMeta.ClearLiveOverrides();
     textureMeta.RereadFromFiles( std::string_view( currentMap ) );
     if( !selectedTexture.empty() )
@@ -1048,7 +1251,8 @@ void RTGL1::LiveEditor::DiscardConflictsAndReload( SceneImportExport& sceneImpor
     normalizeVolumetricOnNextFrame = true;
     ReadGltfLayout();
     const bool loadedStoredLights = LoadStoredLights();
-    needsGltfMirror = loadedStoredLights && !gltfHasEditorPunctualMirror;
+    needsGltfMirror = loadedStoredLights &&
+                      ( !gltfHasEditorPunctualMirror || lightDataNeedsRepair );
     if( !loadedStoredLights ) deferLightSeed = true;
     sceneImportExport.RequestReimport();
     statusMessage = "Discarded the conflicting editor action and reloaded external files";
@@ -1068,13 +1272,20 @@ void RTGL1::LiveEditor::SeedLights( const Scene& scene )
         {
             continue;
         }
+        const bool directional =
+            std::holds_alternative< RgDirectionalLightUploadInfo >( value );
+        const bool spot = std::holds_alternative< RgSpotLightUploadInfo >( value );
+        const std::string name = directional ? "Sun"
+                                 : spot      ? "Spot " + std::to_string( index )
+                                             : "Point " + std::to_string( index );
         EditableLight editable{
             .id = std::to_string( LightId( value ) ),
-            .name = "Light " + std::to_string( index++ ),
+            .name = name,
             .value = value,
             .nodePosition = LightPosition( value, {} ),
         };
         lights.push_back( std::move( editable ) );
+        index++;
     }
     lightsSeeded = true;
     normalizeVolumetricOnNextFrame = true;
@@ -1191,7 +1402,7 @@ void RTGL1::LiveEditor::PickAtCursor( const RgDrawFrameInfo& drawInfo, const Sce
     selectedLight = -1;
     if( selectedSurface.valid )
     {
-        selectedTexture = CanonicalTextureRuleName( selectedSurface.textureName );
+        selectedTexture = selectedSurface.textureName;
         requestedTab = WorkspaceTab::Surface;
     }
 }
@@ -1211,40 +1422,51 @@ void RTGL1::LiveEditor::Draw( const RgDrawFrameInfo& drawInfo,
 #ifndef RG_USE_IMGUI
     return;
 #else
-    OnMap( sceneImportExport.GetImportMapName(),
-           scene,
-           sceneImportExport,
-           sceneMeta,
-           textureMeta );
+    if( editorMode == RG_EDITOR_MODE_MAP )
+    {
+        OnMap( sceneImportExport.GetImportMapName(),
+               scene,
+               sceneImportExport,
+               sceneMeta,
+               textureMeta );
+    }
+    else if( currentMap != sceneImportExport.GetImportMapName() )
+    {
+        currentMap = sceneImportExport.GetImportMapName();
+        mapSerial++;
+    }
     if( !enabled || !imguiContext )
     {
         return;
     }
 
-    PollExternalChanges( sceneImportExport, sceneMeta, textureMeta );
-    RefreshUnsavedStatus();
-    if( deferLightSeed )
+    if( editorMode == RG_EDITOR_MODE_MAP )
     {
-        deferLightSeed = false;
-    }
-    else
-    {
-        SeedLights( scene );
-        if( normalizeVolumetricOnNextFrame && lightsSeeded && !lightAction )
+        PollExternalChanges( sceneImportExport, sceneMeta, textureMeta );
+        RefreshUnsavedStatus();
+        if( deferLightSeed )
         {
-            NormalizeVolumetricAfterLoad( scene );
+            deferLightSeed = false;
         }
-        ApplyLights( scene );
-    }
-    if( needsGltfMirror && lightsSeeded && gltfDocument && !lightAction )
-    {
-        // Older editor builds stored only the RT-specific authoritative extras.
-        // Migrate them on first editor entry so existing work becomes visible to
-        // Blender without requiring a meaningless nudge to one of the fields.
-        needsGltfMirror = false;
-        gltfDocument->BeginAction();
-        if( SaveLights() )
-            statusMessage = "Migrated existing lights to standard glTF and saved";
+        else
+        {
+            SeedLights( scene );
+            if( normalizeVolumetricOnNextFrame && lightsSeeded && !lightAction )
+            {
+                NormalizeVolumetricAfterLoad( scene );
+            }
+            ApplyLights( scene );
+        }
+        if( needsGltfMirror && lightsSeeded && gltfDocument && !lightAction )
+        {
+            // Older editor builds stored only the RT-specific authoritative extras.
+            // Migrate them on first editor entry so existing work becomes visible to
+            // Blender without requiring a meaningless nudge to one of the fields.
+            needsGltfMirror = false;
+            gltfDocument->BeginAction();
+            if( SaveLights() )
+                statusMessage = "Migrated existing lights to standard glTF and saved";
+        }
     }
     ImGuiContextScope scope( imguiContext );
     ImGuiIO& io = ImGui::GetIO();
@@ -1256,14 +1478,21 @@ void RTGL1::LiveEditor::Draw( const RgDrawFrameInfo& drawInfo,
 
     if( workspaceOpen )
     {
-        DrawWorkspace( drawInfo,
-                       scene,
-                       sceneImportExport,
-                       sceneMeta,
-                       textureMeta,
-                       textureManager );
+        if( editorMode == RG_EDITOR_MODE_CVARS )
+        {
+            DrawCvarWorkspace();
+        }
+        else
+        {
+            DrawWorkspace( drawInfo,
+                           scene,
+                           sceneImportExport,
+                           sceneMeta,
+                           textureMeta,
+                           textureManager );
+        }
     }
-    if( requestPick )
+    if( editorMode == RG_EDITOR_MODE_MAP && requestPick )
     {
         if( !io.WantCaptureMouse && !ImGuizmo::IsOver() && !ImGuizmo::IsUsing() )
         {
@@ -1274,12 +1503,18 @@ void RTGL1::LiveEditor::Draw( const RgDrawFrameInfo& drawInfo,
             requestPick = false;
         }
     }
-    DrawReticleAndGlyphs( drawInfo );
+    if( editorMode == RG_EDITOR_MODE_MAP )
+    {
+        DrawReticleAndGlyphs( drawInfo );
+    }
 
     ImGui::Render();
     RenderImGui( frameIndex, materialCmd, textureManager, rasterizer );
 
-    RefreshUnsavedStatus();
+    if( editorMode == RG_EDITOR_MODE_MAP )
+    {
+        RefreshUnsavedStatus();
+    }
 #endif
 }
 
@@ -1401,6 +1636,214 @@ void RTGL1::LiveEditor::DrawWorkspace( const RgDrawFrameInfo& drawInfo,
     ImGui::End();
 }
 
+void RTGL1::LiveEditor::DrawCvarWorkspace()
+{
+    ImGui::SetNextWindowSize( ImVec2( 560, 720 ), ImGuiCond_FirstUseEver );
+    ImGui::SetNextWindowPos( ImVec2( 16, 16 ), ImGuiCond_FirstUseEver );
+    bool open = true;
+    if( !ImGui::Begin( "Cvar Editor", &open, ImGuiWindowFlags_MenuBar ) )
+    {
+        ImGui::End();
+        if( !open )
+        {
+            CommitCvars();
+            enabled = false;
+            workspaceOpen = false;
+            keyDown.fill( false );
+            statusMessage = "Cvar Editor disabled";
+        }
+        return;
+    }
+
+    if( ImGui::BeginMenuBar() )
+    {
+        ImGui::TextUnformatted( currentMap.c_str() );
+        ImGui::Separator();
+        ImGui::TextColored( cvarCommit.IsDirty() ? ImVec4( 1, 0.65f, 0.2f, 1 )
+                                      : ImVec4( 0.45f, 1, 0.45f, 1 ),
+                            cvarCommit.IsDirty() ? "Editing" : "Saved" );
+        ImGui::EndMenuBar();
+    }
+
+    ImGui::SetNextItemWidth( -FLT_MIN );
+    ImGui::InputTextWithHint(
+        "##cvar-filter", "Filter by label, category, or cvar name",
+        cvarSearch, std::size( cvarSearch ) );
+    ImGui::Separator();
+
+    if( !cvarHost.pDescriptors || cvarHost.descriptorCount == 0 ||
+        !cvarHost.pfnGetValue || !cvarHost.pfnSetValue )
+    {
+        ImGui::TextWrapped( "No cvar controls are available from the active host." );
+    }
+    else
+    {
+        const char* activeCategory = nullptr;
+        bool categoryOpen = false;
+        for( uint32_t i = 0; i < cvarHost.descriptorCount; i++ )
+        {
+            const RgEditorCvarDescriptor& descriptor = cvarHost.pDescriptors[ i ];
+            if( !cvar_editor_logic::IsValidDescriptor( descriptor ) )
+            {
+                continue;
+            }
+            const bool matches =
+                TextContainsInsensitive( descriptor.pName, cvarSearch ) ||
+                TextContainsInsensitive( descriptor.pLabel, cvarSearch ) ||
+                TextContainsInsensitive( descriptor.pCategory, cvarSearch );
+            if( !matches )
+            {
+                continue;
+            }
+
+            if( !activeCategory || std::strcmp( activeCategory, descriptor.pCategory ) != 0 )
+            {
+                activeCategory = descriptor.pCategory;
+                categoryOpen = ImGui::CollapsingHeader(
+                    activeCategory ? activeCategory : "Other",
+                    cvarSearch[ 0 ] ? ImGuiTreeNodeFlags_DefaultOpen : ImGuiTreeNodeFlags_None );
+            }
+            if( !categoryOpen )
+            {
+                continue;
+            }
+
+            float value = 0.0f;
+            const bool available =
+                cvarHost.pfnGetValue(
+                    cvarHost.pUserData, descriptor.pName, &value ) != 0;
+            bool changed = false;
+            bool editFinished = false;
+
+            ImGui::PushID( descriptor.pName );
+            ImGui::BeginDisabled( !available );
+            ImGui::SetNextItemWidth( 260.0f );
+            if( descriptor.type == RG_EDITOR_CVAR_BOOL )
+            {
+                bool enabledValue = value > 0.5f;
+                changed = ImGui::Checkbox( descriptor.pLabel, &enabledValue );
+                value = enabledValue ? 1.0f : 0.0f;
+                editFinished = changed;
+            }
+            else if( cvar_editor_logic::IsFontSizeDescriptor( descriptor ) )
+            {
+                int integerValue = cvar_editor_logic::NormalizeFontSize(
+                    static_cast< int >( std::lround( value ) ) );
+                int selectedIndex = 0;
+                for( int option = 0;
+                     option < cvar_editor_logic::FontSizeOptionCount();
+                     option++ )
+                {
+                    if( cvar_editor_logic::FontSizeOptionAt( option ) == integerValue )
+                    {
+                        selectedIndex = option;
+                        break;
+                    }
+                }
+                if( ImGui::BeginCombo( descriptor.pLabel,
+                     cvar_editor_logic::FontSizeOptionLabelAt( selectedIndex ) ) )
+                {
+                    for( int option = 0;
+                         option < cvar_editor_logic::FontSizeOptionCount();
+                         option++ )
+                    {
+                        const bool selected = option == selectedIndex;
+                        if( ImGui::Selectable(
+                            cvar_editor_logic::FontSizeOptionLabelAt( option ), selected ) )
+                        {
+                            integerValue = cvar_editor_logic::FontSizeOptionAt( option );
+                            changed = true;
+                        }
+                        if( selected )
+                        {
+                            ImGui::SetItemDefaultFocus();
+                        }
+                    }
+                    ImGui::EndCombo();
+                }
+                value = static_cast< float >( integerValue );
+                editFinished = changed;
+            }
+            else if( descriptor.type == RG_EDITOR_CVAR_INT )
+            {
+                int integerValue = static_cast< int >( std::lround( value ) );
+                changed = ImGui::DragInt(
+                    descriptor.pLabel,
+                    &integerValue,
+                    descriptor.step,
+                    static_cast< int >( std::lround( descriptor.minimum ) ),
+                    static_cast< int >( std::lround( descriptor.maximum ) ),
+                    descriptor.pFormat ? descriptor.pFormat : "%d" );
+                value = static_cast< float >( integerValue );
+                editFinished = ImGui::IsItemDeactivatedAfterEdit();
+            }
+            else
+            {
+                changed = ImGui::DragFloat(
+                    descriptor.pLabel,
+                    &value,
+                    descriptor.step,
+                    descriptor.minimum,
+                    descriptor.maximum,
+                    descriptor.pFormat ? descriptor.pFormat : "%.3f" );
+                editFinished = ImGui::IsItemDeactivatedAfterEdit();
+            }
+            if( ImGui::IsItemHovered() )
+            {
+                ImGui::SetTooltip( "%s", descriptor.pName );
+            }
+            ImGui::SameLine();
+            const bool reset = ImGui::SmallButton( "Reset" );
+            ImGui::EndDisabled();
+
+            if( !available )
+            {
+                ImGui::SameLine();
+                ImGui::TextDisabled( "Unavailable" );
+            }
+            else if( changed )
+            {
+                value = cvar_editor_logic::NormalizeValue( descriptor, value );
+                if( cvarHost.pfnSetValue(
+                        cvarHost.pUserData, descriptor.pName, value ) )
+                {
+                    cvarCommit.MarkDirty();
+                }
+            }
+
+            if( available && reset )
+            {
+                const float resetValue = cvar_editor_logic::ResetValue( descriptor );
+                if( cvarHost.pfnSetValue(
+                        cvarHost.pUserData, descriptor.pName, resetValue ) )
+                {
+                    cvarCommit.MarkDirty();
+                    editFinished = true;
+                }
+            }
+            if( editFinished )
+            {
+                CommitCvars();
+            }
+            ImGui::PopID();
+        }
+    }
+
+    ImGui::Separator();
+    ImGui::TextDisabled(
+        "Drag to tune live. Font sizes use pickers. F9 or Escape closes." );
+    ImGui::End();
+
+    if( !open )
+    {
+        CommitCvars();
+        enabled = false;
+        workspaceOpen = false;
+        keyDown.fill( false );
+        statusMessage = "Cvar Editor disabled";
+    }
+}
+
 void RTGL1::LiveEditor::BeginLightAction()
 {
     if( lightAction )
@@ -1431,10 +1874,43 @@ void RTGL1::LiveEditor::EndLightAction( bool changed, Scene& scene )
         }
         return;
     }
+    if( !HasValidDirectionalLightSet() )
+    {
+        lights = std::move( lightActionStart );
+        selectedLight = std::min( selectedLight, static_cast< int >( lights.size() ) - 1 );
+        if( gltfDocument ) gltfDocument->CancelAction();
+        ApplyLights( scene );
+        statusMessage = "A map can only contain one Sun; the existing Sun was kept";
+        return;
+    }
     lightUndo.push_back( std::move( lightActionStart ) );
     lightRedo.clear();
     ApplyLights( scene );
     SaveLights();
+}
+
+bool RTGL1::LiveEditor::HasDirectionalLight( std::optional< size_t > except ) const
+{
+    for( size_t i = 0; i < lights.size(); i++ )
+    {
+        if( except && i == *except ) continue;
+        if( std::holds_alternative< RgDirectionalLightUploadInfo >( lights[ i ].value ) )
+            return true;
+    }
+    return false;
+}
+
+bool RTGL1::LiveEditor::HasValidDirectionalLightSet() const
+{
+    bool directionalSeen = false;
+    for( const EditableLight& light : lights )
+    {
+        const bool directional =
+            std::holds_alternative< RgDirectionalLightUploadInfo >( light.value );
+        if( !live_editor_logic::AcceptUniqueDirectionalLight( directional, directionalSeen ) )
+            return false;
+    }
+    return true;
 }
 
 void RTGL1::LiveEditor::RefreshUnsavedStatus()
@@ -1621,47 +2097,11 @@ void RTGL1::LiveEditor::DeleteSelectedLight( Scene& scene )
     ShowVolumetricChange( previousVolumetric );
 }
 
-void RTGL1::LiveEditor::CopySelectedLight()
-{
-    if( selectedLight < 0 || selectedLight >= static_cast< int >( lights.size() ) )
-        return;
-
-    lightClipboard = lights[ selectedLight ];
-    const std::string serialized =
-        json_parser::MakeEditorLightClipboard( ToEditorGltfLight( *lightClipboard ) );
-    if( serialized.empty() )
-    {
-        statusMessage = "Failed to serialize copied light";
-        return;
-    }
-
-    ImGui::SetClipboardText( serialized.c_str() );
-    statusMessage = "Copied light to clipboard: " + lightClipboard->name;
-}
-
 void RTGL1::LiveEditor::PasteSelectedLight( Scene& scene )
 {
-    if( selectedLight < 0 || selectedLight >= static_cast< int >( lights.size() ) )
+    if( !lightClipboard || selectedLight < 0 ||
+        selectedLight >= static_cast< int >( lights.size() ) )
     {
-        return;
-    }
-
-    if( const char* clipboardText = ImGui::GetClipboardText();
-        clipboardText && clipboardText[ 0 ] != '\0' )
-    {
-        if( auto copied = json_parser::ReadEditorLightClipboard( clipboardText ) )
-        {
-            lightClipboard = FromEditorGltfLight( *copied );
-        }
-        else
-        {
-            statusMessage = "Clipboard does not contain an RT editor light";
-            return;
-        }
-    }
-    else if( !lightClipboard )
-    {
-        statusMessage = "No copied light available";
         return;
     }
 
@@ -1700,9 +2140,11 @@ void RTGL1::LiveEditor::UndoSceneSettings( SceneMetaManager& manager, bool redo 
     {
         manager.ClearLiveOverrides();
         manager.OnFileChanged( FileType::JSON, manager.GetPath() );
-        sceneEdit = manager.Access( currentMap ).value_or( SceneMeta{} );
+        sceneEdit = manager.AccessConfig( currentMap, true ).value_or( SceneMeta{} );
         sceneEdit.sceneName = currentMap;
         manager.SetLiveOverride( currentMap, sceneEdit );
+        globalSceneEdit = manager.AccessConfig( currentMap, false ).value_or( SceneMeta{} );
+        manager.SetLiveOverride( {}, globalSceneEdit, false );
         statusMessage = redo ? "Redid scene settings action and saved"
                              : "Undid scene settings action and saved";
     }
@@ -1778,7 +2220,8 @@ void RTGL1::LiveEditor::HandleHotkeys( Scene& scene,
     if( control && ImGui::IsKeyPressed( ImGuiKey_C, false ) && selectedLight >= 0 &&
         selectedLight < static_cast< int >( lights.size() ) )
     {
-        CopySelectedLight();
+        lightClipboard = lights[ selectedLight ];
+        statusMessage = "Copied light: " + lights[ selectedLight ].name;
     }
     if( control && ImGui::IsKeyPressed( ImGuiKey_V, false ) )
     {
@@ -1862,6 +2305,8 @@ void RTGL1::LiveEditor::DrawLightPanel( const RgDrawFrameInfo& drawInfo, Scene& 
         ShowVolumetricChange( previousVolumetric );
     }
     ImGui::SameLine();
+    const bool hasSun = HasDirectionalLight();
+    ImGui::BeginDisabled( hasSun );
     if( ImGui::Button( "Create sun" ) )
     {
         const std::string previousVolumetric = DescribeVolumetricSource();
@@ -1882,6 +2327,9 @@ void RTGL1::LiveEditor::DrawLightPanel( const RgDrawFrameInfo& drawInfo, Scene& 
         EndLightAction( true, scene );
         ShowVolumetricChange( previousVolumetric );
     }
+    if( hasSun && ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
+        ImGui::SetTooltip( "This map already has a Sun" );
+    ImGui::EndDisabled();
 
     ImGui::BeginChild( "LightList", ImVec2( 0, 150 ), true );
     ImGuiListClipper lightClipper;
@@ -2159,13 +2607,17 @@ void RTGL1::LiveEditor::DrawLightPanel( const RgDrawFrameInfo& drawInfo, Scene& 
 }
 
 bool RTGL1::LiveEditor::SaveSceneField( std::string_view field,
-                                        std::optional< std::string_view > value )
+                                        std::optional< std::string_view > value,
+                                        bool perScene )
 {
     if( !scenesDocument ) return false;
     if( !scenesDocument->IsInAction() ) scenesDocument->BeginAction();
     std::string error;
-    if( !scenesDocument->SetArrayObjectField(
-            "array", "sceneName", currentMap, field, value, error ) ||
+    const bool changed = perScene
+        ? scenesDocument->SetArrayObjectField(
+              "array", "sceneName", currentMap, field, value, error )
+        : scenesDocument->SetRootObjectField( "defaults", field, value, error );
+    if( !changed ||
         !scenesDocument->EndActionAndSave( ValidateScenes, error ) )
     {
         statusMessage = error;
@@ -2181,9 +2633,11 @@ void RTGL1::LiveEditor::DrawAtmospherePanel( SceneMetaManager& manager )
     auto reloadEditorValue = [ & ] {
         manager.ClearLiveOverrides();
         manager.OnFileChanged( FileType::JSON, manager.GetPath() );
-        sceneEdit = manager.Access( currentMap ).value_or( SceneMeta{} );
+        sceneEdit = manager.AccessConfig( currentMap, true ).value_or( SceneMeta{} );
         sceneEdit.sceneName = currentMap;
         manager.SetLiveOverride( currentMap, sceneEdit );
+        globalSceneEdit = manager.AccessConfig( currentMap, false ).value_or( SceneMeta{} );
+        manager.SetLiveOverride( {}, globalSceneEdit, false );
     };
     if( scenesDocument )
     {
@@ -2292,15 +2746,49 @@ void RTGL1::LiveEditor::DrawTonemappingPanel( const RgDrawFrameInfo& drawInfo,
 {
     const auto& tonemapping = AccessParams< RgDrawFrameTonemappingParams >( drawInfo );
     const auto& bloom = AccessParams< RgDrawFrameBloomParams >( drawInfo );
+    const auto& postEffects = AccessParams< RgDrawFramePostEffectsParams >( drawInfo );
     const auto asArray = []( const RgFloat3D& value ) {
         return std::array{ value.data[ 0 ], value.data[ 1 ], value.data[ 2 ] };
     };
     auto reloadEditorValue = [ & ] {
         manager.ClearLiveOverrides();
         manager.OnFileChanged( FileType::JSON, manager.GetPath() );
-        sceneEdit = manager.Access( currentMap ).value_or( SceneMeta{} );
+        sceneEdit = manager.AccessConfig( currentMap, true ).value_or( SceneMeta{} );
         sceneEdit.sceneName = currentMap;
         manager.SetLiveOverride( currentMap, sceneEdit );
+        globalSceneEdit = manager.AccessConfig( currentMap, false ).value_or( SceneMeta{} );
+        manager.SetLiveOverride( {}, globalSceneEdit, false );
+    };
+
+    const char* scopes[] = { "Global defaults", "Current map override" };
+    int scope = toneEditPerScene ? 1 : 0;
+    if( ImGui::Combo( "Values", &scope, scopes, int( std::size( scopes ) ) ) )
+        toneEditPerScene = scope == 1;
+
+    SceneMeta& toneEdit = toneEditPerScene ? sceneEdit : globalSceneEdit;
+    const SceneMeta inherited = toneEditPerScene
+        ? manager.AccessConfig( currentMap, false ).value_or( SceneMeta{} )
+        : SceneMeta{};
+    auto preview = [ & ] {
+        manager.SetLiveOverride( toneEditPerScene ? currentMap : std::string{},
+                                 toneEdit,
+                                 toneEditPerScene );
+    };
+    auto inheritedBool = [ & ]( std::optional< bool > SceneMeta::* field,
+                                bool rendererDefault ) {
+        const auto& value = inherited.*field;
+        return toneEditPerScene && value ? *value : rendererDefault;
+    };
+    auto inheritedFloat = [ & ]( std::optional< float > SceneMeta::* field,
+                                 float rendererDefault ) {
+        const auto& value = inherited.*field;
+        return toneEditPerScene && value ? *value : rendererDefault;
+    };
+    auto inheritedVector = [ & ](
+                               std::optional< std::array< float, 3 > > SceneMeta::* field,
+                               std::array< float, 3 > rendererDefault ) {
+        const auto& value = inherited.*field;
+        return toneEditPerScene && value ? *value : rendererDefault;
     };
     if( scenesDocument )
     {
@@ -2340,10 +2828,11 @@ void RTGL1::LiveEditor::DrawTonemappingPanel( const RgDrawFrameInfo& drawInfo,
         if( ImGui::Checkbox( "Used", &used ) )
         {
             value = used ? std::optional< bool >( defaultValue ) : std::nullopt;
-            manager.SetLiveOverride( currentMap, sceneEdit );
+            preview();
             const std::string json = value ? ( *value ? "true" : "false" ) : "";
             SaveSceneField( field,
-                            value ? std::optional< std::string_view >( json ) : std::nullopt );
+                            value ? std::optional< std::string_view >( json ) : std::nullopt,
+                            toneEditPerScene );
         }
         ImGui::SameLine();
         ImGui::BeginDisabled( !used );
@@ -2351,8 +2840,8 @@ void RTGL1::LiveEditor::DrawTonemappingPanel( const RgDrawFrameInfo& drawInfo,
         if( ImGui::Checkbox( label, &edit ) )
         {
             value = edit;
-            manager.SetLiveOverride( currentMap, sceneEdit );
-            SaveSceneField( field, edit ? "true" : "false" );
+            preview();
+            SaveSceneField( field, edit ? "true" : "false", toneEditPerScene );
         }
         if( ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
             ImGui::SetTooltip( "%s", tooltip );
@@ -2374,10 +2863,11 @@ void RTGL1::LiveEditor::DrawTonemappingPanel( const RgDrawFrameInfo& drawInfo,
                                                                minimum,
                                                                maximum ) )
                          : std::nullopt;
-            manager.SetLiveOverride( currentMap, sceneEdit );
+            preview();
             const std::string json = value ? JsonFloat( *value ) : std::string{};
             SaveSceneField( field,
-                            value ? std::optional< std::string_view >( json ) : std::nullopt );
+                            value ? std::optional< std::string_view >( json ) : std::nullopt,
+                            toneEditPerScene );
         }
         ImGui::SameLine();
         ImGui::BeginDisabled( !used );
@@ -2390,14 +2880,14 @@ void RTGL1::LiveEditor::DrawTonemappingPanel( const RgDrawFrameInfo& drawInfo,
         {
             if( ImGui::IsItemActivated() && scenesDocument ) scenesDocument->BeginAction();
             value = std::clamp( edit, minimum, maximum );
-            manager.SetLiveOverride( currentMap, sceneEdit );
+            preview();
         }
         if( ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
             ImGui::SetTooltip( "%s", tooltip );
         if( ImGui::IsItemDeactivatedAfterEdit() && value )
         {
             const std::string json = JsonFloat( *value );
-            SaveSceneField( field, json );
+            SaveSceneField( field, json, toneEditPerScene );
         }
         ImGui::EndDisabled();
         ImGui::PopID();
@@ -2415,10 +2905,11 @@ void RTGL1::LiveEditor::DrawTonemappingPanel( const RgDrawFrameInfo& drawInfo,
         if( ImGui::Checkbox( "Used", &used ) )
         {
             value = used ? std::optional( defaultValue ) : std::nullopt;
-            manager.SetLiveOverride( currentMap, sceneEdit );
+            preview();
             const std::string json = value ? JsonArray( *value ) : std::string{};
             SaveSceneField( field,
-                            value ? std::optional< std::string_view >( json ) : std::nullopt );
+                            value ? std::optional< std::string_view >( json ) : std::nullopt,
+                            toneEditPerScene );
         }
         ImGui::SameLine();
         ImGui::BeginDisabled( !used );
@@ -2430,47 +2921,51 @@ void RTGL1::LiveEditor::DrawTonemappingPanel( const RgDrawFrameInfo& drawInfo,
             if( normalizeCrosstalk )
                 edit = live_editor_logic::NormalizeCrosstalk( edit );
             value = edit;
-            manager.SetLiveOverride( currentMap, sceneEdit );
+            preview();
         }
         if( ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
             ImGui::SetTooltip( "%s", tooltip );
         if( ImGui::IsItemDeactivatedAfterEdit() && value )
         {
             const std::string json = JsonArray( *value );
-            SaveSceneField( field, json );
+            SaveSceneField( field, json, toneEditPerScene );
         }
         ImGui::EndDisabled();
         ImGui::PopID();
     };
 
-    ImGui::TextWrapped( "Unused values inherit the current renderer cvars. Changes preview live and save when an interaction ends." );
+    ImGui::TextWrapped( toneEditPerScene
+        ? "Unused map values inherit global defaults, then renderer values. Changes preview live and save when an interaction ends."
+        : "Unused global values inherit renderer values. Changes preview live and save when an interaction ends." );
 
     if( ImGui::CollapsingHeader( "Exposure", ImGuiTreeNodeFlags_DefaultOpen ) )
     {
         optionalBool(
             "Freeze eye adaptation",
             "tonemapDisableEyeAdaptation",
-            sceneEdit.tonemapDisableEyeAdaptation,
-            tonemapping.disableEyeAdaptation != 0,
+            toneEdit.tonemapDisableEyeAdaptation,
+            inheritedBool( &SceneMeta::tonemapDisableEyeAdaptation,
+                           tonemapping.disableEyeAdaptation != 0 ),
             "Stops updating the measured scene luminance at its current value. This is not a manual exposure control." );
         optionalFloat( "Minimum EV100",
                        "tonemapEv100Min",
-                       sceneEdit.tonemapEv100Min,
-                       tonemapping.ev100Min,
+                       toneEdit.tonemapEv100Min,
+                       inheritedFloat( &SceneMeta::tonemapEv100Min, tonemapping.ev100Min ),
                        -3.0f,
                        tonemapping.ev100Max,
                        "Brightest exposure the adaptation range may select. Lower EV100 produces a brighter image." );
         optionalFloat( "Maximum EV100",
                        "tonemapEv100Max",
-                       sceneEdit.tonemapEv100Max,
-                       tonemapping.ev100Max,
+                       toneEdit.tonemapEv100Max,
+                       inheritedFloat( &SceneMeta::tonemapEv100Max, tonemapping.ev100Max ),
                        tonemapping.ev100Min,
                        16.0f,
                        "Darkest exposure the adaptation range may select. Higher EV100 produces a darker image." );
         optionalFloat( "White point",
                        "tonemapWhitePoint",
-                       sceneEdit.tonemapWhitePoint,
-                       tonemapping.luminanceWhitePoint,
+                       toneEdit.tonemapWhitePoint,
+                       inheritedFloat( &SceneMeta::tonemapWhitePoint,
+                                       tonemapping.luminanceWhitePoint ),
                        0.01f,
                        1000.0f,
                        "Luminance mapped to display white. Larger values preserve more highlight detail." );
@@ -2480,50 +2975,284 @@ void RTGL1::LiveEditor::DrawTonemappingPanel( const RgDrawFrameInfo& drawInfo,
     {
         optionalVector( "RGB saturation adjustment",
                         "tonemapSaturation",
-                        sceneEdit.tonemapSaturation,
-                        asArray( tonemapping.saturation ),
+                        toneEdit.tonemapSaturation,
+                        inheritedVector( &SceneMeta::tonemapSaturation,
+                                         asArray( tonemapping.saturation ) ),
                         -1.0f,
                         1.0f,
                         false,
                         "Per-channel saturation adjustment: -1 removes that channel's saturation, 0 is neutral, and positive values increase it." );
         optionalVector( "RGB highlight crosstalk",
                         "tonemapCrosstalk",
-                        sceneEdit.tonemapCrosstalk,
-                        asArray( tonemapping.crosstalk ),
+                        toneEdit.tonemapCrosstalk,
+                        inheritedVector( &SceneMeta::tonemapCrosstalk,
+                                         asArray( tonemapping.crosstalk ) ),
                         0.001f,
                         1.0f,
                         true,
                         "Controls how saturated highlights roll toward white. The strongest channel is normalized to 1; lower companion channels preserve more colored highlights." );
     }
 
+    if( ImGui::CollapsingHeader( "Color grading", ImGuiTreeNodeFlags_DefaultOpen ) )
+    {
+        optionalBool( "Enable color grading",
+                      "colorGradeEnabled",
+                      toneEdit.colorGradeEnabled,
+                      inheritedBool( &SceneMeta::colorGradeEnabled, false ),
+                      "Applies the display-referred grade after tonemapping and bloom, before the HUD." );
+        optionalFloat( "Global saturation",
+                       "colorGradeSaturation",
+                       toneEdit.colorGradeSaturation,
+                       inheritedFloat( &SceneMeta::colorGradeSaturation, 0.0f ),
+                       -1.0f,
+                       1.0f,
+                       "-1 is monochrome, 0 is neutral, and positive values increase saturation." );
+        optionalFloat( "Global vibrance",
+                       "colorGradeVibrance",
+                       toneEdit.colorGradeVibrance,
+                       inheritedFloat( &SceneMeta::colorGradeVibrance, 0.0f ),
+                       -1.0f,
+                       1.0f,
+                       "Adjusts muted colors more strongly than already-saturated colors." );
+        optionalFloat( "Temperature",
+                       "colorGradeTemperature",
+                       toneEdit.colorGradeTemperature,
+                       inheritedFloat( &SceneMeta::colorGradeTemperature, 0.0f ),
+                       -1.0f,
+                       1.0f,
+                       "Negative is cooler; positive is warmer." );
+        optionalFloat( "Tint",
+                       "colorGradeTint",
+                       toneEdit.colorGradeTint,
+                       inheritedFloat( &SceneMeta::colorGradeTint, 0.0f ),
+                       -1.0f,
+                       1.0f,
+                       "Negative moves toward magenta; positive moves toward green." );
+
+        ImGui::Separator();
+        ImGui::TextUnformatted( "Selective red / blood" );
+        ImGui::TextWrapped( "The hue, saturation, and luminance gates isolate blood-red pixels without lifting orange or skin-toned hues." );
+        optionalFloat( "Hue center (degrees)",
+                       "colorGradeRedHueCenter",
+                       toneEdit.colorGradeRedHueCenter,
+                       inheritedFloat( &SceneMeta::colorGradeRedHueCenter, 0.0f ),
+                       -180.0f,
+                       180.0f,
+                       "0 is pure red. Move this slightly negative for crimson or positive toward orange." );
+        optionalFloat( "Core half-width (degrees)",
+                       "colorGradeRedHueWidth",
+                       toneEdit.colorGradeRedHueWidth,
+                       inheritedFloat( &SceneMeta::colorGradeRedHueWidth, 8.0f ),
+                       0.0f,
+                       90.0f,
+                       "Hue range receiving the full selective-red adjustment." );
+        optionalFloat( "Edge softness (degrees)",
+                       "colorGradeRedHueSoftness",
+                       toneEdit.colorGradeRedHueSoftness,
+                       inheritedFloat( &SceneMeta::colorGradeRedHueSoftness, 12.0f ),
+                       0.0f,
+                       90.0f,
+                       "Feathering beyond the core range. Reduce it if orange is affected." );
+        optionalFloat( "Minimum source saturation",
+                       "colorGradeRedMinSaturation",
+                       toneEdit.colorGradeRedMinSaturation,
+                       inheritedFloat( &SceneMeta::colorGradeRedMinSaturation, 0.25f ),
+                       0.0f,
+                       1.0f,
+                       "Rejects neutral and weakly colored pixels before selective-red grading." );
+        optionalFloat( "Minimum luminance",
+                       "colorGradeRedMinLuminance",
+                       toneEdit.colorGradeRedMinLuminance,
+                       inheritedFloat( &SceneMeta::colorGradeRedMinLuminance, 0.0f ),
+                       0.0f,
+                       1.0f,
+                       "Lower boundary of the selective-red luminance range." );
+        optionalFloat( "Maximum luminance",
+                       "colorGradeRedMaxLuminance",
+                       toneEdit.colorGradeRedMaxLuminance,
+                       inheritedFloat( &SceneMeta::colorGradeRedMaxLuminance, 1.0f ),
+                       0.0f,
+                       1.0f,
+                       "Upper boundary; lower it to avoid bright orange-red lights." );
+        optionalFloat( "Red exposure (EV)",
+                       "colorGradeRedExposure",
+                       toneEdit.colorGradeRedExposure,
+                       inheritedFloat( &SceneMeta::colorGradeRedExposure, 0.0f ),
+                       -4.0f,
+                       4.0f,
+                       "Brightness adjustment applied only inside the selective-red mask." );
+        optionalFloat( "Red saturation",
+                       "colorGradeRedSaturation",
+                       toneEdit.colorGradeRedSaturation,
+                       inheritedFloat( &SceneMeta::colorGradeRedSaturation, 0.0f ),
+                       -1.0f,
+                       2.0f,
+                       "Saturation adjustment applied only inside the selective-red mask." );
+        optionalFloat( "Red hue shift (degrees)",
+                       "colorGradeRedHueShift",
+                       toneEdit.colorGradeRedHueShift,
+                       inheritedFloat( &SceneMeta::colorGradeRedHueShift, 0.0f ),
+                       -90.0f,
+                       90.0f,
+                       "Shifts only the selected reds around the hue wheel." );
+    }
+
+    if( ImGui::CollapsingHeader( "Film grain", ImGuiTreeNodeFlags_DefaultOpen ) )
+    {
+        optionalBool( "Enable film grain",
+                      "filmGrainEnabled",
+                      toneEdit.filmGrainEnabled,
+                      inheritedBool( &SceneMeta::filmGrainEnabled, false ),
+                      "Applies animated multiplicative Gaussian grain before the HUD." );
+        optionalFloat( "Intensity",
+                       "filmGrainIntensity",
+                       toneEdit.filmGrainIntensity,
+                       inheritedFloat( &SceneMeta::filmGrainIntensity, 0.5f ),
+                       0.0f,
+                       1.0f,
+                       "Visibility of the grain." );
+        optionalFloat( "Variance",
+                       "filmGrainVariance",
+                       toneEdit.filmGrainVariance,
+                       inheritedFloat( &SceneMeta::filmGrainVariance, 0.5f ),
+                       0.0f,
+                       1.0f,
+                       "Spread of the Gaussian noise; lower values are smoother." );
+        optionalFloat( "Mean",
+                       "filmGrainMean",
+                       toneEdit.filmGrainMean,
+                       inheritedFloat( &SceneMeta::filmGrainMean, 0.5f ),
+                       0.0f,
+                       1.0f,
+                       "Bias of the noise distribution. 0.5 is brightness-neutral." );
+        optionalFloat( "Signal-to-noise ratio",
+                       "filmGrainSignalToNoise",
+                       toneEdit.filmGrainSignalToNoise,
+                       inheritedFloat( &SceneMeta::filmGrainSignalToNoise, 6.0f ),
+                       0.0f,
+                       16.0f,
+                       "Higher values suppress grain more strongly in bright pixels; 0 disables luminance weighting." );
+        optionalFloat( "Grain size (pixels)",
+                       "filmGrainSize",
+                       toneEdit.filmGrainSize,
+                       inheritedFloat( &SceneMeta::filmGrainSize, 1.0f ),
+                       0.5f,
+                       8.0f,
+                       "Size of each noise cell in output pixels." );
+        optionalFloat( "Color amount",
+                       "filmGrainColorAmount",
+                       toneEdit.filmGrainColorAmount,
+                       inheritedFloat( &SceneMeta::filmGrainColorAmount, 0.0f ),
+                       0.0f,
+                       1.0f,
+                       "0 gives monochrome grain; 1 gives independent RGB grain." );
+        optionalFloat( "Animation speed",
+                       "filmGrainAnimationSpeed",
+                       toneEdit.filmGrainAnimationSpeed,
+                       inheritedFloat( &SceneMeta::filmGrainAnimationSpeed, 1.0f ),
+                       0.0f,
+                       4.0f,
+                       "0 freezes the grain pattern; 1 updates at film-like speed." );
+    }
+
+    if( ImGui::CollapsingHeader( "Depth of field" ) )
+    {
+        optionalBool( "Enable depth of field",
+                      "dofEnabled",
+                      toneEdit.dofEnabled,
+                      inheritedBool( &SceneMeta::dofEnabled, false ),
+                      "Uses the ray-traced world-depth buffer; the HUD remains sharp." );
+        optionalFloat( "Focus distance (game units)",
+                       "dofFocusDistance",
+                       toneEdit.dofFocusDistance,
+                       inheritedFloat( &SceneMeta::dofFocusDistance, 256.0f ),
+                       0.001f,
+                       1000000.0f,
+                       "Distance from the camera to the center of the sharp plane." );
+        optionalFloat( "Focus range (game units)",
+                       "dofFocusRange",
+                       toneEdit.dofFocusRange,
+                       inheritedFloat( &SceneMeta::dofFocusRange, 128.0f ),
+                       0.001f,
+                       1000000.0f,
+                       "Half-width of the sharp zone and the following blur transition." );
+        optionalFloat( "Near blur strength",
+                       "dofNearStrength",
+                       toneEdit.dofNearStrength,
+                       inheritedFloat( &SceneMeta::dofNearStrength, 1.0f ),
+                       0.0f,
+                       1.0f,
+                       "Strength for geometry nearer than the focus plane." );
+        optionalFloat( "Far blur strength",
+                       "dofFarStrength",
+                       toneEdit.dofFarStrength,
+                       inheritedFloat( &SceneMeta::dofFarStrength, 1.0f ),
+                       0.0f,
+                       1.0f,
+                       "Strength for geometry farther than the focus plane." );
+        optionalFloat( "Maximum blur radius (pixels)",
+                       "dofMaxBlurPixels",
+                       toneEdit.dofMaxBlurPixels,
+                       inheritedFloat( &SceneMeta::dofMaxBlurPixels, 12.0f ),
+                       0.0f,
+                       32.0f,
+                       "Maximum output-resolution gather radius." );
+        optionalFloat( "Sample count",
+                       "dofSampleCount",
+                       toneEdit.dofSampleCount,
+                       inheritedFloat( &SceneMeta::dofSampleCount, 16.0f ),
+                       4.0f,
+                       24.0f,
+                       "Higher values smooth the blur at a proportional GPU cost." );
+    }
+
+    if( ImGui::CollapsingHeader( "Lens" ) )
+    {
+        const float engineChromaticAberration =
+            postEffects.pChromaticAberration
+                ? postEffects.pChromaticAberration->intensity
+                : 0.0f;
+        optionalFloat( "Chromatic aberration",
+                       "chromaticAberrationIntensity",
+                       toneEdit.chromaticAberrationIntensity,
+                       inheritedFloat( &SceneMeta::chromaticAberrationIntensity,
+                                       engineChromaticAberration ),
+                       0.0f,
+                       2.0f,
+                       "Overrides the existing engine effect. 0 disables it; small values around 0.02-0.1 are usually enough." );
+    }
+
     if( ImGui::CollapsingHeader( "Bloom", ImGuiTreeNodeFlags_DefaultOpen ) )
     {
-        ImGui::TextWrapped( "Bloom intensity 0 disables the bloom pass for this map." );
+        ImGui::TextWrapped( "Bloom intensity 0 disables the bloom pass." );
         optionalFloat( "Intensity",
                        "bloomIntensity",
-                       sceneEdit.bloomIntensity,
-                       bloom.bloomIntensity,
+                       toneEdit.bloomIntensity,
+                       inheritedFloat( &SceneMeta::bloomIntensity, bloom.bloomIntensity ),
                        0.0f,
                        10.0f,
                        "Overall strength of the blurred highlight contribution." );
         optionalFloat( "Input threshold",
                        "bloomInputThreshold",
-                       sceneEdit.bloomInputThreshold,
-                       bloom.inputThreshold,
+                       toneEdit.bloomInputThreshold,
+                       inheritedFloat( &SceneMeta::bloomInputThreshold,
+                                       bloom.inputThreshold ),
                        0.0f,
                        100.0f,
                        "Minimum scene brightness that contributes to bloom." );
         optionalFloat( "Emission multiplier",
                        "bloomEmissionMultiplier",
-                       sceneEdit.bloomEmissionMultiplier,
-                       bloom.bloomEmissionMultiplier,
+                       toneEdit.bloomEmissionMultiplier,
+                       inheritedFloat( &SceneMeta::bloomEmissionMultiplier,
+                                       bloom.bloomEmissionMultiplier ),
                        0.0f,
                        1000.0f,
                        "Extra bloom weight applied to emissive materials." );
         optionalFloat( "Lens dirt intensity",
                        "bloomLensDirtIntensity",
-                       sceneEdit.bloomLensDirtIntensity,
-                       bloom.lensDirtIntensity,
+                       toneEdit.bloomLensDirtIntensity,
+                       inheritedFloat( &SceneMeta::bloomLensDirtIntensity,
+                                       bloom.lensDirtIntensity ),
                        0.0f,
                        10.0f,
                        "Strength of the lens-dirt texture modulation. Set to 0 to disable it." );
@@ -2535,14 +3264,13 @@ bool RTGL1::LiveEditor::SaveTextureField( std::string_view texture,
                                           std::string_view field,
                                           std::optional< std::string_view > value )
 {
-    const std::string ruleName = CanonicalTextureRuleName( texture );
     LiveEditorDocument* document =
         perScene ? sceneTexturesDocument.get() : globalTexturesDocument.get();
     if( !document ) return false;
     if( !document->IsInAction() ) document->BeginAction();
     std::string error;
     if( !document->SetArrayObjectField(
-            "array", "textureName", ruleName, field, value, error ) ||
+            "array", "textureName", texture, field, value, error ) ||
         !document->EndActionAndSave( ValidateTextures, error ) )
     {
         statusMessage = error;
@@ -2559,28 +3287,15 @@ void RTGL1::LiveEditor::DrawTexturePanel( TextureMetaManager& manager,
                                           Scene& scene )
 {
     ImGui::InputTextWithHint( "Search", "texture name", textureSearch, std::size( textureSearch ) );
-    int ruleScope = texturePerScene ? 1 : 0;
-    const char* ruleScopes[] = { "Global (all maps)", "Current map only" };
-    if( ImGui::Combo( "Rule scope", &ruleScope, ruleScopes, std::size( ruleScopes ) ) )
-    {
-        texturePerScene = ruleScope == 1;
-    }
+    ImGui::Checkbox( "Per-map override", &texturePerScene );
     if( ImGui::IsItemHovered() )
-        ImGui::SetTooltip( "Choose which textures.json receives edits. Current-map fields override global fields; unused fields inherit." );
+        ImGui::SetTooltip( "Used per-map fields override global fields; unused fields inherit." );
 
-    std::vector< std::string > names;
-    std::vector< std::string > loadedNames;
-    for( const std::string& material : textures.GetMaterialNames() )
-    {
-        const std::string ruleName = CanonicalTextureRuleName( material );
-        if( std::ranges::find( loadedNames, ruleName ) == loadedNames.end() )
-            loadedNames.push_back( ruleName );
-    }
-    names = loadedNames;
+    std::vector< std::string > names = textures.GetMaterialNames();
+    const std::vector< std::string > loadedNames = names;
     for( const std::string& configured : manager.GetConfiguredTextureNames() )
     {
-        const std::string ruleName = CanonicalTextureRuleName( configured );
-        if( std::ranges::find( names, ruleName ) == names.end() ) names.push_back( ruleName );
+        if( std::ranges::find( names, configured ) == names.end() ) names.push_back( configured );
     }
     std::ranges::sort( names );
     std::vector< const std::string* > filteredNames;
@@ -2818,8 +3533,7 @@ void RTGL1::LiveEditor::DrawTexturePanel( TextureMetaManager& manager,
             }
         }
         optionalBool( "Light on dynamic models", "lightEvenOnDynamic", textureEdit.attachedLightEvenOnDynamic );
-        if( selectedSurface.valid &&
-            CanonicalTextureRuleName( selectedSurface.textureName ) == selectedTexture &&
+        if( selectedSurface.valid && selectedSurface.textureName == selectedTexture &&
             ImGui::Button( "Create punctual light here" ) )
         {
             const std::string previousVolumetric = DescribeVolumetricSource();
@@ -2860,7 +3574,7 @@ void RTGL1::LiveEditor::DrawMeshPanel()
     ImGui::TextDisabled( "Mesh transforms, geometry, UVs, and glTF materials are read-only." );
     if( ImGui::Button( "Open texture configuration" ) )
     {
-        selectedTexture = CanonicalTextureRuleName( selectedSurface.textureName );
+        selectedTexture = selectedSurface.textureName;
         requestedTab = WorkspaceTab::Textures;
     }
 }
@@ -3125,85 +3839,6 @@ void RTGL1::LiveEditor::RenderImGui( uint32_t frameIndex,
                                &viewport );
         }
     }
-}
-
-RTGL1::EditorGltfLight RTGL1::LiveEditor::ToEditorGltfLight(
-    const EditableLight& editable )
-{
-    const auto color =
-        Utils::UnpackColor4DPacked32Components( LightColor( editable.value ) );
-    const RgFloat3D position = LightPosition( editable.value, editable.nodePosition );
-    const RgFloat3D direction = LightDirection( editable.value );
-    const RgLightExtraInfo& extra = LightExtra( editable.value );
-
-    EditorGltfLight result{
-        .rt_editor_id = editable.id,
-        .name = editable.name,
-        .type = LightType( editable.value ),
-        .position = { position.data[ 0 ], position.data[ 1 ], position.data[ 2 ] },
-        .direction = { direction.data[ 0 ], direction.data[ 1 ], direction.data[ 2 ] },
-        .color = { color[ 0 ], color[ 1 ], color[ 2 ] },
-        .intensity = LightIntensity( editable.value ),
-        .lightstyle = std::clamp( extra.lightstyle, 0, 63 ),
-        .isVolumetric = extra.isVolumetric != 0,
-    };
-    if( const auto* point = std::get_if< RgSphericalLightUploadInfo >( &editable.value ) )
-        result.rt_source_radius = point->radius;
-    if( const auto* spot = std::get_if< RgSpotLightUploadInfo >( &editable.value ) )
-    {
-        result.rt_source_radius = spot->radius;
-        result.innerConeAngle = spot->angleInner;
-        result.outerConeAngle = spot->angleOuter;
-    }
-    if( const auto* sun = std::get_if< RgDirectionalLightUploadInfo >( &editable.value ) )
-        result.rt_angular_diameter_degrees = sun->angularDiameterDegrees;
-    return result;
-}
-
-RTGL1::LiveEditor::EditableLight RTGL1::LiveEditor::FromEditorGltfLight(
-    const EditorGltfLight& source )
-{
-    uint64_t id{};
-    try
-    {
-        id = std::stoull( source.rt_editor_id );
-    }
-    catch( const std::exception& )
-    {
-        id = std::hash< std::string >{}( source.rt_editor_id );
-    }
-    const int type = source.type == "spot" ? 1 : source.type == "directional" ? 2 : 0;
-    const RgFloat3D position{ RG_ACCESS_VEC3( source.position ) };
-    const RgFloat3D direction =
-        Utils::SafeNormalize( { RG_ACCESS_VEC3( source.direction ) }, { 0, 0, -1 } );
-    GenericLight value = MakeLight( type,
-                                    id,
-                                    position,
-                                    direction,
-                                    Utils::PackColor( source.color[ 0 ],
-                                                      source.color[ 1 ],
-                                                      source.color[ 2 ],
-                                                      255 ),
-                                    source.intensity,
-                                    { .exists = true,
-                                      .lightstyle = source.lightstyle,
-                                      .isVolumetric = source.isVolumetric } );
-    if( auto* point = std::get_if< RgSphericalLightUploadInfo >( &value ) )
-        point->radius = source.rt_source_radius;
-    if( auto* spot = std::get_if< RgSpotLightUploadInfo >( &value ) )
-    {
-        spot->radius = source.rt_source_radius;
-        spot->angleInner = source.innerConeAngle;
-        spot->angleOuter = source.outerConeAngle;
-    }
-    if( auto* sun = std::get_if< RgDirectionalLightUploadInfo >( &value ) )
-        sun->angularDiameterDegrees = source.rt_angular_diameter_degrees;
-    return EditableLight{
-        .id = source.rt_editor_id,
-        .name = source.name,
-        .value = value,
-        .nodePosition = position,
-    };
 }
 
 std::string RTGL1::LiveEditor::SerializeLights( const std::vector< EditableLight >& values )

@@ -37,13 +37,5 @@ int main()
     assert( merged.forceOpaque && !*merged.forceOpaque );
     assert( merged.metallicDefault == 0.25f );
     assert( merged.roughnessDefault == 0.1f );
-
-    assert( RTGL1::CanonicalTextureRuleName( "#maps/-0glassbrick.mip" ) ==
-            "#maps/-0glassbrick.mip" );
-    assert( RTGL1::CanonicalTextureRuleName( "#maps/-7glassbrick.mip" ) ==
-            "#maps/-0glassbrick.mip" );
-    assert( RTGL1::CanonicalTextureRuleName( "-3rock" ) == "-0rock" );
-    assert( RTGL1::CanonicalTextureRuleName( "#maps/+1animated.mip" ) ==
-            "#maps/+1animated.mip" );
     return 0;
 }

@@ -150,6 +150,40 @@ struct SceneMeta
     std::optional< float > bloomInputThreshold;
     std::optional< float > bloomEmissionMultiplier;
     std::optional< float > bloomLensDirtIntensity;
+
+    std::optional< bool > colorGradeEnabled;
+    std::optional< float > colorGradeSaturation;
+    std::optional< float > colorGradeVibrance;
+    std::optional< float > colorGradeTemperature;
+    std::optional< float > colorGradeTint;
+    std::optional< float > colorGradeRedHueCenter;
+    std::optional< float > colorGradeRedHueWidth;
+    std::optional< float > colorGradeRedHueSoftness;
+    std::optional< float > colorGradeRedHueShift;
+    std::optional< float > colorGradeRedSaturation;
+    std::optional< float > colorGradeRedExposure;
+    std::optional< float > colorGradeRedMinSaturation;
+    std::optional< float > colorGradeRedMinLuminance;
+    std::optional< float > colorGradeRedMaxLuminance;
+
+    std::optional< bool > filmGrainEnabled;
+    std::optional< float > filmGrainIntensity;
+    std::optional< float > filmGrainMean;
+    std::optional< float > filmGrainVariance;
+    std::optional< float > filmGrainSignalToNoise;
+    std::optional< float > filmGrainSize;
+    std::optional< float > filmGrainColorAmount;
+    std::optional< float > filmGrainAnimationSpeed;
+
+    std::optional< bool > dofEnabled;
+    std::optional< float > dofFocusDistance;
+    std::optional< float > dofFocusRange;
+    std::optional< float > dofNearStrength;
+    std::optional< float > dofFarStrength;
+    std::optional< float > dofMaxBlurPixels;
+    std::optional< float > dofSampleCount;
+
+    std::optional< float > chromaticAberrationIntensity;
 };
 
 struct SceneMetaArray
@@ -157,6 +191,7 @@ struct SceneMetaArray
     constexpr static int Version{ 0 };
     constexpr static int RequiredVersion{ 0 };
 
+    std::optional< SceneMeta > defaults;
     std::vector< SceneMeta > array;
 };
 
@@ -261,9 +296,6 @@ namespace json_parser
 
 
     std::string MakeJsonString( const RgLightExtraInfo& info );
-    std::string MakeEditorLightClipboard( const EditorGltfLight& light );
-    auto ReadEditorLightClipboard( std::string_view data )
-        -> std::optional< EditorGltfLight >;
 
     inline auto ReadEditorGltf( const std::filesystem::path& path )
     {

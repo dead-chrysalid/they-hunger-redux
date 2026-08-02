@@ -23,7 +23,6 @@
 #include "Const.h"
 #include "RgException.h"
 #include "TextureExporter.h"
-#include "TextureMetaResolve.h"
 #include "TextureOverrides.h"
 #include "Utils.h"
 
@@ -417,12 +416,10 @@ bool TextureManager::TryCreateMaterial( VkCommandBuffer              cmd,
     }
 
 
-    const std::string canonicalName = CanonicalTextureRuleName( info.pTextureName );
-
     // clang-format off
     TextureOverrides ovrd[] = {
         TextureOverrides( ovrdFolder, info.pTextureName, postfixes[ 0 ], info.pPixels, info.size, VK_FORMAT_R8G8B8A8_SRGB, OnlyKTX2LoaderIfNonDevMode() ),
-        TextureOverrides( ovrdFolder, info.pTextureName, postfixes[ 1 ], nullptr, {}, VK_FORMAT_R8G8B8A8_UNORM, OnlyKTX2LoaderIfNonDevMode(), canonicalName ),
+        TextureOverrides( ovrdFolder, info.pTextureName, postfixes[ 1 ], nullptr, {}, VK_FORMAT_R8G8B8A8_UNORM, OnlyKTX2LoaderIfNonDevMode() ),
         TextureOverrides( ovrdFolder, info.pTextureName, postfixes[ 2 ], nullptr, {}, VK_FORMAT_R8G8B8A8_UNORM, OnlyKTX2LoaderIfNonDevMode() ),
         TextureOverrides( ovrdFolder, info.pTextureName, postfixes[ 3 ], nullptr, {}, VK_FORMAT_R8G8B8A8_SRGB, OnlyKTX2LoaderIfNonDevMode() ),
     };
