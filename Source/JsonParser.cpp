@@ -328,6 +328,16 @@ JSON_TYPE( RTGL1::SceneMetaArray )
       "defaults", &T::defaults
     , "array", &T::array
 JSON_TYPE_END;
+JSON_TYPE( RTGL1::EditorAtmosphere )
+      "sky", &T::sky
+    , "forceSkyPlainColor", &T::forceSkyPlainColor
+    , "scatter", &T::scatter
+    , "volumeFar", &T::volumeFar
+    , "volumeAssymetry", &T::volumeAssymetry
+    , "volumeLightMultiplier", &T::volumeLightMultiplier
+    , "volumeAmbient", &T::volumeAmbient
+    , "volumeUnderwaterColor", &T::volumeUnderwaterColor
+JSON_TYPE_END;
 // clang-format on
 
 auto RTGL1::json_parser::detail::ReadSceneMetaArray( const std::filesystem::path& path )
@@ -523,6 +533,17 @@ JSON_TYPE( EditorLightClipboard )
     , "version", &T::version
     , "light", &T::light
 JSON_TYPE_END;
+struct EditorAtmosphereClipboard
+{
+    std::string format;
+    int version{};
+    RTGL1::EditorAtmosphere atmosphere;
+};
+JSON_TYPE( EditorAtmosphereClipboard )
+      "format", &T::format
+    , "version", &T::version
+    , "atmosphere", &T::atmosphere
+JSON_TYPE_END;
 struct EditorGltfRoot
 {
     RTGL1::EditorGltfData extras;
@@ -604,6 +625,54 @@ auto RTGL1::json_parser::ReadEditorLightClipboard( std::string_view data )
             return std::nullopt;
         }
         return clipboard.light;
+    }
+    catch( const std::exception& )
+    {
+        // The system clipboard commonly contains unrelated text. Treat it as
+        // a normal format mismatch rather than emitting a renderer warning.
+        return std::nullopt;
+    }
+}
+
+std::string RTGL1::json_parser::MakeEditorAtmosphereClipboard(
+    const EditorAtmosphere& atmosphere )
+{
+    try
+    {
+        const auto clipboard = EditorAtmosphereClipboard{
+            .format = "they-still-hunger-live-editor-atmosphere",
+            .version = 1,
+            .atmosphere = atmosphere,
+        };
+        std::string result;
+        glz::write< glz::opts{
+            .error_on_unknown_keys = false,
+            .no_except             = false,
+            .prettify              = true,
+            .indentation_width     = 2,
+        } >( clipboard, result );
+        return result;
+    }
+    catch( const std::exception& e )
+    {
+        debug::Warning( "Editor atmosphere clipboard write failed: {}", e.what() );
+        return {};
+    }
+}
+
+auto RTGL1::json_parser::ReadEditorAtmosphereClipboard( std::string_view data )
+    -> std::optional< EditorAtmosphere >
+{
+    try
+    {
+        const EditorAtmosphereClipboard clipboard =
+            ReadJson< EditorAtmosphereClipboard >( NormalizeObjectValueSpacing( data ) );
+        if( clipboard.format != "they-still-hunger-live-editor-atmosphere" ||
+            clipboard.version != 1 )
+        {
+            return std::nullopt;
+        }
+        return clipboard.atmosphere;
     }
     catch( const std::exception& )
     {

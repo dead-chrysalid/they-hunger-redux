@@ -2128,6 +2128,119 @@ void RTGL1::LiveEditor::PasteSelectedLight( Scene& scene )
     ShowVolumetricChange( previousVolumetric );
 }
 
+void RTGL1::LiveEditor::CopyAtmosphere()
+{
+    atmosphereClipboard = EditorAtmosphere{
+        .sky = sceneEdit.sky,
+        .forceSkyPlainColor = sceneEdit.forceSkyPlainColor,
+        .scatter = sceneEdit.scatter,
+        .volumeFar = sceneEdit.volumeFar,
+        .volumeAssymetry = sceneEdit.volumeAssymetry,
+        .volumeLightMultiplier = sceneEdit.volumeLightMultiplier,
+        .volumeAmbient = sceneEdit.volumeAmbient,
+        .volumeUnderwaterColor = sceneEdit.volumeUnderwaterColor,
+    };
+    const std::string serialized =
+        json_parser::MakeEditorAtmosphereClipboard( *atmosphereClipboard );
+    if( serialized.empty() )
+    {
+        statusMessage = "Failed to serialize atmosphere settings";
+        return;
+    }
+
+    ImGui::SetClipboardText( serialized.c_str() );
+    statusMessage = "Copied atmosphere settings to clipboard: " + currentMap;
+}
+
+void RTGL1::LiveEditor::PasteAtmosphere( SceneMetaManager& manager )
+{
+    if( !scenesDocument )
+    {
+        return;
+    }
+
+    if( const char* clipboardText = ImGui::GetClipboardText();
+        clipboardText && clipboardText[ 0 ] != '\0' )
+    {
+        if( auto copied = json_parser::ReadEditorAtmosphereClipboard( clipboardText ) )
+        {
+            atmosphereClipboard = std::move( *copied );
+        }
+        else
+        {
+            statusMessage = "Clipboard does not contain RT editor atmosphere settings";
+            return;
+        }
+    }
+    else if( !atmosphereClipboard )
+    {
+        statusMessage = "No copied atmosphere settings available";
+        return;
+    }
+
+    const EditorAtmosphere& pasted = *atmosphereClipboard;
+    scenesDocument->BeginAction();
+    std::string error;
+    auto setFloat = [ & ]( std::string_view field, const std::optional< float >& value ) {
+        const std::string json = value ? JsonFloat( *value ) : std::string{};
+        return scenesDocument->SetArrayObjectField(
+            "array",
+            "sceneName",
+            currentMap,
+            field,
+            value ? std::optional< std::string_view >( json ) : std::nullopt,
+            error );
+    };
+    auto setColor = [ & ]( std::string_view field,
+                           const std::optional< std::array< float, 3 > >& value ) {
+        const std::string json = value ? JsonArray( *value ) : std::string{};
+        return scenesDocument->SetArrayObjectField(
+            "array",
+            "sceneName",
+            currentMap,
+            field,
+            value ? std::optional< std::string_view >( json ) : std::nullopt,
+            error );
+    };
+
+    const bool changed =
+        setFloat( "sky", pasted.sky ) &&
+        setColor( "forceSkyPlainColor", pasted.forceSkyPlainColor ) &&
+        setFloat( "scatter", pasted.scatter ) &&
+        setFloat( "volumeFar", pasted.volumeFar ) &&
+        setFloat( "volumeAssymetry", pasted.volumeAssymetry ) &&
+        setFloat( "volumeLightMultiplier", pasted.volumeLightMultiplier ) &&
+        setColor( "volumeAmbient", pasted.volumeAmbient ) &&
+        setColor( "volumeUnderwaterColor", pasted.volumeUnderwaterColor );
+    if( !changed )
+    {
+        scenesDocument->CancelAction();
+        statusMessage = error;
+        return;
+    }
+
+    const bool saved = scenesDocument->EndActionAndSave( ValidateScenes, error );
+    sceneEdit.sky = pasted.sky;
+    sceneEdit.forceSkyPlainColor = pasted.forceSkyPlainColor;
+    sceneEdit.scatter = pasted.scatter;
+    sceneEdit.volumeFar = pasted.volumeFar;
+    sceneEdit.volumeAssymetry = pasted.volumeAssymetry;
+    sceneEdit.volumeLightMultiplier = pasted.volumeLightMultiplier;
+    sceneEdit.volumeAmbient = pasted.volumeAmbient;
+    sceneEdit.volumeUnderwaterColor = pasted.volumeUnderwaterColor;
+    manager.SetLiveOverride( currentMap, sceneEdit );
+
+    if( saved )
+    {
+        statusMessage = "Pasted atmosphere settings into " + currentMap + " and saved";
+    }
+    else
+    {
+        statusMessage = error;
+        hasUnsavedChanges = true;
+    }
+}
+
 void RTGL1::LiveEditor::UndoSceneSettings( SceneMetaManager& manager, bool redo )
 {
     if( !scenesDocument ) return;
@@ -2215,14 +2328,17 @@ void RTGL1::LiveEditor::HandleHotkeys( Scene& scene,
     {
         DeleteSelectedLight( scene );
     }
-    if( control && ImGui::IsKeyPressed( ImGuiKey_C, false ) && selectedLight >= 0 &&
-        selectedLight < static_cast< int >( lights.size() ) )
+    if( control && ImGui::IsKeyPressed( ImGuiKey_C, false ) )
     {
-        CopySelectedLight();
+        if( activeTab == WorkspaceTab::Lights && selectedLight >= 0 &&
+            selectedLight < static_cast< int >( lights.size() ) )
+            CopySelectedLight();
+        if( activeTab == WorkspaceTab::Atmosphere ) CopyAtmosphere();
     }
     if( control && ImGui::IsKeyPressed( ImGuiKey_V, false ) )
     {
-        PasteSelectedLight( scene );
+        if( activeTab == WorkspaceTab::Lights ) PasteSelectedLight( scene );
+        if( activeTab == WorkspaceTab::Atmosphere ) PasteAtmosphere( sceneMeta );
     }
     if( control && ImGui::IsKeyPressed( ImGuiKey_D, false ) )
     {
@@ -2663,6 +2779,10 @@ void RTGL1::LiveEditor::DrawAtmospherePanel( SceneMetaManager& manager )
         }
         ImGui::EndDisabled();
     }
+
+    if( ImGui::Button( "Copy atmosphere" ) ) CopyAtmosphere();
+    ImGui::SameLine();
+    if( ImGui::Button( "Paste atmosphere" ) ) PasteAtmosphere( manager );
 
     auto optionalFloat = [ & ]( const char* label,
                                 const char* field,

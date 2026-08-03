@@ -197,6 +197,22 @@ struct SceneMetaArray
 
 
 
+struct EditorAtmosphere
+{
+    std::optional< float > sky;
+    std::optional< std::array< float, 3 > > forceSkyPlainColor;
+
+    std::optional< float > scatter;
+    std::optional< float > volumeFar;
+    std::optional< float > volumeAssymetry;
+    std::optional< float > volumeLightMultiplier;
+
+    std::optional< std::array< float, 3 > > volumeAmbient;
+    std::optional< std::array< float, 3 > > volumeUnderwaterColor;
+};
+
+
+
 struct PrimitiveExtraInfo
 {
     int isGlass         = 0;
@@ -299,6 +315,9 @@ namespace json_parser
     std::string MakeEditorLightClipboard( const EditorGltfLight& light );
     auto ReadEditorLightClipboard( std::string_view data )
         -> std::optional< EditorGltfLight >;
+    std::string MakeEditorAtmosphereClipboard( const EditorAtmosphere& atmosphere );
+    auto ReadEditorAtmosphereClipboard( std::string_view data )
+        -> std::optional< EditorAtmosphere >;
 
     inline auto ReadEditorGltf( const std::filesystem::path& path )
     {

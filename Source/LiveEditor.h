@@ -152,6 +152,8 @@ private:
     void DeleteSelectedLight( Scene& scene );
     void CopySelectedLight();
     void PasteSelectedLight( Scene& scene );
+    void CopyAtmosphere();
+    void PasteAtmosphere( SceneMetaManager& manager );
 
     bool SaveSceneField( std::string_view field,
                          std::optional< std::string_view > value,
@@ -211,6 +213,7 @@ private:
     std::vector< std::vector< EditableLight > > lightUndo;
     std::vector< std::vector< EditableLight > > lightRedo;
     std::optional< EditableLight > lightClipboard;
+    std::optional< EditorAtmosphere > atmosphereClipboard;
     int selectedLight{ -1 };
     SurfaceSelection selectedSurface;
 

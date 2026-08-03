@@ -95,6 +95,33 @@ int main( int argc, char** argv )
         RTGL1::json_parser::ReadEditorLightClipboard( "ordinary clipboard text" ) )
         return 1;
 
+    const RTGL1::EditorAtmosphere atmosphereSource{
+        .sky = 2.5f,
+        .forceSkyPlainColor = std::array{ 0.1f, 0.2f, 0.3f },
+        .scatter = 0.015f,
+        .volumeFar = 4096.0f,
+        .volumeAssymetry = 0.3f,
+        .volumeLightMultiplier = 1.75f,
+        .volumeAmbient = std::array{ 0.04f, 0.05f, 0.06f },
+        .volumeUnderwaterColor = std::nullopt,
+    };
+    const std::string atmosphereJson =
+        RTGL1::json_parser::MakeEditorAtmosphereClipboard( atmosphereSource );
+    const auto atmosphereRoundTrip =
+        RTGL1::json_parser::ReadEditorAtmosphereClipboard( atmosphereJson );
+    if( !atmosphereRoundTrip || atmosphereRoundTrip->sky != atmosphereSource.sky ||
+        atmosphereRoundTrip->forceSkyPlainColor != atmosphereSource.forceSkyPlainColor ||
+        atmosphereRoundTrip->scatter != atmosphereSource.scatter ||
+        atmosphereRoundTrip->volumeFar != atmosphereSource.volumeFar ||
+        atmosphereRoundTrip->volumeAssymetry != atmosphereSource.volumeAssymetry ||
+        atmosphereRoundTrip->volumeLightMultiplier != atmosphereSource.volumeLightMultiplier ||
+        atmosphereRoundTrip->volumeAmbient != atmosphereSource.volumeAmbient ||
+        atmosphereRoundTrip->volumeUnderwaterColor ||
+        atmosphereJson.find( "tonemap" ) != std::string::npos ||
+        RTGL1::json_parser::ReadEditorAtmosphereClipboard( clipboardJson ) ||
+        RTGL1::json_parser::ReadEditorAtmosphereClipboard( "ordinary clipboard text" ) )
+        return 1;
+
     const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
     const auto path = std::filesystem::temp_directory_path() /
                       ( "rtgl-editor-gltf-parser-" + std::to_string( stamp ) + ".gltf" );
