@@ -692,7 +692,8 @@ void CHGrunt::Killed( entvars_t *pevAttacker, int iGib )
         pev->body = soldierBody;
         pev->skin = soldierSkin;
 
-        CGib::SpawnHeadGib( pev );
+        if( CVAR_GET_FLOAT( "killfx_human_head_gibs" ) != 0.0f )
+            CGib::SpawnHeadGib( pev );
 		UTIL_BloodDrips( pev->origin + pev->view_ofs, g_vecAttackDir * -1.0f, m_bloodColor, 80 );
 		UTIL_KillEffect( CBaseEntity::Instance( pevAttacker ) );
     }

@@ -20,7 +20,6 @@
 #include "pm_defs.h"
 #include "pmtrace.h"	
 #include "pm_shared.h"
-#include "../game_shared/ballistic_bullet_shared.h"
 
 void Game_AddObjects( void );
 
@@ -47,168 +46,6 @@ static bool IsChainsawSoundEvent( const char *pszSound )
 	return pszSound && strncmp( pszSound, szChainsawSoundPath, sizeof( szChainsawSoundPath ) - 1 ) == 0;
 }
 
-#define BALLISTIC_CLIENT_ENTITY_LIMIT 8192
-#define BALLISTIC_TRAIL_STATE_TIMEOUT 0.1f
-
-struct BallisticTrailState
-{
-	Vector vecLastOrigin;
-	Vector vecDirection;
-	float flLastSeenTime;
-	float flObservedDistance;
-	int iModelIndex;
-	int fInitialized;
-};
-
-static int g_iBallisticBulletModels[3];
-static int g_iBallisticTrailSprite;
-static float g_flBallisticTrailTime;
-static BallisticTrailState g_BallisticTrailStates[BALLISTIC_CLIENT_ENTITY_LIMIT];
-static cvar_t *g_pBallisticTrailWidth;
-static cvar_t *g_pBallisticTrailAlpha;
-
-void BallisticBulletEffects_Init( void )
-{
-	if( !g_pBallisticTrailWidth )
-		g_pBallisticTrailWidth = gEngfuncs.pfnRegisterVariable( "cl_bullet_trail_width", "1.25", FCVAR_ARCHIVE );
-	if( !g_pBallisticTrailAlpha )
-		g_pBallisticTrailAlpha = gEngfuncs.pfnRegisterVariable( "cl_bullet_trail_alpha", "0.5", FCVAR_ARCHIVE );
-}
-
-static void ResetBallisticBulletEffects( void )
-{
-	memset( g_iBallisticBulletModels, 0, sizeof( g_iBallisticBulletModels ) );
-	memset( g_BallisticTrailStates, 0, sizeof( g_BallisticTrailStates ) );
-	g_iBallisticTrailSprite = 0;
-}
-
-static bool IsBallisticBulletModel( int iModelIndex )
-{
-	if( g_iBallisticBulletModels[0] <= 0 )
-	{
-		g_iBallisticBulletModels[0] = gEngfuncs.pEventAPI->EV_FindModelIndex( BALLISTIC_BULLET_MODEL );
-		g_iBallisticBulletModels[1] = gEngfuncs.pEventAPI->EV_FindModelIndex( BALLISTIC_BULLET_SMALL_MODEL );
-		g_iBallisticBulletModels[2] = gEngfuncs.pEventAPI->EV_FindModelIndex( BALLISTIC_BULLET_BUCKSHOT_MODEL );
-	}
-
-	return iModelIndex > 0 &&
-		( iModelIndex == g_iBallisticBulletModels[0] ||
-		  iModelIndex == g_iBallisticBulletModels[1] ||
-		  iModelIndex == g_iBallisticBulletModels[2] );
-}
-
-static bool GetBallisticTrailDirection( cl_entity_t *ent, float flClientTime, float flTrailLength, Vector& vecDirection, float& flVisibleLength )
-{
-	if( ent->index <= 0 || ent->index >= BALLISTIC_CLIENT_ENTITY_LIMIT )
-		return false;
-
-	BallisticTrailState& state = g_BallisticTrailStates[ent->index];
-	const Vector vecOrigin( ent->origin );
-	const float flElapsed = flClientTime - state.flLastSeenTime;
-	const float flBulletSpeed = Q_min( 100000.0f, Q_max( 1.0f, CVAR_GET_FLOAT( "sv_bullet_speed" ) ) );
-	bool fReset = !state.fInitialized || state.iModelIndex != ent->curstate.modelindex ||
-		flElapsed < 0.0f || flElapsed > BALLISTIC_TRAIL_STATE_TIMEOUT;
-
-	Vector vecDelta;
-	if( !fReset )
-	{
-		vecDelta = vecOrigin - state.vecLastOrigin;
-		const float flMaximumPlausibleMove = flBulletSpeed * Q_max( flElapsed, 0.001f ) * 3.0f + 64.0f;
-		if( vecDelta.Length() > flMaximumPlausibleMove )
-			fReset = true;
-	}
-
-	if( fReset )
-	{
-		state.vecDirection = Vector( 0.0f, 0.0f, 0.0f );
-		state.flObservedDistance = 0.0f;
-
-		const float flMessageTime = ent->curstate.msg_time - ent->prevstate.msg_time;
-		if( ent->prevstate.modelindex == ent->curstate.modelindex && flMessageTime > 0.0f )
-		{
-			vecDelta = Vector( ent->curstate.origin ) - Vector( ent->prevstate.origin );
-			const float flMaximumPlausibleMove = flBulletSpeed * flMessageTime * 3.0f + 64.0f;
-			if( vecDelta.Length() > flMaximumPlausibleMove )
-				vecDelta = Vector( 0.0f, 0.0f, 0.0f );
-		}
-		else
-		{
-			vecDelta = Vector( 0.0f, 0.0f, 0.0f );
-		}
-	}
-
-	const float flMoveDistance = vecDelta.Length();
-	if( flMoveDistance > 0.001f )
-	{
-		state.vecDirection = vecDelta / flMoveDistance;
-		state.flObservedDistance += flMoveDistance;
-	}
-
-	state.vecLastOrigin = vecOrigin;
-	state.flLastSeenTime = flClientTime;
-	state.iModelIndex = ent->curstate.modelindex;
-	state.fInitialized = true;
-
-	if( state.vecDirection.Length() <= 0.001f )
-		return false;
-
-	vecDirection = state.vecDirection;
-	flVisibleLength = Q_min( flTrailLength, state.flObservedDistance );
-	return flVisibleLength > 0.001f;
-}
-
-static void AddBallisticBulletTrail( cl_entity_t *ent )
-{
-	if( !ent )
-		return;
-
-	const float flClientTime = gEngfuncs.GetClientTime();
-	if( flClientTime < g_flBallisticTrailTime )
-		ResetBallisticBulletEffects();
-	g_flBallisticTrailTime = flClientTime;
-
-	if( !IsBallisticBulletModel( ent->curstate.modelindex ) )
-		return;
-
-	const float flTrailLength = Q_min( 2048.0f, Q_max( 0.0f, CVAR_GET_FLOAT( "sv_bullet_trail_length" ) ) );
-	if( flTrailLength <= 0.0f )
-		return;
-
-	if( g_iBallisticTrailSprite <= 0 )
-		g_iBallisticTrailSprite = gEngfuncs.pEventAPI->EV_FindModelIndex( BALLISTIC_TRAIL_SPRITE );
-
-	if( g_iBallisticTrailSprite <= 0 )
-		return;
-
-	Vector vecDirection;
-	float flVisibleLength;
-	if( !GetBallisticTrailDirection( ent, flClientTime, flTrailLength, vecDirection, flVisibleLength ) )
-		return;
-
-	Vector vecStart( ent->origin );
-	Vector vecEnd = vecStart - vecDirection * flVisibleLength;
-	// Rebuild a very short-lived segment each frame. This keeps the configured
-	// world-space length exact even when a fast round travels farther than that
-	// between rendered frames, which a sampled beam-follow trail cannot do.
-	const float flBeamLife = Q_min( 0.02f, Q_max( 0.001f, (float)gHUD.m_flTimeDelta * 1.5f ) );
-	const float flWidth = Q_min( 32.0f, Q_max( 0.1f, g_pBallisticTrailWidth ? g_pBallisticTrailWidth->value : 1.25f ) );
-	const float flAlpha = Q_min( 1.0f, Q_max( 0.0f, g_pBallisticTrailAlpha ? g_pBallisticTrailAlpha->value : 0.5f ) );
-	gEngfuncs.pEfxAPI->R_BeamPoints(
-		vecStart,
-		vecEnd,
-		g_iBallisticTrailSprite,
-		flBeamLife,
-		flWidth,
-		0.0f,
-		flAlpha,
-		0.0f,
-		0,
-		0.0f,
-		BALLISTIC_COLOR_R / 255.0f,
-		BALLISTIC_COLOR_G / 255.0f,
-		BALLISTIC_COLOR_B / 255.0f );
-}
-
 /*
 ========================
 HUD_AddEntity
@@ -217,8 +54,6 @@ HUD_AddEntity
 */
 int DLLEXPORT HUD_AddEntity( int type, struct cl_entity_s *ent, const char *modelname )
 {
-	AddBallisticBulletTrail( ent );
-
 	switch( type )
 	{
 	case ET_NORMAL:

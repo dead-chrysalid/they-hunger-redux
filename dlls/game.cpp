@@ -41,6 +41,7 @@ cvar_t explosionfix	= { "explosionfix", "0", FCVAR_SERVER };
 cvar_t monsteryawspeedfix	= { "monsteryawspeedfix", "1", FCVAR_SERVER };
 cvar_t corpsephysics = { "corpsephysics", "0", FCVAR_SERVER };
 cvar_t sv_ignore_monster_fade_corpse = { "sv_ignore_monster_fade_corpse", "0", FCVAR_SERVER | FCVAR_ARCHIVE };
+cvar_t killfx_human_head_gibs = { "killfx_human_head_gibs", "1", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_zork_health_scale = { "sv_zork_health_scale", "5", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_zork_hurt_fraction = { "sv_zork_hurt_fraction", "0.75", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_zork_heart_damage_scale = { "sv_zork_heart_damage_scale", "10", FCVAR_SERVER | FCVAR_ARCHIVE };
@@ -49,7 +50,6 @@ cvar_t sv_physical_bullets = { "sv_physical_bullets", "1", FCVAR_SERVER | FCVAR_
 cvar_t sv_bullet_speed = { "sv_bullet_speed", "6000", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_bullet_gravity = { "sv_bullet_gravity", "0.5", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_bullet_size = { "sv_bullet_size", "4", FCVAR_SERVER | FCVAR_ARCHIVE };
-cvar_t sv_bullet_trail_length = { "sv_bullet_trail_length", "96", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_bullet_aim_mode = { "sv_bullet_aim_mode", "1", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_bullet_zero_distance = { "sv_bullet_zero_distance", "1024", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t pushablemode = { "pushablemode", "0", FCVAR_SERVER };
@@ -504,6 +504,7 @@ void GameDLLInit( void )
 	CVAR_REGISTER( &monsteryawspeedfix );
 	CVAR_REGISTER( &corpsephysics );
 	CVAR_REGISTER( &sv_ignore_monster_fade_corpse );
+	CVAR_REGISTER( &killfx_human_head_gibs );
 	CVAR_REGISTER( &sv_zork_health_scale );
 	CVAR_REGISTER( &sv_zork_hurt_fraction );
 	CVAR_REGISTER( &sv_zork_heart_damage_scale );
@@ -512,7 +513,6 @@ void GameDLLInit( void )
 	CVAR_REGISTER( &sv_bullet_speed );
 	CVAR_REGISTER( &sv_bullet_gravity );
 	CVAR_REGISTER( &sv_bullet_size );
-	CVAR_REGISTER( &sv_bullet_trail_length );
 	CVAR_REGISTER( &sv_bullet_aim_mode );
 	CVAR_REGISTER( &sv_bullet_zero_distance );
 	CVAR_REGISTER( &pushablemode );
