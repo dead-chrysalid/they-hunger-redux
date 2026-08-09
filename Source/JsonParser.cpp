@@ -200,7 +200,8 @@ std::optional< T > LoadFileAs( const std::filesystem::path& path )
 
     try
     {
-        auto [ version ] = ReadJson< Version, true >( buffer.str() );
+        const std::string normalized = NormalizeObjectValueSpacing( buffer.str() );
+        auto [ version ] = ReadJson< Version, true >( normalized );
 
         if( version < 0 )
         {
@@ -219,7 +220,7 @@ std::optional< T > LoadFileAs( const std::filesystem::path& path )
             return std::nullopt;
         }
 
-        return ReadJson< T >( buffer.str() );
+        return ReadJson< T >( normalized );
     }
     catch( std::exception& e )
     {
@@ -327,6 +328,16 @@ JSON_TYPE( RTGL1::SceneMetaArray )
       "defaults", &T::defaults
     , "array", &T::array
 JSON_TYPE_END;
+JSON_TYPE( RTGL1::EditorAtmosphere )
+      "sky", &T::sky
+    , "forceSkyPlainColor", &T::forceSkyPlainColor
+    , "scatter", &T::scatter
+    , "volumeFar", &T::volumeFar
+    , "volumeAssymetry", &T::volumeAssymetry
+    , "volumeLightMultiplier", &T::volumeLightMultiplier
+    , "volumeAmbient", &T::volumeAmbient
+    , "volumeUnderwaterColor", &T::volumeUnderwaterColor
+JSON_TYPE_END;
 // clang-format on
 
 auto RTGL1::json_parser::detail::ReadSceneMetaArray( const std::filesystem::path& path )
@@ -355,7 +366,17 @@ auto RTGL1::json_parser::detail::ReadLibraryConfig( const std::filesystem::path&
 
 
 
+struct LightExtraInfoJson
+{
+    int  lightstyle{ 0 };
+    bool isVolumetric{ false };
+};
+
 // clang-format off
+JSON_TYPE( LightExtraInfoJson )
+      "lightstyle",   &T::lightstyle
+    , "isVolumetric", &T::isVolumetric
+JSON_TYPE_END;
 JSON_TYPE( RgLightExtraInfo )
       "lightstyle",   &T::lightstyle
     , "isVolumetric", &T::isVolumetric
@@ -369,18 +390,38 @@ auto RTGL1::json_parser::detail::ReadLightExtraInfo( const std::string_view& dat
     {
         if( !data.empty() )
         {
-            auto value = RgLightExtraInfo{
-                .exists       = true,
-                .lightstyle   = 0,
-                .isVolumetric = 0,
-            };
+            try
+            {
+                auto value = LightExtraInfoJson{};
 
-            glz::read< glz::opts{
-                .error_on_unknown_keys = false,
-                .no_except             = false,
-            } >( value, data.data() );
+                glz::read< glz::opts{
+                    .error_on_unknown_keys = false,
+                    .no_except             = false,
+                } >( value, data.data() );
 
-            return value;
+                return RgLightExtraInfo{
+                    .exists       = true,
+                    .lightstyle   = value.lightstyle,
+                    .isVolumetric = value.isVolumetric,
+                };
+            }
+            catch( const std::exception& )
+            {
+                // Older scene exports stored RgBool32 as JSON 0/1. Keep those
+                // files readable while treating JSON booleans as canonical.
+                auto legacy = RgLightExtraInfo{
+                    .exists       = true,
+                    .lightstyle   = 0,
+                    .isVolumetric = 0,
+                };
+
+                glz::read< glz::opts{
+                    .error_on_unknown_keys = false,
+                    .no_except             = false,
+                } >( legacy, data.data() );
+
+                return legacy;
+            }
         }
     }
     catch( std::exception& e )
@@ -438,13 +479,17 @@ std::string RTGL1::json_parser::MakeJsonString( const RgLightExtraInfo& info )
         if( info.exists )
         {
             std::string str;
+            const auto value = LightExtraInfoJson{
+                .lightstyle   = info.lightstyle,
+                .isVolumetric = info.isVolumetric != 0,
+            };
 
             glz::write< glz::opts{
                 .error_on_unknown_keys = false,
                 .no_except             = false,
                 .prettify              = true,
                 .indentation_width     = 4,
-            } >( info, str );
+            } >( value, str );
 
             return str;
         }
@@ -476,6 +521,28 @@ JSON_TYPE_END;
 JSON_TYPE( RTGL1::EditorGltfData )
       "rt_suppress_original_lights", &T::rt_suppress_original_lights
     , "rt_editor_lights", &T::rt_editor_lights
+JSON_TYPE_END;
+struct EditorLightClipboard
+{
+    std::string format;
+    int version{};
+    RTGL1::EditorGltfLight light;
+};
+JSON_TYPE( EditorLightClipboard )
+      "format", &T::format
+    , "version", &T::version
+    , "light", &T::light
+JSON_TYPE_END;
+struct EditorAtmosphereClipboard
+{
+    std::string format;
+    int version{};
+    RTGL1::EditorAtmosphere atmosphere;
+};
+JSON_TYPE( EditorAtmosphereClipboard )
+      "format", &T::format
+    , "version", &T::version
+    , "atmosphere", &T::atmosphere
 JSON_TYPE_END;
 struct EditorGltfRoot
 {
@@ -516,6 +583,101 @@ auto RTGL1::json_parser::detail::ReadEditorGltfData( const std::filesystem::path
     catch( const std::exception& e )
     {
         debug::Warning( "Editor glTF metadata read failed for {}: {}", path.string(), e.what() );
+        return std::nullopt;
+    }
+}
+
+std::string RTGL1::json_parser::MakeEditorLightClipboard( const EditorGltfLight& light )
+{
+    try
+    {
+        const auto clipboard = EditorLightClipboard{
+            .format = "they-still-hunger-live-editor-light",
+            .version = 1,
+            .light = light,
+        };
+        std::string result;
+        glz::write< glz::opts{
+            .error_on_unknown_keys = false,
+            .no_except             = false,
+            .prettify              = true,
+            .indentation_width     = 2,
+        } >( clipboard, result );
+        return result;
+    }
+    catch( const std::exception& e )
+    {
+        debug::Warning( "Editor light clipboard write failed: {}", e.what() );
+        return {};
+    }
+}
+
+auto RTGL1::json_parser::ReadEditorLightClipboard( std::string_view data )
+    -> std::optional< EditorGltfLight >
+{
+    try
+    {
+        const EditorLightClipboard clipboard =
+            ReadJson< EditorLightClipboard >( NormalizeObjectValueSpacing( data ) );
+        if( clipboard.format != "they-still-hunger-live-editor-light" ||
+            clipboard.version != 1 )
+        {
+            return std::nullopt;
+        }
+        return clipboard.light;
+    }
+    catch( const std::exception& )
+    {
+        // The system clipboard commonly contains unrelated text. Treat it as
+        // a normal format mismatch rather than emitting a renderer warning.
+        return std::nullopt;
+    }
+}
+
+std::string RTGL1::json_parser::MakeEditorAtmosphereClipboard(
+    const EditorAtmosphere& atmosphere )
+{
+    try
+    {
+        const auto clipboard = EditorAtmosphereClipboard{
+            .format = "they-still-hunger-live-editor-atmosphere",
+            .version = 1,
+            .atmosphere = atmosphere,
+        };
+        std::string result;
+        glz::write< glz::opts{
+            .error_on_unknown_keys = false,
+            .no_except             = false,
+            .prettify              = true,
+            .indentation_width     = 2,
+        } >( clipboard, result );
+        return result;
+    }
+    catch( const std::exception& e )
+    {
+        debug::Warning( "Editor atmosphere clipboard write failed: {}", e.what() );
+        return {};
+    }
+}
+
+auto RTGL1::json_parser::ReadEditorAtmosphereClipboard( std::string_view data )
+    -> std::optional< EditorAtmosphere >
+{
+    try
+    {
+        const EditorAtmosphereClipboard clipboard =
+            ReadJson< EditorAtmosphereClipboard >( NormalizeObjectValueSpacing( data ) );
+        if( clipboard.format != "they-still-hunger-live-editor-atmosphere" ||
+            clipboard.version != 1 )
+        {
+            return std::nullopt;
+        }
+        return clipboard.atmosphere;
+    }
+    catch( const std::exception& )
+    {
+        // The system clipboard commonly contains unrelated text. Treat it as
+        // a normal format mismatch rather than emitting a renderer warning.
         return std::nullopt;
     }
 }

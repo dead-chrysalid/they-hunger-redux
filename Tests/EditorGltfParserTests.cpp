@@ -53,6 +53,75 @@ int main( int argc, char** argv )
         std::cerr << message << '\n';
     };
 
+    const auto booleanExtra =
+        RTGL1::json_parser::ReadStringAs< RgLightExtraInfo >(
+            R"({"lightstyle":8,"isVolumetric":true})" );
+    const auto numericExtra =
+        RTGL1::json_parser::ReadStringAs< RgLightExtraInfo >(
+            R"({"lightstyle":9,"isVolumetric":1})" );
+    if( !booleanExtra.exists || booleanExtra.lightstyle != 8 || !booleanExtra.isVolumetric ||
+        !numericExtra.exists || numericExtra.lightstyle != 9 || !numericExtra.isVolumetric )
+        return 1;
+
+    const auto serializedExtra = RTGL1::json_parser::MakeJsonString( booleanExtra );
+    if( serializedExtra.find( "\"isVolumetric\": true" ) == std::string::npos )
+        return 1;
+
+    const RTGL1::EditorGltfLight clipboardSource{
+        .rt_editor_id = "42",
+        .name = "Cross-map light",
+        .type = "spot",
+        .position = { 1.0f, 2.0f, 3.0f },
+        .direction = { 0.0f, 1.0f, 0.0f },
+        .color = { 255, 128, 64 },
+        .intensity = 1200.0f,
+        .innerConeAngle = 0.25f,
+        .outerConeAngle = 0.5f,
+        .rt_source_radius = 3.0f,
+        .rt_angular_diameter_degrees = 0.75f,
+        .lightstyle = 8,
+        .isVolumetric = true,
+    };
+    const std::string clipboardJson =
+        RTGL1::json_parser::MakeEditorLightClipboard( clipboardSource );
+    const auto clipboardRoundTrip =
+        RTGL1::json_parser::ReadEditorLightClipboard( clipboardJson );
+    if( !clipboardRoundTrip || clipboardRoundTrip->name != clipboardSource.name ||
+        clipboardRoundTrip->type != clipboardSource.type ||
+        clipboardRoundTrip->position != clipboardSource.position ||
+        clipboardRoundTrip->color != clipboardSource.color ||
+        clipboardRoundTrip->lightstyle != clipboardSource.lightstyle ||
+        !clipboardRoundTrip->isVolumetric ||
+        RTGL1::json_parser::ReadEditorLightClipboard( "ordinary clipboard text" ) )
+        return 1;
+
+    const RTGL1::EditorAtmosphere atmosphereSource{
+        .sky = 2.5f,
+        .forceSkyPlainColor = std::array{ 0.1f, 0.2f, 0.3f },
+        .scatter = 0.015f,
+        .volumeFar = 4096.0f,
+        .volumeAssymetry = 0.3f,
+        .volumeLightMultiplier = 1.75f,
+        .volumeAmbient = std::array{ 0.04f, 0.05f, 0.06f },
+        .volumeUnderwaterColor = std::nullopt,
+    };
+    const std::string atmosphereJson =
+        RTGL1::json_parser::MakeEditorAtmosphereClipboard( atmosphereSource );
+    const auto atmosphereRoundTrip =
+        RTGL1::json_parser::ReadEditorAtmosphereClipboard( atmosphereJson );
+    if( !atmosphereRoundTrip || atmosphereRoundTrip->sky != atmosphereSource.sky ||
+        atmosphereRoundTrip->forceSkyPlainColor != atmosphereSource.forceSkyPlainColor ||
+        atmosphereRoundTrip->scatter != atmosphereSource.scatter ||
+        atmosphereRoundTrip->volumeFar != atmosphereSource.volumeFar ||
+        atmosphereRoundTrip->volumeAssymetry != atmosphereSource.volumeAssymetry ||
+        atmosphereRoundTrip->volumeLightMultiplier != atmosphereSource.volumeLightMultiplier ||
+        atmosphereRoundTrip->volumeAmbient != atmosphereSource.volumeAmbient ||
+        atmosphereRoundTrip->volumeUnderwaterColor ||
+        atmosphereJson.find( "tonemap" ) != std::string::npos ||
+        RTGL1::json_parser::ReadEditorAtmosphereClipboard( clipboardJson ) ||
+        RTGL1::json_parser::ReadEditorAtmosphereClipboard( "ordinary clipboard text" ) )
+        return 1;
+
     const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
     const auto path = std::filesystem::temp_directory_path() /
                       ( "rtgl-editor-gltf-parser-" + std::to_string( stamp ) + ".gltf" );
@@ -138,6 +207,29 @@ int main( int argc, char** argv )
         !tone.tonemapCrosstalk || ( *tone.tonemapCrosstalk )[ 0 ] != 0.75f ||
         tone.bloomIntensity != 0.8f || tone.bloomInputThreshold != 3.0f ||
         tone.bloomEmissionMultiplier != 20.0f || tone.bloomLensDirtIntensity != 1.5f )
+        return 1;
+
+    const auto texturesPath = std::filesystem::temp_directory_path() /
+                              ( "rtgl-editor-textures-parser-" + std::to_string( stamp ) +
+                                ".json" );
+    {
+        std::ofstream file( texturesPath, std::ios::binary | std::ios::trunc );
+        file << R"({
+  "version": 0,
+  "array": [
+    {
+      "textureName": "#maps/-0glassbrick.mip",
+      "isGlass": true
+    }
+  ]
+})";
+    }
+    const auto textures =
+        RTGL1::json_parser::ReadFileAs< RTGL1::TextureMetaArray >( texturesPath );
+    std::filesystem::remove( texturesPath, ignored );
+    if( !textures || textures->array.size() != 1 ||
+        textures->array.front().textureName != "#maps/-0glassbrick.mip" ||
+        !textures->array.front().isGlass || !*textures->array.front().isGlass )
         return 1;
 
     if( argc > 1 && !VerifyParsedFile( argv[ 1 ], false ) )

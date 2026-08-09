@@ -173,7 +173,8 @@ TextureOverrides::TextureOverrides( const std::filesystem::path& _ovrdFolder,
                                     const void*                  _defaultPixels,
                                     const RgExtent2D&            _defaultSize,
                                     VkFormat                     _defaultFormat,
-                                    Loader                       _loader )
+                                    Loader                       _loader,
+                                    std::string_view             _fallbackName )
     : result{ std::nullopt }, debugname{}, iloader( std::move( _loader ) )
 {
     Utils::SafeCstrCopy( debugname, _name );
@@ -190,6 +191,26 @@ TextureOverrides::TextureOverrides( const std::filesystem::path& _ovrdFolder,
             }
         },
         iloader );
+
+    // GoldSrc random-tile frames may share one authored PBR map. Prefer an
+    // explicit frame override, then inherit the canonical -0 family override.
+    if( !result && !_fallbackName.empty() && _fallbackName != _name )
+    {
+        assert( path.empty() );
+
+        std::visit(
+            [ & ]( auto&& specific ) {
+                if( auto r =
+                        loader::Load( specific, _ovrdFolder, _fallbackName, _postfix, path ) )
+                {
+                    r->format = Utils::IsSRGB( _defaultFormat ) ? Utils::ToSRGB( r->format )
+                                                                : Utils::ToUnorm( r->format );
+
+                    result = r;
+                }
+            },
+            iloader );
+    }
 
     // if file wasn't found, use defaults
     if( !result )

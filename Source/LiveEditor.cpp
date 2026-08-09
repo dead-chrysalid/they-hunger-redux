@@ -1049,45 +1049,7 @@ bool RTGL1::LiveEditor::LoadStoredLights()
                 lightDataNeedsRepair = true;
                 continue;
             }
-            uint64_t id{};
-            try
-            {
-                id = std::stoull( source.rt_editor_id );
-            }
-            catch( const std::exception& )
-            {
-                id = std::hash< std::string >{}( source.rt_editor_id );
-            }
-            const int type = source.type == "spot" ? 1 : source.type == "directional" ? 2 : 0;
-            const RgFloat3D position{ RG_ACCESS_VEC3( source.position ) };
-            const RgFloat3D direction =
-                Utils::SafeNormalize( { RG_ACCESS_VEC3( source.direction ) }, { 0, 0, -1 } );
-            GenericLight value = MakeLight( type,
-                                            id,
-                                            position,
-                                            direction,
-                                            Utils::PackColor( source.color[ 0 ],
-                                                              source.color[ 1 ],
-                                                              source.color[ 2 ],
-                                                              255 ),
-                                            source.intensity,
-                                            { .exists = true,
-                                              .lightstyle = source.lightstyle,
-                                              .isVolumetric = source.isVolumetric } );
-            if( auto point = std::get_if< RgSphericalLightUploadInfo >( &value ) )
-                point->radius = source.rt_source_radius;
-            if( auto spot = std::get_if< RgSpotLightUploadInfo >( &value ) )
-            {
-                spot->radius = source.rt_source_radius;
-                spot->angleInner = source.innerConeAngle;
-                spot->angleOuter = source.outerConeAngle;
-            }
-            if( auto sun = std::get_if< RgDirectionalLightUploadInfo >( &value ) )
-                sun->angularDiameterDegrees = source.rt_angular_diameter_degrees;
-            lights.push_back( { .id = source.rt_editor_id,
-                                .name = source.name,
-                                .value = value,
-                                .nodePosition = position } );
+            lights.push_back( FromEditorGltfLight( source ) );
         }
         lightsSeeded = true;
         if( lightDataNeedsRepair )
@@ -1402,7 +1364,7 @@ void RTGL1::LiveEditor::PickAtCursor( const RgDrawFrameInfo& drawInfo, const Sce
     selectedLight = -1;
     if( selectedSurface.valid )
     {
-        selectedTexture = selectedSurface.textureName;
+        selectedTexture = CanonicalTextureRuleName( selectedSurface.textureName );
         requestedTab = WorkspaceTab::Surface;
     }
 }
@@ -2097,11 +2059,47 @@ void RTGL1::LiveEditor::DeleteSelectedLight( Scene& scene )
     ShowVolumetricChange( previousVolumetric );
 }
 
+void RTGL1::LiveEditor::CopySelectedLight()
+{
+    if( selectedLight < 0 || selectedLight >= static_cast< int >( lights.size() ) )
+        return;
+
+    lightClipboard = lights[ selectedLight ];
+    const std::string serialized =
+        json_parser::MakeEditorLightClipboard( ToEditorGltfLight( *lightClipboard ) );
+    if( serialized.empty() )
+    {
+        statusMessage = "Failed to serialize copied light";
+        return;
+    }
+
+    ImGui::SetClipboardText( serialized.c_str() );
+    statusMessage = "Copied light to clipboard: " + lightClipboard->name;
+}
+
 void RTGL1::LiveEditor::PasteSelectedLight( Scene& scene )
 {
-    if( !lightClipboard || selectedLight < 0 ||
-        selectedLight >= static_cast< int >( lights.size() ) )
+    if( selectedLight < 0 || selectedLight >= static_cast< int >( lights.size() ) )
     {
+        return;
+    }
+
+    if( const char* clipboardText = ImGui::GetClipboardText();
+        clipboardText && clipboardText[ 0 ] != '\0' )
+    {
+        if( auto copied = json_parser::ReadEditorLightClipboard( clipboardText ) )
+        {
+            lightClipboard = FromEditorGltfLight( *copied );
+        }
+        else
+        {
+            statusMessage = "Clipboard does not contain an RT editor light";
+            return;
+        }
+    }
+    else if( !lightClipboard )
+    {
+        statusMessage = "No copied light available";
         return;
     }
 
@@ -2128,6 +2126,119 @@ void RTGL1::LiveEditor::PasteSelectedLight( Scene& scene )
                              : std::nullopt );
     EndLightAction( true, scene );
     ShowVolumetricChange( previousVolumetric );
+}
+
+void RTGL1::LiveEditor::CopyAtmosphere()
+{
+    atmosphereClipboard = EditorAtmosphere{
+        .sky = sceneEdit.sky,
+        .forceSkyPlainColor = sceneEdit.forceSkyPlainColor,
+        .scatter = sceneEdit.scatter,
+        .volumeFar = sceneEdit.volumeFar,
+        .volumeAssymetry = sceneEdit.volumeAssymetry,
+        .volumeLightMultiplier = sceneEdit.volumeLightMultiplier,
+        .volumeAmbient = sceneEdit.volumeAmbient,
+        .volumeUnderwaterColor = sceneEdit.volumeUnderwaterColor,
+    };
+    const std::string serialized =
+        json_parser::MakeEditorAtmosphereClipboard( *atmosphereClipboard );
+    if( serialized.empty() )
+    {
+        statusMessage = "Failed to serialize atmosphere settings";
+        return;
+    }
+
+    ImGui::SetClipboardText( serialized.c_str() );
+    statusMessage = "Copied atmosphere settings to clipboard: " + currentMap;
+}
+
+void RTGL1::LiveEditor::PasteAtmosphere( SceneMetaManager& manager )
+{
+    if( !scenesDocument )
+    {
+        return;
+    }
+
+    if( const char* clipboardText = ImGui::GetClipboardText();
+        clipboardText && clipboardText[ 0 ] != '\0' )
+    {
+        if( auto copied = json_parser::ReadEditorAtmosphereClipboard( clipboardText ) )
+        {
+            atmosphereClipboard = std::move( *copied );
+        }
+        else
+        {
+            statusMessage = "Clipboard does not contain RT editor atmosphere settings";
+            return;
+        }
+    }
+    else if( !atmosphereClipboard )
+    {
+        statusMessage = "No copied atmosphere settings available";
+        return;
+    }
+
+    const EditorAtmosphere& pasted = *atmosphereClipboard;
+    scenesDocument->BeginAction();
+    std::string error;
+    auto setFloat = [ & ]( std::string_view field, const std::optional< float >& value ) {
+        const std::string json = value ? JsonFloat( *value ) : std::string{};
+        return scenesDocument->SetArrayObjectField(
+            "array",
+            "sceneName",
+            currentMap,
+            field,
+            value ? std::optional< std::string_view >( json ) : std::nullopt,
+            error );
+    };
+    auto setColor = [ & ]( std::string_view field,
+                           const std::optional< std::array< float, 3 > >& value ) {
+        const std::string json = value ? JsonArray( *value ) : std::string{};
+        return scenesDocument->SetArrayObjectField(
+            "array",
+            "sceneName",
+            currentMap,
+            field,
+            value ? std::optional< std::string_view >( json ) : std::nullopt,
+            error );
+    };
+
+    const bool changed =
+        setFloat( "sky", pasted.sky ) &&
+        setColor( "forceSkyPlainColor", pasted.forceSkyPlainColor ) &&
+        setFloat( "scatter", pasted.scatter ) &&
+        setFloat( "volumeFar", pasted.volumeFar ) &&
+        setFloat( "volumeAssymetry", pasted.volumeAssymetry ) &&
+        setFloat( "volumeLightMultiplier", pasted.volumeLightMultiplier ) &&
+        setColor( "volumeAmbient", pasted.volumeAmbient ) &&
+        setColor( "volumeUnderwaterColor", pasted.volumeUnderwaterColor );
+    if( !changed )
+    {
+        scenesDocument->CancelAction();
+        statusMessage = error;
+        return;
+    }
+
+    const bool saved = scenesDocument->EndActionAndSave( ValidateScenes, error );
+    sceneEdit.sky = pasted.sky;
+    sceneEdit.forceSkyPlainColor = pasted.forceSkyPlainColor;
+    sceneEdit.scatter = pasted.scatter;
+    sceneEdit.volumeFar = pasted.volumeFar;
+    sceneEdit.volumeAssymetry = pasted.volumeAssymetry;
+    sceneEdit.volumeLightMultiplier = pasted.volumeLightMultiplier;
+    sceneEdit.volumeAmbient = pasted.volumeAmbient;
+    sceneEdit.volumeUnderwaterColor = pasted.volumeUnderwaterColor;
+    manager.SetLiveOverride( currentMap, sceneEdit );
+
+    if( saved )
+    {
+        statusMessage = "Pasted atmosphere settings into " + currentMap + " and saved";
+    }
+    else
+    {
+        statusMessage = error;
+        hasUnsavedChanges = true;
+    }
 }
 
 void RTGL1::LiveEditor::UndoSceneSettings( SceneMetaManager& manager, bool redo )
@@ -2217,15 +2328,17 @@ void RTGL1::LiveEditor::HandleHotkeys( Scene& scene,
     {
         DeleteSelectedLight( scene );
     }
-    if( control && ImGui::IsKeyPressed( ImGuiKey_C, false ) && selectedLight >= 0 &&
-        selectedLight < static_cast< int >( lights.size() ) )
+    if( control && ImGui::IsKeyPressed( ImGuiKey_C, false ) )
     {
-        lightClipboard = lights[ selectedLight ];
-        statusMessage = "Copied light: " + lights[ selectedLight ].name;
+        if( activeTab == WorkspaceTab::Lights && selectedLight >= 0 &&
+            selectedLight < static_cast< int >( lights.size() ) )
+            CopySelectedLight();
+        if( activeTab == WorkspaceTab::Atmosphere ) CopyAtmosphere();
     }
     if( control && ImGui::IsKeyPressed( ImGuiKey_V, false ) )
     {
-        PasteSelectedLight( scene );
+        if( activeTab == WorkspaceTab::Lights ) PasteSelectedLight( scene );
+        if( activeTab == WorkspaceTab::Atmosphere ) PasteAtmosphere( sceneMeta );
     }
     if( control && ImGui::IsKeyPressed( ImGuiKey_D, false ) )
     {
@@ -2666,6 +2779,10 @@ void RTGL1::LiveEditor::DrawAtmospherePanel( SceneMetaManager& manager )
         }
         ImGui::EndDisabled();
     }
+
+    if( ImGui::Button( "Copy atmosphere" ) ) CopyAtmosphere();
+    ImGui::SameLine();
+    if( ImGui::Button( "Paste atmosphere" ) ) PasteAtmosphere( manager );
 
     auto optionalFloat = [ & ]( const char* label,
                                 const char* field,
@@ -3264,13 +3381,14 @@ bool RTGL1::LiveEditor::SaveTextureField( std::string_view texture,
                                           std::string_view field,
                                           std::optional< std::string_view > value )
 {
+    const std::string ruleName = CanonicalTextureRuleName( texture );
     LiveEditorDocument* document =
         perScene ? sceneTexturesDocument.get() : globalTexturesDocument.get();
     if( !document ) return false;
     if( !document->IsInAction() ) document->BeginAction();
     std::string error;
     if( !document->SetArrayObjectField(
-            "array", "textureName", texture, field, value, error ) ||
+            "array", "textureName", ruleName, field, value, error ) ||
         !document->EndActionAndSave( ValidateTextures, error ) )
     {
         statusMessage = error;
@@ -3287,15 +3405,28 @@ void RTGL1::LiveEditor::DrawTexturePanel( TextureMetaManager& manager,
                                           Scene& scene )
 {
     ImGui::InputTextWithHint( "Search", "texture name", textureSearch, std::size( textureSearch ) );
-    ImGui::Checkbox( "Per-map override", &texturePerScene );
+    int ruleScope = texturePerScene ? 1 : 0;
+    const char* ruleScopes[] = { "Global (all maps)", "Current map only" };
+    if( ImGui::Combo( "Rule scope", &ruleScope, ruleScopes, std::size( ruleScopes ) ) )
+    {
+        texturePerScene = ruleScope == 1;
+    }
     if( ImGui::IsItemHovered() )
-        ImGui::SetTooltip( "Used per-map fields override global fields; unused fields inherit." );
+        ImGui::SetTooltip( "Choose which textures.json receives edits. Current-map fields override global fields; unused fields inherit." );
 
-    std::vector< std::string > names = textures.GetMaterialNames();
-    const std::vector< std::string > loadedNames = names;
+    std::vector< std::string > names;
+    std::vector< std::string > loadedNames;
+    for( const std::string& material : textures.GetMaterialNames() )
+    {
+        const std::string ruleName = CanonicalTextureRuleName( material );
+        if( std::ranges::find( loadedNames, ruleName ) == loadedNames.end() )
+            loadedNames.push_back( ruleName );
+    }
+    names = loadedNames;
     for( const std::string& configured : manager.GetConfiguredTextureNames() )
     {
-        if( std::ranges::find( names, configured ) == names.end() ) names.push_back( configured );
+        const std::string ruleName = CanonicalTextureRuleName( configured );
+        if( std::ranges::find( names, ruleName ) == names.end() ) names.push_back( ruleName );
     }
     std::ranges::sort( names );
     std::vector< const std::string* > filteredNames;
@@ -3533,7 +3664,8 @@ void RTGL1::LiveEditor::DrawTexturePanel( TextureMetaManager& manager,
             }
         }
         optionalBool( "Light on dynamic models", "lightEvenOnDynamic", textureEdit.attachedLightEvenOnDynamic );
-        if( selectedSurface.valid && selectedSurface.textureName == selectedTexture &&
+        if( selectedSurface.valid &&
+            CanonicalTextureRuleName( selectedSurface.textureName ) == selectedTexture &&
             ImGui::Button( "Create punctual light here" ) )
         {
             const std::string previousVolumetric = DescribeVolumetricSource();
@@ -3574,7 +3706,7 @@ void RTGL1::LiveEditor::DrawMeshPanel()
     ImGui::TextDisabled( "Mesh transforms, geometry, UVs, and glTF materials are read-only." );
     if( ImGui::Button( "Open texture configuration" ) )
     {
-        selectedTexture = selectedSurface.textureName;
+        selectedTexture = CanonicalTextureRuleName( selectedSurface.textureName );
         requestedTab = WorkspaceTab::Textures;
     }
 }
@@ -3839,6 +3971,85 @@ void RTGL1::LiveEditor::RenderImGui( uint32_t frameIndex,
                                &viewport );
         }
     }
+}
+
+RTGL1::EditorGltfLight RTGL1::LiveEditor::ToEditorGltfLight(
+    const EditableLight& editable )
+{
+    const auto color =
+        Utils::UnpackColor4DPacked32Components( LightColor( editable.value ) );
+    const RgFloat3D position = LightPosition( editable.value, editable.nodePosition );
+    const RgFloat3D direction = LightDirection( editable.value );
+    const RgLightExtraInfo& extra = LightExtra( editable.value );
+
+    EditorGltfLight result{
+        .rt_editor_id = editable.id,
+        .name = editable.name,
+        .type = LightType( editable.value ),
+        .position = { position.data[ 0 ], position.data[ 1 ], position.data[ 2 ] },
+        .direction = { direction.data[ 0 ], direction.data[ 1 ], direction.data[ 2 ] },
+        .color = { color[ 0 ], color[ 1 ], color[ 2 ] },
+        .intensity = LightIntensity( editable.value ),
+        .lightstyle = std::clamp( extra.lightstyle, 0, 63 ),
+        .isVolumetric = extra.isVolumetric != 0,
+    };
+    if( const auto* point = std::get_if< RgSphericalLightUploadInfo >( &editable.value ) )
+        result.rt_source_radius = point->radius;
+    if( const auto* spot = std::get_if< RgSpotLightUploadInfo >( &editable.value ) )
+    {
+        result.rt_source_radius = spot->radius;
+        result.innerConeAngle = spot->angleInner;
+        result.outerConeAngle = spot->angleOuter;
+    }
+    if( const auto* sun = std::get_if< RgDirectionalLightUploadInfo >( &editable.value ) )
+        result.rt_angular_diameter_degrees = sun->angularDiameterDegrees;
+    return result;
+}
+
+RTGL1::LiveEditor::EditableLight RTGL1::LiveEditor::FromEditorGltfLight(
+    const EditorGltfLight& source )
+{
+    uint64_t id{};
+    try
+    {
+        id = std::stoull( source.rt_editor_id );
+    }
+    catch( const std::exception& )
+    {
+        id = std::hash< std::string >{}( source.rt_editor_id );
+    }
+    const int type = source.type == "spot" ? 1 : source.type == "directional" ? 2 : 0;
+    const RgFloat3D position{ RG_ACCESS_VEC3( source.position ) };
+    const RgFloat3D direction =
+        Utils::SafeNormalize( { RG_ACCESS_VEC3( source.direction ) }, { 0, 0, -1 } );
+    GenericLight value = MakeLight( type,
+                                    id,
+                                    position,
+                                    direction,
+                                    Utils::PackColor( source.color[ 0 ],
+                                                      source.color[ 1 ],
+                                                      source.color[ 2 ],
+                                                      255 ),
+                                    source.intensity,
+                                    { .exists = true,
+                                      .lightstyle = source.lightstyle,
+                                      .isVolumetric = source.isVolumetric } );
+    if( auto* point = std::get_if< RgSphericalLightUploadInfo >( &value ) )
+        point->radius = source.rt_source_radius;
+    if( auto* spot = std::get_if< RgSpotLightUploadInfo >( &value ) )
+    {
+        spot->radius = source.rt_source_radius;
+        spot->angleInner = source.innerConeAngle;
+        spot->angleOuter = source.outerConeAngle;
+    }
+    if( auto* sun = std::get_if< RgDirectionalLightUploadInfo >( &value ) )
+        sun->angularDiameterDegrees = source.rt_angular_diameter_degrees;
+    return EditableLight{
+        .id = source.rt_editor_id,
+        .name = source.name,
+        .value = value,
+        .nodePosition = position,
+    };
 }
 
 std::string RTGL1::LiveEditor::SerializeLights( const std::vector< EditableLight >& values )

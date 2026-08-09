@@ -150,7 +150,10 @@ private:
     void NormalizeVolumetricAfterLoad( Scene& scene );
     void DuplicateSelectedLight( Scene& scene );
     void DeleteSelectedLight( Scene& scene );
+    void CopySelectedLight();
     void PasteSelectedLight( Scene& scene );
+    void CopyAtmosphere();
+    void PasteAtmosphere( SceneMetaManager& manager );
 
     bool SaveSceneField( std::string_view field,
                          std::optional< std::string_view > value,
@@ -164,6 +167,8 @@ private:
     static std::string SerializePunctualLights( const std::vector< EditableLight >& lights );
     static std::string SerializePunctualLightNode( const EditableLight& light,
                                                    size_t lightIndex );
+    static EditorGltfLight ToEditorGltfLight( const EditableLight& light );
+    static EditableLight FromEditorGltfLight( const EditorGltfLight& light );
     static bool ValidateGltf( const std::filesystem::path& path, std::string& error );
     static bool ValidateScenes( const std::filesystem::path& path, std::string& error );
     static bool ValidateTextures( const std::filesystem::path& path, std::string& error );
@@ -208,6 +213,7 @@ private:
     std::vector< std::vector< EditableLight > > lightUndo;
     std::vector< std::vector< EditableLight > > lightRedo;
     std::optional< EditableLight > lightClipboard;
+    std::optional< EditorAtmosphere > atmosphereClipboard;
     int selectedLight{ -1 };
     SurfaceSelection selectedSurface;
 
