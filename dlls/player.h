@@ -117,6 +117,8 @@ public:
 	int					m_iClientStamina;
 	int					m_iClientStaminaMax;
 	float				m_flNextStaminaClientUpdate;
+	float				m_flNextInteractionUpdate;
+	BOOL				m_fInteractionPickupAuthorized;
 
 	int					m_afButtonLast;
 	int					m_afButtonPressed;
@@ -259,6 +261,8 @@ public:
 	void UpdateStamina( void );
 	void ResetStamina( void );
 	void SendStaminaUpdate( BOOL fForce = FALSE );
+	void UpdateInteractionCandidates( BOOL fForce = FALSE );
+	BOOL IsInteractionPickupAuthorized( void ) const { return m_fInteractionPickupAuthorized; }
 
 	int Classify ( void );
 	void SetAnimation( PLAYER_ANIM playerAnim );
@@ -354,6 +358,7 @@ extern int gmsgScreenOverlay;
 extern int gmsgMeleeFX;
 extern int gmsgKillEffect;
 extern int gmsgStamina;
+extern int gmsgInteraction;
 extern BOOL gInitHUD;
 
 #endif // PLAYER_H

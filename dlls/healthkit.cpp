@@ -29,6 +29,7 @@ class CHealthKit : public CItem
 	void Spawn( void );
 	void Precache( void );
 	BOOL MyTouch( CBasePlayer *pPlayer );
+	int InteractionKind( CBasePlayer *pPlayer ) { return INTERACTION_MEDKIT; }
 /*
 	virtual int Save( CSave &save ); 
 	virtual int Restore( CRestore &restore );

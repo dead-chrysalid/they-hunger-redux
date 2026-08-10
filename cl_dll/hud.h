@@ -454,6 +454,35 @@ private:
 	float m_flLastDrawTime;
 };
 
+class CHudInteraction : public CHudBase
+{
+public:
+	int Init( void );
+	int VidInit( void );
+	int Draw( float flTime );
+	void Reset( void );
+	int MsgFunc_Interaction( const char *pszName, int iSize, void *pbuf );
+	void ApplyEntityGlow( struct cl_entity_s *entity );
+	void ForceCandidateEntities( void );
+
+private:
+	void PublishGlowBridge( void );
+	struct Candidate
+	{
+		int entityIndex;
+		int kind;
+	};
+	Candidate m_Candidates[32];
+	int m_iCandidateCount;
+	int m_iSelectedEntity;
+	int m_iSelectedKind;
+	float m_flExpiresAt;
+	float m_flPromptAlpha;
+	float m_flLastDrawTime;
+	float m_flEntityFrameTime;
+	bool m_bCandidateSeen[32];
+};
+
 //
 //-----------------------------------------------------
 //
@@ -733,6 +762,7 @@ public:
 	CHudGeiger		m_Geiger;
 	CHudBattery		m_Battery;
 	CHudStamina		m_Stamina;
+	CHudInteraction	m_Interaction;
 	CHudTrain		m_Train;
 	CHudFlashlight	m_Flash;
 	CHudMessage		m_Message;

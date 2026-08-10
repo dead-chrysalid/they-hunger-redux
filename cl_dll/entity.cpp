@@ -20,6 +20,7 @@
 #include "pm_defs.h"
 #include "pmtrace.h"	
 #include "pm_shared.h"
+#include "interaction_shared.h"
 
 void Game_AddObjects( void );
 
@@ -54,6 +55,8 @@ HUD_AddEntity
 */
 int DLLEXPORT HUD_AddEntity( int type, struct cl_entity_s *ent, const char *modelname )
 {
+	gHUD.m_Interaction.ApplyEntityGlow( ent );
+
 	switch( type )
 	{
 	case ET_NORMAL:
@@ -514,6 +517,7 @@ Gives us a chance to add additional entities to the render this frame
 */
 void DLLEXPORT HUD_CreateEntities( void )
 {
+	gHUD.m_Interaction.ForceCandidateEntities();
 	// e.g., create a persistent cl_entity_t somewhere.
 	// Load an appropriate model into it ( gEngfuncs.CL_LoadModel )
 	// Call gEngfuncs.CL_CreateVisibleEntity to add it to the visedicts list

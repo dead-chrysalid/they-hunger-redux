@@ -30,6 +30,7 @@
 #include "soundent.h"
 #include "decals.h"
 #include "gamerules.h"
+#include "game.h"
 #include "ballistic_bullet.h"
 #include "pm_shared.h"
 #include "../game_shared/weapon_recoil_shared.h"
@@ -1063,6 +1064,11 @@ void CBasePlayerItem::DefaultTouch( CBaseEntity *pOther )
 		return;
 
 	CBasePlayer *pPlayer = (CBasePlayer *)pOther;
+	if( sv_interact_enabled.value > 0.0f && sv_interact_pickups_require_use.value > 0.0f &&
+		!pPlayer->IsInteractionPickupAuthorized() )
+	{
+		return;
+	}
 
 	// can I have this?
 	if( !g_pGameRules->CanHavePlayerItem( pPlayer, this ) )
@@ -1775,6 +1781,13 @@ void CBasePlayerAmmo::DefaultTouch( CBaseEntity *pOther )
 		return;
 	}
 
+	CBasePlayer *pPlayer = (CBasePlayer *)pOther;
+	if( sv_interact_enabled.value > 0.0f && sv_interact_pickups_require_use.value > 0.0f &&
+		!pPlayer->IsInteractionPickupAuthorized() )
+	{
+		return;
+	}
+
 	if( AddAmmo( pOther ) )
 	{
 		if( g_pGameRules->AmmoShouldRespawn( this ) == GR_AMMO_RESPAWN_YES )
@@ -2017,6 +2030,11 @@ void CWeaponBox::Touch( CBaseEntity *pOther )
 	}
 
 	CBasePlayer *pPlayer = (CBasePlayer *)pOther;
+	if( sv_interact_enabled.value > 0.0f && sv_interact_pickups_require_use.value > 0.0f &&
+		!pPlayer->IsInteractionPickupAuthorized() )
+	{
+		return;
+	}
 	int i;
 
 	// dole out ammo

@@ -23,6 +23,8 @@ public:
 	CBaseEntity *Respawn( void );
 	void EXPORT ItemTouch( CBaseEntity *pOther );
 	void EXPORT Materialize( void );
+	virtual int InteractionKind( CBasePlayer *pPlayer ) { return INTERACTION_ITEM; }
+	virtual void InteractionUse( CBasePlayer *pPlayer ) { ItemTouch( (CBaseEntity *)pPlayer ); }
 	virtual BOOL MyTouch( CBasePlayer *pPlayer )
 	{
 		return FALSE;

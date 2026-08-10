@@ -555,6 +555,7 @@ void CHud::Init( void )
 	m_Train.Init();
 	m_Battery.Init();
 	m_Stamina.Init();
+	m_Interaction.Init();
 	m_Flash.Init();
 	m_Message.Init();
 	m_StatusBar.Init();
@@ -714,6 +715,7 @@ void CHud::VidInit( void )
 	m_Train.VidInit();
 	m_Battery.VidInit();
 	m_Stamina.VidInit();
+	m_Interaction.VidInit();
 	m_Flash.VidInit();
 	m_Message.VidInit();
 	m_StatusBar.VidInit();

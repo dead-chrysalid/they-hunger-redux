@@ -95,8 +95,10 @@ void CHudStamina::Reset( void )
 int CHudStamina::MsgFunc_Stamina( const char *pszName, int iSize, void *pbuf )
 {
 	BEGIN_READ( pbuf, iSize );
-	const int current = Q_max( 0, READ_SHORT() );
-	const int maximum = Q_max( 1, READ_SHORT() );
+	const int currentValue = READ_SHORT();
+	const int maximumValue = READ_SHORT();
+	const int current = Q_max( 0, currentValue );
+	const int maximum = Q_max( 1, maximumValue );
 	m_flTargetFraction = Q_max( 0.0f, Q_min( (float)current / (float)maximum, 1.0f ) );
 	m_iFlags |= HUD_ACTIVE;
 	return 1;
