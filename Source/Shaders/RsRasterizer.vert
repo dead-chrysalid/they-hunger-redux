@@ -68,11 +68,23 @@ void main()
         {
             vec2 pixelToNdc = vec2(2.0 * rasterizerVertInfo.inverseViewportWidth,
                                    2.0 * rasterizerVertInfo.inverseViewportHeight);
-            clipPosition.xy += normalize(projectedNormal)
+            clipPosition.xy -= normalize(projectedNormal)
                              * pixelToNdc
                              * rasterizerVertInfo.outlineWidth
                              * clipPosition.w;
         }
+    }
+
+    // Interaction masks and their expanded shells share a small local depth buffer.
+    // Fixed depths make hollowing independent of the source camera's depth convention:
+    // mask (1.0) blocks the shell (0.5), while cleared pixels (0.0) admit its exterior.
+    if (rasterizerVertInfo.outlineWidth < 0.0)
+    {
+        clipPosition.z = clipPosition.w;
+    }
+    else if (rasterizerVertInfo.outlineWidth > 0.0)
+    {
+        clipPosition.z = 0.5 * clipPosition.w;
     }
 
     gl_Position = clipPosition;

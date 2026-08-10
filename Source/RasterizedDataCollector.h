@@ -47,6 +47,8 @@ enum class PipelineStateFlagBits
     DEPTH_WRITE   = 0b010000,
     DRAW_AS_LINES = 0b100000,
 	CULL_FRONT    = 0b1000000,
+	COLOR_WRITE_DISABLE = 0b10000000,
+	LOCAL_OUTLINE_DEPTH = 0b100000000,
 };
 using PipelineStateFlags = uint32_t;
 
@@ -140,7 +142,7 @@ public:
     const std::vector< DrawInfo >&                            GetSkyDrawInfos() const;
 
 protected:
-    DrawInfo& PushInfo( GeometryRasterType rasterType );
+    DrawInfo& PushInfo( GeometryRasterType rasterType, bool interactionMask );
 
 private:
     VkDevice                          device;
@@ -151,6 +153,7 @@ private:
 
     uint32_t                          curVertexCount;
     uint32_t                          curIndexCount;
+	uint32_t                          swapchainMaskCount;
 
     std::vector< DrawInfo >           rasterDrawInfos;
     std::vector< DrawInfo >           swapchainDrawInfos;

@@ -236,6 +236,7 @@ struct RasterDrawParams
     VkBuffer                          indexBuffer{ VK_NULL_HANDLE };
     std::span< VkDescriptorSet >      descSets{};
     float*                            defaultViewProj{ nullptr };
+	float                             clearDepth{ 1.0f };
     // not the best way to optionally draw lens flares with a world pass
     std::optional< RasterLensFlares > flaresParams{};
 };
@@ -384,6 +385,7 @@ void RTGL1::Rasterizer::DrawToSwapchain( VkCommandBuffer       cmd,
         .indexBuffer     = collector->GetIndexBuffer(),
         .descSets        = sets,
         .defaultViewProj = defaultViewProj,
+		.clearDepth      = 0.0f,
     };
 
     Draw( cmd, frameIndex, params );
@@ -427,7 +429,7 @@ void RTGL1::Rasterizer::Draw( VkCommandBuffer         cmd,
             .color = { .float32 = { 0.0f, 0.0f, 0.0f, 0.0 } },
         },
         {
-            .depthStencil = { .depth = 1.0f },
+            .depthStencil = { .depth = drawParams.clearDepth },
         },
     };
 
@@ -538,8 +540,8 @@ void RTGL1::Rasterizer::OnFramebuffersSizeChange( const ResolutionState& resolut
                                     *storageFramebuffers,
                                     *allocator,
                                     *cmdManager );
-    swapchainPass->CreateFramebuffers(
-        resolutionState.upscaledWidth, resolutionState.upscaledHeight, storageFramebuffers );
+	swapchainPass->CreateFramebuffers( resolutionState.upscaledWidth,
+		resolutionState.upscaledHeight, storageFramebuffers, *allocator, *cmdManager );
 }
 
 void RTGL1::Rasterizer::CreatePipelineLayouts( VkDescriptorSetLayout* allLayouts,

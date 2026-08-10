@@ -73,6 +73,7 @@ RTGL1::RasterizedDataCollector::RasterizedDataCollector(
     , textureMgr( std::move( _textureMgr ) )
     , curVertexCount( 0 )
     , curIndexCount( 0 )
+	, swapchainMaskCount( 0 )
 {
     vertexBuffer = std::make_shared< AutoBuffer >( _allocator );
     indexBuffer  = std::make_shared< AutoBuffer >( _allocator );
@@ -108,11 +109,23 @@ namespace
                                         const RgMeshPrimitiveInfo& info )
     {
         PipelineStateFlags r = 0;
+		const bool interactionMask =
+			( info.flags & RG_MESH_PRIMITIVE_INTERACTION_MASK ) != 0;
+		const bool interactionOutline =
+			( info.flags & RG_MESH_PRIMITIVE_INTERACTION_OUTLINE ) != 0;
 
         if( info.flags & RG_MESH_PRIMITIVE_ALPHA_TESTED )
         {
             r = r | PipelineStateFlagBits::ALPHA_TEST;
         }
+
+		if( interactionMask )
+		{
+			return r | PipelineStateFlagBits::DEPTH_TEST |
+				PipelineStateFlagBits::DEPTH_WRITE |
+				PipelineStateFlagBits::COLOR_WRITE_DISABLE |
+				PipelineStateFlagBits::LOCAL_OUTLINE_DEPTH;
+		}
 
         if( info.flags & RG_MESH_PRIMITIVE_TRANSLUCENT )
         {
@@ -135,8 +148,14 @@ namespace
 			r = r | PipelineStateFlagBits::CULL_FRONT;
 		}
 
-        // allow depth test for world / sky geometry
-        if( rasterType != GeometryRasterType::SWAPCHAIN )
+		// Interaction shells use a local object-depth mask in the swapchain pass.
+		if( interactionOutline )
+		{
+			r = r | PipelineStateFlagBits::DEPTH_TEST |
+				PipelineStateFlagBits::LOCAL_OUTLINE_DEPTH;
+		}
+		// Allow depth test for world / sky geometry.
+		else if( rasterType != GeometryRasterType::SWAPCHAIN )
         {
             r = r | PipelineStateFlagBits::DEPTH_TEST;
 
@@ -234,7 +253,8 @@ void RTGL1::RasterizedDataCollector::AddPrimitive( uint32_t                   fr
                                          ? &info.pEditorInfo->pbrInfo
                                          : nullptr;
 
-    PushInfo( rasterType ) = {
+    PushInfo( rasterType,
+		( info.flags & RG_MESH_PRIMITIVE_INTERACTION_MASK ) != 0 ) = {
         .transform = transform,
         .flags     = GeomInfoManager::GetPrimitiveFlags( info ),
 
@@ -262,8 +282,10 @@ void RTGL1::RasterizedDataCollector::AddPrimitive( uint32_t                   fr
 
 		.emissive = ( info.flags & RG_MESH_PRIMITIVE_INTERACTION_OUTLINE )
 			? 0.0f : Utils::Saturate( info.emissive ),
-		.outlineWidth = ( info.flags & RG_MESH_PRIMITIVE_INTERACTION_OUTLINE )
-			? std::clamp( -info.emissive, 0.0f, 32.0f ) : 0.0f,
+		.outlineWidth = ( info.flags & RG_MESH_PRIMITIVE_INTERACTION_MASK )
+			? -1.0f
+			: ( info.flags & RG_MESH_PRIMITIVE_INTERACTION_OUTLINE )
+				? std::clamp( -info.emissive, 0.0f, 32.0f ) : 0.0f,
 
         .viewProj = IfNotNull( pViewProjection, Float16D( pViewProjection ) ),
         .viewport = IfNotNull( pViewport, ToVk( *pViewport ) ),
@@ -276,7 +298,7 @@ void RTGL1::RasterizedDataCollector::AddPrimitive( uint32_t                   fr
 }
 
 RTGL1::RasterizedDataCollector::DrawInfo& RTGL1::RasterizedDataCollector::PushInfo(
-    GeometryRasterType rasterType )
+    GeometryRasterType rasterType, bool interactionMask )
 {
     switch( rasterType )
     {
@@ -287,6 +309,13 @@ RTGL1::RasterizedDataCollector::DrawInfo& RTGL1::RasterizedDataCollector::PushIn
             return skyDrawInfos.emplace_back();
         }
         case GeometryRasterType::SWAPCHAIN: {
+			if( interactionMask )
+			{
+				auto inserted = swapchainDrawInfos.insert(
+					swapchainDrawInfos.begin() + swapchainMaskCount, DrawInfo{} );
+				++swapchainMaskCount;
+				return *inserted;
+			}
             return swapchainDrawInfos.emplace_back();
         }
         default: {
@@ -304,6 +333,7 @@ void RTGL1::RasterizedDataCollector::Clear( uint32_t frameIndex )
 
     curVertexCount = 0;
     curIndexCount  = 0;
+	swapchainMaskCount = 0;
 }
 
 void RTGL1::RasterizedDataCollector::CopyFromStaging( VkCommandBuffer cmd, uint32_t frameIndex )
