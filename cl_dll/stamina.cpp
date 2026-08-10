@@ -64,6 +64,41 @@ int StaminaLerpByte( int from, int to, float amount )
 	const int value = (int)( (float)from + (float)( to - from ) * amount + 0.5f );
 	return Q_max( 0, Q_min( value, 255 ) );
 }
+
+void StaminaDrawSubpixelBar( int x, int y, int width, int height, float fraction,
+	int red, int green, int blue, int alpha )
+{
+	const float fillWidth = (float)width * Q_max( 0.0f, Q_min( fraction, 1.0f ) );
+	if( fillWidth <= 0.0001f )
+		return;
+
+	const float left = (float)x + ( (float)width - fillWidth ) * 0.5f;
+	const float right = left + fillWidth;
+	const int fullStart = Q_max( x, (int)ceilf( left - 0.0001f ) );
+	const int fullEnd = Q_min( x + width, (int)floorf( right + 0.0001f ) );
+
+	if( fullEnd > fullStart )
+	{
+		gEngfuncs.pfnFillRGBABlend( fullStart, y, fullEnd - fullStart, height,
+			red, green, blue, alpha );
+	}
+
+	const int leftPixel = fullStart - 1;
+	const float leftCoverage = (float)fullStart - left;
+	if( leftPixel >= x && leftCoverage > 0.0001f )
+	{
+		gEngfuncs.pfnFillRGBABlend( leftPixel, y, 1, height, red, green, blue,
+			Q_max( 0, Q_min( (int)( (float)alpha * leftCoverage + 0.5f ), 255 ) ) );
+	}
+
+	const int rightPixel = fullEnd;
+	const float rightCoverage = right - (float)fullEnd;
+	if( rightPixel < x + width && rightCoverage > 0.0001f )
+	{
+		gEngfuncs.pfnFillRGBABlend( rightPixel, y, 1, height, red, green, blue,
+			Q_max( 0, Q_min( (int)( (float)alpha * rightCoverage + 0.5f ), 255 ) ) );
+	}
+}
 }
 
 int CHudStamina::Init( void )
@@ -95,8 +130,10 @@ void CHudStamina::Reset( void )
 int CHudStamina::MsgFunc_Stamina( const char *pszName, int iSize, void *pbuf )
 {
 	BEGIN_READ( pbuf, iSize );
-	const int current = Q_max( 0, READ_SHORT() );
-	const int maximum = Q_max( 1, READ_SHORT() );
+	const int currentValue = READ_SHORT();
+	const int maximumValue = READ_SHORT();
+	const int current = Q_max( 0, currentValue );
+	const int maximum = Q_max( 1, maximumValue );
 	m_flTargetFraction = Q_max( 0.0f, Q_min( (float)current / (float)maximum, 1.0f ) );
 	m_iFlags |= HUD_ACTIVE;
 	return 1;
@@ -160,7 +197,6 @@ int CHudStamina::Draw( float flTime )
 	const float fraction = Q_max( 0.0f, Q_min( m_flDisplayedFraction, 1.0f ) );
 	if( fraction > 0.0001f )
 	{
-		const int fillWidth = Q_max( 1, Q_min( width, (int)( (float)width * fraction + 0.5f ) ) );
 		int foregroundAlpha = StaminaCvarInt( "hud_stamina_color_alpha", 230 );
 		const float lowThreshold = HudV6CvarFloat( "hud_stamina_low_threshold", 0.30f, 0.0f, 1.0f );
 		if( m_flTargetFraction > 0.0001f && fraction <= lowThreshold )
@@ -171,7 +207,7 @@ int CHudStamina::Draw( float flTime )
 				StaminaCvarInt( "hud_stamina_low_pulse_min_alpha", 105 ), foregroundAlpha, pulse );
 		}
 
-		gEngfuncs.pfnFillRGBABlend( centerX - fillWidth / 2, y, fillWidth, thickness,
+		StaminaDrawSubpixelBar( x, y, width, thickness, fraction,
 			StaminaCvarInt( "hud_stamina_color_red", 236 ),
 			StaminaCvarInt( "hud_stamina_color_green", 207 ),
 			StaminaCvarInt( "hud_stamina_color_blue", 135 ),
