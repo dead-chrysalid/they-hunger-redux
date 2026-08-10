@@ -72,6 +72,10 @@ TYPEDESCRIPTION	CBasePlayer::m_playerSaveData[] =
 {
 	DEFINE_FIELD( CBasePlayer, m_flFlashLightTime, FIELD_TIME ),
 	DEFINE_FIELD( CBasePlayer, m_iFlashBattery, FIELD_INTEGER ),
+	DEFINE_FIELD( CBasePlayer, m_flStamina, FIELD_FLOAT ),
+	DEFINE_FIELD( CBasePlayer, m_flStaminaRegenStart, FIELD_TIME ),
+	DEFINE_FIELD( CBasePlayer, m_fStaminaSprintLocked, FIELD_BOOLEAN ),
+	DEFINE_FIELD( CBasePlayer, m_iStaminaSaveVersion, FIELD_INTEGER ),
 
 	DEFINE_FIELD( CBasePlayer, m_afButtonLast, FIELD_INTEGER ),
 	DEFINE_FIELD( CBasePlayer, m_afButtonPressed, FIELD_INTEGER ),
@@ -185,6 +189,7 @@ int gmsgHitMarker = 0;
 int gmsgScreenOverlay = 0;
 int gmsgMeleeFX = 0;
 int gmsgKillEffect = 0;
+int gmsgStamina = 0;
 
 int gmsgStatusText = 0;
 int gmsgStatusValue = 0;
@@ -235,12 +240,160 @@ void LinkUserMessages( void )
 	gmsgScreenOverlay = REG_USER_MSG( "ScreenOverlay", 16 );
 	gmsgMeleeFX = REG_USER_MSG( "MeleeFX", MELEE_FEEDBACK_MESSAGE_SIZE );
 	gmsgKillEffect = REG_USER_MSG( "KillEffect", 1 );
+	gmsgStamina = REG_USER_MSG( "Stamina", 4 );
 
 	gmsgStatusText = REG_USER_MSG( "StatusText", -1 );
 	gmsgStatusValue = REG_USER_MSG( "StatusValue", 3 );
 }
 
 LINK_ENTITY_TO_CLASS( player, CBasePlayer )
+
+#define STAMINA_SAVE_VERSION 1
+#define STAMINA_CLIENT_UPDATE_INTERVAL 0.1f
+
+float CBasePlayer::GetMaxStamina( void ) const
+{
+	return Q_max( 1.0f, Q_min( sv_stamina_max.value, 32767.0f ) );
+}
+
+void CBasePlayer::ResetStamina( void )
+{
+	m_flStamina = GetMaxStamina();
+	m_flStaminaRegenStart = 0.0f;
+	m_fStaminaSprintLocked = FALSE;
+	m_iStaminaSaveVersion = STAMINA_SAVE_VERSION;
+	m_iClientStamina = -1;
+	m_iClientStaminaMax = -1;
+	m_flNextStaminaClientUpdate = 0.0f;
+	pev->iuser4 &= ~PM_PLAYER_STAMINA_SPRINT_LOCKED;
+}
+
+BOOL CBasePlayer::HasStamina( float flAmount ) const
+{
+	if( sv_stamina_enabled.value <= 0.0f || flAmount <= 0.0f )
+		return TRUE;
+
+	return m_flStamina + 0.001f >= flAmount;
+}
+
+BOOL CBasePlayer::ConsumeStamina( float flAmount, BOOL fRequireFullAmount )
+{
+	if( sv_stamina_enabled.value <= 0.0f || flAmount <= 0.0f )
+		return TRUE;
+
+	if( fRequireFullAmount && !HasStamina( flAmount ) )
+		return FALSE;
+
+	const float flSpent = Q_min( m_flStamina, flAmount );
+	if( flSpent <= 0.0f )
+		return FALSE;
+
+	m_flStamina = Q_max( 0.0f, m_flStamina - flSpent );
+	if( m_flStamina <= 0.001f )
+	{
+		m_flStamina = 0.0f;
+		m_fStaminaSprintLocked = TRUE;
+		m_flStaminaRegenStart = gpGlobals->time + Q_max( 0.0f, sv_stamina_depleted_regen_delay.value );
+		pev->iuser4 |= PM_PLAYER_STAMINA_SPRINT_LOCKED;
+	}
+	else
+	{
+		m_flStaminaRegenStart = gpGlobals->time + Q_max( 0.0f, sv_stamina_regen_delay.value );
+	}
+
+	return TRUE;
+}
+
+BOOL CBasePlayer::IsSprintRequested( void ) const
+{
+	if( !( pev->button & IN_RUN ) || ( pev->iuser4 & PM_PLAYER_SPRINT_DISABLED ) )
+		return FALSE;
+
+	if( !( pev->flags & FL_ONGROUND ) || ( pev->flags & FL_DUCKING ) || pev->waterlevel != 0 )
+		return FALSE;
+
+	if( pev->deadflag != DEAD_NO || ( pev->flags & ( FL_FROZEN | FL_ONTRAIN ) ) )
+		return FALSE;
+
+	return TRUE;
+}
+
+void CBasePlayer::UpdateStamina( void )
+{
+	const float flMaximum = GetMaxStamina();
+	m_flStamina = Q_max( 0.0f, Q_min( m_flStamina, flMaximum ) );
+
+	if( sv_stamina_enabled.value <= 0.0f )
+	{
+		m_flStamina = flMaximum;
+		m_fStaminaSprintLocked = FALSE;
+		pev->iuser4 &= ~PM_PLAYER_STAMINA_SPRINT_LOCKED;
+		return;
+	}
+
+	if( !IsAlive() || IsObserver() )
+		return;
+
+	if( m_flStamina <= 0.0f )
+		m_fStaminaSprintLocked = TRUE;
+
+	const float flResumeFraction = Q_max( 0.0f, Q_min( sv_stamina_sprint_resume_fraction.value, 1.0f ) );
+	const float flResumeAmount = flMaximum * flResumeFraction;
+	if( m_fStaminaSprintLocked && m_flStamina > 0.0f && m_flStamina + 0.001f >= flResumeAmount )
+		m_fStaminaSprintLocked = FALSE;
+
+	if( m_fStaminaSprintLocked )
+		pev->iuser4 |= PM_PLAYER_STAMINA_SPRINT_LOCKED;
+	else
+		pev->iuser4 &= ~PM_PLAYER_STAMINA_SPRINT_LOCKED;
+
+	const float flMinimumSprintSpeed = Q_max( 0.0f, sv_stamina_sprint_min_speed.value );
+	const BOOL fSprinting = IsSprintRequested() && pev->velocity.Length2D() >= flMinimumSprintSpeed;
+	if( fSprinting )
+	{
+		ConsumeStamina( Q_max( 0.0f, sv_stamina_sprint_drain_rate.value ) * Q_max( 0.0f, gpGlobals->frametime ), FALSE );
+	}
+	else if( m_flStamina < flMaximum && gpGlobals->time >= m_flStaminaRegenStart )
+	{
+		m_flStamina = Q_min( flMaximum,
+			m_flStamina + Q_max( 0.0f, sv_stamina_regen_rate.value ) * Q_max( 0.0f, gpGlobals->frametime ) );
+	}
+
+	if( m_fStaminaSprintLocked && m_flStamina > 0.0f && m_flStamina + 0.001f >= flResumeAmount )
+		m_fStaminaSprintLocked = FALSE;
+
+	if( m_fStaminaSprintLocked )
+		pev->iuser4 |= PM_PLAYER_STAMINA_SPRINT_LOCKED;
+	else
+		pev->iuser4 &= ~PM_PLAYER_STAMINA_SPRINT_LOCKED;
+}
+
+void CBasePlayer::SendStaminaUpdate( BOOL fForce )
+{
+	if( !gmsgStamina )
+		return;
+
+	const int iMaximum = (int)( GetMaxStamina() + 0.5f );
+	const int iCurrent = Q_max( 0, Q_min( iMaximum, (int)( m_flStamina + 0.5f ) ) );
+	const BOOL fCriticalChange =
+		m_iClientStaminaMax != iMaximum ||
+		( m_iClientStamina == 0 ) != ( iCurrent == 0 );
+
+	if( !fForce && iCurrent == m_iClientStamina && iMaximum == m_iClientStaminaMax )
+		return;
+
+	if( !fForce && !fCriticalChange && gpGlobals->time < m_flNextStaminaClientUpdate )
+		return;
+
+	MESSAGE_BEGIN( MSG_ONE, gmsgStamina, NULL, pev );
+		WRITE_SHORT( iCurrent );
+		WRITE_SHORT( iMaximum );
+	MESSAGE_END();
+
+	m_iClientStamina = iCurrent;
+	m_iClientStaminaMax = iMaximum;
+	m_flNextStaminaClientUpdate = gpGlobals->time + STAMINA_CLIENT_UPDATE_INTERVAL;
+}
 
 void CBasePlayer::Pain( void )
 {
@@ -1911,6 +2064,7 @@ void CBasePlayer::PreThink( void )
 
 	ItemPreFrame();
 	WaterMove();
+	UpdateStamina();
 
 	if( g_pGameRules && g_pGameRules->FAllowFlashlight() )
 		m_iHideHUD &= ~HIDEHUD_FLASHLIGHT;
@@ -3009,6 +3163,7 @@ void CBasePlayer::Spawn( void )
 	m_fWeapon = FALSE;
 	m_pClientActiveItem = NULL;
 	m_iClientBattery = -1;
+	ResetStamina();
 
 	// reset all ammo values to 0
 	for( int i = 0; i < MAX_AMMO_SLOTS; i++ )
@@ -3092,6 +3247,21 @@ int CBasePlayer::Restore( CRestore &restore )
 		return 0;
 
 	int status = restore.ReadFields( "PLAYER", this, m_playerSaveData, ARRAYSIZE( m_playerSaveData ) );
+	if( m_iStaminaSaveVersion < STAMINA_SAVE_VERSION )
+	{
+		ResetStamina();
+	}
+	else
+	{
+		m_flStamina = Q_max( 0.0f, Q_min( m_flStamina, GetMaxStamina() ) );
+		m_iClientStamina = -1;
+		m_iClientStaminaMax = -1;
+		m_flNextStaminaClientUpdate = 0.0f;
+		if( m_fStaminaSprintLocked || m_flStamina <= 0.0f )
+			pev->iuser4 |= PM_PLAYER_STAMINA_SPRINT_LOCKED;
+		else
+			pev->iuser4 &= ~PM_PLAYER_STAMINA_SPRINT_LOCKED;
+	}
 
 	SAVERESTOREDATA *pSaveData = (SAVERESTOREDATA *)gpGlobals->pSaveData;
 	// landmark isn't present.
@@ -3510,6 +3680,9 @@ void CBasePlayer::ForceClientDllUpdate( void )
 	m_fWeapon = FALSE;          // Force weapon send
 	m_fKnownItem = FALSE;    // Force weaponinit messages.
 	m_fInitHUD = TRUE;		// Force HUD gmsgResetHUD message
+	m_iClientStamina = -1;
+	m_iClientStaminaMax = -1;
+	m_flNextStaminaClientUpdate = 0.0f;
 	memset( m_rgAmmoLast, 0, sizeof( m_rgAmmoLast )); // a1ba: Force update AmmoX
 
 
@@ -3996,7 +4169,7 @@ void CBasePlayer::ItemPostFrame()
 		return;
 
 	// Sprinting should force-exit any weapon zoom/ADS mode.
-	if( ( pev->button & IN_RUN ) && m_iFOV != 0 )
+	if( IsSprintRequested() && m_iFOV != 0 )
 	{
 		CBasePlayerWeapon *pWeapon = dynamic_cast<CBasePlayerWeapon *>( m_pActiveItem );
 		if( pWeapon )
@@ -4078,6 +4251,8 @@ reflecting all of the HUD state info.
 */
 void CBasePlayer::UpdateClientData( void )
 {
+	const BOOL fForceStamina = m_fInitHUD || m_iClientStamina < 0;
+
 	if( m_fInitHUD )
 	{
 		m_fInitHUD = FALSE;
@@ -4118,6 +4293,8 @@ void CBasePlayer::UpdateClientData( void )
 
 		InitStatusBar();
 	}
+
+	SendStaminaUpdate( fForceStamina );
 
 	if( m_iHideHUD != m_iClientHideHUD )
 	{

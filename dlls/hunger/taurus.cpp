@@ -251,7 +251,7 @@ void CWeaponEinarTaurus::Reload()
 
 void CWeaponEinarTaurus::ItemPostFrame()
 {
-	if( m_pPlayer && ( m_pPlayer->pev->button & IN_RUN ) )
+	if( m_pPlayer && m_pPlayer->IsSprintRequested() )
 	{
 		// Don't allow ADS activation attempts while sprint key is held.
 		m_pPlayer->pev->button &= ~IN_ATTACK2;
@@ -275,10 +275,7 @@ void CWeaponEinarTaurus::ItemPostFrame()
 			m_fADSMoveSlowApplied = TRUE;
 		}
 
-		const BOOL bSprintActive =
-			( m_pPlayer->pev->button & IN_RUN ) &&
-			( m_pPlayer->pev->flags & FL_ONGROUND ) &&
-			!( m_pPlayer->pev->flags & FL_DUCKING );
+		const BOOL bSprintActive = m_pPlayer->IsSprintRequested();
 		const float flSprintScale = bSprintActive ? TAURUS_SPRINT_SPEED_SCALE : 1.0f;
 		const float flDesiredSpeed = m_flADSOldMaxSpeed * TAURUS_ADS_SPEED_MULTIPLIER * flSprintScale;
 
@@ -288,7 +285,7 @@ void CWeaponEinarTaurus::ItemPostFrame()
 		}
 	}
 
-	if( m_pPlayer && m_fInADS && ( !( m_pPlayer->pev->button & IN_ATTACK2 ) || ( m_pPlayer->pev->button & IN_RUN ) ) )
+	if( m_pPlayer && m_fInADS && ( !( m_pPlayer->pev->button & IN_ATTACK2 ) || m_pPlayer->IsSprintRequested() ) )
 	{
 		m_fInADS = FALSE;
 		m_pPlayer->pev->fov = m_pPlayer->m_iFOV = 0;

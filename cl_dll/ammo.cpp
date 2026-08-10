@@ -68,6 +68,7 @@
 int CL_ButtonBits( int bResetState );
 float HUD_GetFOV( void );
 extern float g_flSniperAdsBlend;
+extern int g_iPlayerMoveFlags;
 
 WEAPON *gpActiveSel;	// NULL means off, 1 means just the menu bar, otherwise
 						// this points to the active weapon menu item
@@ -330,6 +331,9 @@ static bool CrosshairIsSprintActive()
 		return false;
 
 	if( !( CL_ButtonBits( 0 ) & IN_RUN ) )
+		return false;
+
+	if( g_iPlayerMoveFlags & PM_PLAYER_SPRINT_DISABLED )
 		return false;
 
 	if( pPlayer->curstate.onground == -1 || pPlayer->curstate.usehull == 1 )

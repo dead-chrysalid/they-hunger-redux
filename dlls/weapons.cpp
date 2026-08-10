@@ -31,6 +31,7 @@
 #include "decals.h"
 #include "gamerules.h"
 #include "ballistic_bullet.h"
+#include "pm_shared.h"
 #include "../game_shared/weapon_recoil_shared.h"
 
 extern CGraph WorldGraph;
@@ -1540,6 +1541,9 @@ BOOL CBasePlayerWeapon::IsSpreadSprinting( void ) const
 		return FALSE;
 
 	if( !( m_pPlayer->pev->button & IN_RUN ) )
+		return FALSE;
+
+	if( m_pPlayer->pev->iuser4 & PM_PLAYER_SPRINT_DISABLED )
 		return FALSE;
 
 	if( !( m_pPlayer->pev->flags & FL_ONGROUND ) || ( m_pPlayer->pev->flags & FL_DUCKING ) || m_pPlayer->pev->waterlevel != 0 )

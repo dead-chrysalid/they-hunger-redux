@@ -108,6 +108,7 @@ set (CLDLL_SOURCES
 	saytext.cpp
 	status_icons.cpp
 	statusbar.cpp
+	stamina.cpp
 	studio_util.cpp
 	StudioModelRenderer.cpp
 	text_message.cpp

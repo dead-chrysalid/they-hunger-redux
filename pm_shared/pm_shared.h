@@ -31,4 +31,6 @@ char PM_FindTextureType( char *name );
 
 // Player movement flags passed through playermove iuser4.
 #define PM_PLAYER_DISABLE_SPRINT	( 1 << 0 )
+#define PM_PLAYER_STAMINA_SPRINT_LOCKED	( 1 << 1 )
+#define PM_PLAYER_SPRINT_DISABLED	( PM_PLAYER_DISABLE_SPRINT | PM_PLAYER_STAMINA_SPRINT_LOCKED )
 #endif//PM_SHARED_H

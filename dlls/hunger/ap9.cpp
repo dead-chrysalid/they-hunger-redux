@@ -291,7 +291,7 @@ void CWeaponEinarAP9::Reload()
 
 void CWeaponEinarAP9::ItemPostFrame()
 {
-	if( m_pPlayer && ( m_pPlayer->pev->button & IN_RUN ) )
+	if( m_pPlayer && m_pPlayer->IsSprintRequested() )
 	{
 		m_pPlayer->pev->button &= ~IN_ATTACK2;
 	}
@@ -314,10 +314,7 @@ void CWeaponEinarAP9::ItemPostFrame()
 			m_fADSMoveSlowApplied = TRUE;
 		}
 
-		const BOOL bSprintActive =
-			( m_pPlayer->pev->button & IN_RUN ) &&
-			( m_pPlayer->pev->flags & FL_ONGROUND ) &&
-			!( m_pPlayer->pev->flags & FL_DUCKING );
+		const BOOL bSprintActive = m_pPlayer->IsSprintRequested();
 		const float flSprintScale = bSprintActive ? AP9_SPRINT_SPEED_SCALE : 1.0f;
 		const float flDesiredSpeed = m_flADSOldMaxSpeed * AP9_ADS_SPEED_MULTIPLIER * flSprintScale;
 
@@ -327,7 +324,7 @@ void CWeaponEinarAP9::ItemPostFrame()
 		}
 	}
 
-	if( m_pPlayer && m_fInADS && ( !( m_pPlayer->pev->button & IN_ATTACK2 ) || ( m_pPlayer->pev->button & IN_RUN ) ) )
+	if( m_pPlayer && m_fInADS && ( !( m_pPlayer->pev->button & IN_ATTACK2 ) || m_pPlayer->IsSprintRequested() ) )
 	{
 		m_iBurstShots = 0;
 		m_fInADS = FALSE;
