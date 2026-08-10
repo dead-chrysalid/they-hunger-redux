@@ -115,6 +115,13 @@ RTGL1::Rasterizer::Rasterizer( VkDevice                                _device,
     swapchainPass = std::make_shared< SwapchainPass >(
         device, swapchainPassPipelineLayout, _shaderManager, _instanceInfo );
 
+    interactionOutlinePass = std::make_shared< InteractionOutlinePass >(
+        device,
+        swapchainPassPipelineLayout,
+        _shaderManager,
+        _instanceInfo,
+        storageFramebuffers->GetDescSetLayout() );
+
     renderCubemap = std::make_shared< RenderCubemap >( device,
                                                        *allocator,
                                                        _shaderManager,
@@ -374,6 +381,29 @@ void RTGL1::Rasterizer::DrawToSwapchain( VkCommandBuffer       cmd,
         textureManager.GetDescSet( frameIndex ),
     };
 
+    const auto& interactionDrawInfos = collector->GetInteractionDrawInfos();
+    if( !interactionDrawInfos.empty() )
+    {
+        const RasterDrawParams maskParams = {
+            .pipelines       = *interactionOutlinePass->GetMaskPipelines(),
+            .drawInfos       = interactionDrawInfos,
+            .renderPass      = interactionOutlinePass->GetMaskRenderPass(),
+            .framebuffer     = interactionOutlinePass->GetMaskFramebuffer( frameIndex ),
+            .width           = interactionOutlinePass->GetMaskWidth(),
+            .height          = interactionOutlinePass->GetMaskHeight(),
+            .vertexBuffer    = collector->GetVertexBuffer(),
+            .indexBuffer     = collector->GetIndexBuffer(),
+            .descSets        = sets,
+            .defaultViewProj = defaultViewProj,
+        };
+
+        Draw( cmd, frameIndex, maskParams );
+        interactionOutlinePass->Process(
+            cmd, frameIndex, imageToDrawIn, *storageFramebuffers );
+        storageFramebuffers->BarrierOne(
+            cmd, frameIndex, imageToDrawIn, Framebuffers::BarrierType::Storage );
+    }
+
     const RasterDrawParams params = {
         .pipelines       = *swapchainPass->GetSwapchainPipelines(),
         .drawInfos       = collector->GetSwapchainDrawInfos(),
@@ -385,7 +415,6 @@ void RTGL1::Rasterizer::DrawToSwapchain( VkCommandBuffer       cmd,
         .indexBuffer     = collector->GetIndexBuffer(),
         .descSets        = sets,
         .defaultViewProj = defaultViewProj,
-		.clearDepth      = 0.0f,
     };
 
     Draw( cmd, frameIndex, params );
@@ -526,6 +555,7 @@ void RTGL1::Rasterizer::OnShaderReload( const ShaderManager* shaderManager )
 {
     rasterPass->OnShaderReload( shaderManager );
     swapchainPass->OnShaderReload( shaderManager );
+    interactionOutlinePass->OnShaderReload( shaderManager );
     renderCubemap->OnShaderReload( shaderManager );
     lensFlares->OnShaderReload( shaderManager );
 }
@@ -534,6 +564,7 @@ void RTGL1::Rasterizer::OnFramebuffersSizeChange( const ResolutionState& resolut
 {
     rasterPass->DestroyFramebuffers();
     swapchainPass->DestroyFramebuffers();
+    interactionOutlinePass->DestroyFramebuffers();
 
     rasterPass->CreateFramebuffers( resolutionState.renderWidth,
                                     resolutionState.renderHeight,
@@ -541,7 +572,12 @@ void RTGL1::Rasterizer::OnFramebuffersSizeChange( const ResolutionState& resolut
                                     *allocator,
                                     *cmdManager );
 	swapchainPass->CreateFramebuffers( resolutionState.upscaledWidth,
-		resolutionState.upscaledHeight, storageFramebuffers, *allocator, *cmdManager );
+		resolutionState.upscaledHeight, storageFramebuffers );
+    interactionOutlinePass->CreateFramebuffers(
+        resolutionState.upscaledWidth,
+        resolutionState.upscaledHeight,
+        *allocator,
+        *cmdManager );
 }
 
 void RTGL1::Rasterizer::CreatePipelineLayouts( VkDescriptorSetLayout* allLayouts,

@@ -24,6 +24,7 @@
 #include "Framebuffers.h"
 #include "GlobalUniform.h"
 #include "IFramebuffersDependency.h"
+#include "InteractionOutlinePass.h"
 #include "LensFlares.h"
 #include "RasterizedDataCollector.h"
 #include "RasterizerPipelines.h"
@@ -139,6 +140,7 @@ private:
 
     std::shared_ptr< RasterPass >    rasterPass;
     std::shared_ptr< SwapchainPass > swapchainPass;
+    std::shared_ptr< InteractionOutlinePass > interactionOutlinePass;
 
     std::shared_ptr< RasterizedDataCollector > collector;
 

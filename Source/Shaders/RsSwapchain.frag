@@ -48,15 +48,7 @@ void main()
     vec4 albedoAlpha = getTextureSample(rasterizerFragInfo.textureIndex, vertTexCoord);
 
 
-    if (rasterizerFragInfo.outlineWidth > 0.0)
-    {
-        outColor = unpackUintColor( rasterizerFragInfo.packedColor );
-        outColor.a *= albedoAlpha.a;
-    }
-    else
-    {
-        outColor = unpackUintColor( rasterizerFragInfo.packedColor ) * vertColor * albedoAlpha;
-    }
+    outColor = unpackUintColor( rasterizerFragInfo.packedColor ) * vertColor * albedoAlpha;
 
 
     if (alphaTest != 0)

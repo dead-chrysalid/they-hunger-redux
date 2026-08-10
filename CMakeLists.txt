@@ -83,6 +83,7 @@ set(Sources
     "Source/DepthCopying.cpp"
     "Source/RasterPass.cpp"
     "Source/SwapchainPass.cpp"
+    "Source/InteractionOutlinePass.cpp"
     "Source/RgException.cpp"
     "Source/Bloom.cpp"
     "Source/Sharpening.cpp"
