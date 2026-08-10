@@ -473,24 +473,33 @@ static CBaseEntity *BuildInteractionState( CBasePlayer *player,
 		if( entity == player || ( entity->pev->effects & EF_NODRAW ) )
 			continue;
 
-		int kind = entity->InteractionKind( player );
-		const int caps = entity->ObjectCaps();
-		if( kind == INTERACTION_NONE &&
-			( caps & ( FCAP_IMPULSE_USE | FCAP_CONTINUOUS_USE | FCAP_ONOFF_USE ) ) )
+		const BOOL hostileEnemy = entity->MyMonsterPointer() && entity->IsAlive() &&
+			player->IRelationship( entity ) >= R_DL;
+		int kind = INTERACTION_NONE;
+		if( hostileEnemy )
 		{
-			kind = INTERACTION_USE;
+			// Hostiles may be highlighted, but are never interaction targets. Some
+			// monsters expose use capabilities for scripted behavior; those must not
+			// turn the enemy into a selected "USE" candidate.
+			if( !includeEnemies )
+				continue;
+			kind = INTERACTION_ENEMY;
+		}
+		else
+		{
+			kind = entity->InteractionKind( player );
+			const int caps = entity->ObjectCaps();
+			if( kind == INTERACTION_NONE &&
+				( caps & ( FCAP_IMPULSE_USE | FCAP_CONTINUOUS_USE | FCAP_ONOFF_USE ) ) )
+			{
+				kind = INTERACTION_USE;
+			}
 		}
 
 		const Vector target = InteractionOrigin( entity );
 		const Vector offset = target - eye;
 		const float distanceSquared = DotProduct( offset, offset );
-		const float radius = kind != INTERACTION_NONE ? outlineRadius : enemyRadius;
-
-		if( kind == INTERACTION_NONE && includeEnemies && entity->MyMonsterPointer() &&
-			entity->IsAlive() && player->IRelationship( entity ) >= R_DL )
-		{
-			kind = INTERACTION_ENEMY;
-		}
+		const float radius = kind == INTERACTION_ENEMY ? enemyRadius : outlineRadius;
 
 		if( kind == INTERACTION_NONE || distanceSquared > radius * radius )
 			continue;

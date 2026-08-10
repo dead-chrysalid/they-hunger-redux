@@ -161,6 +161,8 @@ int CHudInteraction::MsgFunc_Interaction( const char *pszName, int iSize, void *
 	const int selectedEntity = READ_SHORT();
 	m_iSelectedEntity = Q_max( 0, selectedEntity );
 	m_iSelectedKind = READ_BYTE();
+	if( m_iSelectedKind == INTERACTION_NONE || m_iSelectedKind == INTERACTION_ENEMY )
+		m_iSelectedEntity = 0;
 	const int candidateCount = READ_BYTE();
 	const int count = Q_max( 0, Q_min( candidateCount, INTERACTION_MAX_CANDIDATES ) );
 	m_iCandidateCount = count;
