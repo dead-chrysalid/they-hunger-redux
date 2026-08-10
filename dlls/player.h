@@ -110,6 +110,13 @@ public:
 
 	float				m_flFlashLightTime;	// Time until next battery draw/Recharge
 	int					m_iFlashBattery;		// Flashlight Battery Draw
+	float				m_flStamina;
+	float				m_flStaminaRegenStart;
+	BOOL				m_fStaminaSprintLocked;
+	int					m_iStaminaSaveVersion;
+	int					m_iClientStamina;
+	int					m_iClientStaminaMax;
+	float				m_flNextStaminaClientUpdate;
 
 	int					m_afButtonLast;
 	int					m_afButtonPressed;
@@ -244,6 +251,14 @@ public:
 
 	void UpdatePlayerSound ( void );
 	void DeathSound ( void );
+	float GetMaxStamina( void ) const;
+	float GetStamina( void ) const { return m_flStamina; }
+	BOOL HasStamina( float flAmount ) const;
+	BOOL ConsumeStamina( float flAmount, BOOL fRequireFullAmount = TRUE );
+	BOOL IsSprintRequested( void ) const;
+	void UpdateStamina( void );
+	void ResetStamina( void );
+	void SendStaminaUpdate( BOOL fForce = FALSE );
 
 	int Classify ( void );
 	void SetAnimation( PLAYER_ANIM playerAnim );
@@ -338,6 +353,7 @@ extern int gmsgHudText;
 extern int gmsgScreenOverlay;
 extern int gmsgMeleeFX;
 extern int gmsgKillEffect;
+extern int gmsgStamina;
 extern BOOL gInitHUD;
 
 #endif // PLAYER_H

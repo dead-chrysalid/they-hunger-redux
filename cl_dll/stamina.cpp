@@ -1,0 +1,182 @@
+/*
+stamina.cpp - smooth center-out stamina HUD
+*/
+
+#include "hud.h"
+#include "cl_util.h"
+#include "parsemsg.h"
+#include "hud_v6.h"
+#include "pm_shared.h"
+
+#include <math.h>
+
+DECLARE_MESSAGE( m_Stamina, Stamina )
+
+namespace
+{
+struct StaminaHudCvarDefinition
+{
+	const char *name;
+	const char *defaultValue;
+};
+
+const StaminaHudCvarDefinition g_StaminaHudCvars[] =
+{
+	{ "hud_stamina_enabled", "1" },
+	{ "hud_stamina_x_offset", "0" },
+	{ "hud_stamina_bottom", "10" },
+	{ "hud_stamina_width", "260" },
+	{ "hud_stamina_thickness", "3" },
+	{ "hud_stamina_smoothing", "14" },
+	{ "hud_stamina_low_threshold", "0.30" },
+	{ "hud_stamina_color_red", "236" },
+	{ "hud_stamina_color_green", "207" },
+	{ "hud_stamina_color_blue", "135" },
+	{ "hud_stamina_color_alpha", "230" },
+	{ "hud_stamina_background_red", "8" },
+	{ "hud_stamina_background_green", "8" },
+	{ "hud_stamina_background_blue", "10" },
+	{ "hud_stamina_background_alpha", "150" },
+	{ "hud_stamina_low_pulse_period", "0.85" },
+	{ "hud_stamina_low_pulse_min_alpha", "105" },
+	{ "hud_stamina_depleted_color_red", "225" },
+	{ "hud_stamina_depleted_color_green", "28" },
+	{ "hud_stamina_depleted_color_blue", "24" },
+	{ "hud_stamina_depleted_pulse_period", "0.65" },
+	{ "hud_stamina_depleted_alpha_min", "55" },
+	{ "hud_stamina_depleted_alpha_max", "220" },
+};
+
+int StaminaCvarInt( const char *name, int fallback )
+{
+	return HudV6CvarInt( name, fallback, 0, 255 );
+}
+
+float StaminaPulse( float flTime, float flPeriod )
+{
+	const float flSafePeriod = Q_max( 0.05f, flPeriod );
+	const float flPhase = flTime * ( 6.28318530718f / flSafePeriod );
+	return 0.5f - 0.5f * cosf( flPhase );
+}
+
+int StaminaLerpByte( int from, int to, float amount )
+{
+	const int value = (int)( (float)from + (float)( to - from ) * amount + 0.5f );
+	return Q_max( 0, Q_min( value, 255 ) );
+}
+}
+
+int CHudStamina::Init( void )
+{
+	for( int i = 0; i < (int)( sizeof( g_StaminaHudCvars ) / sizeof( g_StaminaHudCvars[0] )); ++i )
+		CVAR_CREATE( g_StaminaHudCvars[i].name, g_StaminaHudCvars[i].defaultValue, FCVAR_ARCHIVE );
+
+	HOOK_MESSAGE( Stamina );
+	m_iFlags = HUD_ACTIVE;
+	Reset();
+	gHUD.AddHudElem( this );
+	return 1;
+}
+
+int CHudStamina::VidInit( void )
+{
+	m_flLastDrawTime = -1.0f;
+	return 1;
+}
+
+void CHudStamina::Reset( void )
+{
+	m_flTargetFraction = 1.0f;
+	m_flDisplayedFraction = 1.0f;
+	m_flLastDrawTime = -1.0f;
+	m_iFlags |= HUD_ACTIVE;
+}
+
+int CHudStamina::MsgFunc_Stamina( const char *pszName, int iSize, void *pbuf )
+{
+	BEGIN_READ( pbuf, iSize );
+	const int current = Q_max( 0, READ_SHORT() );
+	const int maximum = Q_max( 1, READ_SHORT() );
+	m_flTargetFraction = Q_max( 0.0f, Q_min( (float)current / (float)maximum, 1.0f ) );
+	m_iFlags |= HUD_ACTIVE;
+	return 1;
+}
+
+int CHudStamina::Draw( float flTime )
+{
+	if( HudV6CvarFloat( "hud_stamina_enabled", 1.0f, 0.0f, 1.0f ) <= 0.0f )
+		return 1;
+
+	if( gHUD.m_fPlayerDead || gHUD.m_iIntermission || g_iUser1 != OBS_NONE ||
+		( gHUD.m_iHideHUDDisplay & HIDEHUD_ALL ) )
+		return 1;
+
+	if( m_flLastDrawTime < 0.0f || flTime < m_flLastDrawTime )
+	{
+		m_flLastDrawTime = flTime;
+	}
+	else
+	{
+		const float flDelta = Q_min( Q_max( flTime - m_flLastDrawTime, 0.0f ), 0.1f );
+		const float flResponse = HudV6CvarFloat( "hud_stamina_smoothing", 14.0f, 0.1f, 60.0f );
+		const float flBlend = 1.0f - expf( -flResponse * flDelta );
+		m_flDisplayedFraction += ( m_flTargetFraction - m_flDisplayedFraction ) * flBlend;
+		if( fabsf( m_flDisplayedFraction - m_flTargetFraction ) < 0.0005f )
+			m_flDisplayedFraction = m_flTargetFraction;
+		m_flLastDrawTime = flTime;
+	}
+
+	const int width = Q_max( 1, HudV6DesignValue( "hud_stamina_width", 260, 16, 2048 ) );
+	const int thickness = Q_max( 1, HudV6DesignValue( "hud_stamina_thickness", 3, 1, 64 ) );
+	const int bottom = HudV6DesignValue( "hud_stamina_bottom", 10, 0, 1024 );
+	const int xOffset = HudV6DesignValue( "hud_stamina_x_offset", 0, -1024, 1024 );
+	const int centerX = ScreenWidth / 2 + xOffset;
+	const int x = centerX - width / 2;
+	const int y = Q_max( 0, ScreenHeight - bottom - thickness );
+
+	int backgroundRed = StaminaCvarInt( "hud_stamina_background_red", 8 );
+	int backgroundGreen = StaminaCvarInt( "hud_stamina_background_green", 8 );
+	int backgroundBlue = StaminaCvarInt( "hud_stamina_background_blue", 10 );
+	int backgroundAlpha = StaminaCvarInt( "hud_stamina_background_alpha", 150 );
+
+	if( m_flTargetFraction <= 0.0001f )
+	{
+		const float pulse = StaminaPulse( flTime,
+			HudV6CvarFloat( "hud_stamina_depleted_pulse_period", 0.65f, 0.05f, 10.0f ) );
+		backgroundRed = StaminaLerpByte( backgroundRed,
+			StaminaCvarInt( "hud_stamina_depleted_color_red", 225 ), pulse );
+		backgroundGreen = StaminaLerpByte( backgroundGreen,
+			StaminaCvarInt( "hud_stamina_depleted_color_green", 28 ), pulse );
+		backgroundBlue = StaminaLerpByte( backgroundBlue,
+			StaminaCvarInt( "hud_stamina_depleted_color_blue", 24 ), pulse );
+		backgroundAlpha = StaminaLerpByte(
+			StaminaCvarInt( "hud_stamina_depleted_alpha_min", 55 ),
+			StaminaCvarInt( "hud_stamina_depleted_alpha_max", 220 ), pulse );
+	}
+
+	gEngfuncs.pfnFillRGBABlend( x, y, width, thickness,
+		backgroundRed, backgroundGreen, backgroundBlue, backgroundAlpha );
+
+	const float fraction = Q_max( 0.0f, Q_min( m_flDisplayedFraction, 1.0f ) );
+	if( fraction > 0.0001f )
+	{
+		const int fillWidth = Q_max( 1, Q_min( width, (int)( (float)width * fraction + 0.5f ) ) );
+		int foregroundAlpha = StaminaCvarInt( "hud_stamina_color_alpha", 230 );
+		const float lowThreshold = HudV6CvarFloat( "hud_stamina_low_threshold", 0.30f, 0.0f, 1.0f );
+		if( m_flTargetFraction > 0.0001f && fraction <= lowThreshold )
+		{
+			const float pulse = StaminaPulse( flTime,
+				HudV6CvarFloat( "hud_stamina_low_pulse_period", 0.85f, 0.05f, 10.0f ) );
+			foregroundAlpha = StaminaLerpByte(
+				StaminaCvarInt( "hud_stamina_low_pulse_min_alpha", 105 ), foregroundAlpha, pulse );
+		}
+
+		gEngfuncs.pfnFillRGBABlend( centerX - fillWidth / 2, y, fillWidth, thickness,
+			StaminaCvarInt( "hud_stamina_color_red", 236 ),
+			StaminaCvarInt( "hud_stamina_color_green", 207 ),
+			StaminaCvarInt( "hud_stamina_color_blue", 135 ),
+			foregroundAlpha );
+	}
+
+	return 1;
+}

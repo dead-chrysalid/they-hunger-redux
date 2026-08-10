@@ -439,6 +439,21 @@ private:
 	int m_iWidth;		// width of the battery innards
 };
 
+class CHudStamina : public CHudBase
+{
+public:
+	int Init( void );
+	int VidInit( void );
+	int Draw( float flTime );
+	void Reset( void );
+	int MsgFunc_Stamina( const char *pszName, int iSize, void *pbuf );
+
+private:
+	float m_flTargetFraction;
+	float m_flDisplayedFraction;
+	float m_flLastDrawTime;
+};
+
 //
 //-----------------------------------------------------
 //
@@ -717,6 +732,7 @@ public:
 	CHudSpectator		m_Spectator;
 	CHudGeiger		m_Geiger;
 	CHudBattery		m_Battery;
+	CHudStamina		m_Stamina;
 	CHudTrain		m_Train;
 	CHudFlashlight	m_Flash;
 	CHudMessage		m_Message;
