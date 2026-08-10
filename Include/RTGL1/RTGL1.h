@@ -309,6 +309,9 @@ typedef enum RgMeshPrimitiveFlagBits
     RG_MESH_PRIMITIVE_ACID                  = 8192,
     RG_MESH_PRIMITIVE_THIN_MEDIA            = 16384,
     RG_MESH_PRIMITIVE_SKY_VISIBILITY        = 32768,
+	// Raster-overlay extensions. They reuse the existing flags field and keep API 4 ABI intact.
+	RG_MESH_PRIMITIVE_INTERACTION_OUTLINE     = 65536,
+	RG_MESH_PRIMITIVE_CULL_FRONT              = 131072,
 } RgMeshPrimitiveFlagBits;
 typedef uint32_t RgMeshPrimitiveFlags;
 

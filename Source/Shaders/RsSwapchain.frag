@@ -35,6 +35,7 @@ layout(push_constant) uniform RasterizerFrag_BT
     layout(offset = 68) uint textureIndex;
     layout(offset = 72) uint emissiveTextureIndex;
     layout(offset = 76) uint emissiveMult;
+    layout(offset = 80) float outlineWidth;
 } rasterizerFragInfo;
 
 layout (constant_id = 0) const uint alphaTest = 0;
@@ -47,7 +48,15 @@ void main()
     vec4 albedoAlpha = getTextureSample(rasterizerFragInfo.textureIndex, vertTexCoord);
 
 
-    outColor = unpackUintColor( rasterizerFragInfo.packedColor ) * vertColor * albedoAlpha;
+    if (rasterizerFragInfo.outlineWidth > 0.0)
+    {
+        outColor = unpackUintColor( rasterizerFragInfo.packedColor );
+        outColor.a *= albedoAlpha.a;
+    }
+    else
+    {
+        outColor = unpackUintColor( rasterizerFragInfo.packedColor ) * vertColor * albedoAlpha;
+    }
 
 
     if (alphaTest != 0)

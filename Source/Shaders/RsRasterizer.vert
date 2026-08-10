@@ -23,6 +23,7 @@
 layout (location = 0) in vec3 position;
 layout (location = 1) in vec4 color;
 layout (location = 2) in vec2 texCoord;
+layout (location = 3) in vec3 normal;
 
 layout (location = 0) out vec4 outColor;
 layout (location = 1) out vec2 outTexCoord;
@@ -30,13 +31,20 @@ layout (location = 1) out vec2 outTexCoord;
 layout(push_constant) uniform RasterizerVert_BT 
 {
     layout(offset = 0) mat4 viewProj;
+    layout(offset = 80) float outlineWidth;
+    layout(offset = 84) float inverseViewportWidth;
+    layout(offset = 88) float inverseViewportHeight;
 } rasterizerVertInfo;
 
 layout (constant_id = 0) const uint applyVertexColorGamma = 0;
 
 void main()
 {
-    if (applyVertexColorGamma != 0)
+    if (rasterizerVertInfo.outlineWidth > 0.0)
+    {
+        outColor = vec4(1.0);
+    }
+    else if (applyVertexColorGamma != 0)
     {
         outColor = vec4(pow(color.rgb, vec3(2.2)), color.a);
     }
@@ -46,5 +54,26 @@ void main()
     }
 
     outTexCoord = texCoord;
-    gl_Position = rasterizerVertInfo.viewProj * vec4(position, 1.0);
+
+    vec4 clipPosition = rasterizerVertInfo.viewProj * vec4(position, 1.0);
+
+    if (rasterizerVertInfo.outlineWidth > 0.0)
+    {
+        vec4 normalPosition = rasterizerVertInfo.viewProj * vec4(position + normal, 1.0);
+        vec2 projectedPosition = clipPosition.xy / max(abs(clipPosition.w), 0.00001);
+        vec2 projectedNormal = normalPosition.xy / max(abs(normalPosition.w), 0.00001)
+                             - projectedPosition;
+
+        if (dot(projectedNormal, projectedNormal) > 0.00000001)
+        {
+            vec2 pixelToNdc = vec2(2.0 * rasterizerVertInfo.inverseViewportWidth,
+                                   2.0 * rasterizerVertInfo.inverseViewportHeight);
+            clipPosition.xy += normalize(projectedNormal)
+                             * pixelToNdc
+                             * rasterizerVertInfo.outlineWidth
+                             * clipPosition.w;
+        }
+    }
+
+    gl_Position = clipPosition;
 }

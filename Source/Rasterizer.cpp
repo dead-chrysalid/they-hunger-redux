@@ -36,14 +36,22 @@ struct RasterizedPushConst
     uint32_t textureIndex;
     uint32_t emissiveTextureIndex;
     float    emissiveMult;
+    float    outlineWidth;
+    float    inverseViewportWidth;
+    float    inverseViewportHeight;
 
     explicit RasterizedPushConst( const RTGL1::RasterizedDataCollector::DrawInfo& info,
-                                  const float*                                    defaultViewProj )
+                                  const float*                                    defaultViewProj,
+                                  float                                           viewportWidth,
+                                  float                                           viewportHeight )
         : vp{}
         , packedColor{ info.colorFactor_base }
         , textureIndex( info.texture_base )
         , emissiveTextureIndex( info.texture_base_E )
         , emissiveMult( info.emissive )
+        , outlineWidth( info.outlineWidth )
+        , inverseViewportWidth( viewportWidth > 0.0f ? 1.0f / viewportWidth : 0.0f )
+        , inverseViewportHeight( viewportHeight > 0.0f ? 1.0f / viewportHeight : 0.0f )
     {
         float model[ 16 ] = RG_MATRIX_TRANSPOSED( info.transform );
         RTGL1::Matrix::Multiply(
@@ -56,7 +64,10 @@ static_assert( offsetof( RasterizedPushConst, packedColor ) == 64 );
 static_assert( offsetof( RasterizedPushConst, textureIndex ) == 68 );
 static_assert( offsetof( RasterizedPushConst, emissiveTextureIndex ) == 72 );
 static_assert( offsetof( RasterizedPushConst, emissiveMult ) == 76 );
-static_assert( sizeof( RasterizedPushConst ) == 80 );
+static_assert( offsetof( RasterizedPushConst, outlineWidth ) == 80 );
+static_assert( offsetof( RasterizedPushConst, inverseViewportWidth ) == 84 );
+static_assert( offsetof( RasterizedPushConst, inverseViewportHeight ) == 88 );
+static_assert( sizeof( RasterizedPushConst ) == 92 );
 
 }
 
@@ -464,7 +475,10 @@ void RTGL1::Rasterizer::Draw( VkCommandBuffer         cmd,
 
             // push const
             {
-                RasterizedPushConst push( info, drawParams.defaultViewProj );
+                RasterizedPushConst push( info,
+                                          drawParams.defaultViewProj,
+                                          std::abs( curViewport.width ),
+                                          std::abs( curViewport.height ) );
 
                 vkCmdPushConstants( cmd,
                                     drawParams.pipelines.GetPipelineLayout(),

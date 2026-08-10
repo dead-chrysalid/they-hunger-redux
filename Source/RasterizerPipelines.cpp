@@ -111,6 +111,7 @@ VkPipeline RTGL1::RasterizerPipelines::CreatePipeline( PipelineStateFlags pipeli
     bool     depthTest   = pipelineState & PipelineStateFlagBits::DEPTH_TEST;
     bool     depthWrite  = pipelineState & PipelineStateFlagBits::DEPTH_WRITE;
     bool     isLines     = pipelineState & PipelineStateFlagBits::DRAW_AS_LINES;
+	bool     cullFront   = pipelineState & PipelineStateFlagBits::CULL_FRONT;
 
 
     VkSpecializationMapEntry vertMapEntry = {
@@ -182,7 +183,8 @@ VkPipeline RTGL1::RasterizerPipelines::CreatePipeline( PipelineStateFlags pipeli
         .depthClampEnable        = VK_FALSE,
         .rasterizerDiscardEnable = VK_FALSE,
         .polygonMode             = VK_POLYGON_MODE_FILL,
-        .cullMode                = VK_CULL_MODE_NONE,
+		.cullMode                = static_cast< VkCullModeFlags >(
+			cullFront ? VK_CULL_MODE_FRONT_BIT : VK_CULL_MODE_NONE ),
         .frontFace               = VK_FRONT_FACE_COUNTER_CLOCKWISE,
         .depthBiasEnable         = VK_FALSE,
         .lineWidth               = 1.0f,

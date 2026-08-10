@@ -28,7 +28,7 @@
 
 #include "Generated/ShaderCommonC.h"
 
-std::array< VkVertexInputAttributeDescription, 3 > RTGL1::RasterizedDataCollector::GetVertexLayout()
+std::array< VkVertexInputAttributeDescription, 4 > RTGL1::RasterizedDataCollector::GetVertexLayout()
 {
     return { {
         {
@@ -48,6 +48,12 @@ std::array< VkVertexInputAttributeDescription, 3 > RTGL1::RasterizedDataCollecto
             .binding  = 0,
             .format   = VK_FORMAT_R32G32_SFLOAT,
             .offset   = offsetof( ShVertex, texCoord ),
+        },
+        {
+            .location = 3,
+            .binding  = 0,
+            .format   = VK_FORMAT_R32G32B32_SFLOAT,
+            .offset   = offsetof( ShVertex, normal ),
         },
     } };
 }
@@ -123,6 +129,11 @@ namespace
         {
             r = r | PipelineStateFlagBits::ADDITIVE;
         }
+
+		if( info.flags & RG_MESH_PRIMITIVE_CULL_FRONT )
+		{
+			r = r | PipelineStateFlagBits::CULL_FRONT;
+		}
 
         // allow depth test for world / sky geometry
         if( rasterType != GeometryRasterType::SWAPCHAIN )
@@ -249,7 +260,10 @@ void RTGL1::RasterizedDataCollector::AddPrimitive( uint32_t                   fr
         .roughnessFactor = Utils::Saturate( pbrInfo ? pbrInfo->roughnessDefault : 1.0f ),
         .metallicFactor  = Utils::Saturate( pbrInfo ? pbrInfo->metallicDefault : 0.0f ),
 
-        .emissive = Utils::Saturate( info.emissive ),
+		.emissive = ( info.flags & RG_MESH_PRIMITIVE_INTERACTION_OUTLINE )
+			? 0.0f : Utils::Saturate( info.emissive ),
+		.outlineWidth = ( info.flags & RG_MESH_PRIMITIVE_INTERACTION_OUTLINE )
+			? std::clamp( -info.emissive, 0.0f, 32.0f ) : 0.0f,
 
         .viewProj = IfNotNull( pViewProjection, Float16D( pViewProjection ) ),
         .viewport = IfNotNull( pViewport, ToVk( *pViewport ) ),

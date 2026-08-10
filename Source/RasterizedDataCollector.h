@@ -46,6 +46,7 @@ enum class PipelineStateFlagBits
     DEPTH_TEST    = 0b001000,
     DEPTH_WRITE   = 0b010000,
     DRAW_AS_LINES = 0b100000,
+	CULL_FRONT    = 0b1000000,
 };
 using PipelineStateFlags = uint32_t;
 
@@ -96,6 +97,7 @@ public:
         float                       metallicFactor  = 0.0f;
 
         float                       emissive = 0.0f;
+		float                       outlineWidth = 0.0f;
 
         // Raster-specific
         std::optional< Float16D >   viewProj      = std::nullopt;
@@ -131,7 +133,7 @@ public:
     [[nodiscard]] VkBuffer   GetIndexBuffer() const;
 
     static uint32_t          GetVertexStride();
-    static std::array< VkVertexInputAttributeDescription, 3 > GetVertexLayout();
+    static std::array< VkVertexInputAttributeDescription, 4 > GetVertexLayout();
 
     const std::vector< DrawInfo >&                            GetRasterDrawInfos() const;
     const std::vector< DrawInfo >&                            GetSwapchainDrawInfos() const;
