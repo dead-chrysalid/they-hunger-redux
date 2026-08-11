@@ -419,11 +419,6 @@ static BOOL InteractionHasLineOfSightToPoint( CBasePlayer *player, CBaseEntity *
 	return trace.flFraction >= 0.99f || trace.pHit == entity->edict();
 }
 
-static BOOL InteractionHasLineOfSight( CBasePlayer *player, CBaseEntity *entity )
-{
-	return InteractionHasLineOfSightToPoint( player, entity, InteractionOrigin( entity ) );
-}
-
 static void InsertInteractionCandidate( InteractionCandidateState *states, int *count,
 	CBaseEntity *entity, int kind, float distanceSquared )
 {
@@ -476,7 +471,13 @@ static CBaseEntity *BuildInteractionState( CBasePlayer *player,
 		if( entity == player || ( entity->pev->effects & EF_NODRAW ) )
 			continue;
 
-		const BOOL hostileEnemy = entity->MyMonsterPointer() && entity->IsAlive() &&
+		CBaseMonster *monster = entity->MyMonsterPointer();
+		// Dead monsters and non-living cycler props (including map trees) can retain
+		// FCAP_IMPULSE_USE for legacy behavior. They are not interaction candidates.
+		if( monster && !entity->IsAlive() )
+			continue;
+
+		const BOOL hostileEnemy = monster &&
 			player->IRelationship( entity ) >= R_DL;
 		int kind = INTERACTION_NONE;
 		if( hostileEnemy )
@@ -505,10 +506,6 @@ static CBaseEntity *BuildInteractionState( CBasePlayer *player,
 		const float radius = kind == INTERACTION_ENEMY ? enemyRadius : outlineRadius;
 
 		if( kind == INTERACTION_NONE || distanceSquared > radius * radius )
-			continue;
-
-		if( kind == INTERACTION_ENEMY && sv_interact_enemy_require_los.value > 0.0f &&
-			!InteractionHasLineOfSight( player, entity ) )
 			continue;
 
 		InsertInteractionCandidate( states, count, entity, kind, distanceSquared );
