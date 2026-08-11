@@ -65,6 +65,7 @@ cvar_t sv_interact_pickups_require_use = { "sv_interact_pickups_require_use", "1
 cvar_t sv_interact_outline_radius = { "sv_interact_outline_radius", "240", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_interact_use_range = { "sv_interact_use_range", "96", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_interact_aim_dot = { "sv_interact_aim_dot", "0.55", FCVAR_SERVER | FCVAR_ARCHIVE };
+cvar_t sv_interact_hitbox_targeting = { "sv_interact_hitbox_targeting", "1", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_interact_update_rate = { "sv_interact_update_rate", "12", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_interact_max_candidates = { "sv_interact_max_candidates", "16", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_interact_require_los = { "sv_interact_require_los", "1", FCVAR_SERVER | FCVAR_ARCHIVE };
@@ -548,6 +549,7 @@ void GameDLLInit( void )
 	CVAR_REGISTER( &sv_interact_outline_radius );
 	CVAR_REGISTER( &sv_interact_use_range );
 	CVAR_REGISTER( &sv_interact_aim_dot );
+	CVAR_REGISTER( &sv_interact_hitbox_targeting );
 	CVAR_REGISTER( &sv_interact_update_rate );
 	CVAR_REGISTER( &sv_interact_max_candidates );
 	CVAR_REGISTER( &sv_interact_require_los );

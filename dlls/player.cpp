@@ -411,12 +411,17 @@ static Vector InteractionOrigin( CBaseEntity *entity )
 	return entity->IsBSPModel() ? VecBModelOrigin( entity->pev ) : entity->Center();
 }
 
-static BOOL InteractionHasLineOfSight( CBasePlayer *player, CBaseEntity *entity )
+static BOOL InteractionHasLineOfSightToPoint( CBasePlayer *player, CBaseEntity *entity,
+	const Vector &target )
 {
 	TraceResult trace;
-	UTIL_TraceLine( player->EyePosition(), InteractionOrigin( entity ),
-		ignore_monsters, player->edict(), &trace );
+	UTIL_TraceLine( player->EyePosition(), target, ignore_monsters, player->edict(), &trace );
 	return trace.flFraction >= 0.99f || trace.pHit == entity->edict();
+}
+
+static BOOL InteractionHasLineOfSight( CBasePlayer *player, CBaseEntity *entity )
+{
+	return InteractionHasLineOfSightToPoint( player, entity, InteractionOrigin( entity ) );
 }
 
 static void InsertInteractionCandidate( InteractionCandidateState *states, int *count,
@@ -461,6 +466,7 @@ static CBaseEntity *BuildInteractionState( CBasePlayer *player,
 	const Vector eye = player->EyePosition();
 
 	UTIL_MakeVectors( player->pev->v_angle );
+	const Vector rayEnd = eye + gpGlobals->v_forward * useRange;
 
 	CBaseEntity *best = NULL;
 	float bestScore = -99999.0f;
@@ -507,15 +513,30 @@ static CBaseEntity *BuildInteractionState( CBasePlayer *player,
 
 		InsertInteractionCandidate( states, count, entity, kind, distanceSquared );
 
-		if( kind == INTERACTION_ENEMY || distanceSquared > useRange * useRange )
+		if( kind == INTERACTION_ENEMY )
 			continue;
 
-		Vector aimVector = UTIL_ClampVectorToBox( offset, entity->pev->size * 0.5f );
+		TraceResult modelTrace;
+		BOOL exactModelHit = FALSE;
+		if( sv_interact_hitbox_targeting.value > 0.0f )
+		{
+			UTIL_TraceModel( eye, rayEnd, point_hull, entity->edict(), &modelTrace );
+			exactModelHit = modelTrace.pHit == entity->edict() &&
+				( modelTrace.flFraction < 1.0f || modelTrace.fStartSolid );
+		}
+
+		if( !exactModelHit && distanceSquared > useRange * useRange )
+			continue;
+
+		const Vector boundsSize = entity->pev->absmax - entity->pev->absmin;
+		Vector aimVector = UTIL_ClampVectorToBox( offset, boundsSize * 0.5f );
 		const float dot = DotProduct( aimVector, gpGlobals->v_forward );
-		if( dot < aimDot )
+		if( !exactModelHit && dot < aimDot )
 			continue;
 
-		if( sv_interact_require_los.value > 0.0f && !InteractionHasLineOfSight( player, entity ) )
+		const Vector lineOfSightTarget = exactModelHit ? modelTrace.vecEndPos : target;
+		if( sv_interact_require_los.value > 0.0f &&
+			!InteractionHasLineOfSightToPoint( player, entity, lineOfSightTarget ) )
 			continue;
 
 		const float distance = (float)sqrt( distanceSquared );
@@ -523,11 +544,13 @@ static CBaseEntity *BuildInteractionState( CBasePlayer *player,
 			Q_max( distance, 0.001f );
 		const float angularMiss = (float)sqrt(
 			Q_max( 0.0f, 1.0f - centerDot * centerDot ) );
-		// Rank by projected aim proximity instead of the first collision hit. The
-		// latter is stable for overlapping bounds and can permanently pin selection
-		// to an object even after the player looks toward its neighbour.
-		const float score = centerDot * 0.5f - angularMiss * 4.0f + dot * 0.25f -
-			( distance / useRange ) * 0.10f;
+		// A direct model hit always outranks the projected-bounds fallback, with the
+		// nearest hit along the view ray winning. This keeps stacked pickup volumes
+		// from pinning selection to an object the player is no longer aiming at.
+		const float score = exactModelHit
+			? 1000.0f - Q_max( 0.0f, Q_min( modelTrace.flFraction, 1.0f ) ) * 100.0f + dot * 0.01f
+			: centerDot * 0.5f - angularMiss * 4.0f + dot * 0.25f -
+				( distance / useRange ) * 0.10f;
 		if( score > bestScore )
 		{
 			best = entity;
@@ -3817,7 +3840,10 @@ void CBasePlayer::GiveNamedItem( const char *pszName )
 	pent->v.spawnflags |= SF_NORESPAWN;
 
 	DispatchSpawn( pent );
+	const BOOL wasInteractionPickupAuthorized = m_fInteractionPickupAuthorized;
+	m_fInteractionPickupAuthorized = TRUE;
 	DispatchTouch( pent, ENT( pev ) );
+	m_fInteractionPickupAuthorized = wasInteractionPickupAuthorized;
 }
 
 CBaseEntity *FindEntityForward( CBaseEntity *pMe )
@@ -4054,7 +4080,10 @@ void CBasePlayer::CheatImpulseCommands( int iImpulse )
 				if( pSyringe )
 					pSyringe->m_iDefaultAmmo = 1;
 
+				const BOOL wasInteractionPickupAuthorized = m_fInteractionPickupAuthorized;
+				m_fInteractionPickupAuthorized = TRUE;
 				DispatchTouch( pentSyringe, ENT( pev ) );
+				m_fInteractionPickupAuthorized = wasInteractionPickupAuthorized;
 			}
 		}
 		GiveNamedItem( "weapon_th_shovel" );

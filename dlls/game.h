@@ -58,6 +58,7 @@ extern cvar_t sv_interact_pickups_require_use;
 extern cvar_t sv_interact_outline_radius;
 extern cvar_t sv_interact_use_range;
 extern cvar_t sv_interact_aim_dot;
+extern cvar_t sv_interact_hitbox_targeting;
 extern cvar_t sv_interact_update_rate;
 extern cvar_t sv_interact_max_candidates;
 extern cvar_t sv_interact_require_los;
