@@ -125,14 +125,16 @@ public:
 private:
     void Draw( VkCommandBuffer cmd, uint32_t frameIndex, const RasterDrawParams& drawParams );
 
-    void CreatePipelineLayouts( VkDescriptorSetLayout* allLayouts,
-                                size_t                 count,
-                                VkDescriptorSetLayout  texturesSetLayout );
+	void CreatePipelineLayouts( VkDescriptorSetLayout* allLayouts,
+	                            size_t                 count,
+	                            VkDescriptorSetLayout  texturesSetLayout,
+	                            VkDescriptorSetLayout  framebuffersSetLayout );
 
 private:
     VkDevice         device;
-    VkPipelineLayout rasterPassPipelineLayout;
-    VkPipelineLayout swapchainPassPipelineLayout;
+	VkPipelineLayout rasterPassPipelineLayout;
+	VkPipelineLayout swapchainPassPipelineLayout;
+	VkPipelineLayout interactionOutlinePipelineLayout;
 
     std::shared_ptr< MemoryAllocator >      allocator;
     std::shared_ptr< CommandBufferManager > cmdManager;

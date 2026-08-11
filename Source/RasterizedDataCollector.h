@@ -97,6 +97,7 @@ public:
 
         float                       emissive = 0.0f;
 		float                       outlineWidth = 0.0f;
+		uint32_t                    outlineOccluded = 0;
 
         // Raster-specific
         std::optional< Float16D >   viewProj      = std::nullopt;

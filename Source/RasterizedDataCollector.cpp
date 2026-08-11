@@ -269,6 +269,8 @@ void RTGL1::RasterizedDataCollector::AddPrimitive( uint32_t                   fr
 			? 0.0f : Utils::Saturate( info.emissive ),
 		.outlineWidth = ( info.flags & RG_MESH_PRIMITIVE_INTERACTION_OUTLINE )
 				? std::clamp( -info.emissive, 0.0f, 32.0f ) : 0.0f,
+		.outlineOccluded = ( info.flags & RG_MESH_PRIMITIVE_INTERACTION_OUTLINE_OCCLUDED )
+			? 1u : 0u,
 
         .viewProj = IfNotNull( pViewProjection, Float16D( pViewProjection ) ),
         .viewport = IfNotNull( pViewport, ToVk( *pViewport ) ),
