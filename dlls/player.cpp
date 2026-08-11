@@ -461,9 +461,6 @@ static CBaseEntity *BuildInteractionState( CBasePlayer *player,
 	const Vector eye = player->EyePosition();
 
 	UTIL_MakeVectors( player->pev->v_angle );
-	TraceResult directTrace;
-	UTIL_TraceLine( eye, eye + gpGlobals->v_forward * useRange,
-		dont_ignore_monsters, player->edict(), &directTrace );
 
 	CBaseEntity *best = NULL;
 	float bestScore = -99999.0f;
@@ -522,9 +519,15 @@ static CBaseEntity *BuildInteractionState( CBasePlayer *player,
 			continue;
 
 		const float distance = (float)sqrt( distanceSquared );
-		float score = dot * 2.0f + 1.0f - distance / useRange;
-		if( directTrace.pHit == entity->edict() )
-			score += 2.0f;
+		const float centerDot = DotProduct( offset, gpGlobals->v_forward ) /
+			Q_max( distance, 0.001f );
+		const float angularMiss = (float)sqrt(
+			Q_max( 0.0f, 1.0f - centerDot * centerDot ) );
+		// Rank by projected aim proximity instead of the first collision hit. The
+		// latter is stable for overlapping bounds and can permanently pin selection
+		// to an object even after the player looks toward its neighbour.
+		const float score = centerDot * 0.5f - angularMiss * 4.0f + dot * 0.25f -
+			( distance / useRange ) * 0.10f;
 		if( score > bestScore )
 		{
 			best = entity;
@@ -3912,9 +3915,6 @@ void CBasePlayer::ImpulseCommands()
 {
 	TraceResult tr;// UNDONE: kill me! This is temporary for PreAlpha CDs
 
-	// Handle use events
-	PlayerUse();
-
 	int iImpulse = (int)pev->impulse;
 	switch( iImpulse )
 	{
@@ -4358,6 +4358,11 @@ Called every frame by the player PostThink
 void CBasePlayer::ItemPostFrame()
 {
 	//static int fInSelect = FALSE;
+
+	// Interaction input is independent of the active weapon state. Processing it
+	// before animation/cooldown gates keeps USE responsive during deploy, reload,
+	// holster and other viewmodel sequences.
+	PlayerUse();
 
 	// check if the player is using a tank
 	if( m_pTank != 0 )

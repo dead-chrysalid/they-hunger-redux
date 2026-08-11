@@ -451,6 +451,7 @@ public:
 private:
 	float m_flTargetFraction;
 	float m_flDisplayedFraction;
+	float m_flVisibility;
 	float m_flLastDrawTime;
 };
 
