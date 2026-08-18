@@ -190,6 +190,7 @@ int gmsgScreenOverlay = 0;
 int gmsgMeleeFX = 0;
 int gmsgKillEffect = 0;
 int gmsgStamina = 0;
+int gmsgInteraction = 0;
 
 int gmsgStatusText = 0;
 int gmsgStatusValue = 0;
@@ -241,6 +242,7 @@ void LinkUserMessages( void )
 	gmsgMeleeFX = REG_USER_MSG( "MeleeFX", MELEE_FEEDBACK_MESSAGE_SIZE );
 	gmsgKillEffect = REG_USER_MSG( "KillEffect", 1 );
 	gmsgStamina = REG_USER_MSG( "Stamina", 4 );
+	gmsgInteraction = REG_USER_MSG( "Interaction", -1 );
 
 	gmsgStatusText = REG_USER_MSG( "StatusText", -1 );
 	gmsgStatusValue = REG_USER_MSG( "StatusValue", 3 );
@@ -393,6 +395,279 @@ void CBasePlayer::SendStaminaUpdate( BOOL fForce )
 	m_iClientStamina = iCurrent;
 	m_iClientStaminaMax = iMaximum;
 	m_flNextStaminaClientUpdate = gpGlobals->time + STAMINA_CLIENT_UPDATE_INTERVAL;
+}
+
+namespace
+{
+const float INTERACTION_OUTLINE_CANDIDATE_GUARD = 64.0f;
+
+struct InteractionCandidateState
+{
+	CBaseEntity *entity;
+	int kind;
+	float distanceSquared;
+};
+
+static Vector InteractionOrigin( CBaseEntity *entity )
+{
+	return entity->IsBSPModel() ? VecBModelOrigin( entity->pev ) : entity->Center();
+}
+
+static BOOL InteractionHasLineOfSightToPoint( CBasePlayer *player, CBaseEntity *entity,
+	const Vector &target )
+{
+	TraceResult trace;
+	UTIL_TraceLine( player->EyePosition(), target, ignore_monsters, player->edict(), &trace );
+	return trace.flFraction >= 0.99f || trace.pHit == entity->edict();
+}
+
+static BOOL InteractionHasLineOfSight( CBasePlayer *player, CBaseEntity *entity )
+{
+	return InteractionHasLineOfSightToPoint( player, entity, InteractionOrigin( entity ) );
+}
+
+static void InsertInteractionCandidate( InteractionCandidateState *states, int *count,
+	CBaseEntity *entity, int kind, float distanceSquared )
+{
+	int insert = *count;
+	if( insert >= INTERACTION_MAX_CANDIDATES )
+	{
+		if( distanceSquared >= states[INTERACTION_MAX_CANDIDATES - 1].distanceSquared )
+			return;
+		insert = INTERACTION_MAX_CANDIDATES - 1;
+	}
+	else
+	{
+		( *count )++;
+	}
+
+	while( insert > 0 && states[insert - 1].distanceSquared > distanceSquared )
+	{
+		states[insert] = states[insert - 1];
+		insert--;
+	}
+	states[insert].entity = entity;
+	states[insert].kind = kind;
+	states[insert].distanceSquared = distanceSquared;
+}
+
+static CBaseEntity *BuildInteractionState( CBasePlayer *player,
+	InteractionCandidateState *states, int *count, int *selectedKind )
+{
+	*count = 0;
+	*selectedKind = INTERACTION_NONE;
+	if( sv_interact_enabled.value <= 0.0f || !player->IsAlive() || player->IsObserver() )
+		return NULL;
+
+	const float outlineRadius = Q_max( 0.0f, sv_interact_outline_radius.value );
+	const BOOL includeEnemies = sv_interact_outline_enemies.value > 0.0f;
+	const BOOL includeFriendlies = sv_interact_outline_friendlies.value > 0.0f;
+	const float actorRadius = includeEnemies || includeFriendlies
+		? Q_max( 0.0f, sv_interact_enemy_radius.value ) : 0.0f;
+	const float outlineCandidateRadius = outlineRadius > 0.0f
+		? outlineRadius + INTERACTION_OUTLINE_CANDIDATE_GUARD : 0.0f;
+	const float actorCandidateRadius = actorRadius > 0.0f
+		? actorRadius + INTERACTION_OUTLINE_CANDIDATE_GUARD : 0.0f;
+	const float searchRadius = Q_max( outlineCandidateRadius, actorCandidateRadius );
+	const float useRange = Q_max( 1.0f, sv_interact_use_range.value );
+	const float aimDot = Q_max( -1.0f, Q_min( sv_interact_aim_dot.value, 1.0f ) );
+	const Vector eye = player->EyePosition();
+
+	UTIL_MakeVectors( player->pev->v_angle );
+	const Vector rayEnd = eye + gpGlobals->v_forward * useRange;
+
+	CBaseEntity *best = NULL;
+	float bestScore = -99999.0f;
+	CBaseEntity *entity = NULL;
+	while( ( entity = UTIL_FindEntityInSphere( entity, player->pev->origin, searchRadius ) ) != NULL )
+	{
+		if( entity == player || ( entity->pev->effects & EF_NODRAW ) )
+			continue;
+		// Breakable and movable brushwork is scenery, not an interaction-highlight
+		// target. All func_pushable variants expose continuous-use capabilities,
+		// including ordinary movable crates that lack SF_PUSH_BREAKABLE.
+		if( FClassnameIs( entity->pev, "func_breakable" ) ||
+			FClassnameIs( entity->pev, "func_pushable" ) )
+		{
+			continue;
+		}
+
+		CBaseMonster *monster = entity->MyMonsterPointer();
+		// Dead monsters and non-living cycler props (including map trees) can retain
+		// FCAP_IMPULSE_USE for legacy behavior. They are not interaction candidates.
+		if( monster && !entity->IsAlive() )
+			continue;
+
+		const int relationship = monster ? player->IRelationship( entity ) : R_NO;
+		const BOOL hostileEnemy = monster && relationship >= R_DL;
+		const BOOL friendlyNpc = monster && !entity->IsPlayer() && relationship == R_AL;
+		int outlineKind = INTERACTION_NONE;
+		int useKind = INTERACTION_NONE;
+		if( hostileEnemy )
+		{
+			// Hostiles may be highlighted, but are never interaction targets. Some
+			// monsters expose use capabilities for scripted behavior; those must not
+			// turn the enemy into a selected "USE" candidate.
+			if( !includeEnemies )
+				continue;
+			outlineKind = INTERACTION_ENEMY;
+		}
+		else
+		{
+			useKind = entity->InteractionKind( player );
+			const int caps = entity->ObjectCaps();
+			if( useKind == INTERACTION_NONE &&
+				( caps & ( FCAP_IMPULSE_USE | FCAP_CONTINUOUS_USE | FCAP_ONOFF_USE ) ) )
+			{
+				useKind = INTERACTION_USE;
+			}
+			if( friendlyNpc )
+				outlineKind = includeFriendlies ? INTERACTION_FRIENDLY : INTERACTION_NONE;
+			else
+				outlineKind = useKind;
+		}
+
+		const Vector target = InteractionOrigin( entity );
+		const Vector offset = target - eye;
+		const float distanceSquared = DotProduct( offset, offset );
+		const BOOL actorOutline = outlineKind == INTERACTION_ENEMY ||
+			outlineKind == INTERACTION_FRIENDLY;
+		const float outlineCandidateRange = actorOutline
+			? actorCandidateRadius : outlineCandidateRadius;
+		if( outlineKind != INTERACTION_NONE && outlineCandidateRange > 0.0f &&
+			distanceSquared <= outlineCandidateRange * outlineCandidateRange )
+		{
+			const BOOL outlineRequiresLineOfSight = outlineKind == INTERACTION_ENEMY
+				? sv_interact_enemy_require_los.value > 0.0f
+				: outlineKind == INTERACTION_FRIENDLY
+					? sv_interact_friendly_require_los.value > 0.0f
+					: sv_interact_item_require_los.value > 0.0f;
+			if( !outlineRequiresLineOfSight || InteractionHasLineOfSight( player, entity ) )
+			{
+				InsertInteractionCandidate( states, count, entity, outlineKind,
+					distanceSquared );
+			}
+		}
+
+		if( hostileEnemy || useKind == INTERACTION_NONE )
+			continue;
+
+		TraceResult modelTrace;
+		BOOL exactModelHit = FALSE;
+		if( sv_interact_hitbox_targeting.value > 0.0f )
+		{
+			UTIL_TraceModel( eye, rayEnd, point_hull, entity->edict(), &modelTrace );
+			exactModelHit = modelTrace.pHit == entity->edict() &&
+				( modelTrace.flFraction < 1.0f || modelTrace.fStartSolid );
+		}
+
+		if( !exactModelHit && distanceSquared > useRange * useRange )
+			continue;
+
+		const Vector boundsSize = entity->pev->absmax - entity->pev->absmin;
+		Vector aimVector = UTIL_ClampVectorToBox( offset, boundsSize * 0.5f );
+		const float dot = DotProduct( aimVector, gpGlobals->v_forward );
+		if( !exactModelHit && dot < aimDot )
+			continue;
+
+		const Vector lineOfSightTarget = exactModelHit ? modelTrace.vecEndPos : target;
+		if( sv_interact_require_los.value > 0.0f &&
+			!InteractionHasLineOfSightToPoint( player, entity, lineOfSightTarget ) )
+			continue;
+
+		const float distance = (float)sqrt( distanceSquared );
+		const float centerDot = DotProduct( offset, gpGlobals->v_forward ) /
+			Q_max( distance, 0.001f );
+		const float angularMiss = (float)sqrt(
+			Q_max( 0.0f, 1.0f - centerDot * centerDot ) );
+		// A direct model hit always outranks the projected-bounds fallback, with the
+		// nearest hit along the view ray winning. This keeps stacked pickup volumes
+		// from pinning selection to an object the player is no longer aiming at.
+		const float score = exactModelHit
+			? 1000.0f - Q_max( 0.0f, Q_min( modelTrace.flFraction, 1.0f ) ) * 100.0f + dot * 0.01f
+			: centerDot * 0.5f - angularMiss * 4.0f + dot * 0.25f -
+				( distance / useRange ) * 0.10f;
+		if( score > bestScore )
+		{
+			best = entity;
+			bestScore = score;
+			*selectedKind = useKind;
+		}
+	}
+
+	return best;
+}
+}
+
+void CBasePlayer::UpdateInteractionCandidates( BOOL fForce )
+{
+	static float s_flNextInteractionDebug = 0.0f;
+
+	if( !gmsgInteraction )
+		return;
+
+	const float updateRate = Q_max( 1.0f, Q_min( sv_interact_update_rate.value, 60.0f ) );
+	if( !fForce && gpGlobals->time < m_flNextInteractionUpdate )
+		return;
+
+	InteractionCandidateState states[INTERACTION_MAX_CANDIDATES];
+	int stateCount = 0;
+	int selectedKind = INTERACTION_NONE;
+	CBaseEntity *selected = BuildInteractionState( this, states, &stateCount, &selectedKind );
+	if( sv_interact_debug.value > 0.0f &&
+		( gpGlobals->time >= s_flNextInteractionDebug ||
+		gpGlobals->time + 2.0f < s_flNextInteractionDebug ) )
+	{
+		ALERT( at_console, "Interaction debug: candidates=%d selected=%d kind=%d\n",
+			stateCount, selected ? selected->entindex() : 0,
+			selected ? selectedKind : INTERACTION_NONE );
+		s_flNextInteractionDebug = gpGlobals->time + 1.0f;
+	}
+	const int maximum = Q_max( 1, Q_min( (int)sv_interact_max_candidates.value,
+		INTERACTION_MAX_CANDIDATES ) );
+	const BOOL selectedOutlined = selected &&
+		( sv_interact_item_require_los.value <= 0.0f ||
+			InteractionHasLineOfSight( this, selected ) );
+	int sendCount = selectedOutlined ? 1 : 0;
+	for( int i = 0; i < stateCount && sendCount < maximum; ++i )
+	{
+		if( states[i].entity != selected )
+			sendCount++;
+	}
+
+	MESSAGE_BEGIN( MSG_ONE, gmsgInteraction, NULL, pev );
+		WRITE_BYTE( INTERACTION_MESSAGE_MAGIC );
+		WRITE_BYTE( INTERACTION_MESSAGE_VERSION );
+		WRITE_SHORT( selected ? selected->entindex() : 0 );
+		WRITE_BYTE( selected ? selectedKind : INTERACTION_NONE );
+		const float itemZeroDistance = Q_max( 0.0f, sv_interact_outline_radius.value );
+		const float itemFullDistance = Q_max( 0.0f,
+			Q_min( sv_interact_outline_full_opacity_radius.value, itemZeroDistance ) );
+		const float enemyZeroDistance = Q_max( 0.0f, sv_interact_enemy_radius.value );
+		const float enemyFullDistance = Q_max( 0.0f,
+			Q_min( sv_interact_enemy_full_opacity_radius.value, enemyZeroDistance ) );
+		WRITE_SHORT( Q_max( 0, Q_min( 32767, (int)( itemFullDistance + 0.5f ) ) ) );
+		WRITE_SHORT( Q_max( 0, Q_min( 32767, (int)( itemZeroDistance + 0.5f ) ) ) );
+		WRITE_SHORT( Q_max( 0, Q_min( 32767, (int)( enemyFullDistance + 0.5f ) ) ) );
+		WRITE_SHORT( Q_max( 0, Q_min( 32767, (int)( enemyZeroDistance + 0.5f ) ) ) );
+		WRITE_BYTE( sendCount );
+		if( selectedOutlined )
+		{
+			WRITE_SHORT( selected->entindex() );
+			WRITE_BYTE( selectedKind );
+		}
+		int written = selectedOutlined ? 1 : 0;
+		for( int i = 0; i < stateCount && written < sendCount; ++i )
+		{
+			if( states[i].entity == selected )
+				continue;
+			WRITE_SHORT( states[i].entity->entindex() );
+			WRITE_BYTE( states[i].kind );
+			written++;
+		}
+	MESSAGE_END();
+
+	m_flNextInteractionUpdate = gpGlobals->time + 1.0f / updateRate;
 }
 
 void CBasePlayer::Pain( void )
@@ -1741,66 +2016,70 @@ void CBasePlayer::PlayerUse( void )
 	}
 
 	CBaseEntity *pObject = NULL;
-	CBaseEntity *pClosest = NULL;
-	Vector vecLOS;
-	float flMaxDot = VIEW_FIELD_NARROW;
-	float flDot;
-
-	UTIL_MakeVectors( pev->v_angle );// so we know which way we are facing
-
-	while( ( pObject = UTIL_FindEntityInSphere( pObject, pev->origin, PLAYER_SEARCH_RADIUS ) ) != NULL )
+	int interactionKind = INTERACTION_NONE;
+	if( sv_interact_enabled.value > 0.0f )
 	{
-		if( pObject->ObjectCaps() & ( FCAP_IMPULSE_USE | FCAP_CONTINUOUS_USE | FCAP_ONOFF_USE ) )
-		{
-			// !!!PERFORMANCE- should this check be done on a per case basis AFTER we've determined that
-			// this object is actually usable? This dot is being done for every object within PLAYER_SEARCH_RADIUS
-			// when player hits the use key. How many objects can be in that area, anyway? (sjb)
-			vecLOS = ( VecBModelOrigin( pObject->pev ) - ( pev->origin + pev->view_ofs ) );
-
-			// This essentially moves the origin of the target to the corner nearest the player to test to see 
-			// if it's "hull" is in the view cone
-			vecLOS = UTIL_ClampVectorToBox( vecLOS, pObject->pev->size * 0.5 );
-
-			flDot = DotProduct( vecLOS , gpGlobals->v_forward );
-			if( flDot > flMaxDot )
-			{
-				// only if the item is in front of the user
-				pClosest = pObject;
-				flMaxDot = flDot;
-				//ALERT( at_console, "%s : %f\n", STRING( pObject->pev->classname ), flDot );
-			}
-			//ALERT( at_console, "%s : %f\n", STRING( pObject->pev->classname ), flDot );
-		}
-	}
-	pObject = pClosest;
-
-	// Found an object
-	if( pObject )
-	{
-		//!!!UNDONE: traceline here to prevent USEing buttons through walls			
-		int caps = pObject->ObjectCaps();
-
-		if( m_afButtonPressed & IN_USE )
-			EMIT_SOUND( ENT(pev), CHAN_ITEM, "common/wpn_select.wav", 0.4, ATTN_NORM );
-
-		if( ( ( pev->button & IN_USE ) && ( caps & FCAP_CONTINUOUS_USE ) ) ||
-			 ( ( m_afButtonPressed & IN_USE ) && ( caps & ( FCAP_IMPULSE_USE | FCAP_ONOFF_USE ) ) ) )
-		{
-			if( caps & FCAP_CONTINUOUS_USE )
-				m_afPhysicsFlags |= PFLAG_USING;
-
-			pObject->Use( this, this, USE_SET, 1 );
-		}
-		// UNDONE: Send different USE codes for ON/OFF.  Cache last ONOFF_USE object to send 'off' if you turn away
-		else if( ( m_afButtonReleased & IN_USE ) && ( pObject->ObjectCaps() & FCAP_ONOFF_USE ) )	// BUGBUG This is an "off" use
-		{
-			pObject->Use( this, this, USE_SET, 0 );
-		}
+		InteractionCandidateState states[INTERACTION_MAX_CANDIDATES];
+		int count = 0;
+		pObject = BuildInteractionState( this, states, &count, &interactionKind );
 	}
 	else
 	{
+		CBaseEntity *candidate = NULL;
+		float bestDot = VIEW_FIELD_NARROW;
+		UTIL_MakeVectors( pev->v_angle );
+		while( ( candidate = UTIL_FindEntityInSphere( candidate, pev->origin,
+			PLAYER_SEARCH_RADIUS ) ) != NULL )
+		{
+			if( !( candidate->ObjectCaps() &
+				( FCAP_IMPULSE_USE | FCAP_CONTINUOUS_USE | FCAP_ONOFF_USE ) ) )
+				continue;
+			Vector direction = UTIL_ClampVectorToBox(
+				VecBModelOrigin( candidate->pev ) - EyePosition(), candidate->pev->size * 0.5f );
+			const float dot = DotProduct( direction, gpGlobals->v_forward );
+			if( dot > bestDot )
+			{
+				bestDot = dot;
+				pObject = candidate;
+			}
+		}
+		if( pObject )
+			interactionKind = INTERACTION_USE;
+	}
+
+	if( !pObject )
+	{
 		if( m_afButtonPressed & IN_USE )
 			EMIT_SOUND( ENT( pev ), CHAN_ITEM, "common/wpn_denyselect.wav", 0.4, ATTN_NORM );
+		return;
+	}
+
+	if( m_afButtonPressed & IN_USE )
+		EMIT_SOUND( ENT( pev ), CHAN_ITEM, "common/wpn_select.wav", 0.4, ATTN_NORM );
+
+	if( interactionKind >= INTERACTION_ITEM && interactionKind <= INTERACTION_MEDKIT )
+	{
+		if( m_afButtonPressed & IN_USE )
+		{
+			m_fInteractionPickupAuthorized = TRUE;
+			pObject->InteractionUse( this );
+			m_fInteractionPickupAuthorized = FALSE;
+			m_flNextInteractionUpdate = 0.0f;
+		}
+		return;
+	}
+
+	const int caps = pObject->ObjectCaps();
+	if( ( ( pev->button & IN_USE ) && ( caps & FCAP_CONTINUOUS_USE ) ) ||
+		( ( m_afButtonPressed & IN_USE ) && ( caps & ( FCAP_IMPULSE_USE | FCAP_ONOFF_USE ) ) ) )
+	{
+		if( caps & FCAP_CONTINUOUS_USE )
+			m_afPhysicsFlags |= PFLAG_USING;
+		pObject->Use( this, this, USE_SET, 1 );
+	}
+	else if( ( m_afButtonReleased & IN_USE ) && ( caps & FCAP_ONOFF_USE ) )
+	{
+		pObject->Use( this, this, USE_SET, 0 );
 	}
 }
 
@@ -2065,6 +2344,7 @@ void CBasePlayer::PreThink( void )
 	ItemPreFrame();
 	WaterMove();
 	UpdateStamina();
+	UpdateInteractionCandidates( m_fInitHUD );
 
 	if( g_pGameRules && g_pGameRules->FAllowFlashlight() )
 		m_iHideHUD &= ~HIDEHUD_FLASHLIGHT;
@@ -3164,6 +3444,8 @@ void CBasePlayer::Spawn( void )
 	m_pClientActiveItem = NULL;
 	m_iClientBattery = -1;
 	ResetStamina();
+	m_flNextInteractionUpdate = 0.0f;
+	m_fInteractionPickupAuthorized = FALSE;
 
 	// reset all ammo values to 0
 	for( int i = 0; i < MAX_AMMO_SLOTS; i++ )
@@ -3262,6 +3544,8 @@ int CBasePlayer::Restore( CRestore &restore )
 		else
 			pev->iuser4 &= ~PM_PLAYER_STAMINA_SPRINT_LOCKED;
 	}
+	m_flNextInteractionUpdate = 0.0f;
+	m_fInteractionPickupAuthorized = FALSE;
 
 	SAVERESTOREDATA *pSaveData = (SAVERESTOREDATA *)gpGlobals->pSaveData;
 	// landmark isn't present.
@@ -3607,7 +3891,10 @@ void CBasePlayer::GiveNamedItem( const char *pszName )
 	pent->v.spawnflags |= SF_NORESPAWN;
 
 	DispatchSpawn( pent );
+	const BOOL wasInteractionPickupAuthorized = m_fInteractionPickupAuthorized;
+	m_fInteractionPickupAuthorized = TRUE;
 	DispatchTouch( pent, ENT( pev ) );
+	m_fInteractionPickupAuthorized = wasInteractionPickupAuthorized;
 }
 
 CBaseEntity *FindEntityForward( CBaseEntity *pMe )
@@ -3683,6 +3970,8 @@ void CBasePlayer::ForceClientDllUpdate( void )
 	m_iClientStamina = -1;
 	m_iClientStaminaMax = -1;
 	m_flNextStaminaClientUpdate = 0.0f;
+	m_flNextInteractionUpdate = 0.0f;
+	m_fInteractionPickupAuthorized = FALSE;
 	memset( m_rgAmmoLast, 0, sizeof( m_rgAmmoLast )); // a1ba: Force update AmmoX
 
 
@@ -3702,9 +3991,6 @@ extern cvar_t *g_enable_cheats;
 void CBasePlayer::ImpulseCommands()
 {
 	TraceResult tr;// UNDONE: kill me! This is temporary for PreAlpha CDs
-
-	// Handle use events
-	PlayerUse();
 
 	int iImpulse = (int)pev->impulse;
 	switch( iImpulse )
@@ -3845,7 +4131,10 @@ void CBasePlayer::CheatImpulseCommands( int iImpulse )
 				if( pSyringe )
 					pSyringe->m_iDefaultAmmo = 1;
 
+				const BOOL wasInteractionPickupAuthorized = m_fInteractionPickupAuthorized;
+				m_fInteractionPickupAuthorized = TRUE;
 				DispatchTouch( pentSyringe, ENT( pev ) );
+				m_fInteractionPickupAuthorized = wasInteractionPickupAuthorized;
 			}
 		}
 		GiveNamedItem( "weapon_th_shovel" );
@@ -4149,6 +4438,11 @@ Called every frame by the player PostThink
 void CBasePlayer::ItemPostFrame()
 {
 	//static int fInSelect = FALSE;
+
+	// Interaction input is independent of the active weapon state. Processing it
+	// before animation/cooldown gates keeps USE responsive during deploy, reload,
+	// holster and other viewmodel sequences.
+	PlayerUse();
 
 	// check if the player is using a tank
 	if( m_pTank != 0 )

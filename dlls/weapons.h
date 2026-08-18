@@ -299,6 +299,11 @@ public:
 	virtual int SecondaryAmmoIndex() { return -1; };
 
 	virtual int UpdateClientData( CBasePlayer *pPlayer ) { return 0; }
+	virtual int InteractionKind( CBasePlayer *pPlayer )
+	{
+		return m_pPlayer || ( pev->effects & EF_NODRAW ) ? INTERACTION_NONE : INTERACTION_WEAPON;
+	}
+	virtual void InteractionUse( CBasePlayer *pPlayer ) { DefaultTouch( (CBaseEntity *)pPlayer ); }
 
 	virtual CBasePlayerItem *GetWeaponPtr( void ) { return NULL; };
 
@@ -418,6 +423,11 @@ public:
 	virtual void Spawn( void );
 	void EXPORT DefaultTouch( CBaseEntity *pOther ); // default weapon touch
 	virtual BOOL AddAmmo( CBaseEntity *pOther ) { return TRUE; };
+	virtual int InteractionKind( CBasePlayer *pPlayer )
+	{
+		return ( pev->effects & EF_NODRAW ) ? INTERACTION_NONE : INTERACTION_AMMO;
+	}
+	virtual void InteractionUse( CBasePlayer *pPlayer ) { DefaultTouch( (CBaseEntity *)pPlayer ); }
 
 	CBaseEntity* Respawn( void );
 	void EXPORT Materialize( void );
@@ -494,6 +504,8 @@ class CWeaponBox : public CBaseEntity
 	void SetObjectCollisionBox( void );
 
 public:
+	virtual int InteractionKind( CBasePlayer *pPlayer ) { return INTERACTION_ITEM; }
+	virtual void InteractionUse( CBasePlayer *pPlayer ) { Touch( (CBaseEntity *)pPlayer ); }
 	void EXPORT Kill ( void );
 	int		Save( CSave &save );
 	int		Restore( CRestore &restore );

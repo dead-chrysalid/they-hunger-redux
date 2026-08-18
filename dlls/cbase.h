@@ -15,6 +15,8 @@
 #pragma once
 #if !defined(CBASE_H)
 #define CBASE_H
+
+#include "interaction_shared.h"
 /*
 
 Class Hierachy
@@ -115,6 +117,7 @@ typedef void(CBaseEntity::*USEPTR)( CBaseEntity *pActivator, CBaseEntity *pCalle
 class CBaseEntity;
 class CBaseToggle;
 class CBaseMonster;
+class CBasePlayer;
 class CBasePlayerItem;
 class CSquadMonster;
 
@@ -209,6 +212,8 @@ public:
 	virtual	BOOL IsPlayer( void ) { return FALSE; }
 	virtual BOOL IsNetClient( void ) { return FALSE; }
 	virtual const char *TeamID( void ) { return ""; }
+	virtual int InteractionKind( CBasePlayer *pPlayer ) { return INTERACTION_NONE; }
+	virtual void InteractionUse( CBasePlayer *pPlayer ) {}
 
 	//virtual void SetActivator( CBaseEntity *pActivator ) {}
 	virtual CBaseEntity *GetNextTarget( void );

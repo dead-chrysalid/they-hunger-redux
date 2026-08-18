@@ -109,6 +109,7 @@ set (CLDLL_SOURCES
 	status_icons.cpp
 	statusbar.cpp
 	stamina.cpp
+	interaction.cpp
 	studio_util.cpp
 	StudioModelRenderer.cpp
 	text_message.cpp

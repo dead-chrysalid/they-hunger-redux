@@ -28,6 +28,7 @@ const StaminaHudCvarDefinition g_StaminaHudCvars[] =
 	{ "hud_stamina_width", "260" },
 	{ "hud_stamina_thickness", "3" },
 	{ "hud_stamina_smoothing", "14" },
+	{ "hud_stamina_fade_response", "12" },
 	{ "hud_stamina_low_threshold", "0.30" },
 	{ "hud_stamina_color_red", "236" },
 	{ "hud_stamina_color_green", "207" },
@@ -123,6 +124,7 @@ void CHudStamina::Reset( void )
 {
 	m_flTargetFraction = 1.0f;
 	m_flDisplayedFraction = 1.0f;
+	m_flVisibility = 0.0f;
 	m_flLastDrawTime = -1.0f;
 	m_iFlags |= HUD_ACTIVE;
 }
@@ -160,8 +162,19 @@ int CHudStamina::Draw( float flTime )
 		m_flDisplayedFraction += ( m_flTargetFraction - m_flDisplayedFraction ) * flBlend;
 		if( fabsf( m_flDisplayedFraction - m_flTargetFraction ) < 0.0005f )
 			m_flDisplayedFraction = m_flTargetFraction;
+
+		const float flVisibilityTarget = m_flTargetFraction < 0.9995f ? 1.0f : 0.0f;
+		const float flFadeResponse = HudV6CvarFloat(
+			"hud_stamina_fade_response", 12.0f, 0.1f, 60.0f );
+		const float flFadeBlend = 1.0f - expf( -flFadeResponse * flDelta );
+		m_flVisibility += ( flVisibilityTarget - m_flVisibility ) * flFadeBlend;
+		if( fabsf( m_flVisibility - flVisibilityTarget ) < 0.001f )
+			m_flVisibility = flVisibilityTarget;
 		m_flLastDrawTime = flTime;
 	}
+
+	if( m_flVisibility <= 0.001f )
+		return 1;
 
 	const int width = Q_max( 1, HudV6DesignValue( "hud_stamina_width", 260, 16, 2048 ) );
 	const int thickness = Q_max( 1, HudV6DesignValue( "hud_stamina_thickness", 3, 1, 64 ) );
@@ -190,6 +203,7 @@ int CHudStamina::Draw( float flTime )
 			StaminaCvarInt( "hud_stamina_depleted_alpha_min", 55 ),
 			StaminaCvarInt( "hud_stamina_depleted_alpha_max", 220 ), pulse );
 	}
+	backgroundAlpha = (int)( (float)backgroundAlpha * m_flVisibility + 0.5f );
 
 	gEngfuncs.pfnFillRGBABlend( x, y, width, thickness,
 		backgroundRed, backgroundGreen, backgroundBlue, backgroundAlpha );
@@ -206,6 +220,7 @@ int CHudStamina::Draw( float flTime )
 			foregroundAlpha = StaminaLerpByte(
 				StaminaCvarInt( "hud_stamina_low_pulse_min_alpha", 105 ), foregroundAlpha, pulse );
 		}
+		foregroundAlpha = (int)( (float)foregroundAlpha * m_flVisibility + 0.5f );
 
 		StaminaDrawSubpixelBar( x, y, width, thickness, fraction,
 			StaminaCvarInt( "hud_stamina_color_red", 236 ),

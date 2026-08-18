@@ -28,6 +28,7 @@
 #include "skill.h"
 #include "items.h"
 #include "gamerules.h"
+#include "game.h"
 
 extern int gmsgItemPickup;
 
@@ -113,6 +114,12 @@ void CItem::ItemTouch( CBaseEntity *pOther )
 	}
 
 	CBasePlayer *pPlayer = (CBasePlayer *)pOther;
+	if( sv_interact_enabled.value > 0.0f && sv_interact_pickups_require_use.value > 0.0f &&
+		RequiresInteractionPickupUse( pPlayer ) &&
+		!pPlayer->IsInteractionPickupAuthorized() )
+	{
+		return;
+	}
 
 	// ok, a player is touching this item, but can he have it?
 	if( !g_pGameRules->CanHaveItem( pPlayer, this ) )
@@ -174,6 +181,7 @@ void CItem::Materialize( void )
 
 class CItemSuit : public CItem
 {
+	BOOL RequiresInteractionPickupUse( CBasePlayer *pPlayer ) { return FALSE; }
 	void Spawn( void )
 	{ 
 		Precache();
