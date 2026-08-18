@@ -188,6 +188,9 @@
     <ClInclude Include="controls\Slider.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="controls\SourceUI.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="controls\SpinControl.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -520,6 +523,9 @@
     <ClCompile Include="controls\Slider.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="controls\SourceUI.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="controls\SpinControl.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -596,6 +602,9 @@
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="menus\Main.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="menus\SourceMenus.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="menus\Multiplayer.cpp">

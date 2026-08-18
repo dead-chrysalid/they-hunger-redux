@@ -329,6 +329,15 @@ void UI_TouchButtons_GetButtonList();
 void UI_GamePad_Menu( void );
 void UI_Zoo_Menu( void );
 
+// They Still Hunger Source-style modal menus.
+void UI_SourceCampaign_Menu( void );
+void UI_SourceGraphics_Menu( void );
+void UI_SourceControls_Menu( void );
+void UI_SourceAudio_Menu( void );
+void UI_SourceModSettings_Menu( void );
+void UI_SourceQuit_Menu( void );
+void UI_SourceQuitToTitle_Menu( void );
+
 bool UI_AdvUserOptions_IsAvailable( void );
 void UI_AdvUserOptions_Menu( void );
 bool UI_AdvServerOptions_IsAvailable( void );

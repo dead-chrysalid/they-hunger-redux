@@ -52,16 +52,16 @@ const char	*uiSounds[] = {
 	"sound/UI/buttonclickrelease.wav",
 	"sound/UI/buttonrollover.wav",
 #else
-	"media/launch_upmenu1.wav",
-	"media/launch_dnmenu1.wav",
-	"media/launch_select2.wav",
-	"",
+	"sound/ui/menu_click.wav",
+	"sound/ui/menu_click.wav",
+	"sound/ui/menu_click.wav",
+	"sound/ui/menu_hover.wav",
 #endif
-	"media/launch_glow1.wav",
-	"media/launch_deny2.wav",
-	"media/launch_select1.wav",
-	"media/launch_deny1.wav",
-	"media/launch_glow1.wav",
+	"sound/ui/menu_checkbox_click.wav",
+	"sound/ui/menu_click.wav",
+	"sound/ui/menu_click.wav",
+	"sound/ui/menu_click.wav",
+	"sound/ui/menu_hover.wav",
 	""
 };
 
@@ -614,6 +614,7 @@ UI_CloseMenu
 */
 void UI_CloseMenu( void )
 {
+	EngFuncs::CvarSetValue( "_rt_menu_blur", 0.0f );
 	uiStatic.menu.Clean();
 
 //	EngFuncs::KEY_ClearStates ();
