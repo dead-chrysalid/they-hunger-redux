@@ -55,6 +55,10 @@ const InteractionHudCvarDefinition g_InteractionHudCvars[] =
 
 const char *g_InteractionGlowCountName = "_interaction_glow_count";
 const char *g_InteractionGlowSelectedName = "_interaction_glow_selected";
+const char *g_InteractionGlowItemFullDistanceName = "_interaction_glow_item_full_distance";
+const char *g_InteractionGlowItemZeroDistanceName = "_interaction_glow_item_zero_distance";
+const char *g_InteractionGlowEnemyFullDistanceName = "_interaction_glow_enemy_full_distance";
+const char *g_InteractionGlowEnemyZeroDistanceName = "_interaction_glow_enemy_zero_distance";
 const char *g_InteractionGlowCandidateNames[INTERACTION_MAX_CANDIDATES] =
 {
 	"_interaction_glow_00", "_interaction_glow_01", "_interaction_glow_02", "_interaction_glow_03",
@@ -125,6 +129,10 @@ int CHudInteraction::Init( void )
 	}
 	CVAR_CREATE( g_InteractionGlowCountName, "0", 0 );
 	CVAR_CREATE( g_InteractionGlowSelectedName, "0", 0 );
+	CVAR_CREATE( g_InteractionGlowItemFullDistanceName, "200", 0 );
+	CVAR_CREATE( g_InteractionGlowItemZeroDistanceName, "240", 0 );
+	CVAR_CREATE( g_InteractionGlowEnemyFullDistanceName, "540", 0 );
+	CVAR_CREATE( g_InteractionGlowEnemyZeroDistanceName, "640", 0 );
 	for( int i = 0; i < INTERACTION_MAX_CANDIDATES; ++i )
 		CVAR_CREATE( g_InteractionGlowCandidateNames[i], "0", 0 );
 	HOOK_MESSAGE( Interaction );
@@ -145,6 +153,10 @@ void CHudInteraction::Reset( void )
 	m_iCandidateCount = 0;
 	m_iSelectedEntity = 0;
 	m_iSelectedKind = INTERACTION_NONE;
+	m_iItemGlowFullDistance = 200;
+	m_iItemGlowZeroDistance = 240;
+	m_iEnemyGlowFullDistance = 540;
+	m_iEnemyGlowZeroDistance = 640;
 	m_flExpiresAt = 0.0f;
 	m_flPromptAlpha = 0.0f;
 	m_flLastDrawTime = -1.0f;
@@ -157,36 +169,101 @@ void CHudInteraction::Reset( void )
 
 int CHudInteraction::MsgFunc_Interaction( const char *pszName, int iSize, void *pbuf )
 {
+	if( !pbuf || iSize < INTERACTION_MESSAGE_HEADER_SIZE )
+	{
+		if( HudV6CvarFloat( "hud_interact_debug", 0.0f, 0.0f, 1.0f ) > 0.0f )
+			gEngfuncs.Con_Printf( "Interaction client rejected short message: size=%d\n", iSize );
+		return 1;
+	}
+
 	BEGIN_READ( pbuf, iSize );
+	const int messageMagic = READ_BYTE();
+	const int messageVersion = READ_BYTE();
+	if( messageMagic != INTERACTION_MESSAGE_MAGIC ||
+		messageVersion != INTERACTION_MESSAGE_VERSION )
+	{
+		if( HudV6CvarFloat( "hud_interact_debug", 0.0f, 0.0f, 1.0f ) > 0.0f )
+		{
+			gEngfuncs.Con_Printf(
+				"Interaction client rejected protocol: size=%d magic=0x%02X version=%d\n",
+				iSize, messageMagic, messageVersion );
+		}
+		return 1;
+	}
+
 	const int selectedEntity = READ_SHORT();
-	m_iSelectedEntity = Q_max( 0, selectedEntity );
-	m_iSelectedKind = READ_BYTE();
-	if( m_iSelectedKind == INTERACTION_NONE || m_iSelectedKind == INTERACTION_ENEMY )
-		m_iSelectedEntity = 0;
+	const int selectedKind = READ_BYTE();
+	const int itemFullDistanceRaw = READ_SHORT();
+	const int itemZeroDistanceRaw = READ_SHORT();
+	const int enemyFullDistanceRaw = READ_SHORT();
+	const int enemyZeroDistanceRaw = READ_SHORT();
+	int itemFullDistance = Q_max( 0, itemFullDistanceRaw );
+	const int itemZeroDistance = Q_max( 0, itemZeroDistanceRaw );
+	int enemyFullDistance = Q_max( 0, enemyFullDistanceRaw );
+	const int enemyZeroDistance = Q_max( 0, enemyZeroDistanceRaw );
+	itemFullDistance = Q_min( itemFullDistance, itemZeroDistance );
+	enemyFullDistance = Q_min( enemyFullDistance, enemyZeroDistance );
 	const int candidateCount = READ_BYTE();
-	const int count = Q_max( 0, Q_min( candidateCount, INTERACTION_MAX_CANDIDATES ) );
-	m_iCandidateCount = count;
+	const int expectedSize = INTERACTION_MESSAGE_HEADER_SIZE +
+		candidateCount * INTERACTION_MESSAGE_ENTRY_SIZE;
+	if( candidateCount < 0 || candidateCount > INTERACTION_MAX_CANDIDATES ||
+		iSize != expectedSize )
+	{
+		if( HudV6CvarFloat( "hud_interact_debug", 0.0f, 0.0f, 1.0f ) > 0.0f )
+		{
+			gEngfuncs.Con_Printf(
+				"Interaction client rejected payload: size=%d expected=%d candidates=%d\n",
+				iSize, expectedSize, candidateCount );
+		}
+		return 1;
+	}
+
+	Candidate candidates[INTERACTION_MAX_CANDIDATES];
+	memset( candidates, 0, sizeof( candidates ) );
+	bool payloadValid = true;
+	bool selectedFound = selectedEntity <= 0;
+	const int count = candidateCount;
 	for( int i = 0; i < count; ++i )
 	{
 		const int entityIndex = READ_SHORT();
-		m_Candidates[i].entityIndex = Q_max( 0, entityIndex );
-		m_Candidates[i].kind = READ_BYTE();
+		const int kind = READ_BYTE();
+		if( entityIndex <= 0 || kind <= INTERACTION_NONE || kind > INTERACTION_FRIENDLY )
+			payloadValid = false;
+		candidates[i].entityIndex = entityIndex;
+		candidates[i].kind = kind;
+		if( entityIndex == selectedEntity && kind == selectedKind )
+			selectedFound = true;
 	}
-	for( int i = count; i < INTERACTION_MAX_CANDIDATES; ++i )
+	if( selectedEntity > 0 &&
+		( selectedKind <= INTERACTION_NONE || selectedKind >= INTERACTION_ENEMY || !selectedFound ) )
+		payloadValid = false;
+	if( !payloadValid )
 	{
-		m_Candidates[i].entityIndex = 0;
-		m_Candidates[i].kind = INTERACTION_NONE;
+		if( HudV6CvarFloat( "hud_interact_debug", 0.0f, 0.0f, 1.0f ) > 0.0f )
+			gEngfuncs.Con_Printf( "Interaction client rejected invalid entity payload\n" );
+		return 1;
 	}
+
+	m_iSelectedEntity = selectedEntity > 0 ? selectedEntity : 0;
+	m_iSelectedKind = m_iSelectedEntity > 0 ? selectedKind : INTERACTION_NONE;
+	m_iItemGlowFullDistance = itemFullDistance;
+	m_iItemGlowZeroDistance = itemZeroDistance;
+	m_iEnemyGlowFullDistance = enemyFullDistance;
+	m_iEnemyGlowZeroDistance = enemyZeroDistance;
+	m_iCandidateCount = count;
+	memcpy( m_Candidates, candidates, sizeof( m_Candidates ) );
 	m_flExpiresAt = gEngfuncs.GetClientTime() +
 		HudV6CvarFloat( "hud_interact_state_timeout", 0.40f, 0.10f, 2.0f );
 	PublishGlowBridge();
 	if( HudV6CvarFloat( "hud_interact_debug", 0.0f, 0.0f, 1.0f ) > 0.0f )
 	{
 		gEngfuncs.Con_Printf(
-			"Interaction client state: candidates=%d selected=%d kind=%d first=%d/%d\n",
-			m_iCandidateCount, m_iSelectedEntity, m_iSelectedKind,
+			"Interaction client state: size=%d candidates=%d selected=%d kind=%d first=%d/%d ranges=%d-%d/%d-%d\n",
+			iSize, m_iCandidateCount, m_iSelectedEntity, m_iSelectedKind,
 			m_iCandidateCount > 0 ? m_Candidates[0].entityIndex : 0,
-			m_iCandidateCount > 0 ? m_Candidates[0].kind : INTERACTION_NONE );
+			m_iCandidateCount > 0 ? m_Candidates[0].kind : INTERACTION_NONE,
+			m_iItemGlowFullDistance, m_iItemGlowZeroDistance,
+			m_iEnemyGlowFullDistance, m_iEnemyGlowZeroDistance );
 	}
 	m_iFlags |= HUD_ACTIVE;
 	return 1;
@@ -197,6 +274,14 @@ void CHudInteraction::PublishGlowBridge( void )
 	const int safeCount = Q_max( 0, Q_min( m_iCandidateCount, INTERACTION_MAX_CANDIDATES ) );
 	gEngfuncs.Cvar_SetValue( g_InteractionGlowSelectedName, (float)m_iSelectedEntity );
 	gEngfuncs.Cvar_SetValue( g_InteractionGlowCountName, (float)safeCount );
+	gEngfuncs.Cvar_SetValue( g_InteractionGlowItemFullDistanceName,
+		(float)m_iItemGlowFullDistance );
+	gEngfuncs.Cvar_SetValue( g_InteractionGlowItemZeroDistanceName,
+		(float)m_iItemGlowZeroDistance );
+	gEngfuncs.Cvar_SetValue( g_InteractionGlowEnemyFullDistanceName,
+		(float)m_iEnemyGlowFullDistance );
+	gEngfuncs.Cvar_SetValue( g_InteractionGlowEnemyZeroDistanceName,
+		(float)m_iEnemyGlowZeroDistance );
 	for( int i = 0; i < safeCount; ++i )
 	{
 		const int packed = ( ( m_Candidates[i].kind & 0xFF ) << 16 ) |
@@ -210,7 +295,7 @@ void CHudInteraction::PublishGlowBridge( void )
 
 void CHudInteraction::ApplyEntityGlow( struct cl_entity_s *entity )
 {
-	if( !entity )
+	if( !entity || entity->index <= 0 )
 		return;
 
 	if( ( entity->curstate.iuser4 & INTERACTION_GLOW_MARKER_MASK ) ==
@@ -239,7 +324,7 @@ void CHudInteraction::ApplyEntityGlow( struct cl_entity_s *entity )
 		entity->curstate.iuser4 |=
 			( m_Candidates[i].kind << INTERACTION_GLOW_KIND_SHIFT ) &
 			INTERACTION_GLOW_KIND_MASK;
-		if( entity->index == m_iSelectedEntity )
+		if( m_iSelectedEntity > 0 && entity->index == m_iSelectedEntity )
 			entity->curstate.iuser4 |= INTERACTION_GLOW_SELECTED;
 		if( HudV6CvarFloat( "hud_interact_debug", 0.0f, 0.0f, 1.0f ) > 0.0f )
 		{
@@ -288,7 +373,8 @@ void CHudInteraction::ForceCandidateEntities( void )
 				s_flNextInteractionForceDebug = clientTime + 1.0f;
 			}
 		}
-		if( !entity || !entity->model || ( entity->curstate.effects & EF_NODRAW ) )
+		if( !entity || entity->index != m_Candidates[i].entityIndex || !entity->model ||
+			( entity->curstate.effects & EF_NODRAW ) )
 			continue;
 		ApplyEntityGlow( entity );
 		gEngfuncs.CL_CreateVisibleEntity( ET_NORMAL, entity );

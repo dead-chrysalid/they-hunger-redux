@@ -477,6 +477,10 @@ private:
 	int m_iCandidateCount;
 	int m_iSelectedEntity;
 	int m_iSelectedKind;
+	int m_iItemGlowFullDistance;
+	int m_iItemGlowZeroDistance;
+	int m_iEnemyGlowFullDistance;
+	int m_iEnemyGlowZeroDistance;
 	float m_flExpiresAt;
 	float m_flPromptAlpha;
 	float m_flLastDrawTime;

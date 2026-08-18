@@ -25,6 +25,7 @@ public:
 	void EXPORT Materialize( void );
 	virtual int InteractionKind( CBasePlayer *pPlayer ) { return INTERACTION_ITEM; }
 	virtual void InteractionUse( CBasePlayer *pPlayer ) { ItemTouch( (CBaseEntity *)pPlayer ); }
+	virtual BOOL RequiresInteractionPickupUse( CBasePlayer *pPlayer ) { return TRUE; }
 	virtual BOOL MyTouch( CBasePlayer *pPlayer )
 	{
 		return FALSE;

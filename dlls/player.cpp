@@ -399,6 +399,8 @@ void CBasePlayer::SendStaminaUpdate( BOOL fForce )
 
 namespace
 {
+const float INTERACTION_OUTLINE_CANDIDATE_GUARD = 64.0f;
+
 struct InteractionCandidateState
 {
 	CBaseEntity *entity;
@@ -417,6 +419,11 @@ static BOOL InteractionHasLineOfSightToPoint( CBasePlayer *player, CBaseEntity *
 	TraceResult trace;
 	UTIL_TraceLine( player->EyePosition(), target, ignore_monsters, player->edict(), &trace );
 	return trace.flFraction >= 0.99f || trace.pHit == entity->edict();
+}
+
+static BOOL InteractionHasLineOfSight( CBasePlayer *player, CBaseEntity *entity )
+{
+	return InteractionHasLineOfSightToPoint( player, entity, InteractionOrigin( entity ) );
 }
 
 static void InsertInteractionCandidate( InteractionCandidateState *states, int *count,
@@ -454,8 +461,14 @@ static CBaseEntity *BuildInteractionState( CBasePlayer *player,
 
 	const float outlineRadius = Q_max( 0.0f, sv_interact_outline_radius.value );
 	const BOOL includeEnemies = sv_interact_outline_enemies.value > 0.0f;
-	const float enemyRadius = includeEnemies ? Q_max( 0.0f, sv_interact_enemy_radius.value ) : 0.0f;
-	const float searchRadius = Q_max( outlineRadius, enemyRadius );
+	const BOOL includeFriendlies = sv_interact_outline_friendlies.value > 0.0f;
+	const float actorRadius = includeEnemies || includeFriendlies
+		? Q_max( 0.0f, sv_interact_enemy_radius.value ) : 0.0f;
+	const float outlineCandidateRadius = outlineRadius > 0.0f
+		? outlineRadius + INTERACTION_OUTLINE_CANDIDATE_GUARD : 0.0f;
+	const float actorCandidateRadius = actorRadius > 0.0f
+		? actorRadius + INTERACTION_OUTLINE_CANDIDATE_GUARD : 0.0f;
+	const float searchRadius = Q_max( outlineCandidateRadius, actorCandidateRadius );
 	const float useRange = Q_max( 1.0f, sv_interact_use_range.value );
 	const float aimDot = Q_max( -1.0f, Q_min( sv_interact_aim_dot.value, 1.0f ) );
 	const Vector eye = player->EyePosition();
@@ -470,6 +483,14 @@ static CBaseEntity *BuildInteractionState( CBasePlayer *player,
 	{
 		if( entity == player || ( entity->pev->effects & EF_NODRAW ) )
 			continue;
+		// Breakable and movable brushwork is scenery, not an interaction-highlight
+		// target. All func_pushable variants expose continuous-use capabilities,
+		// including ordinary movable crates that lack SF_PUSH_BREAKABLE.
+		if( FClassnameIs( entity->pev, "func_breakable" ) ||
+			FClassnameIs( entity->pev, "func_pushable" ) )
+		{
+			continue;
+		}
 
 		CBaseMonster *monster = entity->MyMonsterPointer();
 		// Dead monsters and non-living cycler props (including map trees) can retain
@@ -477,9 +498,11 @@ static CBaseEntity *BuildInteractionState( CBasePlayer *player,
 		if( monster && !entity->IsAlive() )
 			continue;
 
-		const BOOL hostileEnemy = monster &&
-			player->IRelationship( entity ) >= R_DL;
-		int kind = INTERACTION_NONE;
+		const int relationship = monster ? player->IRelationship( entity ) : R_NO;
+		const BOOL hostileEnemy = monster && relationship >= R_DL;
+		const BOOL friendlyNpc = monster && !entity->IsPlayer() && relationship == R_AL;
+		int outlineKind = INTERACTION_NONE;
+		int useKind = INTERACTION_NONE;
 		if( hostileEnemy )
 		{
 			// Hostiles may be highlighted, but are never interaction targets. Some
@@ -487,30 +510,46 @@ static CBaseEntity *BuildInteractionState( CBasePlayer *player,
 			// turn the enemy into a selected "USE" candidate.
 			if( !includeEnemies )
 				continue;
-			kind = INTERACTION_ENEMY;
+			outlineKind = INTERACTION_ENEMY;
 		}
 		else
 		{
-			kind = entity->InteractionKind( player );
+			useKind = entity->InteractionKind( player );
 			const int caps = entity->ObjectCaps();
-			if( kind == INTERACTION_NONE &&
+			if( useKind == INTERACTION_NONE &&
 				( caps & ( FCAP_IMPULSE_USE | FCAP_CONTINUOUS_USE | FCAP_ONOFF_USE ) ) )
 			{
-				kind = INTERACTION_USE;
+				useKind = INTERACTION_USE;
 			}
+			if( friendlyNpc )
+				outlineKind = includeFriendlies ? INTERACTION_FRIENDLY : INTERACTION_NONE;
+			else
+				outlineKind = useKind;
 		}
 
 		const Vector target = InteractionOrigin( entity );
 		const Vector offset = target - eye;
 		const float distanceSquared = DotProduct( offset, offset );
-		const float radius = kind == INTERACTION_ENEMY ? enemyRadius : outlineRadius;
+		const BOOL actorOutline = outlineKind == INTERACTION_ENEMY ||
+			outlineKind == INTERACTION_FRIENDLY;
+		const float outlineCandidateRange = actorOutline
+			? actorCandidateRadius : outlineCandidateRadius;
+		if( outlineKind != INTERACTION_NONE && outlineCandidateRange > 0.0f &&
+			distanceSquared <= outlineCandidateRange * outlineCandidateRange )
+		{
+			const BOOL outlineRequiresLineOfSight = outlineKind == INTERACTION_ENEMY
+				? sv_interact_enemy_require_los.value > 0.0f
+				: outlineKind == INTERACTION_FRIENDLY
+					? sv_interact_friendly_require_los.value > 0.0f
+					: sv_interact_item_require_los.value > 0.0f;
+			if( !outlineRequiresLineOfSight || InteractionHasLineOfSight( player, entity ) )
+			{
+				InsertInteractionCandidate( states, count, entity, outlineKind,
+					distanceSquared );
+			}
+		}
 
-		if( kind == INTERACTION_NONE || distanceSquared > radius * radius )
-			continue;
-
-		InsertInteractionCandidate( states, count, entity, kind, distanceSquared );
-
-		if( kind == INTERACTION_ENEMY )
+		if( hostileEnemy || useKind == INTERACTION_NONE )
 			continue;
 
 		TraceResult modelTrace;
@@ -552,7 +591,7 @@ static CBaseEntity *BuildInteractionState( CBasePlayer *player,
 		{
 			best = entity;
 			bestScore = score;
-			*selectedKind = kind;
+			*selectedKind = useKind;
 		}
 	}
 
@@ -586,7 +625,10 @@ void CBasePlayer::UpdateInteractionCandidates( BOOL fForce )
 	}
 	const int maximum = Q_max( 1, Q_min( (int)sv_interact_max_candidates.value,
 		INTERACTION_MAX_CANDIDATES ) );
-	int sendCount = selected ? 1 : 0;
+	const BOOL selectedOutlined = selected &&
+		( sv_interact_item_require_los.value <= 0.0f ||
+			InteractionHasLineOfSight( this, selected ) );
+	int sendCount = selectedOutlined ? 1 : 0;
 	for( int i = 0; i < stateCount && sendCount < maximum; ++i )
 	{
 		if( states[i].entity != selected )
@@ -594,15 +636,27 @@ void CBasePlayer::UpdateInteractionCandidates( BOOL fForce )
 	}
 
 	MESSAGE_BEGIN( MSG_ONE, gmsgInteraction, NULL, pev );
+		WRITE_BYTE( INTERACTION_MESSAGE_MAGIC );
+		WRITE_BYTE( INTERACTION_MESSAGE_VERSION );
 		WRITE_SHORT( selected ? selected->entindex() : 0 );
 		WRITE_BYTE( selected ? selectedKind : INTERACTION_NONE );
+		const float itemZeroDistance = Q_max( 0.0f, sv_interact_outline_radius.value );
+		const float itemFullDistance = Q_max( 0.0f,
+			Q_min( sv_interact_outline_full_opacity_radius.value, itemZeroDistance ) );
+		const float enemyZeroDistance = Q_max( 0.0f, sv_interact_enemy_radius.value );
+		const float enemyFullDistance = Q_max( 0.0f,
+			Q_min( sv_interact_enemy_full_opacity_radius.value, enemyZeroDistance ) );
+		WRITE_SHORT( Q_max( 0, Q_min( 32767, (int)( itemFullDistance + 0.5f ) ) ) );
+		WRITE_SHORT( Q_max( 0, Q_min( 32767, (int)( itemZeroDistance + 0.5f ) ) ) );
+		WRITE_SHORT( Q_max( 0, Q_min( 32767, (int)( enemyFullDistance + 0.5f ) ) ) );
+		WRITE_SHORT( Q_max( 0, Q_min( 32767, (int)( enemyZeroDistance + 0.5f ) ) ) );
 		WRITE_BYTE( sendCount );
-		if( selected )
+		if( selectedOutlined )
 		{
 			WRITE_SHORT( selected->entindex() );
 			WRITE_BYTE( selectedKind );
 		}
-		int written = selected ? 1 : 0;
+		int written = selectedOutlined ? 1 : 0;
 		for( int i = 0; i < stateCount && written < sendCount; ++i )
 		{
 			if( states[i].entity == selected )
