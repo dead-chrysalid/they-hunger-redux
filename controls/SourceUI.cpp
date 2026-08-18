@@ -160,7 +160,7 @@ void CSourceImageButton::Draw()
 		const int bandHeight = Q_max( m_scChSize + 18, (int)( 70.0f * uiStatic.scaleY ) );
 		Point bandPos( m_scPos.x, m_scPos.y + m_scSize.h - bandHeight );
 		Size bandSize( m_scSize.w, bandHeight );
-		UI_FillRect( bandPos, bandSize, SourceUIColor( 0, 0, 0, 165 ) );
+		UI_FillRect( bandPos, bandSize, SourceUIColor( 0, 0, 0, 245 ) );
 		bandPos.x += 10 * uiStatic.scaleX;
 		bandSize.w -= 20 * uiStatic.scaleX;
 		UI_DrawString( font, bandPos, bandSize, szName, uiColorWhite, m_scChSize,

@@ -306,6 +306,7 @@ void CMenuLoadGame::_Init( void )
 	savesList.SetModel( &savesListModel );
 	savesList.SetCharSize( QM_SMALLFONT );
 	savesList.SetRect( 34, 84, 620, 520 );
+	savesList.bShowScrollBar = false;
 	savesList.iBackgroundColor = SourceUIColor( 5, 5, 6, 185 );
 	savesList.iHeaderColor = SourceUIColor( 255, 255, 255, 24 );
 
