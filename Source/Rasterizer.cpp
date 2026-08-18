@@ -443,10 +443,11 @@ void RTGL1::Rasterizer::DrawToSwapchain( VkCommandBuffer       cmd,
                                          const TextureManager& textureManager,
                                          const float*          view,
                                          const float*          proj,
-                                         uint32_t              swapchainWidth,
-                                         uint32_t              swapchainHeight )
+									  uint32_t              swapchainWidth,
+									  uint32_t              swapchainHeight,
+									  bool                  overlay )
 {
-    CmdLabel label( cmd, "Rasterized to swapchain" );
+	CmdLabel label( cmd, overlay ? "UI overlay to swapchain" : "Rasterized to swapchain" );
 
 
     float defaultViewProj[ 16 ];
@@ -458,7 +459,8 @@ void RTGL1::Rasterizer::DrawToSwapchain( VkCommandBuffer       cmd,
     };
     const RasterDrawParams params = {
         .pipelines       = *swapchainPass->GetSwapchainPipelines(),
-        .drawInfos       = collector->GetSwapchainDrawInfos(),
+		.drawInfos       = overlay ? collector->GetOverlayDrawInfos()
+			: collector->GetSwapchainDrawInfos(),
         .renderPass      = swapchainPass->GetSwapchainRenderPass(),
         .framebuffer     = swapchainPass->GetSwapchainFramebuffer( imageToDrawIn, frameIndex ),
         .width           = swapchainWidth,

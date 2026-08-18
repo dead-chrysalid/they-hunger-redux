@@ -20,7 +20,33 @@
 
 #version 460
 
+struct EffectRadialBlur_PushConst
+{
+	float directionX;
+	float directionY;
+};
+
+#define EFFECT_PUSH_CONST_T EffectRadialBlur_PushConst
 #include "EfSimple.inl"
+
+// A normalized 33-tap Gaussian (sigma 6), paired for bilinear sampling. Two
+// separable passes use 34 texture reads total per pixel and produce a smooth,
+// stable blur without the sparse fragments of the old nine-point kernel.
+const float CENTER_WEIGHT = 0.0668851263;
+const float PAIR_WEIGHTS[8] = float[](
+	0.1292332061, 0.1125833391, 0.0878321391, 0.0613636191,
+	0.0383923752, 0.0215106410, 0.0107927829, 0.0048493345 );
+const float PAIR_OFFSETS[8] = float[](
+	1.4895848401, 3.4757135714, 5.4618796741, 7.4481042327,
+	9.4344079746, 11.4208111470, 13.4073334000, 15.3939936778 );
+
+vec3 sampleSourceCentered(vec2 centered)
+{
+	const vec2 uv = clamp(centered * 0.5 + 0.5, vec2(0.0), vec2(1.0));
+	return EFFECT_SOURCE_IS_PING
+		? textureLod(framebufUpscaledPing_Sampler, uv, 0.0).rgb
+		: textureLod(framebufUpscaledPong_Sampler, uv, 0.0).rgb;
+}
 
 void main()
 {
@@ -31,21 +57,20 @@ void main()
         return;
     }
 
-    const vec2 center = effect_getCenteredFromPix(pix);
-    const vec2 texel = 1.0 / vec2(effect_getFramebufSize());
-    const float radius = mix(0.0, 10.0, getProgress());
-    const vec2 dx = vec2(texel.x * radius, 0.0);
-    const vec2 dy = vec2(0.0, texel.y * radius);
+	const vec2 center = effect_getCenteredFromPix(pix);
+	const vec2 direction = vec2(push.custom.directionX, push.custom.directionY);
+	// Centered coordinates span [-1, 1]. The extra 1.5 multiplier gives the
+	// menu a pronounced ~24-pixel support radius at full transition strength.
+	const vec2 texelStep = direction * 3.0 / vec2(effect_getFramebufSize());
+	const float progress = getProgress();
 
-    vec3 color = effect_loadFromSource_Centered(center) * 0.227027;
-    color += effect_loadFromSource_Centered(center + dx * 1.384615) * 0.158108;
-    color += effect_loadFromSource_Centered(center - dx * 1.384615) * 0.158108;
-    color += effect_loadFromSource_Centered(center + dy * 1.384615) * 0.158108;
-    color += effect_loadFromSource_Centered(center - dy * 1.384615) * 0.158108;
-    color += effect_loadFromSource_Centered(center + (dx + dy) * 2.0) * 0.035405;
-    color += effect_loadFromSource_Centered(center - (dx + dy) * 2.0) * 0.035405;
-    color += effect_loadFromSource_Centered(center + (dx - dy) * 2.0) * 0.035405;
-    color += effect_loadFromSource_Centered(center - (dx - dy) * 2.0) * 0.035405;
+	vec3 color = sampleSourceCentered(center) * CENTER_WEIGHT;
+	for(int i = 0; i < 8; ++i)
+	{
+		const vec2 offset = texelStep * PAIR_OFFSETS[i] * progress;
+		color += sampleSourceCentered(center + offset) * PAIR_WEIGHTS[i];
+		color += sampleSourceCentered(center - offset) * PAIR_WEIGHTS[i];
+	}
 
     effect_storeToTarget(color, pix);
 }

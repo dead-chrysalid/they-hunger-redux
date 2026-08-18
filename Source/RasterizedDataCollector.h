@@ -139,14 +139,15 @@ public:
     static uint32_t          GetVertexStride();
     static std::array< VkVertexInputAttributeDescription, 4 > GetVertexLayout();
 
-    const std::vector< DrawInfo >&                            GetRasterDrawInfos() const;
-    const std::vector< DrawInfo >&                            GetSwapchainDrawInfos() const;
+	const std::vector< DrawInfo >&                            GetRasterDrawInfos() const;
+	const std::vector< DrawInfo >&                            GetSwapchainDrawInfos() const;
+	const std::vector< DrawInfo >&                            GetOverlayDrawInfos() const;
     const std::vector< DrawInfo >&                            GetInteractionDrawInfos() const;
     const std::vector< InteractionStyle >&                    GetInteractionStyles() const;
     const std::vector< DrawInfo >&                            GetSkyDrawInfos() const;
 
 protected:
-    DrawInfo& PushInfo( GeometryRasterType rasterType, bool interactionOutline );
+	DrawInfo& PushInfo( GeometryRasterType rasterType, bool interactionOutline, bool uiOverlay );
 
 private:
     VkDevice                          device;
@@ -158,8 +159,9 @@ private:
     uint32_t                          curVertexCount;
     uint32_t                          curIndexCount;
 
-    std::vector< DrawInfo >           rasterDrawInfos;
-    std::vector< DrawInfo >           swapchainDrawInfos;
+	std::vector< DrawInfo >           rasterDrawInfos;
+	std::vector< DrawInfo >           swapchainDrawInfos;
+	std::vector< DrawInfo >           overlayDrawInfos;
     std::vector< DrawInfo >           interactionDrawInfos;
     std::vector< InteractionStyle >   interactionStyles;
     std::vector< DrawInfo >           skyDrawInfos;

@@ -242,7 +242,9 @@ void RTGL1::RasterizedDataCollector::AddPrimitive( uint32_t                   fr
 
 	const bool isInteractionOutline =
 		( info.flags & RG_MESH_PRIMITIVE_INTERACTION_OUTLINE ) != 0;
-	DrawInfo& drawInfo = PushInfo( rasterType, isInteractionOutline );
+	const bool isUiOverlay = rasterType == GeometryRasterType::SWAPCHAIN &&
+		( info.flags & RG_MESH_PRIMITIVE_UI_OVERLAY ) != 0;
+	DrawInfo& drawInfo = PushInfo( rasterType, isInteractionOutline, isUiOverlay );
     drawInfo = {
         .transform = transform,
         .flags     = GeomInfoManager::GetPrimitiveFlags( info ),
@@ -308,7 +310,7 @@ void RTGL1::RasterizedDataCollector::AddPrimitive( uint32_t                   fr
 }
 
 RTGL1::RasterizedDataCollector::DrawInfo& RTGL1::RasterizedDataCollector::PushInfo(
-    GeometryRasterType rasterType, bool interactionOutline )
+	GeometryRasterType rasterType, bool interactionOutline, bool uiOverlay )
 {
 	if( interactionOutline )
 	{
@@ -323,8 +325,9 @@ RTGL1::RasterizedDataCollector::DrawInfo& RTGL1::RasterizedDataCollector::PushIn
         case GeometryRasterType::SKY: {
             return skyDrawInfos.emplace_back();
         }
-        case GeometryRasterType::SWAPCHAIN: {
-            return swapchainDrawInfos.emplace_back();
+		case GeometryRasterType::SWAPCHAIN: {
+			return uiOverlay ? overlayDrawInfos.emplace_back()
+				: swapchainDrawInfos.emplace_back();
         }
         default: {
             throw RgException( RG_RESULT_GRAPHICS_API_ERROR,
@@ -335,8 +338,9 @@ RTGL1::RasterizedDataCollector::DrawInfo& RTGL1::RasterizedDataCollector::PushIn
 
 void RTGL1::RasterizedDataCollector::Clear( uint32_t frameIndex )
 {
-    rasterDrawInfos.clear();
-    swapchainDrawInfos.clear();
+	rasterDrawInfos.clear();
+	swapchainDrawInfos.clear();
+	overlayDrawInfos.clear();
     interactionDrawInfos.clear();
     interactionStyles.clear();
     skyDrawInfos.clear();
@@ -368,9 +372,15 @@ const std::vector< RTGL1::RasterizedDataCollector::DrawInfo >& RTGL1::Rasterized
 }
 
 const std::vector< RTGL1::RasterizedDataCollector::DrawInfo >& RTGL1::RasterizedDataCollector::
-    GetSwapchainDrawInfos() const
+	GetSwapchainDrawInfos() const
 {
-    return swapchainDrawInfos;
+	return swapchainDrawInfos;
+}
+
+const std::vector< RTGL1::RasterizedDataCollector::DrawInfo >& RTGL1::RasterizedDataCollector::
+	GetOverlayDrawInfos() const
+{
+	return overlayDrawInfos;
 }
 
 const std::vector< RTGL1::RasterizedDataCollector::DrawInfo >& RTGL1::RasterizedDataCollector::

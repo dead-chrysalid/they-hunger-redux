@@ -752,11 +752,7 @@ void RTGL1::VulkanDevice::Render( VkCommandBuffer cmd, const RgDrawFrameInfo& dr
         {
             accum = effectWaves->Apply( args, accum );
         }
-        if( effectRadialBlur->Setup( args, postef.pRadialBlur ) )
-        {
-            accum = effectRadialBlur->Apply( args, accum );
-        }
-        if( effectFilmLook->Setup( args, scenePost ) )
+		if( effectFilmLook->Setup( args, scenePost ) )
         {
             accum = effectFilmLook->Apply( args, accum );
         }
@@ -767,15 +763,41 @@ void RTGL1::VulkanDevice::Render( VkCommandBuffer cmd, const RgDrawFrameInfo& dr
     {
         framebuffers->BarrierOne( cmd, frameIndex, accum, RTGL1::Framebuffers::BarrierType::Storage );
 
-        rasterizer->DrawToSwapchain( cmd,
+		rasterizer->DrawToSwapchain( cmd,
                                      frameIndex,
                                      accum,
                                      *textureManager,
                                      uniform->GetData()->view,
                                      uniform->GetData()->projection,
-                                     renderResolution.UpscaledWidth(),
-                                     renderResolution.UpscaledHeight() );
-    }
+								 renderResolution.UpscaledWidth(),
+								 renderResolution.UpscaledHeight(),
+								 false );
+	}
+
+	// Unlike ordinary scene post effects, menu blur includes rasterized HUD and
+	// obscured MainUI geometry. The active menu/window is collected separately
+	// and composited after this proper two-pass Gaussian.
+	{
+		const auto& postef = AccessParams< RgDrawFramePostEffectsParams >( drawInfo );
+		if( effectRadialBlur->Setup( args, postef.pRadialBlur ) )
+		{
+			accum = effectRadialBlur->Apply( args, accum );
+		}
+	}
+
+	if( !drawInfo.disableRasterization )
+	{
+		framebuffers->BarrierOne( cmd, frameIndex, accum, RTGL1::Framebuffers::BarrierType::Storage );
+		rasterizer->DrawToSwapchain( cmd,
+			frameIndex,
+			accum,
+			*textureManager,
+			uniform->GetData()->view,
+			uniform->GetData()->projection,
+			renderResolution.UpscaledWidth(),
+			renderResolution.UpscaledHeight(),
+			true );
+	}
 
     // post-effect that work on swapchain geometry too
     {
