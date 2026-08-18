@@ -43,7 +43,7 @@ public:
 
     void           CreateFramebuffers( uint32_t                               swapchainWidth,
                                        uint32_t                               swapchainHeight,
-                                       const std::shared_ptr< Framebuffers >& storageFramebuffers );
+									   const std::shared_ptr< Framebuffers >& storageFramebuffers );
     void           DestroyFramebuffers();
 
     void           OnShaderReload( const ShaderManager* shaderManager ) override;
@@ -54,7 +54,7 @@ public:
                                            uint32_t              frameIndex ) const;
 
 private:
-    [[nodiscard]] VkRenderPass CreateSwapchainRenderPass( VkFormat surfaceFormat ) const;
+	[[nodiscard]] VkRenderPass CreateSwapchainRenderPass( VkFormat surfaceFormat ) const;
 
 private:
     VkDevice                               device;

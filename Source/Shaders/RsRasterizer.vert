@@ -23,6 +23,7 @@
 layout (location = 0) in vec3 position;
 layout (location = 1) in vec4 color;
 layout (location = 2) in vec2 texCoord;
+layout (location = 3) in vec3 normal;
 
 layout (location = 0) out vec4 outColor;
 layout (location = 1) out vec2 outTexCoord;
@@ -30,6 +31,9 @@ layout (location = 1) out vec2 outTexCoord;
 layout(push_constant) uniform RasterizerVert_BT 
 {
     layout(offset = 0) mat4 viewProj;
+    layout(offset = 80) float outlineWidth;
+    layout(offset = 84) float inverseViewportWidth;
+    layout(offset = 88) float inverseViewportHeight;
 } rasterizerVertInfo;
 
 layout (constant_id = 0) const uint applyVertexColorGamma = 0;
@@ -46,5 +50,6 @@ void main()
     }
 
     outTexCoord = texCoord;
+
     gl_Position = rasterizerVertInfo.viewProj * vec4(position, 1.0);
 }

@@ -224,6 +224,18 @@ VkFramebuffer RTGL1::RasterPass::GetSkyFramebuffer( uint32_t frameIndex ) const
     return skyFramebuffers[ frameIndex ];
 }
 
+VkImage RTGL1::RasterPass::GetDepthImage( uint32_t frameIndex ) const
+{
+    assert( frameIndex < MAX_FRAMES_IN_FLIGHT );
+    return depthImages[ frameIndex ];
+}
+
+VkImageView RTGL1::RasterPass::GetDepthView( uint32_t frameIndex ) const
+{
+    assert( frameIndex < MAX_FRAMES_IN_FLIGHT );
+    return depthViews[ frameIndex ];
+}
+
 void RTGL1::RasterPass::OnShaderReload( const ShaderManager* shaderManager )
 {
     worldPipelines->OnShaderReload( shaderManager );
@@ -438,7 +450,8 @@ void RTGL1::RasterPass::CreateDepthBuffers( uint32_t              width,
                 .arrayLayers   = 1,
                 .samples       = VK_SAMPLE_COUNT_1_BIT,
                 .tiling        = VK_IMAGE_TILING_OPTIMAL,
-                .usage         = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT,
+                .usage         = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT |
+                                 VK_IMAGE_USAGE_SAMPLED_BIT,
                 .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
             };
 

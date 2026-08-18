@@ -192,6 +192,23 @@ namespace detail
     };
 
     template<>
+    struct DefaultParams< RgDrawFrameInteractionOutlineParams >
+    {
+        constexpr static RgStructureType sType = RG_STRUCTURE_TYPE_INTERACTION_OUTLINE;
+
+        constexpr static RgDrawFrameInteractionOutlineParams value = {
+            .sType             = sType,
+            .pNext             = nullptr,
+            .coreColor         = { 1.0f, 1.0f, 1.0f },
+            .nearbyCoreWidth   = 1.25f,
+            .selectedCoreWidth = 1.75f,
+            .coreIntensity     = 1.40f,
+            .haloFalloff       = 2.0f,
+            .diagnosticView    = RG_INTERACTION_OUTLINE_DIAGNOSTIC_FINAL,
+        };
+    };
+
+    template<>
     struct DefaultParams< RgDrawFramePostEffectsParams >
     {
         constexpr static RgStructureType sType = RG_STRUCTURE_TYPE_POSTEFFECTS;
@@ -229,6 +246,7 @@ namespace detail
         static_assert( offsetof( RgDrawFrameTexturesParams,         sType ) == sTypeOffset );
         static_assert( offsetof( RgDrawFrameLightmapParams,         sType ) == sTypeOffset );
         static_assert( offsetof( RgDrawFramePostEffectsParams,      sType ) == sTypeOffset );
+        static_assert( offsetof( RgDrawFrameInteractionOutlineParams, sType ) == sTypeOffset );
         
         static_assert( sizeof( RgDrawFrameRenderResolutionParams  ::sType ) == sizeof( RgStructureType ) );
         static_assert( sizeof( RgDrawFrameIlluminationParams      ::sType ) == sizeof( RgStructureType ) );
@@ -240,6 +258,7 @@ namespace detail
         static_assert( sizeof( RgDrawFrameTexturesParams          ::sType ) == sizeof( RgStructureType ) );
         static_assert( sizeof( RgDrawFrameLightmapParams          ::sType ) == sizeof( RgStructureType ) );
         static_assert( sizeof( RgDrawFramePostEffectsParams       ::sType ) == sizeof( RgStructureType ) );
+        static_assert( sizeof( RgDrawFrameInteractionOutlineParams::sType ) == sizeof( RgStructureType ) );
         // clang-format on
 
         auto ptr = static_cast< const uint8_t* >( params ) + sTypeOffset;
@@ -261,6 +280,7 @@ namespace detail
         static_assert( offsetof( RgDrawFrameTexturesParams,         pNext ) == pNextOffset );
         static_assert( offsetof( RgDrawFrameLightmapParams,         pNext ) == pNextOffset );
         static_assert( offsetof( RgDrawFramePostEffectsParams,      pNext ) == pNextOffset );
+        static_assert( offsetof( RgDrawFrameInteractionOutlineParams, pNext ) == pNextOffset );
         
         static_assert( sizeof( RgDrawFrameRenderResolutionParams  ::pNext ) == sizeof( void* ) );
         static_assert( sizeof( RgDrawFrameIlluminationParams      ::pNext ) == sizeof( void* ) );
@@ -272,6 +292,7 @@ namespace detail
         static_assert( sizeof( RgDrawFrameTexturesParams          ::pNext ) == sizeof( void* ) );
         static_assert( sizeof( RgDrawFrameLightmapParams          ::pNext ) == sizeof( void* ) );
         static_assert( sizeof( RgDrawFramePostEffectsParams       ::pNext ) == sizeof( void* ) );
+        static_assert( sizeof( RgDrawFrameInteractionOutlineParams::pNext ) == sizeof( void* ) );
         // clang-format on
 
         auto ptr = static_cast< uint8_t* >( params ) + pNextOffset;
@@ -299,6 +320,7 @@ namespace detail
                 case RG_STRUCTURE_TYPE_TEXTURES:
                 case RG_STRUCTURE_TYPE_LIGHTMAP:
                 case RG_STRUCTURE_TYPE_POSTEFFECTS:
+                case RG_STRUCTURE_TYPE_INTERACTION_OUTLINE:
                     // found matching sType
                     if( sType == DefaultParams< T >::sType )
                     {
@@ -362,6 +384,7 @@ struct DrawFrameInfoCopy
         storage_Textures         = AccessParams< RgDrawFrameTexturesParams         >( original );
         storage_Lightmap         = AccessParams< RgDrawFrameLightmapParams         >( original );
         storage_PostEffects      = AccessParams< RgDrawFramePostEffectsParams      >( original );
+        storage_InteractionOutline = AccessParams< RgDrawFrameInteractionOutlineParams >( original );
 
         storage_RenderResolution.pNext = nullptr;
         storage_Illumination    .pNext = &storage_RenderResolution;
@@ -372,7 +395,8 @@ struct DrawFrameInfoCopy
         storage_Sky             .pNext = &storage_ReflectRefract;
         storage_Textures        .pNext = &storage_Sky;
         storage_Lightmap        .pNext = &storage_Textures;
-        storage_PostEffects     .pNext = &storage_Lightmap;
+        storage_InteractionOutline.pNext = &storage_Lightmap;
+        storage_PostEffects     .pNext = &storage_InteractionOutline;
         info                    .pParams = &storage_PostEffects;
         // clang-format on
     }
@@ -395,6 +419,7 @@ private:
     RgDrawFrameTexturesParams         storage_Textures{};
     RgDrawFrameLightmapParams         storage_Lightmap{};
     RgDrawFramePostEffectsParams      storage_PostEffects{};
+    RgDrawFrameInteractionOutlineParams storage_InteractionOutline{};
 };
 
 }

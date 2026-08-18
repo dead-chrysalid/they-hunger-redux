@@ -65,6 +65,8 @@ public:
 
     VkFramebuffer GetWorldFramebuffer( uint32_t frameIndex ) const;
     VkFramebuffer GetSkyFramebuffer( uint32_t frameIndex ) const;
+    VkImage GetDepthImage( uint32_t frameIndex ) const;
+    VkImageView GetDepthView( uint32_t frameIndex ) const;
 
 private:
     VkRenderPass CreateWorldRenderPass( VkFormat finalImageFormat,

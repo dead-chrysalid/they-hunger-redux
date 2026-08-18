@@ -309,6 +309,12 @@ typedef enum RgMeshPrimitiveFlagBits
     RG_MESH_PRIMITIVE_ACID                  = 8192,
     RG_MESH_PRIMITIVE_THIN_MEDIA            = 16384,
     RG_MESH_PRIMITIVE_SKY_VISIBILITY        = 32768,
+	// Raster-overlay extensions. They reuse the existing flags field and keep API 4 ABI intact.
+	RG_MESH_PRIMITIVE_INTERACTION_OUTLINE     = 65536,
+	RG_MESH_PRIMITIVE_CULL_FRONT              = 131072,
+	RG_MESH_PRIMITIVE_INTERACTION_MASK        = 262144,
+	RG_MESH_PRIMITIVE_INTERACTION_OUTLINE_OCCLUDED = 524288,
+	RG_MESH_PRIMITIVE_INTERACTION_OUTLINE_SELECTED = 1048576,
 } RgMeshPrimitiveFlagBits;
 typedef uint32_t RgMeshPrimitiveFlags;
 
@@ -598,6 +604,7 @@ typedef enum RgStructureType
     RG_STRUCTURE_TYPE_TEXTURES,
     RG_STRUCTURE_TYPE_LIGHTMAP,
     RG_STRUCTURE_TYPE_POSTEFFECTS,
+	RG_STRUCTURE_TYPE_INTERACTION_OUTLINE,
 } RgStructureType;
 
 typedef enum RgSkyType
@@ -920,6 +927,28 @@ typedef struct RgDrawFrameLightmapParams
     // In [0.0, 1.0]
     float                       lightmapScreenCoverage;
 } RgDrawFrameLightmapParams;
+
+typedef enum RgInteractionOutlineDiagnosticView
+{
+	RG_INTERACTION_OUTLINE_DIAGNOSTIC_FINAL = 0,
+	RG_INTERACTION_OUTLINE_DIAGNOSTIC_FULL_SILHOUETTE,
+	RG_INTERACTION_OUTLINE_DIAGNOSTIC_VISIBLE_COVERAGE,
+	RG_INTERACTION_OUTLINE_DIAGNOSTIC_CONTOUR_SEEDS,
+	RG_INTERACTION_OUTLINE_DIAGNOSTIC_DEPTH_REJECTION,
+	RG_INTERACTION_OUTLINE_DIAGNOSTIC_DISTANCE_ALPHA,
+} RgInteractionOutlineDiagnosticView;
+
+typedef struct RgDrawFrameInteractionOutlineParams
+{
+	RgStructureType sType;
+	void*           pNext;
+	RgFloat3D       coreColor;
+	float           nearbyCoreWidth;
+	float           selectedCoreWidth;
+	float           coreIntensity;
+	float           haloFalloff;
+	RgInteractionOutlineDiagnosticView diagnosticView;
+} RgDrawFrameInteractionOutlineParams;
 
 typedef enum RgDrawFrameRayCullFlagBits
 {

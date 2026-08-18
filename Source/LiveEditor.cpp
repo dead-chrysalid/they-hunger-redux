@@ -28,6 +28,7 @@
 #include <cstring>
 #include <limits>
 #include <sstream>
+#include <vector>
 
 namespace
 {
@@ -1640,8 +1641,7 @@ void RTGL1::LiveEditor::DrawCvarWorkspace()
     }
     else
     {
-        const char* activeCategory = nullptr;
-        bool categoryOpen = false;
+        std::vector<const char*> visibleCategories;
         for( uint32_t i = 0; i < cvarHost.descriptorCount; i++ )
         {
             const RgEditorCvarDescriptor& descriptor = cvarHost.pDescriptors[ i ];
@@ -1658,136 +1658,167 @@ void RTGL1::LiveEditor::DrawCvarWorkspace()
                 continue;
             }
 
-            if( !activeCategory || std::strcmp( activeCategory, descriptor.pCategory ) != 0 )
+            bool categorySeen = false;
+            for( const char* category : visibleCategories )
             {
-                activeCategory = descriptor.pCategory;
-                categoryOpen = ImGui::CollapsingHeader(
-                    activeCategory ? activeCategory : "Other",
-                    cvarSearch[ 0 ] ? ImGuiTreeNodeFlags_DefaultOpen : ImGuiTreeNodeFlags_None );
+                if( std::strcmp( category, descriptor.pCategory ) == 0 )
+                {
+                    categorySeen = true;
+                    break;
+                }
             }
+            if( !categorySeen )
+            {
+                visibleCategories.push_back( descriptor.pCategory );
+            }
+        }
+
+        for( const char* category : visibleCategories )
+        {
+            const bool categoryOpen = ImGui::CollapsingHeader(
+                category,
+                cvarSearch[ 0 ] ? ImGuiTreeNodeFlags_DefaultOpen : ImGuiTreeNodeFlags_None );
             if( !categoryOpen )
             {
                 continue;
             }
 
-            float value = 0.0f;
-            const bool available =
-                cvarHost.pfnGetValue(
-                    cvarHost.pUserData, descriptor.pName, &value ) != 0;
-            bool changed = false;
-            bool editFinished = false;
-
-            ImGui::PushID( descriptor.pName );
-            ImGui::BeginDisabled( !available );
-            ImGui::SetNextItemWidth( 260.0f );
-            if( descriptor.type == RG_EDITOR_CVAR_BOOL )
+            for( uint32_t i = 0; i < cvarHost.descriptorCount; i++ )
             {
-                bool enabledValue = value > 0.5f;
-                changed = ImGui::Checkbox( descriptor.pLabel, &enabledValue );
-                value = enabledValue ? 1.0f : 0.0f;
-                editFinished = changed;
-            }
-            else if( cvar_editor_logic::IsFontSizeDescriptor( descriptor ) )
-            {
-                int integerValue = cvar_editor_logic::NormalizeFontSize(
-                    static_cast< int >( std::lround( value ) ) );
-                int selectedIndex = 0;
-                for( int option = 0;
-                     option < cvar_editor_logic::FontSizeOptionCount();
-                     option++ )
+                const RgEditorCvarDescriptor& descriptor = cvarHost.pDescriptors[ i ];
+                if( !cvar_editor_logic::IsValidDescriptor( descriptor ) ||
+                    std::strcmp( category, descriptor.pCategory ) != 0 )
                 {
-                    if( cvar_editor_logic::FontSizeOptionAt( option ) == integerValue )
-                    {
-                        selectedIndex = option;
-                        break;
-                    }
+                    continue;
                 }
-                if( ImGui::BeginCombo( descriptor.pLabel,
-                     cvar_editor_logic::FontSizeOptionLabelAt( selectedIndex ) ) )
+                const bool matches =
+                    TextContainsInsensitive( descriptor.pName, cvarSearch ) ||
+                    TextContainsInsensitive( descriptor.pLabel, cvarSearch ) ||
+                    TextContainsInsensitive( descriptor.pCategory, cvarSearch );
+                if( !matches )
                 {
+                    continue;
+                }
+
+                float value = 0.0f;
+                const bool available =
+                    cvarHost.pfnGetValue(
+                        cvarHost.pUserData, descriptor.pName, &value ) != 0;
+                bool changed = false;
+                bool editFinished = false;
+
+                ImGui::PushID( descriptor.pName );
+                ImGui::BeginDisabled( !available );
+                ImGui::SetNextItemWidth( 260.0f );
+                if( descriptor.type == RG_EDITOR_CVAR_BOOL )
+                {
+                    bool enabledValue = value > 0.5f;
+                    changed = ImGui::Checkbox( descriptor.pLabel, &enabledValue );
+                    value = enabledValue ? 1.0f : 0.0f;
+                    editFinished = changed;
+                }
+                else if( cvar_editor_logic::IsFontSizeDescriptor( descriptor ) )
+                {
+                    int integerValue = cvar_editor_logic::NormalizeFontSize(
+                        static_cast< int >( std::lround( value ) ) );
+                    int selectedIndex = 0;
                     for( int option = 0;
                          option < cvar_editor_logic::FontSizeOptionCount();
                          option++ )
                     {
-                        const bool selected = option == selectedIndex;
-                        if( ImGui::Selectable(
-                            cvar_editor_logic::FontSizeOptionLabelAt( option ), selected ) )
+                        if( cvar_editor_logic::FontSizeOptionAt( option ) == integerValue )
                         {
-                            integerValue = cvar_editor_logic::FontSizeOptionAt( option );
-                            changed = true;
-                        }
-                        if( selected )
-                        {
-                            ImGui::SetItemDefaultFocus();
+                            selectedIndex = option;
+                            break;
                         }
                     }
-                    ImGui::EndCombo();
+                    if( ImGui::BeginCombo( descriptor.pLabel,
+                         cvar_editor_logic::FontSizeOptionLabelAt( selectedIndex ) ) )
+                    {
+                        for( int option = 0;
+                             option < cvar_editor_logic::FontSizeOptionCount();
+                             option++ )
+                        {
+                            const bool selected = option == selectedIndex;
+                            if( ImGui::Selectable(
+                                cvar_editor_logic::FontSizeOptionLabelAt( option ), selected ) )
+                            {
+                                integerValue = cvar_editor_logic::FontSizeOptionAt( option );
+                                changed = true;
+                            }
+                            if( selected )
+                            {
+                                ImGui::SetItemDefaultFocus();
+                            }
+                        }
+                        ImGui::EndCombo();
+                    }
+                    value = static_cast< float >( integerValue );
+                    editFinished = changed;
                 }
-                value = static_cast< float >( integerValue );
-                editFinished = changed;
-            }
-            else if( descriptor.type == RG_EDITOR_CVAR_INT )
-            {
-                int integerValue = static_cast< int >( std::lround( value ) );
-                changed = ImGui::DragInt(
-                    descriptor.pLabel,
-                    &integerValue,
-                    descriptor.step,
-                    static_cast< int >( std::lround( descriptor.minimum ) ),
-                    static_cast< int >( std::lround( descriptor.maximum ) ),
-                    descriptor.pFormat ? descriptor.pFormat : "%d" );
-                value = static_cast< float >( integerValue );
-                editFinished = ImGui::IsItemDeactivatedAfterEdit();
-            }
-            else
-            {
-                changed = ImGui::DragFloat(
-                    descriptor.pLabel,
-                    &value,
-                    descriptor.step,
-                    descriptor.minimum,
-                    descriptor.maximum,
-                    descriptor.pFormat ? descriptor.pFormat : "%.3f" );
-                editFinished = ImGui::IsItemDeactivatedAfterEdit();
-            }
-            if( ImGui::IsItemHovered() )
-            {
-                ImGui::SetTooltip( "%s", descriptor.pName );
-            }
-            ImGui::SameLine();
-            const bool reset = ImGui::SmallButton( "Reset" );
-            ImGui::EndDisabled();
-
-            if( !available )
-            {
+                else if( descriptor.type == RG_EDITOR_CVAR_INT )
+                {
+                    int integerValue = static_cast< int >( std::lround( value ) );
+                    changed = ImGui::DragInt(
+                        descriptor.pLabel,
+                        &integerValue,
+                        descriptor.step,
+                        static_cast< int >( std::lround( descriptor.minimum ) ),
+                        static_cast< int >( std::lround( descriptor.maximum ) ),
+                        descriptor.pFormat ? descriptor.pFormat : "%d" );
+                    value = static_cast< float >( integerValue );
+                    editFinished = ImGui::IsItemDeactivatedAfterEdit();
+                }
+                else
+                {
+                    changed = ImGui::DragFloat(
+                        descriptor.pLabel,
+                        &value,
+                        descriptor.step,
+                        descriptor.minimum,
+                        descriptor.maximum,
+                        descriptor.pFormat ? descriptor.pFormat : "%.3f" );
+                    editFinished = ImGui::IsItemDeactivatedAfterEdit();
+                }
+                if( ImGui::IsItemHovered() )
+                {
+                    ImGui::SetTooltip( "%s", descriptor.pName );
+                }
                 ImGui::SameLine();
-                ImGui::TextDisabled( "Unavailable" );
-            }
-            else if( changed )
-            {
-                value = cvar_editor_logic::NormalizeValue( descriptor, value );
-                if( cvarHost.pfnSetValue(
-                        cvarHost.pUserData, descriptor.pName, value ) )
-                {
-                    cvarCommit.MarkDirty();
-                }
-            }
+                const bool reset = ImGui::SmallButton( "Reset" );
+                ImGui::EndDisabled();
 
-            if( available && reset )
-            {
-                const float resetValue = cvar_editor_logic::ResetValue( descriptor );
-                if( cvarHost.pfnSetValue(
-                        cvarHost.pUserData, descriptor.pName, resetValue ) )
+                if( !available )
                 {
-                    cvarCommit.MarkDirty();
-                    editFinished = true;
+                    ImGui::SameLine();
+                    ImGui::TextDisabled( "Unavailable" );
                 }
+                else if( changed )
+                {
+                    value = cvar_editor_logic::NormalizeValue( descriptor, value );
+                    if( cvarHost.pfnSetValue(
+                            cvarHost.pUserData, descriptor.pName, value ) )
+                    {
+                        cvarCommit.MarkDirty();
+                    }
+                }
+
+                if( available && reset )
+                {
+                    const float resetValue = cvar_editor_logic::ResetValue( descriptor );
+                    if( cvarHost.pfnSetValue(
+                            cvarHost.pUserData, descriptor.pName, resetValue ) )
+                    {
+                        cvarCommit.MarkDirty();
+                        editFinished = true;
+                    }
+                }
+                if( editFinished )
+                {
+                    CommitCvars();
+                }
+                ImGui::PopID();
             }
-            if( editFinished )
-            {
-                CommitCvars();
-            }
-            ImGui::PopID();
         }
     }
 

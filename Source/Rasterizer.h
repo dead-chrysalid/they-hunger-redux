@@ -24,6 +24,7 @@
 #include "Framebuffers.h"
 #include "GlobalUniform.h"
 #include "IFramebuffersDependency.h"
+#include "InteractionOutlinePass.h"
 #include "LensFlares.h"
 #include "RasterizedDataCollector.h"
 #include "RasterizerPipelines.h"
@@ -103,7 +104,10 @@ public:
                            const float*                  view,
                            const float*                  proj,
                            const RgFloat2D&              jitter,
-                           const RenderResolutionHelper& renderResolution );
+                           const RenderResolutionHelper& renderResolution,
+                           const RgDrawFrameInteractionOutlineParams& outlineParams,
+                           float                         cameraNear,
+                           float                         cameraFar );
 
     void DrawToSwapchain( VkCommandBuffer       cmd,
                           uint32_t              frameIndex,
@@ -124,14 +128,16 @@ public:
 private:
     void Draw( VkCommandBuffer cmd, uint32_t frameIndex, const RasterDrawParams& drawParams );
 
-    void CreatePipelineLayouts( VkDescriptorSetLayout* allLayouts,
-                                size_t                 count,
-                                VkDescriptorSetLayout  texturesSetLayout );
+	void CreatePipelineLayouts( VkDescriptorSetLayout* allLayouts,
+	                            size_t                 count,
+	                            VkDescriptorSetLayout  texturesSetLayout,
+	                            VkDescriptorSetLayout  framebuffersSetLayout );
 
 private:
     VkDevice         device;
-    VkPipelineLayout rasterPassPipelineLayout;
-    VkPipelineLayout swapchainPassPipelineLayout;
+	VkPipelineLayout rasterPassPipelineLayout;
+	VkPipelineLayout swapchainPassPipelineLayout;
+	VkPipelineLayout interactionOutlinePipelineLayout;
 
     std::shared_ptr< MemoryAllocator >      allocator;
     std::shared_ptr< CommandBufferManager > cmdManager;
@@ -139,6 +145,7 @@ private:
 
     std::shared_ptr< RasterPass >    rasterPass;
     std::shared_ptr< SwapchainPass > swapchainPass;
+    std::shared_ptr< InteractionOutlinePass > interactionOutlinePass;
 
     std::shared_ptr< RasterizedDataCollector > collector;
 

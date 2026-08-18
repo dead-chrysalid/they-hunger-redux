@@ -36,18 +36,41 @@ struct RasterizedPushConst
     uint32_t textureIndex;
     uint32_t emissiveTextureIndex;
     float    emissiveMult;
+	float    outlineWidth;
+	float    inverseViewportWidth;
+	float    inverseViewportHeight;
+	uint32_t outlineOccluded;
+	uint32_t outlineStyleId;
 
     explicit RasterizedPushConst( const RTGL1::RasterizedDataCollector::DrawInfo& info,
-                                  const float*                                    defaultViewProj )
+                                  const float*                                    defaultViewProj,
+                                  float                                           viewportWidth,
+                                  float                                           viewportHeight,
+                                  float                                           outlineWidthScale,
+                                  float                                           clipJitterX,
+                                  float                                           clipJitterY )
         : vp{}
         , packedColor{ info.colorFactor_base }
         , textureIndex( info.texture_base )
         , emissiveTextureIndex( info.texture_base_E )
         , emissiveMult( info.emissive )
+		, outlineWidth( info.outlineWidth * outlineWidthScale )
+		, inverseViewportWidth( viewportWidth > 0.0f ? 1.0f / viewportWidth : 0.0f )
+		, inverseViewportHeight( viewportHeight > 0.0f ? 1.0f / viewportHeight : 0.0f )
+		, outlineOccluded( info.outlineOccluded )
+		, outlineStyleId( info.outlineStyleId )
     {
         float model[ 16 ] = RG_MATRIX_TRANSPOSED( info.transform );
         RTGL1::Matrix::Multiply(
             vp, model, info.viewProj ? info.viewProj->Get() : defaultViewProj );
+        if( info.viewProj )
+        {
+            for( uint32_t column = 0; column < 4; ++column )
+            {
+                vp[ column * 4 + 0 ] += clipJitterX * vp[ column * 4 + 3 ];
+                vp[ column * 4 + 1 ] += clipJitterY * vp[ column * 4 + 3 ];
+            }
+        }
     }
 };
 
@@ -56,7 +79,12 @@ static_assert( offsetof( RasterizedPushConst, packedColor ) == 64 );
 static_assert( offsetof( RasterizedPushConst, textureIndex ) == 68 );
 static_assert( offsetof( RasterizedPushConst, emissiveTextureIndex ) == 72 );
 static_assert( offsetof( RasterizedPushConst, emissiveMult ) == 76 );
-static_assert( sizeof( RasterizedPushConst ) == 80 );
+static_assert( offsetof( RasterizedPushConst, outlineWidth ) == 80 );
+static_assert( offsetof( RasterizedPushConst, inverseViewportWidth ) == 84 );
+static_assert( offsetof( RasterizedPushConst, inverseViewportHeight ) == 88 );
+static_assert( offsetof( RasterizedPushConst, outlineOccluded ) == 92 );
+static_assert( offsetof( RasterizedPushConst, outlineStyleId ) == 96 );
+static_assert( sizeof( RasterizedPushConst ) == 100 );
 
 }
 
@@ -73,8 +101,9 @@ RTGL1::Rasterizer::Rasterizer( VkDevice                                _device,
                                std::shared_ptr< CommandBufferManager > _cmdManager,
                                const RgInstanceCreateInfo&             _instanceInfo )
     : device( _device )
-    , rasterPassPipelineLayout( VK_NULL_HANDLE )
-    , swapchainPassPipelineLayout( VK_NULL_HANDLE )
+	, rasterPassPipelineLayout( VK_NULL_HANDLE )
+	, swapchainPassPipelineLayout( VK_NULL_HANDLE )
+	, interactionOutlinePipelineLayout( VK_NULL_HANDLE )
     , allocator( std::move( _allocator ) )
     , cmdManager( std::move( _cmdManager ) )
     , storageFramebuffers( std::move( _storageFramebuffers ) )
@@ -92,7 +121,8 @@ RTGL1::Rasterizer::Rasterizer( VkDevice                                _device,
         _tonemapping.GetDescSetLayout(),
         _volumetric.GetDescSetLayout(),
     };
-    CreatePipelineLayouts( layouts, std::size( layouts ), _textureManager->GetDescSetLayout() );
+	CreatePipelineLayouts( layouts, std::size( layouts ),
+		_textureManager->GetDescSetLayout(), storageFramebuffers->GetDescSetLayout() );
 
     rasterPass = std::make_shared< RasterPass >( device,
                                                  _physDevice,
@@ -103,6 +133,13 @@ RTGL1::Rasterizer::Rasterizer( VkDevice                                _device,
 
     swapchainPass = std::make_shared< SwapchainPass >(
         device, swapchainPassPipelineLayout, _shaderManager, _instanceInfo );
+
+	interactionOutlinePass = std::make_shared< InteractionOutlinePass >(
+		device,
+		interactionOutlinePipelineLayout,
+        _shaderManager,
+        _instanceInfo,
+        storageFramebuffers->GetDescSetLayout() );
 
     renderCubemap = std::make_shared< RenderCubemap >( device,
                                                        *allocator,
@@ -125,8 +162,10 @@ RTGL1::Rasterizer::Rasterizer( VkDevice                                _device,
 
 RTGL1::Rasterizer::~Rasterizer()
 {
-    vkDestroyPipelineLayout( device, rasterPassPipelineLayout, nullptr );
-    vkDestroyPipelineLayout( device, swapchainPassPipelineLayout, nullptr );
+	interactionOutlinePass.reset();
+	vkDestroyPipelineLayout( device, rasterPassPipelineLayout, nullptr );
+	vkDestroyPipelineLayout( device, swapchainPassPipelineLayout, nullptr );
+	vkDestroyPipelineLayout( device, interactionOutlinePipelineLayout, nullptr );
 }
 
 void RTGL1::Rasterizer::PrepareForFrame( uint32_t frameIndex )
@@ -225,6 +264,11 @@ struct RasterDrawParams
     VkBuffer                          indexBuffer{ VK_NULL_HANDLE };
     std::span< VkDescriptorSet >      descSets{};
     float*                            defaultViewProj{ nullptr };
+	float                             clearDepth{ 1.0f };
+	PipelineStateFlags                forcePipelineState{ 0 };
+	float                             outlineWidthScale{ 1.0f };
+	float                             clipJitterX{ 0.0f };
+	float                             clipJitterY{ 0.0f };
     // not the best way to optionally draw lens flares with a world pass
     std::optional< RasterLensFlares > flaresParams{};
 };
@@ -286,7 +330,10 @@ void RTGL1::Rasterizer::DrawToFinalImage( VkCommandBuffer               cmd,
                                           const float*                  view,
                                           const float*                  proj,
                                           const RgFloat2D&              jitter,
-                                          const RenderResolutionHelper& renderResolution )
+                                          const RenderResolutionHelper& renderResolution,
+                                          const RgDrawFrameInteractionOutlineParams& outlineParams,
+                                          float                         cameraNear,
+                                          float                         cameraFar )
 {
     CmdLabel label( cmd, "Rasterized to final framebuf" );
     using FI = FramebufferImageIndex;
@@ -340,6 +387,54 @@ void RTGL1::Rasterizer::DrawToFinalImage( VkCommandBuffer               cmd,
     };
 
     Draw( cmd, frameIndex, params );
+
+    const auto& interactionDrawInfos = collector->GetInteractionDrawInfos();
+    if( !interactionDrawInfos.empty() )
+    {
+        VkDescriptorSet maskSets[] = {
+            textureManager.GetDescSet( frameIndex ),
+            storageFramebuffers->GetDescSet( frameIndex ),
+        };
+        const float widthScale = std::min(
+            float( renderResolution.Width() ) /
+                float( std::max( renderResolution.UpscaledWidth(), 1u ) ),
+            float( renderResolution.Height() ) /
+                float( std::max( renderResolution.UpscaledHeight(), 1u ) ) );
+        RasterDrawParams maskParams = {
+            .pipelines       = *interactionOutlinePass->GetMaskPipelines(),
+            .drawInfos       = interactionDrawInfos,
+            .renderPass      = interactionOutlinePass->GetFullMaskRenderPass(),
+            .framebuffer     = interactionOutlinePass->GetFullMaskFramebuffer( frameIndex ),
+            .width           = interactionOutlinePass->GetMaskWidth(),
+            .height          = interactionOutlinePass->GetMaskHeight(),
+            .vertexBuffer    = collector->GetVertexBuffer(),
+            .indexBuffer     = collector->GetIndexBuffer(),
+            .descSets        = maskSets,
+            .defaultViewProj = defaultViewProj,
+            .forcePipelineState = PipelineStateFlagBits::DEPTH_TEST |
+                                  PipelineStateFlagBits::DEPTH_WRITE,
+            .outlineWidthScale = widthScale,
+            .clipJitterX = jitter.data[ 0 ] / float( renderResolution.Width() ),
+            .clipJitterY = jitter.data[ 1 ] / float( renderResolution.Height() ),
+        };
+        Draw( cmd, frameIndex, maskParams );
+
+        maskParams.renderPass = interactionOutlinePass->GetVisibleMaskRenderPass();
+        maskParams.framebuffer = interactionOutlinePass->GetVisibleMaskFramebuffer( frameIndex );
+        maskParams.forcePipelineState = 0;
+        Draw( cmd, frameIndex, maskParams );
+
+        const FI outlineTargets[] = { FI::FB_IMAGE_INDEX_FINAL, FI::FB_IMAGE_INDEX_REACTIVITY };
+        storageFramebuffers->BarrierMultiple(
+            cmd, frameIndex, outlineTargets, Framebuffers::BarrierType::ColorAttachment );
+        interactionOutlinePass->Process(
+            cmd, frameIndex, *storageFramebuffers, outlineParams,
+            collector->GetInteractionStyles(),
+            renderResolution.UpscaledWidth(), renderResolution.UpscaledHeight(),
+            cameraNear, cameraFar );
+        storageFramebuffers->BarrierMultiple(
+            cmd, frameIndex, outlineTargets, Framebuffers::BarrierType::Storage );
+    }
 }
 
 void RTGL1::Rasterizer::DrawToSwapchain( VkCommandBuffer       cmd,
@@ -361,7 +456,6 @@ void RTGL1::Rasterizer::DrawToSwapchain( VkCommandBuffer       cmd,
     VkDescriptorSet sets[] = {
         textureManager.GetDescSet( frameIndex ),
     };
-
     const RasterDrawParams params = {
         .pipelines       = *swapchainPass->GetSwapchainPipelines(),
         .drawInfos       = collector->GetSwapchainDrawInfos(),
@@ -416,7 +510,7 @@ void RTGL1::Rasterizer::Draw( VkCommandBuffer         cmd,
             .color = { .float32 = { 0.0f, 0.0f, 0.0f, 0.0 } },
         },
         {
-            .depthStencil = { .depth = 1.0f },
+            .depthStencil = { .depth = drawParams.clearDepth },
         },
     };
 
@@ -435,7 +529,8 @@ void RTGL1::Rasterizer::Draw( VkCommandBuffer         cmd,
     if( draw )
     {
         VkPipeline curPipeline = drawParams.pipelines.BindPipelineIfNew(
-            cmd, VK_NULL_HANDLE, drawParams.drawInfos[ 0 ].pipelineState );
+            cmd, VK_NULL_HANDLE,
+            drawParams.drawInfos[ 0 ].pipelineState | drawParams.forcePipelineState );
 
         vkCmdBindDescriptorSets( cmd,
                                  VK_PIPELINE_BIND_POINT_GRAPHICS,
@@ -460,11 +555,18 @@ void RTGL1::Rasterizer::Draw( VkCommandBuffer         cmd,
         {
             SetViewportIfNew( cmd, info, defaultViewport, curViewport );
             curPipeline =
-                drawParams.pipelines.BindPipelineIfNew( cmd, curPipeline, info.pipelineState );
+                drawParams.pipelines.BindPipelineIfNew(
+                    cmd, curPipeline, info.pipelineState | drawParams.forcePipelineState );
 
             // push const
             {
-                RasterizedPushConst push( info, drawParams.defaultViewProj );
+                RasterizedPushConst push( info,
+                                          drawParams.defaultViewProj,
+                                          std::abs( curViewport.width ),
+                                          std::abs( curViewport.height ),
+                                          drawParams.outlineWidthScale,
+                                          drawParams.clipJitterX,
+                                          drawParams.clipJitterY );
 
                 vkCmdPushConstants( cmd,
                                     drawParams.pipelines.GetPipelineLayout(),
@@ -510,6 +612,7 @@ void RTGL1::Rasterizer::OnShaderReload( const ShaderManager* shaderManager )
 {
     rasterPass->OnShaderReload( shaderManager );
     swapchainPass->OnShaderReload( shaderManager );
+    interactionOutlinePass->OnShaderReload( shaderManager );
     renderCubemap->OnShaderReload( shaderManager );
     lensFlares->OnShaderReload( shaderManager );
 }
@@ -518,19 +621,35 @@ void RTGL1::Rasterizer::OnFramebuffersSizeChange( const ResolutionState& resolut
 {
     rasterPass->DestroyFramebuffers();
     swapchainPass->DestroyFramebuffers();
+    interactionOutlinePass->DestroyFramebuffers();
 
     rasterPass->CreateFramebuffers( resolutionState.renderWidth,
                                     resolutionState.renderHeight,
                                     *storageFramebuffers,
                                     *allocator,
                                     *cmdManager );
-    swapchainPass->CreateFramebuffers(
-        resolutionState.upscaledWidth, resolutionState.upscaledHeight, storageFramebuffers );
+	swapchainPass->CreateFramebuffers( resolutionState.upscaledWidth,
+		resolutionState.upscaledHeight, storageFramebuffers );
+    VkImage sceneDepthImages[ MAX_FRAMES_IN_FLIGHT ];
+    VkImageView sceneDepthViews[ MAX_FRAMES_IN_FLIGHT ];
+    for( uint32_t frame = 0; frame < MAX_FRAMES_IN_FLIGHT; ++frame )
+    {
+        sceneDepthImages[ frame ] = rasterPass->GetDepthImage( frame );
+        sceneDepthViews[ frame ] = rasterPass->GetDepthView( frame );
+    }
+    interactionOutlinePass->CreateFramebuffers(
+        resolutionState.renderWidth,
+        resolutionState.renderHeight,
+        sceneDepthImages,
+        sceneDepthViews,
+        *allocator,
+        *cmdManager );
 }
 
 void RTGL1::Rasterizer::CreatePipelineLayouts( VkDescriptorSetLayout* allLayouts,
                                                size_t                 count,
-                                               VkDescriptorSetLayout  texturesSetLayout )
+	                                           VkDescriptorSetLayout  texturesSetLayout,
+	                                           VkDescriptorSetLayout  framebuffersSetLayout )
 {
     const VkPushConstantRange pushConst = {
         .stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
@@ -538,8 +657,8 @@ void RTGL1::Rasterizer::CreatePipelineLayouts( VkDescriptorSetLayout* allLayouts
         .size       = sizeof( RasterizedPushConst ),
     };
 
-    {
-        VkPipelineLayoutCreateInfo layoutInfo = {
+	{
+		VkPipelineLayoutCreateInfo layoutInfo = {
             .sType                  = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
             .setLayoutCount         = static_cast< uint32_t >( count ),
             .pSetLayouts            = allLayouts,
@@ -570,9 +689,32 @@ void RTGL1::Rasterizer::CreatePipelineLayouts( VkDescriptorSetLayout* allLayouts
             vkCreatePipelineLayout( device, &layoutInfo, nullptr, &swapchainPassPipelineLayout );
         VK_CHECKERROR( r );
 
-        SET_DEBUG_NAME( device,
-                        swapchainPassPipelineLayout,
-                        VK_OBJECT_TYPE_PIPELINE_LAYOUT,
-                        "Swapchain pass Pipeline layout" );
-    }
+		SET_DEBUG_NAME( device,
+		                swapchainPassPipelineLayout,
+		                VK_OBJECT_TYPE_PIPELINE_LAYOUT,
+		                "Swapchain pass Pipeline layout" );
+	}
+
+	{
+		const VkDescriptorSetLayout interactionLayouts[] = {
+			texturesSetLayout,
+			framebuffersSetLayout,
+		};
+		VkPipelineLayoutCreateInfo layoutInfo = {
+			.sType                  = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
+			.setLayoutCount         = uint32_t( std::size( interactionLayouts ) ),
+			.pSetLayouts            = interactionLayouts,
+			.pushConstantRangeCount = 1,
+			.pPushConstantRanges    = &pushConst,
+		};
+
+		VkResult r = vkCreatePipelineLayout(
+			device, &layoutInfo, nullptr, &interactionOutlinePipelineLayout );
+		VK_CHECKERROR( r );
+
+		SET_DEBUG_NAME( device,
+		                interactionOutlinePipelineLayout,
+		                VK_OBJECT_TYPE_PIPELINE_LAYOUT,
+		                "Interaction outline Pipeline layout" );
+	}
 }

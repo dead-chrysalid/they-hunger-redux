@@ -45,8 +45,8 @@ RTGL1::SwapchainPass::SwapchainPass( VkDevice                    _device,
 
 RTGL1::SwapchainPass::~SwapchainPass()
 {
-    vkDestroyRenderPass( device, swapchainRenderPass, nullptr );
     DestroyFramebuffers();
+	vkDestroyRenderPass( device, swapchainRenderPass, nullptr );
 }
 
 void RTGL1::SwapchainPass::CreateFramebuffers(
@@ -59,14 +59,14 @@ void RTGL1::SwapchainPass::CreateFramebuffers(
         assert( fbPing[ i ] == VK_NULL_HANDLE && fbPong[ i ] == VK_NULL_HANDLE );
 
         {
-            VkImageView v = storageFramebuffers->GetImageView(
-                FramebufferImageIndex::FB_IMAGE_INDEX_UPSCALED_PING, 0 );
+			VkImageView view = storageFramebuffers->GetImageView(
+				FramebufferImageIndex::FB_IMAGE_INDEX_UPSCALED_PING, 0 );
 
             VkFramebufferCreateInfo fbInfo = {
                 .sType           = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO,
                 .renderPass      = swapchainRenderPass,
-                .attachmentCount = 1,
-                .pAttachments    = &v,
+				.attachmentCount = 1,
+				.pAttachments    = &view,
                 .width           = newSwapchainWidth,
                 .height          = newSwapchainHeight,
                 .layers          = 1,
@@ -81,14 +81,14 @@ void RTGL1::SwapchainPass::CreateFramebuffers(
                             "Rasterizer swapchain ping framebuffer" );
         }
         {
-            VkImageView v = storageFramebuffers->GetImageView(
-                FramebufferImageIndex::FB_IMAGE_INDEX_UPSCALED_PONG, 0 );
+			VkImageView view = storageFramebuffers->GetImageView(
+				FramebufferImageIndex::FB_IMAGE_INDEX_UPSCALED_PONG, 0 );
 
             VkFramebufferCreateInfo fbInfo = {
                 .sType           = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO,
                 .renderPass      = swapchainRenderPass,
-                .attachmentCount = 1,
-                .pAttachments    = &v,
+				.attachmentCount = 1,
+				.pAttachments    = &view,
                 .width           = newSwapchainWidth,
                 .height          = newSwapchainHeight,
                 .layers          = 1,
@@ -171,27 +171,27 @@ VkRenderPass RTGL1::SwapchainPass::CreateSwapchainRenderPass( VkFormat surfaceFo
         .attachment = 0,
         .layout     = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
     };
-
     VkSubpassDescription subpass = {
         .pipelineBindPoint       = VK_PIPELINE_BIND_POINT_GRAPHICS,
         .colorAttachmentCount    = 1,
         .pColorAttachments       = &colorRef,
-        .pDepthStencilAttachment = nullptr,
+		.pDepthStencilAttachment = nullptr,
     };
 
     VkSubpassDependency dependency = {
         .srcSubpass    = VK_SUBPASS_EXTERNAL,
         .dstSubpass    = 0,
-        .srcStageMask  = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
-        .dstStageMask  = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+		.srcStageMask  = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+		.dstStageMask  = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
         .srcAccessMask = 0,
-        .dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
+		.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT |
+			VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
     };
 
     VkRenderPassCreateInfo passInfo = {
         .sType           = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO,
-        .attachmentCount = 1,
-        .pAttachments    = &colorAttch,
+		.attachmentCount = 1,
+		.pAttachments    = &colorAttch,
         .subpassCount    = 1,
         .pSubpasses      = &subpass,
         .dependencyCount = 1,

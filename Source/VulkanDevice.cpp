@@ -617,7 +617,10 @@ void RTGL1::VulkanDevice::Render( VkCommandBuffer cmd, const RgDrawFrameInfo& dr
                                       uniform->GetData()->view,
                                       uniform->GetData()->projection,
                                       jitter,
-                                      renderResolution );
+                                      renderResolution,
+                                      AccessParams< RgDrawFrameInteractionOutlineParams >( drawInfo ),
+                                      drawInfo.cameraNear,
+                                      drawInfo.cameraFar );
     }
 
     imageComposition->Finalize( cmd,
