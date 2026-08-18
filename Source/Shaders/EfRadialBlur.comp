@@ -33,7 +33,7 @@ void main()
 
     const vec2 center = effect_getCenteredFromPix(pix);
     const vec2 texel = 1.0 / vec2(effect_getFramebufSize());
-    const float radius = mix(0.0, 4.0, getProgress());
+    const float radius = mix(0.0, 10.0, getProgress());
     const vec2 dx = vec2(texel.x * radius, 0.0);
     const vec2 dy = vec2(0.0, texel.y * radius);
 
