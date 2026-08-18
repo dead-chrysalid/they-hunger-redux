@@ -140,7 +140,9 @@ void CSourceImageButton::Draw()
 
 	if( szName && szName[0] )
 	{
-		const int bandHeight = Q_max( m_scChSize + 12, (int)( 38.0f * uiStatic.scaleY ) );
+		// The supplied episode placeholders contain baked-in labels. A deeper
+		// caption band lets every card present its actual episode name cleanly.
+		const int bandHeight = Q_max( m_scChSize + 18, (int)( 70.0f * uiStatic.scaleY ) );
 		Point bandPos( m_scPos.x, m_scPos.y + m_scSize.h - bandHeight );
 		Size bandSize( m_scSize.w, bandHeight );
 		UI_FillRect( bandPos, bandSize, SourceUIColor( 0, 0, 0, 165 ) );
