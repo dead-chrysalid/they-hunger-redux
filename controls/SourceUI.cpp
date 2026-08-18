@@ -5,6 +5,18 @@
 
 #include <math.h>
 
+static Point g_sourceUIRenderOffset;
+
+void SourceUISetRenderOffset( int x, int y )
+{
+	g_sourceUIRenderOffset = Point( x, y );
+}
+
+Point SourceUIRenderOffset()
+{
+	return g_sourceUIRenderOffset;
+}
+
 unsigned int SourceUIColor( int r, int g, int b, int a )
 {
 	return PackRGBA( r, g, b, a );
@@ -22,38 +34,39 @@ void SourceUIDrawImageCover( CImage &image, int alpha, int offsetX, int offsetY 
 	if( !image.IsValid() )
 		return;
 
-	const int imageWidth = EngFuncs::PIC_Width( image );
-	const int imageHeight = EngFuncs::PIC_Height( image );
-	if( imageWidth <= 0 || imageHeight <= 0 )
-		return;
-
-	wrect_t source = { 0, imageWidth, 0, imageHeight };
-	const float imageAspect = (float)imageWidth / (float)imageHeight;
+	// The supplied wallpaper is authored at 21:9. Some render paths report the
+	// uploaded texture's power-of-two backing size here, which made a 16:9-like
+	// crop get stretched across ultrawide displays. Enforce the authored aspect
+	// on the destination instead and let narrower displays crop its sides.
+	const float imageAspect = 3440.0f / 1440.0f;
 	const float screenAspect = (float)ScreenWidth / (float)ScreenHeight;
-	if( imageAspect > screenAspect )
+	const int bleed = Q_max( 2, Q_max( abs( offsetX ), abs( offsetY ) ) + 2 );
+	float drawWidth;
+	float drawHeight;
+	if( screenAspect > imageAspect )
 	{
-		const int visibleWidth = (int)( imageHeight * screenAspect );
-		source.left = ( imageWidth - visibleWidth ) / 2;
-		source.right = source.left + visibleWidth;
+		drawWidth = ScreenWidth + bleed * 2.0f;
+		drawHeight = drawWidth / imageAspect;
 	}
-	else if( imageAspect < screenAspect )
+	else
 	{
-		const int visibleHeight = (int)( imageWidth / screenAspect );
-		source.top = ( imageHeight - visibleHeight ) / 2;
-		source.bottom = source.top + visibleHeight;
+		drawHeight = ScreenHeight + bleed * 2.0f;
+		drawWidth = drawHeight * imageAspect;
 	}
+	const int drawX = (int)( ( ScreenWidth - drawWidth ) * 0.5f ) + offsetX;
+	const int drawY = (int)( ( ScreenHeight - drawHeight ) * 0.5f ) + offsetY;
 
 	EngFuncs::PIC_Set( image, 255, 255, 255, bound( 0, alpha, 255 ) );
 	if( alpha < 255 )
-		EngFuncs::PIC_DrawTrans( offsetX, offsetY, ScreenWidth, ScreenHeight, &source );
+		EngFuncs::PIC_DrawTrans( drawX, drawY, (int)drawWidth, (int)drawHeight );
 	else
-		EngFuncs::PIC_Draw( offsetX, offsetY, ScreenWidth, ScreenHeight, &source );
+		EngFuncs::PIC_Draw( drawX, drawY, (int)drawWidth, (int)drawHeight );
 }
 
 CSourceButton::CSourceButton() : CMenuBaseItem(), m_compact( false )
 {
 	SetCharSize( QM_MENUFONT );
-	eTextAlignment = QM_LEFT;
+	eTextAlignment = QM_CENTER;
 	eFocusAnimation = QM_NOFOCUSANIMATION;
 	colorBase = SourceUIColor( 232, 232, 228, 255 );
 	colorFocus = SourceUIColor( 255, 255, 255, 255 );
@@ -85,14 +98,16 @@ bool CSourceButton::KeyUp( int key )
 void CSourceButton::Draw()
 {
 	const bool focused = this == m_pParent->ItemAtCursor();
+	const Point renderOffset = SourceUIRenderOffset();
+	Point drawPos( m_scPos.x + renderOffset.x, m_scPos.y + renderOffset.y );
 	if( focused )
-		UI_FillRect( m_scPos, m_scSize, SourceUIColor( 255, 255, 255, 18 ) );
+		UI_FillRect( drawPos, m_scSize, SourceUIColor( 255, 255, 255, 18 ) );
 
 	const int inset = (int)( ( m_compact ? 8.0f : 12.0f ) * uiStatic.scaleX );
-	Point textPos( m_scPos.x + inset, m_scPos.y );
+	Point textPos( drawPos.x + inset, drawPos.y );
 	Size textSize( m_scSize.w - inset * 2, m_scSize.h );
 	UI_DrawString( font, textPos, textSize, szName,
-		focused ? colorFocus : colorBase, m_scChSize, QM_LEFT,
+		focused ? colorFocus : colorBase, m_scChSize, eTextAlignment,
 		ETF_FORCECOL | ( iFlags & QMF_DROPSHADOW ? ETF_SHADOW : 0 ) );
 }
 
@@ -376,7 +391,7 @@ void CSourceDropdown::Setup( const char *const *labels, const float *values, int
 		Q_strncpy( m_labels[i], labels[i] ? labels[i] : "", sizeof( m_labels[i] ) );
 		m_values[i] = values ? values[i] : (float)i;
 	}
-	size.h = 22 + m_rowHeight * ( m_count + 1 );
+	size.h = 22 + m_rowHeight;
 }
 
 void CSourceDropdown::SetSelection( int selection, bool apply )
@@ -504,6 +519,10 @@ void CSourceDropdown::Think()
 
 void CSourceDropdown::VidInit()
 {
+	// Callers use a zero logical height so the popup does not affect layout.
+	// Restore a real closed-control hitbox before calculating screen bounds.
+	if( size.h <= 0 )
+		size.h = 22 + m_rowHeight;
 	CMenuEditable::VidInit();
 	m_scRowHeight = Q_max( 24, (int)( m_rowHeight * uiStatic.scaleY ) );
 	m_scLabelHeight = Q_max( m_scChSize + 3, (int)( 20 * uiStatic.scaleY ) );
@@ -623,13 +642,31 @@ void CSourceWindow::Draw()
 
 bool CSourceWindow::KeyDown( int key )
 {
-	if( UI::Key::IsEscape( key ) && CSourceDropdown::OpenDropdown() &&
-		CSourceDropdown::OpenDropdown()->Parent() == this )
+	CSourceDropdown *dropdown = CSourceDropdown::OpenDropdown();
+	if( dropdown && dropdown->Parent() == this )
 	{
-		CSourceDropdown::OpenDropdown()->Close();
-		return true;
+		if( UI::Key::IsEscape( key ) )
+		{
+			dropdown->Close();
+			return true;
+		}
+		if( UI::Key::IsLeftMouse( key ) )
+		{
+			if( dropdown->KeyDown( key ) )
+				return true;
+			dropdown->Close();
+			return true;
+		}
 	}
 	return CMenuBaseWindow::KeyDown( key );
+}
+
+bool CSourceWindow::KeyUp( int key )
+{
+	CSourceDropdown *dropdown = CSourceDropdown::OpenDropdown();
+	if( dropdown && dropdown->Parent() == this && UI::Key::IsLeftMouse( key ) )
+		return dropdown->KeyUp( key );
+	return CMenuBaseWindow::KeyUp( key );
 }
 
 void CSourceWindow::Hide()

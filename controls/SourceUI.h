@@ -17,6 +17,8 @@
 unsigned int SourceUIColor( int r, int g, int b, int a = 255 );
 void SourceUIDrawPanel( Point pos, Size size, int alpha = 218 );
 void SourceUIDrawImageCover( CImage &image, int alpha = 255, int offsetX = 0, int offsetY = 0 );
+void SourceUISetRenderOffset( int x, int y );
+Point SourceUIRenderOffset();
 
 class CSourceButton : public CMenuBaseItem
 {
@@ -26,6 +28,7 @@ public:
 	bool KeyUp( int key ) override;
 	void Draw() override;
 	void SetCompact( bool compact ) { m_compact = compact; }
+	void SetTextAlignment( int alignment ) { eTextAlignment = alignment; }
 
 private:
 	bool m_compact;
@@ -144,6 +147,7 @@ public:
 	void AddChrome();
 	void Draw() override;
 	bool KeyDown( int key ) override;
+	bool KeyUp( int key ) override;
 	void Hide() override;
 	void CloseWindow();
 

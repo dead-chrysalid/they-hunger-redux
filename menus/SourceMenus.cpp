@@ -4,6 +4,7 @@ SourceMenus.cpp -- modal campaign and settings windows for They Still Hunger
 
 #include "SourceUI.h"
 #include "Table.h"
+#include "Utils.h"
 #include "keydefs.h"
 
 #include <math.h>
@@ -108,6 +109,7 @@ private:
 	void ResolutionChanged();
 	void DisplayChanged();
 	void UpscalerChanged();
+	void UIScaleChanged();
 
 	char m_modeLabels[64][64];
 	const char *m_modeLabelPtrs[64];
@@ -117,6 +119,7 @@ private:
 	CSourceDropdown m_displayMode;
 	CSourceDropdown m_upscaler;
 	CSourceDropdown m_volumetrics;
+	CSourceDropdown m_uiScale;
 	CSourceCheckBox m_vsync;
 	CSourceCheckBox m_bloom;
 	CSourceCheckBox m_lensDirt;
@@ -128,7 +131,7 @@ private:
 
 void CSourceGraphicsWindow::_Init()
 {
-	Configure( "GRAPHICS", 1050, 650 );
+	Configure( "GRAPHICS", 1050, 700 );
 	AddChrome();
 
 	for( int i = 0; i < 64; ++i )
@@ -187,6 +190,15 @@ void CSourceGraphicsWindow::_Init()
 	m_brightness.SetRect( 548, 286, 440, 56 );
 	AddItem( m_brightness );
 
+	static const char *uiScaleLabels[] = { "70%", "80%", "90%", "100%", "110%" };
+	static const float uiScaleValues[] = { 0.70f, 0.80f, 0.90f, 1.00f, 1.10f };
+	m_uiScale.SetNameAndStatus( "MENU UI SCALE", "" );
+	m_uiScale.Setup( uiScaleLabels, uiScaleValues, 5 );
+	m_uiScale.LinkCvar( "ui_scale" );
+	m_uiScale.SetRect( 38, 390, 440, 0 );
+	m_uiScale.onChanged = VoidCb( &CSourceGraphicsWindow::UIScaleChanged );
+	AddItem( m_uiScale );
+
 	CSourceCheckBox *checks[] = { &m_vsync, &m_bloom, &m_lensDirt, &m_pixelTextures, &m_muzzleFlash };
 	const char *names[] = { "VERTICAL SYNC", "BLOOM", "LENS DIRT", "PIXEL TEXTURES", "MUZZLE FLASH LIGHT" };
 	const char *cvars[] = { "rt_vsync", "rt_bloom", "rt_bloom_dirt_enable", "rt_texture_nearest", "rt_mzlflash" };
@@ -194,7 +206,7 @@ void CSourceGraphicsWindow::_Init()
 	{
 		checks[i]->SetNameAndStatus( names[i], "" );
 		checks[i]->LinkCvar( cvars[i] );
-		checks[i]->SetCoord( i < 3 ? 38 : 548, 390 + ( i < 3 ? i : i - 3 ) * 58 );
+		checks[i]->SetCoord( i < 3 ? 38 : 548, 500 + ( i < 3 ? i : i - 3 ) * 55 );
 		AddItem( *checks[i] );
 	}
 }
@@ -236,6 +248,11 @@ void CSourceGraphicsWindow::UpscalerChanged()
 	const int option = (int)m_upscaler.GetSelectedValue();
 	EngFuncs::CvarSetValue( "rt_upscale_dlss", option >= 1 && option <= 3 ? (float)option : 0.0f );
 	EngFuncs::CvarSetValue( "rt_upscale_fsr2", option >= 5 ? (float)( option - 4 ) : 0.0f );
+}
+
+void CSourceGraphicsWindow::UIScaleChanged()
+{
+	UI_VidInit();
 }
 
 class CSourceKeysModel;

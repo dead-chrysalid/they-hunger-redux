@@ -18,7 +18,7 @@ public:
 	CMenuMain() : CMenuFramework( "CMenuMain" ),
 		m_wallpaper( SOURCE_UI_WALLPAPER ), m_logo( SOURCE_UI_LOGO ),
 		m_menuPanel( SOURCE_UI_MENU_PANEL ), m_skull( SOURCE_UI_SKULL ),
-		m_connected( false ), m_skullReady( false ), m_skullY( 0.0f ),
+		m_connected( false ), m_skullReady( false ), m_skullX( 0 ), m_skullY( 0.0f ),
 		m_lastDrawTime( 0 ), m_panelX( 0 ), m_panelY( 0 ), m_panelWidth( 340 ) {}
 
 	bool KeyDown( int key ) override;
@@ -30,6 +30,8 @@ private:
 	void Layout( bool connected );
 	void ConfigureButton( CSourceButton &button, const char *name, CEventCallback released );
 	void UpdateSkull();
+	void DrawSkull( int offsetX = 0, int offsetY = 0 );
+	void DrawRootLayer( int offsetX, int offsetY, float alpha );
 
 	CImage m_wallpaper;
 	CImage m_logo;
@@ -47,6 +49,7 @@ private:
 
 	bool m_connected;
 	bool m_skullReady;
+	int m_skullX;
 	float m_skullY;
 	int m_lastDrawTime;
 	int m_panelX;
@@ -59,6 +62,7 @@ void CMenuMain::ConfigureButton( CSourceButton &button, const char *name, CEvent
 	button.SetNameAndStatus( name, "" );
 	button.SetCharSize( QM_MENUFONT );
 	button.SetCompact( false );
+	button.SetTextAlignment( QM_LEFT );
 	button.iFlags |= QMF_NOTIFY | QMF_DROPSHADOW;
 	button.onReleased = released;
 	AddItem( button );
@@ -79,20 +83,20 @@ void CMenuMain::_Init()
 void CMenuMain::Layout( bool connected )
 {
 	m_connected = connected;
-	m_panelWidth = 340;
-	m_panelX = Q_max( 54, (int)( uiStatic.width * 0.135f ) );
-	m_panelY = connected ? 360 : 410;
+	m_panelWidth = 320;
+	m_panelX = Q_max( 72, (int)( uiStatic.width * 0.15f ) );
+	m_panelY = connected ? 270 : 300;
 
-	const int rowHeight = 46;
-	const int rowGap = 2;
+	const int rowHeight = 39;
+	const int rowGap = 1;
 	int row = 0;
 	auto place = [&]( CSourceButton &button, bool visible )
 	{
 		button.SetVisibility( visible );
 		if( visible )
 		{
-			button.SetRect( m_panelX + 34, m_panelY + 18 + row * ( rowHeight + rowGap ),
-				m_panelWidth - 46, rowHeight );
+			button.SetRect( m_panelX + 54, m_panelY + 14 + row * ( rowHeight + rowGap ),
+				m_panelWidth - 66, rowHeight );
 			++row;
 		}
 	};
@@ -137,8 +141,49 @@ void CMenuMain::UpdateSkull()
 		m_skullY += ( targetY - m_skullY ) * blend;
 	}
 
-	const int skullX = focusedPos.x - skullSize - Q_max( 8, (int)( 10.0f * uiStatic.scaleX ) );
-	UI_DrawPic( skullX, (int)m_skullY, skullSize, skullSize, uiColorWhite, m_skull, QM_DRAWTRANS );
+	m_skullX = focusedPos.x - skullSize - Q_max( 8, (int)( 10.0f * uiStatic.scaleX ) );
+}
+
+void CMenuMain::DrawSkull( int offsetX, int offsetY )
+{
+	if( !m_skullReady )
+		return;
+	const int skullSize = Q_max( 20, (int)( 25.0f * uiStatic.scaleY ) );
+	UI_DrawPic( m_skullX + offsetX, (int)m_skullY + offsetY,
+		skullSize, skullSize, uiColorWhite, m_skull, QM_DRAWTRANS );
+}
+
+void CMenuMain::DrawRootLayer( int offsetX, int offsetY, float alpha )
+{
+	if( alpha < 0.999f )
+		UI_EnableAlphaFactor( alpha );
+
+	const int logoWidth = 500;
+	const int logoHeight = 180;
+	const int logoY = Q_max( 36, m_panelY - logoHeight - 16 );
+	const Point rootPos = m_scPos;
+	UI_DrawPic( rootPos.x + (int)( m_panelX * uiStatic.scaleX ) + offsetX,
+		rootPos.y + (int)( logoY * uiStatic.scaleY ) + offsetY,
+		(int)( logoWidth * uiStatic.scaleX ), (int)( logoHeight * uiStatic.scaleY ),
+		uiColorWhite, m_logo, QM_DRAWTRANS );
+
+	const int visibleRows = m_connected ? 8 : 6;
+	Point panelPos( rootPos.x + (int)( m_panelX * uiStatic.scaleX ) + offsetX,
+		rootPos.y + (int)( m_panelY * uiStatic.scaleY ) + offsetY );
+	Size panelSize( (int)( m_panelWidth * uiStatic.scaleX ),
+		(int)( ( 28 + visibleRows * 40 ) * uiStatic.scaleY ) );
+	if( m_menuPanel.IsValid() )
+		UI_DrawPic( panelPos, panelSize, SourceUIColor( 255, 255, 255, 225 ), m_menuPanel, QM_DRAWTRANS );
+	else
+		SourceUIDrawPanel( panelPos, panelSize, 205 );
+
+	SourceUISetRenderOffset( offsetX, offsetY );
+	CMenuFramework::Draw();
+	SourceUISetRenderOffset( 0, 0 );
+	DrawSkull( offsetX, offsetY );
+
+	if( alpha < 0.999f )
+		UI_DisableAlphaFactor();
 }
 
 void CMenuMain::Draw()
@@ -155,42 +200,41 @@ void CMenuMain::Draw()
 	rt_isdrawing_main = true;
 #endif
 
+	const bool modalOpen = WindowStack()->Current() != this;
 	if( connected )
 		EngFuncs::CvarSetValue( "_rt_menu_blur", 1.0f );
 	else
 	{
 		EngFuncs::CvarSetValue( "_rt_menu_blur", 0.0f );
-		const bool modalOpen = WindowStack()->Current() != this;
 		if( modalOpen )
 		{
-			const int blurOffset = Q_max( 2, (int)( 3.0f * uiStatic.scaleY ) );
-			SourceUIDrawImageCover( m_wallpaper, 64, -blurOffset, 0 );
-			SourceUIDrawImageCover( m_wallpaper, 64, blurOffset, 0 );
-			SourceUIDrawImageCover( m_wallpaper, 64, 0, -blurOffset );
-			SourceUIDrawImageCover( m_wallpaper, 64, 0, blurOffset );
-			SourceUIDrawImageCover( m_wallpaper, 96 );
+			const int blurOffset = Q_max( 6, (int)( 8.0f * uiStatic.scaleY ) );
+			const int offsets[][2] = {
+				{ -blurOffset, -blurOffset }, { 0, -blurOffset }, { blurOffset, -blurOffset },
+				{ -blurOffset, 0 },           { 0, 0 },           { blurOffset, 0 },
+				{ -blurOffset, blurOffset },  { 0, blurOffset },  { blurOffset, blurOffset }
+			};
+			for( int i = 0; i < 9; ++i )
+				SourceUIDrawImageCover( m_wallpaper, 48, offsets[i][0], offsets[i][1] );
 		}
 		else
 			SourceUIDrawImageCover( m_wallpaper );
 	}
 
-	const int logoWidth = 555;
-	const int logoHeight = 203;
-	const int logoY = Q_max( 48, m_panelY - logoHeight - 30 );
-	UI_DrawPic( m_panelX, logoY, logoWidth * uiStatic.scaleX, logoHeight * uiStatic.scaleY,
-		uiColorWhite, m_logo, QM_DRAWTRANS );
-
-	int visibleRows = connected ? 8 : 6;
-	Point panelPos( m_panelX * uiStatic.scaleX, m_panelY * uiStatic.scaleY );
-	Size panelSize( m_panelWidth * uiStatic.scaleX,
-		( 36 + visibleRows * 48 ) * uiStatic.scaleY );
-	if( m_menuPanel.IsValid() )
-		UI_DrawPic( panelPos, panelSize, SourceUIColor( 255, 255, 255, 225 ), m_menuPanel, QM_DRAWTRANS );
-	else
-		SourceUIDrawPanel( panelPos, panelSize, 205 );
-
-	CMenuFramework::Draw();
 	UpdateSkull();
+	if( modalOpen )
+	{
+		const int blurOffset = Q_max( 4, (int)( 6.0f * uiStatic.scaleY ) );
+		const int offsets[][2] = {
+			{ -blurOffset, -blurOffset }, { 0, -blurOffset }, { blurOffset, -blurOffset },
+			{ -blurOffset, 0 },           { 0, 0 },           { blurOffset, 0 },
+			{ -blurOffset, blurOffset },  { 0, blurOffset },  { blurOffset, blurOffset }
+		};
+		for( int i = 0; i < 9; ++i )
+			DrawRootLayer( offsets[i][0], offsets[i][1], 0.16f );
+	}
+	else
+		DrawRootLayer( 0, 0, 1.0f );
 	m_lastDrawTime = uiStatic.realTime;
 
 #if XASH_RAYTRACING

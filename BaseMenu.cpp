@@ -33,6 +33,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #endif
 
 cvar_t		*ui_showmodels;
+cvar_t		*ui_scale;
 cvar_t		*ui_show_window_stack;
 
 static bool uiBackgroundMapPending = true;
@@ -577,6 +578,12 @@ UI_StartBackGroundMap
 */
 bool UI_StartBackGroundMap( void )
 {
+#if XASH_RAYTRACING
+	// They Still Hunger uses a static authored title wallpaper. Avoid starting
+	// and briefly exposing a 3D background map beneath it.
+	uiBackgroundMapPending = false;
+	return FALSE;
+#endif
 	if( !uiBackgroundMapPending )
 		return FALSE;
 
@@ -1271,17 +1278,17 @@ int UI_VidInit( void )
 	if(!calledOnce) UI_Precache();
 	// don't allow screenwidth is slower than 4:3 screens
 	// it's really not intended to use, just for keeping menu working
+	const float userScale = ui_scale ? bound( 0.65f, ui_scale->value, 1.15f ) : 0.80f;
 	if (ScreenWidth * 3 < ScreenHeight * 4)
 	{
-		uiStatic.scaleX = uiStatic.scaleY = ScreenWidth / 1024.0f;
-		uiStatic.yOffset = ( ScreenHeight / 2.0f ) / uiStatic.scaleX - 768.0f / 2.0f;
+		uiStatic.scaleX = uiStatic.scaleY = ScreenWidth / 1024.0f * userScale;
 	}
 	else
 	{
 		// Sizes are based on screen height
-		uiStatic.scaleX = uiStatic.scaleY = ScreenHeight / 768.0f;
-		uiStatic.yOffset = 0;
+		uiStatic.scaleX = uiStatic.scaleY = ScreenHeight / 768.0f * userScale;
 	}
+	uiStatic.yOffset = (int)( ScreenHeight / ( 2.0f * uiStatic.scaleY ) - 768.0f / 2.0f );
 
 	
 	uiStatic.width = ScreenWidth / uiStatic.scaleX;
@@ -1385,6 +1392,7 @@ void UI_Init( void )
 {
 	// register our cvars and commands
 	ui_showmodels = EngFuncs::CvarRegister( "ui_showmodels", "0", FCVAR_ARCHIVE );
+	ui_scale = EngFuncs::CvarRegister( "ui_scale", "0.80", FCVAR_ARCHIVE );
 	ui_show_window_stack = EngFuncs::CvarRegister( "ui_show_window_stack", "0", FCVAR_ARCHIVE );
 	ui_borderclip = EngFuncs::CvarRegister( "ui_borderclip", "0", FCVAR_ARCHIVE );
 	ui_language = EngFuncs::CvarRegister( "ui_language", "english", FCVAR_ARCHIVE );
