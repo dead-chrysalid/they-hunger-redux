@@ -104,7 +104,10 @@ public:
                            const float*                  view,
                            const float*                  proj,
                            const RgFloat2D&              jitter,
-                           const RenderResolutionHelper& renderResolution );
+                           const RenderResolutionHelper& renderResolution,
+                           const RgDrawFrameInteractionOutlineParams& outlineParams,
+                           float                         cameraNear,
+                           float                         cameraFar );
 
     void DrawToSwapchain( VkCommandBuffer       cmd,
                           uint32_t              frameIndex,

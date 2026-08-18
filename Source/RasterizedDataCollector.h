@@ -28,6 +28,7 @@
 #include "Common.h"
 #include "TextureManager.h"
 #include "Utils.h"
+#include "InteractionOutlineMath.h"
 
 namespace RTGL1
 {
@@ -68,6 +69,8 @@ inline bool operator&( PipelineStateFlags a, PipelineStateFlagBits b )
 class RasterizedDataCollector final
 {
 public:
+    using InteractionStyle = InteractionOutlineStyle;
+
     struct DrawInfo
     {
         RgTransform                 transform = {};
@@ -98,6 +101,7 @@ public:
         float                       emissive = 0.0f;
 		float                       outlineWidth = 0.0f;
 		uint32_t                    outlineOccluded = 0;
+		uint32_t                    outlineStyleId = 0;
 
         // Raster-specific
         std::optional< Float16D >   viewProj      = std::nullopt;
@@ -138,6 +142,7 @@ public:
     const std::vector< DrawInfo >&                            GetRasterDrawInfos() const;
     const std::vector< DrawInfo >&                            GetSwapchainDrawInfos() const;
     const std::vector< DrawInfo >&                            GetInteractionDrawInfos() const;
+    const std::vector< InteractionStyle >&                    GetInteractionStyles() const;
     const std::vector< DrawInfo >&                            GetSkyDrawInfos() const;
 
 protected:
@@ -156,6 +161,7 @@ private:
     std::vector< DrawInfo >           rasterDrawInfos;
     std::vector< DrawInfo >           swapchainDrawInfos;
     std::vector< DrawInfo >           interactionDrawInfos;
+    std::vector< InteractionStyle >   interactionStyles;
     std::vector< DrawInfo >           skyDrawInfos;
 };
 

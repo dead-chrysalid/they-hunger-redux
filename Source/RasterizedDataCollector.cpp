@@ -119,7 +119,11 @@ namespace
 		// Interaction geometry is rasterized into a screen-space silhouette mask.
 		// It needs alpha testing, but no blending, culling, or object-depth tricks.
 		if( interactionOutline )
+		{
+			if( info.flags & RG_MESH_PRIMITIVE_INTERACTION_OUTLINE_OCCLUDED )
+				r = r | PipelineStateFlagBits::DEPTH_TEST;
 			return r;
+		}
 
         if( info.flags & RG_MESH_PRIMITIVE_TRANSLUCENT )
         {
@@ -269,8 +273,9 @@ void RTGL1::RasterizedDataCollector::AddPrimitive( uint32_t                   fr
 			? 0.0f : Utils::Saturate( info.emissive ),
 		.outlineWidth = ( info.flags & RG_MESH_PRIMITIVE_INTERACTION_OUTLINE )
 				? std::clamp( -info.emissive, 0.0f, 32.0f ) : 0.0f,
-		.outlineOccluded = ( info.flags & RG_MESH_PRIMITIVE_INTERACTION_OUTLINE_OCCLUDED )
-			? 1u : 0u,
+		.outlineOccluded =
+			( ( info.flags & RG_MESH_PRIMITIVE_INTERACTION_OUTLINE_OCCLUDED ) ? 1u : 0u ) |
+			( ( info.flags & RG_MESH_PRIMITIVE_INTERACTION_OUTLINE_SELECTED ) ? 2u : 0u ),
 
         .viewProj = IfNotNull( pViewProjection, Float16D( pViewProjection ) ),
         .viewport = IfNotNull( pViewport, ToVk( *pViewport ) ),
@@ -280,9 +285,21 @@ void RTGL1::RasterizedDataCollector::AddPrimitive( uint32_t                   fr
 
 	if( isInteractionOutline )
 	{
+		const InteractionStyle style = {
+			.packedColor = drawInfo.colorFactor_base,
+			.haloWidth = drawInfo.outlineWidth,
+			.selected = ( drawInfo.outlineOccluded >> 1u ) & 1u,
+			.xray = ( drawInfo.outlineOccluded & 1u ) == 0u ? 1u : 0u,
+		};
+		if( Utils::UnpackAlphaFromPacked32( style.packedColor ) > 0.0f )
+			drawInfo.outlineStyleId = FindOrAddInteractionStyle( interactionStyles, style, 32 );
+
 		std::stable_sort( interactionDrawInfos.begin(), interactionDrawInfos.end(),
 			[]( const DrawInfo& a, const DrawInfo& b ) {
-				return a.outlineWidth < b.outlineWidth;
+				const uint32_t aDepthTest = a.outlineOccluded & 1u;
+				const uint32_t bDepthTest = b.outlineOccluded & 1u;
+				return aDepthTest != bDepthTest ? aDepthTest < bDepthTest
+					: a.outlineWidth < b.outlineWidth;
 			} );
 	}
 
@@ -321,6 +338,7 @@ void RTGL1::RasterizedDataCollector::Clear( uint32_t frameIndex )
     rasterDrawInfos.clear();
     swapchainDrawInfos.clear();
     interactionDrawInfos.clear();
+    interactionStyles.clear();
     skyDrawInfos.clear();
 
     curVertexCount = 0;
@@ -356,9 +374,15 @@ const std::vector< RTGL1::RasterizedDataCollector::DrawInfo >& RTGL1::Rasterized
 }
 
 const std::vector< RTGL1::RasterizedDataCollector::DrawInfo >& RTGL1::RasterizedDataCollector::
-    GetInteractionDrawInfos() const
+GetInteractionDrawInfos() const
 {
     return interactionDrawInfos;
+}
+
+const std::vector< RTGL1::RasterizedDataCollector::InteractionStyle >&
+RTGL1::RasterizedDataCollector::GetInteractionStyles() const
+{
+    return interactionStyles;
 }
 
 const std::vector< RTGL1::RasterizedDataCollector::DrawInfo >& RTGL1::RasterizedDataCollector::

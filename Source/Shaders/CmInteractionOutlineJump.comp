@@ -2,77 +2,62 @@
 
 layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
 
-layout(set = 0, binding = 0, rg32ui) uniform readonly uimage2D inputMask;
-layout(set = 0, binding = 1, rg32ui) uniform writeonly uimage2D outputMask;
+layout(set = 0, binding = 0, rg32ui) uniform readonly uimage2D inputSeeds;
+layout(set = 0, binding = 1, rg32ui) uniform writeonly uimage2D outputSeeds;
+
+struct OutlineStyle
+{
+    vec4 tintOpacity;
+    float haloWidth;
+    uint selected;
+    uint xray;
+    uint padding;
+};
+layout(set = 0, binding = 6, std430) readonly buffer OutlineStyles_BT
+{
+    OutlineStyle styles[];
+};
 
 layout(push_constant) uniform OutlinePush_BT
 {
-    uint maskWidth;
-    uint maskHeight;
-    uint outputWidth;
-    uint outputHeight;
-    uint stepSize;
-    uint targetIsPing;
+    uint width; uint height; uint stepSize; uint diagnosticView;
+    float displayToInternal; float nearbyCoreWidth; float selectedCoreWidth; float coreIntensity;
+    float haloFalloff; float coreRed; float coreGreen; float coreBlue;
+    float cameraNear; float cameraFar; float depthTolerance; float padding;
 } outline;
 
 const uint COORD_MASK = 0x1FFFu;
-const uint COVERAGE_BIT = 0x80000000u;
-
-uint getRadius(uint metadata)
-{
-    return (metadata >> 26u) & 0x1Fu;
-}
-
 vec2 getSeed(uint metadata)
 {
-    return vec2(float(metadata & COORD_MASK),
-                float((metadata >> 13u) & COORD_MASK));
+    return vec2(float(metadata & COORD_MASK), float((metadata >> 13u) & COORD_MASK));
 }
 
 void main()
 {
     ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
-    ivec2 size = ivec2(outline.maskWidth, outline.maskHeight);
-    if (any(greaterThanEqual(pixel, size)))
-    {
-        return;
-    }
+    ivec2 size = ivec2(outline.width, outline.height);
+    if (any(greaterThanEqual(pixel, size))) return;
 
-    uvec2 current = imageLoad(inputMask, pixel).rg;
-    uint localCoverage = current.y & COVERAGE_BIT;
-    uvec2 best = uvec2(0u);
+    uint best = 0u;
     float bestReach = -100000.0;
-
     for (int oy = -1; oy <= 1; ++oy)
     {
         for (int ox = -1; ox <= 1; ++ox)
         {
             ivec2 samplePixel = pixel + ivec2(ox, oy) * int(outline.stepSize);
-            if (any(lessThan(samplePixel, ivec2(0))) ||
-                any(greaterThanEqual(samplePixel, size)))
-            {
-                continue;
-            }
-
-            uvec2 candidate = imageLoad(inputMask, samplePixel).rg;
-            uint radius = getRadius(candidate.y);
-            if (radius == 0u)
-            {
-                continue;
-            }
-
-            float distanceToSeed = length(vec2(pixel) - getSeed(candidate.y));
-            float reach = float(radius) - distanceToSeed;
-            if (reach > bestReach)
+            if (any(lessThan(samplePixel, ivec2(0))) || any(greaterThanEqual(samplePixel, size))) continue;
+            uint candidate = imageLoad(inputSeeds, samplePixel).r;
+            uint styleId = candidate >> 26u;
+            if (styleId == 0u) continue;
+            float radius = clamp(ceil(styles[styleId - 1u].haloWidth * outline.displayToInternal),
+                                 1.0, 63.0);
+            float reach = radius - length(vec2(pixel) - getSeed(candidate));
+            if (reach > bestReach || (reach == bestReach && candidate < best))
             {
                 bestReach = reach;
                 best = candidate;
             }
         }
     }
-
-    // Keep the original silhouette bit local to this pixel while seed data
-    // propagates around it. This is the subtraction that makes the result hollow.
-    best.y = (best.y & ~COVERAGE_BIT) | localCoverage;
-    imageStore(outputMask, pixel, uvec4(best, 0u, 0u));
+    imageStore(outputSeeds, pixel, uvec4(best, 0u, 0u, 0u));
 }

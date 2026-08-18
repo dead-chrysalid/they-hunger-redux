@@ -62,6 +62,7 @@ static ShaderModuleDefinition G_SHADERS[] =
     { "FragSky",                    "RsSky.frag.spv"                        },
     { "FragSwapchain",              "RsSwapchain.frag.spv"                  },
     { "FragInteractionMask",        "RsInteractionMask.frag.spv"            },
+    { "CInteractionOutlineSeed",    "CmInteractionOutlineSeed.comp.spv"     },
     { "CInteractionOutlineJump",    "CmInteractionOutlineJump.comp.spv"     },
     { "CInteractionOutlineComposite", "CmInteractionOutlineComposite.comp.spv" },
     { "VertDefault",                "RsRasterizer.vert.spv"                 },
