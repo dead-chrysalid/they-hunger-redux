@@ -2,6 +2,7 @@
 #define SOURCE_UI_H
 
 #include "Action.h"
+#include "BaseWindow.h"
 #include "Editable.h"
 
 #define SOURCE_UI_WALLPAPER "gfx/shell/sourceui/main_wallpaper.png"
