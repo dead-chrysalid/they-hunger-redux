@@ -588,7 +588,7 @@ void CSourceConfirmWindow::Draw()
 	Size size( m_scSize.w - 68 * uiStatic.scaleX, 78 * uiStatic.scaleY );
 	UI_DrawString( uiStatic.hDefaultFont, pos, size,
 		m_quitToTitle ? "Leave the current game and return to the title screen?" : "Exit They Still Hunger?",
-		uiColorWhite, uiDefaultFontSize * uiStatic.scaleY, QM_CENTER, ETF_FORCECOL );
+		uiColorWhite, uiMediumFontSize * uiStatic.scaleY, QM_CENTER, ETF_FORCECOL );
 }
 
 void CSourceConfirmWindow::Confirm()
