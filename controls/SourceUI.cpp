@@ -111,7 +111,7 @@ void CSourceButton::Draw()
 		ETF_FORCECOL | ( iFlags & QMF_DROPSHADOW ? ETF_SHADOW : 0 ) );
 }
 
-CSourceImageButton::CSourceImageButton() : CMenuBaseItem(), m_image()
+CSourceImageButton::CSourceImageButton() : CMenuBaseItem(), m_image(), m_clickSoundEnabled( true )
 {
 	SetCharSize( QM_MENUFONT );
 	eTextAlignment = QM_LEFT;
@@ -134,7 +134,8 @@ bool CSourceImageButton::KeyUp( int key )
 		( UI::Key::IsLeftMouse( key ) && FBitSet( iFlags, QMF_HASMOUSEFOCUS ) ) )
 	{
 		_Event( QM_RELEASED );
-		PlayLocalSound( uiStatic.sounds[SND_LAUNCH] );
+		if( m_clickSoundEnabled )
+			PlayLocalSound( uiStatic.sounds[SND_LAUNCH] );
 		return true;
 	}
 	return false;
@@ -621,6 +622,9 @@ void CSourceWindow::AddChrome()
 {
 	m_close.SetNameAndStatus( "", "" );
 	m_close.SetPicture( SOURCE_UI_CLOSE );
+	// Closing the window already emits SND_OUT from CMenuBaseWindow::Hide.
+	// Suppress the image button's generic release click to avoid doubling it.
+	m_close.SetClickSoundEnabled( false );
 	m_close.onReleased = VoidCb( &CSourceWindow::CloseWindow );
 	AddItem( m_close );
 }

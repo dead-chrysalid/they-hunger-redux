@@ -39,12 +39,14 @@ class CSourceImageButton : public CMenuBaseItem
 public:
 	CSourceImageButton();
 	void SetPicture( const char *path ) { m_image = path; }
+	void SetClickSoundEnabled( bool enabled ) { m_clickSoundEnabled = enabled; }
 	bool KeyDown( int key ) override;
 	bool KeyUp( int key ) override;
 	void Draw() override;
 
 private:
 	CImage m_image;
+	bool m_clickSoundEnabled;
 };
 
 class CSourceCheckBox : public CMenuEditable

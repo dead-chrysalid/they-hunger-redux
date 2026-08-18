@@ -542,7 +542,7 @@ public:
 private:
 	void _Init() override;
 	CSourceCheckBox m_viewBob, m_weaponSway, m_recoil, m_meleeFx, m_autoSwitch, m_fastSwitch;
-	CSourceCheckBox m_stamina, m_interaction, m_requireUse, m_prompt, m_outlines;
+	CSourceCheckBox m_requireUse, m_prompt, m_outlines;
 	CSourceCheckBox m_hitMarkers, m_killFx, m_killSound, m_killVignette;
 	CSourceSlider m_recoilScale, m_outlineRadius;
 };
@@ -551,18 +551,18 @@ void CSourceModSettingsWindow::_Init()
 {
 	Configure( "MOD SETTINGS", 1080, 690 );
 	AddChrome();
-	CSourceCheckBox *left[] = { &m_viewBob, &m_weaponSway, &m_recoil, &m_meleeFx, &m_autoSwitch, &m_fastSwitch, &m_stamina };
-	const char *leftNames[] = { "VIEW BOB", "WEAPON SWAY", "WEAPON RECOIL", "MELEE CAMERA EFFECTS", "AUTO-SWITCH WEAPONS", "FAST WEAPON SWITCH", "STAMINA SYSTEM" };
-	const char *leftCvars[] = { "cl_viewbob", "cl_viewmodel_sway", "cl_recoil_enabled", "cl_melee_fx_enabled", "cl_autowepswitch", "hud_fastswitch", "sv_stamina_enabled" };
-	for( int i = 0; i < 7; ++i )
+	CSourceCheckBox *left[] = { &m_viewBob, &m_weaponSway, &m_recoil, &m_meleeFx, &m_autoSwitch, &m_fastSwitch };
+	const char *leftNames[] = { "VIEW BOB", "WEAPON SWAY", "WEAPON RECOIL", "MELEE CAMERA EFFECTS", "AUTO-SWITCH WEAPONS", "FAST WEAPON SWITCH" };
+	const char *leftCvars[] = { "cl_viewbob", "cl_viewmodel_sway", "cl_recoil_enabled", "cl_melee_fx_enabled", "cl_autowepswitch", "hud_fastswitch" };
+	for( int i = 0; i < 6; ++i )
 	{
 		left[i]->SetNameAndStatus( leftNames[i], "" ); left[i]->LinkCvar( leftCvars[i] );
 		left[i]->SetCoord( 38, 88 + i * 55 ); AddItem( *left[i] );
 	}
-	CSourceCheckBox *right[] = { &m_interaction, &m_requireUse, &m_prompt, &m_outlines, &m_hitMarkers, &m_killFx, &m_killSound, &m_killVignette };
-	const char *rightNames[] = { "INTERACTION SYSTEM", "USE KEY FOR PICKUPS", "INTERACTION PROMPTS", "INTERACTION OUTLINES", "HIT MARKERS", "KILL EFFECTS", "KILL SOUND", "KILL VIGNETTE" };
-	const char *rightCvars[] = { "sv_interact_enabled", "sv_interact_pickups_require_use", "hud_interact_prompt_enabled", "rt_interact_outline_enabled", "hit_markers", "killfx_enable", "killfx_sound", "killfx_vignette" };
-	for( int i = 0; i < 8; ++i )
+	CSourceCheckBox *right[] = { &m_requireUse, &m_prompt, &m_outlines, &m_hitMarkers, &m_killFx, &m_killSound, &m_killVignette };
+	const char *rightNames[] = { "USE KEY FOR PICKUPS", "INTERACTION PROMPTS", "INTERACTION OUTLINES", "HIT MARKERS", "KILL EFFECTS", "KILL SOUND", "KILL VIGNETTE" };
+	const char *rightCvars[] = { "sv_interact_pickups_require_use", "hud_interact_prompt_enabled", "rt_interact_outline_enabled", "hit_markers", "killfx_enable", "killfx_sound", "killfx_vignette" };
+	for( int i = 0; i < 7; ++i )
 	{
 		right[i]->SetNameAndStatus( rightNames[i], "" ); right[i]->LinkCvar( rightCvars[i] );
 		right[i]->SetCoord( 565, 88 + i * 55 ); AddItem( *right[i] );
