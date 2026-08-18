@@ -609,7 +609,11 @@ void CSourceWindow::CenterWindow()
 {
 	const int width = Q_min( m_windowWidth, Q_max( 640, uiStatic.width - 64 ) );
 	const int height = Q_min( m_windowHeight, 720 );
-	SetRect( ( uiStatic.width - width ) / 2, ( 768 - height ) / 2, width, height );
+	// UI scaling creates a centered virtual 1024x768 canvas inside the real
+	// framebuffer. Absolute windows need the canvas' vertical offset as well as
+	// the ordinary half-difference or they sit above the physical screen center.
+	SetRect( ( uiStatic.width - width ) / 2,
+		uiStatic.yOffset + ( 768 - height ) / 2, width, height );
 	m_close.SetRect( width - 42, 12, 28, 28 );
 }
 
@@ -638,6 +642,28 @@ void CSourceWindow::Draw()
 	{
 		CSourceDropdown::OpenDropdown()->DrawPopup();
 	}
+}
+
+bool CSourceWindow::MouseMove( int x, int y )
+{
+	CSourceDropdown *dropdown = CSourceDropdown::OpenDropdown();
+	if( dropdown && dropdown->Parent() == this && dropdown->CapturesCursor() )
+	{
+		// The popup is intentionally drawn outside the dropdown item's normal
+		// rectangle. Keep it modal for pointer focus so controls geometrically
+		// underneath its rows cannot hover, sound, or arm themselves.
+		FOR_EACH_VEC( m_pItems, i )
+		{
+			if( m_pItems[i] != dropdown )
+				ClearBits( m_pItems[i]->iFlags, QMF_HASMOUSEFOCUS );
+		}
+		SetCursorToItem( *dropdown );
+		SetBits( dropdown->iFlags, QMF_HASMOUSEFOCUS );
+		dropdown->MouseMove( x, y );
+		return true;
+	}
+
+	return CMenuBaseWindow::MouseMove( x, y );
 }
 
 bool CSourceWindow::KeyDown( int key )

@@ -158,9 +158,9 @@ void CMenuMain::DrawRootLayer( int offsetX, int offsetY, float alpha )
 	if( alpha < 0.999f )
 		UI_EnableAlphaFactor( alpha );
 
-	const int logoWidth = 500;
-	const int logoHeight = 180;
-	const int logoY = Q_max( 36, m_panelY - logoHeight - 16 );
+	const int logoWidth = 650;
+	const int logoHeight = 234;
+	const int logoY = Q_max( 24, m_panelY - logoHeight - 16 );
 	const Point rootPos = m_scPos;
 	UI_DrawPic( rootPos.x + (int)( m_panelX * uiStatic.scaleX ) + offsetX,
 		rootPos.y + (int)( logoY * uiStatic.scaleY ) + offsetY,
@@ -201,40 +201,22 @@ void CMenuMain::Draw()
 #endif
 
 	const bool modalOpen = WindowStack()->Current() != this;
-	if( connected )
-		EngFuncs::CvarSetValue( "_rt_menu_blur", 1.0f );
-	else
-	{
-		EngFuncs::CvarSetValue( "_rt_menu_blur", 0.0f );
-		if( modalOpen )
-		{
-			const int blurOffset = Q_max( 6, (int)( 8.0f * uiStatic.scaleY ) );
-			const int offsets[][2] = {
-				{ -blurOffset, -blurOffset }, { 0, -blurOffset }, { blurOffset, -blurOffset },
-				{ -blurOffset, 0 },           { 0, 0 },           { blurOffset, 0 },
-				{ -blurOffset, blurOffset },  { 0, blurOffset },  { blurOffset, blurOffset }
-			};
-			for( int i = 0; i < 9; ++i )
-				SourceUIDrawImageCover( m_wallpaper, 48, offsets[i][0], offsets[i][1] );
-		}
-		else
-			SourceUIDrawImageCover( m_wallpaper );
-	}
+	EngFuncs::CvarSetValue( "_rt_menu_blur", connected || modalOpen ? 1.0f : 0.0f );
+#if XASH_RAYTRACING
+	if( modalOpen )
+		EngFuncs::CvarSetValue( "_rt_menu_overlay", 0.0f );
+#endif
+	if( !connected )
+		SourceUIDrawImageCover( m_wallpaper );
 
 	UpdateSkull();
+	// The engine normally tags MainUI as the sharp overlay. For modal windows,
+	// wallpaper and root controls were temporarily put below the Gaussian pass.
+	DrawRootLayer( 0, 0, 1.0f );
+#if XASH_RAYTRACING
 	if( modalOpen )
-	{
-		const int blurOffset = Q_max( 4, (int)( 6.0f * uiStatic.scaleY ) );
-		const int offsets[][2] = {
-			{ -blurOffset, -blurOffset }, { 0, -blurOffset }, { blurOffset, -blurOffset },
-			{ -blurOffset, 0 },           { 0, 0 },           { blurOffset, 0 },
-			{ -blurOffset, blurOffset },  { 0, blurOffset },  { blurOffset, blurOffset }
-		};
-		for( int i = 0; i < 9; ++i )
-			DrawRootLayer( offsets[i][0], offsets[i][1], 0.16f );
-	}
-	else
-		DrawRootLayer( 0, 0, 1.0f );
+		EngFuncs::CvarSetValue( "_rt_menu_overlay", 1.0f );
+#endif
 	m_lastDrawTime = uiStatic.realTime;
 
 #if XASH_RAYTRACING

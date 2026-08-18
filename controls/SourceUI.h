@@ -107,6 +107,7 @@ public:
 	float GetSelectedValue() const;
 	const char *GetSelectedLabel() const;
 	bool IsOpen() const { return m_open; }
+	bool CapturesCursor() const { return CursorInClosedBox() || CursorInPopup(); }
 	void Close();
 	bool KeyDown( int key ) override;
 	bool KeyUp( int key ) override;
@@ -146,6 +147,7 @@ public:
 	void CenterWindow();
 	void AddChrome();
 	void Draw() override;
+	bool MouseMove( int x, int y ) override;
 	bool KeyDown( int key ) override;
 	bool KeyUp( int key ) override;
 	void Hide() override;

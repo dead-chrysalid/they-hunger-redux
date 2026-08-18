@@ -228,6 +228,8 @@ void CWindowStack::Update( )
 
 void CWindowStack::Add( CMenuBaseWindow *menu )
 {
+	const bool wasActive = IsActive();
+
 	if( menu == Current() )
 		return; // do nothing
 
@@ -254,7 +256,10 @@ void CWindowStack::Add( CMenuBaseWindow *menu )
 	if( this == &uiStatic.menu ) // hack!
 	{
 		uiStatic.firstDraw = true;
-		uiStatic.enterSound = gpGlobals->time + 0.15f;	// make some delay
+		// A button opening a child window already emits its release sound. Only
+		// schedule the delayed enter sound when the whole menu stack is first
+		// opened; otherwise submenu buttons audibly click twice.
+		uiStatic.enterSound = wasActive ? -1 : gpGlobals->time + 0.15f;
 
 		EngFuncs::KEY_SetDest ( KEY_MENU );
 	}
