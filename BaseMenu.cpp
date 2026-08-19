@@ -844,6 +844,14 @@ void UI_SetActiveMenu( int fActive )
 
 	if( fActive )
 	{
+		// Pause-menu feedback belongs to the Escape press, not the first frame
+		// rendered after the deferred root window is created.
+		if( CL_IsActive() && !uiStatic.menu.IsActive() )
+		{
+			EngFuncs::PlayLocalSound( uiStatic.sounds[SND_IN] );
+			uiStatic.suppressNextEnterSound = true;
+		}
+
 		EngFuncs::KEY_SetDest( KEY_MENU );
 		uiStatic.nextFrameActive = true; // main menu open moved to UI_UpdateMenu
 	}

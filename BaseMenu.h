@@ -145,6 +145,7 @@ typedef struct
 
 	bool needMapListUpdate;
 	bool nextFrameActive;
+	bool suppressNextEnterSound;
 	bool renderPicbuttonText;
 
 	int lowmemory;

@@ -259,7 +259,9 @@ void CWindowStack::Add( CMenuBaseWindow *menu )
 		// A button opening a child window already emits its release sound. Only
 		// schedule the delayed enter sound when the whole menu stack is first
 		// opened; otherwise submenu buttons audibly click twice.
-		uiStatic.enterSound = wasActive ? -1 : gpGlobals->time + 0.15f;
+		uiStatic.enterSound = ( wasActive || uiStatic.suppressNextEnterSound ) ?
+			-1 : gpGlobals->time + 0.15f;
+		uiStatic.suppressNextEnterSound = false;
 
 		EngFuncs::KEY_SetDest ( KEY_MENU );
 	}
