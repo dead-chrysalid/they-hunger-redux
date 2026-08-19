@@ -82,6 +82,12 @@ public:
 		SetSortingColumn( -1 );
 	}
 
+	void SetModernStyle( bool modern = true, int rowHeight = 38 )
+	{
+		bModernStyle = modern;
+		iRowHeight = rowHeight;
+	}
+
 	void SetUpArrowPicture( const char *upArrow, const char *upArrowFocus, const char *upArrowPressed )
 	{
 		szUpArrow = upArrow;
@@ -131,6 +137,7 @@ public:
 	bool bFramedHintText;
 	bool bAllowSorting;
 	bool bShowScrollBar;
+	bool bModernStyle;
 
 	CColor iStrokeFocusedColor;
 
@@ -162,6 +169,8 @@ private:
 
 	int		iTopItem;
 	int     iNumRows;
+	int     iRowHeight;
+	int     iScaledRowHeight;
 // scrollbar stuff // ADAMIX
 	Point	sbarPos;
 	Size	sbarSize;
@@ -189,6 +198,8 @@ private:
 	Size boxSize;
 
 	CMenuBaseModel *m_pModel;
+
+	int FindSelectable( int start, int direction ) const;
 };
 
 

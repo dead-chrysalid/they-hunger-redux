@@ -46,6 +46,8 @@ public:
 	virtual bool GetLineColor( int line, unsigned int &fillColor, bool &force ) const { return false; }
 	virtual bool GetCellColors( int line, int column, unsigned int &textColor, bool &force ) const { return false; }
 	virtual bool IsCellTextWrapped( int line, int column ) { return true; }
+	virtual bool IsSectionRow( int line ) const { return false; }
+	virtual bool IsRowSelectable( int line ) const { return true; }
 	// virtual CMenuBaseItem *GetCellItem( int line, int column ) { return NULL; }
 
 	// sorting

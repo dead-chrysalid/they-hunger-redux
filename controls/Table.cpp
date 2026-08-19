@@ -19,6 +19,7 @@ GNU General Public License for more details.
 #include "Table.h"
 #include "Utils.h"
 #include "Scissor.h"
+#include "SourceUI.h"
 
 #define HEADER_HEIGHT_FRAC 1.75f
 
@@ -26,10 +27,11 @@ CMenuTable::CMenuTable() : BaseClass(),
 	bFramedHintText( false ),
 	bAllowSorting( false ),
 	bShowScrollBar( true ),
+	bModernStyle( false ),
 	szBackground(),
 	szUpArrow( UI_UPARROW ), szUpArrowFocus( UI_UPARROWFOCUS ), szUpArrowPressed( UI_UPARROWPRESSED ),
 	szDownArrow( UI_DOWNARROW ), szDownArrowFocus( UI_DOWNARROWFOCUS ), szDownArrowPressed( UI_DOWNARROWPRESSED ),
-	iTopItem( 0 ),
+	iTopItem( 0 ), iRowHeight( 0 ), iScaledRowHeight( 0 ),
 	iScrollBarSliding( false ),
 	iHighlight( -1 ), iCurItem( 0 ), iNumRows( 0 ),
 	m_iLastItemMouseChange( 0 ),
@@ -54,7 +56,8 @@ void CMenuTable::VidInit()
 
 	if( iStrokeWidth == 0 ) iStrokeWidth = uiStatic.outlineWidth;
 
-	iNumRows = ( m_scSize.h - iStrokeWidth * 2 ) / m_scChSize - 1;
+	iScaledRowHeight = iRowHeight > 0 ? Q_max( m_scChSize, (int)( iRowHeight * uiStatic.scaleY )) : m_scChSize;
+	iNumRows = ( m_scSize.h - iStrokeWidth * 2 ) / iScaledRowHeight - 1;
 
 	if( !iCurItem )
 	{
@@ -89,7 +92,7 @@ void CMenuTable::VidInit()
 	flFixedSumm *= uiStatic.scaleX;
 
 	// at first, determine header height
-	headerSize.h = m_scChSize * HEADER_HEIGHT_FRAC;
+	headerSize.h = bModernStyle ? Q_max( iScaledRowHeight, (int)( 38.0f * uiStatic.scaleY )) : m_scChSize * HEADER_HEIGHT_FRAC;
 
 	// then determine arrow position and sizes
 	if( bShowScrollBar )
@@ -127,14 +130,14 @@ bool CMenuTable::MouseMove( int x, int y )
 
 			ac_y += cursorDY;
 			cursorDY = 0;
-			if( ac_y > m_scChSize / 2.0f )
+			if( ac_y > iScaledRowHeight / 2.0f )
 			{
-				iTopItem -= ac_y / m_scChSize - 0.5f;
+				iTopItem -= ac_y / iScaledRowHeight - 0.5f;
 				ac_y = 0;
 			}
-			if( ac_y < -m_scChSize / 2.0f )
+			if( ac_y < -iScaledRowHeight / 2.0f )
 			{
-				iTopItem -= ac_y / m_scChSize - 0.5f;
+				iTopItem -= ac_y / iScaledRowHeight - 0.5f;
 				ac_y = 0;
 			}
 		}
@@ -163,16 +166,16 @@ bool CMenuTable::MouseMove( int x, int y )
 	{
 		int dist = uiStatic.cursorY - sbarPos.y - (sbarSize.h / 2);
 
-		if((((dist / 2) > (m_scChSize / 2)) || ((dist / 2) < (m_scChSize / 2))) && iTopItem <= (m_pModel->GetRows() - iNumRows ) && iTopItem >= 0)
+		if((((dist / 2) > (iScaledRowHeight / 2)) || ((dist / 2) < (iScaledRowHeight / 2))) && iTopItem <= (m_pModel->GetRows() - iNumRows ) && iTopItem >= 0)
 		{
 			//_Event( QM_CHANGED );
 
-			if((dist / 2) > ( m_scChSize / 2 ) && iTopItem < ( m_pModel->GetRows() - iNumRows - 1 ))
+			if((dist / 2) > ( iScaledRowHeight / 2 ) && iTopItem < ( m_pModel->GetRows() - iNumRows - 1 ))
 			{
 				iTopItem++;
 			}
 
-			if((dist / 2) < -(m_scChSize / 2) && iTopItem > 0 )
+			if((dist / 2) < -(iScaledRowHeight / 2) && iTopItem > 0 )
 			{
 				iTopItem--;
 			}
@@ -210,24 +213,29 @@ bool CMenuTable::MoveView(int delta )
 
 bool CMenuTable::MoveCursor(int delta)
 {
-	iCurItem += delta;
+	const int oldItem = iCurItem;
+	const int direction = delta < 0 ? -1 : 1;
+	const int requested = bound( 0, iCurItem + delta, Q_max( 0, m_pModel->GetRows() - 1 ));
+	iCurItem = FindSelectable( requested, direction );
+	return iCurItem != oldItem;
+}
 
-	if( iCurItem < 0 )
-	{
-		iCurItem = 0;
-		return false;
-	}
-	else if( iCurItem > m_pModel->GetRows() - 1 )
-	{
-		iCurItem = m_pModel->GetRows() - 1;
-		return false;
-	}
-	return true;
+int CMenuTable::FindSelectable( int start, int direction ) const
+{
+	const int rows = m_pModel ? m_pModel->GetRows() : 0;
+	if( rows <= 0 ) return 0;
+	start = bound( 0, start, rows - 1 );
+	if( m_pModel->IsRowSelectable( start )) return start;
+	for( int i = start + direction; i >= 0 && i < rows; i += direction )
+		if( m_pModel->IsRowSelectable( i )) return i;
+	for( int i = start - direction; i >= 0 && i < rows; i -= direction )
+		if( m_pModel->IsRowSelectable( i )) return i;
+	return start;
 }
 
 void CMenuTable::SetCurrentIndex( int idx )
 {
-	iCurItem = bound( 0, idx, m_pModel->GetRows() );
+	iCurItem = FindSelectable( bound( 0, idx, Q_max( 0, m_pModel->GetRows() - 1 )), 1 );
 
 	if( iCurItem < iTopItem )
 		iTopItem = iCurItem;
@@ -284,13 +292,13 @@ bool CMenuTable::KeyUp( int key )
 			{
 				// test for item select
 				int starty = boxPos.y + iStrokeWidth;
-				int endy = starty + iNumRows * m_scChSize;
+				int endy = starty + iNumRows * iScaledRowHeight;
 				if( uiStatic.cursorY > starty && uiStatic.cursorY < endy )
 				{
 					int offsety = uiStatic.cursorY - starty;
-					int newCur = iTopItem + offsety / m_scChSize;
+					int newCur = iTopItem + offsety / iScaledRowHeight;
 
-					if( newCur < m_pModel->GetRows() )
+					if( newCur < m_pModel->GetRows() && m_pModel->IsRowSelectable( newCur ))
 					{
 						if( newCur == iCurItem )
 						{
@@ -392,13 +400,13 @@ bool CMenuTable::KeyDown( int key )
 	}
 	else if( UI::Key::IsEnd( key ))
 	{
-		int lastItem = Q_min( m_pModel->GetRows() - 1, 0 );
+		int lastItem = FindSelectable( Q_max( m_pModel->GetRows() - 1, 0 ), -1 );
 		sound = iCurItem < lastItem ? uiStatic.sounds[SND_MOVE] : uiStatic.sounds[SND_BUZZ];
 		iCurItem = lastItem;
 	}
 	else if( UI::Key::IsDelete( key ))
 	{
-		if( m_pModel->GetRows() )
+		if( m_pModel->GetRows() && m_pModel->IsRowSelectable( iCurItem ))
 			m_pModel->OnDeleteEntry( iCurItem ); // allow removing entries on repeating
 		else
 			sound = uiStatic.sounds[SND_BUZZ];
@@ -458,14 +466,22 @@ void CMenuTable::DrawLine( Point p, const char **psz, size_t size, uint textColo
 	for( i = 0; i < size; i++, p.x += sz.w )
 	{
 		Point pt = p;
+		Size textSize;
 
 		if( columns[i].fStaticWidth )
 			sz.w = columns[i].flWidth * uiStatic.scaleX;
 		else
 			sz.w = ((float)headerSize.w - flFixedSumm) * columns[i].flWidth / flDynamicSumm;
+		textSize = sz;
 
 		if( !psz[i] ) // headers may be null, cells too
 			continue;
+		if( bModernStyle )
+		{
+			const int inset = Q_max( 8, (int)( 12.0f * uiStatic.scaleX ));
+			pt.x += inset;
+			textSize.w -= inset * 2;
+		}
 
 		if( bAllowSorting && i == GetSortingColumn() )
 		{
@@ -491,7 +507,7 @@ void CMenuTable::DrawLine( Point p, const char **psz, size_t size, uint textColo
 			}
 		}
 
-		UI_DrawString( font, pt, sz, psz[i], textColor, m_scChSize,
+		UI_DrawString( font, pt, textSize, psz[i], textColor, m_scChSize,
 			m_pModel->GetAlignmentForColumn( i ), textflags );
 	}
 }
@@ -501,7 +517,7 @@ void CMenuTable::DrawLine( Point p, int line, uint textColor, bool forceCol, uin
 	int i;
 	Size sz;
 
-	sz.h = m_scChSize;
+	sz.h = iScaledRowHeight;
 
 	unsigned int newFillColor;
 	bool forceFillColor;
@@ -520,6 +536,8 @@ void CMenuTable::DrawLine( Point p, int line, uint textColor, bool forceCol, uin
 	for( i = 0; i < m_pModel->GetColumns(); i++, p.x += sz.w )
 	{
 		uint textflags = 0;
+		Point textPos = p;
+		Size textSize;
 
 		textflags |= iFlags & QMF_DROPSHADOW ? ETF_SHADOW : 0;
 
@@ -527,12 +545,20 @@ void CMenuTable::DrawLine( Point p, int line, uint textColor, bool forceCol, uin
 			sz.w = columns[i].flWidth * uiStatic.scaleX;
 		else
 			sz.w = ((float)boxSize.w - flFixedSumm) * columns[i].flWidth / flDynamicSumm;
+		textSize = sz;
 
 		const char *str = m_pModel->GetCellText( line, i );
 		const ECellType type = m_pModel->GetCellType( line, i );
 
 		if( !str /* && type != CELL_ITEM  */) // headers may be null, cells too
 			continue;
+
+		if( bModernStyle )
+		{
+			const int inset = Q_max( 8, (int)( 12.0f * uiStatic.scaleX ));
+			textPos.x += inset;
+			textSize.w -= inset * 2;
+		}
 
 		bool useCustomColors = m_pModel->GetCellColors( line, i, newFillColor, forceFillColor );
 
@@ -548,7 +574,7 @@ void CMenuTable::DrawLine( Point p, int line, uint textColor, bool forceCol, uin
 		switch( type )
 		{
 		case CELL_TEXT:
-			UI_DrawString( font, p, sz, str, textColor, m_scChSize, m_pModel->GetAlignmentForColumn( i ),
+			UI_DrawString( font, textPos, textSize, str, textColor, m_scChSize, m_pModel->GetAlignmentForColumn( i ),
 				textflags | ( m_pModel->IsCellTextWrapped( line, i ) ? 0 : ETF_NOSIZELIMIT ) );
 			break;
 		case CELL_IMAGE_ADDITIVE:
@@ -561,16 +587,16 @@ void CMenuTable::DrawLine( Point p, int line, uint textColor, bool forceCol, uin
 			if( !pic )
 				continue;
 
-			Point picPos = p;
+			Point picPos = textPos;
 			Size picSize = EngFuncs::PIC_Size( pic );
-			float scale = (float)m_scChSize/(float)picSize.h;
+			float scale = (float)Q_min( iScaledRowHeight, m_scChSize )/(float)picSize.h;
 
 			picSize = picSize * scale;
 
 			switch( m_pModel->GetAlignmentForColumn( i ) )
 			{
-			case QM_RIGHT: picPos.x += ( sz.w - picSize.w ); break;
-			case QM_CENTER: picPos.x += ( sz.w - picSize.w ) / 2; break;
+			case QM_RIGHT: picPos.x += ( textSize.w - picSize.w ); break;
+			case QM_CENTER: picPos.x += ( textSize.w - picSize.w ) / 2; break;
 			default: break;
 			}
 
@@ -614,15 +640,15 @@ void CMenuTable::Draw()
 	int upFocus, downFocus, scrollbarFocus;
 
 	// HACKHACK: recalc iNumRows, to be not greater than iNumItems
-	iNumRows = ( m_scSize.h - iStrokeWidth * 2 ) / m_scChSize - 1;
+	iNumRows = ( m_scSize.h - iStrokeWidth * 2 ) / iScaledRowHeight - 1;
 	if( iNumRows > m_pModel->GetRows() )
 		iNumRows = m_pModel->GetRows();
 
 	if( UI_CursorInRect( boxPos, boxSize ) )
 	{
-		int newCur = iTopItem + ( uiStatic.cursorY - boxPos.y ) / m_scChSize;
+		int newCur = iTopItem + ( uiStatic.cursorY - boxPos.y ) / iScaledRowHeight;
 
-		if( newCur < m_pModel->GetRows() )
+		if( newCur < m_pModel->GetRows() && m_pModel->IsRowSelectable( newCur ))
 			iHighlight = newCur;
 		else iHighlight = -1;
 	}
@@ -647,7 +673,16 @@ void CMenuTable::Draw()
 
 	int columns = Q_min( m_pModel->GetColumns(), MAX_TABLE_COLUMNS );
 
-	DrawLine( m_scPos, szHeaderTexts, columns, iHeaderColor, true );
+	if( bModernStyle )
+	{
+		UI_FillRect( m_scPos, headerSize, SourceUIColor( 255, 255, 255, 18 ) );
+		UI_FillRect( m_scPos.x, m_scPos.y + headerSize.h - Q_max( 1, (int)uiStatic.scaleY ),
+			headerSize.w, Q_max( 1, (int)uiStatic.scaleY ), SourceUIColor( 255, 255, 255, 78 ) );
+	}
+	if( bModernStyle )
+		DrawLine( m_scPos, szHeaderTexts, columns, SourceUIColor( 225, 225, 221, 235 ), true );
+	else
+		DrawLine( m_scPos, szHeaderTexts, columns, iHeaderColor, true );
 
 	if( !szBackground )
 	{
@@ -673,15 +708,15 @@ void CMenuTable::Draw()
 
 	float step = Step();
 
-	if(((downArrow.y - upArrow.y - arrow.h) - (((m_pModel->GetRows()-1)*m_scChSize)/2)) < 2)
+	if(((downArrow.y - upArrow.y - arrow.h) - (((m_pModel->GetRows()-1)*iScaledRowHeight)/2)) < 2)
 	{
 		sbarSize.h = (downArrow.y - upArrow.y - arrow.h) - (step * (m_pModel->GetRows() - iNumRows));
 		sbarPos.y = upArrow.y + arrow.h + (step*iTopItem);
 	}
 	else
 	{
-		sbarSize.h = downArrow.y - upArrow.y - arrow.h - (((m_pModel->GetRows()- iNumRows) * m_scChSize) / 2);
-		sbarPos.y = upArrow.y + arrow.h + (((iTopItem) * m_scChSize)/2);
+		sbarSize.h = downArrow.y - upArrow.y - arrow.h - (((m_pModel->GetRows()- iNumRows) * iScaledRowHeight) / 2);
+		sbarPos.y = upArrow.y + arrow.h + (((iTopItem) * iScaledRowHeight)/2);
 	}
 
 	// draw the arrows base
@@ -745,7 +780,7 @@ void CMenuTable::Draw()
 	UI::Scissor::PushScissor( boxPos, boxSize );
 	y = boxPos.y;
 
-	for( i = iTopItem; i < m_pModel->GetRows() && i < iNumRows + iTopItem; i++, y += m_scChSize )
+	for( i = iTopItem; i < m_pModel->GetRows() && i < iNumRows + iTopItem; i++, y += iScaledRowHeight )
 	{
 		int color = colorBase; // predict state
 		bool forceCol = false;
@@ -756,7 +791,7 @@ void CMenuTable::Draw()
 			color = uiColorDkGrey;
 			forceCol = true;
 		}
-		else if( !(iFlags & QMF_INACTIVE) )
+		else if( !(iFlags & QMF_INACTIVE) && m_pModel->IsRowSelectable( i ))
 		{
 			if( i == iCurItem )
 			{
@@ -771,6 +806,19 @@ void CMenuTable::Draw()
 			{
 				fillColor = uiTableHighlightColor;
 			}
+		}
+
+		if( bModernStyle )
+		{
+			if( m_pModel->IsSectionRow( i ))
+			{
+				fillColor = SourceUIColor( 255, 255, 255, 14 );
+				color = SourceUIColor( 255, 255, 255, 245 );
+			}
+			else if( !fillColor && ( i & 1 ))
+				fillColor = SourceUIColor( 255, 255, 255, 5 );
+			UI_FillRect( boxPos.x, y + iScaledRowHeight - Q_max( 1, (int)uiStatic.scaleY ),
+				boxSize.w, Q_max( 1, (int)uiStatic.scaleY ), SourceUIColor( 255, 255, 255, 24 ) );
 		}
 
 		DrawLine( Point( boxPos.x, y ), i, color, forceCol, fillColor );

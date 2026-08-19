@@ -303,6 +303,12 @@ public:
 	}
 	bool IsCellTextWrapped( int line, int column ) override { return IsUsable( line ); }
 	bool IsUsable( int line ) const { return line >= 0 && line < m_rows && commands[line][0] != 0; }
+	bool IsSectionRow( int line ) const override { return line >= 0 && line < m_rows && !commands[line][0]; }
+	bool IsRowSelectable( int line ) const override { return IsUsable( line ); }
+	unsigned int GetAlignmentForColumn( int column ) const override
+	{
+		return column == 0 ? QM_LEFT : QM_CENTER;
+	}
 
 	char names[MAX_SOURCE_KEYS][64];
 	char commands[MAX_SOURCE_KEYS][64];
@@ -374,6 +380,8 @@ void CSourceControlsWindow::_Init()
 	m_keys.SetupColumn( 0, "ACTION", 0.54f );
 	m_keys.SetupColumn( 1, "KEY", 0.23f );
 	m_keys.SetupColumn( 2, "ALTERNATE", 0.23f );
+	m_keys.SetModernStyle( true, 38 );
+	m_keys.bShowScrollBar = false;
 	m_keys.iBackgroundColor = SourceUIColor( 5, 5, 6, 180 );
 	m_keys.iHeaderColor = SourceUIColor( 255, 255, 255, 22 );
 	AddItem( m_keys );
@@ -411,6 +419,7 @@ void CSourceControlsWindow::_VidInit()
 {
 	CenterWindow();
 	m_model->Update();
+	m_keys.SetCurrentIndex( m_keys.GetCurrentIndex() );
 	m_invert.SetChecked( EngFuncs::GetCvarFloat( "m_pitch" ) < 0.0f );
 }
 
