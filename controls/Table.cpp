@@ -92,7 +92,7 @@ void CMenuTable::VidInit()
 	flFixedSumm *= uiStatic.scaleX;
 
 	// at first, determine header height
-	headerSize.h = bModernStyle ? Q_max( iScaledRowHeight, (int)( 38.0f * uiStatic.scaleY )) : m_scChSize * HEADER_HEIGHT_FRAC;
+	headerSize.h = bModernStyle ? Q_max( iScaledRowHeight, (int)( 30.0f * uiStatic.scaleY )) : m_scChSize * HEADER_HEIGHT_FRAC;
 
 	// then determine arrow position and sizes
 	if( bShowScrollBar )
@@ -533,6 +533,19 @@ void CMenuTable::DrawLine( Point p, int line, uint textColor, bool forceCol, uin
 		UI_FillRect( p, sz, fillColor );
 	}
 
+	if( bModernStyle && m_pModel->IsSectionRow( line ))
+	{
+		const char *label = m_pModel->GetCellText( line, 0 );
+		if( label && label[0] )
+		{
+			uint textflags = ETF_FORCECOL;
+			if( iFlags & QMF_DROPSHADOW ) textflags |= ETF_SHADOW;
+			UI_DrawString( font, p, Size( boxSize.w, iScaledRowHeight ), label,
+				textColor, m_scChSize, QM_CENTER, textflags );
+		}
+		return;
+	}
+
 	for( i = 0; i < m_pModel->GetColumns(); i++, p.x += sz.w )
 	{
 		uint textflags = 0;
@@ -675,9 +688,8 @@ void CMenuTable::Draw()
 
 	if( bModernStyle )
 	{
-		UI_FillRect( m_scPos, headerSize, SourceUIColor( 255, 255, 255, 18 ) );
 		UI_FillRect( m_scPos.x, m_scPos.y + headerSize.h - Q_max( 1, (int)uiStatic.scaleY ),
-			headerSize.w, Q_max( 1, (int)uiStatic.scaleY ), SourceUIColor( 255, 255, 255, 78 ) );
+			headerSize.w, Q_max( 1, (int)uiStatic.scaleY ), SourceUIColor( 255, 255, 255, 42 ) );
 	}
 	if( bModernStyle )
 		DrawLine( m_scPos, szHeaderTexts, columns, SourceUIColor( 225, 225, 221, 235 ), true );
@@ -812,13 +824,11 @@ void CMenuTable::Draw()
 		{
 			if( m_pModel->IsSectionRow( i ))
 			{
-				fillColor = SourceUIColor( 255, 255, 255, 14 );
-				color = SourceUIColor( 255, 255, 255, 245 );
+				fillColor = 0;
+				color = SourceUIColor( 225, 225, 221, 235 );
 			}
-			else if( !fillColor && ( i & 1 ))
-				fillColor = SourceUIColor( 255, 255, 255, 5 );
 			UI_FillRect( boxPos.x, y + iScaledRowHeight - Q_max( 1, (int)uiStatic.scaleY ),
-				boxSize.w, Q_max( 1, (int)uiStatic.scaleY ), SourceUIColor( 255, 255, 255, 24 ) );
+				boxSize.w, Q_max( 1, (int)uiStatic.scaleY ), SourceUIColor( 255, 255, 255, 14 ) );
 		}
 
 		DrawLine( Point( boxPos.x, y ), i, color, forceCol, fillColor );

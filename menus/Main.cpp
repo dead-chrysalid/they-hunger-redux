@@ -85,7 +85,9 @@ void CMenuMain::Layout( bool connected )
 	m_connected = connected;
 	m_panelWidth = 320;
 	m_panelX = Q_max( 72, (int)( uiStatic.width * 0.15f ) );
-	m_panelY = connected ? 270 : 300;
+	// Keep the logo and its menu block together, but let the composition sit
+	// lower in the frame than the first pass of the redesign.
+	m_panelY = connected ? 308 : 338;
 
 	const int rowHeight = 39;
 	const int rowGap = 1;
@@ -200,7 +202,9 @@ void CMenuMain::Draw()
 	rt_isdrawing_main = true;
 #endif
 
-	const bool modalOpen = WindowStack()->Current() != this;
+	// Count closing windows as modal too so blur does not pop off before their
+	// fade-out has completed.
+	const bool modalOpen = WindowStack()->Count() > 1;
 	EngFuncs::CvarSetValue( "_rt_menu_blur", connected || modalOpen ? 1.0f : 0.0f );
 #if XASH_RAYTRACING
 	if( modalOpen )

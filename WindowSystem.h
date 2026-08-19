@@ -33,7 +33,7 @@ public:
 	CMenuBaseWindow *Current() const { return stack.IsValidIndex( active ) ? stack[active] : NULL; }
 
 	bool IsActive( void ) { return !stack.IsEmpty(); }
-	int  Count( void ) { return stack.Count(); }
+	int  Count( void ) const { return stack.Count(); }
 	void Clean( void )
 	{
 		stack.RemoveAll();

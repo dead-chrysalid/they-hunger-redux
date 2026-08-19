@@ -358,6 +358,20 @@ void CSourceKeysModel::Update()
 		if( !separator ) Q_strncpy( commands[m_rows], token, sizeof( commands[m_rows] ) );
 		cursor = EngFuncs::COM_ParseFile( cursor, token, sizeof( token ) );
 		if( !cursor ) break;
+		if( separator )
+		{
+			bool legacyRule = token[0] != 0;
+			for( const char *c = token; *c; ++c )
+			{
+				if( *c != '=' && *c != '-' )
+				{
+					legacyRule = false;
+					break;
+				}
+			}
+			if( legacyRule )
+				continue;
+		}
 		Q_strncpy( names[m_rows], token[0] == '#' ? L( token ) : token, sizeof( names[m_rows] ) );
 		if( !separator )
 		{
@@ -380,7 +394,7 @@ void CSourceControlsWindow::_Init()
 	m_keys.SetupColumn( 0, "ACTION", 0.54f );
 	m_keys.SetupColumn( 1, "KEY", 0.23f );
 	m_keys.SetupColumn( 2, "ALTERNATE", 0.23f );
-	m_keys.SetModernStyle( true, 38 );
+	m_keys.SetModernStyle( true, 29 );
 	m_keys.bShowScrollBar = false;
 	m_keys.iBackgroundColor = SourceUIColor( 5, 5, 6, 180 );
 	m_keys.iHeaderColor = SourceUIColor( 255, 255, 255, 22 );
@@ -547,14 +561,36 @@ void CSourceAudioWindow::_Init()
 class CSourceModSettingsWindow : public CSourceWindow
 {
 public:
-	CSourceModSettingsWindow() : CSourceWindow( "CSourceModSettingsWindow" ) {}
+	CSourceModSettingsWindow() : CSourceWindow( "CSourceModSettingsWindow" ), m_refreshValues( true ) {}
+	void Show() override;
+	void Draw() override;
 private:
 	void _Init() override;
 	CSourceCheckBox m_viewBob, m_weaponSway, m_recoil, m_meleeFx, m_autoSwitch, m_fastSwitch;
 	CSourceCheckBox m_requireUse, m_prompt, m_outlines;
 	CSourceCheckBox m_hitMarkers, m_killFx, m_killSound, m_killVignette;
 	CSourceSlider m_recoilScale, m_outlineRadius;
+	bool m_refreshValues;
 };
+
+void CSourceModSettingsWindow::Show()
+{
+	// MainUI can be brought up in the same startup command buffer that restores
+	// archived and authored cvars. Refresh once on the first rendered frame so
+	// the title menu cannot retain the controls' construction-time defaults.
+	m_refreshValues = true;
+	CSourceWindow::Show();
+}
+
+void CSourceModSettingsWindow::Draw()
+{
+	if( m_refreshValues )
+	{
+		Reload();
+		m_refreshValues = false;
+	}
+	CSourceWindow::Draw();
+}
 
 void CSourceModSettingsWindow::_Init()
 {
