@@ -459,7 +459,7 @@ static CBaseEntity *BuildInteractionState( CBasePlayer *player,
 	if( sv_interact_enabled.value <= 0.0f || !player->IsAlive() || player->IsObserver() )
 		return NULL;
 
-	const float outlineRadius = Q_max( 0.0f, sv_interact_outline_radius.value );
+	const float outlineRadius = Q_max( 0.0f, sv_interact_outline_radius->value );
 	const BOOL includeEnemies = sv_interact_outline_enemies.value > 0.0f;
 	const BOOL includeFriendlies = sv_interact_outline_friendlies.value > 0.0f;
 	const float actorRadius = includeEnemies || includeFriendlies
@@ -640,7 +640,7 @@ void CBasePlayer::UpdateInteractionCandidates( BOOL fForce )
 		WRITE_BYTE( INTERACTION_MESSAGE_VERSION );
 		WRITE_SHORT( selected ? selected->entindex() : 0 );
 		WRITE_BYTE( selected ? selectedKind : INTERACTION_NONE );
-		const float itemZeroDistance = Q_max( 0.0f, sv_interact_outline_radius.value );
+		const float itemZeroDistance = Q_max( 0.0f, sv_interact_outline_radius->value );
 		const float itemFullDistance = Q_max( 0.0f,
 			Q_min( sv_interact_outline_full_opacity_radius.value, itemZeroDistance ) );
 		const float enemyZeroDistance = Q_max( 0.0f, sv_interact_enemy_radius.value );

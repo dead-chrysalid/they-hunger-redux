@@ -61,8 +61,10 @@ cvar_t sv_stamina_sprint_drain_rate = { "sv_stamina_sprint_drain_rate", "60", FC
 cvar_t sv_stamina_sprint_min_speed = { "sv_stamina_sprint_min_speed", "120", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_stamina_sprint_resume_fraction = { "sv_stamina_sprint_resume_fraction", "0.03", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_interact_enabled = { "sv_interact_enabled", "1", FCVAR_SERVER | FCVAR_ARCHIVE };
-cvar_t sv_interact_pickups_require_use = { "sv_interact_pickups_require_use", "1", FCVAR_SERVER | FCVAR_ARCHIVE };
-cvar_t sv_interact_outline_radius = { "sv_interact_outline_radius", "240", FCVAR_SERVER | FCVAR_ARCHIVE };
+static cvar_t sv_interact_pickups_require_use_storage = { "sv_interact_pickups_require_use", "1", FCVAR_SERVER | FCVAR_ARCHIVE };
+static cvar_t sv_interact_outline_radius_storage = { "sv_interact_outline_radius", "240", FCVAR_SERVER | FCVAR_ARCHIVE };
+cvar_t *sv_interact_pickups_require_use = &sv_interact_pickups_require_use_storage;
+cvar_t *sv_interact_outline_radius = &sv_interact_outline_radius_storage;
 cvar_t sv_interact_outline_full_opacity_radius = { "sv_interact_outline_full_opacity_radius", "200", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_interact_use_range = { "sv_interact_use_range", "96", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_interact_aim_dot = { "sv_interact_aim_dot", "0.55", FCVAR_SERVER | FCVAR_ARCHIVE };
@@ -550,8 +552,14 @@ void GameDLLInit( void )
 	CVAR_REGISTER( &sv_stamina_sprint_min_speed );
 	CVAR_REGISTER( &sv_stamina_sprint_resume_fraction );
 	CVAR_REGISTER( &sv_interact_enabled );
-	CVAR_REGISTER( &sv_interact_pickups_require_use );
-	CVAR_REGISTER( &sv_interact_outline_radius );
+	if( cvar_t *existing = CVAR_GET_POINTER( sv_interact_pickups_require_use_storage.name ))
+		sv_interact_pickups_require_use = existing;
+	else
+		CVAR_REGISTER( &sv_interact_pickups_require_use_storage );
+	if( cvar_t *existing = CVAR_GET_POINTER( sv_interact_outline_radius_storage.name ))
+		sv_interact_outline_radius = existing;
+	else
+		CVAR_REGISTER( &sv_interact_outline_radius_storage );
 	CVAR_REGISTER( &sv_interact_outline_full_opacity_radius );
 	CVAR_REGISTER( &sv_interact_use_range );
 	CVAR_REGISTER( &sv_interact_aim_dot );
