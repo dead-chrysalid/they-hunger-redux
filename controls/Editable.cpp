@@ -15,7 +15,7 @@ GNU General Public License for more details.
 
 #include "Editable.h"
 
-CMenuEditable::CMenuEditable() : BaseClass(),
+CMenuEditable::CMenuEditable() : BaseClass(), bUpdateImmediately( false ),
 	m_szCvarName(), m_eType(), m_bForceUpdate( false ),
 	m_flValue(), m_flOriginalValue()
 {
@@ -72,14 +72,20 @@ void CMenuEditable::SetOriginalString( const char *psz )
 	Q_strncpy( m_szOriginalString, m_szString, CS_SIZE );
 	m_szOriginalString[CS_SIZE-1] = 0;
 
+	const bool updateImmediately = bUpdateImmediately;
+	bUpdateImmediately = false;
 	SetCvarString( m_szOriginalString );
+	bUpdateImmediately = updateImmediately;
 }
 
 void CMenuEditable::SetOriginalValue( float val )
 {
 	m_flValue =	m_flOriginalValue = val;
 
+	const bool updateImmediately = bUpdateImmediately;
+	bUpdateImmediately = false;
 	SetCvarValue( m_flOriginalValue );
+	bUpdateImmediately = updateImmediately;
 }
 
 void CMenuEditable::UpdateCvar()
