@@ -87,7 +87,7 @@ void CMenuMain::Layout( bool connected )
 	m_panelX = Q_max( 72, (int)( uiStatic.width * 0.15f ) );
 	// Keep the logo and its menu block together, but let the composition sit
 	// lower in the frame than the first pass of the redesign.
-	m_panelY = connected ? 308 : 338;
+	m_panelY = connected ? 346 : 376;
 
 	const int rowHeight = 39;
 	const int rowGap = 1;

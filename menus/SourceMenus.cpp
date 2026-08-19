@@ -561,8 +561,7 @@ void CSourceAudioWindow::_Init()
 class CSourceModSettingsWindow : public CSourceWindow
 {
 public:
-	CSourceModSettingsWindow() : CSourceWindow( "CSourceModSettingsWindow" ), m_refreshValues( true ) {}
-	void Show() override;
+	CSourceModSettingsWindow() : CSourceWindow( "CSourceModSettingsWindow" ) {}
 	void Draw() override;
 private:
 	void _Init() override;
@@ -570,25 +569,14 @@ private:
 	CSourceCheckBox m_requireUse, m_prompt, m_outlines;
 	CSourceCheckBox m_hitMarkers, m_killFx, m_killSound, m_killVignette;
 	CSourceSlider m_recoilScale, m_outlineRadius;
-	bool m_refreshValues;
 };
-
-void CSourceModSettingsWindow::Show()
-{
-	// MainUI can be brought up in the same startup command buffer that restores
-	// archived and authored cvars. Refresh once on the first rendered frame so
-	// the title menu cannot retain the controls' construction-time defaults.
-	m_refreshValues = true;
-	CSourceWindow::Show();
-}
 
 void CSourceModSettingsWindow::Draw()
 {
-	if( m_refreshValues )
-	{
-		Reload();
-		m_refreshValues = false;
-	}
+	// These settings span engine, client-DLL and server-DLL cvar owners. Keep
+	// the controls synchronized while visible so loading or unloading a game
+	// cannot leave the title window showing a stale construction-time value.
+	Reload();
 	CSourceWindow::Draw();
 }
 

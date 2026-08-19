@@ -629,6 +629,15 @@ void CSourceWindow::AddChrome()
 	AddItem( m_close );
 }
 
+void CSourceWindow::VidInit()
+{
+	// Every Source window is positioned in virtual screen coordinates. Rebuild
+	// that origin whenever the video mode changes; otherwise windows that were
+	// first opened at the old resolution retain its center until a restart.
+	CenterWindow();
+	CMenuBaseWindow::VidInit();
+}
+
 void CSourceWindow::Draw()
 {
 #if XASH_RAYTRACING

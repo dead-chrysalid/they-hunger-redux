@@ -148,6 +148,7 @@ public:
 	void Configure( const char *title, int width, int height );
 	void CenterWindow();
 	void AddChrome();
+	void VidInit() override;
 	void Draw() override;
 	bool MouseMove( int x, int y ) override;
 	bool KeyDown( int key ) override;
