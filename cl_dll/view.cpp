@@ -497,6 +497,19 @@ static float V_GetPositiveCvarFloat( const cvar_t *pCvar, float flDefault )
 	return V_MaxFloat( V_GetCvarFloatDefault( pCvar, flDefault ), 0.0f );
 }
 
+static float V_GetCvarFloatDefaultByName( const char *pszName, float flDefault )
+{
+	// Recoil cvars are shared with the server DLL. That DLL may be unloaded
+	// between leaving a game and loading a save, so never retain its cvar
+	// addresses across frames.
+	return V_GetCvarFloatDefault( gEngfuncs.pfnGetCvarPointer( pszName ), flDefault );
+}
+
+static float V_GetPositiveCvarFloatByName( const char *pszName, float flDefault )
+{
+	return V_MaxFloat( V_GetCvarFloatDefaultByName( pszName, flDefault ), 0.0f );
+}
+
 static void V_RegisterWeaponRecoilCvar( cvar_t **ppCvar, char *pszName, int iNameSize, char *pszDefault, int iDefaultSize,
 	const char *pszWeaponName, const char *pszValueName, float flDefaultValue )
 {
@@ -567,13 +580,13 @@ static WeaponRecoilTuning V_GetWeaponRecoilTuningFromCvars( int iWeaponId )
 	if( !pCvars )
 		return tuning;
 
-	tuning.pitch = V_GetPositiveCvarFloat( pCvars->pitch, tuning.pitch );
-	tuning.pitchRandom = V_GetPositiveCvarFloat( pCvars->pitchRandom, tuning.pitchRandom );
-	tuning.yawMin = V_GetCvarFloatDefault( pCvars->yawMin, tuning.yawMin );
-	tuning.yawMax = V_GetCvarFloatDefault( pCvars->yawMax, tuning.yawMax );
-	tuning.attackTime = V_GetPositiveCvarFloat( pCvars->attack, tuning.attackTime );
-	tuning.returnRate = V_GetPositiveCvarFloat( pCvars->returnRate, tuning.returnRate );
-	tuning.maxPitch = V_GetPositiveCvarFloat( pCvars->maxPitch, tuning.maxPitch );
+	tuning.pitch = V_GetPositiveCvarFloatByName( pCvars->pitchName, tuning.pitch );
+	tuning.pitchRandom = V_GetPositiveCvarFloatByName( pCvars->pitchRandomName, tuning.pitchRandom );
+	tuning.yawMin = V_GetCvarFloatDefaultByName( pCvars->yawMinName, tuning.yawMin );
+	tuning.yawMax = V_GetCvarFloatDefaultByName( pCvars->yawMaxName, tuning.yawMax );
+	tuning.attackTime = V_GetPositiveCvarFloatByName( pCvars->attackName, tuning.attackTime );
+	tuning.returnRate = V_GetPositiveCvarFloatByName( pCvars->returnName, tuning.returnRate );
+	tuning.maxPitch = V_GetPositiveCvarFloatByName( pCvars->maxPitchName, tuning.maxPitch );
 
 	if( tuning.yawMin > tuning.yawMax )
 	{
@@ -642,21 +655,21 @@ static void V_ApplyQueuedWeaponRecoil( float frametime )
 
 void V_ApplyWeaponRecoilKick( int iWeaponId, float flEventScale, unsigned int iRandomSeed )
 {
-	if( cl_recoil_enabled && cl_recoil_enabled->value <= 0.0f )
+	if( V_GetCvarFloatDefaultByName( "cl_recoil_enabled", 1.0f ) <= 0.0f )
 		return;
 
 	WeaponRecoilTuning tuning = V_GetWeaponRecoilTuningFromCvars( iWeaponId );
 	if( !( tuning.flags & WEAPON_RECOIL_ENABLED ) )
 		return;
 
-	const float flGlobalScale = V_GetPositiveCvarFloat( cl_recoil_scale, 1.0f );
+	const float flGlobalScale = V_GetPositiveCvarFloatByName( "cl_recoil_scale", 1.0f );
 	if( flGlobalScale <= 0.0f || flEventScale <= 0.0f )
 		return;
 
 	const float flScaledKick = flGlobalScale * flEventScale;
 	const float flPitch = ( tuning.pitch + V_RandomFloatRange( 0.0f, tuning.pitchRandom, iRandomSeed, 17 ) ) * flScaledKick;
 	const float flYaw = V_RandomFloatRange( tuning.yawMin, tuning.yawMax, iRandomSeed, 29 ) * flScaledKick;
-	const float flAttackScale = V_GetPositiveCvarFloat( cl_recoil_attack_scale, 1.0f );
+	const float flAttackScale = V_GetPositiveCvarFloatByName( "cl_recoil_attack_scale", 1.0f );
 	const float flAttackTime = tuning.attackTime * flAttackScale;
 
 	g_ev_recoilpending[0] -= flPitch;
@@ -2465,7 +2478,7 @@ void V_DropPunchAngle( float frametime, float *ev_punchangle )
 
 	len = VectorNormalize( ev_punchangle );
 	// Smoothly ease back to neutral after weapon kick.
-	len -= ( g_flRecoilReturnRate * V_GetPositiveCvarFloat( cl_recoil_return_scale, 1.0f ) + len * 0.25f ) * (float)frametime;
+	len -= ( g_flRecoilReturnRate * V_GetPositiveCvarFloatByName( "cl_recoil_return_scale", 1.0f ) + len * 0.25f ) * (float)frametime;
 	len = Q_max( len, 0.0f );
 	VectorScale( ev_punchangle, len, ev_punchangle );
 }
