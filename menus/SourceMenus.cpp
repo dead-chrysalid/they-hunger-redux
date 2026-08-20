@@ -282,7 +282,6 @@ private:
 	CSourceCheckBox m_invert;
 	CSourceCheckBox m_rawInput;
 	CSourceCheckBox m_mouseFilter;
-	CSourceCheckBox m_crosshair;
 	CSourceCheckBox m_autoAim;
 	bool m_binding;
 };
@@ -406,10 +405,10 @@ void CSourceControlsWindow::_Init()
 	m_sensitivity.SetRect( 752, 92, 330, 56 );
 	AddItem( m_sensitivity );
 
-	CSourceCheckBox *checks[] = { &m_invert, &m_rawInput, &m_mouseFilter, &m_crosshair, &m_autoAim };
-	const char *names[] = { "INVERT MOUSE", "RAW MOUSE INPUT", "MOUSE FILTER", "CROSSHAIR", "AUTO AIM" };
-	const char *cvars[] = { NULL, "m_rawinput", "m_filter", "crosshair", "sv_aim" };
-	for( int i = 0; i < 5; ++i )
+	CSourceCheckBox *checks[] = { &m_invert, &m_rawInput, &m_mouseFilter, &m_autoAim };
+	const char *names[] = { "INVERT MOUSE", "RAW MOUSE INPUT", "MOUSE FILTER", "AUTO AIM" };
+	const char *cvars[] = { NULL, "m_rawinput", "m_filter", "sv_aim" };
+	for( int i = 0; i < 4; ++i )
 	{
 		checks[i]->SetNameAndStatus( names[i], "" );
 		if( cvars[i] ) checks[i]->LinkCvar( cvars[i] );
@@ -565,7 +564,7 @@ public:
 	void Draw() override;
 private:
 	void _Init() override;
-	CSourceCheckBox m_viewBob, m_weaponSway, m_recoil, m_meleeFx, m_autoSwitch, m_fastSwitch;
+	CSourceCheckBox m_viewBob, m_weaponSway, m_recoil, m_meleeFx, m_autoSwitch, m_fastSwitch, m_crosshair;
 	CSourceCheckBox m_requireUse, m_prompt, m_outlines;
 	CSourceCheckBox m_hitMarkers, m_killFx, m_killSound, m_killVignette;
 	CSourceSlider m_recoilScale, m_outlineRadius;
@@ -584,10 +583,10 @@ void CSourceModSettingsWindow::_Init()
 {
 	Configure( "MOD SETTINGS", 1080, 690 );
 	AddChrome();
-	CSourceCheckBox *left[] = { &m_viewBob, &m_weaponSway, &m_recoil, &m_meleeFx, &m_autoSwitch, &m_fastSwitch };
-	const char *leftNames[] = { "VIEW BOB", "WEAPON SWAY", "WEAPON RECOIL", "MELEE CAMERA EFFECTS", "AUTO-SWITCH WEAPONS", "FAST WEAPON SWITCH" };
-	const char *leftCvars[] = { "cl_viewbob", "cl_viewmodel_sway", "cl_recoil_enabled", "cl_melee_fx_enabled", "cl_autowepswitch", "hud_fastswitch" };
-	for( int i = 0; i < 6; ++i )
+	CSourceCheckBox *left[] = { &m_viewBob, &m_weaponSway, &m_recoil, &m_meleeFx, &m_autoSwitch, &m_fastSwitch, &m_crosshair };
+	const char *leftNames[] = { "VIEW BOB", "WEAPON SWAY", "WEAPON RECOIL", "MELEE CAMERA EFFECTS", "AUTO-SWITCH WEAPONS", "FAST WEAPON SWITCH", "CROSSHAIR" };
+	const char *leftCvars[] = { "cl_viewbob", "cl_viewmodel_sway", "cl_recoil_enabled", "cl_melee_fx_enabled", "cl_autowepswitch", "hud_fastswitch", "crosshair" };
+	for( int i = 0; i < 7; ++i )
 	{
 		left[i]->SetNameAndStatus( leftNames[i], "" ); left[i]->LinkCvar( leftCvars[i] );
 		left[i]->SetCoord( 38, 88 + i * 55 ); AddItem( *left[i] );
