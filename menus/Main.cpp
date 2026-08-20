@@ -205,7 +205,9 @@ void CMenuMain::Draw()
 	// Keep blur active through child-window closing animations, while ignoring
 	// hidden/stale stack entries left by unrelated menus.
 	const bool modalOpen = WindowStack()->HasVisibleNonRootWindow();
-	EngFuncs::CvarSetValue( "_rt_menu_blur", connected || modalOpen ? 1.0f : 0.0f );
+	const bool consoleOpen = EngFuncs::GetCvarFloat( "_rt_console_active" ) > 0.5f;
+	EngFuncs::CvarSetValue( "_rt_menu_blur",
+		connected || modalOpen || consoleOpen ? 1.0f : 0.0f );
 	if( !connected )
 		SourceUIDrawImageCover( m_wallpaper );
 

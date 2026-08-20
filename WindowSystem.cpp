@@ -87,12 +87,12 @@ bool CWindowStack::HasVisibleNonRootWindow( void ) const
 
 #if XASH_RAYTRACING
 static void UI_SelectWindowCompositeLayer( const CMenuBaseWindow *window,
-	bool modalVisible )
+	bool modalVisible, bool consoleVisible )
 {
-	// Root UI belongs below the menu blur only while a child window is visible.
-	// Otherwise the root itself—and every active/animating child—stays sharp.
+	// A child window blurs only the root beneath it. The engine console is the
+	// topmost modal and blurs every MainUI window beneath the console panel.
 	EngFuncs::CvarSetValue( "_rt_menu_overlay",
-		modalVisible && window->IsRoot() ? 0.0f : 1.0f );
+		consoleVisible || ( modalVisible && window->IsRoot() ) ? 0.0f : 1.0f );
 }
 #endif
 
@@ -184,13 +184,16 @@ void CWindowStack::Update( )
 		stack.Remove( removeList[j] );
 	}
 	const bool modalVisible = HasVisibleNonRootWindow();
+#if XASH_RAYTRACING
+	const bool consoleVisible = EngFuncs::GetCvarFloat( "_rt_console_active" ) > 0.5f;
+#endif
 
 	FOR_EACH_VEC_BACK( drawList, k )
 	{
 		CMenuBaseWindow *window = drawList[k];
 
 #if XASH_RAYTRACING
-		UI_SelectWindowCompositeLayer( window, modalVisible );
+		UI_SelectWindowCompositeLayer( window, modalVisible, consoleVisible );
 #endif
 
 		if( window->eTransitionType > CMenuBaseWindow::ANIM_CLOSING )
@@ -209,7 +212,7 @@ void CWindowStack::Update( )
 			if( window->eTransitionType == CMenuBaseWindow::ANIM_CLOSING )
 			{
 #if XASH_RAYTRACING
-				UI_SelectWindowCompositeLayer( window, modalVisible );
+				UI_SelectWindowCompositeLayer( window, modalVisible, consoleVisible );
 #endif
 				if( window->DrawAnimation( ) )
 					window->DisableTransition();
