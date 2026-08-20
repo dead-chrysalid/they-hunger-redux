@@ -202,27 +202,15 @@ void CMenuMain::Draw()
 	rt_isdrawing_main = true;
 #endif
 
-	// Count closing windows as modal too so blur does not pop off before their
-	// fade-out has completed.
-	const bool modalOpen = WindowStack()->Count() > 1;
+	// Keep blur active through child-window closing animations, while ignoring
+	// hidden/stale stack entries left by unrelated menus.
+	const bool modalOpen = WindowStack()->HasVisibleNonRootWindow();
 	EngFuncs::CvarSetValue( "_rt_menu_blur", connected || modalOpen ? 1.0f : 0.0f );
-#if XASH_RAYTRACING
-	// Keep the wallpaper and root menu below the blur pass every frame. A
-	// Source window can become active later in this draw and enable blur even
-	// while the stack is transitioning, so conditioning this layer assignment
-	// on the current stack count causes intermittent unblurred title menus.
-	EngFuncs::CvarSetValue( "_rt_menu_overlay", 0.0f );
-#endif
 	if( !connected )
 		SourceUIDrawImageCover( m_wallpaper );
 
 	UpdateSkull();
-	// The engine normally tags MainUI as the sharp overlay. For modal windows,
-	// wallpaper and root controls were temporarily put below the Gaussian pass.
 	DrawRootLayer( 0, 0, 1.0f );
-#if XASH_RAYTRACING
-	EngFuncs::CvarSetValue( "_rt_menu_overlay", 1.0f );
-#endif
 	m_lastDrawTime = uiStatic.realTime;
 
 #if XASH_RAYTRACING

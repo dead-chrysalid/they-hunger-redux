@@ -73,6 +73,29 @@ bool CWindowStack::IsVisible( const CMenuBaseWindow *menu ) const
 	return true;
 }
 
+bool CWindowStack::HasVisibleNonRootWindow( void ) const
+{
+	FOR_EACH_LL( stack, i )
+	{
+		CMenuBaseWindow *window = stack[i];
+		if( window && !window->IsRoot() && IsVisible( window ) )
+			return true;
+	}
+
+	return false;
+}
+
+#if XASH_RAYTRACING
+static void UI_SelectWindowCompositeLayer( const CMenuBaseWindow *window,
+	bool modalVisible )
+{
+	// Root UI belongs below the menu blur only while a child window is visible.
+	// Otherwise the root itself—and every active/animating child—stays sharp.
+	EngFuncs::CvarSetValue( "_rt_menu_overlay",
+		modalVisible && window->IsRoot() ? 0.0f : 1.0f );
+}
+#endif
+
 void CWindowStack::Update( )
 {
 	if( !IsActive() )
@@ -81,6 +104,7 @@ void CWindowStack::Update( )
 	CUtlVector<CMenuBaseWindow *> drawList( 16 );
 	CUtlVector<int> removeList( 16 );
 
+	const bool hadVisibleModal = HasVisibleNonRootWindow();
 	bool stop = Current()->IsMaximized();
 
 	// always add current window
@@ -119,6 +143,11 @@ void CWindowStack::Update( )
 		if( stack[i]->IsMaximized() )
 		{
 			stop = true;
+			// Source windows use a translucent full-screen veil, so their root must
+			// still be submitted this frame as blur-eligible geometry. The legacy
+			// stack normally omits an underlying maximized window entirely.
+			if( hadVisibleModal && stack[i]->IsRoot() )
+				drawList.AddToTail( stack[i] );
 		}
 		else
 		{
@@ -154,10 +183,15 @@ void CWindowStack::Update( )
 	{
 		stack.Remove( removeList[j] );
 	}
+	const bool modalVisible = HasVisibleNonRootWindow();
 
 	FOR_EACH_VEC_BACK( drawList, k )
 	{
 		CMenuBaseWindow *window = drawList[k];
+
+#if XASH_RAYTRACING
+		UI_SelectWindowCompositeLayer( window, modalVisible );
+#endif
 
 		if( window->eTransitionType > CMenuBaseWindow::ANIM_CLOSING )
 		{
@@ -174,11 +208,19 @@ void CWindowStack::Update( )
 
 			if( window->eTransitionType == CMenuBaseWindow::ANIM_CLOSING )
 			{
+#if XASH_RAYTRACING
+				UI_SelectWindowCompositeLayer( window, modalVisible );
+#endif
 				if( window->DrawAnimation( ) )
 					window->DisableTransition();
 			}
 		}
 	}
+
+#if XASH_RAYTRACING
+	// Keep subsequent cursor/debug UI in the sharp layer.
+	EngFuncs::CvarSetValue( "_rt_menu_overlay", 1.0f );
+#endif
 
 	if( ui_show_window_stack && ui_show_window_stack->value )
 	{

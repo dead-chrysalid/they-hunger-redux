@@ -641,11 +641,9 @@ void CSourceWindow::VidInit()
 void CSourceWindow::Draw()
 {
 #if XASH_RAYTRACING
-	// The active Source window owns the sharp overlay and its obscured content
-	// owns the blur. Assert both every frame instead of relying on the root menu
-	// to remain the sole owner while consoles and window transitions coexist.
+	// Child windows keep the background blur active. WindowSystem owns the
+	// per-window sharp/blur layer selection so transitions cannot invert it.
 	EngFuncs::CvarSetValue( "_rt_menu_blur", 1.0f );
-	EngFuncs::CvarSetValue( "_rt_menu_overlay", 1.0f );
 #endif
 	UI_FillRect( 0, 0, ScreenWidth, ScreenHeight, SourceUIColor( 0, 0, 0, 116 ) );
 	SourceUIDrawPanel( m_scPos, m_scSize, 225 );
