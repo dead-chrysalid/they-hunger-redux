@@ -1818,8 +1818,7 @@ void CHudAmmo::NotifyWeaponFired( int iWeaponId, float flPreShotSpread, float fl
 
 void CHudAmmo::DrawCrosshairOverlay( void )
 {
-	if( CVAR_GET_FLOAT( "crosshair" ) <= 0.0f ||
-		( gHUD.m_iHideHUDDisplay & ( HIDEHUD_WEAPONS | HIDEHUD_ALL ) ) || !m_pWeapon )
+	if( ( gHUD.m_iHideHUDDisplay & ( HIDEHUD_WEAPONS | HIDEHUD_ALL ) ) || !m_pWeapon )
 	{
 		CrosshairClearEngineOverlay();
 		return;
@@ -1832,6 +1831,11 @@ void CHudAmmo::DrawCrosshairOverlay( void )
 		CrosshairDrawScopeOverlay( m_pWeapon );
 		return;
 	}
+
+	// The crosshair setting controls only the hip-fire spread indicator.
+	// Scoped weapon overlays remain visible while aiming down sights.
+	if( CVAR_GET_FLOAT( "crosshair" ) <= 0.0f )
+		return;
 
 	if( CrosshairWeaponUsesDynamicSpread( m_pWeapon->iId ) )
 	{
