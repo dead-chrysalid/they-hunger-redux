@@ -1818,7 +1818,8 @@ void CHudAmmo::NotifyWeaponFired( int iWeaponId, float flPreShotSpread, float fl
 
 void CHudAmmo::DrawCrosshairOverlay( void )
 {
-	if( ( gHUD.m_iHideHUDDisplay & ( HIDEHUD_WEAPONS | HIDEHUD_ALL ) ) || !m_pWeapon )
+	if( CVAR_GET_FLOAT( "crosshair" ) <= 0.0f ||
+		( gHUD.m_iHideHUDDisplay & ( HIDEHUD_WEAPONS | HIDEHUD_ALL ) ) || !m_pWeapon )
 	{
 		CrosshairClearEngineOverlay();
 		return;
