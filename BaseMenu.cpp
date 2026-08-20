@@ -787,6 +787,12 @@ void UI_MouseMove( int x, int y )
 	if( !clientActive && !menuActive )
 		return;
 
+	// The Source console is composited over an intentionally active menu so the
+	// menu remains visible beneath its blur. Do not let that retained menu track
+	// the console cursor and change its hover/selection state behind the overlay.
+	if( menuActive && EngFuncs::GetCvarFloat( "_rt_console_active" ) > 0.5f )
+		return;
+
 	if( uiStatic.cursorX == x && uiStatic.cursorY == y )
 		return;
 
