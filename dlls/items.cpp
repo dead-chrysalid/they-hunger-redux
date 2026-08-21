@@ -114,7 +114,7 @@ void CItem::ItemTouch( CBaseEntity *pOther )
 	}
 
 	CBasePlayer *pPlayer = (CBasePlayer *)pOther;
-	if( sv_interact_enabled.value > 0.0f && sv_interact_pickups_require_use.value > 0.0f &&
+	if( sv_interact_enabled.value > 0.0f && sv_interact_pickups_require_use->value > 0.0f &&
 		RequiresInteractionPickupUse( pPlayer ) &&
 		!pPlayer->IsInteractionPickupAuthorized() )
 	{

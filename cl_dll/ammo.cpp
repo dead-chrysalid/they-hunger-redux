@@ -219,9 +219,17 @@ static float CrosshairGetCvarFloatDefault( const cvar_t *pCvar, float flDefault 
 	return pCvar ? pCvar->value : flDefault;
 }
 
-static float CrosshairGetPositiveCvarFloat( const cvar_t *pCvar, float flDefault )
+static float CrosshairGetCvarFloatDefaultByName( const char *pszName, float flDefault )
 {
-	return WeaponSpreadMax( CrosshairGetCvarFloatDefault( pCvar, flDefault ), 0.0f );
+	// Spread cvars are also registered by the server DLL. Resolve them for
+	// each read so a save/load transition cannot leave client-side pointers
+	// aimed into an unloaded server module.
+	return CrosshairGetCvarFloatDefault( gEngfuncs.pfnGetCvarPointer( pszName ), flDefault );
+}
+
+static float CrosshairGetPositiveCvarFloatByName( const char *pszName, float flDefault )
+{
+	return WeaponSpreadMax( CrosshairGetCvarFloatDefaultByName( pszName, flDefault ), 0.0f );
 }
 
 static void CrosshairRegisterWeaponSpreadCvar( cvar_t **ppCvar, char *pszName, int iNameSize, char *pszDefault, int iDefaultSize,
@@ -300,17 +308,17 @@ static WeaponSpreadTuning CrosshairGetWeaponSpreadTuningFromCvars( int iWeaponId
 	if( !pCvars )
 		return tuning;
 
-	tuning.minSpread = CrosshairGetPositiveCvarFloat( pCvars->minSpread, tuning.minSpread );
-	tuning.maxSpread = CrosshairGetPositiveCvarFloat( pCvars->maxSpread, tuning.maxSpread );
-	tuning.focusRate = CrosshairGetPositiveCvarFloat( pCvars->focusRate, tuning.focusRate );
-	tuning.shotSpreadAdd = CrosshairGetPositiveCvarFloat( pCvars->shotSpreadAdd, tuning.shotSpreadAdd );
-	tuning.sprintMaxSpreadAddFraction = CrosshairGetPositiveCvarFloat( pCvars->sprintMaxSpreadAddFraction, tuning.sprintMaxSpreadAddFraction );
-	tuning.ads.minSpreadAdd = CrosshairGetCvarFloatDefault( pCvars->adsMinSpreadAdd, tuning.ads.minSpreadAdd );
-	tuning.ads.maxSpreadAdd = CrosshairGetCvarFloatDefault( pCvars->adsMaxSpreadAdd, tuning.ads.maxSpreadAdd );
-	tuning.ads.focusRateAdd = CrosshairGetCvarFloatDefault( pCvars->adsFocusRateAdd, tuning.ads.focusRateAdd );
-	tuning.ads.shotSpreadAddAdd = CrosshairGetCvarFloatDefault( pCvars->adsShotSpreadAddAdd, tuning.ads.shotSpreadAddAdd );
+	tuning.minSpread = CrosshairGetPositiveCvarFloatByName( pCvars->minName, tuning.minSpread );
+	tuning.maxSpread = CrosshairGetPositiveCvarFloatByName( pCvars->maxName, tuning.maxSpread );
+	tuning.focusRate = CrosshairGetPositiveCvarFloatByName( pCvars->focusName, tuning.focusRate );
+	tuning.shotSpreadAdd = CrosshairGetPositiveCvarFloatByName( pCvars->shotAddName, tuning.shotSpreadAdd );
+	tuning.sprintMaxSpreadAddFraction = CrosshairGetPositiveCvarFloatByName( pCvars->sprintMaxAddFractionName, tuning.sprintMaxSpreadAddFraction );
+	tuning.ads.minSpreadAdd = CrosshairGetCvarFloatDefaultByName( pCvars->adsMinAddName, tuning.ads.minSpreadAdd );
+	tuning.ads.maxSpreadAdd = CrosshairGetCvarFloatDefaultByName( pCvars->adsMaxAddName, tuning.ads.maxSpreadAdd );
+	tuning.ads.focusRateAdd = CrosshairGetCvarFloatDefaultByName( pCvars->adsFocusAddName, tuning.ads.focusRateAdd );
+	tuning.ads.shotSpreadAddAdd = CrosshairGetCvarFloatDefaultByName( pCvars->adsShotAddName, tuning.ads.shotSpreadAddAdd );
 
-	if( CrosshairGetCvarFloatDefault( pCvars->enabled, ( tuning.flags & WEAPON_SPREAD_DYNAMIC_CROSSHAIR ) ? 1.0f : 0.0f ) > 0.0f )
+	if( CrosshairGetCvarFloatDefaultByName( pCvars->enabledName, ( tuning.flags & WEAPON_SPREAD_DYNAMIC_CROSSHAIR ) ? 1.0f : 0.0f ) > 0.0f )
 		tuning.flags |= WEAPON_SPREAD_DYNAMIC_CROSSHAIR;
 	else
 		tuning.flags &= ~WEAPON_SPREAD_DYNAMIC_CROSSHAIR;
@@ -1831,6 +1839,11 @@ void CHudAmmo::DrawCrosshairOverlay( void )
 		CrosshairDrawScopeOverlay( m_pWeapon );
 		return;
 	}
+
+	// The crosshair setting controls only the hip-fire spread indicator.
+	// Scoped weapon overlays remain visible while aiming down sights.
+	if( CVAR_GET_FLOAT( "crosshair" ) <= 0.0f )
+		return;
 
 	if( CrosshairWeaponUsesDynamicSpread( m_pWeapon->iId ) )
 	{

@@ -95,6 +95,12 @@ Non-transparent triangles-- add them here
 */
 void DLLEXPORT HUD_DrawNormalTriangles( void )
 {
+	// StillHunger does not load or use the legacy spectator overview assets.
+	// Save transitions and disconnects can briefly retain observer state while
+	// the world is being replaced, so never enter that stale overview path.
+	if( HUD_IsGame( "StillHunger" ) )
+		return;
+
 	gHUD.m_Spectator.DrawOverview();
 #if TEST_IT
 //	Draw_Triangles();

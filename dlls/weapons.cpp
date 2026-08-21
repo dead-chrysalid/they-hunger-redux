@@ -147,8 +147,10 @@ struct WeaponRecoilCvarSet
 };
 
 static WeaponRecoilRuntimeState g_WeaponRecoilRuntime[WEAPON_RECOIL_RUNTIME_PLAYERS];
-static cvar_t weapon_recoil_enabled = { "cl_recoil_enabled", "1", FCVAR_ARCHIVE };
-static cvar_t weapon_recoil_scale = { "cl_recoil_scale", "1", FCVAR_ARCHIVE };
+static cvar_t weapon_recoil_enabled_storage = { "cl_recoil_enabled", "1", FCVAR_ARCHIVE };
+static cvar_t weapon_recoil_scale_storage = { "cl_recoil_scale", "1", FCVAR_ARCHIVE };
+static cvar_t *weapon_recoil_enabled = &weapon_recoil_enabled_storage;
+static cvar_t *weapon_recoil_scale = &weapon_recoil_scale_storage;
 static cvar_t weapon_recoil_attack_scale = { "cl_recoil_attack_scale", "1", FCVAR_ARCHIVE };
 static cvar_t weapon_recoil_return_scale = { "cl_recoil_return_scale", "1", FCVAR_ARCHIVE };
 static WeaponRecoilCvarSet g_WeaponRecoilCvars[WEAPON_RECOIL_CVAR_COUNT];
@@ -381,8 +383,14 @@ void WeaponRecoilRegisterServerCvars( void )
 		WEAPON_CHAINGUN
 	};
 
-	CVAR_REGISTER( &weapon_recoil_enabled );
-	CVAR_REGISTER( &weapon_recoil_scale );
+	if( cvar_t *existing = CVAR_GET_POINTER( weapon_recoil_enabled_storage.name ))
+		weapon_recoil_enabled = existing;
+	else
+		CVAR_REGISTER( &weapon_recoil_enabled_storage );
+	if( cvar_t *existing = CVAR_GET_POINTER( weapon_recoil_scale_storage.name ))
+		weapon_recoil_scale = existing;
+	else
+		CVAR_REGISTER( &weapon_recoil_scale_storage );
 	CVAR_REGISTER( &weapon_recoil_attack_scale );
 	CVAR_REGISTER( &weapon_recoil_return_scale );
 
@@ -1064,7 +1072,7 @@ void CBasePlayerItem::DefaultTouch( CBaseEntity *pOther )
 		return;
 
 	CBasePlayer *pPlayer = (CBasePlayer *)pOther;
-	if( sv_interact_enabled.value > 0.0f && sv_interact_pickups_require_use.value > 0.0f &&
+	if( sv_interact_enabled.value > 0.0f && sv_interact_pickups_require_use->value > 0.0f &&
 		!pPlayer->IsInteractionPickupAuthorized() )
 	{
 		return;
@@ -1675,14 +1683,14 @@ void CBasePlayerWeapon::ApplyShotRecoilKick( float flEventScale )
 	if( !m_pPlayer || m_iId <= 0 || m_iId >= MAX_WEAPONS )
 		return;
 
-	if( weapon_recoil_enabled.value <= 0.0f )
+	if( weapon_recoil_enabled->value <= 0.0f )
 		return;
 
 	const WeaponRecoilTuning tuning = WeaponRecoilGetServerTuning( m_iId );
 	if( !( tuning.flags & WEAPON_RECOIL_ENABLED ) )
 		return;
 
-	const float flGlobalScale = WeaponRecoilGetPositiveCvarFloat( weapon_recoil_scale, 1.0f );
+	const float flGlobalScale = WeaponRecoilGetPositiveCvarFloat( *weapon_recoil_scale, 1.0f );
 	if( flGlobalScale <= 0.0f || flEventScale <= 0.0f )
 		return;
 
@@ -1790,7 +1798,7 @@ void CBasePlayerAmmo::DefaultTouch( CBaseEntity *pOther )
 	}
 
 	CBasePlayer *pPlayer = (CBasePlayer *)pOther;
-	if( sv_interact_enabled.value > 0.0f && sv_interact_pickups_require_use.value > 0.0f &&
+	if( sv_interact_enabled.value > 0.0f && sv_interact_pickups_require_use->value > 0.0f &&
 		!pPlayer->IsInteractionPickupAuthorized() )
 	{
 		return;
@@ -2034,7 +2042,7 @@ void CWeaponBox::Touch( CBaseEntity *pOther )
 	}
 
 	CBasePlayer *pPlayer = (CBasePlayer *)pOther;
-	if( sv_interact_enabled.value > 0.0f && sv_interact_pickups_require_use.value > 0.0f &&
+	if( sv_interact_enabled.value > 0.0f && sv_interact_pickups_require_use->value > 0.0f &&
 		!pPlayer->IsInteractionPickupAuthorized() )
 	{
 		return;

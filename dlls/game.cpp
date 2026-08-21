@@ -46,7 +46,8 @@ cvar_t sv_zork_health_scale = { "sv_zork_health_scale", "5", FCVAR_SERVER | FCVA
 cvar_t sv_zork_hurt_fraction = { "sv_zork_hurt_fraction", "0.75", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_zork_heart_damage_scale = { "sv_zork_heart_damage_scale", "10", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_zork_heart_hit_radius = { "sv_zork_heart_hit_radius", "5", FCVAR_SERVER | FCVAR_ARCHIVE };
-cvar_t sv_physical_bullets = { "sv_physical_bullets", "1", FCVAR_SERVER | FCVAR_ARCHIVE };
+static cvar_t sv_physical_bullets_storage = { "sv_physical_bullets", "0", FCVAR_SERVER | FCVAR_ARCHIVE };
+cvar_t *sv_physical_bullets = &sv_physical_bullets_storage;
 cvar_t sv_bullet_speed = { "sv_bullet_speed", "6000", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_bullet_gravity = { "sv_bullet_gravity", "0.5", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_bullet_size = { "sv_bullet_size", "4", FCVAR_SERVER | FCVAR_ARCHIVE };
@@ -61,8 +62,10 @@ cvar_t sv_stamina_sprint_drain_rate = { "sv_stamina_sprint_drain_rate", "60", FC
 cvar_t sv_stamina_sprint_min_speed = { "sv_stamina_sprint_min_speed", "120", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_stamina_sprint_resume_fraction = { "sv_stamina_sprint_resume_fraction", "0.03", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_interact_enabled = { "sv_interact_enabled", "1", FCVAR_SERVER | FCVAR_ARCHIVE };
-cvar_t sv_interact_pickups_require_use = { "sv_interact_pickups_require_use", "1", FCVAR_SERVER | FCVAR_ARCHIVE };
-cvar_t sv_interact_outline_radius = { "sv_interact_outline_radius", "240", FCVAR_SERVER | FCVAR_ARCHIVE };
+static cvar_t sv_interact_pickups_require_use_storage = { "sv_interact_pickups_require_use", "1", FCVAR_SERVER | FCVAR_ARCHIVE };
+static cvar_t sv_interact_outline_radius_storage = { "sv_interact_outline_radius", "240", FCVAR_SERVER | FCVAR_ARCHIVE };
+cvar_t *sv_interact_pickups_require_use = &sv_interact_pickups_require_use_storage;
+cvar_t *sv_interact_outline_radius = &sv_interact_outline_radius_storage;
 cvar_t sv_interact_outline_full_opacity_radius = { "sv_interact_outline_full_opacity_radius", "200", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_interact_use_range = { "sv_interact_use_range", "96", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_interact_aim_dot = { "sv_interact_aim_dot", "0.55", FCVAR_SERVER | FCVAR_ARCHIVE };
@@ -70,7 +73,7 @@ cvar_t sv_interact_hitbox_targeting = { "sv_interact_hitbox_targeting", "1", FCV
 cvar_t sv_interact_update_rate = { "sv_interact_update_rate", "12", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_interact_max_candidates = { "sv_interact_max_candidates", "16", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_interact_require_los = { "sv_interact_require_los", "1", FCVAR_SERVER | FCVAR_ARCHIVE };
-cvar_t sv_interact_item_require_los = { "sv_interact_item_require_los", "0", FCVAR_SERVER | FCVAR_ARCHIVE };
+cvar_t sv_interact_item_require_los = { "sv_interact_item_require_los", "1", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_interact_outline_enemies = { "sv_interact_outline_enemies", "0", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_interact_outline_friendlies = { "sv_interact_outline_friendlies", "0", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_interact_enemy_radius = { "sv_interact_enemy_radius", "640", FCVAR_SERVER | FCVAR_ARCHIVE };
@@ -535,7 +538,10 @@ void GameDLLInit( void )
 	CVAR_REGISTER( &sv_zork_hurt_fraction );
 	CVAR_REGISTER( &sv_zork_heart_damage_scale );
 	CVAR_REGISTER( &sv_zork_heart_hit_radius );
-	CVAR_REGISTER( &sv_physical_bullets );
+	if( cvar_t *existing = CVAR_GET_POINTER( sv_physical_bullets_storage.name ))
+		sv_physical_bullets = existing;
+	else
+		CVAR_REGISTER( &sv_physical_bullets_storage );
 	CVAR_REGISTER( &sv_bullet_speed );
 	CVAR_REGISTER( &sv_bullet_gravity );
 	CVAR_REGISTER( &sv_bullet_size );
@@ -550,8 +556,14 @@ void GameDLLInit( void )
 	CVAR_REGISTER( &sv_stamina_sprint_min_speed );
 	CVAR_REGISTER( &sv_stamina_sprint_resume_fraction );
 	CVAR_REGISTER( &sv_interact_enabled );
-	CVAR_REGISTER( &sv_interact_pickups_require_use );
-	CVAR_REGISTER( &sv_interact_outline_radius );
+	if( cvar_t *existing = CVAR_GET_POINTER( sv_interact_pickups_require_use_storage.name ))
+		sv_interact_pickups_require_use = existing;
+	else
+		CVAR_REGISTER( &sv_interact_pickups_require_use_storage );
+	if( cvar_t *existing = CVAR_GET_POINTER( sv_interact_outline_radius_storage.name ))
+		sv_interact_outline_radius = existing;
+	else
+		CVAR_REGISTER( &sv_interact_outline_radius_storage );
 	CVAR_REGISTER( &sv_interact_outline_full_opacity_radius );
 	CVAR_REGISTER( &sv_interact_use_range );
 	CVAR_REGISTER( &sv_interact_aim_dot );
