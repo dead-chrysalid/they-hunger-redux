@@ -124,9 +124,9 @@ private:
 	CSourceCheckBox m_bloom;
 	CSourceCheckBox m_lensDirt;
 	CSourceCheckBox m_pixelTextures;
-	CSourceCheckBox m_muzzleFlash;
 	CSourceSlider m_gamma;
 	CSourceSlider m_brightness;
+	CSourceSlider m_muzzleFlashIntensity;
 };
 
 void CSourceGraphicsWindow::_Init()
@@ -199,16 +199,21 @@ void CSourceGraphicsWindow::_Init()
 	m_uiScale.onChanged = VoidCb( &CSourceGraphicsWindow::UIScaleChanged );
 	AddItem( m_uiScale );
 
-	CSourceCheckBox *checks[] = { &m_vsync, &m_bloom, &m_lensDirt, &m_pixelTextures, &m_muzzleFlash };
-	const char *names[] = { "VERTICAL SYNC", "BLOOM", "LENS DIRT", "PIXEL TEXTURES", "MUZZLE FLASH LIGHT" };
-	const char *cvars[] = { "rt_vsync", "rt_bloom", "rt_bloom_dirt_enable", "rt_texture_nearest", "rt_mzlflash" };
-	for( int i = 0; i < 5; ++i )
+	CSourceCheckBox *checks[] = { &m_vsync, &m_bloom, &m_lensDirt, &m_pixelTextures };
+	const char *names[] = { "VERTICAL SYNC", "BLOOM", "LENS DIRT", "PIXEL TEXTURES" };
+	const char *cvars[] = { "rt_vsync", "rt_bloom", "rt_bloom_dirt_enable", "rt_texture_nearest" };
+	for( int i = 0; i < 4; ++i )
 	{
 		checks[i]->SetNameAndStatus( names[i], "" );
 		checks[i]->LinkCvar( cvars[i] );
 		checks[i]->SetCoord( i < 3 ? 38 : 548, 500 + ( i < 3 ? i : i - 3 ) * 55 );
 		AddItem( *checks[i] );
 	}
+	m_muzzleFlashIntensity.SetNameAndStatus( "MUZZLE FLASH INTENSITY", "0 disables the RT muzzle flash light" );
+	m_muzzleFlashIntensity.Setup( 0.0f, 4.0f, 0.05f, 2 );
+	m_muzzleFlashIntensity.LinkCvar( "rt_mzlflash" );
+	m_muzzleFlashIntensity.SetRect( 548, 555, 440, 56 );
+	AddItem( m_muzzleFlashIntensity );
 }
 
 void CSourceGraphicsWindow::_VidInit()
@@ -565,7 +570,7 @@ public:
 private:
 	void _Init() override;
 	CSourceCheckBox m_viewBob, m_weaponSway, m_recoil, m_meleeFx, m_autoSwitch, m_fastSwitch, m_crosshair;
-	CSourceCheckBox m_requireUse, m_prompt, m_outlines;
+	CSourceCheckBox m_requireUse, m_prompt, m_outlines, m_physicalBullets;
 	CSourceCheckBox m_hitMarkers, m_killFx, m_killSound, m_killVignette;
 	CSourceSlider m_recoilScale, m_outlineRadius;
 };
@@ -591,12 +596,12 @@ void CSourceModSettingsWindow::_Init()
 		left[i]->SetNameAndStatus( leftNames[i], "" ); left[i]->LinkCvar( leftCvars[i] );
 		left[i]->SetCoord( 38, 88 + i * 55 ); AddItem( *left[i] );
 	}
-	CSourceCheckBox *right[] = { &m_requireUse, &m_prompt, &m_outlines, &m_hitMarkers, &m_killFx, &m_killSound, &m_killVignette };
-	const char *rightNames[] = { "USE KEY FOR PICKUPS", "INTERACTION PROMPTS", "INTERACTION OUTLINES", "HIT MARKERS", "KILL EFFECTS", "KILL SOUND", "KILL VIGNETTE" };
-	const char *rightCvars[] = { "sv_interact_pickups_require_use", "hud_interact_prompt_enabled", "rt_interact_outline_enabled", "hit_markers", "killfx_enable", "killfx_sound", "killfx_vignette" };
-	for( int i = 0; i < 7; ++i )
+	CSourceCheckBox *right[] = { &m_requireUse, &m_prompt, &m_outlines, &m_hitMarkers, &m_killFx, &m_killSound, &m_killVignette, &m_physicalBullets };
+	const char *rightNames[] = { "USE KEY FOR PICKUPS", "INTERACTION PROMPTS", "INTERACTION OUTLINES", "HIT MARKERS", "KILL EFFECTS", "KILL SOUND", "KILL VIGNETTE", "PHYSICAL BULLETS (EXPERIMENTAL)" };
+	const char *rightCvars[] = { "sv_interact_pickups_require_use", "hud_interact_prompt_enabled", "rt_interact_outline_enabled", "hit_markers", "killfx_enable", "killfx_sound", "killfx_vignette", "sv_physical_bullets" };
+	for( int i = 0; i < 8; ++i )
 	{
-		right[i]->SetNameAndStatus( rightNames[i], "" ); right[i]->LinkCvar( rightCvars[i] );
+		right[i]->SetNameAndStatus( rightNames[i], i == 7 ? "Experimental projectile simulation; hitscan is the default" : "" ); right[i]->LinkCvar( rightCvars[i] );
 		right[i]->SetCoord( 565, 88 + i * 55 ); AddItem( *right[i] );
 	}
 	m_recoilScale.SetNameAndStatus( "RECOIL STRENGTH", "" );
