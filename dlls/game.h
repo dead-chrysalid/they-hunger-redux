@@ -39,7 +39,7 @@ extern cvar_t sv_zork_health_scale;
 extern cvar_t sv_zork_hurt_fraction;
 extern cvar_t sv_zork_heart_damage_scale;
 extern cvar_t sv_zork_heart_hit_radius;
-extern cvar_t sv_physical_bullets;
+extern cvar_t *sv_physical_bullets;
 extern cvar_t sv_bullet_speed;
 extern cvar_t sv_bullet_gravity;
 extern cvar_t sv_bullet_size;

@@ -126,7 +126,7 @@ void PrecacheBallisticBulletModels( void )
 
 bool BallisticBulletsEnabled( int iBulletType )
 {
-	if( sv_physical_bullets.value == 0.0f || sv_bullet_speed.value <= 0.0f )
+	if( sv_physical_bullets->value == 0.0f || sv_bullet_speed.value <= 0.0f )
 		return false;
 
 	// Entity allocation is a hard engine error when the edict array is full.

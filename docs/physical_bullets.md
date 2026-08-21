@@ -8,7 +8,7 @@ The client weapon event keeps muzzle flash, recoil, sound, and brass ejection, b
 
 | Cvar | Default | Meaning |
 | --- | ---: | --- |
-| `sv_physical_bullets` | `1` | Enables physical bullets. Set to `0` for the original hitscan path. |
+| `sv_physical_bullets` | `0` | Enables the experimental physical-bullet path. Hitscan is the default. |
 | `sv_bullet_speed` | `6000` | Initial travel speed in world units per second. |
 | `sv_bullet_gravity` | `0.5` | Gravity multiplier relative to `sv_gravity`. |
 | `sv_bullet_size` | `4` | Projectile-model cross-section and swept collision diameter in world units. |

@@ -46,7 +46,8 @@ cvar_t sv_zork_health_scale = { "sv_zork_health_scale", "5", FCVAR_SERVER | FCVA
 cvar_t sv_zork_hurt_fraction = { "sv_zork_hurt_fraction", "0.75", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_zork_heart_damage_scale = { "sv_zork_heart_damage_scale", "10", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_zork_heart_hit_radius = { "sv_zork_heart_hit_radius", "5", FCVAR_SERVER | FCVAR_ARCHIVE };
-cvar_t sv_physical_bullets = { "sv_physical_bullets", "1", FCVAR_SERVER | FCVAR_ARCHIVE };
+static cvar_t sv_physical_bullets_storage = { "sv_physical_bullets", "0", FCVAR_SERVER | FCVAR_ARCHIVE };
+cvar_t *sv_physical_bullets = &sv_physical_bullets_storage;
 cvar_t sv_bullet_speed = { "sv_bullet_speed", "6000", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_bullet_gravity = { "sv_bullet_gravity", "0.5", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_bullet_size = { "sv_bullet_size", "4", FCVAR_SERVER | FCVAR_ARCHIVE };
@@ -537,7 +538,10 @@ void GameDLLInit( void )
 	CVAR_REGISTER( &sv_zork_hurt_fraction );
 	CVAR_REGISTER( &sv_zork_heart_damage_scale );
 	CVAR_REGISTER( &sv_zork_heart_hit_radius );
-	CVAR_REGISTER( &sv_physical_bullets );
+	if( cvar_t *existing = CVAR_GET_POINTER( sv_physical_bullets_storage.name ))
+		sv_physical_bullets = existing;
+	else
+		CVAR_REGISTER( &sv_physical_bullets_storage );
 	CVAR_REGISTER( &sv_bullet_speed );
 	CVAR_REGISTER( &sv_bullet_gravity );
 	CVAR_REGISTER( &sv_bullet_size );
