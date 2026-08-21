@@ -27,7 +27,10 @@ namespace RTGL1
 {
 
 struct EffectRadialBlur_PushConst
-{};
+{
+	float directionX;
+	float directionY;
+};
 
 struct EffectRadialBlur final : public EffectSimple<EffectRadialBlur_PushConst>
 {
@@ -40,8 +43,19 @@ struct EffectRadialBlur final : public EffectSimple<EffectRadialBlur_PushConst>
             return SetupNull();
         }
 
-        return EffectSimple::Setup(args, params->isActive, params->transitionDurationIn, params->transitionDurationOut);
-    }
+		return EffectSimple::Setup(args, params->isActive, params->transitionDurationIn, params->transitionDurationOut);
+	}
+
+	FramebufferImageIndex Apply( const CommonnlyUsedEffectArguments& args,
+		FramebufferImageIndex inputFramebuf )
+	{
+		GetPush().directionX = 1.0f;
+		GetPush().directionY = 0.0f;
+		const FramebufferImageIndex horizontal = EffectSimple::Apply( args, inputFramebuf );
+		GetPush().directionX = 0.0f;
+		GetPush().directionY = 1.0f;
+		return EffectSimple::Apply( args, horizontal );
+	}
 };
 
 

@@ -109,14 +109,15 @@ public:
                            float                         cameraNear,
                            float                         cameraFar );
 
-    void DrawToSwapchain( VkCommandBuffer       cmd,
+	void DrawToSwapchain( VkCommandBuffer       cmd,
                           uint32_t              frameIndex,
                           FramebufferImageIndex imageToDrawIn,
                           const TextureManager& textureManager,
                           const float*          view,
                           const float*          proj,
-                          uint32_t              swapchainWidth,
-                          uint32_t              swapchainHeight );
+						  uint32_t              swapchainWidth,
+						  uint32_t              swapchainHeight,
+						  bool                  overlay );
 
     void OnShaderReload( const ShaderManager* shaderManager ) override;
     void OnFramebuffersSizeChange( const ResolutionState& resolutionState ) override;

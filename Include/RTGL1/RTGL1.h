@@ -315,6 +315,9 @@ typedef enum RgMeshPrimitiveFlagBits
 	RG_MESH_PRIMITIVE_INTERACTION_MASK        = 262144,
 	RG_MESH_PRIMITIVE_INTERACTION_OUTLINE_OCCLUDED = 524288,
 	RG_MESH_PRIMITIVE_INTERACTION_OUTLINE_SELECTED = 1048576,
+	// Draw after full-frame post effects. This keeps active UI sharp while the
+	// world, HUD, and obscured menu layers can be blurred underneath it.
+	RG_MESH_PRIMITIVE_UI_OVERLAY                    = 2097152,
 } RgMeshPrimitiveFlagBits;
 typedef uint32_t RgMeshPrimitiveFlags;
 
