@@ -365,9 +365,10 @@ endif()
 
 if (RG_WITH_SHADERS)
     message(STATUS "RG_WITH_SHADERS enabled")
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
     # Build shaders as custom target
     add_custom_target(Shaders
-                      COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/Source/Shaders/GenerateShaders.py -builddir ${CMAKE_CURRENT_BINARY_DIR}/shaders
+                      COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/Source/Shaders/GenerateShaders.py -builddir ${CMAKE_CURRENT_BINARY_DIR}/shaders
                       WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/Source/Shaders)
 
     add_dependencies(RayTracedGL1 Shaders)
