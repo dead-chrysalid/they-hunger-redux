@@ -2580,6 +2580,12 @@ void PM_Jump( void )
 	if( pmove->oldbuttons & IN_JUMP )
 		return;		// don't pogo stick
 
+	if( pmove->iuser4 & PM_PLAYER_STAMINA_JUMP_LOCKED )
+	{
+		pmove->oldbuttons |= IN_JUMP;
+		return;
+	}
+
 	// In the air now.
 	pmove->onground = -1;
 
@@ -2598,9 +2604,14 @@ void PM_Jump( void )
 		}
 		else
 		{
-			PM_PlayStepSound( PM_MapTextureTypeStepType( pmove->chtexturetype ), 1.0f );
+			PM_PlayStepSound( PM_MapTextureTypeStepType( pmove->chtexturetype ), 0.35f );
+			pmove->PM_PlaySound( CHAN_BODY, "player/movement_jump.wav", 0.62f, ATTN_NORM, 0, PITCH_NORM );
 		}
 	}
+
+	pmove->punchangle[0] -= 2.0f;
+	if( pmove->punchangle[0] < -8.0f )
+		pmove->punchangle[0] = -8.0f;
 
 	// See if user can super long jump?
 	cansuperjump = atoi( pmove->PM_Info_ValueForKey( pmove->physinfo, "slj" ) ) == 1 ? true : false;
@@ -2712,6 +2723,21 @@ void PM_CheckWaterJump( void )
 
 void PM_CheckFalling( void )
 {
+	if( pmove->onground != -1 && !pmove->dead && pmove->waterlevel == 0 &&
+		pmove->flFallVelocity >= 150.0f )
+	{
+		const float weight = min( 1.0f, max( 0.0f,
+			( pmove->flFallVelocity - 150.0f ) / 500.0f ));
+		pmove->PM_PlaySound( CHAN_BODY, "player/movement_land.wav",
+			0.38f + weight * 0.34f, ATTN_NORM, 0, PITCH_NORM );
+
+		// A short downward nod makes even an ordinary jump feel planted without
+		// fighting the existing hard-fall roll and damage feedback.
+		pmove->punchangle[0] += 0.75f + weight * 2.25f;
+		if( pmove->punchangle[0] > 8.0f )
+			pmove->punchangle[0] = 8.0f;
+	}
+
 	if( pmove->onground != -1 && !pmove->dead && pmove->flFallVelocity >= PLAYER_FALL_PUNCH_THRESHHOLD )
 	{
 		float fvol = 0.5f;
@@ -2885,7 +2911,9 @@ void PM_CheckParamters( void )
 	}
 
 	if( !( pmove->iuser4 & PM_PLAYER_SPRINT_DISABLED ) &&
-		( pmove->cmd.buttons & IN_RUN ) && ( pmove->onground != -1 ) && !( pmove->flags & FL_DUCKING ) && pmove->waterlevel == 0 )
+		( pmove->cmd.buttons & IN_RUN ) && ( pmove->cmd.buttons & IN_FORWARD ) &&
+		pmove->cmd.forwardmove > 0.0f && ( pmove->onground != -1 ) &&
+		!( pmove->flags & FL_DUCKING ) && pmove->waterlevel == 0 )
 	{
 		pmove->maxspeed *= PLAYER_SPRINT_SPEED_SCALE;
 	}

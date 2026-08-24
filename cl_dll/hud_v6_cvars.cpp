@@ -24,6 +24,13 @@ const HudV6CvarDefinition g_HudV6Cvars[] =
 	{ "hud_v6_toast_visible_rows", "12" },
 	{ "hud_v6_toast_character_time", "0.02" },
 	{ "hud_v6_toast_lifetime", "8.0" },
+	{ "hud_save_zombie_enabled", "1" },
+	{ "hud_save_zombie_right", "16" },
+	{ "hud_save_zombie_bottom", "16" },
+	{ "hud_save_zombie_size", "128" },
+	{ "hud_save_zombie_duration", "1.25" },
+	{ "hud_save_zombie_fade_out", "0.20" },
+	{ "hud_save_zombie_opacity", "1.0" },
 
 	{ "hud_v7_status_x", "16" },
 	{ "hud_v7_status_bottom", "16" },

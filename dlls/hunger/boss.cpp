@@ -100,7 +100,7 @@ BOOL CEinarBoss::FireGun()
 
 	if( DotProduct( vecGun, vecTarget ) > 0.98f && !( m_iShots++ % 3 ) )
 	{
-		FireBullets( 1, posGun, vecGun, VECTOR_CONE_4DEGREES, 8192, BULLET_MONSTER_9MM, 1 );
+		FireBullets( 1, posGun, vecGun, VECTOR_CONE_4DEGREES, 8192, BULLET_MONSTER_9MM );
 		EMIT_SOUND( ENT( pev ), CHAN_WEAPON, "turret/tu_fire1.wav", 1, 0.3 );
 		return TRUE;
 	}

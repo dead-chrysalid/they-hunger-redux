@@ -243,7 +243,7 @@ void CWeaponEinarAP9::AP9Fire( float flSpread, float flCycleTime, BOOL fUseAutoA
 		iBulletType = BULLET_PLAYER_MP5;
 	flSpread = GetCurrentSpread();
 	vecAiming = GetRecoilAdjustedAimVector( vecAiming );
-	m_pPlayer->FireBulletsPlayer( 1, vecSrc, vecAiming, Vector( flSpread, flSpread, flSpread ), 8192, iBulletType, 0, 0, m_pPlayer->pev, m_pPlayer->random_seed );
+	m_pPlayer->FireBulletsPlayer( 1, vecSrc, vecAiming, Vector( flSpread, flSpread, flSpread ), 8192, iBulletType, 0, m_pPlayer->pev, m_pPlayer->random_seed );
 	ApplyShotSpreadKick();
 	ApplyShotRecoilKick();
 	const float flPostShotSpread = GetCurrentSpread();

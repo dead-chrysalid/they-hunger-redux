@@ -223,7 +223,7 @@ void CGlock::GlockFire( float flSpread, float flCycleTime, BOOL fUseAutoAim )
 
 	flSpread = GetCurrentSpread();
 	vecAiming = GetRecoilAdjustedAimVector( vecAiming );
-	m_pPlayer->FireBulletsPlayer( 1, vecSrc, vecAiming, Vector( flSpread, flSpread, flSpread ), 8192, BULLET_PLAYER_9MM, 0, 0, m_pPlayer->pev, m_pPlayer->random_seed );
+	m_pPlayer->FireBulletsPlayer( 1, vecSrc, vecAiming, Vector( flSpread, flSpread, flSpread ), 8192, BULLET_PLAYER_9MM, 0, m_pPlayer->pev, m_pPlayer->random_seed );
 	ApplyShotSpreadKick();
 	ApplyShotRecoilKick();
 	const float flPostShotSpread = GetCurrentSpread();

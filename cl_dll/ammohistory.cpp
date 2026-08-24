@@ -4,14 +4,13 @@
 *
 ****/
 //
-// ammohistory.cpp - HUD v6 unified toast console
+// ammohistory.cpp - HUD v6 pickup toast history
 //
 
 #include "hud.h"
 #include "cl_util.h"
 #include "parsemsg.h"
 
-#include <ctype.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -66,76 +65,6 @@ void DrawToastText( int x, int y, const char *text )
 			255, 255, 255 );
 }
 
-void TrimText( char *text )
-{
-	if( !text )
-		return;
-
-	char *start = text;
-	while( *start && isspace((unsigned char)*start ))
-		start++;
-	if( start != text )
-		memmove( text, start, strlen( start ) + 1 );
-
-	size_t length = strlen( text );
-	while( length > 0 && isspace((unsigned char)text[length - 1] ))
-		text[--length] = '\0';
-}
-
-void GetLevelBaseName( const char *path, char *out, size_t outSize )
-{
-	if( !out || outSize == 0 )
-		return;
-
-	out[0] = '\0';
-	if( !path || !path[0] )
-		return;
-
-	const char *base = path;
-	for( const char *cursor = path; *cursor; ++cursor )
-	{
-		if( *cursor == '/' || *cursor == '\\' )
-			base = cursor + 1;
-	}
-
-	strlcpy( out, base, outSize );
-	char *extension = strrchr( out, '.' );
-	if( extension )
-		*extension = '\0';
-}
-
-bool ExtractWorldspawnValue( const char *entities, int entityLength,
-	const char *key, char *out, size_t outSize )
-{
-	if( !entities || entityLength <= 0 || !key || !out || outSize == 0 )
-		return false;
-
-	out[0] = '\0';
-	const char *worldEnd = (const char *)memchr( entities, '}', entityLength );
-	if( !worldEnd )
-		worldEnd = entities + entityLength;
-
-	char needle[128];
-	snprintf( needle, sizeof( needle ), "\"%s\"", key );
-	const char *found = strstr( entities, needle );
-	if( !found || found >= worldEnd )
-		return false;
-
-	const char *cursor = found + strlen( needle );
-	while( cursor < worldEnd && isspace((unsigned char)*cursor ))
-		cursor++;
-	if( cursor >= worldEnd || *cursor != '"' )
-		return false;
-
-	cursor++;
-	size_t write = 0;
-	while( cursor < worldEnd && *cursor && *cursor != '"' && write + 1 < outSize )
-		out[write++] = *cursor++;
-	out[write] = '\0';
-	TrimText( out );
-	return out[0] != '\0';
-}
-
 void CopyItemName( const char *name, char *out, size_t outSize )
 {
 	if( !name )
@@ -157,7 +86,13 @@ void CopyItemName( const char *name, char *out, size_t outSize )
 
 void HistoryResource::VidInit( void )
 {
-	// The HUD v6 console uses procedural backgrounds and TrueType text only.
+	char spriteName[64];
+	for( int i = 0; i < SAVE_ZOMBIE_FRAME_COUNT; ++i )
+	{
+		snprintf( spriteName, sizeof( spriteName ),
+			"save_zombie/frame_%02d", i + 1 );
+		m_iSaveZombieFrames[i] = gHUD.GetSpriteIndex( spriteName );
+	}
 }
 
 void HistoryResource::AddLine( const char *text, float createTime )
@@ -186,70 +121,6 @@ void HistoryResource::AddWrappedText( const char *text, bool uppercase )
 		HudV6ToastWrap( normalized, maximumWidth, MeasureToastText );
 	for( const std::string& row : rows )
 		AddLine( row.c_str(), createTime );
-}
-
-void HistoryResource::AddSystemText( const char *text )
-{
-	if( !text || !text[0] )
-		return;
-
-	char formatted[1024];
-	snprintf( formatted, sizeof( formatted ), "> %s", text );
-	AddWrappedText( formatted );
-}
-
-void HistoryResource::LoadEpisodeTitle( const char *levelName )
-{
-	m_szEpisodeTitle[0] = '\0';
-	if( !levelName || !levelName[0] )
-		return;
-
-	int fileLength = 0;
-	byte *file = gEngfuncs.COM_LoadFile( levelName, 5, &fileLength );
-	if( file && fileLength >= 12 )
-	{
-		int entityOffset = 0;
-		int entityLength = 0;
-		memcpy( &entityOffset, file + 4, sizeof( entityOffset ));
-		memcpy( &entityLength, file + 8, sizeof( entityLength ));
-		if( entityOffset >= 0 && entityLength > 0
-			&& entityOffset <= fileLength && entityLength <= fileLength - entityOffset )
-		{
-			const char *entities = (const char *)( file + entityOffset );
-			if( !ExtractWorldspawnValue( entities, entityLength,
-				"chaptertitle", m_szEpisodeTitle, sizeof( m_szEpisodeTitle )))
-			{
-				ExtractWorldspawnValue( entities, entityLength,
-					"message", m_szEpisodeTitle, sizeof( m_szEpisodeTitle ));
-			}
-		}
-	}
-	if( file )
-		gEngfuncs.COM_FreeFile( file );
-
-	if( !m_szEpisodeTitle[0] )
-		GetLevelBaseName( levelName, m_szEpisodeTitle, sizeof( m_szEpisodeTitle ));
-}
-
-void HistoryResource::CheckMapAnnouncement()
-{
-	const char *levelName = gEngfuncs.pfnGetLevelName();
-	if( !levelName || !levelName[0] || !stricmp( levelName, m_szLevelName ))
-		return;
-
-	Reset();
-	strlcpy( m_szLevelName, levelName, sizeof( m_szLevelName ));
-	LoadEpisodeTitle( levelName );
-
-	char mapBase[64];
-	GetLevelBaseName( levelName, mapBase, sizeof( mapBase ));
-	if( !stricmp( mapBase, "menu" ))
-		return;
-
-	char announcement[256];
-	snprintf( announcement, sizeof( announcement ), "> %s", m_szEpisodeTitle );
-	AddWrappedText( announcement, false );
-	m_bSuppressChapterTitle = true;
 }
 
 void HistoryResource::ExpireLines( float time )
@@ -302,34 +173,70 @@ void HistoryResource::AddToHistory( int iType, const char *szName, int iCount )
 	AddWrappedText( formatted );
 }
 
-void HistoryResource::AddHudText( const char *text )
+void HistoryResource::ShowSaveFeedback()
 {
-	if( !text || !text[0] )
+	StartSaveZombie();
+}
+
+void HistoryResource::StartSaveZombie()
+{
+	if( HudV6CvarInt( "hud_save_zombie_enabled", 1, 0, 1 ) <= 0 )
 		return;
 
-	char normalized[1024];
-	strlcpy( normalized, text, sizeof( normalized ));
-	TrimText( normalized );
-	HudV6Uppercase( normalized );
-	if( !normalized[0] )
+	m_flSaveZombieStartTime = gHUD.m_flTime;
+}
+
+void HistoryResource::DrawSaveZombie( float time )
+{
+	if( m_flSaveZombieStartTime < 0.0f )
 		return;
 
-	if( m_bSuppressChapterTitle && m_szEpisodeTitle[0]
-		&& !stricmp( normalized, m_szEpisodeTitle ))
+	if( HudV6CvarInt( "hud_save_zombie_enabled", 1, 0, 1 ) <= 0 )
 	{
-		m_bSuppressChapterTitle = false;
+		m_flSaveZombieStartTime = -1.0f;
 		return;
 	}
 
-	if( !stricmp( normalized, "GAMESAVED" )
-		|| !stricmp( normalized, "SAVED" )
-		|| !stricmp( normalized, "SAVED..." ))
+	if( time < m_flSaveZombieStartTime )
+		m_flSaveZombieStartTime = time;
+
+	const float duration = HudV6CvarFloat(
+		"hud_save_zombie_duration", 1.25f, 0.10f, 10.0f );
+	const float elapsed = time - m_flSaveZombieStartTime;
+	if( elapsed >= duration )
 	{
-		AddWrappedText( "> SAVED..." );
+		m_flSaveZombieStartTime = -1.0f;
 		return;
 	}
 
-	AddSystemText( normalized );
+	if( gHUD.m_iHideHUDDisplay & HIDEHUD_ALL )
+		return;
+
+	const int frame = Q_min( SAVE_ZOMBIE_FRAME_COUNT - 1,
+		(int)( elapsed * SAVE_ZOMBIE_FRAME_COUNT / duration ));
+	const int sprite = m_iSaveZombieFrames[frame];
+	if( sprite < 0 )
+		return;
+
+	const int size = Q_max( 1, HudV6DesignValue(
+		"hud_save_zombie_size", 128, 16, 1024 ));
+	const int right = HudV6DesignValue(
+		"hud_save_zombie_right", 16, 0, 1024 );
+	const int bottom = HudV6DesignValue(
+		"hud_save_zombie_bottom", 16, 0, 1024 );
+	const int x = Q_max( 0, ScreenWidth - right - size );
+	const int y = Q_max( 0, ScreenHeight - bottom - size );
+
+	float alpha = HudV6CvarFloat(
+		"hud_save_zombie_opacity", 1.0f, 0.0f, 1.0f );
+	const float fadeOut = Q_min( duration, HudV6CvarFloat(
+		"hud_save_zombie_fade_out", 0.20f, 0.0f, 3.0f ));
+	const float remaining = duration - elapsed;
+	if( fadeOut > 0.0f && remaining < fadeOut )
+		alpha *= Q_max( 0.0f, remaining / fadeOut );
+
+	gHUD.DrawSpriteScaled( sprite, x, y, size, size,
+		255, 255, 255, (int)( alpha * 255.0f + 0.5f ));
 }
 
 void HistoryResource::CheckClearHistory( void )
@@ -339,8 +246,8 @@ void HistoryResource::CheckClearHistory( void )
 
 int HistoryResource::DrawAmmoHistory( float flTime )
 {
-	CheckMapAnnouncement();
 	ExpireLines( flTime );
+	DrawSaveZombie( flTime );
 	const int lineCount = m_ToastQueue.ActiveCount();
 	if( lineCount <= 0 || ( gHUD.m_iHideHUDDisplay & HIDEHUD_ALL ))
 		return 1;

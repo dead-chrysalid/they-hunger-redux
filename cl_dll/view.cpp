@@ -352,7 +352,9 @@ float V_CalcBob( struct ref_params_s *pparams )
 
 	// Sprinting increases both bob tempo and bob intensity.
 	if( !( g_iPlayerMoveFlags & PM_PLAYER_SPRINT_DISABLED ) &&
-		pparams->cmd && ( pparams->cmd->buttons & IN_RUN ) && pparams->onground != -1 && pparams->waterlevel == 0 )
+		pparams->cmd && ( pparams->cmd->buttons & IN_RUN ) &&
+		( pparams->cmd->buttons & IN_FORWARD ) && pparams->cmd->forwardmove > 0.0f &&
+		pparams->onground != -1 && pparams->waterlevel == 0 )
 	{
 		const float flXYSpeed = sqrt( pparams->simvel[0] * pparams->simvel[0] + pparams->simvel[1] * pparams->simvel[1] );
 		if( flXYSpeed > 120.0f )
@@ -1119,6 +1121,7 @@ void V_CalcNormalRefdef( struct ref_params_s *pparams )
 	float bob, waterOffset;
 	qboolean sprinting;
 	static float sprintProgress = 0.0f;  // 0.0 to 1.0 animation state
+	static qboolean sprintSoundActive = false;
 	static float pistolAdsBlend = 0.0f;  // shared blend for Glock / Taurus / Python
 	// sniperAdsBlend is now global: g_flSniperAdsBlend
 	static viewinterp_t ViewInterp;
@@ -1152,13 +1155,18 @@ void V_CalcNormalRefdef( struct ref_params_s *pparams )
 
 	sprinting = false;
 	if( !( g_iPlayerMoveFlags & PM_PLAYER_SPRINT_DISABLED ) &&
-		pparams->cmd && ( pparams->cmd->buttons & IN_RUN ) && pparams->onground != -1 && pparams->waterlevel == 0 )
+		pparams->cmd && ( pparams->cmd->buttons & IN_RUN ) &&
+		( pparams->cmd->buttons & IN_FORWARD ) && pparams->cmd->forwardmove > 0.0f &&
+		pparams->onground != -1 && pparams->waterlevel == 0 )
 	{
 		if( pparams->simvel[0] * pparams->simvel[0] + pparams->simvel[1] * pparams->simvel[1] > ( 120.0f * 120.0f ) )
 		{
 			sprinting = true;
 		}
 	}
+	if( sprinting && !sprintSoundActive && pparams->health > 0 )
+		PlaySound( "player/movement_sprint.wav", 0.48f );
+	sprintSoundActive = sprinting;
 	VectorAdd( pparams->vieworg, pparams->viewheight, pparams->vieworg );
 
 	if( pparams->health <= 0 )

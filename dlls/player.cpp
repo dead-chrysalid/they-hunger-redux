@@ -75,6 +75,7 @@ TYPEDESCRIPTION	CBasePlayer::m_playerSaveData[] =
 	DEFINE_FIELD( CBasePlayer, m_flStamina, FIELD_FLOAT ),
 	DEFINE_FIELD( CBasePlayer, m_flStaminaRegenStart, FIELD_TIME ),
 	DEFINE_FIELD( CBasePlayer, m_fStaminaSprintLocked, FIELD_BOOLEAN ),
+	DEFINE_FIELD( CBasePlayer, m_flSprintCooldownEnd, FIELD_TIME ),
 	DEFINE_FIELD( CBasePlayer, m_iStaminaSaveVersion, FIELD_INTEGER ),
 
 	DEFINE_FIELD( CBasePlayer, m_afButtonLast, FIELD_INTEGER ),
@@ -177,6 +178,7 @@ int gmsgServerName = 0;
 int gmsgAmmoPickup = 0;
 int gmsgWeapPickup = 0;
 int gmsgItemPickup = 0;
+int gmsgPickupFx = 0;
 int gmsgHideWeapon = 0;
 int gmsgSetCurWeap = 0;
 int gmsgSayText = 0;
@@ -191,6 +193,16 @@ int gmsgMeleeFX = 0;
 int gmsgKillEffect = 0;
 int gmsgStamina = 0;
 int gmsgInteraction = 0;
+
+void SendPickupFx( CBasePlayer *pPlayer, PickupFxCategory category )
+{
+	if( !pPlayer || !gmsgPickupFx || category <= PICKUP_FX_NONE || category >= PICKUP_FX_CATEGORY_COUNT )
+		return;
+
+	MESSAGE_BEGIN( MSG_ONE, gmsgPickupFx, NULL, pPlayer->pev );
+		WRITE_BYTE( category );
+	MESSAGE_END();
+}
 
 int gmsgStatusText = 0;
 int gmsgStatusValue = 0;
@@ -230,6 +242,7 @@ void LinkUserMessages( void )
 	gmsgAmmoPickup = REG_USER_MSG( "AmmoPickup", 2 );
 	gmsgWeapPickup = REG_USER_MSG( "WeapPickup", 1 );
 	gmsgItemPickup = REG_USER_MSG( "ItemPickup", -1 );
+	gmsgPickupFx = REG_USER_MSG( "PickupFx", 1 );
 	gmsgHideWeapon = REG_USER_MSG( "HideWeapon", 1 );
 	gmsgSetFOV = REG_USER_MSG( "SetFOV", 1 );
 	gmsgShowMenu = REG_USER_MSG( "ShowMenu", -1 );
@@ -241,7 +254,7 @@ void LinkUserMessages( void )
 	gmsgScreenOverlay = REG_USER_MSG( "ScreenOverlay", 16 );
 	gmsgMeleeFX = REG_USER_MSG( "MeleeFX", MELEE_FEEDBACK_MESSAGE_SIZE );
 	gmsgKillEffect = REG_USER_MSG( "KillEffect", 1 );
-	gmsgStamina = REG_USER_MSG( "Stamina", 4 );
+	gmsgStamina = REG_USER_MSG( "Stamina", 5 );
 	gmsgInteraction = REG_USER_MSG( "Interaction", -1 );
 
 	gmsgStatusText = REG_USER_MSG( "StatusText", -1 );
@@ -263,11 +276,15 @@ void CBasePlayer::ResetStamina( void )
 	m_flStamina = GetMaxStamina();
 	m_flStaminaRegenStart = 0.0f;
 	m_fStaminaSprintLocked = FALSE;
+	m_flSprintCooldownEnd = 0.0f;
+	m_fWasSprinting = FALSE;
 	m_iStaminaSaveVersion = STAMINA_SAVE_VERSION;
 	m_iClientStamina = -1;
 	m_iClientStaminaMax = -1;
+	m_iClientStaminaMode = -1;
 	m_flNextStaminaClientUpdate = 0.0f;
-	pev->iuser4 &= ~PM_PLAYER_STAMINA_SPRINT_LOCKED;
+	pev->iuser4 &= ~( PM_PLAYER_STAMINA_SPRINT_LOCKED | PM_PLAYER_STAMINA_JUMP_LOCKED |
+		PM_PLAYER_SPRINT_COOLDOWN );
 }
 
 BOOL CBasePlayer::HasStamina( float flAmount ) const
@@ -308,13 +325,18 @@ BOOL CBasePlayer::ConsumeStamina( float flAmount, BOOL fRequireFullAmount )
 
 BOOL CBasePlayer::IsSprintRequested( void ) const
 {
-	if( !( pev->button & IN_RUN ) || ( pev->iuser4 & PM_PLAYER_SPRINT_DISABLED ) )
+	if( !( pev->button & IN_RUN ) || !( pev->button & IN_FORWARD ) ||
+		( pev->iuser4 & PM_PLAYER_SPRINT_DISABLED ) )
 		return FALSE;
 
 	if( !( pev->flags & FL_ONGROUND ) || ( pev->flags & FL_DUCKING ) || pev->waterlevel != 0 )
 		return FALSE;
 
 	if( pev->deadflag != DEAD_NO || ( pev->flags & ( FL_FROZEN | FL_ONTRAIN ) ) )
+		return FALSE;
+
+	UTIL_MakeVectors( pev->v_angle );
+	if( DotProduct( pev->velocity, gpGlobals->v_forward ) <= 0.0f )
 		return FALSE;
 
 	return TRUE;
@@ -329,12 +351,27 @@ void CBasePlayer::UpdateStamina( void )
 	{
 		m_flStamina = flMaximum;
 		m_fStaminaSprintLocked = FALSE;
-		pev->iuser4 &= ~PM_PLAYER_STAMINA_SPRINT_LOCKED;
+		m_flSprintCooldownEnd = 0.0f;
+		m_fWasSprinting = FALSE;
+		pev->iuser4 &= ~( PM_PLAYER_STAMINA_SPRINT_LOCKED | PM_PLAYER_STAMINA_JUMP_LOCKED |
+			PM_PLAYER_SPRINT_COOLDOWN );
 		return;
 	}
 
 	if( !IsAlive() || IsObserver() )
+	{
+		m_fWasSprinting = FALSE;
 		return;
+	}
+
+	const float flSprintCooldown = Q_max( 0.0f, sv_stamina_sprint_cooldown.value );
+	if( flSprintCooldown > 0.0f && m_flSprintCooldownEnd > gpGlobals->time )
+		pev->iuser4 |= PM_PLAYER_SPRINT_COOLDOWN;
+	else
+	{
+		m_flSprintCooldownEnd = 0.0f;
+		pev->iuser4 &= ~PM_PLAYER_SPRINT_COOLDOWN;
+	}
 
 	if( m_flStamina <= 0.0f )
 		m_fStaminaSprintLocked = TRUE;
@@ -349,17 +386,40 @@ void CBasePlayer::UpdateStamina( void )
 	else
 		pev->iuser4 &= ~PM_PLAYER_STAMINA_SPRINT_LOCKED;
 
-	const float flMinimumSprintSpeed = Q_max( 0.0f, sv_stamina_sprint_min_speed.value );
-	const BOOL fSprinting = IsSprintRequested() && pev->velocity.Length2D() >= flMinimumSprintSpeed;
-	if( fSprinting )
+	BOOL fSprinting = FALSE;
+	if( pev->waterlevel == 3 )
 	{
-		ConsumeStamina( Q_max( 0.0f, sv_stamina_sprint_drain_rate.value ) * Q_max( 0.0f, gpGlobals->frametime ), FALSE );
+		const float flUnderwaterSeconds = Q_max( 0.1f, sv_stamina_underwater_seconds.value );
+		ConsumeStamina( ( flMaximum / flUnderwaterSeconds ) *
+			Q_max( 0.0f, gpGlobals->frametime ), FALSE );
+		pev->air_finished = gpGlobals->time + flUnderwaterSeconds *
+			Q_max( 0.0f, Q_min( m_flStamina / flMaximum, 1.0f ));
 	}
-	else if( m_flStamina < flMaximum && gpGlobals->time >= m_flStaminaRegenStart )
+	else
 	{
-		m_flStamina = Q_min( flMaximum,
-			m_flStamina + Q_max( 0.0f, sv_stamina_regen_rate.value ) * Q_max( 0.0f, gpGlobals->frametime ) );
+		const float flMinimumSprintSpeed = Q_max( 0.0f, sv_stamina_sprint_min_speed.value );
+		fSprinting = IsSprintRequested() && pev->velocity.Length2D() >= flMinimumSprintSpeed;
+		if( fSprinting )
+		{
+			ConsumeStamina( Q_max( 0.0f, sv_stamina_sprint_drain_rate.value ) *
+				Q_max( 0.0f, gpGlobals->frametime ), FALSE );
+			if( m_flStamina <= 0.0f )
+				fSprinting = FALSE;
+		}
+		else if( m_flStamina < flMaximum && gpGlobals->time >= m_flStaminaRegenStart )
+		{
+			m_flStamina = Q_min( flMaximum,
+				m_flStamina + Q_max( 0.0f, sv_stamina_regen_rate.value ) *
+				Q_max( 0.0f, gpGlobals->frametime ) );
+		}
 	}
+
+	if( m_fWasSprinting && !fSprinting && flSprintCooldown > 0.0f )
+	{
+		m_flSprintCooldownEnd = gpGlobals->time + flSprintCooldown;
+		pev->iuser4 |= PM_PLAYER_SPRINT_COOLDOWN;
+	}
+	m_fWasSprinting = fSprinting;
 
 	if( m_fStaminaSprintLocked && m_flStamina > 0.0f && m_flStamina + 0.001f >= flResumeAmount )
 		m_fStaminaSprintLocked = FALSE;
@@ -368,6 +428,12 @@ void CBasePlayer::UpdateStamina( void )
 		pev->iuser4 |= PM_PLAYER_STAMINA_SPRINT_LOCKED;
 	else
 		pev->iuser4 &= ~PM_PLAYER_STAMINA_SPRINT_LOCKED;
+
+	const float flJumpCost = Q_max( 0.0f, sv_stamina_jump_cost.value );
+	if( flJumpCost > 0.0f && m_flStamina <= 0.0f )
+		pev->iuser4 |= PM_PLAYER_STAMINA_JUMP_LOCKED;
+	else
+		pev->iuser4 &= ~PM_PLAYER_STAMINA_JUMP_LOCKED;
 }
 
 void CBasePlayer::SendStaminaUpdate( BOOL fForce )
@@ -377,11 +443,14 @@ void CBasePlayer::SendStaminaUpdate( BOOL fForce )
 
 	const int iMaximum = (int)( GetMaxStamina() + 0.5f );
 	const int iCurrent = Q_max( 0, Q_min( iMaximum, (int)( m_flStamina + 0.5f ) ) );
+	const int iMode = pev->waterlevel == 3 ? 1 : 0;
 	const BOOL fCriticalChange =
 		m_iClientStaminaMax != iMaximum ||
+		m_iClientStaminaMode != iMode ||
 		( m_iClientStamina == 0 ) != ( iCurrent == 0 );
 
-	if( !fForce && iCurrent == m_iClientStamina && iMaximum == m_iClientStaminaMax )
+	if( !fForce && iCurrent == m_iClientStamina && iMaximum == m_iClientStaminaMax &&
+		iMode == m_iClientStaminaMode )
 		return;
 
 	if( !fForce && !fCriticalChange && gpGlobals->time < m_flNextStaminaClientUpdate )
@@ -390,10 +459,12 @@ void CBasePlayer::SendStaminaUpdate( BOOL fForce )
 	MESSAGE_BEGIN( MSG_ONE, gmsgStamina, NULL, pev );
 		WRITE_SHORT( iCurrent );
 		WRITE_SHORT( iMaximum );
+		WRITE_BYTE( iMode );
 	MESSAGE_END();
 
 	m_iClientStamina = iCurrent;
 	m_iClientStaminaMax = iMaximum;
+	m_iClientStaminaMode = iMode;
 	m_flNextStaminaClientUpdate = gpGlobals->time + STAMINA_CLIENT_UPDATE_INTERVAL;
 }
 
@@ -1595,7 +1666,8 @@ void CBasePlayer::WaterMove()
 	{
 		// not underwater
 
-		// play 'up for air' sound
+		// air_finished is synchronized to the stamina/O2 fraction while submerged,
+		// preserving Half-Life's one-shot surface breath timing.
 		if( pev->air_finished < gpGlobals->time )
 			EMIT_SOUND( ENT( pev ), CHAN_VOICE, "player/pl_wade1.wav", 1, ATTN_NORM );
 		else if( pev->air_finished < gpGlobals->time + 9 )
@@ -1625,7 +1697,10 @@ void CBasePlayer::WaterMove()
 		m_bitsDamageType &= ~DMG_DROWNRECOVER;
 		m_rgbTimeBasedDamage[itbd_DrownRecover] = 0;
 
-		if( pev->air_finished < gpGlobals->time )		// drown!
+		const BOOL fOutOfAir = sv_stamina_enabled.value > 0.0f
+			? m_flStamina <= 0.001f
+			: pev->air_finished < gpGlobals->time;
+		if( fOutOfAir )		// drown!
 		{
 			if( pev->pain_finished < gpGlobals->time )
 			{
@@ -2108,6 +2183,11 @@ void CBasePlayer::Jump()
 	{
 		return;
 	}
+
+	// A jump always spends up to the configured cost. Any positive remainder is
+	// enough for one last jump; only a completely empty meter blocks takeoff.
+	if( !ConsumeStamina( Q_max( 0.0f, sv_stamina_jump_cost.value ), FALSE ) )
+		return;
 
 	// many features in this function use v_forward, so makevectors now.
 	UTIL_MakeVectors( pev->angles );
@@ -3538,11 +3618,20 @@ int CBasePlayer::Restore( CRestore &restore )
 		m_flStamina = Q_max( 0.0f, Q_min( m_flStamina, GetMaxStamina() ) );
 		m_iClientStamina = -1;
 		m_iClientStaminaMax = -1;
+		m_iClientStaminaMode = -1;
 		m_flNextStaminaClientUpdate = 0.0f;
+		m_fWasSprinting = FALSE;
 		if( m_fStaminaSprintLocked || m_flStamina <= 0.0f )
 			pev->iuser4 |= PM_PLAYER_STAMINA_SPRINT_LOCKED;
 		else
 			pev->iuser4 &= ~PM_PLAYER_STAMINA_SPRINT_LOCKED;
+		if( m_flSprintCooldownEnd > gpGlobals->time )
+			pev->iuser4 |= PM_PLAYER_SPRINT_COOLDOWN;
+		else
+		{
+			m_flSprintCooldownEnd = 0.0f;
+			pev->iuser4 &= ~PM_PLAYER_SPRINT_COOLDOWN;
+		}
 	}
 	m_flNextInteractionUpdate = 0.0f;
 	m_fInteractionPickupAuthorized = FALSE;
@@ -3969,6 +4058,7 @@ void CBasePlayer::ForceClientDllUpdate( void )
 	m_fInitHUD = TRUE;		// Force HUD gmsgResetHUD message
 	m_iClientStamina = -1;
 	m_iClientStaminaMax = -1;
+	m_iClientStaminaMode = -1;
 	m_flNextStaminaClientUpdate = 0.0f;
 	m_flNextInteractionUpdate = 0.0f;
 	m_fInteractionPickupAuthorized = FALSE;
