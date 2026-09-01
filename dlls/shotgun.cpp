@@ -53,7 +53,7 @@ void CShotgun::Spawn()
 	m_fReloadExitRequested = FALSE;
 	m_flADSOldMaxSpeed = 0.0f;
 	ResetSpread();
-	SET_MODEL( ENT( pev ), "models/w_shotgun.mdl" );
+	SET_MODEL( ENT( pev ), "models/weapons/world/w_shotgun.mdl" );
 
 	m_iDefaultAmmo = SHOTGUN_DEFAULT_GIVE;
 
@@ -62,9 +62,9 @@ void CShotgun::Spawn()
 
 void CShotgun::Precache( void )
 {
-	PRECACHE_MODEL( "models/v_shotgun.mdl" );
-	PRECACHE_MODEL( "models/w_shotgun.mdl" );
-	PRECACHE_MODEL( "models/p_shotgun.mdl" );
+	PRECACHE_MODEL( "models/weapons/view/v_shotgun.mdl" );
+	PRECACHE_MODEL( "models/weapons/world/w_shotgun.mdl" );
+	PRECACHE_MODEL( "models/weapons/player/p_shotgun.mdl" );
 
 	m_iShell = PRECACHE_MODEL( "models/shotgunshell.mdl" );// shotgun shell
 
@@ -128,7 +128,7 @@ BOOL CShotgun::Deploy()
 		}
 		m_fADSMoveSlowApplied = FALSE;
 	}
-	return DefaultDeploy( "models/v_shotgun.mdl", "models/p_shotgun.mdl", SHOTGUN_DRAW, "shotgun" );
+	return DefaultDeploy( "models/weapons/view/v_shotgun.mdl", "models/weapons/player/p_shotgun.mdl", SHOTGUN_DRAW, "shotgun" );
 }
 
 void CShotgun::Holster( int skiplocal /*= 0*/ )
@@ -186,7 +186,7 @@ void CShotgun::PrimaryAttack()
 	Vector vecAiming = m_pPlayer->GetAutoaimVector( AUTOAIM_5DEGREES );
 	const float flSpread = GetCurrentSpread();
 	vecAiming = GetRecoilAdjustedAimVector( vecAiming );
-	m_pPlayer->FireBulletsPlayer( 6, vecSrc, vecAiming, Vector( flSpread, flSpread, flSpread ), 2048, BULLET_PLAYER_BUCKSHOT, 0, 0, m_pPlayer->pev, m_pPlayer->random_seed );
+	m_pPlayer->FireBulletsPlayer( 6, vecSrc, vecAiming, Vector( flSpread, flSpread, flSpread ), 2048, BULLET_PLAYER_BUCKSHOT, 0, m_pPlayer->pev, m_pPlayer->random_seed );
 	ApplyShotSpreadKick();
 	ApplyShotRecoilKick();
 	const float flPostShotSpread = GetCurrentSpread();
@@ -445,12 +445,12 @@ class CShotgunAmmo : public CBasePlayerAmmo
 	void Spawn( void )
 	{ 
 		Precache();
-		SET_MODEL( ENT( pev ), "models/w_shotbox.mdl" );
+		SET_MODEL( ENT( pev ), "models/weapons/ammo/w_shotbox.mdl" );
 		CBasePlayerAmmo::Spawn();
 	}
 	void Precache( void )
 	{
-		PRECACHE_MODEL( "models/w_shotbox.mdl" );
+		PRECACHE_MODEL( "models/weapons/ammo/w_shotbox.mdl" );
 		PRECACHE_SOUND( "items/9mmclip1.wav" );
 	}
 	BOOL AddAmmo( CBaseEntity *pOther ) 

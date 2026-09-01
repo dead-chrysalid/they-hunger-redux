@@ -20,6 +20,45 @@
 #include	"game.h"
 #include	"headcrab.h"
 
+#define CHICKEN_FEATHERS_MODEL "models/effects/feathers.mdl"
+
+class CChickenFeathers : public CBaseAnimating
+{
+public:
+	void Spawn();
+	void Animate();
+	virtual int ObjectCaps( void ) { return FCAP_DONT_SAVE; }
+};
+
+LINK_ENTITY_TO_CLASS( th_chicken_feathers, CChickenFeathers )
+
+void CChickenFeathers::Spawn()
+{
+	pev->solid = SOLID_NOT;
+	pev->movetype = MOVETYPE_NONE;
+	pev->takedamage = DAMAGE_NO;
+	SET_MODEL( ENT( pev ), CHICKEN_FEATHERS_MODEL );
+	UTIL_SetOrigin( pev, pev->origin );
+	pev->sequence = 0;
+	pev->frame = 0;
+	ResetSequenceInfo();
+	pev->dmgtime = gpGlobals->time + 5.0f;
+	SetThink( &CChickenFeathers::Animate );
+	pev->nextthink = gpGlobals->time + 0.05f;
+}
+
+void CChickenFeathers::Animate()
+{
+	StudioFrameAdvance();
+	if( m_fSequenceFinished || gpGlobals->time >= pev->dmgtime )
+	{
+		UTIL_Remove( this );
+		return;
+	}
+
+	pev->nextthink = gpGlobals->time + 0.05f;
+}
+
 //=========================================================
 // Monster's Anim Events Go Here
 //=========================================================
@@ -29,6 +68,7 @@ class CEinarChicken : public CHeadCrab
 public:
 	void Spawn();
 	void Precache();
+	void Killed( entvars_t *pevAttacker, int iGib );
 	void SetYawSpeed();
 	int Classify();
 
@@ -95,7 +135,7 @@ void CEinarChicken::Spawn()
 {
 	Precache();
 
-	SET_MODEL( ENT( pev ), "models/chicken.mdl" );
+	SET_MODEL( ENT( pev ), "models/characters/enemies/chicken.mdl" );
 	UTIL_SetSize( pev, Vector( -12, -12, 0 ), Vector( 12, 12, 24 ) );
 
 	pev->solid = SOLID_SLIDEBOX;
@@ -124,7 +164,16 @@ void CEinarChicken::Precache()
 	PRECACHE_SOUND_ARRAY( pAttackSounds );
 	PRECACHE_SOUND_ARRAY( pDeathSounds );
 
-	PRECACHE_MODEL( "models/chicken.mdl" );
+	PRECACHE_MODEL( "models/characters/enemies/chicken.mdl" );
+	PRECACHE_MODEL( CHICKEN_FEATHERS_MODEL );
+}
+
+void CEinarChicken::Killed( entvars_t *pevAttacker, int iGib )
+{
+	if( pev->deadflag == DEAD_NO )
+		CBaseEntity::Create( "th_chicken_feathers", pev->origin, pev->angles, edict() );
+
+	CHeadCrab::Killed( pevAttacker, iGib );
 }
 
 //=========================================================

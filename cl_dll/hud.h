@@ -31,6 +31,7 @@
 #include "ammo.h"
 #include "cvardef.h"
 #include "hud_effects_shared.h"
+#include "../game_shared/pickup_fx_shared.h"
 
 #define DHN_DRAWZERO 1
 #define DHN_2DIGITS  2
@@ -121,6 +122,7 @@ public:
 	int MsgFunc_AmmoPickup( const char *pszName, int iSize, void *pbuf );
 	int MsgFunc_WeapPickup( const char *pszName, int iSize, void *pbuf );
 	int MsgFunc_ItemPickup( const char *pszName, int iSize, void *pbuf );
+	int MsgFunc_PickupFx( const char *pszName, int iSize, void *pbuf );
 	int MsgFunc_HideWeapon( const char *pszName, int iSize, void *pbuf );
 	void NotifyWeaponFired( int iWeaponId, float flPreShotSpread, float flPostShotSpread );
 	void DrawCrosshairOverlay( void );
@@ -143,6 +145,11 @@ public:
 	void _cdecl UserCmd_PrevWeapon( void );
 
 private:
+	enum { PICKUP_FX_MAX_ACTIVE = 3 };
+	void QueuePickupFx( int category );
+	void DrawPickupFx( float flTime );
+	void ClearPickupFx( void );
+
 	void UpdateWeaponSpread( int iWeaponId, float flNow );
 	float GetWeaponSpread( int iWeaponId, float flNow );
 	float m_fFade;
@@ -152,6 +159,9 @@ private:
 	int m_HUD_crosshairDot;
 	int m_HUD_weaponCardBackground;
 	int m_HUD_weaponCardGlow;
+	int m_HUD_pickupFx[PICKUP_FX_CATEGORY_COUNT];
+	int m_iPickupFxCategory[PICKUP_FX_MAX_ACTIVE];
+	float m_flPickupFxStartTime[PICKUP_FX_MAX_ACTIVE];
 
 	float m_flSpreadBase[MAX_WEAPONS];
 	float m_flSpreadLastUpdate[MAX_WEAPONS];
@@ -453,6 +463,7 @@ private:
 	float m_flDisplayedFraction;
 	float m_flVisibility;
 	float m_flLastDrawTime;
+	int m_iOxygenMode;
 };
 
 class CHudInteraction : public CHudBase
@@ -550,6 +561,8 @@ public:
 private:
 	client_textmessage_t		*m_pMessages[maxHUDMessages];
 	float						m_startTime[maxHUDMessages];
+	client_textmessage_t		m_CustomMessages[maxHUDMessages];
+	char						m_CustomText[maxHUDMessages][1024];
 	message_parms_t				m_parms;
 	float						m_gameTitleTime;
 	client_textmessage_t		*m_pGameTitle;

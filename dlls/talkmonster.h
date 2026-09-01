@@ -98,6 +98,7 @@ enum
 class CTalkMonster : public CBaseMonster
 {
 public:
+	virtual BOOL	IsTalkMonster( void ) { return TRUE; }
 	void			TalkInit( void );				
 	CBaseEntity		*FindNearestFriend(BOOL fPlayer);
 	float			TargetDistance( void );

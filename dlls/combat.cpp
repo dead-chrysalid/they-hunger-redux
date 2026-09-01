@@ -184,7 +184,7 @@ void CGib::SpawnRandomGibs( entvars_t *pevVictim, int cGibs, int human )
 		else
 		{
 			// aliens
-			pGib->Spawn( "models/agibs.mdl" );
+			pGib->Spawn( "models/effects/agibs.mdl" );
 			pGib->pev->body = RANDOM_LONG( 0, ALIEN_GIB_COUNT - 1 );
 		}
 
@@ -1351,6 +1351,62 @@ void CBaseMonster::TraceAttack( entvars_t *pevAttacker, float flDamage, Vector v
 	}
 }
 
+static void ResolveHitscanImpact(
+	CBaseEntity *pShooter,
+	entvars_t *pevAttacker,
+	CBaseEntity *pTarget,
+	const Vector &vecSrc,
+	const Vector &vecEnd,
+	const Vector &vecDirection,
+	TraceResult &trace,
+	int iBulletType,
+	float flDamage,
+	int bitsDamageType,
+	int iEffects,
+	bool fDeferImpact )
+{
+	if( !pTarget )
+		return;
+
+	if( fDeferImpact && QueueDelayedHitscanImpact(
+		pShooter,
+		pevAttacker,
+		vecSrc,
+		vecEnd,
+		vecDirection,
+		trace,
+		iBulletType,
+		flDamage,
+		bitsDamageType,
+		iEffects ) )
+	{
+		return;
+	}
+
+	// The normal immediate path still combines pellets. If queuing failed while
+	// deferred impacts are enabled, resolve this one independently so it cannot
+	// leak into a later pending hit's multidamage accumulator.
+	if( fDeferImpact )
+	{
+		ClearMultiDamage();
+		gMultiDamage.type = DMG_BULLET | DMG_NEVERGIB;
+	}
+
+	pTarget->TraceAttack( pevAttacker, flDamage, vecDirection, &trace, bitsDamageType );
+
+	if( iEffects & DELAYED_HITSCAN_EFFECT_TEXTURE_SOUND )
+		TEXTURETYPE_PlaySound( &trace, vecSrc, vecEnd, iBulletType );
+
+	if( iEffects & DELAYED_HITSCAN_EFFECT_GUNSHOT_DECAL )
+		DecalGunshot( &trace, iBulletType );
+
+	if( ( iEffects & DELAYED_HITSCAN_EFFECT_GLASS_DECAL ) && !FNullEnt( trace.pHit ) && VARS( trace.pHit )->rendermode != 0 )
+		UTIL_DecalTrace( &trace, DECAL_GLASSBREAK1 + RANDOM_LONG( 0, 2 ) );
+
+	if( fDeferImpact )
+		ApplyMultiDamage( pShooter->pev, pevAttacker );
+}
+
 /*
 ================
 FireBullets
@@ -1360,10 +1416,8 @@ Go to the trouble of combining multiple pellets into a single damage call.
 This version is used by Monsters.
 ================
 */
-void CBaseEntity::FireBullets( ULONG cShots, Vector vecSrc, Vector vecDirShooting, Vector vecSpread, float flDistance, int iBulletType, int iTracerFreq, int iDamage, entvars_t *pevAttacker )
+void CBaseEntity::FireBullets( ULONG cShots, Vector vecSrc, Vector vecDirShooting, Vector vecSpread, float flDistance, int iBulletType, int iDamage, entvars_t *pevAttacker )
 {
-	static int tracerCount;
-	int tracer;
 	TraceResult tr;
 	Vector vecRight = gpGlobals->v_right;
 	Vector vecUp = gpGlobals->v_up;
@@ -1414,8 +1468,12 @@ void CBaseEntity::FireBullets( ULONG cShots, Vector vecSrc, Vector vecDirShootin
 		return;
 	}
 
-	ClearMultiDamage();
-	gMultiDamage.type = DMG_BULLET | DMG_NEVERGIB;
+	const bool fDeferImpact = HitscanImpactDelayEnabled();
+	if( !fDeferImpact )
+	{
+		ClearMultiDamage();
+		gMultiDamage.type = DMG_BULLET | DMG_NEVERGIB;
+	}
 
 	for( ULONG iShot = 1; iShot <= cShots; iShot++ )
 	{
@@ -1435,92 +1493,69 @@ void CBaseEntity::FireBullets( ULONG cShots, Vector vecSrc, Vector vecDirShootin
 		vecEnd = vecSrc + vecDir * flDistance;
 		UTIL_TraceLine( vecSrc, vecEnd, dont_ignore_monsters, ENT( pev )/*pentIgnore*/, &tr );
 
-		tracer = 0;
-		if( iTracerFreq != 0 && ( tracerCount++ % iTracerFreq ) == 0 )
+		Vector vecTracerSrc;
+
+		if( IsPlayer() )
 		{
-			Vector vecTracerSrc;
-
-			if( IsPlayer() )
-			{
-				// adjust tracer position for player
-				vecTracerSrc = vecSrc + Vector( 0.0f, 0.0f, -4.0f ) + gpGlobals->v_right * 2.0f + gpGlobals->v_forward * 16.0f;
-			}
-			else
-			{
-				vecTracerSrc = vecSrc;
-			}
-
-			if( iTracerFreq != 1 )		// guns that always trace also always decal
-				tracer = 1;
-			switch( iBulletType )
-			{
-			case BULLET_MONSTER_MP5:
-			case BULLET_MONSTER_9MM:
-			case BULLET_MONSTER_12MM:
-			default:
-				MESSAGE_BEGIN( MSG_PAS, SVC_TEMPENTITY, vecTracerSrc );
-					WRITE_BYTE( TE_TRACER );
-					WRITE_COORD( vecTracerSrc.x );
-					WRITE_COORD( vecTracerSrc.y );
-					WRITE_COORD( vecTracerSrc.z );
-					WRITE_COORD( tr.vecEndPos.x );
-					WRITE_COORD( tr.vecEndPos.y );
-					WRITE_COORD( tr.vecEndPos.z );
-				MESSAGE_END();
-				break;
-			}
+			// adjust tracer position for player
+			vecTracerSrc = vecSrc + Vector( 0.0f, 0.0f, -4.0f ) + gpGlobals->v_right * 2.0f + gpGlobals->v_forward * 16.0f;
 		}
-		// do damage, paint decals
+		else
+		{
+			vecTracerSrc = vecSrc;
+		}
+
+		MESSAGE_BEGIN( MSG_PAS, SVC_TEMPENTITY, vecTracerSrc );
+			WRITE_BYTE( TE_TRACER );
+			WRITE_COORD( vecTracerSrc.x );
+			WRITE_COORD( vecTracerSrc.y );
+			WRITE_COORD( vecTracerSrc.z );
+			WRITE_COORD( tr.vecEndPos.x );
+			WRITE_COORD( tr.vecEndPos.y );
+			WRITE_COORD( tr.vecEndPos.z );
+		MESSAGE_END();
+
+		// The trace and tracer happen now. Damage and impact presentation use this
+		// exact stored result after the distance-scaled travel delay.
 		if( tr.flFraction != 1.0f )
 		{
 			CBaseEntity *pEntity = CBaseEntity::Instance( tr.pHit );
+			float flDamage = 0.0f;
+			int bitsDamageType = DMG_BULLET;
+			int iEffects = DELAYED_HITSCAN_EFFECT_TEXTURE_SOUND | DELAYED_HITSCAN_EFFECT_GUNSHOT_DECAL;
 
 			if( iDamage )
 			{
-				pEntity->TraceAttack( pevAttacker, iDamage, vecDir, &tr, DMG_BULLET | ( ( iDamage > 16 ) ? DMG_ALWAYSGIB : DMG_NEVERGIB ) );
-
-				TEXTURETYPE_PlaySound( &tr, vecSrc, vecEnd, iBulletType );
-				DecalGunshot( &tr, iBulletType );
+				flDamage = iDamage;
+				bitsDamageType |= ( iDamage > 16 ) ? DMG_ALWAYSGIB : DMG_NEVERGIB;
 			} 
 			else switch( iBulletType )
 			{
 			default:
 			case BULLET_MONSTER_9MM:
-				pEntity->TraceAttack( pevAttacker, gSkillData.monDmg9MM, vecDir, &tr, DMG_BULLET );
-
-				TEXTURETYPE_PlaySound( &tr, vecSrc, vecEnd, iBulletType );
-				DecalGunshot( &tr, iBulletType );
+				flDamage = gSkillData.monDmg9MM;
 				break;
 			case BULLET_MONSTER_MP5:
-				pEntity->TraceAttack( pevAttacker, gSkillData.monDmgMP5, vecDir, &tr, DMG_BULLET );
-
-				TEXTURETYPE_PlaySound( &tr, vecSrc, vecEnd, iBulletType );
-				DecalGunshot( &tr, iBulletType );
+				flDamage = gSkillData.monDmgMP5;
 				break;
 			case BULLET_MONSTER_12MM:
-				pEntity->TraceAttack( pevAttacker, gSkillData.monDmg12MM, vecDir, &tr, DMG_BULLET );
-				if( !tracer )
-				{
-					TEXTURETYPE_PlaySound( &tr, vecSrc, vecEnd, iBulletType );
-					DecalGunshot( &tr, iBulletType );
-				}
+				flDamage = gSkillData.monDmg12MM;
 				break;
 			case BULLET_NONE: // FIX
-				pEntity->TraceAttack( pevAttacker, 50, vecDir, &tr, DMG_CLUB );
-				TEXTURETYPE_PlaySound( &tr, vecSrc, vecEnd, iBulletType );
-				// only decal glass
-				if( !FNullEnt( tr.pHit ) && VARS( tr.pHit )->rendermode != 0 )
-				{
-					UTIL_DecalTrace( &tr, DECAL_GLASSBREAK1 + RANDOM_LONG( 0, 2 ) );
-				}
-
+				flDamage = 50.0f;
+				bitsDamageType = DMG_CLUB;
+				iEffects = DELAYED_HITSCAN_EFFECT_TEXTURE_SOUND | DELAYED_HITSCAN_EFFECT_GLASS_DECAL;
 				break;
 			}
+
+			ResolveHitscanImpact( this, pevAttacker, pEntity, vecSrc, vecEnd, vecDir, tr,
+				iBulletType, flDamage, bitsDamageType, iEffects, fDeferImpact );
 		}
 		// make bullet trails
 		UTIL_BubbleTrail( vecSrc, tr.vecEndPos, (int)( ( flDistance * tr.flFraction ) / 64.0f ) );
 	}
-	ApplyMultiDamage( pev, pevAttacker );
+	if( !fDeferImpact )
+		ApplyMultiDamage( pev, pevAttacker );
 }
 
 /*
@@ -1532,9 +1567,8 @@ Go to the trouble of combining multiple pellets into a single damage call.
 This version is used by Players, uses the random seed generator to sync client and server side shots.
 ================
 */
-Vector CBaseEntity::FireBulletsPlayer( ULONG cShots, Vector vecSrc, Vector vecDirShooting, Vector vecSpread, float flDistance, int iBulletType, int iTracerFreq, int iDamage, entvars_t *pevAttacker, int shared_rand )
+Vector CBaseEntity::FireBulletsPlayer( ULONG cShots, Vector vecSrc, Vector vecDirShooting, Vector vecSpread, float flDistance, int iBulletType, int iDamage, entvars_t *pevAttacker, int shared_rand )
 {
-	static int tracerCount;
 	TraceResult tr;
 	Vector vecRight = gpGlobals->v_right;
 	Vector vecUp = gpGlobals->v_up;
@@ -1585,8 +1619,12 @@ Vector CBaseEntity::FireBulletsPlayer( ULONG cShots, Vector vecSrc, Vector vecDi
 		return Vector( x * vecSpread.x, y * vecSpread.y, 0.0f );
 	}
 
-	ClearMultiDamage();
-	gMultiDamage.type = DMG_BULLET | DMG_NEVERGIB;
+	const bool fDeferImpact = HitscanImpactDelayEnabled();
+	if( !fDeferImpact )
+	{
+		ClearMultiDamage();
+		gMultiDamage.type = DMG_BULLET | DMG_NEVERGIB;
+	}
 
 	for( ULONG iShot = 1; iShot <= cShots; iShot++ )
 	{
@@ -1604,50 +1642,51 @@ Vector CBaseEntity::FireBulletsPlayer( ULONG cShots, Vector vecSrc, Vector vecDi
 		vecEnd = vecSrc + vecDir * flDistance;
 		UTIL_TraceLine( vecSrc, vecEnd, dont_ignore_monsters, ENT( pev )/*pentIgnore*/, &tr );
 
-		// do damage, paint decals
+		// The event-side tracer is immediate. The server keeps this authoritative
+		// result for damage and hit feedback after the simulated travel time.
 		if( tr.flFraction != 1.0f )
 		{
 			CBaseEntity *pEntity = CBaseEntity::Instance( tr.pHit );
+			float flDamage = 0.0f;
+			int bitsDamageType = DMG_BULLET;
+			int iEffects = DELAYED_HITSCAN_EFFECT_NONE;
 
 			if( iDamage )
 			{
-				pEntity->TraceAttack( pevAttacker, iDamage, vecDir, &tr, DMG_BULLET | ( ( iDamage > 16 ) ? DMG_ALWAYSGIB : DMG_NEVERGIB ) );
-
-				TEXTURETYPE_PlaySound( &tr, vecSrc, vecEnd, iBulletType );
-				DecalGunshot( &tr, iBulletType );
+				flDamage = iDamage;
+				bitsDamageType |= ( iDamage > 16 ) ? DMG_ALWAYSGIB : DMG_NEVERGIB;
+				iEffects = DELAYED_HITSCAN_EFFECT_TEXTURE_SOUND | DELAYED_HITSCAN_EFFECT_GUNSHOT_DECAL;
 			} 
 			else switch( iBulletType )
 			{
 			default:
 			case BULLET_PLAYER_9MM:
-				pEntity->TraceAttack( pevAttacker, gSkillData.plrDmg9MM, vecDir, &tr, DMG_BULLET );
+				flDamage = gSkillData.plrDmg9MM;
 				break;
 			case BULLET_PLAYER_MP5:
-				pEntity->TraceAttack( pevAttacker, gSkillData.plrDmgMP5, vecDir, &tr, DMG_BULLET );
+				flDamage = gSkillData.plrDmgMP5;
 				break;
 			case BULLET_PLAYER_BUCKSHOT:
-				 // make distance based!
-				pEntity->TraceAttack( pevAttacker, gSkillData.plrDmgBuckshot, vecDir, &tr, DMG_BULLET );
+				flDamage = gSkillData.plrDmgBuckshot;
 				break;
 			case BULLET_PLAYER_357:
-				pEntity->TraceAttack( pevAttacker, gSkillData.plrDmg357, vecDir, &tr, DMG_BULLET );
+				flDamage = gSkillData.plrDmg357;
 				break;
 			case BULLET_NONE: // FIX
-				pEntity->TraceAttack( pevAttacker, 50, vecDir, &tr, DMG_CLUB );
-				TEXTURETYPE_PlaySound( &tr, vecSrc, vecEnd, iBulletType );
-				// only decal glass
-				if( !FNullEnt( tr.pHit ) && VARS( tr.pHit )->rendermode != 0 )
-				{
-					UTIL_DecalTrace( &tr, DECAL_GLASSBREAK1 + RANDOM_LONG( 0, 2 ) );
-				}
-
+				flDamage = 50.0f;
+				bitsDamageType = DMG_CLUB;
+				iEffects = DELAYED_HITSCAN_EFFECT_TEXTURE_SOUND | DELAYED_HITSCAN_EFFECT_GLASS_DECAL;
 				break;
 			}
+
+			ResolveHitscanImpact( this, pevAttacker, pEntity, vecSrc, vecEnd, vecDir, tr,
+				iBulletType, flDamage, bitsDamageType, iEffects, fDeferImpact );
 		}
 		// make bullet trails
 		UTIL_BubbleTrail( vecSrc, tr.vecEndPos, (int)( ( flDistance * tr.flFraction ) / 64.0f ) );
 	}
-	ApplyMultiDamage( pev, pevAttacker );
+	if( !fDeferImpact )
+		ApplyMultiDamage( pev, pevAttacker );
 
 	return Vector( x * vecSpread.x, y * vecSpread.y, 0.0 );
 }

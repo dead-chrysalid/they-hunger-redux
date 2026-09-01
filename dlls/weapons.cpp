@@ -880,7 +880,7 @@ void W_Precache( void )
 	PRECACHE_SOUND( "items/weapondrop1.wav" );// weapon falls to the ground
 
 	// Precached here since hand grenade no longer precaches it.
-	PRECACHE_MODEL( "models/w_grenade.mdl" );
+	PRECACHE_MODEL( "models/weapons/world/w_grenade.mdl" );
 }
 
 TYPEDESCRIPTION	CBasePlayerItem::m_SaveData[] =
@@ -1088,10 +1088,31 @@ void CBasePlayerItem::DefaultTouch( CBaseEntity *pOther )
 		return;
 	}
 
-	if( pOther->AddPlayerItem( this ) )
+	const BOOL bAddedToInventory = pOther->AddPlayerItem( this );
+	if( bAddedToInventory )
 	{
 		AttachToPlayer( pPlayer );
 		EMIT_SOUND( ENT( pPlayer->pev ), CHAN_ITEM, "items/gunpickup2.wav", 1, ATTN_NORM );
+	}
+
+	// Duplicate weapons return false after successfully transferring their ammo
+	// and retiring the world pickup. Treat that as a successful pickup too.
+	const BOOL bConsumedDuplicate = !bAddedToInventory &&
+		pev->solid == SOLID_NOT && FBitSet( pev->effects, EF_NODRAW );
+	if( ( bAddedToInventory || bConsumedDuplicate ) &&
+		!FBitSet( pev->spawnflags, SF_PICKUP_FX_SUPPRESS ) )
+	{
+		// A duplicate world weapon that was consumed has transferred ammo into
+		// the existing inventory weapon, so report what the player received.
+		PickupFxCategory category = bConsumedDuplicate ? PICKUP_FX_AMMO : PICKUP_FX_WEAPON;
+		if( !bConsumedDuplicate )
+		{
+			if( m_iId == WEAPON_HANDGRENADE || m_iId == WEAPON_SNARK )
+				category = PICKUP_FX_CONSUMABLE;
+			else if( m_iId == WEAPON_SYRINGE )
+				category = PICKUP_FX_HEALING;
+		}
+		SendPickupFx( pPlayer, category );
 	}
 
 	SUB_UseTargets( pOther, USE_TOGGLE, 0 ); // UNDONE: when should this happen?
@@ -1562,7 +1583,7 @@ BOOL CBasePlayerWeapon::IsSpreadSprinting( void ) const
 	if( !m_pPlayer )
 		return FALSE;
 
-	if( !( m_pPlayer->pev->button & IN_RUN ) )
+	if( !( m_pPlayer->pev->button & IN_RUN ) || !( m_pPlayer->pev->button & IN_FORWARD ) )
 		return FALSE;
 
 	if( m_pPlayer->pev->iuser4 & PM_PLAYER_SPRINT_DISABLED )
@@ -1806,6 +1827,7 @@ void CBasePlayerAmmo::DefaultTouch( CBaseEntity *pOther )
 
 	if( AddAmmo( pOther ) )
 	{
+		SendPickupFx( pPlayer, PICKUP_FX_AMMO );
 		if( g_pGameRules->AmmoShouldRespawn( this ) == GR_AMMO_RESPAWN_YES )
 		{
 			Respawn();
@@ -1945,7 +1967,7 @@ IMPLEMENT_SAVERESTORE( CWeaponBox, CBaseEntity )
 //=========================================================
 void CWeaponBox::Precache( void )
 {
-	PRECACHE_MODEL( "models/w_weaponbox.mdl" );
+	PRECACHE_MODEL( "models/items/w_weaponbox.mdl" );
 }
 
 //=========================================================
@@ -1977,7 +1999,7 @@ void CWeaponBox::Spawn( void )
 
 	UTIL_SetSize( pev, g_vecZero, g_vecZero );
 
-	SET_MODEL( ENT( pev ), "models/w_weaponbox.mdl" );
+	SET_MODEL( ENT( pev ), "models/items/w_weaponbox.mdl" );
 }
 
 //=========================================================
@@ -2401,7 +2423,7 @@ int CChainsaw::Restore( CRestore &restore )
 
 	pev->classname = MAKE_STRING( "weapon_chainsaw" );
 	m_iId = WEAPON_CHAINSAW;
-	SET_MODEL( ENT( pev ), "models/w_chainsaw.mdl" );
+	SET_MODEL( ENT( pev ), "models/weapons/world/w_chainsaw.mdl" );
 	m_flDeploySoundTime = 0.0f;
 	m_fDeploySoundPending = FALSE;
 	return 1;
@@ -2447,7 +2469,7 @@ int CUmbrella::Restore( CRestore &restore )
 
 	pev->classname = MAKE_STRING( "weapon_umbrella" );
 	m_iId = WEAPON_UMBRELLA;
-	SET_MODEL( ENT( pev ), "models/w_umbrella.mdl" );
+	SET_MODEL( ENT( pev ), "models/weapons/world/w_umbrella.mdl" );
 	return 1;
 }
 

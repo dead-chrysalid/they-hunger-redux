@@ -81,7 +81,7 @@ void CSatchelCharge::Spawn( void )
 	pev->movetype = MOVETYPE_BOUNCE;
 	pev->solid = SOLID_BBOX;
 
-	SET_MODEL( ENT( pev ), "models/w_satchel.mdl" );
+	SET_MODEL( ENT( pev ), "models/weapons/world/w_satchel.mdl" );
 	//UTIL_SetSize( pev, Vector( -16, -16, -4 ), Vector( 16, 16, 32 ) );	// Old box -- size of headcrab monsters/players get blocked by this
 	UTIL_SetSize( pev, Vector( -4, -4, -4 ), Vector( 4, 4, 4 ) );	// Uses point-sized, and can be stepped over
 	UTIL_SetOrigin( pev, pev->origin );
@@ -163,7 +163,7 @@ void CSatchelCharge::SatchelThink( void )
 
 void CSatchelCharge::Precache( void )
 {
-	PRECACHE_MODEL( "models/w_satchel.mdl" );
+	PRECACHE_MODEL( "models/weapons/world/w_satchel.mdl" );
 	PRECACHE_SOUND( "weapons/g_bounce1.wav" );
 	PRECACHE_SOUND( "weapons/g_bounce2.wav" );
 	PRECACHE_SOUND( "weapons/g_bounce3.wav" );
@@ -248,7 +248,7 @@ void CSatchel::Spawn()
 {
 	Precache();
 	m_iId = WEAPON_SATCHEL;
-	SET_MODEL( ENT( pev ), "models/w_satchel.mdl" );
+	SET_MODEL( ENT( pev ), "models/weapons/world/w_satchel.mdl" );
 
 	m_iDefaultAmmo = SATCHEL_DEFAULT_GIVE;
 		
@@ -257,9 +257,9 @@ void CSatchel::Spawn()
 
 void CSatchel::Precache( void )
 {
-	PRECACHE_MODEL( "models/v_satchel.mdl" );
-	PRECACHE_MODEL( "models/v_satchel_radio.mdl" );
-	PRECACHE_MODEL( "models/w_satchel.mdl" );
+	PRECACHE_MODEL( "models/weapons/view/v_satchel.mdl" );
+	PRECACHE_MODEL( "models/weapons/view/v_satchel_radio.mdl" );
+	PRECACHE_MODEL( "models/weapons/world/w_satchel.mdl" );
 	PRECACHE_MODEL( "models/p_satchel.mdl" );
 	PRECACHE_MODEL( "models/p_satchel_radio.mdl" );
 
@@ -313,9 +313,9 @@ BOOL CSatchel::Deploy()
 	BOOL result;
 
 	if( m_chargeReady )
-		result = DefaultDeploy( "models/v_satchel_radio.mdl", "models/p_satchel_radio.mdl", SATCHEL_RADIO_DRAW, "hive" );
+		result = DefaultDeploy( "models/weapons/view/v_satchel_radio.mdl", "models/p_satchel_radio.mdl", SATCHEL_RADIO_DRAW, "hive" );
 	else
-		result = DefaultDeploy( "models/v_satchel.mdl", "models/p_satchel.mdl", SATCHEL_DRAW, "trip" );
+		result = DefaultDeploy( "models/weapons/view/v_satchel.mdl", "models/p_satchel.mdl", SATCHEL_DRAW, "trip" );
 	
 #if WEAPONS_ANIMATION_TIMES_FIX
 	if ( result )
@@ -451,10 +451,10 @@ void CSatchel::Throw( void )
 		pSatchel->pev->velocity = vecThrow;
 		pSatchel->pev->avelocity.y = 400;
 
-		m_pPlayer->pev->viewmodel = MAKE_STRING( "models/v_satchel_radio.mdl" );
+		m_pPlayer->pev->viewmodel = MAKE_STRING( "models/weapons/view/v_satchel_radio.mdl" );
 		m_pPlayer->pev->weaponmodel = MAKE_STRING( "models/p_satchel_radio.mdl" );
 #else
-		LoadVModel( "models/v_satchel_radio.mdl", m_pPlayer );
+		LoadVModel( "models/weapons/view/v_satchel_radio.mdl", m_pPlayer );
 #endif
 
 		SendWeaponAnim( SATCHEL_RADIO_DRAW );
@@ -497,10 +497,10 @@ void CSatchel::WeaponIdle( void )
 		}
 
 #if !CLIENT_DLL
-		m_pPlayer->pev->viewmodel = MAKE_STRING( "models/v_satchel.mdl" );
+		m_pPlayer->pev->viewmodel = MAKE_STRING( "models/weapons/view/v_satchel.mdl" );
 		m_pPlayer->pev->weaponmodel = MAKE_STRING( "models/p_satchel.mdl" );
 #else
-		LoadVModel( "models/v_satchel.mdl", m_pPlayer );
+		LoadVModel( "models/weapons/view/v_satchel.mdl", m_pPlayer );
 #endif
 		SendWeaponAnim( SATCHEL_DRAW );
 

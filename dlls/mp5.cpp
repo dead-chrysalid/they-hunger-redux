@@ -23,9 +23,9 @@
 #include "soundent.h"
 #include "gamerules.h"
 
-#define MP5_VIEW_MODEL	"models/v_9mmar.mdl"
-#define MP5_WORLD_MODEL	"models/w_9mmAR.mdl"
-#define MP5_PLAYER_MODEL	"models/p_9mmAR.mdl"
+#define MP5_VIEW_MODEL	"models/weapons/view/v_9mmar.mdl"
+#define MP5_WORLD_MODEL	"models/weapons/world/w_9mmar.mdl"
+#define MP5_PLAYER_MODEL	"models/weapons/player/p_9mmar.mdl"
 #define MP5_ADS_FOV		65
 #define MP5_ADS_SPEED_MULTIPLIER	0.5f
 #define MP5_ADS_BASE_SPEED_FALLBACK	210.0f
@@ -85,7 +85,7 @@ void CMP5::Precache( void )
 
 	m_iShell = PRECACHE_MODEL( "models/shell.mdl" );// brass shellTE_MODEL
 
-	PRECACHE_MODEL( "models/w_9mmARclip.mdl" );
+	PRECACHE_MODEL( "models/weapons/ammo/w_9mmarclip.mdl" );
 	PRECACHE_SOUND( "items/9mmclip1.wav" );
 
 	PRECACHE_SOUND( "weapons/thompsongold_clipin.wav" );
@@ -200,7 +200,7 @@ void CMP5::PrimaryAttack()
 	Vector vecAiming = m_pPlayer->GetAutoaimVector( AUTOAIM_5DEGREES );
 	const float flSpread = GetCurrentSpread();
 	vecAiming = GetRecoilAdjustedAimVector( vecAiming );
-	m_pPlayer->FireBulletsPlayer( 1, vecSrc, vecAiming, Vector( flSpread, flSpread, flSpread ), 8192, BULLET_PLAYER_MP5, 2, 0, m_pPlayer->pev, m_pPlayer->random_seed );
+	m_pPlayer->FireBulletsPlayer( 1, vecSrc, vecAiming, Vector( flSpread, flSpread, flSpread ), 8192, BULLET_PLAYER_MP5, 0, m_pPlayer->pev, m_pPlayer->random_seed );
 	ApplyShotSpreadKick();
 	ApplyShotRecoilKick();
 	const float flPostShotSpread = GetCurrentSpread();
@@ -357,12 +357,12 @@ class CMP5AmmoClip : public CBasePlayerAmmo
 	void Spawn( void )
 	{
 		Precache();
-		SET_MODEL( ENT( pev ), "models/w_9mmARclip.mdl" );
+		SET_MODEL( ENT( pev ), "models/weapons/ammo/w_9mmarclip.mdl" );
 		CBasePlayerAmmo::Spawn();
 	}
 	void Precache( void )
 	{
-		PRECACHE_MODEL( "models/w_9mmARclip.mdl" );
+		PRECACHE_MODEL( "models/weapons/ammo/w_9mmarclip.mdl" );
 		PRECACHE_SOUND( "items/9mmclip1.wav" );
 	}
 	BOOL AddAmmo( CBaseEntity *pOther ) 

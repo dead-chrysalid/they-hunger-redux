@@ -171,24 +171,24 @@ static BOOL ZombieIsHeadless( const entvars_t *pev )
 		return FALSE;
 
     const char *modelName = STRING( pev->model );
-    if( FStrEq( modelName, "models/nursezombie_headless.mdl" ) )
+    if( FStrEq( modelName, "models/characters/enemies/nursezombie_headless.mdl" ) )
         return TRUE;
-    if( FStrEq( modelName, "models/zombie3_headless.mdl" ) )
+    if( FStrEq( modelName, "models/characters/enemies/zombie3_headless.mdl" ) )
         return TRUE;
-    if( FStrEq( modelName, "models/zombie2_headless.mdl" ) )
+    if( FStrEq( modelName, "models/characters/enemies/zombie2_headless.mdl" ) )
         return TRUE;
-    if( FStrEq( modelName, "models/nurse_headless.mdl" ) )
+    if( FStrEq( modelName, "models/characters/enemies/nurse_headless.mdl" ) )
         return TRUE;
-    if( FStrEq( modelName, "models/lpzombie_headless.mdl" ) )
+    if( FStrEq( modelName, "models/characters/enemies/lpzombie_headless.mdl" ) )
         return TRUE;
 
-	if( !FStrEq( modelName, "models/zombie.mdl" ) && !FStrEq( modelName, "models/zombie_headless.mdl" ) )
+	if( !FStrEq( modelName, "models/characters/enemies/zombie.mdl" ) && !FStrEq( modelName, "models/characters/enemies/zombie_headless.mdl" ) )
 		return FALSE;
 
 	if( pev->body == 1 || pev->body == 3 )
 		return TRUE;
 
-	return FStrEq( modelName, "models/zombie_headless.mdl" ) && pev->body >= 11 && pev->body <= 17;
+	return FStrEq( modelName, "models/characters/enemies/zombie_headless.mdl" ) && pev->body >= 11 && pev->body <= 17;
 }
 
 void CZombie::TraceAttack( entvars_t *pevAttacker, float flDamage, Vector vecDir, TraceResult *ptr, int bitsDamageType )
@@ -221,12 +221,12 @@ void CZombie::Killed( entvars_t *pevAttacker, int iGib )
 	const BOOL headshotByPlayer = !HasMemory( bits_MEMORY_KILLED ) && !ZombieIsHeadless( pev ) &&
 		m_LastHitGroup == HITGROUP_HEAD &&
 		pevAttacker && ( pevAttacker->flags & FL_CLIENT );
-    const BOOL usesDefaultModel = pev->model && FStrEq( STRING( pev->model ), "models/zombie.mdl" );
-    const BOOL usesNurseModel = pev->model && FStrEq( STRING( pev->model ), "models/nursezombie.mdl" );
-    const BOOL usesVillagerModel = pev->model && FStrEq( STRING( pev->model ), "models/zombie3.mdl" );
-    const BOOL usesZombie2Model = pev->model && FStrEq( STRING( pev->model ), "models/zombie2.mdl" );
-    const BOOL usesNurseCivilianModel = pev->model && FStrEq( STRING( pev->model ), "models/nurse.mdl" );
-    const BOOL usesLowPolyModel = pev->model && FStrEq( STRING( pev->model ), "models/lpzombie.mdl" );
+    const BOOL usesDefaultModel = pev->model && FStrEq( STRING( pev->model ), "models/characters/enemies/zombie.mdl" );
+    const BOOL usesNurseModel = pev->model && FStrEq( STRING( pev->model ), "models/characters/enemies/nursezombie.mdl" );
+    const BOOL usesVillagerModel = pev->model && FStrEq( STRING( pev->model ), "models/characters/enemies/zombie3.mdl" );
+    const BOOL usesZombie2Model = pev->model && FStrEq( STRING( pev->model ), "models/characters/enemies/zombie2.mdl" );
+    const BOOL usesNurseCivilianModel = pev->model && FStrEq( STRING( pev->model ), "models/characters/enemies/nurse.mdl" );
+    const BOOL usesLowPolyModel = pev->model && FStrEq( STRING( pev->model ), "models/characters/enemies/lpzombie.mdl" );
 
 	if( headshotByPlayer )
 	{
@@ -234,7 +234,7 @@ void CZombie::Killed( entvars_t *pevAttacker, int iGib )
 		{
 			const int zombieBody = ZombieHeadlessBody( pev->body );
 			const int zombieSkin = pev->skin;
-			SET_MODEL( ENT( pev ), "models/zombie_headless.mdl" );
+			SET_MODEL( ENT( pev ), "models/characters/enemies/zombie_headless.mdl" );
 			pev->body = zombieBody;
 			pev->skin = zombieSkin;
 		}
@@ -242,7 +242,7 @@ void CZombie::Killed( entvars_t *pevAttacker, int iGib )
 		{
 			const int nurseBody = pev->body;
 			const int nurseSkin = pev->skin;
-			SET_MODEL( ENT( pev ), "models/nursezombie_headless.mdl" );
+			SET_MODEL( ENT( pev ), "models/characters/enemies/nursezombie_headless.mdl" );
 			pev->body = nurseBody;
             pev->skin = nurseSkin;
         }
@@ -250,7 +250,7 @@ void CZombie::Killed( entvars_t *pevAttacker, int iGib )
         {
             const int villagerBody = pev->body;
             const int villagerSkin = pev->skin;
-            SET_MODEL( ENT( pev ), "models/zombie3_headless.mdl" );
+            SET_MODEL( ENT( pev ), "models/characters/enemies/zombie3_headless.mdl" );
             pev->body = villagerBody;
             pev->skin = villagerSkin;
         }
@@ -258,7 +258,7 @@ void CZombie::Killed( entvars_t *pevAttacker, int iGib )
         {
             const int zombie2Body = pev->body;
             const int zombie2Skin = pev->skin;
-            SET_MODEL( ENT( pev ), "models/zombie2_headless.mdl" );
+            SET_MODEL( ENT( pev ), "models/characters/enemies/zombie2_headless.mdl" );
             pev->body = zombie2Body;
             pev->skin = zombie2Skin;
         }
@@ -266,7 +266,7 @@ void CZombie::Killed( entvars_t *pevAttacker, int iGib )
         {
             const int nurseBody = pev->body;
             const int nurseSkin = pev->skin;
-            SET_MODEL( ENT( pev ), "models/nurse_headless.mdl" );
+            SET_MODEL( ENT( pev ), "models/characters/enemies/nurse_headless.mdl" );
             pev->body = nurseBody;
             pev->skin = nurseSkin;
         }
@@ -274,7 +274,7 @@ void CZombie::Killed( entvars_t *pevAttacker, int iGib )
         {
             const int lowPolyBody = pev->body;
             const int lowPolySkin = pev->skin;
-            SET_MODEL( ENT( pev ), "models/lpzombie_headless.mdl" );
+            SET_MODEL( ENT( pev ), "models/characters/enemies/lpzombie_headless.mdl" );
             pev->body = lowPolyBody;
             pev->skin = lowPolySkin;
         }
@@ -437,7 +437,7 @@ void CZombie::Spawn()
 
 	if( !pev->model )
 	{
-		pev->model = MAKE_STRING( "models/zombie.mdl" );
+		pev->model = MAKE_STRING( "models/characters/enemies/zombie.mdl" );
 	}
 
 	SET_MODEL( ENT( pev ), STRING( pev->model ) );
@@ -461,22 +461,22 @@ void CZombie::Spawn()
 //=========================================================
 void CZombie::Precache()
 {
-	const char *modelName = pev->model ? STRING( pev->model ) : "models/zombie.mdl";
+	const char *modelName = pev->model ? STRING( pev->model ) : "models/characters/enemies/zombie.mdl";
 
 	// Mapper can customize zombie's models and sounds
 	PRECACHE_MODEL( modelName );
-	if( FStrEq( modelName, "models/zombie.mdl" ) )
-		PRECACHE_MODEL( "models/zombie_headless.mdl" );
-    else if( FStrEq( modelName, "models/nursezombie.mdl" ) )
-        PRECACHE_MODEL( "models/nursezombie_headless.mdl" );
-    else if( FStrEq( modelName, "models/zombie3.mdl" ) )
-        PRECACHE_MODEL( "models/zombie3_headless.mdl" );
-    else if( FStrEq( modelName, "models/zombie2.mdl" ) )
-        PRECACHE_MODEL( "models/zombie2_headless.mdl" );
-    else if( FStrEq( modelName, "models/nurse.mdl" ) )
-        PRECACHE_MODEL( "models/nurse_headless.mdl" );
-    else if( FStrEq( modelName, "models/lpzombie.mdl" ) )
-        PRECACHE_MODEL( "models/lpzombie_headless.mdl" );
+	if( FStrEq( modelName, "models/characters/enemies/zombie.mdl" ) )
+		PRECACHE_MODEL( "models/characters/enemies/zombie_headless.mdl" );
+    else if( FStrEq( modelName, "models/characters/enemies/nursezombie.mdl" ) )
+        PRECACHE_MODEL( "models/characters/enemies/nursezombie_headless.mdl" );
+    else if( FStrEq( modelName, "models/characters/enemies/zombie3.mdl" ) )
+        PRECACHE_MODEL( "models/characters/enemies/zombie3_headless.mdl" );
+    else if( FStrEq( modelName, "models/characters/enemies/zombie2.mdl" ) )
+        PRECACHE_MODEL( "models/characters/enemies/zombie2_headless.mdl" );
+    else if( FStrEq( modelName, "models/characters/enemies/nurse.mdl" ) )
+        PRECACHE_MODEL( "models/characters/enemies/nurse_headless.mdl" );
+    else if( FStrEq( modelName, "models/characters/enemies/lpzombie.mdl" ) )
+        PRECACHE_MODEL( "models/characters/enemies/lpzombie_headless.mdl" );
 
 	PRECACHE_SOUND_ARRAY( pAttackHitSounds );
         PRECACHE_SOUND_ARRAY( pAttackMissSounds );

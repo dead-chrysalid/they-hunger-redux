@@ -81,7 +81,7 @@ class CTreeCycler : public CCycler
 {
 public:
 	CTreeCycler() : m_vecHullMin( g_vecZero ), m_vecHullMax( g_vecZero ), m_flHeartbeatVolume( 0.45f ), m_flHeartbeatAttenuation( 3.0f ), m_flNextHeartbeatTime( 0.0f ), m_fCustomHullMin( FALSE ), m_fCustomHullMax( FALSE ) {}
-	virtual const char *TreeModel( void ) { return "models/trees.mdl"; }
+	virtual const char *TreeModel( void ) { return "models/props/vegetation/trees.mdl"; }
 	virtual Vector DefaultHullMin( void ) { return Vector( -14, -14, 0 ); }
 	virtual Vector DefaultHullMax( void ) { return Vector( 14, 14, 80 ); }
 	virtual float DefaultHealth( void ) { return 100.0f; }
@@ -164,7 +164,7 @@ LINK_ENTITY_TO_CLASS( cycler_tree, CTreeCycler )
 class CTreeCyclerLarge : public CTreeCycler
 {
 public:
-	const char *TreeModel( void ) { return "models/trees_large.mdl"; }
+	const char *TreeModel( void ) { return "models/props/vegetation/trees_large.mdl"; }
 	Vector DefaultHullMin( void ) { return Vector( -20, -20, 0 ); }
 	Vector DefaultHullMax( void ) { return Vector( 20, 20, 100 ); }
 };

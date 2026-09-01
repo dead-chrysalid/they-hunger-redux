@@ -53,6 +53,12 @@ cvar_t sv_bullet_gravity = { "sv_bullet_gravity", "0.5", FCVAR_SERVER | FCVAR_AR
 cvar_t sv_bullet_size = { "sv_bullet_size", "4", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_bullet_aim_mode = { "sv_bullet_aim_mode", "1", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_bullet_zero_distance = { "sv_bullet_zero_distance", "1024", FCVAR_SERVER | FCVAR_ARCHIVE };
+static cvar_t sv_hitscan_impact_delay_storage = { "sv_hitscan_impact_delay", "1", FCVAR_SERVER | FCVAR_ARCHIVE };
+static cvar_t sv_hitscan_impact_delay_min_storage = { "sv_hitscan_impact_delay_min", "0.02", FCVAR_SERVER | FCVAR_ARCHIVE };
+static cvar_t sv_hitscan_impact_delay_max_storage = { "sv_hitscan_impact_delay_max", "0.06", FCVAR_SERVER | FCVAR_ARCHIVE };
+cvar_t *sv_hitscan_impact_delay = &sv_hitscan_impact_delay_storage;
+cvar_t *sv_hitscan_impact_delay_min = &sv_hitscan_impact_delay_min_storage;
+cvar_t *sv_hitscan_impact_delay_max = &sv_hitscan_impact_delay_max_storage;
 cvar_t sv_stamina_enabled = { "sv_stamina_enabled", "1", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_stamina_max = { "sv_stamina_max", "1000", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_stamina_regen_rate = { "sv_stamina_regen_rate", "100", FCVAR_SERVER | FCVAR_ARCHIVE };
@@ -61,6 +67,9 @@ cvar_t sv_stamina_depleted_regen_delay = { "sv_stamina_depleted_regen_delay", "2
 cvar_t sv_stamina_sprint_drain_rate = { "sv_stamina_sprint_drain_rate", "60", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_stamina_sprint_min_speed = { "sv_stamina_sprint_min_speed", "120", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_stamina_sprint_resume_fraction = { "sv_stamina_sprint_resume_fraction", "0.03", FCVAR_SERVER | FCVAR_ARCHIVE };
+cvar_t sv_stamina_sprint_cooldown = { "sv_stamina_sprint_cooldown", "0.35", FCVAR_SERVER | FCVAR_ARCHIVE };
+cvar_t sv_stamina_jump_cost = { "sv_stamina_jump_cost", "200", FCVAR_SERVER | FCVAR_ARCHIVE };
+cvar_t sv_stamina_underwater_seconds = { "sv_stamina_underwater_seconds", "12", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_interact_enabled = { "sv_interact_enabled", "1", FCVAR_SERVER | FCVAR_ARCHIVE };
 static cvar_t sv_interact_pickups_require_use_storage = { "sv_interact_pickups_require_use", "1", FCVAR_SERVER | FCVAR_ARCHIVE };
 static cvar_t sv_interact_outline_radius_storage = { "sv_interact_outline_radius", "240", FCVAR_SERVER | FCVAR_ARCHIVE };
@@ -547,6 +556,18 @@ void GameDLLInit( void )
 	CVAR_REGISTER( &sv_bullet_size );
 	CVAR_REGISTER( &sv_bullet_aim_mode );
 	CVAR_REGISTER( &sv_bullet_zero_distance );
+	if( cvar_t *existing = CVAR_GET_POINTER( sv_hitscan_impact_delay_storage.name ) )
+		sv_hitscan_impact_delay = existing;
+	else
+		CVAR_REGISTER( &sv_hitscan_impact_delay_storage );
+	if( cvar_t *existing = CVAR_GET_POINTER( sv_hitscan_impact_delay_min_storage.name ) )
+		sv_hitscan_impact_delay_min = existing;
+	else
+		CVAR_REGISTER( &sv_hitscan_impact_delay_min_storage );
+	if( cvar_t *existing = CVAR_GET_POINTER( sv_hitscan_impact_delay_max_storage.name ) )
+		sv_hitscan_impact_delay_max = existing;
+	else
+		CVAR_REGISTER( &sv_hitscan_impact_delay_max_storage );
 	CVAR_REGISTER( &sv_stamina_enabled );
 	CVAR_REGISTER( &sv_stamina_max );
 	CVAR_REGISTER( &sv_stamina_regen_rate );
@@ -555,6 +576,9 @@ void GameDLLInit( void )
 	CVAR_REGISTER( &sv_stamina_sprint_drain_rate );
 	CVAR_REGISTER( &sv_stamina_sprint_min_speed );
 	CVAR_REGISTER( &sv_stamina_sprint_resume_fraction );
+	CVAR_REGISTER( &sv_stamina_sprint_cooldown );
+	CVAR_REGISTER( &sv_stamina_jump_cost );
+	CVAR_REGISTER( &sv_stamina_underwater_seconds );
 	CVAR_REGISTER( &sv_interact_enabled );
 	if( cvar_t *existing = CVAR_GET_POINTER( sv_interact_pickups_require_use_storage.name ))
 		sv_interact_pickups_require_use = existing;

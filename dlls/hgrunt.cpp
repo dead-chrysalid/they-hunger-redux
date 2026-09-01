@@ -618,10 +618,10 @@ BOOL CHGrunt::CheckRangeAttack2( float flDot, float flDist )
 void CHGrunt::TraceAttack( entvars_t *pevAttacker, float flDamage, Vector vecDir, TraceResult *ptr, int bitsDamageType )
 {
     const char *modelName = pev->model ? STRING( pev->model ) : "";
-    const BOOL usesHeadlessModel = FStrEq( modelName, "models/hgrunt_headless.mdl" ) ||
-        FStrEq( modelName, "models/zgrunt_headless.mdl" );
+    const BOOL usesHeadlessModel = FStrEq( modelName, "models/characters/enemies/hgrunt_headless.mdl" ) ||
+        FStrEq( modelName, "models/characters/enemies/zgrunt_headless.mdl" );
     const BOOL usesBuiltInHeadlessZombie = FBitSet( pev->spawnflags, SF_HGRUNT_ZSOLDIER ) &&
-        FStrEq( modelName, "models/zgrunt.mdl" ) && GetBodygroup( HEAD_GROUP ) == HEAD_GRUNT;
+        FStrEq( modelName, "models/characters/enemies/zgrunt.mdl" ) && GetBodygroup( HEAD_GROUP ) == HEAD_GRUNT;
     if( ( usesHeadlessModel || usesBuiltInHeadlessZombie ) &&
         ( ptr->iHitgroup == HITGROUP_HEAD || ptr->iHitgroup == 11 ) )
     {
@@ -662,8 +662,8 @@ int CHGrunt::TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, float 
 void CHGrunt::Killed( entvars_t *pevAttacker, int iGib )
 {
     const char *modelName = pev->model ? STRING( pev->model ) : "";
-    const BOOL usesHumanSoldierModel = FStrEq( modelName, "models/hgrunt.mdl" );
-    const BOOL usesZombieSoldierModel = FStrEq( modelName, "models/zgrunt.mdl" );
+    const BOOL usesHumanSoldierModel = FStrEq( modelName, "models/characters/enemies/hgrunt.mdl" );
+    const BOOL usesZombieSoldierModel = FStrEq( modelName, "models/characters/enemies/zgrunt.mdl" );
     const BOOL usesBuiltInHeadlessZombie = usesZombieSoldierModel &&
         FBitSet( pev->spawnflags, SF_HGRUNT_ZSOLDIER ) && GetBodygroup( HEAD_GROUP ) == HEAD_GRUNT;
     const BOOL headshotSoldier = !HasMemory( bits_MEMORY_KILLED ) &&
@@ -688,7 +688,7 @@ void CHGrunt::Killed( entvars_t *pevAttacker, int iGib )
         const int soldierBody = pev->body;
         const int soldierSkin = pev->skin;
         SET_MODEL( ENT( pev ), usesZombieSoldierModel ?
-            "models/zgrunt_headless.mdl" : "models/hgrunt_headless.mdl" );
+            "models/characters/enemies/zgrunt_headless.mdl" : "models/characters/enemies/hgrunt_headless.mdl" );
         pev->body = soldierBody;
         pev->skin = soldierSkin;
 
@@ -897,7 +897,7 @@ void CHGrunt::Shotgun( void )
 
 	Vector vecShellVelocity = gpGlobals->v_right * RANDOM_FLOAT( 40, 90 ) + gpGlobals->v_up * RANDOM_FLOAT( 75, 200 ) + gpGlobals->v_forward * RANDOM_FLOAT( -40, 40 );
 	EjectBrass( vecShootOrigin - vecShootDir * 24, vecShellVelocity, pev->angles.y, m_iShotgunShell, TE_BOUNCE_SHOTSHELL ); 
-	FireBullets( gSkillData.hgruntShotgunPellets, vecShootOrigin, vecShootDir, VECTOR_CONE_15DEGREES, 2048, BULLET_PLAYER_BUCKSHOT, 0 ); // shoot +-7.5 degrees
+	FireBullets( gSkillData.hgruntShotgunPellets, vecShootOrigin, vecShootDir, VECTOR_CONE_15DEGREES, 2048, BULLET_PLAYER_BUCKSHOT ); // shoot +-7.5 degrees
 
 	pev->effects |= EF_MUZZLEFLASH;
 
@@ -1053,12 +1053,12 @@ void CHGrunt::Spawn()
 	{
 		if( FBitSet( pev->spawnflags, SF_HGRUNT_ZSOLDIER ) )
 		{
-			pev->model = MAKE_STRING( "models/zgrunt.mdl" );
+			pev->model = MAKE_STRING( "models/characters/enemies/zgrunt.mdl" );
 		}
 		else
 		{
 			// Pick regular grunt model.
-			pev->model = MAKE_STRING( "models/hgrunt.mdl" );
+			pev->model = MAKE_STRING( "models/characters/enemies/hgrunt.mdl" );
 		}
 	}
 
@@ -1139,19 +1139,19 @@ void CHGrunt::Precache()
 	{
 		if( FBitSet( pev->spawnflags, SF_HGRUNT_ZSOLDIER ) )
 		{
-			pev->model = MAKE_STRING( "models/zgrunt.mdl" );
+			pev->model = MAKE_STRING( "models/characters/enemies/zgrunt.mdl" );
 		}
 		else
 		{
 			// Pick regular grunt model.
-			pev->model = MAKE_STRING( "models/hgrunt.mdl" );
+			pev->model = MAKE_STRING( "models/characters/enemies/hgrunt.mdl" );
 		}
     }
     PRECACHE_MODEL( STRING( pev->model ) );
-    if( FStrEq( STRING( pev->model ), "models/hgrunt.mdl" ) )
-        PRECACHE_MODEL( "models/hgrunt_headless.mdl" );
-    else if( FStrEq( STRING( pev->model ), "models/zgrunt.mdl" ) )
-        PRECACHE_MODEL( "models/zgrunt_headless.mdl" );
+    if( FStrEq( STRING( pev->model ), "models/characters/enemies/hgrunt.mdl" ) )
+        PRECACHE_MODEL( "models/characters/enemies/hgrunt_headless.mdl" );
+    else if( FStrEq( STRING( pev->model ), "models/characters/enemies/zgrunt.mdl" ) )
+        PRECACHE_MODEL( "models/characters/enemies/zgrunt_headless.mdl" );
 
 	PRECACHE_SOUND( "hgrunt/gr_mgun1.wav" );
 	PRECACHE_SOUND( "hgrunt/gr_mgun2.wav" );
@@ -2588,14 +2588,14 @@ void CDeadHGrunt::Spawn( void )
 	{
 		if( pev->spawnflags & SF_HGRUNT_ZSOLDIER )
 		{
-			pev->model = MAKE_STRING( "models/zgrunt.mdl" );
+			pev->model = MAKE_STRING( "models/characters/enemies/zgrunt.mdl" );
 		}
 		//
 		// Pick regular grunt model.
 		//
 		else
 		{
-			pev->model = MAKE_STRING( "models/hgrunt.mdl" );
+			pev->model = MAKE_STRING( "models/characters/enemies/hgrunt.mdl" );
 		}
 	}
 	// Set new model.

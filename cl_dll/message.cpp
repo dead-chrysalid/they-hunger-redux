@@ -24,6 +24,9 @@
 #include <stdio.h>
 #include "parsemsg.h"
 #include "ammohistory.h"
+#include "hud_text.h"
+#include "hud_v6.h"
+#include <math.h>
 
 static int MessageFontHeight( void )
 {
@@ -50,12 +53,117 @@ DECLARE_MESSAGE( m_Message, HudText )
 DECLARE_MESSAGE( m_Message, GameTitle )
 
 // 1 Global client_textmessage_t for custom messages that aren't in the titles.txt
-client_textmessage_t	g_pCustomMessage;
 const char *g_pCustomName = "Custom";
-char g_pCustomText[1024];
+
+namespace
+{
+struct HudMessageLine
+{
+	const char *start;
+	int length;
+	unsigned int style;
+	int width;
+	int height;
+};
+
+float MessageClamp01( float value )
+{
+	return Q_max( 0.0f, Q_min( value, 1.0f ));
+}
+
+int MessageCvarByte( const char *name, int fallback )
+{
+	return HudV6CvarInt( name, fallback, 0, 255 );
+}
+
+bool MessageIsSaveFeedback( const char *text )
+{
+	if( !text )
+		return false;
+
+	while( *text == '#' || *text == ' ' || *text == '\t' )
+		text++;
+
+	return !stricmp( text, "GAMESAVED" ) || !stricmp( text, "SAVED" ) ||
+		!stricmp( text, "SAVED..." );
+}
+
+bool MessageIsGenericCampaignTitle( const char *text )
+{
+	if( !text )
+		return false;
+
+	while( *text == '#' || *text == ' ' || *text == '\t' )
+		text++;
+
+	char normalized[64];
+	strlcpy( normalized, text, sizeof( normalized ));
+	size_t length = strlen( normalized );
+	while( length > 0 && ( normalized[length - 1] == ' ' ||
+		normalized[length - 1] == '\t' || normalized[length - 1] == '\r' ||
+		normalized[length - 1] == '\n' ))
+	{
+		normalized[--length] = '\0';
+	}
+
+	return !stricmp( normalized, "They Hunger" ) ||
+		!stricmp( normalized, "They Hunger 2" ) ||
+		!stricmp( normalized, "They Hunger 3" );
+}
+
+unsigned int MessageLineStyle( int lineCount, int lineIndex, int length )
+{
+	if( lineCount <= 4 )
+	{
+		if( lineIndex == 0 && length <= 30 && HudTextAvailable( HUD_TEXT_STYLE_DISPLAY ))
+			return HUD_TEXT_STYLE_DISPLAY;
+		if( length <= 42 && HudTextAvailable( HUD_TEXT_STYLE_LARGE ))
+			return HUD_TEXT_STYLE_LARGE;
+	}
+
+	if( HudTextAvailable( HUD_TEXT_STYLE_MEDIUM ))
+		return HUD_TEXT_STYLE_MEDIUM;
+	return HUD_TEXT_STYLE_DEFAULT;
+}
+
+int MessageMeasureLine( unsigned int style, const char *start, int length )
+{
+	int width = 0;
+	for( int i = 0; i < length; ++i )
+	{
+		const unsigned char ch = (unsigned char)start[i];
+		width += HudTextAvailable( style )
+			? HudTextCharWidth( style, ch )
+			: gHUD.m_scrinfo.charWidths[ch];
+	}
+	return width;
+}
+
+void MessageDrawLine( unsigned int style, int x, int y, const char *text,
+	int red, int green, int blue, int alpha )
+{
+	if( HudTextAvailable( style ))
+	{
+		HudTextDrawString( style, x, y, ScreenWidth, text,
+			red, green, blue, alpha, false );
+		return;
+	}
+
+	for( const unsigned char *cursor = (const unsigned char *)text; *cursor; ++cursor )
+		x += DrawMessageChar( x, y, *cursor, red, green, blue );
+}
+}
 
 int CHudMessage::Init( void )
 {
+	CVAR_CREATE( "hud_message_enabled", "1", FCVAR_ARCHIVE );
+	CVAR_CREATE( "hud_message_panel_alpha", "108", FCVAR_ARCHIVE );
+	CVAR_CREATE( "hud_message_accent_red", "205", FCVAR_ARCHIVE );
+	CVAR_CREATE( "hud_message_accent_green", "34", FCVAR_ARCHIVE );
+	CVAR_CREATE( "hud_message_accent_blue", "45", FCVAR_ARCHIVE );
+	CVAR_CREATE( "hud_message_glitch", "1", FCVAR_ARCHIVE );
+	CVAR_CREATE( "hud_message_y_offset", "-28", FCVAR_ARCHIVE );
+
 	HOOK_MESSAGE( HudText );
 	HOOK_MESSAGE( GameTitle );
 
@@ -76,8 +184,10 @@ int CHudMessage::VidInit( void )
 
 void CHudMessage::Reset( void )
 {
- 	memset( m_pMessages, 0, sizeof(m_pMessages[0]) * maxHUDMessages );
+	memset( m_pMessages, 0, sizeof(m_pMessages[0]) * maxHUDMessages );
 	memset( m_startTime, 0, sizeof(m_startTime[0]) * maxHUDMessages );
+	memset( m_CustomMessages, 0, sizeof( m_CustomMessages ));
+	memset( m_CustomText, 0, sizeof( m_CustomText ));
 
 	m_gameTitleTime = 0;
 	m_pGameTitle = NULL;
@@ -262,70 +372,131 @@ void CHudMessage::MessageScanStart( void )
 
 void CHudMessage::MessageDrawScan( client_textmessage_t *pMessage, float time )
 {
-	int i, j, length, width;
-	const char *pText;
-	const char *pLineStart;
+	if( !pMessage || !pMessage->pMessage ||
+		HudV6CvarFloat( "hud_message_enabled", 1.0f, 0.0f, 1.0f ) <= 0.0f )
+		return;
 
-	pText = pMessage->pMessage;
-	// Count lines
-	m_parms.lines = 1;
-	m_parms.time = time;
-	m_parms.pMessage = pMessage;
-	length = 0;
-	width = 0;
-	m_parms.totalWidth = 0;
-	while( *pText )
+	HudMessageLine lines[32];
+	int lineCount = 0;
+	int totalCharacters = 0;
+	const char *cursor = pMessage->pMessage;
+	while( *cursor && lineCount < (int)( sizeof( lines ) / sizeof( lines[0] )))
 	{
-		if( *pText == '\n' )
-		{
-			m_parms.lines++;
-			if( width > m_parms.totalWidth )
-				m_parms.totalWidth = width;
-			width = 0;
-		}
-		else
-			width += MessageCharWidth( (unsigned char)*pText );
-		pText++;
-		length++;
+		const char *lineStart = cursor;
+		while( *cursor && *cursor != '\n' )
+			cursor++;
+
+		int length = (int)( cursor - lineStart );
+		if( length > 0 && lineStart[length - 1] == '\r' )
+			length--;
+
+		lines[lineCount].start = lineStart;
+		lines[lineCount].length = length;
+		totalCharacters += length;
+		lineCount++;
+		if( *cursor == '\n' )
+			cursor++;
 	}
-	m_parms.length = length;
-	m_parms.totalHeight = ( m_parms.lines * MessageFontHeight() );
 
-	m_parms.y = YPosition( pMessage->y, m_parms.totalHeight );
-	pText = pMessage->pMessage;
+	if( lineCount <= 0 || totalCharacters <= 0 )
+		return;
 
-	m_parms.charTime = 0;
-
-	MessageScanStart();
-
-	for( i = 0; i < m_parms.lines; i++ )
+	int maximumWidth = 0;
+	int totalHeight = 0;
+	for( int i = 0; i < lineCount; ++i )
 	{
-		m_parms.lineLength = 0;
-		m_parms.width = 0;
-		pLineStart = pText;
-		while( *pText && *pText != '\n' )
+		lines[i].style = MessageLineStyle( lineCount, i, lines[i].length );
+		lines[i].width = MessageMeasureLine( lines[i].style, lines[i].start, lines[i].length );
+		lines[i].height = HudTextAvailable( lines[i].style )
+			? HudTextHeight( lines[i].style )
+			: MessageFontHeight();
+		maximumWidth = Q_max( maximumWidth, lines[i].width );
+		totalHeight += lines[i].height;
+		if( i + 1 < lineCount )
+			totalHeight += Q_max( 3, lines[i].height / 6 );
+	}
+
+	const float scanDuration = pMessage->effect == 2
+		? Q_max( 0.001f, pMessage->fadein ) * totalCharacters
+		: Q_max( 0.001f, pMessage->fadein );
+	const float fadeStart = scanDuration + pMessage->holdtime;
+	float alpha = 1.0f;
+	if( pMessage->effect == 0 || pMessage->effect == 1 )
+		alpha = FadeBlend( pMessage->fadein, pMessage->fadeout, pMessage->holdtime, time );
+	else if( time > fadeStart )
+		alpha = pMessage->fadeout > 0.0f
+			? 1.0f - ( time - fadeStart ) / pMessage->fadeout
+			: 0.0f;
+	alpha = MessageClamp01( alpha );
+	if( pMessage->effect == 1 )
+		alpha *= 0.88f + 0.12f * fabsf( sinf( time * 31.0f ));
+	if( alpha <= 0.001f )
+		return;
+
+	const float entrance = MessageClamp01( time / 0.18f );
+	const float ease = 1.0f - ( 1.0f - entrance ) * ( 1.0f - entrance );
+	const int paddingX = Q_max( 20, ScreenWidth / 80 );
+	const int paddingY = Q_max( 12, ScreenHeight / 90 );
+	const int panelWidth = Q_min( ScreenWidth, maximumWidth + paddingX * 2 );
+	const int panelHeight = totalHeight + paddingY * 2;
+	const int panelX = XPosition( pMessage->x, panelWidth, panelWidth );
+	int panelY = YPosition( pMessage->y, panelHeight ) +
+		HudV6DesignValue( "hud_message_y_offset", -28, -1024, 1024 );
+	panelY = Q_max( 0, Q_min( panelY, ScreenHeight - panelHeight ));
+
+	const int panelAlpha = (int)( MessageCvarByte( "hud_message_panel_alpha", 108 ) *
+		alpha * ease + 0.5f );
+	gEngfuncs.pfnFillRGBABlend( panelX, panelY, panelWidth, panelHeight,
+		4, 5, 7, panelAlpha );
+
+	const int accentRed = MessageCvarByte( "hud_message_accent_red", 205 );
+	const int accentGreen = MessageCvarByte( "hud_message_accent_green", 34 );
+	const int accentBlue = MessageCvarByte( "hud_message_accent_blue", 45 );
+	const int accentWidth = Q_max( 1, (int)( panelWidth * ease + 0.5f ));
+	const int accentX = panelX + ( panelWidth - accentWidth ) / 2;
+	gEngfuncs.pfnFillRGBABlend( accentX, panelY, accentWidth, 2,
+		accentRed, accentGreen, accentBlue, (int)( 235.0f * alpha + 0.5f ) );
+
+	int revealedCharacters = totalCharacters;
+	if( pMessage->effect == 2 )
+		revealedCharacters = Q_max( 0, Q_min( totalCharacters,
+			(int)( time / Q_max( 0.001f, pMessage->fadein ) ) + 1 ));
+
+	const bool glitchEnabled = HudV6CvarFloat(
+		"hud_message_glitch", 1.0f, 0.0f, 1.0f ) > 0.0f;
+	const bool glitchFrame = glitchEnabled &&
+		( time < 0.16f || ( pMessage->fadeout > 0.0f && time > fadeStart ));
+	int textY = panelY + paddingY;
+	int characterBase = 0;
+	for( int i = 0; i < lineCount; ++i )
+	{
+		const int visibleLength = Q_max( 0, Q_min( lines[i].length,
+			revealedCharacters - characterBase ));
+		characterBase += lines[i].length;
+		if( visibleLength > 0 )
 		{
-			unsigned char c = *pText;
-			m_parms.width += MessageCharWidth( c );
-			m_parms.lineLength++;
-			pText++;
+			char visible[1024];
+			const int copyLength = Q_min( visibleLength, (int)sizeof( visible ) - 1 );
+			memcpy( visible, lines[i].start, copyLength );
+			visible[copyLength] = '\0';
+
+			const int textX = Q_max( 0, XPosition( pMessage->x, lines[i].width, maximumWidth ));
+			const int lineAlpha = (int)( 255.0f * alpha * ( i == 0 ? 1.0f : 0.88f ) + 0.5f );
+			if( glitchFrame )
+			{
+				const int ghostAlpha = (int)( 72.0f * alpha + 0.5f );
+				MessageDrawLine( lines[i].style, textX - 2, textY, visible,
+					accentRed, accentGreen, accentBlue, ghostAlpha );
+				MessageDrawLine( lines[i].style, textX + 2, textY, visible,
+					56, 190, 225, ghostAlpha / 2 );
+			}
+			MessageDrawLine( lines[i].style, textX, textY, visible,
+				pMessage->r1, pMessage->g1, pMessage->b1, lineAlpha );
 		}
-		pText++;		// Skip LF
 
-		m_parms.x = XPosition( pMessage->x, m_parms.width, m_parms.totalWidth );
-
-		for( j = 0; j < m_parms.lineLength; j++ )
-		{
-			m_parms.text = (unsigned char)pLineStart[j];
-			int next = m_parms.x + MessageCharWidth( m_parms.text );
-			MessageScanNextChar();
-
-			if( m_parms.x >= 0 && m_parms.y >= 0 && next <= ScreenWidth )
-				DrawMessageChar( m_parms.x, m_parms.y, m_parms.text, m_parms.r, m_parms.g, m_parms.b );
-			m_parms.x = next;
-		}
-
-		m_parms.y += MessageFontHeight();
+		textY += lines[i].height;
+		if( i + 1 < lineCount )
+			textY += Q_max( 3, lines[i].height / 6 );
 	}
 }
 
@@ -436,7 +607,77 @@ void CHudMessage::MessageAdd( const char *pName, float time )
 
 	const char *lookupName = pName[0] == '#' ? pName + 1 : pName;
 	client_textmessage_t *message = TextMessageGet( lookupName );
-	gHR.AddHudText( message && message->pMessage ? message->pMessage : pName );
+	if( MessageIsGenericCampaignTitle( lookupName ) ||
+		( message && MessageIsGenericCampaignTitle( message->pMessage )))
+		return;
+
+	if( MessageIsSaveFeedback( lookupName ) ||
+		( message && MessageIsSaveFeedback( message->pMessage )))
+	{
+		gHR.ShowSaveFeedback();
+		return;
+	}
+
+	int slot = -1;
+	for( int i = 0; i < maxHUDMessages; ++i )
+	{
+		if( !m_pMessages[i] )
+		{
+			slot = i;
+			break;
+		}
+	}
+	if( slot < 0 )
+		return;
+
+	if( !message )
+	{
+		client_textmessage_t& custom = m_CustomMessages[slot];
+		memset( &custom, 0, sizeof( custom ));
+		custom.effect = 2;
+		custom.r1 = 238;
+		custom.g1 = 241;
+		custom.b1 = 245;
+		custom.a1 = 255;
+		custom.r2 = 205;
+		custom.g2 = 34;
+		custom.b2 = 45;
+		custom.a2 = 255;
+		custom.x = -1.0f;
+		custom.y = 0.42f;
+		custom.fadein = 0.018f;
+		custom.fadeout = 0.7f;
+		custom.fxtime = 0.08f;
+		custom.holdtime = 2.6f;
+		custom.pName = g_pCustomName;
+		strlcpy( m_CustomText[slot], pName, sizeof( m_CustomText[slot] ));
+		custom.pMessage = m_CustomText[slot];
+		message = &custom;
+	}
+
+	for( int i = 0; i < maxHUDMessages; ++i )
+	{
+		if( !m_pMessages[i] )
+			continue;
+
+		if( !strcmp( message->pMessage, m_pMessages[i]->pMessage ))
+		{
+			m_startTime[i] = time;
+			m_iFlags |= HUD_ACTIVE;
+			return;
+		}
+
+		if( fabsf( message->x - m_pMessages[i]->x ) < 0.0001f &&
+			fabsf( message->y - m_pMessages[i]->y ) < 0.0001f )
+		{
+			m_pMessages[i] = NULL;
+		}
+	}
+
+	m_pMessages[slot] = message;
+	m_startTime[slot] = time;
+	m_parms.time = time;
+	m_iFlags |= HUD_ACTIVE;
 }
 
 int CHudMessage::MsgFunc_HudText( const char *pszName,  int iSize, void *pbuf )
@@ -467,6 +708,26 @@ int CHudMessage::MsgFunc_GameTitle( const char *pszName,  int iSize, void *pbuf 
 
 void CHudMessage::MessageAdd( client_textmessage_t * newMessage )
 {
-	if( newMessage && newMessage->pMessage )
-		gHR.AddHudText( newMessage->pMessage );
+	if( !newMessage || !newMessage->pMessage )
+		return;
+	if( MessageIsGenericCampaignTitle( newMessage->pMessage ))
+		return;
+
+	if( MessageIsSaveFeedback( newMessage->pMessage ))
+	{
+		gHR.ShowSaveFeedback();
+		return;
+	}
+
+	for( int i = 0; i < maxHUDMessages; ++i )
+	{
+		if( !m_pMessages[i] )
+		{
+			m_pMessages[i] = newMessage;
+			m_startTime[i] = gHUD.m_flTime;
+			m_parms.time = gHUD.m_flTime;
+			m_iFlags |= HUD_ACTIVE;
+			return;
+		}
+	}
 }

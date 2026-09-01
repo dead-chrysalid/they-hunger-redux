@@ -21,6 +21,7 @@
 #include "parsemsg.h"
 #include "r_efx.h"
 #include "view.h"
+#include "ev_hldm.h"
 #include "../game_shared/melee_fx_shared.h"
 
 #define MAX_CLIENTS 32
@@ -54,6 +55,7 @@ int CHud::MsgFunc_ResetHUD( const char *pszName, int iSize, void *pbuf )
 	m_flHitMarkerAlpha = 0.0f;
 	m_flKillEffectTime = -1.0f;
 	m_flKillEffectSoundTime = -1.0f;
+	EV_HLDM_ResetDeferredImpacts();
 
 	// Vit_amiN: reset the FOV
 	m_iFOV = 0;	// default_fov

@@ -17,6 +17,7 @@
 #define PLAYER_H
 
 #include "pm_materials.h"
+#include "../game_shared/pickup_fx_shared.h"
 
 #define PLAYER_FATAL_FALL_SPEED		1024// approx 60 feet
 #define PLAYER_MAX_SAFE_FALL_SPEED	580// approx 20 feet
@@ -113,12 +114,18 @@ public:
 	float				m_flStamina;
 	float				m_flStaminaRegenStart;
 	BOOL				m_fStaminaSprintLocked;
+	float				m_flSprintCooldownEnd;
+	BOOL				m_fWasSprinting;
 	int					m_iStaminaSaveVersion;
 	int					m_iClientStamina;
 	int					m_iClientStaminaMax;
+	int					m_iClientStaminaMode;
 	float				m_flNextStaminaClientUpdate;
 	float				m_flNextInteractionUpdate;
 	BOOL				m_fInteractionPickupAuthorized;
+	float				m_flNextBossHealthUpdate;
+	int					m_iClientBossHealthKind;
+	int					m_iClientBossHealthValue;
 
 	int					m_afButtonLast;
 	int					m_afButtonPressed;
@@ -259,6 +266,7 @@ public:
 	BOOL ConsumeStamina( float flAmount, BOOL fRequireFullAmount = TRUE );
 	BOOL IsSprintRequested( void ) const;
 	void UpdateStamina( void );
+	void UpdateBossHealth( BOOL fForce );
 	void ResetStamina( void );
 	void SendStaminaUpdate( BOOL fForce = FALSE );
 	void UpdateInteractionCandidates( BOOL fForce = FALSE );
@@ -359,6 +367,10 @@ extern int gmsgMeleeFX;
 extern int gmsgKillEffect;
 extern int gmsgStamina;
 extern int gmsgInteraction;
+extern int gmsgPickupFx;
+extern int gmsgBossHealth;
+
+void SendPickupFx( CBasePlayer *pPlayer, PickupFxCategory category );
 extern BOOL gInitHUD;
 
 #endif // PLAYER_H

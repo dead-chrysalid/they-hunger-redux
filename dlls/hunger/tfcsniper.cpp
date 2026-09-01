@@ -73,7 +73,7 @@ void CWeaponEinarTFCSniper::Spawn()
 {
 	Precache();
 	m_iId = WEAPON_TFCSNIPER;
-	SET_MODEL( ENT( pev ), "models/w_mosin.mdl" );
+	SET_MODEL( ENT( pev ), "models/weapons/world/w_mosin.mdl" );
 
 	m_fInADS = FALSE;
 	m_fADSMoveSlowApplied = FALSE;
@@ -90,9 +90,9 @@ void CWeaponEinarTFCSniper::Spawn()
 
 void CWeaponEinarTFCSniper::Precache()
 {
-	PRECACHE_MODEL( "models/v_mosin.mdl" );
-	PRECACHE_MODEL( "models/w_mosin.mdl" );
-	PRECACHE_MODEL( "models/p_sniper.mdl" );
+	PRECACHE_MODEL( "models/weapons/view/v_mosin.mdl" );
+	PRECACHE_MODEL( "models/weapons/world/w_mosin.mdl" );
+	PRECACHE_MODEL( "models/weapons/player/p_sniper.mdl" );
 
 	PRECACHE_SOUND( "weapons/mosin-1.wav" );
 	PRECACHE_SOUND( "weapons/mosin_insert.wav" );
@@ -120,7 +120,7 @@ BOOL CWeaponEinarTFCSniper::Deploy()
 		}
 		m_fADSMoveSlowApplied = FALSE;
 	}
-	return DefaultDeploy( "models/v_mosin.mdl", "models/p_sniper.mdl", TFCSNIPER_DRAW, "bow" );
+	return DefaultDeploy( "models/weapons/view/v_mosin.mdl", "models/weapons/player/p_sniper.mdl", TFCSNIPER_DRAW, "bow" );
 }
 
 void CWeaponEinarTFCSniper::Holster( int skiplocal /* = 0 */ )
@@ -200,7 +200,7 @@ void CWeaponEinarTFCSniper::PrimaryAttack()
 
 	flSpread = GetCurrentSpread();
 	vecAiming = GetRecoilAdjustedAimVector( vecAiming );
-	m_pPlayer->FireBulletsPlayer( 1, vecSrc, vecAiming, Vector( flSpread, flSpread, flSpread ), 8192, BULLET_PLAYER_357, 0, 0, m_pPlayer->pev, m_pPlayer->random_seed );
+	m_pPlayer->FireBulletsPlayer( 1, vecSrc, vecAiming, Vector( flSpread, flSpread, flSpread ), 8192, BULLET_PLAYER_357, 0, m_pPlayer->pev, m_pPlayer->random_seed );
 	ApplyShotSpreadKick();
 	ApplyShotRecoilKick();
 	const float flPostShotSpread = GetCurrentSpread();

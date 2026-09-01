@@ -41,7 +41,7 @@ void CHandGrenade::Spawn()
 {
 	Precache();
 	m_iId = WEAPON_HANDGRENADE;
-	SET_MODEL( ENT( pev ), "models/w_tnt.mdl" );
+	SET_MODEL( ENT( pev ), "models/weapons/world/w_tnt.mdl" );
 
 #if !CLIENT_DLL
 	pev->dmg = gSkillData.plrDmgHandGrenade;
@@ -53,9 +53,9 @@ void CHandGrenade::Spawn()
 
 void CHandGrenade::Precache( void )
 {
-	PRECACHE_MODEL( "models/w_tnt.mdl" );
-	PRECACHE_MODEL( "models/v_tnt.mdl" );
-	PRECACHE_MODEL( "models/p_tnt.mdl" );
+	PRECACHE_MODEL( "models/weapons/world/w_tnt.mdl" );
+	PRECACHE_MODEL( "models/weapons/view/v_tnt.mdl" );
+	PRECACHE_MODEL( "models/weapons/player/p_tnt.mdl" );
 }
 
 int CHandGrenade::GetItemInfo( ItemInfo *p )
@@ -78,7 +78,7 @@ int CHandGrenade::GetItemInfo( ItemInfo *p )
 BOOL CHandGrenade::Deploy()
 {
 	m_flReleaseThrow = -1;
-	return DefaultDeploy( "models/v_tnt.mdl", "models/p_tnt.mdl", HANDGRENADE_DRAW, "crowbar" );
+	return DefaultDeploy( "models/weapons/view/v_tnt.mdl", "models/weapons/player/p_tnt.mdl", HANDGRENADE_DRAW, "crowbar" );
 }
 
 BOOL CHandGrenade::CanHolster( void )
@@ -254,7 +254,7 @@ CGrenade *CHandGrenade::ShootTimed( entvars_t *pevOwner, Vector vecStart, Vector
 		pGrenade->pev->velocity = Vector( 0, 0, 0 );
 	}
 
-	SET_MODEL( ENT( pGrenade->pev ), "models/w_tnt.mdl" );
+	SET_MODEL( ENT( pGrenade->pev ), "models/weapons/world/w_tnt.mdl" );
 	pGrenade->pev->sequence = RANDOM_LONG( 3, 6 );
 	pGrenade->ResetSequenceInfo();
 	pGrenade->pev->framerate = 1.0;

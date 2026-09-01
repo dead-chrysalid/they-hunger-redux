@@ -59,7 +59,7 @@ void CWeaponEinarTaurus::Spawn()
 {
 	Precache();
 	m_iId = WEAPON_TAURUS;
-	SET_MODEL( ENT( pev ), "models/w_taurus.mdl" );
+	SET_MODEL( ENT( pev ), "models/weapons/world/w_taurus.mdl" );
 
 	m_fInADS = FALSE;
 	m_fADSMoveSlowApplied = FALSE;
@@ -73,9 +73,9 @@ void CWeaponEinarTaurus::Spawn()
 
 void CWeaponEinarTaurus::Precache()
 {
-	PRECACHE_MODEL( "models/v_taurus.mdl" );
-	PRECACHE_MODEL( "models/w_taurus.mdl" );
-	PRECACHE_MODEL( "models/p_taurus.mdl" );
+	PRECACHE_MODEL( "models/weapons/view/v_taurus.mdl" );
+	PRECACHE_MODEL( "models/weapons/world/w_taurus.mdl" );
+	PRECACHE_MODEL( "models/weapons/player/p_taurus.mdl" );
 
 	m_iShell = PRECACHE_MODEL( "models/shell.mdl" );// brass shell
 
@@ -119,7 +119,7 @@ BOOL CWeaponEinarTaurus::Deploy()
 		}
 		m_fADSMoveSlowApplied = FALSE;
 	}
-	return DefaultDeploy( "models/v_taurus.mdl", "models/p_taurus.mdl", TAURUS_DRAW2, "onehanded" );
+	return DefaultDeploy( "models/weapons/view/v_taurus.mdl", "models/weapons/player/p_taurus.mdl", TAURUS_DRAW2, "onehanded" );
 }
 
 void CWeaponEinarTaurus::Holster( int skiplocal /*= 0*/ )
@@ -210,7 +210,7 @@ void CWeaponEinarTaurus::TaurusFire( float flSpread, float flCycleTime, BOOL fUs
 
 	flSpread = GetCurrentSpread();
 	vecAiming = GetRecoilAdjustedAimVector( vecAiming );
-	m_pPlayer->FireBulletsPlayer( 1, vecSrc, vecAiming, Vector( flSpread, flSpread, flSpread ), 8192, BULLET_PLAYER_9MM, 0, 0, m_pPlayer->pev, m_pPlayer->random_seed );
+	m_pPlayer->FireBulletsPlayer( 1, vecSrc, vecAiming, Vector( flSpread, flSpread, flSpread ), 8192, BULLET_PLAYER_9MM, 0, m_pPlayer->pev, m_pPlayer->random_seed );
 	ApplyShotSpreadKick();
 	ApplyShotRecoilKick();
 	const float flPostShotSpread = GetCurrentSpread();
@@ -328,12 +328,12 @@ class CTaurusAmmo : public CBasePlayerAmmo
 	void Spawn()
 	{
 		Precache();
-		SET_MODEL( ENT( pev ), "models/w_taurusclip.mdl" );
+		SET_MODEL( ENT( pev ), "models/weapons/ammo/w_taurusclip.mdl" );
 		CBasePlayerAmmo::Spawn();
 	}
 	void Precache()
 	{
-		PRECACHE_MODEL( "models/w_taurusclip.mdl" );
+		PRECACHE_MODEL( "models/weapons/ammo/w_taurusclip.mdl" );
 		PRECACHE_SOUND( "items/9mmclip1.wav" );
 	}
 	BOOL AddAmmo( CBaseEntity *pOther )

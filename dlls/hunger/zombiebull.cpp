@@ -321,7 +321,7 @@ void CEinarZombieBull::Spawn()
 {
 	Precache();
 
-	SET_MODEL( ENT( pev ), "models/zombiebull.mdl" );
+	SET_MODEL( ENT( pev ), "models/characters/enemies/zombiebull.mdl" );
 	UTIL_SetSize( pev, Vector( -32, -32, 0 ), Vector( 32, 32, 64 ) );
 
 	pev->solid = SOLID_SLIDEBOX;
@@ -342,7 +342,7 @@ void CEinarZombieBull::Spawn()
 //=========================================================
 void CEinarZombieBull::Precache()
 {
-	PRECACHE_MODEL( "models/zombiebull.mdl" );
+	PRECACHE_MODEL( "models/characters/enemies/zombiebull.mdl" );
 
 	PRECACHE_SOUND( "zombie/claw_miss2.wav" );// because we use the basemonster SWIPE animation event
 

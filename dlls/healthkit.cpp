@@ -55,7 +55,7 @@ static BOOL GiveSyringeWeapon( CBasePlayer *pPlayer )
 	}
 
 	VARS( pentSyringe )->origin = pPlayer->pev->origin;
-	pentSyringe->v.spawnflags |= SF_NORESPAWN;
+	pentSyringe->v.spawnflags |= SF_NORESPAWN | SF_PICKUP_FX_SUPPRESS;
 	DispatchSpawn( pentSyringe );
 
 	CBasePlayerWeapon *pSyringe = (CBasePlayerWeapon *)CBaseEntity::Instance( pentSyringe );
@@ -91,14 +91,14 @@ IMPLEMENT_SAVERESTORE( CHealthKit, CItem )
 void CHealthKit::Spawn( void )
 {
 	Precache();
-	SET_MODEL( ENT( pev ), "models/w_medkit.mdl" );
+	SET_MODEL( ENT( pev ), "models/items/w_medkit.mdl" );
 
 	CItem::Spawn();
 }
 
 void CHealthKit::Precache( void )
 {
-	PRECACHE_MODEL( "models/w_medkit.mdl" );
+	PRECACHE_MODEL( "models/items/w_medkit.mdl" );
 	PRECACHE_SOUND( "items/gunpickup2.wav" );
 }
 
@@ -111,7 +111,10 @@ BOOL CHealthKit::MyTouch( CBasePlayer *pPlayer )
 
 	if( !pPlayer->HasPlayerItemFromID( WEAPON_SYRINGE ) )
 	{
-		return GiveSyringeWeapon( pPlayer );
+		const BOOL bPickedUp = GiveSyringeWeapon( pPlayer );
+		if( bPickedUp )
+			SendPickupFx( pPlayer, PICKUP_FX_HEALING );
+		return bPickedUp;
 	}
 
 	if( pPlayer->GiveAmmo( 1, "health", SYRINGE_MAX_CARRY ) == -1 )
@@ -120,6 +123,7 @@ BOOL CHealthKit::MyTouch( CBasePlayer *pPlayer )
 	}
 
 	EMIT_SOUND( ENT( pPlayer->pev ), CHAN_ITEM, "items/gunpickup2.wav", 1, ATTN_NORM );
+	SendPickupFx( pPlayer, PICKUP_FX_HEALING );
 	return TRUE;
 }
 

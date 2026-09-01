@@ -378,7 +378,7 @@ void CRpg::Spawn()
 void CRpg::Precache( void )
 {
 	PRECACHE_MODEL( "models/w_rpg.mdl" );
-	PRECACHE_MODEL( "models/v_rpg.mdl" );
+	PRECACHE_MODEL( "models/weapons/view/v_rpg.mdl" );
 	PRECACHE_MODEL( "models/p_rpg.mdl" );
 
 	PRECACHE_SOUND( "items/9mmclip1.wav" );
@@ -425,10 +425,10 @@ BOOL CRpg::Deploy()
 {
 	if( m_iClip == 0 )
 	{
-		return DefaultDeploy( "models/v_rpg.mdl", "models/p_rpg.mdl", RPG_DRAW_UL, "rpg" );
+		return DefaultDeploy( "models/weapons/view/v_rpg.mdl", "models/p_rpg.mdl", RPG_DRAW_UL, "rpg" );
 	}
 
-	return DefaultDeploy( "models/v_rpg.mdl", "models/p_rpg.mdl", RPG_DRAW1, "rpg" );
+	return DefaultDeploy( "models/weapons/view/v_rpg.mdl", "models/p_rpg.mdl", RPG_DRAW1, "rpg" );
 }
 
 BOOL CRpg::CanHolster( void )
@@ -595,12 +595,12 @@ class CRpgAmmo : public CBasePlayerAmmo
 	void Spawn( void )
 	{
 		Precache();
-		SET_MODEL( ENT( pev ), "models/w_rpgammo.mdl" );
+		SET_MODEL( ENT( pev ), "models/weapons/ammo/w_rpgammo.mdl" );
 		CBasePlayerAmmo::Spawn();
 	}
 	void Precache( void )
 	{
-		PRECACHE_MODEL( "models/w_rpgammo.mdl" );
+		PRECACHE_MODEL( "models/weapons/ammo/w_rpgammo.mdl" );
 		PRECACHE_SOUND( "items/9mmclip1.wav" );
 	}
 	BOOL AddAmmo( CBaseEntity *pOther ) 

@@ -70,6 +70,7 @@ void CApache::Spawn( void )
 	pev->takedamage = DAMAGE_AIM;
 	if( !pev->health )
 		pev->health = gSkillData.apacheHealth;
+	pev->max_health = pev->health;
 
 	m_flFieldOfView = -0.707f; // 270 degrees
 
@@ -773,7 +774,7 @@ BOOL CApache::FireGun()
 	if( DotProduct( vecGun, vecTarget ) > 0.98f && !( m_iShots++ % 2 ))
 	{
 #if 1
-		FireBullets( 1, posGun, vecGun, VECTOR_CONE_4DEGREES, 8192, BULLET_MONSTER_12MM, 1 );
+		FireBullets( 1, posGun, vecGun, VECTOR_CONE_4DEGREES, 8192, BULLET_MONSTER_12MM );
 		EMIT_SOUND( ENT( pev ), CHAN_WEAPON, "turret/tu_fire1.wav", 1, 0.3f );
 #else
 		static float flNext;

@@ -1,41 +1,26 @@
 # Bullet tracer notes
 
-## Current client tracer paths
+## Every shot traces
 
-The active singleplayer tracer tests enable visible tracers in the client event
-shot path:
+Hitscan tracers no longer have a cadence or per-player counter. Every call to
+the client event `EV_HLDM_FireBullets` creates one tracer per round or shotgun
+pellet through `EV_HLDM_CreateTracer`.
 
-- `cl_dll/ev_hldm.cpp`: `EV_FireMP5` calls `EV_HLDM_FireBullets` with
-  `BULLET_PLAYER_MP5` and `iTracerFreq = 1`.
-- `cl_dll/ev_hldm.cpp`: both Glock fire events call `EV_HLDM_FireBullets`
-  with `BULLET_PLAYER_9MM` and `iTracerFreq = 1`.
-- `cl_dll/ev_hldm.cpp`: `EV_FireAP9` calls `EV_HLDM_FireBullets` with
-  `iTracerFreq = 1` for both its multiplayer `BULLET_PLAYER_9MM` branch and
-  its singleplayer `BULLET_PLAYER_MP5` branch.
-- `cl_dll/ev_hldm.cpp`: Python, Taurus, and both sniper events use
-  `iTracerFreq = 1`.
-- `cl_dll/ev_hldm.cpp`: both shotgun events use `iTracerFreq = 1`, so every
-  pellet gets a tracer.
-- `cl_dll/ev_hldm.cpp`: chaingun uses `iTracerFreq = 2`, so about half of its
-  per-event bullets get tracers.
+The monster/server `CBaseEntity::FireBullets` path likewise emits one
+`TE_TRACER` for every traced round or pellet. Its old `iTracerFreq` argument was
+removed, along with the equivalent unused argument in `FireBulletsPlayer`, so a
+weapon cannot silently fall back to "every N shots" behavior.
 
-The client-side event is what creates the local visual tracer. For the current
-singleplayer-focused tracer tests, the server player `FireBulletsPlayer` path is
-left alone.
+With physical bullets enabled, the client hitscan effect deliberately yields to
+the server-owned ballistic projectile. Each physical round or pellet is its own
+visible projectile entity, avoiding a duplicate instant tracer and premature
+impact effect.
 
-## Tracer cadence
-
-`EV_HLDM_CheckTracer` increments `g_tracerCount[idx - 1]` and creates a tracer
-when:
-
-```cpp
-iTracerFreq != 0 && ((*tracerCount)++ % iTracerFreq) == 0
-```
-
-So `2` means every other bullet, starting with the first eligible shot for that
-player counter. `0` disables tracers. `1` means every bullet, and also leaves the
-normal impact decal/sound behavior enabled. Most enabled player weapons use `1`;
-chaingun uses `2` to keep its tracer density lower.
+With physical bullets disabled, the ray and tracer still happen in the firing
+event. Damage, blood, hit feedback, material sound, decal, particles, and impact
+flash use the stored trace after the configured `sv_hitscan_impact_delay_min` to
+`sv_hitscan_impact_delay_max` travel time. No arrival-time retrace can redirect a
+shot that was already logically resolved.
 
 ## Start and end points
 
@@ -48,11 +33,10 @@ The event fire functions call `EV_GetGunPosition(args, vecSrc, origin)` before
 - remote/crouching player: `VEC_DUCK_VIEW` when `args->ducking == 1`
 - otherwise: `DEFAULT_VIEWHEIGHT`
 
-`EV_HLDM_FireBullets` traces from that eye/gun source to the impact endpoint.
-When a tracer is due, `EV_HLDM_CheckTracer` now tries to use viewmodel
-attachment 0 for local player tracers. If the attachment is not available yet or
-is not plausibly near the gun source, it falls back to the old synthetic player
-offset:
+`EV_HLDM_FireBullets` traces from that source to the impact endpoint.
+`EV_HLDM_CreateTracer` tries viewmodel attachment 0 for local player tracers. If
+the attachment is unavailable or implausibly far from the gun source, it falls
+back to the synthetic player offset:
 
 ```cpp
 vecTracerSrc = vecSrc + Vector(0, 0, -4) + right * 2 + forward * 16;
@@ -60,42 +44,51 @@ vecTracerSrc = vecSrc + Vector(0, 0, -4) + right * 2 + forward * 16;
 
 For non-player entities, the tracer starts directly at `vecSrc`.
 
+## Impact flash configuration
+
+The short point light attached to bullet impacts is configured in the F9 cvar
+editor under **Bullet Impact Flash**:
+
+- `r_bullet_impact_flash`: master enable
+- `r_bullet_impact_flash_enemies`: also flash on enemy/model hits; disabled by
+  default so the original behavior remains world-impact-only
+- `r_bullet_impact_flash_red`, `r_bullet_impact_flash_green`, and
+  `r_bullet_impact_flash_blue`: light color channels
+- `r_bullet_impact_flash_radius`: starting light radius in world units
+- `r_bullet_impact_flash_lifetime`: lifetime and derived fade time in seconds
+- `r_bullet_impact_flash_intensity`: ray-traced light intensity multiplier;
+  `1.0` preserves the original brightness
+
+World and brush hits still use the shared engine impact effect, including its
+spark particles. Enemy/model hits allocate only the configured point light, so
+enabling them does not add wall-style sparks or decals to character models.
+
 ## Manual viewmodel offsets
 
-Local player attachment-origin tracers can be manually adjusted in
+Local player attachment-origin tracers can be adjusted in
 `cl_dll/ev_hldm.cpp`, in `g_TracerViewmodelOffsets`.
 
 Each row is keyed by viewmodel path and applies an offset from attachment 0 in
 local view axes:
 
 ```cpp
-{ "models/v_9mmAR.mdl",      forward, right, up }, // MP5
-{ "models/v_9mmhandgun.mdl", forward, right, up }, // Glock
-{ "models/v_ap9.mdl",        forward, right, up }, // AP9
-{ "models/v_357.mdl",        forward, right, up }, // Python
-{ "models/v_taurus.mdl",     forward, right, up }, // Taurus
-{ "models/v_shotgun.mdl",    forward, right, up }, // Shotgun
-{ "models/v_hkg36.mdl",      forward, right, up }, // Sniper
-{ "models/v_mosin.mdl",      forward, right, up }, // TFC Sniper
-{ "models/v_tfac.mdl",       forward, right, up }, // Chaingun
+{ "models/weapons/view/v_9mmar.mdl",      forward, right, up }, // MP5
+{ "models/weapons/view/v_9mmhandgun.mdl", forward, right, up }, // Glock
+{ "models/weapons/view/v_ap9.mdl",        forward, right, up }, // AP9
+{ "models/weapons/view/v_357.mdl",        forward, right, up }, // Python
+{ "models/weapons/view/v_taurus.mdl",     forward, right, up }, // Taurus
+{ "models/weapons/view/v_shotgun.mdl",    forward, right, up }, // Shotgun
+{ "models/weapons/view/v_hkg36.mdl",      forward, right, up }, // Sniper
+{ "models/weapons/view/v_mosin.mdl",      forward, right, up }, // TFC Sniper
+{ "models/weapons/view/v_tfac.mdl",       forward, right, up }, // Chaingun
 ```
 
 Positive `forward` moves the tracer start farther down the barrel, positive
 `right` moves it to the player's right, and positive `up` moves it upward.
 
-## Adding tracers to another player weapon
+## Adding another hitscan weapon
 
-1. In the matching client event function, pass the desired `iTracerFreq` to
-   `EV_HLDM_FireBullets`.
-2. Add a `g_TracerViewmodelOffsets` row for its viewmodel if it should use
-   attachment-origin tracers.
-3. Keep using the weapon's current `EV_GetGunPosition` source unless the weapon
-   already has a deliberate muzzle offset.
-4. If the weapon currently passes `0` for `tracerCount`, switch it to
-   `&g_tracerCount[idx - 1]` before enabling a non-zero frequency.
-5. Pick the bullet type deliberately. `EV_HLDM_CheckTracer` currently creates
-   tracers for all bullet types via the `default` case, but MP5-specific impact
-   handling suppresses decal/sound on tracer shots.
-
-Weapons currently enabled this way: MP5, Glock, AP9, Python, Taurus, shotgun,
-both snipers, and chaingun.
+Call `EV_HLDM_FireBullets` once from the client event with its actual round or
+pellet count. Add a `g_TracerViewmodelOffsets` row only if its attachment-origin
+tracer needs a model-specific correction. The shared event and server paths
+handle one trail per shot automatically.

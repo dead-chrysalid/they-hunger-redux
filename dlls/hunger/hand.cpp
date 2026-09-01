@@ -70,7 +70,7 @@ void CEinarHand::Spawn()
 {
 	Precache();
 
-	SET_MODEL( ENT( pev ), "models/thehand.mdl" );
+	SET_MODEL( ENT( pev ), "models/characters/enemies/thehand.mdl" );
 	UTIL_SetSize( pev, Vector( -12, -12, 0 ), Vector( 12, 12, 24 ) );
 
 	pev->solid = SOLID_SLIDEBOX;
@@ -91,7 +91,7 @@ void CEinarHand::Spawn()
 //=========================================================
 void CEinarHand::Precache()
 {
-	PRECACHE_MODEL( "models/thehand.mdl" );
+	PRECACHE_MODEL( "models/characters/enemies/thehand.mdl" );
 
 	PRECACHE_SOUND_ARRAY( pAttackSounds );
 	PRECACHE_SOUND_ARRAY( pBiteSounds );

@@ -246,7 +246,7 @@ void CEinarCyberFranklin::Spawn()
 {
 	Precache();
 
-	SET_MODEL( ENT( pev ), "models/franklin2.mdl" );
+	SET_MODEL( ENT( pev ), "models/characters/bosses/franklin2.mdl" );
 	UTIL_SetSize( pev, VEC_HUMAN_HULL_MIN, VEC_HUMAN_HULL_MAX );
 
 	pev->solid = SOLID_SLIDEBOX;
@@ -271,7 +271,7 @@ void CEinarCyberFranklin::Spawn()
 //=========================================================
 void CEinarCyberFranklin::Precache()
 {
-	PRECACHE_MODEL( "models/franklin2.mdl" );
+	PRECACHE_MODEL( "models/characters/bosses/franklin2.mdl" );
 
 	PRECACHE_SOUND_ARRAY( pAttackHitSounds );
 	PRECACHE_SOUND_ARRAY( pAttackMissSounds );

@@ -16,6 +16,8 @@
 #if !defined(HEALTH_H)
 #define HEALTH_H
 
+#include "../game_shared/boss_health_shared.h"
+
 #define DMG_IMAGE_LIFE		2	// seconds that image is up
 
 #define DMG_IMAGE_POISON	0
@@ -126,6 +128,7 @@ public:
 	int DrawDamageEffects( float fTime );
 	int MsgFunc_Health( const char *pszName,  int iSize, void *pbuf );
 	int MsgFunc_Damage( const char *pszName,  int iSize, void *pbuf );
+	int MsgFunc_BossHealth( const char *pszName, int iSize, void *pbuf );
 	int m_iHealth;
 
 private:
@@ -147,6 +150,14 @@ private:
 	int m_HUD_healthBar;
 	int m_HUD_healthItem;
 	int m_HUD_hazards[NUM_DMG_TYPES];
+	int m_HUD_bossBar;
+	int m_HUD_bossPortraits[BOSS_HEALTH_KIND_COUNT];
+	int m_iBossKind;
+	float m_flBossTargetHealth;
+	float m_flBossDisplayedHealth;
+	float m_flBossAlpha;
+	float m_flBossHideTime;
+	float m_flBossLastDrawTime;
 	INCOMING_DAMAGE_FADE m_ClawDamage[MAX_ACTIVE_CLAW_EFFECTS];
 	INCOMING_DAMAGE_FADE m_GeneralDamage;
 	INCOMING_BULLET_HOLE m_BulletHoles[MAX_ACTIVE_BULLET_HOLES];
@@ -161,5 +172,6 @@ private:
 	void DrawFadingEffectFullscreen( INCOMING_DAMAGE_FADE& effect, float fTime );
 	void ResetIncomingDamageEffects( void );
 	void UpdateTiles( float fTime, long bits );
+	void DrawBossHealth( float fTime );
 };
 #endif // HEALTH_H

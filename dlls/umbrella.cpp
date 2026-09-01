@@ -104,7 +104,7 @@ void CUmbrella::Spawn()
 	Precache();
 	pev->classname = MAKE_STRING( "weapon_umbrella" );
 	m_iId = WEAPON_UMBRELLA;
-	SET_MODEL( ENT( pev ), "models/w_umbrella.mdl" );
+	SET_MODEL( ENT( pev ), "models/weapons/world/w_umbrella.mdl" );
 	m_iClip = -1;
 	m_fPlayFirstDraw = FALSE;
 	m_fCanFidget = FALSE;
@@ -122,9 +122,9 @@ void CUmbrella::Spawn()
 
 void CUmbrella::Precache( void )
 {
-	PRECACHE_MODEL( "models/v_umbrella.mdl" );
-	PRECACHE_MODEL( "models/w_umbrella.mdl" );
-	PRECACHE_MODEL( "models/p_crowbar.mdl" );
+	PRECACHE_MODEL( "models/weapons/view/v_umbrella.mdl" );
+	PRECACHE_MODEL( "models/weapons/world/w_umbrella.mdl" );
+	PRECACHE_MODEL( "models/weapons/player/p_crowbar.mdl" );
 	PRECACHE_SOUND( "weapons/cbar_hit1.wav" );
 	PRECACHE_SOUND( "weapons/cbar_hit2.wav" );
 	PRECACHE_SOUND( "weapons/cbar_hitbod1.wav" );
@@ -179,7 +179,7 @@ BOOL CUmbrella::Deploy()
 	const BOOL fFirstDraw = m_fPlayFirstDraw;
 	const int iAnim = fFirstDraw ? UMBRELLA_DRAW_FIRST : UMBRELLA_DRAW;
 	const float flDeployTime = fFirstDraw ? UMBRELLA_FIRST_DRAW_INTERVAL : UMBRELLA_DRAW_INTERVAL;
-	const BOOL result = DefaultDeploy( "models/v_umbrella.mdl", "models/p_crowbar.mdl", iAnim, "crowbar" );
+	const BOOL result = DefaultDeploy( "models/weapons/view/v_umbrella.mdl", "models/weapons/player/p_crowbar.mdl", iAnim, "crowbar" );
 
 	if( result )
 	{

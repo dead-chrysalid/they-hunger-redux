@@ -39,7 +39,7 @@ LINK_ENTITY_TO_CLASS( monster_th_boss, CEinarBoss )
 void CEinarBoss::Spawn()
 {
 	if( !pev->model )
-		pev->model = MAKE_STRING( "models/boss.mdl" );
+		pev->model = MAKE_STRING( "models/characters/bosses/boss.mdl" );
 
 	if( !pev->health )
 		pev->health = gSkillData.apacheHealth * 2.0f;
@@ -50,7 +50,7 @@ void CEinarBoss::Spawn()
 void CEinarBoss::Precache()
 {
 	if( !pev->model )
-		pev->model = MAKE_STRING( "models/boss.mdl" );
+		pev->model = MAKE_STRING( "models/characters/bosses/boss.mdl" );
 
 	CApache::Precache();
 }
@@ -100,7 +100,7 @@ BOOL CEinarBoss::FireGun()
 
 	if( DotProduct( vecGun, vecTarget ) > 0.98f && !( m_iShots++ % 3 ) )
 	{
-		FireBullets( 1, posGun, vecGun, VECTOR_CONE_4DEGREES, 8192, BULLET_MONSTER_9MM, 1 );
+		FireBullets( 1, posGun, vecGun, VECTOR_CONE_4DEGREES, 8192, BULLET_MONSTER_9MM );
 		EMIT_SOUND( ENT( pev ), CHAN_WEAPON, "turret/tu_fire1.wav", 1, 0.3 );
 		return TRUE;
 	}

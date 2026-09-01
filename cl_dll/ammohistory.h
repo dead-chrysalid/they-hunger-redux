@@ -123,6 +123,7 @@ extern WeaponsResource gWR;
 
 #define DEFAULT_HISTORY 12
 #define MAX_HISTORY 32
+#define SAVE_ZOMBIE_FRAME_COUNT 15
 enum {
 	HISTSLOT_EMPTY,
 	HISTSLOT_AMMO,
@@ -134,22 +135,21 @@ class HistoryResource
 {
 private:
 	HudV6ToastQueue m_ToastQueue;
-	char m_szLevelName[64];
-	char m_szEpisodeTitle[128];
-	bool m_bSuppressChapterTitle;
+	int m_iSaveZombieFrames[SAVE_ZOMBIE_FRAME_COUNT];
+	float m_flSaveZombieStartTime;
 
 	void AddLine( const char *text, float createTime );
 	void AddWrappedText( const char *text, bool uppercase = true );
-	void AddSystemText( const char *text );
-	void CheckMapAnnouncement();
-	void LoadEpisodeTitle( const char *levelName );
 	void ExpireLines( float time );
+	void StartSaveZombie();
+	void DrawSaveZombie( float time );
 
 public:
-	HistoryResource() : m_bSuppressChapterTitle( false )
+	HistoryResource()
 	{
-		m_szLevelName[0] = '\0';
-		m_szEpisodeTitle[0] = '\0';
+		for( int i = 0; i < SAVE_ZOMBIE_FRAME_COUNT; ++i )
+			m_iSaveZombieFrames[i] = -1;
+		m_flSaveZombieStartTime = -1.0f;
 		iHistoryGap = 0;
 		iCurrentHistorySlot = 0;
 	}
@@ -164,6 +164,7 @@ public:
 	void Reset( void )
 	{
 		m_ToastQueue.Reset();
+		m_flSaveZombieStartTime = -1.0f;
 		iCurrentHistorySlot = 0;
 	}
 
@@ -172,7 +173,7 @@ public:
 
 	void AddToHistory( int iType, int iId, int iCount = 0 );
 	void AddToHistory( int iType, const char *szName, int iCount = 0 );
-	void AddHudText( const char *text );
+	void ShowSaveFeedback();
 
 	void CheckClearHistory( void );
 	int DrawAmmoHistory( float flTime );

@@ -41,7 +41,7 @@ void CWeaponEinarChaingun::Spawn()
 	pev->classname = MAKE_STRING( "weapon_th_chaingun" );
 	Precache();
 	m_iId = WEAPON_CHAINGUN;
-	SET_MODEL( ENT( pev ), "models/w_tfac.mdl" );
+	SET_MODEL( ENT( pev ), "models/weapons/world/w_tfac.mdl" );
 
 	m_iDefaultAmmo = CHAINGUN_DEFAULT_GIVE;
 
@@ -54,9 +54,9 @@ void CWeaponEinarChaingun::Spawn()
 
 void CWeaponEinarChaingun::Precache()
 {
-	PRECACHE_MODEL( "models/v_tfac.mdl" );
-	PRECACHE_MODEL( "models/w_tfac.mdl" );
-	PRECACHE_MODEL( "models/p_tfac.mdl" );
+	PRECACHE_MODEL( "models/weapons/view/v_tfac.mdl" );
+	PRECACHE_MODEL( "models/weapons/world/w_tfac.mdl" );
+	PRECACHE_MODEL( "models/weapons/player/p_tfac.mdl" );
 
 	m_iShell = PRECACHE_MODEL( "models/shell.mdl" );// brass shell
 
@@ -103,7 +103,7 @@ int CWeaponEinarChaingun::AddToPlayer( CBasePlayer *pPlayer )
 
 BOOL CWeaponEinarChaingun::Deploy()
 {
-	return DefaultDeploy( "models/v_tfac.mdl", "models/p_tfac.mdl", CHAINGUN_DRAW, "egon" );
+	return DefaultDeploy( "models/weapons/view/v_tfac.mdl", "models/weapons/player/p_tfac.mdl", CHAINGUN_DRAW, "egon" );
 }
 
 void CWeaponEinarChaingun::Holster( int skiplocal /*= 0*/ )
@@ -205,7 +205,7 @@ void CWeaponEinarChaingun::Fire( float flSpread, float flCycleTime, BOOL fUseAut
 	Vector vecAiming = gpGlobals->v_forward;
 	flSpread = GetCurrentSpread();
 	vecAiming = GetRecoilAdjustedAimVector( vecAiming );
-	m_pPlayer->FireBulletsPlayer( 3, vecSrc, vecAiming, Vector( flSpread, flSpread, flSpread ), 8192, BULLET_PLAYER_MP5, 0, 0, m_pPlayer->pev, m_pPlayer->random_seed );
+	m_pPlayer->FireBulletsPlayer( 3, vecSrc, vecAiming, Vector( flSpread, flSpread, flSpread ), 8192, BULLET_PLAYER_MP5, 0, m_pPlayer->pev, m_pPlayer->random_seed );
 	ApplyShotSpreadKick();
 	ApplyShotRecoilKick();
 	const float flPostShotSpread = GetCurrentSpread();

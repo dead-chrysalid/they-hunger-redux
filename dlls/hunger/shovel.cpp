@@ -92,7 +92,7 @@ void CWeaponEinarShovel::Spawn()
 {
 	Precache();
 	m_iId = WEAPON_SHOVEL;
-	SET_MODEL( ENT( pev ), "models/w_shovel.mdl" );
+	SET_MODEL( ENT( pev ), "models/weapons/world/w_shovel.mdl" );
 	m_iClip = -1;
 	m_fInAttack = SHOVEL_ATTACK_OFF;
 	m_flAttackStateTime = 0.0f;
@@ -102,9 +102,9 @@ void CWeaponEinarShovel::Spawn()
 
 void CWeaponEinarShovel::Precache()
 {
-	PRECACHE_MODEL( "models/v_shovel.mdl" );
-	PRECACHE_MODEL( "models/w_shovel.mdl" );
-	PRECACHE_MODEL( "models/p_shovel.mdl" );
+	PRECACHE_MODEL( "models/weapons/view/v_shovel.mdl" );
+	PRECACHE_MODEL( "models/weapons/world/w_shovel.mdl" );
+	PRECACHE_MODEL( "models/weapons/player/p_shovel.mdl" );
 
 	PRECACHE_SOUND( "weapons/sledgehammer/sledgehammer_grab.wav" );
 	PRECACHE_SOUND( "weapons/sledgehammer/sledgehammer_swing.wav" );
@@ -149,7 +149,7 @@ int CWeaponEinarShovel::AddToPlayer( CBasePlayer *pPlayer )
 
 BOOL CWeaponEinarShovel::Deploy()
 {
-	const BOOL result = DefaultDeploy( "models/v_shovel.mdl", "models/p_shovel.mdl", SHOVEL_DRAW, "crowbar" );
+	const BOOL result = DefaultDeploy( "models/weapons/view/v_shovel.mdl", "models/weapons/player/p_shovel.mdl", SHOVEL_DRAW, "crowbar" );
 	if( result )
 	{
 		m_fInAttack = SHOVEL_ATTACK_OFF;

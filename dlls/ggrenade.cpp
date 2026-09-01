@@ -414,7 +414,7 @@ CGrenade *CGrenade::ShootTimed( entvars_t *pevOwner, Vector vecStart, Vector vec
 		pGrenade->pev->velocity = Vector( 0, 0, 0 );
 	}
 
-	SET_MODEL( ENT( pGrenade->pev ), "models/w_grenade.mdl" );
+	SET_MODEL( ENT( pGrenade->pev ), "models/weapons/world/w_grenade.mdl" );
 	pGrenade->pev->sequence = RANDOM_LONG( 3, 6 );
 	pGrenade->ResetSequenceInfo();
 	pGrenade->pev->framerate = 1.0f;

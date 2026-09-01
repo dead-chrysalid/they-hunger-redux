@@ -338,7 +338,7 @@ static bool CrosshairIsSprintActive()
 	if( !pPlayer )
 		return false;
 
-	if( !( CL_ButtonBits( 0 ) & IN_RUN ) )
+	if( !( CL_ButtonBits( 0 ) & IN_RUN ) || !( CL_ButtonBits( 0 ) & IN_FORWARD ) )
 		return false;
 
 	if( g_iPlayerMoveFlags & PM_PLAYER_SPRINT_DISABLED )
@@ -1579,6 +1579,7 @@ DECLARE_MESSAGE( m_Ammo, AmmoPickup )	// flashes an ammo pickup record
 DECLARE_MESSAGE( m_Ammo, WeapPickup )    // flashes a weapon pickup record
 DECLARE_MESSAGE( m_Ammo, HideWeapon )	// hides the weapon, ammo, and crosshair displays temporarily
 DECLARE_MESSAGE( m_Ammo, ItemPickup )
+DECLARE_MESSAGE( m_Ammo, PickupFx )
 
 DECLARE_COMMAND( m_Ammo, Slot1 )
 DECLARE_COMMAND( m_Ammo, Slot2 )
@@ -1617,6 +1618,7 @@ int CHudAmmo::Init( void )
 	HOOK_MESSAGE( AmmoPickup );
 	HOOK_MESSAGE( WeapPickup );
 	HOOK_MESSAGE( ItemPickup );
+	HOOK_MESSAGE( PickupFx );
 	HOOK_MESSAGE( HideWeapon );
 	HOOK_MESSAGE( AmmoX );
 
@@ -1638,6 +1640,8 @@ int CHudAmmo::Init( void )
 	m_HUD_crosshairDot = -1;
 	m_HUD_weaponCardBackground = -1;
 	m_HUD_weaponCardGlow = -1;
+	for( int i = 0; i < PICKUP_FX_CATEGORY_COUNT; ++i )
+		m_HUD_pickupFx[i] = -1;
 	Reset();
 
 	CVAR_CREATE( "hud_fastswitch", "0", FCVAR_ARCHIVE );		// controls whether or not weapons can be selected in one keypress
@@ -1652,6 +1656,23 @@ int CHudAmmo::Init( void )
 	CVAR_CREATE( "hud_crosshair_color_blue", CROSSHAIR_COLOR_BLUE_DEFAULT, FCVAR_ARCHIVE );
 	CVAR_CREATE( "hud_scope_crosshair_scale", SCOPE_CROSSHAIR_SCALE_DEFAULT, FCVAR_ARCHIVE );
 	CVAR_CREATE( "hud_scope_crosshair_size", SCOPE_CROSSHAIR_SIZE_DEFAULT, FCVAR_ARCHIVE );
+	CVAR_CREATE( "hud_pickup_fx", "1", FCVAR_ARCHIVE );
+	CVAR_CREATE( "hud_pickup_fx_max_active", "3", FCVAR_ARCHIVE );
+	CVAR_CREATE( "hud_pickup_fx_start_x", "0.53", FCVAR_ARCHIVE );
+	CVAR_CREATE( "hud_pickup_fx_start_y", "0.54", FCVAR_ARCHIVE );
+	CVAR_CREATE( "hud_pickup_fx_target_x", "0.035", FCVAR_ARCHIVE );
+	CVAR_CREATE( "hud_pickup_fx_target_bottom", "0.055", FCVAR_ARCHIVE );
+	CVAR_CREATE( "hud_pickup_fx_size", "0.125", FCVAR_ARCHIVE );
+	CVAR_CREATE( "hud_pickup_fx_stack_spacing", "0.11", FCVAR_ARCHIVE );
+	CVAR_CREATE( "hud_pickup_fx_start_scale", "0.28", FCVAR_ARCHIVE );
+	CVAR_CREATE( "hud_pickup_fx_peak_scale", "0.65", FCVAR_ARCHIVE );
+	CVAR_CREATE( "hud_pickup_fx_hold_scale", "0.62", FCVAR_ARCHIVE );
+	CVAR_CREATE( "hud_pickup_fx_end_scale", "0.08", FCVAR_ARCHIVE );
+	CVAR_CREATE( "hud_pickup_fx_pulse_time", "0.11", FCVAR_ARCHIVE );
+	CVAR_CREATE( "hud_pickup_fx_settle_time", "0.32", FCVAR_ARCHIVE );
+	CVAR_CREATE( "hud_pickup_fx_fly_time", "0.62", FCVAR_ARCHIVE );
+	CVAR_CREATE( "hud_pickup_fx_arc_height", "0.025", FCVAR_ARCHIVE );
+	CVAR_CREATE( "hud_pickup_fx_opacity", "1.00", FCVAR_ARCHIVE );
 	CrosshairRegisterWeaponSpreadCvars();
 
 	m_iFlags |= HUD_ACTIVE; //!!!
@@ -1675,6 +1696,7 @@ void CHudAmmo::Reset( void )
 	gHR.Reset();
 	memset( m_flSpreadBase, 0, sizeof( m_flSpreadBase ) );
 	memset( m_flSpreadLastUpdate, 0, sizeof( m_flSpreadLastUpdate ) );
+	ClearPickupFx();
 
 	//VidInit();
 	wrect_t nullrc = {0,};
@@ -1690,6 +1712,10 @@ int CHudAmmo::VidInit( void )
 	m_HUD_crosshairDot = gHUD.GetSpriteIndex( "crosshair_dot" );
 	m_HUD_weaponCardBackground = gHUD.GetSpriteIndex( "hud_v7/weapon_card_background" );
 	m_HUD_weaponCardGlow = gHUD.GetSpriteIndex( "hud_v7/weapon_card_glow" );
+	m_HUD_pickupFx[PICKUP_FX_WEAPON] = gHUD.GetSpriteIndex( "pickup/weapon" );
+	m_HUD_pickupFx[PICKUP_FX_CONSUMABLE] = gHUD.GetSpriteIndex( "pickup/consumable" );
+	m_HUD_pickupFx[PICKUP_FX_AMMO] = gHUD.GetSpriteIndex( "pickup/ammo" );
+	m_HUD_pickupFx[PICKUP_FX_HEALING] = gHUD.GetSpriteIndex( "pickup/healing" );
 	gHR.VidInit();
 
 	ghsprBuckets = 0;
@@ -2011,6 +2037,13 @@ int CHudAmmo::MsgFunc_ItemPickup( const char *pszName, int iSize, void *pbuf )
 	// Add the weapon to the history
 	gHR.AddToHistory( HISTSLOT_ITEM, szName );
 
+	return 1;
+}
+
+int CHudAmmo::MsgFunc_PickupFx( const char *pszName, int iSize, void *pbuf )
+{
+	BEGIN_READ( pbuf, iSize );
+	QueuePickupFx( READ_BYTE() );
 	return 1;
 }
 
@@ -2451,9 +2484,168 @@ static void DrawStatusWeaponAmmoV7( WEAPON *weapon )
 	HudV6DrawText( nameStyle, nameX, nameY, ammoName, 255, 255, 255 );
 }
 
+static float PickupFxClamp01( float value )
+{
+	return Q_max( 0.0f, Q_min( value, 1.0f ));
+}
+
+static float PickupFxSmoothStep( float value )
+{
+	const float t = PickupFxClamp01( value );
+	return t * t * ( 3.0f - 2.0f * t );
+}
+
+static float PickupFxLerp( float from, float to, float amount )
+{
+	return from + ( to - from ) * amount;
+}
+
+void CHudAmmo::ClearPickupFx( void )
+{
+	for( int i = 0; i < PICKUP_FX_MAX_ACTIVE; ++i )
+	{
+		m_iPickupFxCategory[i] = PICKUP_FX_NONE;
+		m_flPickupFxStartTime[i] = -1.0f;
+	}
+}
+
+void CHudAmmo::QueuePickupFx( int category )
+{
+	if( category <= PICKUP_FX_NONE || category >= PICKUP_FX_CATEGORY_COUNT )
+		return;
+
+	const int maxActive = Q_max( 1, Q_min( PICKUP_FX_MAX_ACTIVE,
+		(int)CVAR_GET_FLOAT( "hud_pickup_fx_max_active" )));
+	int slot = -1;
+	for( int i = 0; i < maxActive; ++i )
+	{
+		if( m_iPickupFxCategory[i] == PICKUP_FX_NONE )
+		{
+			slot = i;
+			break;
+		}
+	}
+
+	// At the three-icon cap, replace the oldest effect so the new pickup is
+	// always acknowledged immediately.
+	if( slot < 0 )
+	{
+		slot = 0;
+		for( int i = 1; i < maxActive; ++i )
+		{
+			if( m_flPickupFxStartTime[i] < m_flPickupFxStartTime[slot] )
+				slot = i;
+		}
+	}
+
+	m_iPickupFxCategory[slot] = category;
+	m_flPickupFxStartTime[slot] = gHUD.m_flTime;
+}
+
+void CHudAmmo::DrawPickupFx( float flTime )
+{
+	if( CVAR_GET_FLOAT( "hud_pickup_fx" ) <= 0.0f )
+	{
+		ClearPickupFx();
+		return;
+	}
+
+	const float pulseGrowTime = Q_max( 0.001f, CVAR_GET_FLOAT( "hud_pickup_fx_pulse_time" ));
+	const float pulseSettleTime = Q_max( 0.001f, CVAR_GET_FLOAT( "hud_pickup_fx_settle_time" ));
+	const float flyTime = Q_max( 0.001f, CVAR_GET_FLOAT( "hud_pickup_fx_fly_time" ));
+	const float flyStartTime = pulseGrowTime + pulseSettleTime;
+	const float totalTime = flyStartTime + flyTime;
+	const int maxActive = Q_max( 1, Q_min( PICKUP_FX_MAX_ACTIVE,
+		(int)CVAR_GET_FLOAT( "hud_pickup_fx_max_active" )));
+	const float startX = ScreenWidth * PickupFxClamp01( CVAR_GET_FLOAT( "hud_pickup_fx_start_x" ));
+	const float startY = ScreenHeight * PickupFxClamp01( CVAR_GET_FLOAT( "hud_pickup_fx_start_y" ));
+	const float targetX = ScreenWidth * PickupFxClamp01( CVAR_GET_FLOAT( "hud_pickup_fx_target_x" ));
+	const float targetY = ScreenHeight * ( 1.0f - PickupFxClamp01( CVAR_GET_FLOAT( "hud_pickup_fx_target_bottom" )));
+	const float baseSize = ScreenHeight * Q_max( 0.001f, CVAR_GET_FLOAT( "hud_pickup_fx_size" ));
+	const float stackSpacing = ScreenHeight * Q_max( 0.0f, CVAR_GET_FLOAT( "hud_pickup_fx_stack_spacing" ));
+	const float startScale = Q_max( 0.0f, CVAR_GET_FLOAT( "hud_pickup_fx_start_scale" ));
+	const float peakScale = Q_max( 0.0f, CVAR_GET_FLOAT( "hud_pickup_fx_peak_scale" ));
+	const float holdScale = Q_max( 0.0f, CVAR_GET_FLOAT( "hud_pickup_fx_hold_scale" ));
+	const float endScale = Q_max( 0.0f, CVAR_GET_FLOAT( "hud_pickup_fx_end_scale" ));
+	const float arcHeight = ScreenHeight * CVAR_GET_FLOAT( "hud_pickup_fx_arc_height" );
+	const float opacity = PickupFxClamp01( CVAR_GET_FLOAT( "hud_pickup_fx_opacity" ));
+
+	if( gHUD.m_iHideHUDDisplay & HIDEHUD_ALL )
+		return;
+
+	for( int slot = 0; slot < PICKUP_FX_MAX_ACTIVE; ++slot )
+	{
+		if( slot >= maxActive )
+		{
+			m_iPickupFxCategory[slot] = PICKUP_FX_NONE;
+			m_flPickupFxStartTime[slot] = -1.0f;
+			continue;
+		}
+
+		if( m_iPickupFxCategory[slot] == PICKUP_FX_NONE )
+			continue;
+
+		if( m_flPickupFxStartTime[slot] < 0.0f || flTime < m_flPickupFxStartTime[slot] )
+			m_flPickupFxStartTime[slot] = flTime;
+
+		const float elapsed = flTime - m_flPickupFxStartTime[slot];
+		if( elapsed >= totalTime )
+		{
+			m_iPickupFxCategory[slot] = PICKUP_FX_NONE;
+			m_flPickupFxStartTime[slot] = -1.0f;
+			continue;
+		}
+
+		const int sprite = m_HUD_pickupFx[m_iPickupFxCategory[slot]];
+		if( sprite < 0 )
+			continue;
+
+		// Fixed rows prevent existing effects from jumping when another pickup
+		// starts or expires. Additional icons stack upward from the base row.
+		const float stackOffset = -stackSpacing * slot;
+		float centerX = startX;
+		float centerY = startY + stackOffset;
+		float scale;
+		float alpha;
+
+		if( elapsed < pulseGrowTime )
+		{
+			const float amount = PickupFxSmoothStep( elapsed / pulseGrowTime );
+			scale = PickupFxLerp( startScale, peakScale, amount );
+			alpha = 255.0f * amount;
+		}
+		else if( elapsed < flyStartTime )
+		{
+			const float amount = PickupFxSmoothStep(
+				( elapsed - pulseGrowTime ) / pulseSettleTime );
+			scale = PickupFxLerp( peakScale, holdScale, amount );
+			alpha = 255.0f;
+		}
+		else
+		{
+			const float linearAmount = PickupFxClamp01(
+				( elapsed - flyStartTime ) / flyTime );
+			const float moveAmount = PickupFxSmoothStep( linearAmount );
+			centerX = PickupFxLerp( startX, targetX, moveAmount );
+			centerY = PickupFxLerp( startY + stackOffset, targetY + stackOffset, moveAmount )
+				- sinf( moveAmount * 3.14159265f ) * arcHeight;
+			scale = PickupFxLerp( holdScale, endScale, moveAmount );
+			alpha = 255.0f * ( 1.0f - linearAmount );
+		}
+
+		const int drawSize = Q_max( 1, (int)( baseSize * scale + 0.5f ));
+		gHUD.DrawSpriteScaled( sprite,
+			(int)( centerX - drawSize * 0.5f + 0.5f ),
+			(int)( centerY - drawSize * 0.5f + 0.5f ),
+			drawSize, drawSize, 255, 255, 255,
+			(int)( PickupFxClamp01( alpha / 255.0f ) * opacity * 255.0f + 0.5f ));
+	}
+}
+
 int CHudAmmo::Draw( float flTime )
 {
 	gHR.DrawAmmoHistory( flTime );
+	DrawPickupFx( flTime );
 
 	if( !( gHUD.m_iWeaponBits & ( 1 << ( WEAPON_SUIT ) ) ) )
 		return 1;
