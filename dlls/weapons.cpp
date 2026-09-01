@@ -766,82 +766,42 @@ void W_Precache( void )
 	UTIL_PrecacheOther( "item_security" );
 	UTIL_PrecacheOther( "item_longjump" );
 
-	// shotgun
-	UTIL_PrecacheOtherWeapon( "weapon_shotgun" );
-	UTIL_PrecacheOther( "ammo_buckshot" );
-
-	// umbrella
+	// Complete weapon roster. Legacy map names resolve to these classes, but the
+	// registered ItemInfo/HUD names remain canonical.
 	UTIL_PrecacheOtherWeapon( "weapon_umbrella" );
-
-	// glock
-	UTIL_PrecacheOtherWeapon( "weapon_9mmhandgun" );
-	UTIL_PrecacheOther( "ammo_9mmclip" );
-
-	// mp5
-	UTIL_PrecacheOtherWeapon( "weapon_9mmAR" );
-	UTIL_PrecacheOther( "ammo_9mmAR" );
-	UTIL_PrecacheOther( "ammo_ARgrenades" );
-
-	// 9mm ammo box
-	UTIL_PrecacheOther( "ammo_9mmbox" );
-
-#if !OEM_BUILD && !HLDEMO_BUILD
-	// python
-	UTIL_PrecacheOtherWeapon( "weapon_357" );
-	UTIL_PrecacheOther( "ammo_357" );
-
-	// gauss
-	UTIL_PrecacheOtherWeapon( "weapon_gauss" );
-	UTIL_PrecacheOther( "ammo_gaussclip" );
-
-	// rpg
-	UTIL_PrecacheOtherWeapon( "weapon_rpg" );
-	UTIL_PrecacheOther( "ammo_rpgclip" );
-
-	// crossbow
-	UTIL_PrecacheOtherWeapon( "weapon_crossbow" );
-	UTIL_PrecacheOther( "ammo_crossbow" );
-
-	// chainsaw
+	UTIL_PrecacheOtherWeapon( "weapon_valvebat" );
+	UTIL_PrecacheOtherWeapon( "weapon_knife" );
 	UTIL_PrecacheOtherWeapon( "weapon_chainsaw" );
-	UTIL_PrecacheOther( "ammo_chainsawfuel" );
-#endif
-	// tripmine
-	UTIL_PrecacheOtherWeapon( "weapon_tripmine" );
-#if !OEM_BUILD && !HLDEMO_BUILD
-	// satchel charge
-	UTIL_PrecacheOtherWeapon( "weapon_satchel" );
-#endif
-	// hand grenade
-	UTIL_PrecacheOtherWeapon("weapon_handgrenade");
-#if !OEM_BUILD && !HLDEMO_BUILD
-	// squeak grenade
-	UTIL_PrecacheOtherWeapon( "weapon_snark" );
-#endif
-	// ap9
-	UTIL_PrecacheOtherWeapon( "weapon_th_ap9" );
+	UTIL_PrecacheOtherWeapon( "weapon_beretta" );
+	UTIL_PrecacheOtherWeapon( "weapon_deagle" );
+	UTIL_PrecacheOtherWeapon( "weapon_uzi" );
+	UTIL_PrecacheOtherWeapon( "weapon_fiveseven" );
+	UTIL_PrecacheOtherWeapon( "weapon_m4a1" );
+	UTIL_PrecacheOtherWeapon( "weapon_mossberg" );
+	UTIL_PrecacheOtherWeapon( "weapon_awp" );
+	UTIL_PrecacheOtherWeapon( "weapon_g3sg1" );
+	UTIL_PrecacheOtherWeapon( "weapon_scout" );
+	UTIL_PrecacheOtherWeapon( "weapon_tesla" );
+	UTIL_PrecacheOtherWeapon( "weapon_m60" );
+
+	// Item-slot inventory and the existing map pickup classes that feed it.
+	UTIL_PrecacheOther( "item_adrenaline" );
+	UTIL_PrecacheOther( "item_grenade" );
+	UTIL_PrecacheOther( "item_evilrat" );
+
+	// Compatibility ammo pickups remapped to the new shared pools.
+	UTIL_PrecacheOther( "ammo_9mmclip" );
+	UTIL_PrecacheOther( "ammo_9mmAR" );
+	UTIL_PrecacheOther( "ammo_9mmbox" );
 	UTIL_PrecacheOther( "ammo_th_ap9" );
-
-	// chaingun
-	UTIL_PrecacheOtherWeapon( "weapon_th_chaingun" );
-
-	// syringe
-	UTIL_PrecacheOtherWeapon( "weapon_syringe" );
-
-	// shovel
-	UTIL_PrecacheOtherWeapon( "weapon_th_shovel" );
-
-	// tfcsniper
-	UTIL_PrecacheOtherWeapon( "weapon_einar1" );
-	// UTIL_PrecacheOther( "ammo_einar1" );
-
-	// sniper
-	UTIL_PrecacheOtherWeapon( "weapon_th_sniper" );
-	UTIL_PrecacheOther( "ammo_th_sniper" );
-
-	// taurus
-	UTIL_PrecacheOtherWeapon( "weapon_th_taurus" );
+	UTIL_PrecacheOther( "ammo_357" );
 	UTIL_PrecacheOther( "ammo_th_taurus" );
+	UTIL_PrecacheOther( "ammo_buckshot" );
+	UTIL_PrecacheOther( "ammo_th_sniper" );
+	UTIL_PrecacheOther( "ammo_einar1" );
+	UTIL_PrecacheOther( "ammo_crossbow" );
+	UTIL_PrecacheOther( "ammo_gaussclip" );
+	UTIL_PrecacheOther( "ammo_chainsawfuel" );
 
 #if !OEM_BUILD && !HLDEMO_BUILD
 	if( g_pGameRules->IsDeathmatch() )
@@ -1740,17 +1700,6 @@ void CBasePlayerWeapon::ApplyShotRecoilKick( float flEventScale )
 		pRuntime->vecPending[m_iId] = g_vecZero;
 		pRuntime->flPendingTime[m_iId] = 0.0f;
 	}
-}
-
-void SendMeleeFeedback( CBasePlayer *pPlayer, int iEffect )
-{
-	if( !pPlayer || !gmsgMeleeFX || iEffect <= MELEE_FEEDBACK_NONE )
-		return;
-
-	MESSAGE_BEGIN( MSG_ONE, gmsgMeleeFX, NULL, pPlayer->pev );
-		WRITE_BYTE( iEffect );
-		WRITE_LONG( pPlayer->random_seed );
-	MESSAGE_END();
 }
 
 //=========================================================

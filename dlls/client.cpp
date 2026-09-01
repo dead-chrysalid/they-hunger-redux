@@ -575,7 +575,11 @@ void ClientCommand( edict_t *pEntity )
 	}
 	else if( FStrEq( pcmd, "lastinv" ) )
 	{
-		GetClassPtr( (CBasePlayer *)pev )->SelectLastItem();
+		GetClassPtr( (CBasePlayer *)pev )->UseSelectedQuickItem();
+	}
+	else if( FStrEq( pcmd, "cycleitem" ) )
+	{
+		GetClassPtr( (CBasePlayer *)pev )->CycleQuickItem();
 	}
 	else if( FStrEq( pcmd, "spectate" ) ) // clients wants to become a spectator
 	{

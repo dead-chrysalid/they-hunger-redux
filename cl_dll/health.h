@@ -129,6 +129,7 @@ public:
 	int MsgFunc_Health( const char *pszName,  int iSize, void *pbuf );
 	int MsgFunc_Damage( const char *pszName,  int iSize, void *pbuf );
 	int MsgFunc_BossHealth( const char *pszName, int iSize, void *pbuf );
+	int MsgFunc_ItemSlot( const char *pszName, int iSize, void *pbuf );
 	int m_iHealth;
 
 private:
@@ -148,7 +149,9 @@ private:
 	int m_HUD_damageBullets[DAMAGE_BULLET_VARIANT_COUNT];
 	int m_HUD_damageGeneral;
 	int m_HUD_healthBar;
-	int m_HUD_healthItem;
+	int m_HUD_quickItems[3];
+	int m_iSelectedQuickItem;
+	int m_iQuickItemCounts[3];
 	int m_HUD_hazards[NUM_DMG_TYPES];
 	int m_HUD_bossBar;
 	int m_HUD_bossPortraits[BOSS_HEALTH_KIND_COUNT];

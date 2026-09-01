@@ -185,7 +185,8 @@ void CSatchelCharge::BounceSound( void )
 	}
 }
 
-LINK_ENTITY_TO_CLASS( weapon_satchel, CSatchel )
+// C4 was retired as a weapon. Legacy pickup entities are converted to the
+// grenade item by weapon_roster.cpp; charge entities remain save-compatible.
 
 //=========================================================
 // CALLED THROUGH the newly-touched weapon's instance. The existing player weapon is pOriginal

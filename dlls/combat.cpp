@@ -28,6 +28,7 @@
 #include "decals.h"
 #include "animation.h"
 #include "weapons.h"
+#include "player.h"
 #include "func_break.h"
 #include "game.h"
 #include "ballistic_bullet.h"
@@ -1318,9 +1319,21 @@ void CBaseMonster::TraceAttack( entvars_t *pevAttacker, float flDamage, Vector v
 {
 	if( pev->takedamage )
 	{
-		m_LastHitGroup = ptr->iHitgroup;
+		CBasePlayer *attackingPlayer = NULL;
+		CBasePlayerWeapon *attackingWeapon = NULL;
+		if( pevAttacker && ( pevAttacker->flags & FL_CLIENT ) )
+		{
+			attackingPlayer = (CBasePlayer *)CBaseEntity::Instance( ENT( pevAttacker ) );
+			if( attackingPlayer && attackingPlayer->m_pActiveItem )
+				attackingWeapon = (CBasePlayerWeapon *)attackingPlayer->m_pActiveItem;
+		}
+		int hitGroup = ptr->iHitgroup;
+		if( attackingWeapon && hitGroup == HITGROUP_HEAD &&
+			( attackingWeapon->m_iId == WEAPON_UMBRELLA || attackingWeapon->m_iId == WEAPON_KNIFE ) )
+			hitGroup = HITGROUP_GENERIC;
+		m_LastHitGroup = hitGroup;
 
-		switch( ptr->iHitgroup )
+		switch( hitGroup )
 		{
 		case HITGROUP_GENERIC:
 			break;
@@ -1344,6 +1357,13 @@ void CBaseMonster::TraceAttack( entvars_t *pevAttacker, float flDamage, Vector v
 		default:
 			break;
 		}
+
+		// A fitted suppressor trades body damage for precise head damage.
+		if( attackingWeapon && ( attackingWeapon->m_iId == WEAPON_BERETTA ||
+			attackingWeapon->m_iId == WEAPON_M4A1 ) && ( attackingWeapon->pev->iuser1 & ( 1 << 1 ) ) )
+			flDamage *= hitGroup == HITGROUP_HEAD ? 1.5f : 0.7f;
+		if( attackingWeapon && attackingWeapon->m_iId == WEAPON_TESLA )
+			bitsDamageType |= DMG_SHOCK;
 
 		SpawnBlood( ptr->vecEndPos, BloodColor(), flDamage );// a little surface blood.
 		TraceBleed( flDamage, vecDir, ptr, bitsDamageType );

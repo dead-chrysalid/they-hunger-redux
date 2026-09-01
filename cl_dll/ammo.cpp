@@ -2210,7 +2210,7 @@ void CHudAmmo::UserCmd_Slot4( void )
 
 void CHudAmmo::UserCmd_Slot5( void )
 {
-	SlotInput( 4 );
+	ServerCmd( "cycleitem\n" );
 }
 
 void CHudAmmo::UserCmd_Slot6( void )

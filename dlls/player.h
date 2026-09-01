@@ -85,6 +85,14 @@ enum sbar_data
 
 #define CHAT_INTERVAL 1.0f
 
+enum QuickItemType
+{
+	QUICK_ITEM_ADRENALINE = 0,
+	QUICK_ITEM_GRENADE,
+	QUICK_ITEM_EVIL_RAT,
+	QUICK_ITEM_COUNT
+};
+
 class CBasePlayer : public CBaseMonster
 {
 public:
@@ -126,6 +134,14 @@ public:
 	float				m_flNextBossHealthUpdate;
 	int					m_iClientBossHealthKind;
 	int					m_iClientBossHealthValue;
+	int					m_rgQuickItems[QUICK_ITEM_COUNT];
+	int					m_iSelectedQuickItem;
+	int					m_rgClientQuickItems[QUICK_ITEM_COUNT];
+	int					m_iClientSelectedQuickItem;
+	float				m_flQuickItemEnd;
+	string_t			m_iszQuickItemRestoreViewmodel;
+	string_t			m_iszQuickItemRestoreWeaponmodel;
+	int					m_iQuickItemRestoreAnim;
 
 	int					m_afButtonLast;
 	int					m_afButtonPressed;
@@ -271,6 +287,11 @@ public:
 	void SendStaminaUpdate( BOOL fForce = FALSE );
 	void UpdateInteractionCandidates( BOOL fForce = FALSE );
 	BOOL IsInteractionPickupAuthorized( void ) const { return m_fInteractionPickupAuthorized; }
+	BOOL GiveQuickItem( int iItem, int iCount = 1 );
+	void CycleQuickItem( void );
+	void UseSelectedQuickItem( void );
+	void UpdateQuickItem( void );
+	void SendQuickItemUpdate( BOOL fForce = FALSE );
 
 	int Classify ( void );
 	void SetAnimation( PLAYER_ANIM playerAnim );
@@ -363,12 +384,12 @@ public:
 
 extern int gmsgHudText;
 extern int gmsgScreenOverlay;
-extern int gmsgMeleeFX;
 extern int gmsgKillEffect;
 extern int gmsgStamina;
 extern int gmsgInteraction;
 extern int gmsgPickupFx;
 extern int gmsgBossHealth;
+extern int gmsgItemSlot;
 
 void SendPickupFx( CBasePlayer *pPlayer, PickupFxCategory category );
 extern BOOL gInitHUD;

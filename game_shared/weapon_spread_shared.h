@@ -33,6 +33,9 @@
 #ifndef WEAPON_CHAINGUN
 #define WEAPON_CHAINGUN 22
 #endif
+#ifndef WEAPON_GAUSS
+#define WEAPON_GAUSS 9
+#endif
 
 enum WeaponSpreadFlags
 {
@@ -101,25 +104,27 @@ inline const char *WeaponSpreadGetShortName( int iWeaponId )
 	switch( iWeaponId )
 	{
 	case WEAPON_GLOCK:
-		return "glock";
+		return "beretta";
 	case WEAPON_PYTHON:
-		return "python";
+		return "deagle";
 	case WEAPON_MP5:
-		return "mp5";
+		return "m4a1";
 	case WEAPON_CROSSBOW:
-		return "crossbow";
+		return "scout";
 	case WEAPON_SHOTGUN:
-		return "shotgun";
+		return "mossberg";
+	case WEAPON_GAUSS:
+		return "tesla";
 	case WEAPON_AP9:
-		return "ap9";
+		return "uzi";
 	case WEAPON_SNIPER:
-		return "sniper";
+		return "awp";
 	case WEAPON_TFCSNIPER:
-		return "tfcsniper";
+		return "g3sg1";
 	case WEAPON_TAURUS:
-		return "taurus";
+		return "fiveseven";
 	case WEAPON_CHAINGUN:
-		return "chaingun";
+		return "m60";
 	default:
 		return "";
 	}
@@ -128,83 +133,18 @@ inline const char *WeaponSpreadGetShortName( int iWeaponId )
 inline WeaponSpreadTuning WeaponSpreadGetTuning( int iWeaponId )
 {
 	const WeaponSpreadStateModifier noModifier = WeaponSpreadMakeModifier( 0.0f, 0.0f, 0.0f, 0.0f );
-	const float flDefaultSprintMaxSpreadAddFraction = 0.5f;
-
-	switch( iWeaponId )
+	const bool isRosterFirearm = iWeaponId == WEAPON_GLOCK || iWeaponId == WEAPON_PYTHON ||
+		iWeaponId == WEAPON_MP5 || iWeaponId == WEAPON_CROSSBOW || iWeaponId == WEAPON_SHOTGUN ||
+		iWeaponId == WEAPON_GAUSS || iWeaponId == WEAPON_AP9 || iWeaponId == WEAPON_SNIPER ||
+		iWeaponId == WEAPON_TFCSNIPER || iWeaponId == WEAPON_TAURUS || iWeaponId == WEAPON_CHAINGUN;
+	if( isRosterFirearm )
 	{
-	case WEAPON_GLOCK:
-		return WeaponSpreadMakeTuning(
-			0.020f, 0.080f, 0.100f, 0.020f,
-			flDefaultSprintMaxSpreadAddFraction,
-			WeaponSpreadMakeModifier( -0.010f, 0.0f, 0.0f, 0.015f ),
-			WEAPON_SPREAD_DYNAMIC_CROSSHAIR );
-
-	case WEAPON_PYTHON:
-		return WeaponSpreadMakeTuning(
-			0.010f, 0.100f, 0.070f, 0.070f,
-			flDefaultSprintMaxSpreadAddFraction,
-			WeaponSpreadMakeModifier( -0.010f, 0.0f, 0.060f, 0.0f ),
-			WEAPON_SPREAD_DYNAMIC_CROSSHAIR );
-
-	case WEAPON_MP5:
-		return WeaponSpreadMakeTuning(
-			0.015f, 0.050f, 0.100f, 0.015f,
-			flDefaultSprintMaxSpreadAddFraction,
-			WeaponSpreadMakeModifier( -0.005f, 0.0f, 0.0f, 0.0f ),
-			WEAPON_SPREAD_DYNAMIC_CROSSHAIR );
-
-	case WEAPON_CROSSBOW:
-		return WeaponSpreadMakeTuning(
-			0.0f, 0.0f, 0.0f, 0.0f,
-			flDefaultSprintMaxSpreadAddFraction,
-			noModifier,
-			WEAPON_SPREAD_DYNAMIC_CROSSHAIR );
-
-	case WEAPON_SHOTGUN:
-		return WeaponSpreadMakeTuning(
-			0.050f, 0.150f, 0.100f, 0.100f,
-			flDefaultSprintMaxSpreadAddFraction,
-			WeaponSpreadMakeModifier( 0.0f, -0.050f, 0.0f, -0.030f ),
-			WEAPON_SPREAD_DYNAMIC_CROSSHAIR );
-
-	case WEAPON_AP9:
-		return WeaponSpreadMakeTuning(
-			0.020f, 0.100f, 0.100f, 0.012f,
-			flDefaultSprintMaxSpreadAddFraction,
-			WeaponSpreadMakeModifier( -0.010f, 0.0f, 0.0f, 0.003f ),
-			WEAPON_SPREAD_DYNAMIC_CROSSHAIR );
-
-	case WEAPON_SNIPER:
-		return WeaponSpreadMakeTuning(
-			0.015f, 0.060f, 0.070f, 0.045f,
-			flDefaultSprintMaxSpreadAddFraction,
-			WeaponSpreadMakeModifier( -0.015f, -0.060f, 1.0f, -0.045f ),
-			WEAPON_SPREAD_DYNAMIC_CROSSHAIR );
-
-	case WEAPON_TFCSNIPER:
-		return WeaponSpreadMakeTuning(
-			0.010f, 0.080f, 0.070f, 0.060f,
-			flDefaultSprintMaxSpreadAddFraction,
-			WeaponSpreadMakeModifier( -0.010f, -0.080f, 1.0f, -0.060f ),
-			WEAPON_SPREAD_DYNAMIC_CROSSHAIR );
-
-	case WEAPON_TAURUS:
-		return WeaponSpreadMakeTuning(
-			0.015f, 0.080f, 0.070f, 0.020f,
-			flDefaultSprintMaxSpreadAddFraction,
-			WeaponSpreadMakeModifier( -0.010f, 0.0f, 0.030f, 0.015f ),
-			WEAPON_SPREAD_DYNAMIC_CROSSHAIR );
-
-	case WEAPON_CHAINGUN:
-		return WeaponSpreadMakeTuning(
-			0.040f, 0.070f, 0.070f, 0.013f,
-			flDefaultSprintMaxSpreadAddFraction,
-			noModifier,
-			WEAPON_SPREAD_DYNAMIC_CROSSHAIR );
-
-	default:
-		return WeaponSpreadMakeTuning( 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, noModifier, 0 );
+		// Foundation pass: no movement, ADS, recovery, or shot-growth modifiers.
+		// Every firearm starts from the same stable, semi-accurate baseline.
+		return WeaponSpreadMakeTuning( 0.014f, 0.014f, 0.0f, 0.0f, 0.0f,
+			noModifier, WEAPON_SPREAD_DYNAMIC_CROSSHAIR );
 	}
+	return WeaponSpreadMakeTuning( 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, noModifier, 0 );
 }
 
 inline float WeaponSpreadGetEffectiveMin( const WeaponSpreadTuning& tuning, bool bInADS, bool bSprinting )

@@ -65,7 +65,6 @@ void VectorAngles( const float *forward, float *angles );
 
 #include "r_studioint.h"
 #include "com_model.h"
-#include "../game_shared/melee_fx_shared.h"
 #include "../game_shared/weapon_recoil_shared.h"
 
 extern engine_studio_api_t IEngineStudio;
@@ -151,14 +150,6 @@ cvar_t	*cl_melee_umbrella_hit_shake_duration;
 cvar_t	*cl_melee_shovel_secondary_shake_amp;
 cvar_t	*cl_melee_shovel_secondary_shake_freq;
 cvar_t	*cl_melee_shovel_secondary_shake_duration;
-
-static float g_flMeleeShakeRemaining = 0.0f;
-static float g_flMeleeShakeDuration = 0.0f;
-static float g_flMeleeShakeAmplitude = 0.0f;
-static float g_flMeleeShakeFrequency = 0.0f;
-static float g_flMeleeShakePitchPhase = 0.0f;
-static float g_flMeleeShakeYawPhase = 0.0f;
-static float g_flMeleeShakeRollPhase = 0.0f;
 
 #define WEAPON_RECOIL_CVAR_NAME_LENGTH 64
 #define WEAPON_RECOIL_CVAR_VALUE_LENGTH 16
@@ -601,135 +592,6 @@ void V_ApplyWeaponRecoilKick( int iWeaponId, float flEventScale, unsigned int iR
 		VectorAdd( g_ev_punchangle, g_ev_recoilpending, g_ev_punchangle );
 		VectorClear( g_ev_recoilpending );
 		g_flRecoilPendingTime = 0.0f;
-	}
-}
-
-static void V_ApplyMeleeQueuedRecoil( cvar_t *pPitch, cvar_t *pPitchRandom, cvar_t *pYawMin, cvar_t *pYawMax,
-	cvar_t *pAttack, cvar_t *pReturn, cvar_t *pMax, float flDefaultPitch, float flDefaultPitchRandom,
-	float flDefaultYawMin, float flDefaultYawMax, float flDefaultAttack, float flDefaultReturn,
-	float flDefaultMax, unsigned int iRandomSeed )
-{
-	const float flGlobalScale = V_GetPositiveCvarFloat( cl_melee_recoil_scale, 1.0f );
-	if( flGlobalScale <= 0.0f )
-		return;
-
-	const float flPitch = ( V_GetPositiveCvarFloat( pPitch, flDefaultPitch ) +
-		V_RandomFloatRange( 0.0f, V_GetPositiveCvarFloat( pPitchRandom, flDefaultPitchRandom ), iRandomSeed, 43 ) ) * flGlobalScale;
-	float flYawMin = V_GetCvarFloatDefault( pYawMin, flDefaultYawMin );
-	float flYawMax = V_GetCvarFloatDefault( pYawMax, flDefaultYawMax );
-
-	if( flYawMin > flYawMax )
-	{
-		const float flSwap = flYawMin;
-		flYawMin = flYawMax;
-		flYawMax = flSwap;
-	}
-
-	const float flYaw = V_RandomFloatRange( flYawMin, flYawMax, iRandomSeed, 47 ) * flGlobalScale;
-	const float flAttackTime = V_GetPositiveCvarFloat( pAttack, flDefaultAttack );
-	const float flMaxPitch = V_GetPositiveCvarFloat( pMax, flDefaultMax );
-
-	g_ev_recoilpending[0] += flPitch;
-	g_ev_recoilpending[1] += flYaw;
-	g_flRecoilPendingTime = V_MaxFloat( g_flRecoilPendingTime, flAttackTime );
-	g_flRecoilReturnRate = V_GetPositiveCvarFloat( pReturn, flDefaultReturn );
-
-	V_ClampQueuedWeaponRecoilPitch( flMaxPitch );
-
-	if( flAttackTime <= 0.0f )
-	{
-		VectorAdd( g_ev_punchangle, g_ev_recoilpending, g_ev_punchangle );
-		VectorClear( g_ev_recoilpending );
-		g_flRecoilPendingTime = 0.0f;
-	}
-}
-
-static void V_StartMeleeViewShake( cvar_t *pAmplitude, cvar_t *pFrequency, cvar_t *pDuration,
-	float flDefaultAmplitude, float flDefaultFrequency, float flDefaultDuration, unsigned int iRandomSeed )
-{
-	const float flShakeScale = V_GetPositiveCvarFloat( cl_melee_shake_scale, 1.0f );
-	const float flAmplitude = V_GetPositiveCvarFloat( pAmplitude, flDefaultAmplitude ) * flShakeScale;
-	const float flDuration = V_GetPositiveCvarFloat( pDuration, flDefaultDuration );
-
-	if( flAmplitude <= 0.0f || flDuration <= 0.0f )
-		return;
-
-	g_flMeleeShakeAmplitude = flAmplitude;
-	g_flMeleeShakeFrequency = V_GetPositiveCvarFloat( pFrequency, flDefaultFrequency );
-	g_flMeleeShakeDuration = flDuration;
-	g_flMeleeShakeRemaining = flDuration;
-	g_flMeleeShakePitchPhase = V_RandomFloatRange( 0.0f, 6.2831853f, iRandomSeed, 53 );
-	g_flMeleeShakeYawPhase = V_RandomFloatRange( 0.0f, 6.2831853f, iRandomSeed, 59 );
-	g_flMeleeShakeRollPhase = V_RandomFloatRange( 0.0f, 6.2831853f, iRandomSeed, 61 );
-}
-
-void V_ApplyMeleeFeedback( int iEffect, unsigned int iRandomSeed )
-{
-	if( cl_melee_fx_enabled && cl_melee_fx_enabled->value <= 0.0f )
-		return;
-
-	switch( iEffect )
-	{
-	case MELEE_FEEDBACK_UMBRELLA_MISS:
-		V_ApplyMeleeQueuedRecoil(
-			cl_melee_umbrella_miss_recoil_pitch,
-			cl_melee_umbrella_miss_recoil_pitch_rand,
-			cl_melee_umbrella_miss_recoil_yaw_min,
-			cl_melee_umbrella_miss_recoil_yaw_max,
-			cl_melee_umbrella_miss_recoil_attack,
-			cl_melee_umbrella_miss_recoil_return,
-			cl_melee_umbrella_miss_recoil_max,
-			1.0f, 0.15f, -0.12f, 0.12f, 0.055f, 8.0f, 2.4f, iRandomSeed );
-		break;
-	case MELEE_FEEDBACK_UMBRELLA_HIT:
-		V_StartMeleeViewShake(
-			cl_melee_umbrella_hit_shake_amp,
-			cl_melee_umbrella_hit_shake_freq,
-			cl_melee_umbrella_hit_shake_duration,
-			0.35f, 48.0f, 0.12f, iRandomSeed );
-		break;
-	case MELEE_FEEDBACK_SHOVEL_PRIMARY:
-		V_ApplyMeleeQueuedRecoil(
-			cl_melee_shovel_recoil_pitch,
-			cl_melee_shovel_recoil_pitch_rand,
-			cl_melee_shovel_recoil_yaw_min,
-			cl_melee_shovel_recoil_yaw_max,
-			cl_melee_shovel_recoil_attack,
-			cl_melee_shovel_recoil_return,
-			cl_melee_shovel_recoil_max,
-			1.65f, 0.25f, -0.18f, 0.18f, 0.07f, 7.5f, 3.2f, iRandomSeed );
-		break;
-	case MELEE_FEEDBACK_SHOVEL_SECONDARY:
-		V_StartMeleeViewShake(
-			cl_melee_shovel_secondary_shake_amp,
-			cl_melee_shovel_secondary_shake_freq,
-			cl_melee_shovel_secondary_shake_duration,
-			0.4f, 44.0f, 0.12f, iRandomSeed );
-		break;
-	default:
-		break;
-	}
-}
-
-static void V_ApplyMeleeViewShake( float frametime, float *viewangles )
-{
-	if( g_flMeleeShakeRemaining <= 0.0f || g_flMeleeShakeDuration <= 0.0f || g_flMeleeShakeAmplitude <= 0.0f )
-		return;
-
-	const float flElapsed = g_flMeleeShakeDuration - g_flMeleeShakeRemaining;
-	const float flFade = V_ClampFloat( g_flMeleeShakeRemaining / g_flMeleeShakeDuration, 0.0f, 1.0f );
-	const float flCycle = flElapsed * g_flMeleeShakeFrequency * 6.2831853f;
-	const float flAmplitude = g_flMeleeShakeAmplitude * flFade;
-
-	viewangles[PITCH] += sinf( flCycle + g_flMeleeShakePitchPhase ) * flAmplitude;
-	viewangles[YAW] += sinf( flCycle * 0.73f + g_flMeleeShakeYawPhase ) * flAmplitude * 0.55f;
-	viewangles[ROLL] += sinf( flCycle * 1.21f + g_flMeleeShakeRollPhase ) * flAmplitude * 0.25f;
-
-	g_flMeleeShakeRemaining -= frametime;
-	if( g_flMeleeShakeRemaining <= 0.0f )
-	{
-		g_flMeleeShakeRemaining = 0.0f;
-		g_flMeleeShakeDuration = 0.0f;
 	}
 }
 
@@ -1356,7 +1218,6 @@ void V_CalcNormalRefdef( struct ref_params_s *pparams )
 	// Include client side punch, too
 	V_ApplyQueuedWeaponRecoil( pparams->frametime );
 	VectorAdd( pparams->viewangles, (float *)&g_ev_punchangle, pparams->viewangles );
-	V_ApplyMeleeViewShake( pparams->frametime, pparams->viewangles );
 
 	V_DropPunchAngle( pparams->frametime, (float *)&g_ev_punchangle );
 
@@ -2376,6 +2237,8 @@ void V_Init( void )
 	cl_recoil_attack_scale = gEngfuncs.pfnRegisterVariable( "cl_recoil_attack_scale", "1", FCVAR_ARCHIVE );
 	cl_recoil_return_scale = gEngfuncs.pfnRegisterVariable( "cl_recoil_return_scale", "1", FCVAR_ARCHIVE );
 	V_RegisterWeaponRecoilCvars();
+	// Compatibility-only no-ops: old user configs may still contain these names,
+	// but the melee camera pivot and strike shake systems no longer exist.
 	cl_melee_fx_enabled = gEngfuncs.pfnRegisterVariable( "cl_melee_fx_enabled", "1", FCVAR_ARCHIVE );
 	cl_melee_recoil_scale = gEngfuncs.pfnRegisterVariable( "cl_melee_recoil_scale", "1", FCVAR_ARCHIVE );
 	cl_melee_shake_scale = gEngfuncs.pfnRegisterVariable( "cl_melee_shake_scale", "1", FCVAR_ARCHIVE );

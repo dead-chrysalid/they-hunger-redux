@@ -1,0 +1,983 @@
+// New They Still Hunger weapon roster.
+//
+// The roster deliberately keeps the historic numeric weapon IDs so old saves,
+// BSP entity lumps, HUD bitfields, and client API 10 remain compatible. Entity
+// class names and ItemInfo describe the new weapons; legacy map class names are
+// aliases resolved here instead of exposing the removed weapons.
+
+#include "extdll.h"
+#include "util.h"
+#include "cbase.h"
+#include "monsters.h"
+#include "weapons.h"
+#include "player.h"
+#include "gamerules.h"
+
+#include <string.h>
+
+namespace
+{
+enum RosterKind
+{
+	ROSTER_MELEE,
+	ROSTER_GUN,
+	ROSTER_SHOTGUN,
+	ROSTER_CHAINSAW,
+	ROSTER_TESLA
+};
+
+enum RosterState
+{
+	ROSTER_STATE_ADS = 1 << 0,
+	ROSTER_STATE_SILENCED = 1 << 1,
+	ROSTER_STATE_LASER = 1 << 2,
+	ROSTER_STATE_SNEAK = 1 << 3,
+	ROSTER_STATE_TRIGGER_HELD = 1 << 4
+};
+
+struct RosterWeaponDef
+{
+	const char *classname;
+	int id;
+	int slot;
+	int position;
+	RosterKind kind;
+	const char *ammo;
+	int maxAmmo;
+	int clip;
+	int defaultAmmo;
+	int weight;
+	float damage;
+	float cycle;
+	int pellets;
+	float spread;
+	int bulletType;
+	const char *viewModel;
+	const char *worldModel;
+	const char *playerModel;
+	const char *fireSound;
+	const char *silencedSound;
+	const char *reloadSound;
+	int idleAnim;
+	int fireAnim;
+	int fireAnimCount;
+	int adsFireAnim;
+	int reloadAnim;
+	float reloadTime;
+	int drawAnim;
+	int adsInAnim;
+	int adsOutAnim;
+	int adsHoldAnim;
+	int emptyIdleAnim;
+	int emptyFireAnim;
+	int silencerOnAnim;
+	int silencerOffAnim;
+};
+
+static const RosterWeaponDef g_Roster[] =
+{
+	{ "weapon_umbrella", WEAPON_UMBRELLA, 0, 0, ROSTER_MELEE, NULL, -1, WEAPON_NOCLIP, 0, 5,
+		28, 0.55f, 1, 0, BULLET_NONE,
+		"models/weapons/view/v_umbrella.mdl", "models/weapons/world/w_umbrella.mdl", "models/weapons/player/p_crowbar.mdl",
+		"weapons/cbar_miss1.wav", NULL, NULL, 0, 1, 2, -1, -1, 0, 3, -1, -1, -1, -1, -1, -1, -1 },
+	{ "weapon_valvebat", WEAPON_VALVEBAT, 0, 1, ROSTER_MELEE, NULL, -1, WEAPON_NOCLIP, 0, 8,
+		38, 0.65f, 1, 0, BULLET_NONE,
+		"models/weapons/view/v_valvebat.mdl", "models/weapons/world/w_valvebat.mdl", "models/weapons/player/p_shovel.mdl",
+		"weapons/valvebat/hzknife_slash1.wav", NULL, NULL, 0, 1, 2, -1, -1, 0, 3, -1, -1, -1, -1, -1, -1, -1 },
+	{ "weapon_knife", WEAPON_KNIFE, 0, 2, ROSTER_MELEE, NULL, -1, WEAPON_NOCLIP, 0, 10,
+		24, 0.28f, 1, 0, BULLET_NONE,
+		"models/weapons/view/v_knife.mdl", "models/weapons/world/w_knife.mdl", "models/weapons/player/p_crowbar.mdl",
+		"weapons/knife/hzknife_slash1.wav", NULL, NULL, 0, 1, 2, -1, -1, 0, 3, -1, -1, -1, -1, -1, -1, -1 },
+	{ "weapon_chainsaw", WEAPON_CHAINSAW, 0, 3, ROSTER_CHAINSAW, "FUEL", 100, WEAPON_NOCLIP, 25, 12,
+		46, 0.10f, 1, 0, BULLET_NONE,
+		"models/weapons/view/v_chainsaw.mdl", "models/weapons/world/w_chainsaw.mdl", "models/weapons/player/p_crowbar.mdl",
+		"weapons/chainsaw/chainsaw_attack1_loop.wav", NULL, "weapons/chainsaw/chainsaw_reload.wav", 0, 4, 1, -1, -1, 0, 1, -1, -1, -1, 11, -1, -1, -1 },
+
+	{ "weapon_beretta", WEAPON_BERETTA, 1, 0, ROSTER_GUN, "9MM", 150, 15, 30, 15,
+		19, 0.22f, 1, 0.014f, BULLET_PLAYER_9MM,
+		"models/weapons/view/v_beretta.mdl", "models/weapons/world/w_beretta.mdl", "models/weapons/player/p_9mmhandgun.mdl",
+		"weapons/beretta/usp_unsil-1.wav", "weapons/beretta/usp1.wav", "weapons/beretta/magin.wav", 0, 1, 1, 13, 2, 1.75f, 3, 11, 10, 12, -1, -1, 4, 9 },
+	{ "weapon_deagle", WEAPON_DEAGLE, 1, 1, ROSTER_GUN, ".50 ACTION EXPRESS", 35, 7, 14, 18,
+		48, 0.42f, 1, 0.012f, BULLET_PLAYER_357,
+		"models/weapons/view/v_deagle.mdl", "models/weapons/world/w_deagle.mdl", "models/weapons/player/p_taurus.mdl",
+		"weapons/deagle/deagle-1.wav", NULL, "weapons/deagle/de_clipin.wav", 0, 1, 1, 5, 3, 2.25f, 4, 7, 8, 9, 14, 2, -1, -1 },
+	{ "weapon_uzi", WEAPON_UZI, 1, 2, ROSTER_GUN, "9MM", 150, 30, 60, 16,
+		16, 0.075f, 1, 0.016f, BULLET_PLAYER_9MM,
+		"models/weapons/view/v_uzi.mdl", "models/weapons/world/w_uzi.mdl", "models/weapons/player/p_ap9.mdl",
+		"weapons/uzi/tmp-1.wav", NULL, "weapons/uzi/magin.wav", 0, 3, 3, 6, 1, 2.2f, 2, 8, 9, 7, -1, -1, -1, -1 },
+	{ "weapon_fiveseven", WEAPON_FIVESEVEN, 1, 3, ROSTER_GUN, "5.7 X 28MM", 100, 20, 40, 16,
+		25, 0.24f, 1, 0.018f, BULLET_PLAYER_9MM,
+		"models/weapons/view/v_fiveseven.mdl", "models/weapons/world/w_fiveseven.mdl", "models/weapons/player/p_taurus.mdl",
+		"weapons/fiveseven/fiveseven-1.wav", NULL, "weapons/fiveseven/MagIn.wav", 0, 1, 2, 4, 5, 2.1f, 6, 7, 8, 9, -1, 3, -1, -1 },
+
+	{ "weapon_m4a1", WEAPON_M4A1, 2, 0, ROSTER_GUN, "5.56 X 45MM", 180, 30, 60, 20,
+		27, 0.10f, 1, 0.014f, BULLET_PLAYER_MP5,
+		"models/weapons/view/v_m4a1.mdl", "models/weapons/world/w_m4a1.mdl", "models/weapons/player/p_9mmar.mdl",
+		"weapons/m4a1/m4a1_unsil-1.wav", "weapons/m4a1/m4a1-1.wav", "weapons/m4a1/magin.wav", 0, 1, 3, 14, 4, 2.35f, 5, 15, 16, 17, -1, -1, 6, 13 },
+	{ "weapon_mossberg", WEAPON_MOSSBERG, 2, 1, ROSTER_SHOTGUN, "12GA BUCKSHOT", 64, 8, 16, 15,
+		11, 0.82f, 8, 0.014f, BULLET_PLAYER_BUCKSHOT,
+		"models/weapons/view/v_mossberg.mdl", "models/weapons/world/w_mossberg.mdl", "models/weapons/player/p_shotgun.mdl",
+		"weapons/mossberg/mossberg-1.wav", NULL, "weapons/mossberg/insertshell.wav", 0, 1, 2, 3, 11, 0.55f, 14, 5, 6, 7, -1, -1, -1, -1 },
+	{ "weapon_awp", WEAPON_AWP, 2, 2, ROSTER_GUN, ".308 WINCHESTER", 20, 5, 5, 25,
+		115, 1.55f, 1, 0.008f, BULLET_PLAYER_357,
+		"models/weapons/view/v_awp.mdl", "models/weapons/world/w_awp.mdl", "models/weapons/player/p_sniper.mdl",
+		"weapons/awp/awp-1.wav", NULL, "weapons/awp/clipin.wav", 0, 1, 3, 4, 11, 3.2f, 12, 5, 6, 7, -1, -1, -1, -1 },
+	{ "weapon_g3sg1", WEAPON_G3SG1, 2, 3, ROSTER_GUN, "5.56 X 45MM", 180, 20, 40, 22,
+		42, 0.31f, 1, 0.010f, BULLET_PLAYER_MP5,
+		"models/weapons/view/v_g3sg1.mdl", "models/weapons/world/w_g3sg1.mdl", "models/weapons/player/p_sniper.mdl",
+		"weapons/g3/G3SG1-1.wav", NULL, "weapons/g3/MagIn.wav", 0, 1, 2, 3, 10, 2.6f, 11, 4, 5, 6, -1, -1, -1, -1 },
+
+	{ "weapon_scout", WEAPON_SCOUT, 3, 0, ROSTER_GUN, "BOLT", 30, 1, 6, 18,
+		72, 0.85f, 1, 0.006f, BULLET_PLAYER_357,
+		"models/weapons/view/v_scout.mdl", "models/weapons/world/w_crossbow.mdl", "models/weapons/player/p_sniper.mdl",
+		"weapons/scout/scout_fire-1.wav", NULL, "weapons/scout/xbow_clipin.wav", 0, 1, 1, 3, 18, 1.35f, 20, 5, 6, 7, 11, 2, -1, -1 },
+	{ "weapon_tesla", WEAPON_TESLA, 3, 1, ROSTER_TESLA, "BATTERY", 48, 6, 12, 23,
+		58, 0.56f, 1, 0.008f, BULLET_PLAYER_357,
+		"models/weapons/view/v_tesla.mdl", "models/weapons/world/w_tesla.mdl", "models/weapons/player/p_hkg36.mdl",
+		"weapons/tesla/stunrifle_shoota.wav", NULL, "weapons/tesla/stunrifle_reloada.wav", 0, 1, 1, -1, 2, 2.4f, 3, -1, -1, -1, -1, -1, -1, -1 },
+	{ "weapon_m60", WEAPON_M60, 3, 2, ROSTER_GUN, "5.56 X 45MM", 180, 100, 100, 26,
+		34, 0.09f, 1, 0.016f, BULLET_PLAYER_MP5,
+		"models/weapons/view/v_m60.mdl", "models/weapons/world/w_m60.mdl", "models/weapons/player/p_9mmar.mdl",
+		"weapons/m60/m60-1.wav", NULL, "weapons/m60/m60_boxin.wav", 0, 1, 2, 3, 10, 4.8f, 11, 4, 5, 6, -1, -1, -1, -1 }
+};
+
+struct RosterAlias
+{
+	const char *alias;
+	const char *canonical;
+};
+
+static const RosterAlias g_RosterAliases[] =
+{
+	{ "weapon_crowbar", "weapon_umbrella" },
+	{ "weapon_th_shovel", "weapon_valvebat" },
+	{ "weapon_glock", "weapon_beretta" },
+	{ "weapon_9mmhandgun", "weapon_beretta" },
+	{ "weapon_python", "weapon_deagle" },
+	{ "weapon_357", "weapon_deagle" },
+	{ "weapon_th_ap9", "weapon_uzi" },
+	{ "weapon_th_taurus", "weapon_fiveseven" },
+	{ "weapon_mp5", "weapon_m4a1" },
+	{ "weapon_9mmAR", "weapon_m4a1" },
+	{ "weapon_shotgun", "weapon_mossberg" },
+	{ "weapon_th_sniper", "weapon_awp" },
+	{ "weapon_einar1", "weapon_g3sg1" },
+	{ "weapon_crossbow", "weapon_scout" },
+	{ "weapon_gauss", "weapon_tesla" },
+	{ "weapon_hornetgun", "weapon_tesla" },
+	{ "weapon_th_chaingun", "weapon_m60" }
+};
+
+const RosterWeaponDef *FindRosterWeapon( const char *classname )
+{
+	if( !classname )
+		return NULL;
+
+	const char *resolved = classname;
+	for( int i = 0; i < (int)( sizeof( g_RosterAliases ) / sizeof( g_RosterAliases[0] ) ); ++i )
+	{
+		if( !stricmp( resolved, g_RosterAliases[i].alias ) )
+		{
+			resolved = g_RosterAliases[i].canonical;
+			break;
+		}
+	}
+
+	for( int i = 0; i < (int)( sizeof( g_Roster ) / sizeof( g_Roster[0] ) ); ++i )
+	{
+		if( !stricmp( resolved, g_Roster[i].classname ) )
+			return &g_Roster[i];
+	}
+
+	return NULL;
+}
+
+const RosterWeaponDef *FindRosterWeaponById( int id )
+{
+	for( int i = 0; i < (int)( sizeof( g_Roster ) / sizeof( g_Roster[0] ) ); ++i )
+	{
+		if( g_Roster[i].id == id )
+			return &g_Roster[i];
+	}
+	return NULL;
+}
+
+BOOL IsBreakableEntity( CBaseEntity *entity )
+{
+	return entity && FClassnameIs( entity->pev, "func_breakable" );
+}
+
+BOOL IsZombieEntity( CBaseEntity *entity )
+{
+	if( !entity || FStringNull( entity->pev->classname ) )
+		return FALSE;
+	const char *name = STRING( entity->pev->classname );
+	return strstr( name, "zombie" ) != NULL || strstr( name, "Zombie" ) != NULL;
+}
+
+BOOL IsAttackFromBehind( CBasePlayer *player, CBaseEntity *target )
+{
+	if( !player || !target )
+		return FALSE;
+	const Vector toAttacker = ( player->pev->origin - target->pev->origin ).Normalize();
+	UTIL_MakeVectors( target->pev->angles );
+	return DotProduct( gpGlobals->v_forward, toAttacker ) < -0.35f;
+}
+
+int g_iRosterTeslaBeam = 0;
+int g_iRosterLaserDot = 0;
+}
+
+class CRosterBolt : public CBaseEntity
+{
+public:
+	void Spawn( void );
+	void Precache( void );
+	void EXPORT BoltTouch( CBaseEntity *other );
+	static CRosterBolt *CreateBolt( CBasePlayer *owner, const Vector& start,
+		const Vector& direction, float damage );
+};
+
+LINK_ENTITY_TO_CLASS( roster_bolt, CRosterBolt )
+
+void CRosterBolt::Precache( void )
+{
+	PRECACHE_MODEL( "models/crossbow_bolt.mdl" );
+	PRECACHE_SOUND( "weapons/xbow_hitbod1.wav" );
+	PRECACHE_SOUND( "weapons/xbow_hitbod2.wav" );
+	PRECACHE_SOUND( "weapons/xbow_hit1.wav" );
+}
+
+void CRosterBolt::Spawn( void )
+{
+	Precache();
+	pev->movetype = MOVETYPE_FLY;
+	pev->solid = SOLID_BBOX;
+	pev->gravity = 0.5f;
+	SET_MODEL( ENT( pev ), "models/crossbow_bolt.mdl" );
+	UTIL_SetSize( pev, g_vecZero, g_vecZero );
+	SetTouch( &CRosterBolt::BoltTouch );
+}
+
+CRosterBolt *CRosterBolt::CreateBolt( CBasePlayer *owner, const Vector& start,
+	const Vector& direction, float damage )
+{
+	CRosterBolt *bolt = GetClassPtr( (CRosterBolt *)NULL );
+	bolt->pev->classname = MAKE_STRING( "roster_bolt" );
+	bolt->Spawn();
+	UTIL_SetOrigin( bolt->pev, start );
+	bolt->pev->angles = UTIL_VecToAngles( direction );
+	bolt->pev->owner = owner->edict();
+	bolt->pev->dmg = damage;
+	bolt->pev->velocity = direction * ( owner->pev->waterlevel == 3 ? 1000.0f : 2000.0f );
+	bolt->pev->avelocity.z = 10.0f;
+	return bolt;
+}
+
+void CRosterBolt::BoltTouch( CBaseEntity *other )
+{
+	SetTouch( NULL );
+	if( other && other->pev->takedamage )
+	{
+		TraceResult trace = UTIL_GetGlobalTrace();
+		entvars_t *attacker = pev->owner ? VARS( pev->owner ) : pev;
+		ClearMultiDamage();
+		other->TraceAttack( attacker, pev->dmg, pev->velocity.Normalize(), &trace,
+			DMG_BULLET | DMG_NEVERGIB );
+		ApplyMultiDamage( pev, attacker );
+		EMIT_SOUND( edict(), CHAN_BODY,
+			RANDOM_LONG( 0, 1 ) ? "weapons/xbow_hitbod1.wav" : "weapons/xbow_hitbod2.wav",
+			1.0f, ATTN_NORM );
+		UTIL_Remove( this );
+		return;
+	}
+
+	EMIT_SOUND_DYN( edict(), CHAN_BODY, "weapons/xbow_hit1.wav", 1.0f,
+		ATTN_NORM, 0, 98 + RANDOM_LONG( 0, 7 ) );
+	if( UTIL_PointContents( pev->origin ) != CONTENTS_WATER )
+		UTIL_Sparks( pev->origin );
+	const Vector direction = pev->velocity.Normalize();
+	UTIL_SetOrigin( pev, pev->origin - direction * 12.0f );
+	pev->velocity = g_vecZero;
+	pev->avelocity = g_vecZero;
+	pev->solid = SOLID_NOT;
+	pev->movetype = MOVETYPE_NONE;
+	SetThink( &CBaseEntity::SUB_Remove );
+	pev->nextthink = gpGlobals->time + 10.0f;
+}
+
+class CWeaponRoster : public CBasePlayerWeapon
+{
+public:
+	void Spawn( void );
+	void Precache( void );
+	int GetItemInfo( ItemInfo *p );
+	int AddToPlayer( CBasePlayer *pPlayer );
+	int iItemSlot( void );
+	BOOL CanDeploy( void );
+	BOOL Deploy( void );
+	void Holster( int skiplocal = 0 );
+	void PrimaryAttack( void );
+	void SecondaryAttack( void );
+	void Reload( void );
+	void ItemPostFrame( void );
+	void WeaponIdle( void );
+	BOOL UseDecrement( void ) { return FALSE; }
+
+private:
+	const RosterWeaponDef *Definition( void ) const { return FindRosterWeaponById( m_iId ); }
+	BOOL IsStateSet( int bit ) const { return ( pev->iuser1 & bit ) != 0; }
+	void SetState( int bit, BOOL enabled );
+	BOOL IsEmpty( const RosterWeaponDef& def ) const;
+	int CurrentIdleAnim( const RosterWeaponDef& def ) const;
+	int CurrentDrawAnim( const RosterWeaponDef& def ) const;
+	int CurrentReloadAnim( const RosterWeaponDef& def ) const;
+	int CurrentFireAnim( const RosterWeaponDef& def, BOOL ads ) const;
+	int CurrentADSInAnim( const RosterWeaponDef& def ) const;
+	int CurrentADSOutAnim( const RosterWeaponDef& def ) const;
+	int CurrentADSHoldAnim( const RosterWeaponDef& def ) const;
+	void BeginADS( const RosterWeaponDef& def );
+	void EndADS( const RosterWeaponDef& def, BOOL playAnimation );
+	void ToggleSilencer( const RosterWeaponDef& def );
+	void ToggleLaser( const RosterWeaponDef& def );
+	void ToggleSneak( const RosterWeaponDef& def );
+	void CancelSneak( const RosterWeaponDef& def );
+	void UpdateLaserDot( void );
+	void FireGun( const RosterWeaponDef& def );
+	void FireTeslaBeam( const Vector& start, const Vector& direction );
+	void MeleeAttack( const RosterWeaponDef& def, BOOL wasSneaking );
+	void ChainsawAttack( const RosterWeaponDef& def );
+};
+
+LINK_ENTITY_TO_CLASS( weapon_umbrella, CWeaponRoster )
+LINK_ENTITY_TO_CLASS( weapon_crowbar, CWeaponRoster )
+LINK_ENTITY_TO_CLASS( weapon_valvebat, CWeaponRoster )
+LINK_ENTITY_TO_CLASS( weapon_th_shovel, CWeaponRoster )
+LINK_ENTITY_TO_CLASS( weapon_knife, CWeaponRoster )
+LINK_ENTITY_TO_CLASS( weapon_chainsaw, CWeaponRoster )
+LINK_ENTITY_TO_CLASS( weapon_beretta, CWeaponRoster )
+LINK_ENTITY_TO_CLASS( weapon_glock, CWeaponRoster )
+LINK_ENTITY_TO_CLASS( weapon_9mmhandgun, CWeaponRoster )
+LINK_ENTITY_TO_CLASS( weapon_deagle, CWeaponRoster )
+LINK_ENTITY_TO_CLASS( weapon_python, CWeaponRoster )
+LINK_ENTITY_TO_CLASS( weapon_357, CWeaponRoster )
+LINK_ENTITY_TO_CLASS( weapon_uzi, CWeaponRoster )
+LINK_ENTITY_TO_CLASS( weapon_th_ap9, CWeaponRoster )
+LINK_ENTITY_TO_CLASS( weapon_fiveseven, CWeaponRoster )
+LINK_ENTITY_TO_CLASS( weapon_th_taurus, CWeaponRoster )
+LINK_ENTITY_TO_CLASS( weapon_m4a1, CWeaponRoster )
+LINK_ENTITY_TO_CLASS( weapon_mp5, CWeaponRoster )
+LINK_ENTITY_TO_CLASS( weapon_9mmAR, CWeaponRoster )
+LINK_ENTITY_TO_CLASS( weapon_mossberg, CWeaponRoster )
+LINK_ENTITY_TO_CLASS( weapon_shotgun, CWeaponRoster )
+LINK_ENTITY_TO_CLASS( weapon_awp, CWeaponRoster )
+LINK_ENTITY_TO_CLASS( weapon_th_sniper, CWeaponRoster )
+LINK_ENTITY_TO_CLASS( weapon_g3sg1, CWeaponRoster )
+LINK_ENTITY_TO_CLASS( weapon_einar1, CWeaponRoster )
+LINK_ENTITY_TO_CLASS( weapon_scout, CWeaponRoster )
+LINK_ENTITY_TO_CLASS( weapon_crossbow, CWeaponRoster )
+LINK_ENTITY_TO_CLASS( weapon_tesla, CWeaponRoster )
+LINK_ENTITY_TO_CLASS( weapon_gauss, CWeaponRoster )
+LINK_ENTITY_TO_CLASS( weapon_hornetgun, CWeaponRoster )
+LINK_ENTITY_TO_CLASS( weapon_m60, CWeaponRoster )
+LINK_ENTITY_TO_CLASS( weapon_th_chaingun, CWeaponRoster )
+
+void CWeaponRoster::Spawn( void )
+{
+	const RosterWeaponDef *def = FindRosterWeapon( STRING( pev->classname ) );
+	if( !def )
+	{
+		REMOVE_ENTITY( ENT( pev ) );
+		return;
+	}
+
+	pev->classname = MAKE_STRING( def->classname );
+	m_iId = def->id;
+	pev->iuser1 = ( def->id == WEAPON_BERETTA || def->id == WEAPON_M4A1 ) ? ROSTER_STATE_SILENCED : 0;
+	Precache();
+	SET_MODEL( ENT( pev ), def->worldModel );
+	m_iDefaultAmmo = def->defaultAmmo;
+	if( def->clip == WEAPON_NOCLIP )
+		m_iClip = WEAPON_NOCLIP;
+	FallInit();
+}
+
+void CWeaponRoster::Precache( void )
+{
+	const RosterWeaponDef *def = FindRosterWeapon( STRING( pev->classname ) );
+	if( !def )
+		def = Definition();
+	if( !def )
+		return;
+
+	PRECACHE_MODEL( (char *)def->viewModel );
+	PRECACHE_MODEL( (char *)def->worldModel );
+	PRECACHE_MODEL( (char *)def->playerModel );
+	if( def->fireSound ) PRECACHE_SOUND( (char *)def->fireSound );
+	if( def->silencedSound ) PRECACHE_SOUND( (char *)def->silencedSound );
+	if( def->reloadSound ) PRECACHE_SOUND( (char *)def->reloadSound );
+	if( def->id == WEAPON_KNIFE )
+		PRECACHE_MODEL( "models/weapons/view/v_knife_glass.mdl" );
+	if( def->id == WEAPON_BERETTA )
+	{
+		PRECACHE_SOUND( "weapons/beretta/silencer_on.wav" );
+		PRECACHE_SOUND( "weapons/beretta/silencer_off.wav" );
+	}
+	if( def->id == WEAPON_M4A1 )
+	{
+		PRECACHE_SOUND( "weapons/m4a1/silencer_on.wav" );
+		PRECACHE_SOUND( "weapons/m4a1/silencer_off.wav" );
+	}
+
+	if( def->kind == ROSTER_MELEE )
+	{
+		PRECACHE_SOUND( "weapons/cbar_hit1.wav" );
+		PRECACHE_SOUND( "weapons/cbar_hit2.wav" );
+		PRECACHE_SOUND( "weapons/cbar_hitbod1.wav" );
+	}
+	if( def->kind == ROSTER_CHAINSAW )
+	{
+		PRECACHE_SOUND( "weapons/chainsaw/chainsaw_hit1.wav" );
+		PRECACHE_SOUND( "weapons/chainsaw/chainsaw_attack1_end.wav" );
+	}
+	if( def->kind == ROSTER_TESLA )
+		g_iRosterTeslaBeam = PRECACHE_MODEL( "sprites/lgtning.spr" );
+	if( def->id == WEAPON_FIVESEVEN )
+		g_iRosterLaserDot = PRECACHE_MODEL( "sprites/laserdot.spr" );
+	if( def->id == WEAPON_SCOUT )
+		UTIL_PrecacheOther( "roster_bolt" );
+}
+
+int CWeaponRoster::GetItemInfo( ItemInfo *p )
+{
+	const RosterWeaponDef *def = Definition();
+	if( !def ) return 0;
+	p->pszName = def->classname;
+	p->pszAmmo1 = def->ammo;
+	p->iMaxAmmo1 = def->maxAmmo;
+	p->pszAmmo2 = NULL;
+	p->iMaxAmmo2 = -1;
+	p->iMaxClip = def->clip;
+	p->iSlot = def->slot;
+	p->iPosition = def->position;
+	p->iFlags = ( def->id == WEAPON_SCOUT ) ? ITEM_FLAG_SELECTONEMPTY : 0;
+	p->iId = def->id;
+	p->iWeight = def->weight;
+	return 1;
+}
+
+int CWeaponRoster::AddToPlayer( CBasePlayer *pPlayer )
+{
+	if( !CBasePlayerWeapon::AddToPlayer( pPlayer ) ) return FALSE;
+	MESSAGE_BEGIN( MSG_ONE, gmsgWeapPickup, NULL, pPlayer->pev );
+		WRITE_BYTE( m_iId );
+	MESSAGE_END();
+	return TRUE;
+}
+
+int CWeaponRoster::iItemSlot( void )
+{
+	const RosterWeaponDef *def = Definition();
+	return def ? def->slot + 1 : 0;
+}
+
+BOOL CWeaponRoster::CanDeploy( void )
+{
+	const RosterWeaponDef *def = Definition();
+	if( def && ( def->kind == ROSTER_MELEE || def->id == WEAPON_SCOUT ) ) return TRUE;
+	return CBasePlayerWeapon::CanDeploy();
+}
+
+void CWeaponRoster::SetState( int bit, BOOL enabled )
+{
+	if( enabled ) pev->iuser1 |= bit;
+	else pev->iuser1 &= ~bit;
+}
+
+BOOL CWeaponRoster::IsEmpty( const RosterWeaponDef& def ) const
+{
+	if( def.ammo == NULL ) return FALSE;
+	if( def.clip == WEAPON_NOCLIP )
+		return !m_pPlayer || m_iPrimaryAmmoType < 0 || m_pPlayer->m_rgAmmo[m_iPrimaryAmmoType] <= 0;
+	return m_iClip <= 0;
+}
+
+int CWeaponRoster::CurrentIdleAnim( const RosterWeaponDef& def ) const
+{
+	if( IsEmpty( def ) && def.emptyIdleAnim >= 0 ) return def.emptyIdleAnim;
+	if( def.id == WEAPON_BERETTA && !IsStateSet( ROSTER_STATE_SILENCED ) ) return 5;
+	if( def.id == WEAPON_M4A1 && !IsStateSet( ROSTER_STATE_SILENCED ) ) return 7;
+	return def.idleAnim;
+}
+
+int CWeaponRoster::CurrentDrawAnim( const RosterWeaponDef& def ) const
+{
+	if( def.id == WEAPON_SCOUT && IsEmpty( def ) ) return 21;
+	if( def.id == WEAPON_BERETTA && !IsStateSet( ROSTER_STATE_SILENCED ) ) return 8;
+	if( def.id == WEAPON_M4A1 && !IsStateSet( ROSTER_STATE_SILENCED ) ) return 12;
+	return def.drawAnim;
+}
+
+int CWeaponRoster::CurrentReloadAnim( const RosterWeaponDef& def ) const
+{
+	if( def.id == WEAPON_SCOUT && IsEmpty( def ) ) return 19;
+	if( def.id == WEAPON_BERETTA && !IsStateSet( ROSTER_STATE_SILENCED ) ) return 7;
+	if( def.id == WEAPON_M4A1 && !IsStateSet( ROSTER_STATE_SILENCED ) ) return 11;
+	return def.reloadAnim;
+}
+
+int CWeaponRoster::CurrentFireAnim( const RosterWeaponDef& def, BOOL ads ) const
+{
+	if( ads )
+	{
+		if( def.id == WEAPON_BERETTA && !IsStateSet( ROSTER_STATE_SILENCED ) ) return 14;
+		if( def.id == WEAPON_M4A1 && !IsStateSet( ROSTER_STATE_SILENCED ) ) return 18;
+		if( def.adsFireAnim >= 0 ) return def.adsFireAnim;
+	}
+	if( def.id == WEAPON_BERETTA && !IsStateSet( ROSTER_STATE_SILENCED ) ) return 6;
+	if( def.id == WEAPON_M4A1 && !IsStateSet( ROSTER_STATE_SILENCED ) ) return 8 + RANDOM_LONG( 0, 2 );
+	return def.fireAnim + ( def.fireAnimCount > 1 ? RANDOM_LONG( 0, def.fireAnimCount - 1 ) : 0 );
+}
+
+int CWeaponRoster::CurrentADSInAnim( const RosterWeaponDef& def ) const
+{
+	if( def.id == WEAPON_SCOUT && IsEmpty( def ) ) return 8;
+	if( def.id == WEAPON_BERETTA && !IsStateSet( ROSTER_STATE_SILENCED ) ) return 16;
+	if( def.id == WEAPON_M4A1 && !IsStateSet( ROSTER_STATE_SILENCED ) ) return 19;
+	return def.adsInAnim;
+}
+
+int CWeaponRoster::CurrentADSOutAnim( const RosterWeaponDef& def ) const
+{
+	if( def.id == WEAPON_SCOUT && IsEmpty( def ) ) return 9;
+	if( def.id == WEAPON_BERETTA && !IsStateSet( ROSTER_STATE_SILENCED ) ) return 15;
+	if( def.id == WEAPON_M4A1 && !IsStateSet( ROSTER_STATE_SILENCED ) ) return 20;
+	return def.adsOutAnim;
+}
+
+int CWeaponRoster::CurrentADSHoldAnim( const RosterWeaponDef& def ) const
+{
+	if( def.id == WEAPON_SCOUT && IsEmpty( def ) ) return 10;
+	if( def.id == WEAPON_BERETTA && !IsStateSet( ROSTER_STATE_SILENCED ) ) return 17;
+	if( def.id == WEAPON_M4A1 && !IsStateSet( ROSTER_STATE_SILENCED ) ) return 21;
+	return def.adsHoldAnim;
+}
+
+BOOL CWeaponRoster::Deploy( void )
+{
+	const RosterWeaponDef *def = Definition();
+	if( !def ) return FALSE;
+	EndADS( *def, FALSE );
+	if( def->id == WEAPON_KNIFE ) CancelSneak( *def );
+	const BOOL deployed = DefaultDeploy( def->viewModel, def->playerModel, CurrentDrawAnim( *def ),
+		def->kind == ROSTER_MELEE ? "crowbar" : "mp5" );
+	if( deployed ) m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 0.8f;
+	return deployed;
+}
+
+void CWeaponRoster::Holster( int skiplocal )
+{
+	const RosterWeaponDef *def = Definition();
+	if( def )
+	{
+		EndADS( *def, FALSE );
+		if( def->id == WEAPON_KNIFE ) CancelSneak( *def );
+		if( def->id == WEAPON_M60 && m_pPlayer ) m_pPlayer->pev->maxspeed = 0;
+	}
+	m_fInReload = FALSE;
+	if( m_pPlayer )
+	{
+		m_pPlayer->m_flNextAttack = UTIL_WeaponTimeBase() + 0.35f;
+		m_pPlayer->pev->viewmodel = 0;
+	}
+}
+
+void CWeaponRoster::BeginADS( const RosterWeaponDef& def )
+{
+	if( CurrentADSInAnim( def ) < 0 || !m_pPlayer ) return;
+	SetState( ROSTER_STATE_ADS, TRUE );
+	m_pPlayer->pev->fov = m_pPlayer->m_iFOV =
+		( def.id == WEAPON_AWP || def.id == WEAPON_G3SG1 || def.id == WEAPON_SCOUT ) ? 25 : 65;
+	SendWeaponAnim( CurrentADSInAnim( def ) );
+	m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 0.25f;
+}
+
+void CWeaponRoster::EndADS( const RosterWeaponDef& def, BOOL playAnimation )
+{
+	if( !IsStateSet( ROSTER_STATE_ADS ) )
+	{
+		if( m_pPlayer ) m_pPlayer->pev->fov = m_pPlayer->m_iFOV = 0;
+		return;
+	}
+	SetState( ROSTER_STATE_ADS, FALSE );
+	if( m_pPlayer ) m_pPlayer->pev->fov = m_pPlayer->m_iFOV = 0;
+	if( playAnimation && CurrentADSOutAnim( def ) >= 0 ) SendWeaponAnim( CurrentADSOutAnim( def ) );
+}
+
+void CWeaponRoster::ToggleSilencer( const RosterWeaponDef& def )
+{
+	EndADS( def, FALSE );
+	const BOOL attach = !IsStateSet( ROSTER_STATE_SILENCED );
+	SetState( ROSTER_STATE_SILENCED, attach );
+	SendWeaponAnim( attach ? def.silencerOnAnim : def.silencerOffAnim );
+	const char *sound = NULL;
+	if( def.id == WEAPON_BERETTA ) sound = attach ? "weapons/beretta/silencer_on.wav" : "weapons/beretta/silencer_off.wav";
+	else if( def.id == WEAPON_M4A1 ) sound = attach ? "weapons/m4a1/silencer_on.wav" : "weapons/m4a1/silencer_off.wav";
+	if( sound ) EMIT_SOUND( m_pPlayer->edict(), CHAN_ITEM, sound, 0.8f, ATTN_NORM );
+	m_flNextPrimaryAttack = m_flNextSecondaryAttack = UTIL_WeaponTimeBase() + 1.0f;
+	m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 1.0f;
+}
+
+void CWeaponRoster::ToggleLaser( const RosterWeaponDef& def )
+{
+	SetState( ROSTER_STATE_LASER, !IsStateSet( ROSTER_STATE_LASER ) );
+	m_flNextSecondaryAttack = UTIL_WeaponTimeBase() + 0.25f;
+}
+
+void CWeaponRoster::ToggleSneak( const RosterWeaponDef& def )
+{
+	if( !m_pPlayer ) return;
+	const BOOL enable = !IsStateSet( ROSTER_STATE_SNEAK );
+	if( enable && m_pPlayer->GetStamina() <= 0.0f ) return;
+	SetState( ROSTER_STATE_SNEAK, enable );
+	if( enable )
+	{
+		m_pPlayer->pev->flags |= FL_NOTARGET;
+		m_pPlayer->pev->viewmodel = MAKE_STRING( "models/weapons/view/v_knife_glass.mdl" );
+	}
+	else
+	{
+		m_pPlayer->pev->flags &= ~FL_NOTARGET;
+		m_pPlayer->pev->viewmodel = MAKE_STRING( def.viewModel );
+	}
+	m_flNextSecondaryAttack = UTIL_WeaponTimeBase() + 0.25f;
+}
+
+void CWeaponRoster::CancelSneak( const RosterWeaponDef& def )
+{
+	if( !m_pPlayer ) return;
+	SetState( ROSTER_STATE_SNEAK, FALSE );
+	m_pPlayer->pev->flags &= ~FL_NOTARGET;
+	if( m_pPlayer->m_pActiveItem == this )
+	{
+		m_pPlayer->pev->viewmodel = MAKE_STRING( def.viewModel );
+	}
+}
+
+void CWeaponRoster::PrimaryAttack( void )
+{
+	const RosterWeaponDef *def = Definition();
+	if( !def || !m_pPlayer ) return;
+	const BOOL wasSneaking = IsStateSet( ROSTER_STATE_SNEAK );
+	if( wasSneaking ) CancelSneak( *def );
+	if( def->kind == ROSTER_MELEE ) MeleeAttack( *def, wasSneaking );
+	else if( def->kind == ROSTER_CHAINSAW ) ChainsawAttack( *def );
+	else FireGun( *def );
+}
+
+void CWeaponRoster::SecondaryAttack( void )
+{
+	const RosterWeaponDef *def = Definition();
+	if( !def || !m_pPlayer ) return;
+	if( def->id == WEAPON_KNIFE )
+	{
+		ToggleSneak( *def );
+		return;
+	}
+	if( ( m_pPlayer->pev->button & IN_RELOAD ) && ( def->id == WEAPON_BERETTA || def->id == WEAPON_M4A1 ) )
+	{
+		m_pPlayer->pev->button &= ~IN_RELOAD;
+		ToggleSilencer( *def );
+		return;
+	}
+	if( ( m_pPlayer->pev->button & IN_RELOAD ) && def->id == WEAPON_FIVESEVEN )
+	{
+		m_pPlayer->pev->button &= ~IN_RELOAD;
+		ToggleLaser( *def );
+		return;
+	}
+	if( def->adsInAnim >= 0 && !IsStateSet( ROSTER_STATE_ADS ) ) BeginADS( *def );
+	m_flNextSecondaryAttack = UTIL_WeaponTimeBase() + 0.15f;
+}
+
+void CWeaponRoster::FireGun( const RosterWeaponDef& def )
+{
+	if( IsEmpty( def ) )
+	{
+		PlayEmptySound();
+		if( def.emptyFireAnim >= 0 ) SendWeaponAnim( def.emptyFireAnim );
+		m_flNextPrimaryAttack = UTIL_WeaponTimeBase() + 0.2f;
+		return;
+	}
+
+	if( def.clip == WEAPON_NOCLIP ) m_pPlayer->m_rgAmmo[m_iPrimaryAmmoType]--;
+	else m_iClip--;
+
+	UTIL_MakeVectors( m_pPlayer->pev->v_angle + m_pPlayer->pev->punchangle );
+	Vector src = m_pPlayer->GetGunPosition();
+	Vector direction = gpGlobals->v_forward;
+	m_pPlayer->pev->effects |= EF_MUZZLEFLASH;
+	m_pPlayer->SetAnimation( PLAYER_ATTACK1 );
+	m_pPlayer->m_iWeaponVolume = ( IsStateSet( ROSTER_STATE_SILENCED ) ? QUIET_GUN_VOLUME : NORMAL_GUN_VOLUME );
+	m_pPlayer->m_iWeaponFlash = NORMAL_GUN_FLASH;
+
+	if( def.id == WEAPON_SCOUT )
+		CRosterBolt::CreateBolt( m_pPlayer, src - gpGlobals->v_up * 2.0f, direction, def.damage );
+	else
+		m_pPlayer->FireBulletsPlayer( def.pellets, src, direction,
+			Vector( def.spread, def.spread, def.spread ), 8192, def.bulletType,
+			(int)def.damage, m_pPlayer->pev, m_pPlayer->random_seed );
+
+	if( def.kind == ROSTER_TESLA ) FireTeslaBeam( src, direction );
+
+	const char *sound = ( IsStateSet( ROSTER_STATE_SILENCED ) && def.silencedSound ) ? def.silencedSound : def.fireSound;
+	if( sound ) EMIT_SOUND_DYN( m_pPlayer->edict(), CHAN_WEAPON, sound, 1.0f, ATTN_NORM, 0, 96 + RANDOM_LONG( 0, 8 ) );
+	SendWeaponAnim( CurrentFireAnim( def, IsStateSet( ROSTER_STATE_ADS ) ) );
+	m_flNextPrimaryAttack = m_flNextSecondaryAttack = UTIL_WeaponTimeBase() + def.cycle;
+	m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + def.cycle;
+}
+
+void CWeaponRoster::FireTeslaBeam( const Vector& start, const Vector& direction )
+{
+	if( !g_iRosterTeslaBeam ) return;
+	TraceResult tr;
+	UTIL_TraceLine( start, start + direction * 8192.0f, dont_ignore_monsters, m_pPlayer->edict(), &tr );
+	MESSAGE_BEGIN( MSG_PVS, SVC_TEMPENTITY, tr.vecEndPos );
+		WRITE_BYTE( TE_BEAMPOINTS );
+		WRITE_COORD( start.x ); WRITE_COORD( start.y ); WRITE_COORD( start.z );
+		WRITE_COORD( tr.vecEndPos.x ); WRITE_COORD( tr.vecEndPos.y ); WRITE_COORD( tr.vecEndPos.z );
+		WRITE_SHORT( g_iRosterTeslaBeam );
+		WRITE_BYTE( 0 ); WRITE_BYTE( 0 ); WRITE_BYTE( 2 ); WRITE_BYTE( 12 ); WRITE_BYTE( 20 );
+		WRITE_BYTE( 80 ); WRITE_BYTE( 170 ); WRITE_BYTE( 255 ); WRITE_BYTE( 255 ); WRITE_BYTE( 18 );
+	MESSAGE_END();
+}
+
+void CWeaponRoster::MeleeAttack( const RosterWeaponDef& def, BOOL wasSneaking )
+{
+	UTIL_MakeVectors( m_pPlayer->pev->v_angle );
+	const Vector src = m_pPlayer->GetGunPosition();
+	const Vector end = src + gpGlobals->v_forward * 78.0f;
+	TraceResult tr;
+	UTIL_TraceLine( src, end, dont_ignore_monsters, m_pPlayer->edict(), &tr );
+	if( tr.flFraction >= 1.0f )
+		UTIL_TraceHull( src, end, dont_ignore_monsters, head_hull, m_pPlayer->edict(), &tr );
+
+	SendWeaponAnim( def.fireAnim + RANDOM_LONG( 0, Q_max( 0, def.fireAnimCount - 1 ) ) );
+	m_pPlayer->SetAnimation( PLAYER_ATTACK1 );
+	if( def.fireSound ) EMIT_SOUND_DYN( m_pPlayer->edict(), CHAN_WEAPON, def.fireSound, 0.9f, ATTN_NORM, 0, 96 + RANDOM_LONG( 0, 8 ) );
+
+	if( tr.flFraction < 1.0f && tr.pHit )
+	{
+		CBaseEntity *hit = CBaseEntity::Instance( tr.pHit );
+		if( hit )
+		{
+			float damage = def.damage;
+			if( def.id == WEAPON_VALVEBAT && IsBreakableEntity( hit ) ) damage = 240.0f;
+			if( def.id == WEAPON_KNIFE )
+			{
+				if( IsBreakableEntity( hit ) ) damage = 5.0f;
+				else if( IsZombieEntity( hit ) ) damage = 64.0f;
+				if( wasSneaking && IsAttackFromBehind( m_pPlayer, hit ) ) damage *= 2.0f;
+			}
+			ClearMultiDamage();
+			hit->TraceAttack( m_pPlayer->pev, damage, gpGlobals->v_forward, &tr,
+				( def.id == WEAPON_KNIFE ? DMG_SLASH : DMG_CLUB ) | DMG_NEVERGIB );
+			ApplyMultiDamage( m_pPlayer->pev, m_pPlayer->pev );
+			EMIT_SOUND_DYN( m_pPlayer->edict(), CHAN_ITEM, "weapons/cbar_hitbod1.wav", 0.8f, ATTN_NORM, 0, 100 );
+		}
+	}
+	m_flNextPrimaryAttack = m_flNextSecondaryAttack = UTIL_WeaponTimeBase() + def.cycle;
+	m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + def.cycle;
+}
+
+void CWeaponRoster::ChainsawAttack( const RosterWeaponDef& def )
+{
+	if( m_iPrimaryAmmoType < 0 || m_pPlayer->m_rgAmmo[m_iPrimaryAmmoType] <= 0 )
+	{
+		PlayEmptySound();
+		SendWeaponAnim( def.emptyIdleAnim );
+		m_flNextPrimaryAttack = UTIL_WeaponTimeBase() + 0.25f;
+		return;
+	}
+	m_pPlayer->m_rgAmmo[m_iPrimaryAmmoType]--;
+	SendWeaponAnim( def.fireAnim );
+	if( def.fireSound ) EMIT_SOUND_DYN( m_pPlayer->edict(), CHAN_WEAPON, def.fireSound, 1.0f, ATTN_NORM, 0, 100 );
+
+	CBaseEntity *entity = NULL;
+	while( ( entity = UTIL_FindEntityInSphere( entity, m_pPlayer->GetGunPosition(), 104.0f ) ) != NULL )
+	{
+		if( entity == m_pPlayer ) continue;
+		if( entity->pev->deadflag != DEAD_NO &&
+			( entity->MyMonsterPointer() || FClassnameIs( entity->pev, "bodyque" ) ) )
+		{
+			// Body-queue nodes must remain allocated, so destroy their visible corpse
+			// representation instead of removing the node itself.
+			entity->pev->effects |= EF_NODRAW;
+			entity->pev->solid = SOLID_NOT;
+			entity->pev->modelindex = 0;
+			continue;
+		}
+		if( entity->pev->takedamage == DAMAGE_NO ) continue;
+		TraceResult sight;
+		UTIL_TraceLine( m_pPlayer->GetGunPosition(), entity->Center(), dont_ignore_monsters, m_pPlayer->edict(), &sight );
+		if( sight.flFraction < 1.0f && sight.pHit != entity->edict() ) continue;
+		float damage = IsBreakableEntity( entity ) ? 180.0f : def.damage;
+		entity->TakeDamage( m_pPlayer->pev, m_pPlayer->pev, damage,
+			DMG_SLASH | DMG_GIB_CORPSE | DMG_ALWAYSGIB );
+	}
+	m_pPlayer->SetAnimation( PLAYER_ATTACK1 );
+	m_flNextPrimaryAttack = m_flNextSecondaryAttack = UTIL_WeaponTimeBase() + def.cycle;
+	m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + def.cycle;
+}
+
+void CWeaponRoster::Reload( void )
+{
+	const RosterWeaponDef *def = Definition();
+	if( !def || def->clip == WEAPON_NOCLIP || def->reloadAnim < 0 || !m_pPlayer ) return;
+	EndADS( *def, TRUE );
+	if( m_pPlayer->m_rgAmmo[m_iPrimaryAmmoType] <= 0 || m_iClip >= def->clip ) return;
+	if( DefaultReload( def->clip, CurrentReloadAnim( *def ), def->reloadTime ) )
+	{
+		if( def->reloadSound ) EMIT_SOUND( m_pPlayer->edict(), CHAN_ITEM, def->reloadSound, 0.75f, ATTN_NORM );
+		m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + def->reloadTime;
+	}
+}
+
+void CWeaponRoster::UpdateLaserDot( void )
+{
+	if( !IsStateSet( ROSTER_STATE_LASER ) || !g_iRosterLaserDot || !m_pPlayer ) return;
+	if( pev->fuser2 > gpGlobals->time ) return;
+	pev->fuser2 = gpGlobals->time + 0.04f;
+	UTIL_MakeVectors( m_pPlayer->pev->v_angle + m_pPlayer->pev->punchangle );
+	TraceResult tr;
+	const Vector src = m_pPlayer->GetGunPosition();
+	UTIL_TraceLine( src, src + gpGlobals->v_forward * 8192.0f, dont_ignore_monsters, m_pPlayer->edict(), &tr );
+	MESSAGE_BEGIN( MSG_PVS, SVC_TEMPENTITY, tr.vecEndPos );
+		WRITE_BYTE( TE_GLOWSPRITE );
+		WRITE_COORD( tr.vecEndPos.x ); WRITE_COORD( tr.vecEndPos.y ); WRITE_COORD( tr.vecEndPos.z );
+		WRITE_SHORT( g_iRosterLaserDot ); WRITE_BYTE( 1 ); WRITE_BYTE( 2 ); WRITE_BYTE( 220 );
+	MESSAGE_END();
+}
+
+void CWeaponRoster::ItemPostFrame( void )
+{
+	const RosterWeaponDef *def = Definition();
+	if( !def || !m_pPlayer ) return;
+	if( IsStateSet( ROSTER_STATE_ADS ) && !( m_pPlayer->pev->button & IN_ATTACK2 ) ) EndADS( *def, TRUE );
+	if( def->id == WEAPON_KNIFE && IsStateSet( ROSTER_STATE_SNEAK ) )
+	{
+		m_pPlayer->ConsumeStamina( 100.0f * Q_max( gpGlobals->frametime, 0.0f ), FALSE );
+		if( m_pPlayer->GetStamina() <= 0.0f ) CancelSneak( *def );
+	}
+	if( def->id == WEAPON_FIVESEVEN ) UpdateLaserDot();
+	if( def->id == WEAPON_M60 ) m_pPlayer->pev->maxspeed = 147.0f;
+	const BOOL semiAutomatic = ( def->kind == ROSTER_GUN || def->kind == ROSTER_SHOTGUN ||
+		def->kind == ROSTER_TESLA ) && def->id != WEAPON_UZI && def->id != WEAPON_M4A1 &&
+		def->id != WEAPON_M60;
+	BOOL restoreHeldAttack = FALSE;
+	if( semiAutomatic )
+	{
+		if( m_pPlayer->pev->button & IN_ATTACK )
+		{
+			if( IsStateSet( ROSTER_STATE_TRIGGER_HELD ) )
+			{
+				m_pPlayer->pev->button &= ~IN_ATTACK;
+				restoreHeldAttack = TRUE;
+			}
+			else
+				SetState( ROSTER_STATE_TRIGGER_HELD, TRUE );
+		}
+		else
+			SetState( ROSTER_STATE_TRIGGER_HELD, FALSE );
+	}
+	CBasePlayerWeapon::ItemPostFrame();
+	if( restoreHeldAttack )
+		m_pPlayer->pev->button |= IN_ATTACK;
+}
+
+void CWeaponRoster::WeaponIdle( void )
+{
+	ResetEmptySound();
+	const RosterWeaponDef *def = Definition();
+	if( !def || m_flTimeWeaponIdle > UTIL_WeaponTimeBase() ) return;
+	const int anim = IsStateSet( ROSTER_STATE_ADS ) ? CurrentADSHoldAnim( *def ) : CurrentIdleAnim( *def );
+	if( anim >= 0 ) SendWeaponAnim( anim );
+	m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 2.0f;
+}
+
+namespace
+{
+struct RosterAmmoDef
+{
+	const char *entity;
+	const char *ammo;
+	int give;
+	int maximum;
+	const char *model;
+};
+
+static const RosterAmmoDef g_RosterAmmo[] =
+{
+	{ "ammo_9mmclip", "9MM", 20, 150, "models/weapons/ammo/w_9mmclip.mdl" },
+	{ "ammo_glockclip", "9MM", 20, 150, "models/weapons/ammo/w_9mmclip.mdl" },
+	{ "ammo_9mmAR", "5.56 X 45MM", 30, 180, "models/weapons/ammo/w_9mmarclip.mdl" },
+	{ "ammo_mp5clip", "5.56 X 45MM", 30, 180, "models/weapons/ammo/w_9mmarclip.mdl" },
+	{ "ammo_9mmbox", "9MM", 50, 150, "models/weapons/ammo/w_9mmarclip.mdl" },
+	{ "ammo_th_ap9", "9MM", 30, 150, "models/weapons/ammo/w_ap9clip.mdl" },
+	{ "ammo_357", ".50 ACTION EXPRESS", 7, 35, "models/weapons/ammo/w_357ammobox.mdl" },
+	{ "ammo_th_taurus", "5.7 X 28MM", 20, 100, "models/weapons/ammo/w_taurusclip.mdl" },
+	{ "ammo_buckshot", "12GA BUCKSHOT", 12, 64, "models/weapons/ammo/w_shotbox.mdl" },
+	{ "ammo_th_sniper", ".308 WINCHESTER", 5, 20, "models/weapons/ammo/w_357ammobox.mdl" },
+	{ "ammo_einar1", "5.56 X 45MM", 20, 180, "models/weapons/ammo/w_9mmarclip.mdl" },
+	{ "ammo_crossbow", "BOLT", 5, 30, "models/weapons/ammo/w_crossbow_clip.mdl" },
+	{ "ammo_gaussclip", "BATTERY", 6, 48, "models/weapons/ammo/w_gaussammo.mdl" },
+	{ "ammo_chainsawfuel", "FUEL", 20, 100, "models/weapons/ammo/w_gas.mdl" },
+	{ "ammo_nails", "5.7 X 28MM", 20, 100, "models/weapons/ammo/w_taurusclip.mdl" },
+	{ "ammo_shells", "12GA BUCKSHOT", 12, 64, "models/weapons/ammo/w_shotbox.mdl" }
+};
+
+const RosterAmmoDef *FindRosterAmmo( const char *entity )
+{
+	for( int i = 0; i < (int)( sizeof( g_RosterAmmo ) / sizeof( g_RosterAmmo[0] ) ); ++i )
+		if( !stricmp( entity, g_RosterAmmo[i].entity ) ) return &g_RosterAmmo[i];
+	return NULL;
+}
+}
+
+class CRosterAmmo : public CBasePlayerAmmo
+{
+public:
+	void Spawn( void )
+	{
+		const RosterAmmoDef *def = FindRosterAmmo( STRING( pev->classname ) );
+		if( !def ) { REMOVE_ENTITY( ENT( pev ) ); return; }
+		PRECACHE_MODEL( (char *)def->model );
+		PRECACHE_SOUND( "items/9mmclip1.wav" );
+		SET_MODEL( ENT( pev ), def->model );
+		CBasePlayerAmmo::Spawn();
+	}
+	BOOL AddAmmo( CBaseEntity *other )
+	{
+		const RosterAmmoDef *def = FindRosterAmmo( STRING( pev->classname ) );
+		if( !def || other->GiveAmmo( def->give, (char *)def->ammo, def->maximum ) == -1 ) return FALSE;
+		EMIT_SOUND( ENT( pev ), CHAN_ITEM, "items/9mmclip1.wav", 1.0f, ATTN_NORM );
+		return TRUE;
+	}
+};
+
+LINK_ENTITY_TO_CLASS( ammo_9mmclip, CRosterAmmo )
+LINK_ENTITY_TO_CLASS( ammo_glockclip, CRosterAmmo )
+LINK_ENTITY_TO_CLASS( ammo_9mmAR, CRosterAmmo )
+LINK_ENTITY_TO_CLASS( ammo_mp5clip, CRosterAmmo )
+LINK_ENTITY_TO_CLASS( ammo_9mmbox, CRosterAmmo )
+LINK_ENTITY_TO_CLASS( ammo_th_ap9, CRosterAmmo )
+LINK_ENTITY_TO_CLASS( ammo_357, CRosterAmmo )
+LINK_ENTITY_TO_CLASS( ammo_th_taurus, CRosterAmmo )
+LINK_ENTITY_TO_CLASS( ammo_buckshot, CRosterAmmo )
+LINK_ENTITY_TO_CLASS( ammo_th_sniper, CRosterAmmo )
+LINK_ENTITY_TO_CLASS( ammo_einar1, CRosterAmmo )
+LINK_ENTITY_TO_CLASS( ammo_crossbow, CRosterAmmo )
+LINK_ENTITY_TO_CLASS( ammo_gaussclip, CRosterAmmo )
+LINK_ENTITY_TO_CLASS( ammo_chainsawfuel, CRosterAmmo )
+LINK_ENTITY_TO_CLASS( ammo_nails, CRosterAmmo )
+LINK_ENTITY_TO_CLASS( ammo_shells, CRosterAmmo )

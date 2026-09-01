@@ -35,6 +35,7 @@
 DECLARE_MESSAGE( m_Health, Health )
 DECLARE_MESSAGE( m_Health, Damage )
 DECLARE_MESSAGE( m_Health, BossHealth )
+DECLARE_MESSAGE( m_Health, ItemSlot )
 
 #define INCOMING_DAMAGE_FADE_IN_TIME 0.08f
 #define INCOMING_DAMAGE_FADE_OUT_TIME 1.4f
@@ -55,24 +56,10 @@ DECLARE_MESSAGE( m_Health, BossHealth )
 #define INCOMING_BULLET_RIGHT_MIN_X 0.60f
 #define INCOMING_BULLET_RIGHT_MAX_X 0.90f
 
-#ifndef WEAPON_SYRINGE
-#define WEAPON_SYRINGE 23
-#endif
 extern int giDmgFlags[NUM_DMG_TYPES];
 
 namespace
 {
-int GetSyringeAmmoCount()
-{
-	WEAPON *pSyringe = gWR.GetWeapon( WEAPON_SYRINGE );
-	if( !pSyringe || pSyringe->iId != WEAPON_SYRINGE || pSyringe->iAmmoType <= 0 || pSyringe->iAmmoType >= MAX_AMMO_TYPES )
-	{
-		return 0;
-	}
-
-	return gWR.CountAmmo( pSyringe->iAmmoType );
-}
-
 void DrawHealthText( unsigned int style, int x, int y, const char *text,
 	int r = HUD_V6_TEXT_R, int g = HUD_V6_TEXT_G, int b = HUD_V6_TEXT_B )
 {
@@ -231,6 +218,7 @@ int CHudHealth::Init( void )
 	HOOK_MESSAGE( Health );
 	HOOK_MESSAGE( Damage );
 	HOOK_MESSAGE( BossHealth );
+	HOOK_MESSAGE( ItemSlot );
 	m_iHealth = 100;
 	m_iFlags = 0;
 	m_bitsDamage = 0;
@@ -244,7 +232,12 @@ int CHudHealth::Init( void )
 	}
 	m_HUD_damageGeneral = -1;
 	m_HUD_healthBar = -1;
-	m_HUD_healthItem = -1;
+	for( int i = 0; i < 3; ++i )
+	{
+		m_HUD_quickItems[i] = -1;
+		m_iQuickItemCounts[i] = 0;
+	}
+	m_iSelectedQuickItem = 0;
 	m_HUD_bossBar = -1;
 	for( int i = 0; i < BOSS_HEALTH_KIND_COUNT; ++i )
 		m_HUD_bossPortraits[i] = -1;
@@ -259,6 +252,9 @@ int CHudHealth::Init( void )
 	m_flBossAlpha = 0.0f;
 	m_flBossHideTime = 0.0f;
 	m_flBossLastDrawTime = -1.0f;
+	m_iSelectedQuickItem = 0;
+	for( int i = 0; i < 3; ++i )
+		m_iQuickItemCounts[i] = 0;
 
 	gHUD.AddHudElem( this );
 	return 1;
@@ -289,7 +285,9 @@ int CHudHealth::VidInit( void )
 	}
 	m_HUD_damageGeneral = gHUD.GetSpriteIndex( "damage_effect/general" );
 	m_HUD_healthBar = gHUD.GetSpriteIndex( "hud_v7/healthbar" );
-	m_HUD_healthItem = gHUD.GetSpriteIndex( "hud_v7/health_symbol" );
+	m_HUD_quickItems[0] = gHUD.GetSpriteIndex( "item/adrenaline" );
+	m_HUD_quickItems[1] = gHUD.GetSpriteIndex( "item/grenade" );
+	m_HUD_quickItems[2] = gHUD.GetSpriteIndex( "item/evil_rat" );
 	m_HUD_bossBar = gHUD.GetSpriteIndex( "boss/healthbar" );
 	m_HUD_bossPortraits[BOSS_HEALTH_COPTER] = gHUD.GetSpriteIndex( "boss/copter" );
 	m_HUD_bossPortraits[BOSS_HEALTH_FRANKLIN] = gHUD.GetSpriteIndex( "boss/franklin" );
@@ -382,6 +380,18 @@ int CHudHealth::MsgFunc_BossHealth( const char *pszName, int iSize, void *pbuf )
 	}
 	m_flBossTargetHealth = fraction;
 	m_flBossHideTime = 0.0f;
+	m_iFlags |= HUD_ACTIVE;
+	return 1;
+}
+
+int CHudHealth::MsgFunc_ItemSlot( const char *pszName, int iSize, void *pbuf )
+{
+	if( !pbuf || iSize != 4 )
+		return 1;
+	BEGIN_READ( pbuf, iSize );
+	m_iSelectedQuickItem = Q_max( 0, Q_min( 2, READ_BYTE() ) );
+	for( int i = 0; i < 3; ++i )
+		m_iQuickItemCounts[i] = READ_BYTE();
 	m_iFlags |= HUD_ACTIVE;
 	return 1;
 }
@@ -520,16 +530,17 @@ int CHudHealth::Draw( float flTime )
 		"hud_v7_status_item_icon_x", 218, -256, 1024, widgetScale );
 	const int itemY = widgetY + StatusLocalValue(
 		"hud_v7_status_item_icon_y", 69, -256, 512, widgetScale );
+	const int itemSprite = m_HUD_quickItems[m_iSelectedQuickItem];
 	const int itemWidth = Q_max( 1, HudV6ScaleValue(
-		(float)HealthSpriteWidth( m_HUD_healthItem ) * widgetScale * itemScale ));
+		(float)HealthSpriteWidth( itemSprite ) * widgetScale * itemScale ));
 	const int itemHeight = Q_max( 1, HudV6ScaleValue(
-		(float)HealthSpriteHeight( m_HUD_healthItem ) * widgetScale * itemScale ));
+		(float)HealthSpriteHeight( itemSprite ) * widgetScale * itemScale ));
 	gHUD.DrawSpriteScaled(
-		m_HUD_healthItem, itemX, itemY, itemWidth, itemHeight, 255, 255, 255, 255 );
+		itemSprite, itemX, itemY, itemWidth, itemHeight, 255, 255, 255, 255 );
 
 	char itemCount[16];
 	snprintf( itemCount, sizeof( itemCount ), "%d",
-		HudV6ClampCount( GetSyringeAmmoCount() ));
+		HudV6ClampCount( m_iQuickItemCounts[m_iSelectedQuickItem] ));
 	const unsigned int itemStyle = HudV6FontStyle(
 		"hud_v7_status_item_count_font_size", 22 );
 	const int itemCountX = widgetX + StatusLocalValue(
