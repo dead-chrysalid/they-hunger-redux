@@ -2210,6 +2210,9 @@ void CHudAmmo::UserCmd_Slot4( void )
 
 void CHudAmmo::UserCmd_Slot5( void )
 {
+	// Update immediately, then let the authoritative ItemSlot message reconcile
+	// counts and selection. This prevents a stale item icon on the HUD.
+	gHUD.m_Health.CycleQuickItemPrediction();
 	ServerCmd( "cycleitem\n" );
 }
 

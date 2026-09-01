@@ -396,6 +396,12 @@ int CHudHealth::MsgFunc_ItemSlot( const char *pszName, int iSize, void *pbuf )
 	return 1;
 }
 
+void CHudHealth::CycleQuickItemPrediction( void )
+{
+	m_iSelectedQuickItem = ( m_iSelectedQuickItem + 1 ) % 3;
+	m_iFlags |= HUD_ACTIVE;
+}
+
 void CHudHealth::DrawBossHealth( float fTime )
 {
 	if( m_iBossKind <= BOSS_HEALTH_NONE || m_iBossKind >= BOSS_HEALTH_KIND_COUNT ||

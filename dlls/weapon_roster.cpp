@@ -32,7 +32,9 @@ enum RosterState
 	ROSTER_STATE_SILENCED = 1 << 1,
 	ROSTER_STATE_LASER = 1 << 2,
 	ROSTER_STATE_SNEAK = 1 << 3,
-	ROSTER_STATE_TRIGGER_HELD = 1 << 4
+	ROSTER_STATE_TRIGGER_HELD = 1 << 4,
+	ROSTER_STATE_SPRINT = 1 << 5,
+	ROSTER_STATE_CHAINSAW_ATTACK = 1 << 6
 };
 
 struct RosterWeaponDef
@@ -140,6 +142,62 @@ static const RosterWeaponDef g_Roster[] =
 		"models/weapons/view/v_m60.mdl", "models/weapons/world/w_m60.mdl", "models/weapons/player/p_9mmar.mdl",
 		"weapons/m60/m60-1.wav", NULL, "weapons/m60/m60_boxin.wav", 0, 1, 2, 3, 10, 4.8f, 11, 4, 5, 6, -1, -1, -1, -1 }
 };
+
+// Sequence durations are derived from the sequence FPS and frame counts in the
+// shipped viewmodels: (numframes - 1) / fps. Keep action locks and idle
+// transitions tied to the authored animation rather than arbitrary constants.
+static const float g_UmbrellaDurations[] = { 1.667f, 1.000f, 1.000f, 1.250f, 1.500f, 1.333f, 1.000f, 1.000f, 0.320f, 0.593f, 0.320f };
+static const float g_ValveBatDurations[] = { 1.667f, 1.667f, 1.667f, 1.333f, 1.767f, 1.667f, 1.667f, 1.667f, 1.767f, 1.767f, 0.320f, 0.593f, 0.320f };
+static const float g_KnifeDurations[] = { 2.083f, 0.933f, 0.933f, 1.000f, 1.522f, 0.933f, 0.933f, 0.933f, 0.320f, 0.593f, 0.320f };
+static const float g_ChainsawDurations[] = { 5.000f, 1.500f, 1.500f, 0.500f, 0.500f, 1.500f, 3.100f, 1.500f, 1.500f, 1.500f, 1.500f, 1.667f, 0.320f, 0.593f, 0.320f };
+static const float g_BerettaDurations[] = { 0.267f, 0.867f, 2.912f, 1.000f, 3.000f, 0.267f, 0.867f, 2.912f, 1.000f, 3.000f, 0.200f, 0.200f, 0.0f, 0.867f, 0.867f, 0.200f, 0.200f, 0.0f, 0.225f, 0.667f, 0.225f, 0.225f, 0.667f, 0.225f };
+static const float g_DeagleDurations[] = { 9.000f, 0.833f, 0.833f, 2.297f, 1.000f, 0.833f, 0.833f, 0.300f, 0.300f, 0.0f, 0.300f, 0.300f, 0.0f, 2.297f, 9.000f, 0.375f, 0.588f, 0.375f, 0.375f, 0.588f, 0.375f };
+static const float g_UziDurations[] = { 0.0f, 2.462f, 1.000f, 0.300f, 0.300f, 0.300f, 0.300f, 0.0f, 0.200f, 0.200f, 0.200f, 0.583f, 0.200f };
+static const float g_FivesevenDurations[] = { 5.625f, 1.000f, 1.000f, 0.938f, 1.000f, 2.850f, 1.000f, 0.267f, 0.267f, 0.400f, 0.528f, 0.267f, 0.267f };
+static const float g_M4A1Durations[] = { 0.312f, 0.500f, 0.500f, 0.500f, 3.000f, 1.135f, 1.964f, 0.312f, 0.500f, 0.500f, 0.500f, 3.000f, 1.135f, 1.964f, 0.500f, 0.400f, 0.400f, 0.400f, 0.500f, 0.400f, 0.400f, 0.400f, 0.267f, 0.615f, 0.267f, 0.267f, 0.615f, 0.267f };
+static const float g_MossbergDurations[] = { 5.000f, 1.125f, 1.163f, 1.125f, 1.163f, 0.320f, 0.320f, 0.400f, 0.302f, 0.640f, 0.302f, 0.581f, 0.938f, 0.469f, 1.125f };
+static const float g_AWPDurations[] = { 0.0f, 1.829f, 1.829f, 1.829f, 1.829f, 0.400f, 0.400f, 0.400f, 0.360f, 0.720f, 0.360f, 3.889f, 1.000f };
+static const float g_G3SG1Durations[] = { 0.033f, 0.500f, 0.500f, 0.500f, 0.400f, 0.400f, 0.400f, 0.267f, 0.593f, 0.267f, 3.684f, 0.933f };
+static const float g_ScoutDurations[] = { 0.0f, 1.469f, 0.312f, 1.469f, 0.312f, 0.400f, 0.400f, 0.400f, 0.400f, 0.400f, 0.400f, 0.533f, 0.267f, 0.615f, 0.267f, 0.267f, 0.615f, 0.267f, 2.558f, 2.558f, 1.422f, 0.593f };
+static const float g_TeslaDurations[] = { 2.967f, 1.000f, 3.333f, 1.500f, 0.320f, 2.963f, 0.320f };
+static const float g_M60Durations[] = { 2.667f, 1.000f, 1.000f, 1.000f, 0.320f, 0.320f, 0.400f, 0.320f, 0.615f, 0.320f, 4.680f, 1.176f };
+
+struct RosterAnimationTable
+{
+	int id;
+	const float *durations;
+	int count;
+};
+
+static const RosterAnimationTable g_RosterAnimationTables[] =
+{
+	{ WEAPON_UMBRELLA, g_UmbrellaDurations, ARRAYSIZE( g_UmbrellaDurations ) },
+	{ WEAPON_VALVEBAT, g_ValveBatDurations, ARRAYSIZE( g_ValveBatDurations ) },
+	{ WEAPON_KNIFE, g_KnifeDurations, ARRAYSIZE( g_KnifeDurations ) },
+	{ WEAPON_CHAINSAW, g_ChainsawDurations, ARRAYSIZE( g_ChainsawDurations ) },
+	{ WEAPON_BERETTA, g_BerettaDurations, ARRAYSIZE( g_BerettaDurations ) },
+	{ WEAPON_DEAGLE, g_DeagleDurations, ARRAYSIZE( g_DeagleDurations ) },
+	{ WEAPON_UZI, g_UziDurations, ARRAYSIZE( g_UziDurations ) },
+	{ WEAPON_FIVESEVEN, g_FivesevenDurations, ARRAYSIZE( g_FivesevenDurations ) },
+	{ WEAPON_M4A1, g_M4A1Durations, ARRAYSIZE( g_M4A1Durations ) },
+	{ WEAPON_MOSSBERG, g_MossbergDurations, ARRAYSIZE( g_MossbergDurations ) },
+	{ WEAPON_AWP, g_AWPDurations, ARRAYSIZE( g_AWPDurations ) },
+	{ WEAPON_G3SG1, g_G3SG1Durations, ARRAYSIZE( g_G3SG1Durations ) },
+	{ WEAPON_SCOUT, g_ScoutDurations, ARRAYSIZE( g_ScoutDurations ) },
+	{ WEAPON_TESLA, g_TeslaDurations, ARRAYSIZE( g_TeslaDurations ) },
+	{ WEAPON_M60, g_M60Durations, ARRAYSIZE( g_M60Durations ) }
+};
+
+float RosterAnimationDuration( int weaponId, int animation )
+{
+	for( int i = 0; i < ARRAYSIZE( g_RosterAnimationTables ); ++i )
+	{
+		const RosterAnimationTable& table = g_RosterAnimationTables[i];
+		if( table.id == weaponId && animation >= 0 && animation < table.count )
+			return table.durations[animation];
+	}
+	return 0.1f;
+}
 
 struct RosterAlias
 {
@@ -336,6 +394,12 @@ private:
 	int CurrentADSInAnim( const RosterWeaponDef& def ) const;
 	int CurrentADSOutAnim( const RosterWeaponDef& def ) const;
 	int CurrentADSHoldAnim( const RosterWeaponDef& def ) const;
+	int CurrentSprintInAnim( const RosterWeaponDef& def ) const;
+	int CurrentSprintRunAnim( const RosterWeaponDef& def ) const;
+	int CurrentSprintOutAnim( const RosterWeaponDef& def ) const;
+	BOOL IsSemiAutomatic( const RosterWeaponDef& def ) const;
+	void BeginSprint( const RosterWeaponDef& def );
+	void EndSprint( const RosterWeaponDef& def );
 	void BeginADS( const RosterWeaponDef& def );
 	void EndADS( const RosterWeaponDef& def, BOOL playAnimation );
 	void ToggleSilencer( const RosterWeaponDef& def );
@@ -410,6 +474,10 @@ void CWeaponRoster::Precache( void )
 	if( !def )
 		return;
 
+	// World precache asks for ItemInfo before DispatchSpawn. Assign the ID here
+	// as well as in Spawn so ammo types and WeaponList entries are registered.
+	m_iId = def->id;
+
 	PRECACHE_MODEL( (char *)def->viewModel );
 	PRECACHE_MODEL( (char *)def->worldModel );
 	PRECACHE_MODEL( (char *)def->playerModel );
@@ -451,7 +519,10 @@ void CWeaponRoster::Precache( void )
 int CWeaponRoster::GetItemInfo( ItemInfo *p )
 {
 	const RosterWeaponDef *def = Definition();
+	if( !def )
+		def = FindRosterWeapon( STRING( pev->classname ) );
 	if( !def ) return 0;
+	m_iId = def->id;
 	p->pszName = def->classname;
 	p->pszAmmo1 = def->ammo;
 	p->iMaxAmmo1 = def->maxAmmo;
@@ -521,6 +592,7 @@ int CWeaponRoster::CurrentDrawAnim( const RosterWeaponDef& def ) const
 int CWeaponRoster::CurrentReloadAnim( const RosterWeaponDef& def ) const
 {
 	if( def.id == WEAPON_SCOUT && IsEmpty( def ) ) return 19;
+	if( def.id == WEAPON_DEAGLE && !IsEmpty( def ) ) return 13;
 	if( def.id == WEAPON_BERETTA && !IsStateSet( ROSTER_STATE_SILENCED ) ) return 7;
 	if( def.id == WEAPON_M4A1 && !IsStateSet( ROSTER_STATE_SILENCED ) ) return 11;
 	return def.reloadAnim;
@@ -528,6 +600,9 @@ int CWeaponRoster::CurrentReloadAnim( const RosterWeaponDef& def ) const
 
 int CWeaponRoster::CurrentFireAnim( const RosterWeaponDef& def, BOOL ads ) const
 {
+	if( def.id == WEAPON_DEAGLE && IsEmpty( def ) ) return ads ? 6 : 2;
+	if( def.id == WEAPON_FIVESEVEN && IsEmpty( def ) ) return ads ? 4 : 3;
+	if( def.id == WEAPON_SCOUT && IsEmpty( def ) ) return ads ? 4 : 2;
 	if( ads )
 	{
 		if( def.id == WEAPON_BERETTA && !IsStateSet( ROSTER_STATE_SILENCED ) ) return 14;
@@ -563,15 +638,128 @@ int CWeaponRoster::CurrentADSHoldAnim( const RosterWeaponDef& def ) const
 	return def.adsHoldAnim;
 }
 
+int CWeaponRoster::CurrentSprintInAnim( const RosterWeaponDef& def ) const
+{
+	switch( def.id )
+	{
+	case WEAPON_UMBRELLA: return 8;
+	case WEAPON_VALVEBAT: return 10;
+	case WEAPON_KNIFE: return 8;
+	case WEAPON_CHAINSAW: return 12;
+	case WEAPON_BERETTA: return IsStateSet( ROSTER_STATE_SILENCED ) ? 18 : 21;
+	case WEAPON_DEAGLE: return IsEmpty( def ) ? 18 : 15;
+	case WEAPON_UZI: return 10;
+	case WEAPON_FIVESEVEN: return 11;
+	case WEAPON_M4A1: return IsStateSet( ROSTER_STATE_SILENCED ) ? 22 : 25;
+	case WEAPON_MOSSBERG: return 8;
+	case WEAPON_AWP: return 8;
+	case WEAPON_G3SG1: return 7;
+	case WEAPON_SCOUT: return IsEmpty( def ) ? 15 : 12;
+	case WEAPON_TESLA: return 4;
+	case WEAPON_M60: return 7;
+	default: return -1;
+	}
+}
+
+int CWeaponRoster::CurrentSprintRunAnim( const RosterWeaponDef& def ) const
+{
+	switch( def.id )
+	{
+	case WEAPON_UMBRELLA: return 9;
+	case WEAPON_VALVEBAT: return 11;
+	case WEAPON_KNIFE: return 9;
+	case WEAPON_CHAINSAW: return 13;
+	case WEAPON_BERETTA: return IsStateSet( ROSTER_STATE_SILENCED ) ? 19 : 22;
+	case WEAPON_DEAGLE: return IsEmpty( def ) ? 19 : 16;
+	case WEAPON_UZI: return 11;
+	case WEAPON_FIVESEVEN: return 10;
+	case WEAPON_M4A1: return IsStateSet( ROSTER_STATE_SILENCED ) ? 23 : 26;
+	case WEAPON_MOSSBERG: return 9;
+	case WEAPON_AWP: return 9;
+	case WEAPON_G3SG1: return 8;
+	case WEAPON_SCOUT: return IsEmpty( def ) ? 16 : 13;
+	case WEAPON_TESLA: return 5;
+	case WEAPON_M60: return 8;
+	default: return -1;
+	}
+}
+
+int CWeaponRoster::CurrentSprintOutAnim( const RosterWeaponDef& def ) const
+{
+	switch( def.id )
+	{
+	case WEAPON_UMBRELLA: return 10;
+	case WEAPON_VALVEBAT: return 12;
+	case WEAPON_KNIFE: return 10;
+	case WEAPON_CHAINSAW: return 14;
+	case WEAPON_BERETTA: return IsStateSet( ROSTER_STATE_SILENCED ) ? 20 : 23;
+	case WEAPON_DEAGLE: return IsEmpty( def ) ? 20 : 17;
+	case WEAPON_UZI: return 12;
+	case WEAPON_FIVESEVEN: return 12;
+	case WEAPON_M4A1: return IsStateSet( ROSTER_STATE_SILENCED ) ? 24 : 27;
+	case WEAPON_MOSSBERG: return 10;
+	case WEAPON_AWP: return 10;
+	case WEAPON_G3SG1: return 9;
+	case WEAPON_SCOUT: return IsEmpty( def ) ? 17 : 14;
+	case WEAPON_TESLA: return 6;
+	case WEAPON_M60: return 9;
+	default: return -1;
+	}
+}
+
+BOOL CWeaponRoster::IsSemiAutomatic( const RosterWeaponDef& def ) const
+{
+	return ( def.kind == ROSTER_GUN || def.kind == ROSTER_SHOTGUN ||
+		def.kind == ROSTER_TESLA ) && def.id != WEAPON_UZI &&
+		def.id != WEAPON_M4A1 && def.id != WEAPON_M60;
+}
+
+void CWeaponRoster::BeginSprint( const RosterWeaponDef& def )
+{
+	const int animation = CurrentSprintInAnim( def );
+	if( animation < 0 ) return;
+	EndADS( def, FALSE );
+	if( def.id == WEAPON_KNIFE ) CancelSneak( def );
+	SetState( ROSTER_STATE_SPRINT, TRUE );
+	SetState( ROSTER_STATE_CHAINSAW_ATTACK, FALSE );
+	m_fInReload = FALSE;
+	m_fInSpecialReload = 0;
+	SendWeaponAnim( animation );
+	const float duration = RosterAnimationDuration( def.id, animation );
+	m_flNextPrimaryAttack = m_flNextSecondaryAttack = UTIL_WeaponTimeBase() + duration;
+	m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + duration;
+}
+
+void CWeaponRoster::EndSprint( const RosterWeaponDef& def )
+{
+	if( !IsStateSet( ROSTER_STATE_SPRINT ) ) return;
+	SetState( ROSTER_STATE_SPRINT, FALSE );
+	const int animation = CurrentSprintOutAnim( def );
+	if( animation < 0 ) return;
+	SendWeaponAnim( animation );
+	const float duration = RosterAnimationDuration( def.id, animation );
+	m_flNextPrimaryAttack = m_flNextSecondaryAttack = UTIL_WeaponTimeBase() + duration;
+	m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + duration;
+}
+
 BOOL CWeaponRoster::Deploy( void )
 {
 	const RosterWeaponDef *def = Definition();
 	if( !def ) return FALSE;
 	EndADS( *def, FALSE );
+	SetState( ROSTER_STATE_SPRINT, FALSE );
+	SetState( ROSTER_STATE_CHAINSAW_ATTACK, FALSE );
 	if( def->id == WEAPON_KNIFE ) CancelSneak( *def );
-	const BOOL deployed = DefaultDeploy( def->viewModel, def->playerModel, CurrentDrawAnim( *def ),
+	const int drawAnimation = CurrentDrawAnim( *def );
+	const BOOL deployed = DefaultDeploy( def->viewModel, def->playerModel, drawAnimation,
 		def->kind == ROSTER_MELEE ? "crowbar" : "mp5" );
-	if( deployed ) m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 0.8f;
+	if( deployed )
+	{
+		const float duration = RosterAnimationDuration( def->id, drawAnimation );
+		m_pPlayer->m_flNextAttack = UTIL_WeaponTimeBase() + duration;
+		m_flNextPrimaryAttack = m_flNextSecondaryAttack = UTIL_WeaponTimeBase() + duration;
+		m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + duration;
+	}
 	return deployed;
 }
 
@@ -581,10 +769,13 @@ void CWeaponRoster::Holster( int skiplocal )
 	if( def )
 	{
 		EndADS( *def, FALSE );
+		SetState( ROSTER_STATE_SPRINT, FALSE );
+		SetState( ROSTER_STATE_CHAINSAW_ATTACK, FALSE );
 		if( def->id == WEAPON_KNIFE ) CancelSneak( *def );
 		if( def->id == WEAPON_M60 && m_pPlayer ) m_pPlayer->pev->maxspeed = 0;
 	}
 	m_fInReload = FALSE;
+	m_fInSpecialReload = 0;
 	if( m_pPlayer )
 	{
 		m_pPlayer->m_flNextAttack = UTIL_WeaponTimeBase() + 0.35f;
@@ -594,12 +785,15 @@ void CWeaponRoster::Holster( int skiplocal )
 
 void CWeaponRoster::BeginADS( const RosterWeaponDef& def )
 {
-	if( CurrentADSInAnim( def ) < 0 || !m_pPlayer ) return;
+	const int animation = CurrentADSInAnim( def );
+	if( animation < 0 || !m_pPlayer || IsStateSet( ROSTER_STATE_SPRINT ) ) return;
 	SetState( ROSTER_STATE_ADS, TRUE );
 	m_pPlayer->pev->fov = m_pPlayer->m_iFOV =
 		( def.id == WEAPON_AWP || def.id == WEAPON_G3SG1 || def.id == WEAPON_SCOUT ) ? 25 : 65;
-	SendWeaponAnim( CurrentADSInAnim( def ) );
-	m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 0.25f;
+	SendWeaponAnim( animation );
+	const float duration = RosterAnimationDuration( def.id, animation );
+	m_flNextPrimaryAttack = m_flNextSecondaryAttack = UTIL_WeaponTimeBase() + duration;
+	m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + duration;
 }
 
 void CWeaponRoster::EndADS( const RosterWeaponDef& def, BOOL playAnimation )
@@ -611,7 +805,14 @@ void CWeaponRoster::EndADS( const RosterWeaponDef& def, BOOL playAnimation )
 	}
 	SetState( ROSTER_STATE_ADS, FALSE );
 	if( m_pPlayer ) m_pPlayer->pev->fov = m_pPlayer->m_iFOV = 0;
-	if( playAnimation && CurrentADSOutAnim( def ) >= 0 ) SendWeaponAnim( CurrentADSOutAnim( def ) );
+	const int animation = CurrentADSOutAnim( def );
+	if( playAnimation && animation >= 0 )
+	{
+		SendWeaponAnim( animation );
+		const float duration = RosterAnimationDuration( def.id, animation );
+		m_flNextPrimaryAttack = m_flNextSecondaryAttack = UTIL_WeaponTimeBase() + duration;
+		m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + duration;
+	}
 }
 
 void CWeaponRoster::ToggleSilencer( const RosterWeaponDef& def )
@@ -624,8 +825,10 @@ void CWeaponRoster::ToggleSilencer( const RosterWeaponDef& def )
 	if( def.id == WEAPON_BERETTA ) sound = attach ? "weapons/beretta/silencer_on.wav" : "weapons/beretta/silencer_off.wav";
 	else if( def.id == WEAPON_M4A1 ) sound = attach ? "weapons/m4a1/silencer_on.wav" : "weapons/m4a1/silencer_off.wav";
 	if( sound ) EMIT_SOUND( m_pPlayer->edict(), CHAN_ITEM, sound, 0.8f, ATTN_NORM );
-	m_flNextPrimaryAttack = m_flNextSecondaryAttack = UTIL_WeaponTimeBase() + 1.0f;
-	m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 1.0f;
+	const int animation = attach ? def.silencerOnAnim : def.silencerOffAnim;
+	const float duration = RosterAnimationDuration( def.id, animation );
+	m_flNextPrimaryAttack = m_flNextSecondaryAttack = UTIL_WeaponTimeBase() + duration;
+	m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + duration;
 }
 
 void CWeaponRoster::ToggleLaser( const RosterWeaponDef& def )
@@ -705,8 +908,15 @@ void CWeaponRoster::FireGun( const RosterWeaponDef& def )
 	if( IsEmpty( def ) )
 	{
 		PlayEmptySound();
-		if( def.emptyFireAnim >= 0 ) SendWeaponAnim( def.emptyFireAnim );
-		m_flNextPrimaryAttack = UTIL_WeaponTimeBase() + 0.2f;
+		if( def.emptyFireAnim >= 0 )
+		{
+			SendWeaponAnim( def.emptyFireAnim );
+			const float duration = RosterAnimationDuration( def.id, def.emptyFireAnim );
+			m_flNextPrimaryAttack = UTIL_WeaponTimeBase() + duration;
+			m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + duration;
+		}
+		else
+			m_flNextPrimaryAttack = UTIL_WeaponTimeBase() + 0.2f;
 		return;
 	}
 
@@ -732,9 +942,13 @@ void CWeaponRoster::FireGun( const RosterWeaponDef& def )
 
 	const char *sound = ( IsStateSet( ROSTER_STATE_SILENCED ) && def.silencedSound ) ? def.silencedSound : def.fireSound;
 	if( sound ) EMIT_SOUND_DYN( m_pPlayer->edict(), CHAN_WEAPON, sound, 1.0f, ATTN_NORM, 0, 96 + RANDOM_LONG( 0, 8 ) );
-	SendWeaponAnim( CurrentFireAnim( def, IsStateSet( ROSTER_STATE_ADS ) ) );
-	m_flNextPrimaryAttack = m_flNextSecondaryAttack = UTIL_WeaponTimeBase() + def.cycle;
-	m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + def.cycle;
+	const int animation = CurrentFireAnim( def, IsStateSet( ROSTER_STATE_ADS ) );
+	SendWeaponAnim( animation );
+	const float animationDuration = RosterAnimationDuration( def.id, animation );
+	const float attackDelay = IsSemiAutomatic( def )
+		? Q_max( def.cycle, animationDuration ) : def.cycle;
+	m_flNextPrimaryAttack = m_flNextSecondaryAttack = UTIL_WeaponTimeBase() + attackDelay;
+	m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + animationDuration;
 }
 
 void CWeaponRoster::FireTeslaBeam( const Vector& start, const Vector& direction )
@@ -762,7 +976,8 @@ void CWeaponRoster::MeleeAttack( const RosterWeaponDef& def, BOOL wasSneaking )
 	if( tr.flFraction >= 1.0f )
 		UTIL_TraceHull( src, end, dont_ignore_monsters, head_hull, m_pPlayer->edict(), &tr );
 
-	SendWeaponAnim( def.fireAnim + RANDOM_LONG( 0, Q_max( 0, def.fireAnimCount - 1 ) ) );
+	const int animation = def.fireAnim + RANDOM_LONG( 0, Q_max( 0, def.fireAnimCount - 1 ) );
+	SendWeaponAnim( animation );
 	m_pPlayer->SetAnimation( PLAYER_ATTACK1 );
 	if( def.fireSound ) EMIT_SOUND_DYN( m_pPlayer->edict(), CHAN_WEAPON, def.fireSound, 0.9f, ATTN_NORM, 0, 96 + RANDOM_LONG( 0, 8 ) );
 
@@ -786,8 +1001,10 @@ void CWeaponRoster::MeleeAttack( const RosterWeaponDef& def, BOOL wasSneaking )
 			EMIT_SOUND_DYN( m_pPlayer->edict(), CHAN_ITEM, "weapons/cbar_hitbod1.wav", 0.8f, ATTN_NORM, 0, 100 );
 		}
 	}
-	m_flNextPrimaryAttack = m_flNextSecondaryAttack = UTIL_WeaponTimeBase() + def.cycle;
-	m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + def.cycle;
+	const float animationDuration = RosterAnimationDuration( def.id, animation );
+	m_flNextPrimaryAttack = m_flNextSecondaryAttack = UTIL_WeaponTimeBase() +
+		Q_max( def.cycle, animationDuration );
+	m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + animationDuration;
 }
 
 void CWeaponRoster::ChainsawAttack( const RosterWeaponDef& def )
@@ -795,12 +1012,27 @@ void CWeaponRoster::ChainsawAttack( const RosterWeaponDef& def )
 	if( m_iPrimaryAmmoType < 0 || m_pPlayer->m_rgAmmo[m_iPrimaryAmmoType] <= 0 )
 	{
 		PlayEmptySound();
+		SetState( ROSTER_STATE_CHAINSAW_ATTACK, FALSE );
 		SendWeaponAnim( def.emptyIdleAnim );
-		m_flNextPrimaryAttack = UTIL_WeaponTimeBase() + 0.25f;
+		const float duration = RosterAnimationDuration( def.id, def.emptyIdleAnim );
+		m_flNextPrimaryAttack = UTIL_WeaponTimeBase() + duration;
+		m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + duration;
 		return;
 	}
 	m_pPlayer->m_rgAmmo[m_iPrimaryAmmoType]--;
-	SendWeaponAnim( def.fireAnim );
+	if( !IsStateSet( ROSTER_STATE_CHAINSAW_ATTACK ) )
+	{
+		SetState( ROSTER_STATE_CHAINSAW_ATTACK, TRUE );
+		SendWeaponAnim( 3 ); // attack1_start
+		pev->fuser3 = gpGlobals->time + RosterAnimationDuration( def.id, 3 );
+		m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + RosterAnimationDuration( def.id, 3 );
+	}
+	else if( pev->fuser3 <= gpGlobals->time )
+	{
+		SendWeaponAnim( def.fireAnim ); // attack1_loop
+		pev->fuser3 = gpGlobals->time + RosterAnimationDuration( def.id, def.fireAnim );
+		m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + RosterAnimationDuration( def.id, def.fireAnim );
+	}
 	if( def.fireSound ) EMIT_SOUND_DYN( m_pPlayer->edict(), CHAN_WEAPON, def.fireSound, 1.0f, ATTN_NORM, 0, 100 );
 
 	CBaseEntity *entity = NULL;
@@ -827,19 +1059,65 @@ void CWeaponRoster::ChainsawAttack( const RosterWeaponDef& def )
 	}
 	m_pPlayer->SetAnimation( PLAYER_ATTACK1 );
 	m_flNextPrimaryAttack = m_flNextSecondaryAttack = UTIL_WeaponTimeBase() + def.cycle;
-	m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + def.cycle;
 }
 
 void CWeaponRoster::Reload( void )
 {
 	const RosterWeaponDef *def = Definition();
 	if( !def || def->clip == WEAPON_NOCLIP || def->reloadAnim < 0 || !m_pPlayer ) return;
-	EndADS( *def, TRUE );
+	EndADS( *def, FALSE );
 	if( m_pPlayer->m_rgAmmo[m_iPrimaryAmmoType] <= 0 || m_iClip >= def->clip ) return;
-	if( DefaultReload( def->clip, CurrentReloadAnim( *def ), def->reloadTime ) )
+
+	if( def->id == WEAPON_MOSSBERG )
+	{
+		if( m_fInSpecialReload == 0 )
+		{
+			const int animation = 13; // start_reload
+			const float duration = RosterAnimationDuration( def->id, animation );
+			SendWeaponAnim( animation );
+			m_fInSpecialReload = 1;
+			m_flNextPrimaryAttack = m_flNextSecondaryAttack = UTIL_WeaponTimeBase() + duration;
+			m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + duration;
+			return;
+		}
+		if( m_flTimeWeaponIdle > UTIL_WeaponTimeBase() ) return;
+		if( m_fInSpecialReload == 1 )
+		{
+			const int animation = 11; // insert
+			const float duration = RosterAnimationDuration( def->id, animation );
+			SendWeaponAnim( animation );
+			if( def->reloadSound ) EMIT_SOUND( m_pPlayer->edict(), CHAN_ITEM, def->reloadSound, 0.75f, ATTN_NORM );
+			m_fInSpecialReload = 2;
+			m_flNextPrimaryAttack = m_flNextSecondaryAttack = UTIL_WeaponTimeBase() + duration;
+			m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + duration;
+			return;
+		}
+		if( m_fInSpecialReload == 2 )
+		{
+			m_iClip++;
+			m_pPlayer->m_rgAmmo[m_iPrimaryAmmoType]--;
+			if( m_iClip < def->clip && m_pPlayer->m_rgAmmo[m_iPrimaryAmmoType] > 0 )
+			{
+				m_fInSpecialReload = 1;
+				Reload();
+				return;
+			}
+			const int animation = 12; // after_reload
+			const float duration = RosterAnimationDuration( def->id, animation );
+			SendWeaponAnim( animation );
+			m_fInSpecialReload = 0;
+			m_flNextPrimaryAttack = m_flNextSecondaryAttack = UTIL_WeaponTimeBase() + duration;
+			m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + duration;
+		}
+		return;
+	}
+
+	const int animation = CurrentReloadAnim( *def );
+	const float duration = RosterAnimationDuration( def->id, animation );
+	if( DefaultReload( def->clip, animation, duration ) )
 	{
 		if( def->reloadSound ) EMIT_SOUND( m_pPlayer->edict(), CHAN_ITEM, def->reloadSound, 0.75f, ATTN_NORM );
-		m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + def->reloadTime;
+		m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + duration;
 	}
 }
 
@@ -863,6 +1141,28 @@ void CWeaponRoster::ItemPostFrame( void )
 {
 	const RosterWeaponDef *def = Definition();
 	if( !def || !m_pPlayer ) return;
+	if( def->id == WEAPON_M60 ) m_pPlayer->pev->maxspeed = 147.0f;
+
+	const BOOL sprinting = m_pPlayer->m_fWasSprinting;
+	if( sprinting )
+	{
+		if( !IsStateSet( ROSTER_STATE_SPRINT ) )
+			BeginSprint( *def );
+		else if( m_flTimeWeaponIdle <= UTIL_WeaponTimeBase() )
+		{
+			const int animation = CurrentSprintRunAnim( *def );
+			if( animation >= 0 )
+			{
+				SendWeaponAnim( animation );
+				const float duration = RosterAnimationDuration( def->id, animation );
+				m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + Q_max( duration, 0.1f );
+			}
+		}
+		return;
+	}
+	if( IsStateSet( ROSTER_STATE_SPRINT ) )
+		EndSprint( *def );
+
 	if( IsStateSet( ROSTER_STATE_ADS ) && !( m_pPlayer->pev->button & IN_ATTACK2 ) ) EndADS( *def, TRUE );
 	if( def->id == WEAPON_KNIFE && IsStateSet( ROSTER_STATE_SNEAK ) )
 	{
@@ -870,10 +1170,32 @@ void CWeaponRoster::ItemPostFrame( void )
 		if( m_pPlayer->GetStamina() <= 0.0f ) CancelSneak( *def );
 	}
 	if( def->id == WEAPON_FIVESEVEN ) UpdateLaserDot();
-	if( def->id == WEAPON_M60 ) m_pPlayer->pev->maxspeed = 147.0f;
-	const BOOL semiAutomatic = ( def->kind == ROSTER_GUN || def->kind == ROSTER_SHOTGUN ||
-		def->kind == ROSTER_TESLA ) && def->id != WEAPON_UZI && def->id != WEAPON_M4A1 &&
-		def->id != WEAPON_M60;
+
+	if( def->id == WEAPON_CHAINSAW && IsStateSet( ROSTER_STATE_CHAINSAW_ATTACK ) &&
+		!( m_pPlayer->pev->button & IN_ATTACK ) )
+	{
+		SetState( ROSTER_STATE_CHAINSAW_ATTACK, FALSE );
+		const int animation = 5; // attack1_end
+		const float duration = RosterAnimationDuration( def->id, animation );
+		SendWeaponAnim( animation );
+		EMIT_SOUND( m_pPlayer->edict(), CHAN_WEAPON, "weapons/chainsaw/chainsaw_attack1_end.wav", 1.0f, ATTN_NORM );
+		m_flNextPrimaryAttack = m_flNextSecondaryAttack = UTIL_WeaponTimeBase() + duration;
+		m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + duration;
+	}
+
+	if( def->id == WEAPON_MOSSBERG && m_fInSpecialReload != 0 &&
+		( m_pPlayer->pev->button & ( IN_ATTACK | IN_ATTACK2 ) ) )
+	{
+		m_fInSpecialReload = 0;
+		const int animation = 12; // after_reload
+		const float duration = RosterAnimationDuration( def->id, animation );
+		SendWeaponAnim( animation );
+		m_flNextPrimaryAttack = m_flNextSecondaryAttack = UTIL_WeaponTimeBase() + duration;
+		m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + duration;
+		m_pPlayer->pev->button &= ~( IN_ATTACK | IN_ATTACK2 | IN_RELOAD );
+	}
+
+	const BOOL semiAutomatic = IsSemiAutomatic( *def );
 	BOOL restoreHeldAttack = FALSE;
 	if( semiAutomatic )
 	{
@@ -900,9 +1222,16 @@ void CWeaponRoster::WeaponIdle( void )
 	ResetEmptySound();
 	const RosterWeaponDef *def = Definition();
 	if( !def || m_flTimeWeaponIdle > UTIL_WeaponTimeBase() ) return;
+	if( def->id == WEAPON_MOSSBERG && m_fInSpecialReload != 0 )
+	{
+		Reload();
+		return;
+	}
 	const int anim = IsStateSet( ROSTER_STATE_ADS ) ? CurrentADSHoldAnim( *def ) : CurrentIdleAnim( *def );
 	if( anim >= 0 ) SendWeaponAnim( anim );
-	m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + 2.0f;
+	const float duration = anim >= 0 ? RosterAnimationDuration( def->id, anim ) : 0.0f;
+	// Single-frame holds are static poses; avoid resending them every server frame.
+	m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + ( duration > 0.05f ? duration : 10.0f );
 }
 
 namespace

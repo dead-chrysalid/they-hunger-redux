@@ -130,6 +130,7 @@ public:
 	int MsgFunc_Damage( const char *pszName,  int iSize, void *pbuf );
 	int MsgFunc_BossHealth( const char *pszName, int iSize, void *pbuf );
 	int MsgFunc_ItemSlot( const char *pszName, int iSize, void *pbuf );
+	void CycleQuickItemPrediction( void );
 	int m_iHealth;
 
 private:

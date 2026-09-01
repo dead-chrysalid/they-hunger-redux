@@ -46,9 +46,10 @@ float QuickItemDuration( int item )
 {
 	switch( item )
 	{
-	case QUICK_ITEM_ADRENALINE: return 1.05f;
-	case QUICK_ITEM_GRENADE: return 0.85f;
-	default: return 0.95f;
+	// Durations come directly from the supplied MDL sequence tables.
+	case QUICK_ITEM_ADRENALINE: return 2.160f; // 55 frames at 25 fps
+	case QUICK_ITEM_GRENADE: return 1.633f; // 50 frames at 30 fps
+	default: return 0.833f; // 26 frames at 30 fps
 	}
 }
 
@@ -155,7 +156,10 @@ BOOL CBasePlayer::GiveQuickItem( int item, int count )
 void CBasePlayer::CycleQuickItem( void )
 {
 	if( !IsAlive() || m_flQuickItemEnd > 0.0f )
+	{
+		SendQuickItemUpdate( TRUE );
 		return;
+	}
 	m_iSelectedQuickItem = ( m_iSelectedQuickItem + 1 ) % QUICK_ITEM_COUNT;
 	SendQuickItemUpdate( TRUE );
 }
