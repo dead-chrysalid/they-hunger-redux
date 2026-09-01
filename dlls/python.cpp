@@ -74,7 +74,7 @@ void CPython::Spawn()
 	pev->classname = MAKE_STRING( "weapon_357" ); // hack to allow for old names
 	Precache();
 	m_iId = WEAPON_PYTHON;
-	SET_MODEL( ENT( pev ), "models/w_357.mdl" );
+	SET_MODEL( ENT( pev ), "models/weapons/world/w_357.mdl" );
 
 	m_iDefaultAmmo = PYTHON_DEFAULT_GIVE;
 
@@ -89,11 +89,11 @@ void CPython::Spawn()
 
 void CPython::Precache( void )
 {
-	PRECACHE_MODEL( "models/v_357.mdl" );
-	PRECACHE_MODEL( "models/w_357.mdl" );
+	PRECACHE_MODEL( "models/weapons/view/v_357.mdl" );
+	PRECACHE_MODEL( "models/weapons/world/w_357.mdl" );
 	PRECACHE_MODEL( "models/p_357.mdl" );
 
-	PRECACHE_MODEL( "models/w_357ammobox.mdl" );
+	PRECACHE_MODEL( "models/weapons/ammo/w_357ammobox.mdl" );
 	PRECACHE_SOUND( "items/9mmclip1.wav" );
 
 	PRECACHE_SOUND( "weapons/357_reload1.wav" );
@@ -131,7 +131,7 @@ BOOL CPython::Deploy()
 		m_fADSMoveSlowApplied = FALSE;
 	}
 
-	return DefaultDeploy( "models/v_357.mdl", "models/p_357.mdl", PYTHON_DRAW, "python", UseDecrement(), pev->body );
+	return DefaultDeploy( "models/weapons/view/v_357.mdl", "models/p_357.mdl", PYTHON_DRAW, "python", UseDecrement(), pev->body );
 }
 
 void CPython::Holster( int skiplocal /* = 0 */ )
@@ -368,12 +368,12 @@ class CPythonAmmo : public CBasePlayerAmmo
 	void Spawn( void )
 	{ 
 		Precache();
-		SET_MODEL( ENT(pev), "models/w_357ammobox.mdl" );
+		SET_MODEL( ENT(pev), "models/weapons/ammo/w_357ammobox.mdl" );
 		CBasePlayerAmmo::Spawn();
 	}
 	void Precache( void )
 	{
-		PRECACHE_MODEL( "models/w_357ammobox.mdl" );
+		PRECACHE_MODEL( "models/weapons/ammo/w_357ammobox.mdl" );
 		PRECACHE_SOUND( "items/9mmclip1.wav" );
 	}
 	BOOL AddAmmo( CBaseEntity *pOther )

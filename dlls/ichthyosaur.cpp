@@ -470,12 +470,12 @@ void CIchthyosaur::Spawn()
 {
 	Precache();
 
-	SET_MODEL( ENT( pev ), "models/icky.mdl" );
+	SET_MODEL( ENT( pev ), "models/characters/enemies/icky.mdl" );
 	UTIL_SetSize( pev, Vector( -32, -32, -32 ), Vector( 32, 32, 32 ) );
 
 	pev->solid		= SOLID_BBOX;
 	pev->movetype		= MOVETYPE_FLY;
-	m_bloodColor		= BLOOD_COLOR_GREEN;
+	m_bloodColor		= BLOOD_COLOR_RED;
 	pev->health		= gSkillData.ichthyosaurHealth;
 	pev->view_ofs		= Vector( 0, 0, 16 );
 	m_flFieldOfView		= VIEW_FIELD_WIDE;
@@ -507,7 +507,7 @@ void CIchthyosaur::Spawn()
 //=========================================================
 void CIchthyosaur::Precache()
 {
-	PRECACHE_MODEL( "models/icky.mdl" );
+	PRECACHE_MODEL( "models/characters/enemies/icky.mdl" );
 
 	PRECACHE_SOUND_ARRAY( pIdleSounds );
 	PRECACHE_SOUND_ARRAY( pAlertSounds );

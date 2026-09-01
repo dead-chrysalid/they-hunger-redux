@@ -123,7 +123,7 @@ void CChainsaw::Spawn()
 	pev->classname = MAKE_STRING( "weapon_chainsaw" );
 	Precache();
 	m_iId = WEAPON_CHAINSAW;
-	SET_MODEL( ENT( pev ), "models/w_chainsaw.mdl" );
+	SET_MODEL( ENT( pev ), "models/weapons/world/w_chainsaw.mdl" );
 
 	m_iDefaultAmmo = CHAINSAW_DEFAULT_GIVE;
 	m_iClip = WEAPON_NOCLIP;
@@ -140,10 +140,10 @@ void CChainsaw::Spawn()
 
 void CChainsaw::Precache( void )
 {
-	PRECACHE_MODEL( "models/w_chainsaw.mdl" );
-	PRECACHE_MODEL( "models/v_chainsaw.mdl" );
+	PRECACHE_MODEL( "models/weapons/world/w_chainsaw.mdl" );
+	PRECACHE_MODEL( "models/weapons/view/v_chainsaw.mdl" );
 
-	PRECACHE_MODEL( "models/w_9mmclip.mdl" );
+	PRECACHE_MODEL( "models/weapons/ammo/w_9mmclip.mdl" );
 	PRECACHE_SOUND( "items/9mmclip1.wav" );
 
 	PRECACHE_SOUND( "weapons/357_cock1.wav" );
@@ -171,7 +171,7 @@ void CChainsaw::Precache( void )
 
 BOOL CChainsaw::Deploy( void )
 {
-	const BOOL result = DefaultDeploy( "models/v_chainsaw.mdl", "models/w_chainsaw.mdl", CHAINSAW_DRAW, "crowbar" );
+	const BOOL result = DefaultDeploy( "models/weapons/view/v_chainsaw.mdl", "models/weapons/world/w_chainsaw.mdl", CHAINSAW_DRAW, "crowbar" );
 	if( result )
 	{
 		StopChainsawSounds( m_pPlayer );
@@ -774,13 +774,13 @@ class CChainsawFuel : public CBasePlayerAmmo
 	{ 
 		pev->classname = MAKE_STRING( "ammo_chainsawfuel" );
 		Precache();
-		SET_MODEL( ENT( pev ), "models/w_gas.mdl" );
+		SET_MODEL( ENT( pev ), "models/weapons/ammo/w_gas.mdl" );
 		CBasePlayerAmmo::Spawn();
 	}
 
 	void Precache( void )
 	{
-		PRECACHE_MODEL( "models/w_gas.mdl" );
+		PRECACHE_MODEL( "models/weapons/ammo/w_gas.mdl" );
 		PRECACHE_SOUND( "player/pl_slosh1.wav" );
 	}
 

@@ -425,7 +425,7 @@ void CBarney::Spawn()
 	Precache();
 
 	if( !pev->model )
-		pev->model = MAKE_STRING( "models/barney.mdl" );
+		pev->model = MAKE_STRING( "models/characters/allies/barney.mdl" );
 	SET_MODEL( ENT( pev ), STRING( pev->model ) );
 	UTIL_SetSize( pev, VEC_HUMAN_HULL_MIN, VEC_HUMAN_HULL_MAX );
 
@@ -491,9 +491,9 @@ void CBarney::Spawn()
 //=========================================================
 void CBarney::Precache()
 {
-	PRECACHE_MODEL( pev->model ? STRING( pev->model ) : "models/barney.mdl" );
+	PRECACHE_MODEL( pev->model ? STRING( pev->model ) : "models/characters/allies/barney.mdl" );
 	if( FBitSet( pev->spawnflags, SF_MONSTER_ZOMBIECOP ) )
-		PRECACHE_MODEL( "models/barney_headless.mdl" );
+		PRECACHE_MODEL( "models/characters/allies/barney_headless.mdl" );
 
 	PRECACHE_SOUND( "barney/ba_attack1.wav" );
 	PRECACHE_SOUND( "barney/ba_attack2.wav" );
@@ -675,7 +675,7 @@ void CBarney::Killed( entvars_t *pevAttacker, int iGib )
 {
 	const BOOL headshotZombieCop = FBitSet( pev->spawnflags, SF_MONSTER_ZOMBIECOP ) &&
 		m_LastHitGroup == HITGROUP_HEAD && pevAttacker && ( pevAttacker->flags & FL_CLIENT );
-	const BOOL usesDefaultModel = pev->model && FStrEq( STRING( pev->model ), "models/barney.mdl" );
+	const BOOL usesDefaultModel = pev->model && FStrEq( STRING( pev->model ), "models/characters/allies/barney.mdl" );
 
 	if( pev->body < BARNEY_BODY_GUNGONE )
 	{
@@ -695,7 +695,7 @@ void CBarney::Killed( entvars_t *pevAttacker, int iGib )
 		if( usesDefaultModel )
 		{
 			const int zombieCopSkin = pev->skin;
-			SET_MODEL( ENT( pev ), "models/barney_headless.mdl" );
+			SET_MODEL( ENT( pev ), "models/characters/allies/barney_headless.mdl" );
 			pev->skin = zombieCopSkin;
 			pev->body = BARNEY_BODY_GUNGONE;
 		}
@@ -894,7 +894,7 @@ LINK_ENTITY_TO_CLASS( monster_barney_dead, CDeadBarney )
 void CDeadBarney::Spawn()
 {
 	if( !pev->model )
-		pev->model = MAKE_STRING( "models/barney.mdl" );
+		pev->model = MAKE_STRING( "models/characters/allies/barney.mdl" );
 	PRECACHE_MODEL( STRING( pev->model ) );
 	SET_MODEL( ENT( pev ), STRING( pev->model ) );
 

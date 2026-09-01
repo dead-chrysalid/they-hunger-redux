@@ -593,7 +593,7 @@ void CBullsquid::Spawn()
 {
 	Precache();
 
-	SET_MODEL( ENT( pev ), "models/bullsquid.mdl" );
+	SET_MODEL( ENT( pev ), "models/characters/enemies/bullsquid.mdl" );
 	UTIL_SetSize( pev, Vector( -32.0f, -32.0f, 0.0f ), Vector( 32.0f, 32.0f, 64.0f ) );
 
 	pev->solid = SOLID_SLIDEBOX;
@@ -615,7 +615,7 @@ void CBullsquid::Spawn()
 //=========================================================
 void CBullsquid::Precache()
 {
-	PRECACHE_MODEL( "models/bullsquid.mdl" );
+	PRECACHE_MODEL( "models/characters/enemies/bullsquid.mdl" );
 
 	PRECACHE_MODEL( "sprites/redbspit.spr" );// spit projectile.
 

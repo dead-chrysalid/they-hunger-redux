@@ -78,15 +78,15 @@ static const EV_HLDM_TracerViewmodelOffset g_TracerViewmodelOffsets[] =
 {
 	// Per-weapon manual tracer origin tuning from viewmodel attachment 0.
 	// Values are local view axes: forward, right, up.
-	{ "models/v_9mmar.mdl",      0.0f, 0.0f, 0.0f }, // MP5
-	{ "models/v_9mmhandgun.mdl", 0.0f, 4.0f, -5.0f }, // Glock
-	{ "models/v_ap9.mdl",        0.0f, 6.0f, -6.0f }, // AP9
-	{ "models/v_357.mdl",        0.0f, 0.0f, 0.0f }, // Python
-	{ "models/v_taurus.mdl",     0.0f, 0.0f, 0.0f }, // Taurus
-	{ "models/v_shotgun.mdl",    0.0f, 0.0f, 0.0f }, // Shotgun
-	{ "models/v_hkg36.mdl",      0.0f, 0.0f, 0.0f }, // Sniper
-	{ "models/v_mosin.mdl",      0.0f, 0.0f, 0.0f }, // TFC Sniper
-	{ "models/v_tfac.mdl",       0.0f, 0.0f, 0.0f }, // Chaingun
+	{ "models/weapons/view/v_9mmar.mdl",      0.0f, 0.0f, 0.0f }, // MP5
+	{ "models/weapons/view/v_9mmhandgun.mdl", 0.0f, 4.0f, -5.0f }, // Glock
+	{ "models/weapons/view/v_ap9.mdl",        0.0f, 6.0f, -6.0f }, // AP9
+	{ "models/weapons/view/v_357.mdl",        0.0f, 0.0f, 0.0f }, // Python
+	{ "models/weapons/view/v_taurus.mdl",     0.0f, 0.0f, 0.0f }, // Taurus
+	{ "models/weapons/view/v_shotgun.mdl",    0.0f, 0.0f, 0.0f }, // Shotgun
+	{ "models/weapons/view/v_hkg36.mdl",      0.0f, 0.0f, 0.0f }, // Sniper
+	{ "models/weapons/view/v_mosin.mdl",      0.0f, 0.0f, 0.0f }, // TFC Sniper
+	{ "models/weapons/view/v_tfac.mdl",       0.0f, 0.0f, 0.0f }, // Chaingun
 };
 
 static const EV_HLDM_TracerViewmodelOffset *EV_HLDM_FindTracerViewmodelOffset( const char *pszViewmodel )
@@ -476,6 +476,123 @@ void EV_HLDM_CreateTracer( int idx, float *vecSrc, float *end, float *forward, f
 	EV_CreateTracer( vecTracerSrc, end );
 }
 
+#define MAX_DEFERRED_HITSCAN_IMPACTS 256
+
+struct EV_HLDM_DeferredImpact
+{
+	qboolean active;
+	float flImpactTime;
+	int iShooter;
+	pmtrace_t trace;
+	vec3_t vecSrc;
+	vec3_t vecEnd;
+	int iBulletType;
+};
+
+static EV_HLDM_DeferredImpact g_DeferredHitscanImpacts[MAX_DEFERRED_HITSCAN_IMPACTS];
+static float g_flLastDeferredImpactUpdate = -1.0f;
+
+static qboolean EV_HLDM_ImpactDelayEnabled( void )
+{
+	if( CVAR_GET_FLOAT( "sv_hitscan_impact_delay" ) == 0.0f )
+		return false;
+
+	return CVAR_GET_FLOAT( "sv_hitscan_impact_delay_min" ) > 0.0f ||
+		CVAR_GET_FLOAT( "sv_hitscan_impact_delay_max" ) > 0.0f;
+}
+
+static float EV_HLDM_ImpactDelayForFraction( float flTraceFraction )
+{
+	const float flConfiguredMin = Q_max( 0.0f, CVAR_GET_FLOAT( "sv_hitscan_impact_delay_min" ) );
+	const float flConfiguredMax = Q_max( 0.0f, CVAR_GET_FLOAT( "sv_hitscan_impact_delay_max" ) );
+	const float flMin = Q_min( flConfiguredMin, flConfiguredMax );
+	const float flMax = Q_max( flConfiguredMin, flConfiguredMax );
+	const float flDistanceFraction = Q_min( 1.0f, Q_max( 0.0f, flTraceFraction ) );
+
+	return flMin + ( flMax - flMin ) * flDistanceFraction;
+}
+
+static void EV_HLDM_PlayHitscanImpact( int idx, pmtrace_t *pTrace, float *vecSrc, float *vecEnd, int iBulletType )
+{
+	switch( iBulletType )
+	{
+	default:
+	case BULLET_PLAYER_9MM:
+	case BULLET_PLAYER_MP5:
+	case BULLET_PLAYER_357:
+		EV_HLDM_PlayTextureSound( idx, pTrace, vecSrc, vecEnd, iBulletType );
+		EV_HLDM_DecalGunshot( pTrace, iBulletType );
+		break;
+
+	case BULLET_PLAYER_BUCKSHOT:
+		EV_HLDM_DecalGunshot( pTrace, iBulletType );
+		break;
+	}
+}
+
+static void EV_HLDM_QueueHitscanImpact( int idx, const pmtrace_t &trace, float *vecSrc, float *vecEnd, int iBulletType )
+{
+	if( !EV_HLDM_ImpactDelayEnabled() )
+	{
+		pmtrace_t immediateTrace = trace;
+		EV_HLDM_PlayHitscanImpact( idx, &immediateTrace, vecSrc, vecEnd, iBulletType );
+		return;
+	}
+
+	for( int i = 0; i < MAX_DEFERRED_HITSCAN_IMPACTS; ++i )
+	{
+		EV_HLDM_DeferredImpact &impact = g_DeferredHitscanImpacts[i];
+		if( impact.active )
+			continue;
+
+		impact.active = true;
+		impact.flImpactTime = gEngfuncs.GetClientTime() + EV_HLDM_ImpactDelayForFraction( trace.fraction );
+		impact.iShooter = idx;
+		impact.trace = trace;
+		VectorCopy( vecSrc, impact.vecSrc );
+		VectorCopy( vecEnd, impact.vecEnd );
+		impact.iBulletType = iBulletType;
+		return;
+	}
+
+	// This should only be reachable under pathological fire rates. Never lose an
+	// impact just because the cosmetic queue is saturated.
+	pmtrace_t immediateTrace = trace;
+	EV_HLDM_PlayHitscanImpact( idx, &immediateTrace, vecSrc, vecEnd, iBulletType );
+}
+
+void EV_HLDM_UpdateDeferredImpacts( void )
+{
+	const float flClientTime = gEngfuncs.GetClientTime();
+	if( g_flLastDeferredImpactUpdate >= 0.0f && flClientTime + 0.001f < g_flLastDeferredImpactUpdate )
+		EV_HLDM_ResetDeferredImpacts();
+
+	g_flLastDeferredImpactUpdate = flClientTime;
+
+	for( int i = 0; i < MAX_DEFERRED_HITSCAN_IMPACTS; ++i )
+	{
+		EV_HLDM_DeferredImpact &impact = g_DeferredHitscanImpacts[i];
+		if( !impact.active || impact.flImpactTime > flClientTime )
+			continue;
+
+		impact.active = false;
+		EV_HLDM_PlayHitscanImpact(
+			impact.iShooter,
+			&impact.trace,
+			impact.vecSrc,
+			impact.vecEnd,
+			impact.iBulletType );
+	}
+}
+
+void EV_HLDM_ResetDeferredImpacts( void )
+{
+	for( int i = 0; i < MAX_DEFERRED_HITSCAN_IMPACTS; ++i )
+		g_DeferredHitscanImpacts[i].active = false;
+
+	g_flLastDeferredImpactUpdate = -1.0f;
+}
+
 /*
 ================
 FireBullets
@@ -527,29 +644,10 @@ void EV_HLDM_FireBullets( int idx, float *forward, float *right, float *up, int 
 
 		EV_HLDM_CreateTracer( idx, vecSrc, tr.endpos, forward, right, up );
 
-		// do damage, paint decals
+		// The tracer belongs to the immediate firing event. Impact presentation is
+		// replayed from this exact trace when the simulated round arrives.
 		if( tr.fraction != 1.0f )
-		{
-			switch( iBulletType )
-			{
-			default:
-			case BULLET_PLAYER_9MM:
-				EV_HLDM_PlayTextureSound( idx, &tr, vecSrc, vecEnd, iBulletType );
-				EV_HLDM_DecalGunshot( &tr, iBulletType );
-				break;
-			case BULLET_PLAYER_MP5:
-				EV_HLDM_PlayTextureSound( idx, &tr, vecSrc, vecEnd, iBulletType );
-				EV_HLDM_DecalGunshot( &tr, iBulletType );
-				break;
-			case BULLET_PLAYER_BUCKSHOT:
-				EV_HLDM_DecalGunshot( &tr, iBulletType );
-				break;
-			case BULLET_PLAYER_357:
-				EV_HLDM_PlayTextureSound( idx, &tr, vecSrc, vecEnd, iBulletType );
-				EV_HLDM_DecalGunshot( &tr, iBulletType );
-				break;
-			}
-		}
+			EV_HLDM_QueueHitscanImpact( idx, tr, vecSrc, vecEnd, iBulletType );
 
 		gEngfuncs.pEventAPI->EV_PopPMStates();
 	}

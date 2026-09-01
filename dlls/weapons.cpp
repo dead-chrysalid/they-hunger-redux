@@ -880,7 +880,7 @@ void W_Precache( void )
 	PRECACHE_SOUND( "items/weapondrop1.wav" );// weapon falls to the ground
 
 	// Precached here since hand grenade no longer precaches it.
-	PRECACHE_MODEL( "models/w_grenade.mdl" );
+	PRECACHE_MODEL( "models/weapons/world/w_grenade.mdl" );
 }
 
 TYPEDESCRIPTION	CBasePlayerItem::m_SaveData[] =
@@ -1967,7 +1967,7 @@ IMPLEMENT_SAVERESTORE( CWeaponBox, CBaseEntity )
 //=========================================================
 void CWeaponBox::Precache( void )
 {
-	PRECACHE_MODEL( "models/w_weaponbox.mdl" );
+	PRECACHE_MODEL( "models/items/w_weaponbox.mdl" );
 }
 
 //=========================================================
@@ -1999,7 +1999,7 @@ void CWeaponBox::Spawn( void )
 
 	UTIL_SetSize( pev, g_vecZero, g_vecZero );
 
-	SET_MODEL( ENT( pev ), "models/w_weaponbox.mdl" );
+	SET_MODEL( ENT( pev ), "models/items/w_weaponbox.mdl" );
 }
 
 //=========================================================
@@ -2423,7 +2423,7 @@ int CChainsaw::Restore( CRestore &restore )
 
 	pev->classname = MAKE_STRING( "weapon_chainsaw" );
 	m_iId = WEAPON_CHAINSAW;
-	SET_MODEL( ENT( pev ), "models/w_chainsaw.mdl" );
+	SET_MODEL( ENT( pev ), "models/weapons/world/w_chainsaw.mdl" );
 	m_flDeploySoundTime = 0.0f;
 	m_fDeploySoundPending = FALSE;
 	return 1;
@@ -2469,7 +2469,7 @@ int CUmbrella::Restore( CRestore &restore )
 
 	pev->classname = MAKE_STRING( "weapon_umbrella" );
 	m_iId = WEAPON_UMBRELLA;
-	SET_MODEL( ENT( pev ), "models/w_umbrella.mdl" );
+	SET_MODEL( ENT( pev ), "models/weapons/world/w_umbrella.mdl" );
 	return 1;
 }
 

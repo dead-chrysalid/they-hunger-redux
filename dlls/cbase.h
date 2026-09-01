@@ -211,7 +211,9 @@ public:
 	virtual BOOL IsInWorld( void );
 	virtual	BOOL IsPlayer( void ) { return FALSE; }
 	virtual BOOL IsNetClient( void ) { return FALSE; }
+	virtual BOOL IsTalkMonster( void ) { return FALSE; }
 	virtual const char *TeamID( void ) { return ""; }
+	virtual CBaseEntity *InteractionProxy( CBasePlayer *pPlayer ) { return this; }
 	virtual int InteractionKind( CBasePlayer *pPlayer ) { return INTERACTION_NONE; }
 	virtual void InteractionUse( CBasePlayer *pPlayer ) {}
 

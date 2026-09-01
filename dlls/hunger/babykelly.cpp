@@ -118,7 +118,7 @@ void CEinarBabyKelly::Spawn()
 {
 	Precache();
 
-	SET_MODEL( ENT( pev ), pev->model ? STRING( pev->model ) : "models/babykelly.mdl" );
+	SET_MODEL( ENT( pev ), pev->model ? STRING( pev->model ) : "models/characters/enemies/babykelly.mdl" );
 	UTIL_SetSize( pev, VEC_HUMAN_HULL_MIN, VEC_HUMAN_HULL_MAX );
 
 	pev->solid = SOLID_SLIDEBOX;
@@ -143,7 +143,7 @@ void CEinarBabyKelly::Precache()
 {
 	int i;
 
-	PRECACHE_MODEL( pev->model ? STRING( pev->model ) : "models/babykelly.mdl" );
+	PRECACHE_MODEL( pev->model ? STRING( pev->model ) : "models/characters/enemies/babykelly.mdl" );
 	PRECACHE_MODEL( LIGHTNING_BEAM_SPRITE );
 	PRECACHE_SOUND( "debris/zap1.wav" );
 	PRECACHE_SOUND( "debris/zap4.wav" );

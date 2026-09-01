@@ -63,7 +63,13 @@ public:
 	void StopRotSound( void );
 
 	// Bmodels don't go across transitions
-	virtual int ObjectCaps( void ) { return CBaseEntity :: ObjectCaps() & ~FCAP_ACROSS_TRANSITION; }
+	virtual int ObjectCaps( void )
+	{
+		int caps = CBaseEntity::ObjectCaps() & ~FCAP_ACROSS_TRANSITION;
+		if( ( pev->spawnflags & SF_TANK_CANCONTROL ) && !m_pController )
+			caps |= FCAP_IMPULSE_USE;
+		return caps;
+	}
 
 	inline BOOL IsActive( void ) { return (pev->spawnflags & SF_TANK_ACTIVE)?TRUE:FALSE; }
 	inline void TankActivate( void ) { pev->spawnflags |= SF_TANK_ACTIVE; pev->nextthink = pev->ltime + 0.1f; m_fireLast = 0; }
@@ -954,6 +960,7 @@ class CFuncTankControls : public CBaseEntity
 {
 public:
 	virtual int ObjectCaps( void );
+	virtual CBaseEntity *InteractionProxy( CBasePlayer *pPlayer );
 	void Spawn( void );
 	void Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE useType, float value );
 	void Think( void );
@@ -977,6 +984,12 @@ IMPLEMENT_SAVERESTORE( CFuncTankControls, CBaseEntity )
 int CFuncTankControls::ObjectCaps( void ) 
 { 
 	return ( CBaseEntity::ObjectCaps() & ~FCAP_ACROSS_TRANSITION ) | FCAP_IMPULSE_USE; 
+}
+
+CBaseEntity *CFuncTankControls::InteractionProxy( CBasePlayer *pPlayer )
+{
+	(void)pPlayer;
+	return m_pTank;
 }
 
 void CFuncTankControls::Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE useType, float value )

@@ -58,7 +58,7 @@ void CEinarCivilian::Spawn()
 
 	Precache();
 
-	SET_MODEL( ENT( pev ), "models/civ.mdl" );
+	SET_MODEL( ENT( pev ), "models/characters/allies/civ.mdl" );
 	UTIL_SetSize( pev, VEC_HUMAN_HULL_MIN, VEC_HUMAN_HULL_MAX );
 
 	pev->solid		= SOLID_SLIDEBOX;
@@ -83,7 +83,7 @@ void CEinarCivilian::Spawn()
 //=========================================================
 void CEinarCivilian::Precache()
 {
-	PRECACHE_MODEL( "models/civ.mdl" );
+	PRECACHE_MODEL( "models/characters/allies/civ.mdl" );
 
 	CScientist::Precache();
 }	
@@ -104,8 +104,8 @@ LINK_ENTITY_TO_CLASS( einar_civ_dead, CEinarDeadCivilian )
 //
 void CEinarDeadCivilian::Spawn()
 {
-	PRECACHE_MODEL( "models/civ.mdl" );
-	SET_MODEL( ENT( pev ), "models/civ.mdl" );
+	PRECACHE_MODEL( "models/characters/allies/civ.mdl" );
+	SET_MODEL( ENT( pev ), "models/characters/allies/civ.mdl" );
 
 	pev->effects = 0;
 	pev->sequence = 0;
@@ -147,8 +147,8 @@ LINK_ENTITY_TO_CLASS( einar_civ_sit, CEinarSittingCivilian )
 //
 void CEinarSittingCivilian::Spawn()
 {
-	PRECACHE_MODEL( "models/civ.mdl" );
-	SET_MODEL( ENT( pev ), "models/civ.mdl" );
+	PRECACHE_MODEL( "models/characters/allies/civ.mdl" );
+	SET_MODEL( ENT( pev ), "models/characters/allies/civ.mdl" );
 	Precache();
 	InitBoneControllers();
 

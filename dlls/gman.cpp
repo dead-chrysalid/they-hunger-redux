@@ -119,7 +119,7 @@ void CGMan::Spawn()
 {
 	Precache();
 
-	SET_MODEL( ENT( pev ), "models/gman.mdl" );
+	SET_MODEL( ENT( pev ), "models/characters/story/gman.mdl" );
 	UTIL_SetSize( pev, VEC_HUMAN_HULL_MIN, VEC_HUMAN_HULL_MAX );
 
 	pev->solid		= SOLID_SLIDEBOX;
@@ -137,7 +137,7 @@ void CGMan::Spawn()
 //=========================================================
 void CGMan::Precache()
 {
-	PRECACHE_MODEL( "models/gman.mdl" );
+	PRECACHE_MODEL( "models/characters/story/gman.mdl" );
 }
 
 //=========================================================

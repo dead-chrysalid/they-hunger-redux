@@ -329,7 +329,7 @@ void CHoundeye::Spawn()
 {
 	Precache();
 
-	SET_MODEL( ENT( pev ), "models/houndeye_killfx.mdl" );
+	SET_MODEL( ENT( pev ), "models/characters/enemies/houndeye_killfx.mdl" );
 	UTIL_SetSize( pev, Vector( -16, -16, 0 ), Vector( 16, 16, 36 ) );
 
 	pev->solid		= SOLID_SLIDEBOX;
@@ -352,8 +352,8 @@ void CHoundeye::Spawn()
 //=========================================================
 void CHoundeye::Precache()
 {
-	PRECACHE_MODEL( "models/houndeye_killfx.mdl" );
-	PRECACHE_MODEL( "models/houndeye_headless.mdl" );
+	PRECACHE_MODEL( "models/characters/enemies/houndeye_killfx.mdl" );
+	PRECACHE_MODEL( "models/characters/enemies/houndeye_headless.mdl" );
 
 	PRECACHE_SOUND( "houndeye/rex_bite1.wav" );
 	PRECACHE_SOUND( "houndeye/rex_bite2.wav" );
@@ -396,7 +396,7 @@ void CHoundeye::Precache()
 
 void CHoundeye::TraceAttack( entvars_t *pevAttacker, float flDamage, Vector vecDir, TraceResult *ptr, int bitsDamageType )
 {
-	if( pev->model && FStrEq( STRING( pev->model ), "models/houndeye_headless.mdl" ) &&
+	if( pev->model && FStrEq( STRING( pev->model ), "models/characters/enemies/houndeye_headless.mdl" ) &&
 		ptr->iHitgroup == HITGROUP_HEAD )
 	{
 		ptr->iHitgroup = HITGROUP_GENERIC;
@@ -407,14 +407,14 @@ void CHoundeye::TraceAttack( entvars_t *pevAttacker, float flDamage, Vector vecD
 
 void CHoundeye::Killed( entvars_t *pevAttacker, int iGib )
 {
-	const BOOL usesKillFxModel = pev->model && FStrEq( STRING( pev->model ), "models/houndeye_killfx.mdl" );
+	const BOOL usesKillFxModel = pev->model && FStrEq( STRING( pev->model ), "models/characters/enemies/houndeye_killfx.mdl" );
 	const BOOL headshotByPlayer = !HasMemory( bits_MEMORY_KILLED ) && usesKillFxModel &&
 		m_LastHitGroup == HITGROUP_HEAD && pevAttacker && ( pevAttacker->flags & FL_CLIENT );
 
 	if( headshotByPlayer )
 	{
 		const int dogSkin = pev->skin;
-		SET_MODEL( ENT( pev ), "models/houndeye_headless.mdl" );
+		SET_MODEL( ENT( pev ), "models/characters/enemies/houndeye_headless.mdl" );
 		pev->skin = dogSkin;
 
 		// The dog gets a fitted flesh stump and blood burst, never a human skull.

@@ -23,6 +23,7 @@
 #include "netadr.h"
 #include "parsemsg.h"
 #include "rt_live_editor.h"
+#include "ev_hldm.h"
 
 #if USE_VGUI
 #include "vgui_int.h"
@@ -358,6 +359,7 @@ Called by engine every frame that client .dll is loaded
 
 void DLLEXPORT HUD_Frame( double time )
 {
+	EV_HLDM_UpdateDeferredImpacts();
 	RTEditor_UpdateVGUI();
 	if( RTEditor_IsMapModeActive() )
 		return;

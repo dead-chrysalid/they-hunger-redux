@@ -8,7 +8,7 @@ The client weapon event keeps muzzle flash, recoil, sound, and brass ejection, b
 
 | Cvar | Default | Meaning |
 | --- | ---: | --- |
-| `sv_physical_bullets` | `0` | Enables the experimental physical-bullet path. Hitscan is the default. |
+| `sv_physical_bullets` | `0` | Enables the experimental physical-bullet path. Stored-trace hitscan is the default. |
 | `sv_bullet_speed` | `6000` | Initial travel speed in world units per second. |
 | `sv_bullet_gravity` | `0.5` | Gravity multiplier relative to `sv_gravity`. |
 | `sv_bullet_size` | `4` | Projectile-model cross-section and swept collision diameter in world units. |
@@ -32,3 +32,17 @@ The highest raw entity count in the shipped maps is 818, and many of those map e
 Delayed server frames are divided into short ballistic substeps (up to 64 before a final catch-up trace), preserving swept collision and gravity curvature through ordinary hitches without allowing an unbounded recovery loop.
 
 The system intentionally does not add multiplayer prediction, penetration, drag, or ricochet behavior.
+
+## Default stored-trace hitscan
+
+With physical bullets disabled, firearms still perform their authoritative ray trace at firing time. Muzzle flash and the complete bullet trail appear immediately, while the resulting damage and impact presentation are replayed from the stored target, hitgroup, point, plane, direction, attacker, and damage type after a short distance-scaled delay. The target is not retraced when the impact arrives.
+
+| Cvar | Default | Meaning |
+| --- | ---: | --- |
+| `sv_hitscan_impact_delay` | `1` | Enables delayed hitscan impacts. Set to `0` for the original fully immediate hitscan behavior. |
+| `sv_hitscan_impact_delay_min` | `0.02` | Delay in seconds at the start of the weapon's trace. |
+| `sv_hitscan_impact_delay_max` | `0.06` | Delay in seconds at the end of the weapon's trace. |
+
+All three settings are exposed in the F9 cvar editor under **Gameplay / Deferred Hitscan**. The two delay controls use millisecond-resolution sliders from `0.000` to `0.250` seconds; the console remains available for values outside the editor's practical range.
+
+The minimum and maximum may be entered in either order and are clamped to non-negative values. Server damage/blood/hit feedback and client material sound/decal/impact flash use the same trace-fraction interpolation. Pending impacts are short-lived, non-saveable entities; if the server is within 64 edicts of its configured limit, that hit resolves immediately instead of risking an allocation failure.

@@ -39,7 +39,7 @@ LINK_ENTITY_TO_CLASS( monster_th_boss, CEinarBoss )
 void CEinarBoss::Spawn()
 {
 	if( !pev->model )
-		pev->model = MAKE_STRING( "models/boss.mdl" );
+		pev->model = MAKE_STRING( "models/characters/bosses/boss.mdl" );
 
 	if( !pev->health )
 		pev->health = gSkillData.apacheHealth * 2.0f;
@@ -50,7 +50,7 @@ void CEinarBoss::Spawn()
 void CEinarBoss::Precache()
 {
 	if( !pev->model )
-		pev->model = MAKE_STRING( "models/boss.mdl" );
+		pev->model = MAKE_STRING( "models/characters/bosses/boss.mdl" );
 
 	CApache::Precache();
 }

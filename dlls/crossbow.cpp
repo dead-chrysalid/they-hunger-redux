@@ -266,7 +266,7 @@ void CCrossbow::Spawn()
 {
 	Precache();
 	m_iId = WEAPON_CROSSBOW;
-	SET_MODEL( ENT( pev ), "models/w_crossbow.mdl" );
+	SET_MODEL( ENT( pev ), "models/weapons/world/w_crossbow.mdl" );
 
 	m_fInADS = FALSE;
 	m_fADSMoveSlowApplied = FALSE;
@@ -292,8 +292,8 @@ int CCrossbow::AddToPlayer( CBasePlayer *pPlayer )
 
 void CCrossbow::Precache( void )
 {
-	PRECACHE_MODEL( "models/w_crossbow.mdl" );
-	PRECACHE_MODEL( "models/v_crossbow.mdl" );
+	PRECACHE_MODEL( "models/weapons/world/w_crossbow.mdl" );
+	PRECACHE_MODEL( "models/weapons/view/v_crossbow.mdl" );
 	PRECACHE_MODEL( "models/p_crossbow.mdl" );
 
 	PRECACHE_SOUND( "weapons/xbow_fire1.wav" );
@@ -334,8 +334,8 @@ BOOL CCrossbow::Deploy()
 		m_fADSMoveSlowApplied = FALSE;
 	}
 	if( m_iClip )
-		return DefaultDeploy( "models/v_crossbow.mdl", "models/p_crossbow.mdl", CROSSBOW_DRAW1, "bow" );
-	return DefaultDeploy( "models/v_crossbow.mdl", "models/p_crossbow.mdl", CROSSBOW_DRAW2, "bow" );
+		return DefaultDeploy( "models/weapons/view/v_crossbow.mdl", "models/p_crossbow.mdl", CROSSBOW_DRAW1, "bow" );
+	return DefaultDeploy( "models/weapons/view/v_crossbow.mdl", "models/p_crossbow.mdl", CROSSBOW_DRAW2, "bow" );
 }
 
 void CCrossbow::Holster( int skiplocal /* = 0 */ )
@@ -709,12 +709,12 @@ class CCrossbowAmmo : public CBasePlayerAmmo
 	void Spawn( void )
 	{ 
 		Precache();
-		SET_MODEL( ENT( pev ), "models/w_crossbow_clip.mdl" );
+		SET_MODEL( ENT( pev ), "models/weapons/ammo/w_crossbow_clip.mdl" );
 		CBasePlayerAmmo::Spawn();
 	}
 	void Precache( void )
 	{
-		PRECACHE_MODEL( "models/w_crossbow_clip.mdl" );
+		PRECACHE_MODEL( "models/weapons/ammo/w_crossbow_clip.mdl" );
 		PRECACHE_SOUND( "items/9mmclip1.wav" );
 	}
 	BOOL AddAmmo( CBaseEntity *pOther )

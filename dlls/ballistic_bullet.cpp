@@ -1,6 +1,7 @@
 /***
 *
-*	Server-authoritative physical bullets shared by player and NPC firearms.
+*	Server-authoritative physical bullets and deferred hitscan impacts shared by
+*	player and NPC firearms.
 *
 ****/
 
@@ -8,6 +9,7 @@
 #include "util.h"
 #include "cbase.h"
 #include "weapons.h"
+#include "decals.h"
 #include "game.h"
 #include "ballistic_bullet.h"
 #include "../game_shared/ballistic_bullet_shared.h"
@@ -16,6 +18,7 @@
 #define BALLISTIC_MAX_SUBSTEP_TIME 0.02f
 #define BALLISTIC_MAX_SUBSTEPS 64
 #define BALLISTIC_EDICT_HEADROOM 64
+#define DELAYED_HITSCAN_EDICT_HEADROOM 64
 
 class CBallisticBullet : public CBaseEntity
 {
@@ -51,7 +54,201 @@ private:
 	int m_bitsDamageType;
 };
 
+class CDelayedHitscanImpact : public CBaseEntity
+{
+public:
+	void Spawn( void );
+	int ObjectCaps( void ) { return ( CBaseEntity::ObjectCaps() & ~FCAP_ACROSS_TRANSITION ) | FCAP_DONT_SAVE; }
+
+	void EXPORT ImpactThink( void );
+
+	static CDelayedHitscanImpact *Create(
+		CBaseEntity *pShooter,
+		entvars_t *pevAttacker,
+		const Vector &vecSrc,
+		const Vector &vecEnd,
+		const Vector &vecDirection,
+		const TraceResult &trace,
+		int iBulletType,
+		float flDamage,
+		int bitsDamageType,
+		int iEffects );
+
+private:
+	EHANDLE m_hShooter;
+	EHANDLE m_hAttacker;
+	EHANDLE m_hTarget;
+	Vector m_vecSrc;
+	Vector m_vecEnd;
+	Vector m_vecDirection;
+	Vector m_vecImpact;
+	Vector m_vecPlaneNormal;
+	float m_flFraction;
+	float m_flPlaneDist;
+	float m_flDamage;
+	int m_fAllSolid;
+	int m_fStartSolid;
+	int m_fInOpen;
+	int m_fInWater;
+	int m_iHitgroup;
+	int m_iBulletType;
+	int m_bitsDamageType;
+	int m_iEffects;
+};
+
 LINK_ENTITY_TO_CLASS( ballistic_bullet, CBallisticBullet )
+LINK_ENTITY_TO_CLASS( delayed_hitscan_impact, CDelayedHitscanImpact )
+
+bool HitscanImpactDelayEnabled( void )
+{
+	if( sv_hitscan_impact_delay->value == 0.0f )
+		return false;
+
+	return sv_hitscan_impact_delay_min->value > 0.0f || sv_hitscan_impact_delay_max->value > 0.0f;
+}
+
+float HitscanImpactDelayForFraction( float flTraceFraction )
+{
+	const float flConfiguredMin = Q_max( 0.0f, sv_hitscan_impact_delay_min->value );
+	const float flConfiguredMax = Q_max( 0.0f, sv_hitscan_impact_delay_max->value );
+	const float flMin = Q_min( flConfiguredMin, flConfiguredMax );
+	const float flMax = Q_max( flConfiguredMin, flConfiguredMax );
+	const float flDistanceFraction = Q_min( 1.0f, Q_max( 0.0f, flTraceFraction ) );
+
+	return flMin + ( flMax - flMin ) * flDistanceFraction;
+}
+
+void CDelayedHitscanImpact::Spawn( void )
+{
+	pev->movetype = MOVETYPE_NONE;
+	pev->solid = SOLID_NOT;
+	pev->effects |= EF_NODRAW;
+	UTIL_SetOrigin( pev, m_vecImpact );
+
+	SetThink( &CDelayedHitscanImpact::ImpactThink );
+	pev->nextthink = gpGlobals->time + HitscanImpactDelayForFraction( m_flFraction );
+}
+
+CDelayedHitscanImpact *CDelayedHitscanImpact::Create(
+	CBaseEntity *pShooter,
+	entvars_t *pevAttacker,
+	const Vector &vecSrc,
+	const Vector &vecEnd,
+	const Vector &vecDirection,
+	const TraceResult &trace,
+	int iBulletType,
+	float flDamage,
+	int bitsDamageType,
+	int iEffects )
+{
+	CBaseEntity *pTarget = CBaseEntity::Instance( trace.pHit );
+	if( !pTarget )
+		return NULL;
+
+	CDelayedHitscanImpact *pImpact = GetClassPtr( (CDelayedHitscanImpact *)NULL );
+	pImpact->pev->classname = MAKE_STRING( "delayed_hitscan_impact" );
+	pImpact->m_hShooter = pShooter;
+	pImpact->m_hAttacker = CBaseEntity::Instance( pevAttacker );
+	pImpact->m_hTarget = pTarget;
+	pImpact->m_vecSrc = vecSrc;
+	pImpact->m_vecEnd = vecEnd;
+	pImpact->m_vecDirection = vecDirection.Normalize();
+	pImpact->m_vecImpact = trace.vecEndPos;
+	pImpact->m_vecPlaneNormal = trace.vecPlaneNormal;
+	pImpact->m_flFraction = trace.flFraction;
+	pImpact->m_flPlaneDist = trace.flPlaneDist;
+	pImpact->m_flDamage = flDamage;
+	pImpact->m_fAllSolid = trace.fAllSolid;
+	pImpact->m_fStartSolid = trace.fStartSolid;
+	pImpact->m_fInOpen = trace.fInOpen;
+	pImpact->m_fInWater = trace.fInWater;
+	pImpact->m_iHitgroup = trace.iHitgroup;
+	pImpact->m_iBulletType = iBulletType;
+	pImpact->m_bitsDamageType = bitsDamageType;
+	pImpact->m_iEffects = iEffects;
+
+	if( pShooter )
+		pImpact->pev->owner = pShooter->edict();
+
+	pImpact->Spawn();
+	return pImpact;
+}
+
+void CDelayedHitscanImpact::ImpactThink( void )
+{
+	CBaseEntity *pTarget = m_hTarget;
+	CBaseEntity *pShooter = m_hShooter;
+	CBaseEntity *pAttacker = m_hAttacker;
+
+	if( pTarget )
+	{
+		TraceResult trace;
+		trace.fAllSolid = m_fAllSolid;
+		trace.fStartSolid = m_fStartSolid;
+		trace.fInOpen = m_fInOpen;
+		trace.fInWater = m_fInWater;
+		trace.flFraction = m_flFraction;
+		trace.vecEndPos = m_vecImpact;
+		trace.flPlaneDist = m_flPlaneDist;
+		trace.vecPlaneNormal = m_vecPlaneNormal;
+		trace.pHit = pTarget->edict();
+		trace.iHitgroup = m_iHitgroup;
+
+		entvars_t *pevDamageAttacker = pAttacker ? pAttacker->pev : ( pShooter ? pShooter->pev : pev );
+		entvars_t *pevInflictor = pShooter ? pShooter->pev : pev;
+
+		ClearMultiDamage();
+		gMultiDamage.type = DMG_BULLET | DMG_NEVERGIB;
+		pTarget->TraceAttack( pevDamageAttacker, m_flDamage, m_vecDirection, &trace, m_bitsDamageType );
+
+		if( m_iEffects & DELAYED_HITSCAN_EFFECT_TEXTURE_SOUND )
+			TEXTURETYPE_PlaySound( &trace, m_vecSrc, m_vecEnd, m_iBulletType );
+
+		if( m_iEffects & DELAYED_HITSCAN_EFFECT_GUNSHOT_DECAL )
+			DecalGunshot( &trace, m_iBulletType );
+
+		if( ( m_iEffects & DELAYED_HITSCAN_EFFECT_GLASS_DECAL ) && pTarget->pev->rendermode != 0 )
+			UTIL_DecalTrace( &trace, DECAL_GLASSBREAK1 + RANDOM_LONG( 0, 2 ) );
+
+		ApplyMultiDamage( pevInflictor, pevDamageAttacker );
+	}
+
+	SetThink( NULL );
+	UTIL_Remove( this );
+}
+
+bool QueueDelayedHitscanImpact(
+	CBaseEntity *pShooter,
+	entvars_t *pevAttacker,
+	const Vector &vecSrc,
+	const Vector &vecEnd,
+	const Vector &vecDirection,
+	const TraceResult &trace,
+	int iBulletType,
+	float flDamage,
+	int bitsDamageType,
+	int iEffects )
+{
+	if( !HitscanImpactDelayEnabled() || trace.flFraction >= 1.0f )
+		return false;
+
+	// Entity allocation is a hard engine error. Preserve enough slots for map
+	// logic and fall back to the caller's immediate impact path under pressure.
+	if( NUMBER_OF_ENTITIES() >= gpGlobals->maxEntities - DELAYED_HITSCAN_EDICT_HEADROOM )
+		return false;
+
+	return CDelayedHitscanImpact::Create(
+		pShooter,
+		pevAttacker,
+		vecSrc,
+		vecEnd,
+		vecDirection,
+		trace,
+		iBulletType,
+		flDamage,
+		bitsDamageType,
+		iEffects ) != NULL;
+}
 
 static float BallisticBulletSize( void )
 {

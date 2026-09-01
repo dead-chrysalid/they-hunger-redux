@@ -119,7 +119,7 @@ void CSqueakGrenade::Spawn( void )
 	pev->movetype = MOVETYPE_BOUNCE;
 	pev->solid = SOLID_BBOX;
 
-	SET_MODEL( ENT( pev ), "models/w_squeak.mdl" );
+	SET_MODEL( ENT( pev ), "models/weapons/world/w_squeak.mdl" );
 	UTIL_SetSize( pev, Vector( -4.0f, -4.0f, 0.0f ), Vector( 4.0f, 4.0f, 8.0f ) );
 	UTIL_SetOrigin( pev, pev->origin );
 
@@ -151,7 +151,7 @@ void CSqueakGrenade::Spawn( void )
 
 void CSqueakGrenade::Precache( void )
 {
-	PRECACHE_MODEL( "models/w_squeak.mdl" );
+	PRECACHE_MODEL( "models/weapons/world/w_squeak.mdl" );
 	PRECACHE_SOUND( "squeek/sqk_blast1.wav" );
 	PRECACHE_SOUND( "common/bodysplat.wav" );
 	PRECACHE_SOUND( "squeek/sqk_die1.wav" );
@@ -428,7 +428,7 @@ void CSqueak::Spawn()
 void CSqueak::Precache( void )
 {
 	PRECACHE_MODEL( "models/w_sqknest.mdl" );
-	PRECACHE_MODEL( "models/v_squeak.mdl" );
+	PRECACHE_MODEL( "models/weapons/view/v_squeak.mdl" );
 	PRECACHE_MODEL( "models/p_squeak.mdl" );
 	PRECACHE_SOUND( "squeek/sqk_hunt2.wav" );
 	PRECACHE_SOUND( "squeek/sqk_hunt3.wav" );
@@ -466,7 +466,7 @@ BOOL CSqueak::Deploy()
 
 	m_pPlayer->m_iWeaponVolume = QUIET_GUN_VOLUME;
 
-	const BOOL result = DefaultDeploy( "models/v_squeak.mdl", "models/p_squeak.mdl", SQUEAK_UP, "squeak" );
+	const BOOL result = DefaultDeploy( "models/weapons/view/v_squeak.mdl", "models/p_squeak.mdl", SQUEAK_UP, "squeak" );
 #if WEAPONS_ANIMATION_TIMES_FIX
 	if ( result )
 	{

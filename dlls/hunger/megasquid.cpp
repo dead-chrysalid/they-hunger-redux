@@ -71,7 +71,7 @@ void CEinarMegasquid::Spawn()
 {
 	Precache();
 
-	SET_MODEL( ENT( pev ), "models/megasquid.mdl" );
+	SET_MODEL( ENT( pev ), "models/characters/enemies/megasquid.mdl" );
 	UTIL_SetSize( pev, Vector( -160, -160, 0 ), Vector( 160, 160, 256 ) );
 
 	pev->solid = SOLID_SLIDEBOX;
@@ -102,7 +102,7 @@ void CEinarMegasquid::Precache()
 {
 	CBullsquid::Precache();
 
-	PRECACHE_MODEL( "models/megasquid.mdl" );
+	PRECACHE_MODEL( "models/characters/enemies/megasquid.mdl" );
 }
 
 //=========================================================

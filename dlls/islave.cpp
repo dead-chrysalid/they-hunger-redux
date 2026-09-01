@@ -205,18 +205,18 @@ int CISlave::ISoundMask( void )
 
 void CISlave::Killed( entvars_t *pevAttacker, int iGib )
 {
-	const BOOL usesDefaultModel = pev->model && FStrEq( STRING( pev->model ), "models/islave.mdl" );
+	const BOOL usesDefaultModel = pev->model && FStrEq( STRING( pev->model ), "models/characters/enemies/islave.mdl" );
 	const BOOL headshotByPlayer = !HasMemory( bits_MEMORY_KILLED ) && usesDefaultModel &&
 		m_LastHitGroup == HITGROUP_HEAD && pevAttacker && ( pevAttacker->flags & FL_CLIENT );
 
 	if( headshotByPlayer )
 	{
 		const int skeletonSkin = pev->skin;
-		SET_MODEL( ENT( pev ), "models/skeleton_headless.mdl" );
+		SET_MODEL( ENT( pev ), "models/characters/enemies/skeleton_headless.mdl" );
 		pev->skin = skeletonSkin;
 
 		CGib *pHead = GetClassPtr( (CGib *)NULL );
-		pHead->Spawn( "models/skeleton_head.mdl" );
+		pHead->Spawn( "models/characters/enemies/skeleton_head.mdl" );
 		pHead->pev->origin = pev->origin + Vector( 0, 0, 48 );
 		pHead->pev->velocity = g_vecAttackDir * -180.0f;
 		pHead->pev->velocity.x += RANDOM_FLOAT( -60.0f, 60.0f );
@@ -314,7 +314,7 @@ void CISlave::HandleAnimEvent( MonsterEvent_t *pEvent )
 		case ISLAVE_AE_ZAP_POWERUP:
 		{
 			const BOOL suppressesChargeLight =
-				( pev->model && FStrEq( STRING( pev->model ), "models/islave.mdl" ) ) ||
+				( pev->model && FStrEq( STRING( pev->model ), "models/characters/enemies/islave.mdl" ) ) ||
 				FClassnameIs( pev, "monster_th_babykelly" );
 
 			// speed up attack when on hard
@@ -484,7 +484,7 @@ void CISlave::Spawn()
 {
 	Precache();
 
-	SET_MODEL( ENT( pev ), pev->model ? STRING( pev->model ) : "models/islave.mdl" );
+	SET_MODEL( ENT( pev ), pev->model ? STRING( pev->model ) : "models/characters/enemies/islave.mdl" );
 	UTIL_SetSize( pev, VEC_HUMAN_HULL_MIN, VEC_HUMAN_HULL_MAX );
 
 	pev->solid		= SOLID_SLIDEBOX;
@@ -507,12 +507,12 @@ void CISlave::Spawn()
 //=========================================================
 void CISlave::Precache()
 {
-	const char *modelName = pev->model ? STRING( pev->model ) : "models/islave.mdl";
+	const char *modelName = pev->model ? STRING( pev->model ) : "models/characters/enemies/islave.mdl";
 	PRECACHE_MODEL( modelName );
-	if( FStrEq( modelName, "models/islave.mdl" ) )
+	if( FStrEq( modelName, "models/characters/enemies/islave.mdl" ) )
 	{
-		PRECACHE_MODEL( "models/skeleton_headless.mdl" );
-		PRECACHE_MODEL( "models/skeleton_head.mdl" );
+		PRECACHE_MODEL( "models/characters/enemies/skeleton_headless.mdl" );
+		PRECACHE_MODEL( "models/characters/enemies/skeleton_head.mdl" );
 	}
 	PRECACHE_MODEL( LIGHTNING_BEAM_SPRITE );
 	PRECACHE_SOUND( "debris/zap1.wav" );
@@ -556,7 +556,7 @@ void CISlave::TraceAttack( entvars_t *pevAttacker, float flDamage, Vector vecDir
 {
 	if( bitsDamageType & DMG_SHOCK )
 		return;
-	if( pev->model && FStrEq( STRING( pev->model ), "models/skeleton_headless.mdl" ) &&
+	if( pev->model && FStrEq( STRING( pev->model ), "models/characters/enemies/skeleton_headless.mdl" ) &&
 		ptr->iHitgroup == HITGROUP_HEAD )
 	{
 		ptr->iHitgroup = HITGROUP_GENERIC;

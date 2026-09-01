@@ -185,12 +185,12 @@ class CItemSuit : public CItem
 	void Spawn( void )
 	{ 
 		Precache();
-		SET_MODEL( ENT( pev ), "models/w_suit.mdl" );
+		SET_MODEL( ENT( pev ), "models/items/w_suit.mdl" );
 		CItem::Spawn();
 	}
 	void Precache( void )
 	{
-		PRECACHE_MODEL( "models/w_suit.mdl" );
+		PRECACHE_MODEL( "models/items/w_suit.mdl" );
 	}
 	BOOL MyTouch( CBasePlayer *pPlayer )
 	{
@@ -223,12 +223,12 @@ class CItemBattery : public CItem
 	void Spawn( void )
 	{ 
 		Precache();
-		SET_MODEL( ENT( pev ), "models/w_battery.mdl" );
+		SET_MODEL( ENT( pev ), "models/items/w_battery.mdl" );
 		CItem::Spawn();
 	}
 	void Precache( void )
 	{
-		PRECACHE_MODEL( "models/w_battery.mdl" );
+		PRECACHE_MODEL( "models/items/w_battery.mdl" );
 		PRECACHE_SOUND( "items/gunpickup2.wav" );
 	}
 	BOOL MyTouch( CBasePlayer *pPlayer )
@@ -279,12 +279,12 @@ class CItemAntidote : public CItem
 	void Spawn( void )
 	{ 
 		Precache();
-		SET_MODEL( ENT( pev ), "models/w_antidote.mdl" );
+		SET_MODEL( ENT( pev ), "models/items/w_antidote.mdl" );
 		CItem::Spawn();
 	}
 	void Precache( void )
 	{
-		PRECACHE_MODEL( "models/w_antidote.mdl" );
+		PRECACHE_MODEL( "models/items/w_antidote.mdl" );
 	}
 	BOOL MyTouch( CBasePlayer *pPlayer )
 	{
@@ -323,12 +323,12 @@ class CItemLongJump : public CItem
 	void Spawn( void )
 	{ 
 		Precache();
-		SET_MODEL( ENT( pev ), "models/w_longjump.mdl" );
+		SET_MODEL( ENT( pev ), "models/items/w_longjump.mdl" );
 		CItem::Spawn();
 	}
 	void Precache( void )
 	{
-		PRECACHE_MODEL( "models/w_longjump.mdl" );
+		PRECACHE_MODEL( "models/items/w_longjump.mdl" );
 	}
 	BOOL MyTouch( CBasePlayer *pPlayer )
 	{

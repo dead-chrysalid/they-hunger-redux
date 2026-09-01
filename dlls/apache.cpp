@@ -70,6 +70,7 @@ void CApache::Spawn( void )
 	pev->takedamage = DAMAGE_AIM;
 	if( !pev->health )
 		pev->health = gSkillData.apacheHealth;
+	pev->max_health = pev->health;
 
 	m_flFieldOfView = -0.707f; // 270 degrees
 

@@ -21,8 +21,8 @@
 #include "player.h"
 #include "hud_effects_shared.h"
 
-#define SYRINGE_VIEW_MODEL "models/v_syringe.mdl"
-#define SYRINGE_WORLD_MODEL "models/w_syringe.mdl"
+#define SYRINGE_VIEW_MODEL "models/weapons/view/v_syringe.mdl"
+#define SYRINGE_WORLD_MODEL "models/weapons/world/w_syringe.mdl"
 
 #define SYRINGE_DRAW_INTERVAL ( 30.0f / 30.0f )
 #define SYRINGE_USE_INTERVAL 3.5f

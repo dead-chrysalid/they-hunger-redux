@@ -22,7 +22,7 @@
 #include "player.h"
 #include "gamerules.h"
 
-#define GLOCK_MODEL_DEFAULT	"models/w_9mmhandgun.mdl"
+#define GLOCK_MODEL_DEFAULT	"models/weapons/world/w_9mmhandgun.mdl"
 #define GLOCK_ADS_FOV		65
 #define GLOCK_ADS_SPEED_MULTIPLIER	0.5f
 #define GLOCK_ADS_BASE_SPEED_FALLBACK	210.0f
@@ -64,9 +64,9 @@ void CGlock::Spawn()
 
 void CGlock::Precache()
 {
-	PRECACHE_MODEL( "models/v_9mmhandgun.mdl" );
-	PRECACHE_MODEL( "models/w_9mmhandgun.mdl" );
-	PRECACHE_MODEL( "models/p_9mmhandgun.mdl" );
+	PRECACHE_MODEL( "models/weapons/view/v_9mmhandgun.mdl" );
+	PRECACHE_MODEL( "models/weapons/world/w_9mmhandgun.mdl" );
+	PRECACHE_MODEL( "models/weapons/player/p_9mmhandgun.mdl" );
 
 	m_iShell = PRECACHE_MODEL( "models/shell.mdl" );// brass shell
 
@@ -122,7 +122,7 @@ BOOL CGlock::Deploy()
 		}
 		m_fADSMoveSlowApplied = FALSE;
 	}
-	return DefaultDeploy( "models/v_9mmhandgun.mdl", "models/p_9mmhandgun.mdl", GLOCK_DRAW, "onehanded", UseDecrement(), pev->body );
+	return DefaultDeploy( "models/weapons/view/v_9mmhandgun.mdl", "models/weapons/player/p_9mmhandgun.mdl", GLOCK_DRAW, "onehanded", UseDecrement(), pev->body );
 }
 
 void CGlock::Holster( int skiplocal /*= 0*/ )
@@ -365,13 +365,13 @@ class CGlockAmmo : public CBasePlayerAmmo
 	void Spawn()
 	{ 
 		Precache();
-		SET_MODEL( ENT( pev ), "models/w_9mmclip.mdl" );
+		SET_MODEL( ENT( pev ), "models/weapons/ammo/w_9mmclip.mdl" );
 		CBasePlayerAmmo::Spawn();
 	}
 
 	void Precache()
 	{
-		PRECACHE_MODEL( "models/w_9mmclip.mdl" );
+		PRECACHE_MODEL( "models/weapons/ammo/w_9mmclip.mdl" );
 		PRECACHE_SOUND( "items/9mmclip1.wav" );
 	}
 

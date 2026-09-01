@@ -123,6 +123,9 @@ public:
 	float				m_flNextStaminaClientUpdate;
 	float				m_flNextInteractionUpdate;
 	BOOL				m_fInteractionPickupAuthorized;
+	float				m_flNextBossHealthUpdate;
+	int					m_iClientBossHealthKind;
+	int					m_iClientBossHealthValue;
 
 	int					m_afButtonLast;
 	int					m_afButtonPressed;
@@ -263,6 +266,7 @@ public:
 	BOOL ConsumeStamina( float flAmount, BOOL fRequireFullAmount = TRUE );
 	BOOL IsSprintRequested( void ) const;
 	void UpdateStamina( void );
+	void UpdateBossHealth( BOOL fForce );
 	void ResetStamina( void );
 	void SendStaminaUpdate( BOOL fForce = FALSE );
 	void UpdateInteractionCandidates( BOOL fForce = FALSE );
@@ -364,6 +368,7 @@ extern int gmsgKillEffect;
 extern int gmsgStamina;
 extern int gmsgInteraction;
 extern int gmsgPickupFx;
+extern int gmsgBossHealth;
 
 void SendPickupFx( CBasePlayer *pPlayer, PickupFxCategory category );
 extern BOOL gInitHUD;

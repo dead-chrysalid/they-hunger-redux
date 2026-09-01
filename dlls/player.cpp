@@ -36,6 +36,7 @@
 #include "game.h"
 #include "pm_shared.h"
 #include "hltv.h"
+#include "boss_health_shared.h"
 
 // #define DUCKFIX
 
@@ -193,6 +194,7 @@ int gmsgMeleeFX = 0;
 int gmsgKillEffect = 0;
 int gmsgStamina = 0;
 int gmsgInteraction = 0;
+int gmsgBossHealth = 0;
 
 void SendPickupFx( CBasePlayer *pPlayer, PickupFxCategory category )
 {
@@ -202,6 +204,104 @@ void SendPickupFx( CBasePlayer *pPlayer, PickupFxCategory category )
 	MESSAGE_BEGIN( MSG_ONE, gmsgPickupFx, NULL, pPlayer->pev );
 		WRITE_BYTE( category );
 	MESSAGE_END();
+}
+
+namespace
+{
+struct BossHealthMapSpec
+{
+	const char *targetName;
+	BossHealthKind kind;
+};
+
+BOOL GetBossHealthMapSpec( BossHealthMapSpec *spec )
+{
+	if( !spec )
+		return FALSE;
+
+	const char *mapName = STRING( gpGlobals->mapname );
+	if( !stricmp( mapName, "they45" ) )
+	{
+		spec->targetName = "apache";
+		spec->kind = BOSS_HEALTH_COPTER;
+		return TRUE;
+	}
+	if( !stricmp( mapName, "they54" ) )
+	{
+		spec->targetName = "franklin";
+		spec->kind = BOSS_HEALTH_FRANKLIN;
+		return TRUE;
+	}
+	if( !stricmp( mapName, "they55" ) )
+	{
+		spec->targetName = "sheriffs_chppr";
+		spec->kind = BOSS_HEALTH_SHERIFF;
+		return TRUE;
+	}
+
+	return FALSE;
+}
+}
+
+void CBasePlayer::UpdateBossHealth( BOOL fForce )
+{
+	if( !gmsgBossHealth )
+		return;
+	if( !fForce && gpGlobals->time < m_flNextBossHealthUpdate )
+		return;
+
+	m_flNextBossHealthUpdate = gpGlobals->time + 0.1f;
+	int kind = BOSS_HEALTH_NONE;
+	int healthValue = 0;
+	BossHealthMapSpec spec;
+	if( IsAlive() && GetBossHealthMapSpec( &spec ) )
+	{
+		CBaseEntity *boss = UTIL_FindEntityByTargetname( NULL, spec.targetName );
+		if( boss && boss->pev->health > 0.0f && boss->pev->takedamage != DAMAGE_NO )
+		{
+			BOOL active = TRUE;
+			CBaseMonster *monster = boss->MyMonsterPointer();
+			if( spec.kind == BOSS_HEALTH_FRANKLIN )
+			{
+				active = monster && ( monster->m_hEnemy != 0 ||
+					monster->m_MonsterState == MONSTERSTATE_COMBAT ||
+					boss->pev->health < boss->pev->max_health );
+			}
+			else
+			{
+				// The helicopter bosses wait with StartupUse installed until their
+				// encounter trigger fires. Avoid revealing them before that point.
+				active = boss->m_pfnUse == NULL;
+			}
+
+			if( active )
+			{
+				float maximum = boss->pev->max_health;
+				if( maximum <= 0.0f )
+				{
+					maximum = spec.kind == BOSS_HEALTH_SHERIFF
+						? gSkillData.apacheHealth * 2.0f : gSkillData.apacheHealth;
+				}
+				const float fraction = Q_max( 0.0f,
+					Q_min( boss->pev->health / Q_max( maximum, 1.0f ), 1.0f ) );
+				kind = spec.kind;
+				healthValue = Q_max( 1, Q_min( 255, (int)( fraction * 255.0f + 0.5f ) ) );
+			}
+		}
+	}
+
+	if( !fForce && kind == m_iClientBossHealthKind &&
+		healthValue == m_iClientBossHealthValue )
+	{
+		return;
+	}
+
+	MESSAGE_BEGIN( MSG_ONE, gmsgBossHealth, NULL, pev );
+		WRITE_BYTE( kind );
+		WRITE_BYTE( healthValue );
+	MESSAGE_END();
+	m_iClientBossHealthKind = kind;
+	m_iClientBossHealthValue = healthValue;
 }
 
 int gmsgStatusText = 0;
@@ -256,6 +356,7 @@ void LinkUserMessages( void )
 	gmsgKillEffect = REG_USER_MSG( "KillEffect", 1 );
 	gmsgStamina = REG_USER_MSG( "Stamina", 5 );
 	gmsgInteraction = REG_USER_MSG( "Interaction", -1 );
+	gmsgBossHealth = REG_USER_MSG( "BossHealth", BOSS_HEALTH_MESSAGE_SIZE );
 
 	gmsgStatusText = REG_USER_MSG( "StatusText", -1 );
 	gmsgStatusValue = REG_USER_MSG( "StatusValue", 3 );
@@ -500,6 +601,12 @@ static BOOL InteractionHasLineOfSight( CBasePlayer *player, CBaseEntity *entity 
 static void InsertInteractionCandidate( InteractionCandidateState *states, int *count,
 	CBaseEntity *entity, int kind, float distanceSquared )
 {
+	for( int i = 0; i < *count; ++i )
+	{
+		if( states[i].entity == entity )
+			return;
+	}
+
 	int insert = *count;
 	if( insert >= INTERACTION_MAX_CANDIDATES )
 	{
@@ -549,9 +656,12 @@ static CBaseEntity *BuildInteractionState( CBasePlayer *player,
 
 	CBaseEntity *best = NULL;
 	float bestScore = -99999.0f;
-	CBaseEntity *entity = NULL;
-	while( ( entity = UTIL_FindEntityInSphere( entity, player->pev->origin, searchRadius ) ) != NULL )
+	CBaseEntity *searchEntity = NULL;
+	while( ( searchEntity = UTIL_FindEntityInSphere( searchEntity, player->pev->origin, searchRadius ) ) != NULL )
 	{
+		CBaseEntity *entity = searchEntity->InteractionProxy( player );
+		if( !entity )
+			continue;
 		if( entity == player || ( entity->pev->effects & EF_NODRAW ) )
 			continue;
 		// Breakable and movable brushwork is scenery, not an interaction-highlight
@@ -572,6 +682,7 @@ static CBaseEntity *BuildInteractionState( CBasePlayer *player,
 		const int relationship = monster ? player->IRelationship( entity ) : R_NO;
 		const BOOL hostileEnemy = monster && relationship >= R_DL;
 		const BOOL friendlyNpc = monster && !entity->IsPlayer() && relationship == R_AL;
+		const BOOL talkNpc = monster && entity->IsTalkMonster();
 		int outlineKind = INTERACTION_NONE;
 		int useKind = INTERACTION_NONE;
 		if( hostileEnemy )
@@ -592,7 +703,10 @@ static CBaseEntity *BuildInteractionState( CBasePlayer *player,
 			{
 				useKind = INTERACTION_USE;
 			}
-			if( friendlyNpc )
+			// Talk monsters remain usable, but should never masquerade as item pickups.
+			if( talkNpc )
+				outlineKind = INTERACTION_NONE;
+			else if( friendlyNpc )
 				outlineKind = includeFriendlies ? INTERACTION_FRIENDLY : INTERACTION_NONE;
 			else
 				outlineKind = useKind;
@@ -696,7 +810,9 @@ void CBasePlayer::UpdateInteractionCandidates( BOOL fForce )
 	}
 	const int maximum = Q_max( 1, Q_min( (int)sv_interact_max_candidates.value,
 		INTERACTION_MAX_CANDIDATES ) );
-	const BOOL selectedOutlined = selected &&
+	// Selection drives the use prompt independently of the glow candidate list.
+	// Talk monsters remain usable, but should never receive an interaction outline.
+	const BOOL selectedOutlined = selected && !selected->IsTalkMonster() &&
 		( sv_interact_item_require_los.value <= 0.0f ||
 			InteractionHasLineOfSight( this, selected ) );
 	int sendCount = selectedOutlined ? 1 : 0;
@@ -1280,7 +1396,7 @@ void CBasePlayer::PackDeadPlayerItems( void )
 			if( rgpPackWeapons[iPW]->m_iId == WEAPON_CHAINSAW )
 			{
 				pWeaponBox->PackWeapon( rgpPackWeapons[iPW] );
-				SET_MODEL( pWeaponBox->edict(), "models/w_chainsaw.mdl" );
+				SET_MODEL( pWeaponBox->edict(), "models/weapons/world/w_chainsaw.mdl" );
 				pWeaponBox->pev->velocity = g_vecZero;
 				pWeaponBox->pev->renderfx = kRenderFxGlowShell;
 				pWeaponBox->pev->renderamt = 25;
@@ -3526,6 +3642,9 @@ void CBasePlayer::Spawn( void )
 	ResetStamina();
 	m_flNextInteractionUpdate = 0.0f;
 	m_fInteractionPickupAuthorized = FALSE;
+	m_flNextBossHealthUpdate = 0.0f;
+	m_iClientBossHealthKind = -1;
+	m_iClientBossHealthValue = -1;
 
 	// reset all ammo values to 0
 	for( int i = 0; i < MAX_AMMO_SLOTS; i++ )
@@ -3635,6 +3754,9 @@ int CBasePlayer::Restore( CRestore &restore )
 	}
 	m_flNextInteractionUpdate = 0.0f;
 	m_fInteractionPickupAuthorized = FALSE;
+	m_flNextBossHealthUpdate = 0.0f;
+	m_iClientBossHealthKind = -1;
+	m_iClientBossHealthValue = -1;
 
 	SAVERESTOREDATA *pSaveData = (SAVERESTOREDATA *)gpGlobals->pSaveData;
 	// landmark isn't present.
@@ -4062,6 +4184,9 @@ void CBasePlayer::ForceClientDllUpdate( void )
 	m_flNextStaminaClientUpdate = 0.0f;
 	m_flNextInteractionUpdate = 0.0f;
 	m_fInteractionPickupAuthorized = FALSE;
+	m_flNextBossHealthUpdate = 0.0f;
+	m_iClientBossHealthKind = -1;
+	m_iClientBossHealthValue = -1;
 	memset( m_rgAmmoLast, 0, sizeof( m_rgAmmoLast )); // a1ba: Force update AmmoX
 
 
@@ -4636,6 +4761,7 @@ reflecting all of the HUD state info.
 void CBasePlayer::UpdateClientData( void )
 {
 	const BOOL fForceStamina = m_fInitHUD || m_iClientStamina < 0;
+	const BOOL fForceBossHealth = m_fInitHUD || m_iClientBossHealthKind < 0;
 
 	if( m_fInitHUD )
 	{
@@ -4679,6 +4805,7 @@ void CBasePlayer::UpdateClientData( void )
 	}
 
 	SendStaminaUpdate( fForceStamina );
+	UpdateBossHealth( fForceBossHealth );
 
 	if( m_iHideHUD != m_iClientHideHUD )
 	{

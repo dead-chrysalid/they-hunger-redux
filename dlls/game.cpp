@@ -53,6 +53,12 @@ cvar_t sv_bullet_gravity = { "sv_bullet_gravity", "0.5", FCVAR_SERVER | FCVAR_AR
 cvar_t sv_bullet_size = { "sv_bullet_size", "4", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_bullet_aim_mode = { "sv_bullet_aim_mode", "1", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_bullet_zero_distance = { "sv_bullet_zero_distance", "1024", FCVAR_SERVER | FCVAR_ARCHIVE };
+static cvar_t sv_hitscan_impact_delay_storage = { "sv_hitscan_impact_delay", "1", FCVAR_SERVER | FCVAR_ARCHIVE };
+static cvar_t sv_hitscan_impact_delay_min_storage = { "sv_hitscan_impact_delay_min", "0.02", FCVAR_SERVER | FCVAR_ARCHIVE };
+static cvar_t sv_hitscan_impact_delay_max_storage = { "sv_hitscan_impact_delay_max", "0.06", FCVAR_SERVER | FCVAR_ARCHIVE };
+cvar_t *sv_hitscan_impact_delay = &sv_hitscan_impact_delay_storage;
+cvar_t *sv_hitscan_impact_delay_min = &sv_hitscan_impact_delay_min_storage;
+cvar_t *sv_hitscan_impact_delay_max = &sv_hitscan_impact_delay_max_storage;
 cvar_t sv_stamina_enabled = { "sv_stamina_enabled", "1", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_stamina_max = { "sv_stamina_max", "1000", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_stamina_regen_rate = { "sv_stamina_regen_rate", "100", FCVAR_SERVER | FCVAR_ARCHIVE };
@@ -550,6 +556,18 @@ void GameDLLInit( void )
 	CVAR_REGISTER( &sv_bullet_size );
 	CVAR_REGISTER( &sv_bullet_aim_mode );
 	CVAR_REGISTER( &sv_bullet_zero_distance );
+	if( cvar_t *existing = CVAR_GET_POINTER( sv_hitscan_impact_delay_storage.name ) )
+		sv_hitscan_impact_delay = existing;
+	else
+		CVAR_REGISTER( &sv_hitscan_impact_delay_storage );
+	if( cvar_t *existing = CVAR_GET_POINTER( sv_hitscan_impact_delay_min_storage.name ) )
+		sv_hitscan_impact_delay_min = existing;
+	else
+		CVAR_REGISTER( &sv_hitscan_impact_delay_min_storage );
+	if( cvar_t *existing = CVAR_GET_POINTER( sv_hitscan_impact_delay_max_storage.name ) )
+		sv_hitscan_impact_delay_max = existing;
+	else
+		CVAR_REGISTER( &sv_hitscan_impact_delay_max_storage );
 	CVAR_REGISTER( &sv_stamina_enabled );
 	CVAR_REGISTER( &sv_stamina_max );
 	CVAR_REGISTER( &sv_stamina_regen_rate );

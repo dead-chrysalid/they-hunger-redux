@@ -40,7 +40,7 @@ enum
 
 int iAgruntMuzzleFlash;
 
-#define ZORK_MODEL "models/agrunt.mdl"
+#define ZORK_MODEL "models/characters/enemies/agrunt.mdl"
 #define ZORK_BODY_NORMAL 0
 #define ZORK_BODY_HURT_HEART 1
 #define ZORK_BODY_HURT_EMPTY 2

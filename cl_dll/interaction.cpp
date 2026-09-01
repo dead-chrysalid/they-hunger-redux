@@ -221,7 +221,6 @@ int CHudInteraction::MsgFunc_Interaction( const char *pszName, int iSize, void *
 	Candidate candidates[INTERACTION_MAX_CANDIDATES];
 	memset( candidates, 0, sizeof( candidates ) );
 	bool payloadValid = true;
-	bool selectedFound = selectedEntity <= 0;
 	const int count = candidateCount;
 	for( int i = 0; i < count; ++i )
 	{
@@ -231,11 +230,9 @@ int CHudInteraction::MsgFunc_Interaction( const char *pszName, int iSize, void *
 			payloadValid = false;
 		candidates[i].entityIndex = entityIndex;
 		candidates[i].kind = kind;
-		if( entityIndex == selectedEntity && kind == selectedKind )
-			selectedFound = true;
 	}
 	if( selectedEntity > 0 &&
-		( selectedKind <= INTERACTION_NONE || selectedKind >= INTERACTION_ENEMY || !selectedFound ) )
+		( selectedKind <= INTERACTION_NONE || selectedKind >= INTERACTION_ENEMY ) )
 		payloadValid = false;
 	if( !payloadValid )
 	{
@@ -272,7 +269,17 @@ int CHudInteraction::MsgFunc_Interaction( const char *pszName, int iSize, void *
 void CHudInteraction::PublishGlowBridge( void )
 {
 	const int safeCount = Q_max( 0, Q_min( m_iCandidateCount, INTERACTION_MAX_CANDIDATES ) );
-	gEngfuncs.Cvar_SetValue( g_InteractionGlowSelectedName, (float)m_iSelectedEntity );
+	int outlinedSelectedEntity = 0;
+	for( int i = 0; i < safeCount; ++i )
+	{
+		if( m_Candidates[i].entityIndex == m_iSelectedEntity &&
+			m_Candidates[i].kind == m_iSelectedKind )
+		{
+			outlinedSelectedEntity = m_iSelectedEntity;
+			break;
+		}
+	}
+	gEngfuncs.Cvar_SetValue( g_InteractionGlowSelectedName, (float)outlinedSelectedEntity );
 	gEngfuncs.Cvar_SetValue( g_InteractionGlowCountName, (float)safeCount );
 	gEngfuncs.Cvar_SetValue( g_InteractionGlowItemFullDistanceName,
 		(float)m_iItemGlowFullDistance );

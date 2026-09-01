@@ -66,7 +66,7 @@ void CGauss::Spawn()
 {
 	Precache();
 	m_iId = WEAPON_GAUSS;
-	SET_MODEL( ENT( pev ), "models/w_gauss.mdl" );
+	SET_MODEL( ENT( pev ), "models/weapons/world/w_gauss.mdl" );
 
 	m_iDefaultAmmo = GAUSS_DEFAULT_GIVE;
 
@@ -75,8 +75,8 @@ void CGauss::Spawn()
 
 void CGauss::Precache( void )
 {
-	PRECACHE_MODEL( "models/w_gauss.mdl" );
-	PRECACHE_MODEL( "models/v_gauss.mdl" );
+	PRECACHE_MODEL( "models/weapons/world/w_gauss.mdl" );
+	PRECACHE_MODEL( "models/weapons/view/v_gauss.mdl" );
 	PRECACHE_MODEL( "models/p_gauss.mdl" );
 
 	PRECACHE_SOUND( "items/9mmclip1.wav" );
@@ -127,7 +127,7 @@ int CGauss::GetItemInfo( ItemInfo *p )
 BOOL CGauss::Deploy()
 {
 	m_pPlayer->m_flPlayAftershock = 0.0;
-	return DefaultDeploy( "models/v_gauss.mdl", "models/p_gauss.mdl", GAUSS_DRAW, "gauss" );
+	return DefaultDeploy( "models/weapons/view/v_gauss.mdl", "models/p_gauss.mdl", GAUSS_DRAW, "gauss" );
 }
 
 void CGauss::Holster( int skiplocal /* = 0 */ )
@@ -609,12 +609,12 @@ class CGaussAmmo : public CBasePlayerAmmo
 	void Spawn( void )
 	{ 
 		Precache();
-		SET_MODEL( ENT( pev ), "models/w_gaussammo.mdl" );
+		SET_MODEL( ENT( pev ), "models/weapons/ammo/w_gaussammo.mdl" );
 		CBasePlayerAmmo::Spawn();
 	}
 	void Precache( void )
 	{
-		PRECACHE_MODEL( "models/w_gaussammo.mdl" );
+		PRECACHE_MODEL( "models/weapons/ammo/w_gaussammo.mdl" );
 		PRECACHE_SOUND( "items/9mmclip1.wav" );
 	}
 	BOOL AddAmmo( CBaseEntity *pOther ) 

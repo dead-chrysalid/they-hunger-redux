@@ -16,6 +16,12 @@ the server-owned ballistic projectile. Each physical round or pellet is its own
 visible projectile entity, avoiding a duplicate instant tracer and premature
 impact effect.
 
+With physical bullets disabled, the ray and tracer still happen in the firing
+event. Damage, blood, hit feedback, material sound, decal, particles, and impact
+flash use the stored trace after the configured `sv_hitscan_impact_delay_min` to
+`sv_hitscan_impact_delay_max` travel time. No arrival-time retrace can redirect a
+shot that was already logically resolved.
+
 ## Start and end points
 
 The event fire functions call `EV_GetGunPosition(args, vecSrc, origin)` before
@@ -66,15 +72,15 @@ Each row is keyed by viewmodel path and applies an offset from attachment 0 in
 local view axes:
 
 ```cpp
-{ "models/v_9mmAR.mdl",      forward, right, up }, // MP5
-{ "models/v_9mmhandgun.mdl", forward, right, up }, // Glock
-{ "models/v_ap9.mdl",        forward, right, up }, // AP9
-{ "models/v_357.mdl",        forward, right, up }, // Python
-{ "models/v_taurus.mdl",     forward, right, up }, // Taurus
-{ "models/v_shotgun.mdl",    forward, right, up }, // Shotgun
-{ "models/v_hkg36.mdl",      forward, right, up }, // Sniper
-{ "models/v_mosin.mdl",      forward, right, up }, // TFC Sniper
-{ "models/v_tfac.mdl",       forward, right, up }, // Chaingun
+{ "models/weapons/view/v_9mmar.mdl",      forward, right, up }, // MP5
+{ "models/weapons/view/v_9mmhandgun.mdl", forward, right, up }, // Glock
+{ "models/weapons/view/v_ap9.mdl",        forward, right, up }, // AP9
+{ "models/weapons/view/v_357.mdl",        forward, right, up }, // Python
+{ "models/weapons/view/v_taurus.mdl",     forward, right, up }, // Taurus
+{ "models/weapons/view/v_shotgun.mdl",    forward, right, up }, // Shotgun
+{ "models/weapons/view/v_hkg36.mdl",      forward, right, up }, // Sniper
+{ "models/weapons/view/v_mosin.mdl",      forward, right, up }, // TFC Sniper
+{ "models/weapons/view/v_tfac.mdl",       forward, right, up }, // Chaingun
 ```
 
 Positive `forward` moves the tracer start farther down the barrel, positive

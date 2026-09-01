@@ -96,7 +96,7 @@ void CWeaponEinarSniper::Spawn()
 {
 	Precache();
 	m_iId = WEAPON_SNIPER;
-	SET_MODEL( ENT( pev ), "models/w_hkg36.mdl" );
+	SET_MODEL( ENT( pev ), "models/weapons/world/w_hkg36.mdl" );
 
 	m_fInADS = FALSE;
 	m_fADSMoveSlowApplied = FALSE;
@@ -111,9 +111,9 @@ void CWeaponEinarSniper::Spawn()
 
 void CWeaponEinarSniper::Precache()
 {
-	PRECACHE_MODEL( "models/v_hkg36.mdl" );
-	PRECACHE_MODEL( "models/w_hkg36.mdl" );
-	PRECACHE_MODEL( "models/p_hkg36.mdl" );
+	PRECACHE_MODEL( "models/weapons/view/v_hkg36.mdl" );
+	PRECACHE_MODEL( "models/weapons/world/w_hkg36.mdl" );
+	PRECACHE_MODEL( "models/weapons/player/p_hkg36.mdl" );
 
 	PRECACHE_SOUND( "items/9mmclip1.wav" );
 	PRECACHE_SOUND( "weapons/sniper.wav" );
@@ -141,7 +141,7 @@ BOOL CWeaponEinarSniper::Deploy()
 		}
 		m_fADSMoveSlowApplied = FALSE;
 	}
-	return DefaultDeploy( "models/v_hkg36.mdl", "models/p_hkg36.mdl", SNIPER_DRAW, "bow" );
+	return DefaultDeploy( "models/weapons/view/v_hkg36.mdl", "models/weapons/player/p_hkg36.mdl", SNIPER_DRAW, "bow" );
 }
 
 void CWeaponEinarSniper::SecondaryAttack()
@@ -347,12 +347,12 @@ class CSniperAmmo : public CBasePlayerAmmo
 	{
 		Precache();
 		pev->classname = MAKE_STRING( "ammo_th_sniper" );
-		SET_MODEL( ENT( pev ), "models/w_antidote.mdl" );
+		SET_MODEL( ENT( pev ), "models/items/w_antidote.mdl" );
 		CBasePlayerAmmo::Spawn();
 	}
 	void Precache()
 	{
-		PRECACHE_MODEL( "models/w_antidote.mdl" );
+		PRECACHE_MODEL( "models/items/w_antidote.mdl" );
 		PRECACHE_SOUND( "items/9mmclip1.wav" );
 	}
 	BOOL AddAmmo( CBaseEntity *pOther )
