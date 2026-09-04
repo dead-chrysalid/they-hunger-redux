@@ -687,7 +687,10 @@ void CBarney::Killed( entvars_t *pevAttacker, int iGib )
 
 		GetAttachment( 0, vecGunPos, vecGunAngles );
 
-		DropItem( "weapon_9mmhandgun", vecGunPos, vecGunAngles );
+		CBasePlayerWeapon *pDroppedPistol = dynamic_cast<CBasePlayerWeapon *>(
+			DropItem( "weapon_9mmhandgun", vecGunPos, vecGunAngles ) );
+		if( pDroppedPistol && FBitSet( pev->spawnflags, SF_MONSTER_ZOMBIECOP ) )
+			pDroppedPistol->m_iDefaultAmmo = 4;
 	}
 
 	if( headshotZombieCop )

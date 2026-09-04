@@ -217,7 +217,7 @@ void CAGrunt::TraceAttack( entvars_t *pevAttacker, float flDamage, Vector vecDir
 
 int CAGrunt::TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, float flDamage, int bitsDamageType )
 {
-	float flHurtFraction = sv_zork_hurt_fraction.value;
+	float flHurtFraction = sv_zork_heart_expose_fraction.value;
 	if( flHurtFraction < 0.05f )
 		flHurtFraction = 0.05f;
 	else if( flHurtFraction > 0.95f )
@@ -658,8 +658,7 @@ void CAGrunt::Spawn()
 	pev->effects = 0;
 	if( !pev->health )
 	{
-		const float flHealthScale = sv_zork_health_scale.value > 0.0f ? sv_zork_health_scale.value : 1.0f;
-		pev->health = gSkillData.agruntHealth * flHealthScale;
+		pev->health = gSkillData.agruntHealth;
 	}
 	pev->max_health = pev->health;
 	m_flFieldOfView = 0.2f;// indicates the width of this monster's forward view cone ( as a dotproduct result )

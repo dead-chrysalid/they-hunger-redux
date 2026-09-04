@@ -78,7 +78,7 @@ void CEinarMegasquid::Spawn()
 	pev->movetype = MOVETYPE_STEP;
 	m_bloodColor = BLOOD_COLOR_RED;
 	pev->effects = 0;
-	pev->health = gSkillData.bullsquidHealth * 10;
+	pev->health = GetSkillCvar( "sk_th_megasquid_health" );
 	m_flFieldOfView = 0.2;// indicates the width of this monster's forward view cone ( as a dotproduct result )
 	m_MonsterState = MONSTERSTATE_NONE;
 

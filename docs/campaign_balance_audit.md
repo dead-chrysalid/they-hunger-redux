@@ -1,6 +1,6 @@
 # Campaign combat-economy audit
 
-Generated from the entity lumps of the shipped campaign BSPs. Counts are static design exposure, not a claim that every optional enemy or pickup is encountered. `Ammo` is shown as `type×packs/rounds`. Finite monster-maker output is included in `Enemies`; infinite makers are listed separately and excluded from totals. `Drops` are deterministic loot from hostile soldiers/zombie cops if killed. Normal Barney drops are tracked separately because killing or losing allies is not assumed.
+Generated from the entity lumps of the shipped campaign BSPs before the balance implementation. Counts are static design exposure, not a claim that every optional enemy or pickup is encountered. `Ammo` is shown as `type×packs/rounds` using the pre-balance pack sizes, so the table remains a record of the placement audit rather than a live inventory projection. Finite monster-maker output is included in `Enemies`; infinite makers are listed separately and excluded from totals. `Drops` are deterministic loot from hostile soldiers/zombie cops if killed. Normal Barney drops are tracked separately because killing or losing allies is not assumed.
 
 ## Per-map inventory
 
@@ -102,7 +102,7 @@ Generated from the entity lumps of the shipped campaign BSPs. Counts are static 
 - There are 89 adrenaline pickups, but only two campaign grenades in episode 3 and no Evil Rat pickups. Scout/Tesla progression is not connected at all: the maps contain no Scout or Tesla weapon pickup and no bolt or battery pack. Pack-size tuning cannot fix a zero-placement ammo economy.
 - Thirty map entities carry explicit health overrides, including late zombies at 80–160 HP and scripted Apaches at 40–50 HP. Preserve these on the first pass; changing the global skill values will not affect them.
 
-## Proposed baseline
+## Implemented baseline
 
 Treat medium difficulty as the authored baseline. Use 0.8× HP on easy and 1.25× on hard after rounding to useful breakpoints. Keep the 3× monster head multiplier. Most importantly, remove the hidden `ROSTER_DAMAGE_SCALE` division and store actual gameplay damage in the roster; the current raw values being three times their delivered damage makes balancing unnecessarily error-prone.
 
@@ -119,7 +119,7 @@ Treat medium difficulty as the authored baseline. Use 0.8× HP on easy and 1.25�
 | Zombie | 50 | 55 | Three knife hits with the zombie bonus; three handgun headshots. |
 | Human soldier | 50 | 65 | One AWP body shot; two M4 headshots plus a graze. |
 | Bullsquid | 40 | 70 | A durable mid-tier threat instead of a pistol-speed kill. |
-| Alien grunt | 90 | 110 | Sustained rifle/shotgun target; strong weapons retain value. |
+| Zork (alien grunt classname) | 450 effective | 2,200 | Phase-driven target. At the 90% threshold, roughly 220 body damage exposes the heart; heart hits retain the 10× multiplier. |
 | Ichthyosaur | 150 | 180 | Keeps underwater encounters threatening. |
 | Apache (default) | 250 | 300 | Small increase; retain the 40/50 HP scripted overrides initially. |
 | Hand | 20 (derived) | 24 explicit | Decouple from headcrab tuning. |
@@ -156,13 +156,13 @@ The custom enemies should receive their own skill cvars rather than multiplying 
 
 - Adrenaline: reduce 35 HP to **30 HP**. With 89 fixed pickups this leaves recovery generous enough for action-heavy play, while a single item no longer erases most of a bad exchange.
 - Map weapon starting ammo: Beretta 15, Deagle 7, Uzi 30, Fiveseven 20, M4A1 30, Mossberg 8, AWP 5, G3SG1 10, Scout 5, Tesla 4, M60 50, Chainsaw 25 fuel.
-- Enemy weapon drops need a separate ammo payload from map pickups: zombie-cop Beretta **6×9mm**, rifle soldier **12×5.56mm**, shotgun soldier **4 shells**. This reduces episode 1 cop-drop exposure from 1,650 to 330 rounds and episode 3 soldier-drop exposure from 3,060 to roughly 700 rounds without removing the satisfaction of looting enemies.
+- Enemy weapon drops use a separate ammo payload from map pickups: zombie-cop Beretta **4×9mm**, rifle soldier **12×5.56mm**, shotgun soldier **4 shells**. This reduces episode 1 cop-drop exposure from 1,650 to 220 rounds and episode 3 soldier-drop exposure from 3,060 to roughly 700 rounds without removing the satisfaction of looting enemies.
 
 | Existing map entity | New ammo | Current | Proposed |
 |---|---|---:|---:|
-| `ammo_9mmclip`, `ammo_glockclip` | 9mm | 20 | 15 |
+| `ammo_9mmclip`, `ammo_glockclip` | 9mm | 20 | 12 |
 | `ammo_9mmbox` | 9mm | 50 | 30 |
-| `ammo_th_ap9` | 9mm | 30 | 20 |
+| `ammo_th_ap9` | 9mm | 30 | 24 |
 | `ammo_357` | .50 AE | 7 | 4 |
 | `ammo_th_taurus`, `ammo_nails` | 5.7×28mm | 20 | 15 |
 | `ammo_9mmAR`, `ammo_mp5clip` | 5.56×45mm | 30 | 20 |
@@ -171,7 +171,7 @@ The custom enemies should receive their own skill cvars rather than multiplying 
 | `ammo_th_sniper` | .308 Winchester | 5 | 3 |
 | `ammo_crossbow` | Bolt | 5 | 5 |
 | `ammo_gaussclip` | Battery | 6 | 4 |
-| `ammo_chainsawfuel` | Fuel | 20 | 15 |
+| `ammo_chainsawfuel` | Fuel | 20 | 20 |
 
 ## Placement corrections required before tuning by feel
 
@@ -181,5 +181,5 @@ The custom enemies should receive their own skill cvars rather than multiplying 
 - Add the first Tesla plus a small battery supply in the late army phase, around `they49`–`they51`; add the first M60 no earlier than its existing `they48` placement. The Scout likewise needs one deliberate acquisition and bolt packs before its balance can be judged.
 - Grenades and Evil Rats need placement work independently of ammo tuning: episode 3 currently has only two grenades and no Rat pickups.
 
-This is a paper baseline, not a final difficulty claim. The next useful pass is to implement these values behind centralized balance cvars, then have you play one opening, one midgame, and one late-army checkpoint from each episode before adjusting further.
+This is now the coded baseline, not a final difficulty claim. The next useful pass is for you to play one opening, one midgame, and one late-army checkpoint from each episode before adjusting further.
 

@@ -807,6 +807,18 @@ void W_Precache( void )
 
 	// Compatibility ammo pickups remapped to the new shared pools.
 	UTIL_PrecacheOther( "ammo_9mmclip" );
+	UTIL_PrecacheOther( "ammo_9mm" );
+	UTIL_PrecacheOther( "ammo_9mm_uzi" );
+	UTIL_PrecacheOther( "ammo_9mm_box" );
+	UTIL_PrecacheOther( "ammo_50ae" );
+	UTIL_PrecacheOther( "ammo_57x28mm" );
+	UTIL_PrecacheOther( "ammo_556x45mm" );
+	UTIL_PrecacheOther( "ammo_556x45mm_marksman" );
+	UTIL_PrecacheOther( "ammo_12ga" );
+	UTIL_PrecacheOther( "ammo_308win" );
+	UTIL_PrecacheOther( "ammo_bolt" );
+	UTIL_PrecacheOther( "ammo_battery" );
+	UTIL_PrecacheOther( "ammo_fuel" );
 	UTIL_PrecacheOther( "ammo_9mmAR" );
 	UTIL_PrecacheOther( "ammo_9mmbox" );
 	UTIL_PrecacheOther( "ammo_th_ap9" );

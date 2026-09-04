@@ -18,7 +18,6 @@
 
 namespace
 {
-const float ROSTER_DAMAGE_SCALE = 1.0f / 3.0f;
 enum RosterKind
 {
 	ROSTER_MELEE,
@@ -81,66 +80,66 @@ struct RosterWeaponDef
 static const RosterWeaponDef g_Roster[] =
 {
 	{ "weapon_umbrella", WEAPON_UMBRELLA, 0, 0, ROSTER_MELEE, NULL, -1, WEAPON_NOCLIP, 0, 5,
-		28, 0.50f, 1, 0, BULLET_NONE,
+		10, 0.50f, 1, 0, BULLET_NONE,
 		"models/weapons/view/v_umbrella.mdl", "models/weapons/world/w_umbrella.mdl", "models/weapons/player/p_crowbar.mdl",
 		"weapons/cbar_miss1.wav", NULL, NULL, 0, 1, 2, -1, -1, 0, 3, -1, -1, -1, -1, -1, -1, -1 },
 	{ "weapon_valvebat", WEAPON_VALVEBAT, 0, 1, ROSTER_MELEE, NULL, -1, WEAPON_NOCLIP, 0, 8,
-		38, 0.65f, 1, 0, BULLET_NONE,
+		14, 0.65f, 1, 0, BULLET_NONE,
 		"models/weapons/view/v_valvebat.mdl", "models/weapons/world/w_valvebat.mdl", "models/weapons/player/p_shovel.mdl",
 		"weapons/valvebat/hzknife_slash1.wav", NULL, NULL, 0, 1, 2, -1, -1, 0, 3, -1, -1, -1, -1, -1, -1, -1 },
 	{ "weapon_knife", WEAPON_KNIFE, 0, 2, ROSTER_MELEE, NULL, -1, WEAPON_NOCLIP, 0, 10,
-		24, 0.28f, 1, 0, BULLET_NONE,
+		8, 0.28f, 1, 0, BULLET_NONE,
 		"models/weapons/view/v_knife.mdl", "models/weapons/world/w_knife.mdl", "models/weapons/player/p_crowbar.mdl",
 		"weapons/knife/hzknife_slash1.wav", NULL, NULL, 0, 1, 2, -1, -1, 0, 3, -1, -1, -1, -1, -1, -1, -1 },
 	{ "weapon_chainsaw", WEAPON_CHAINSAW, 0, 3, ROSTER_CHAINSAW, "FUEL", 100, WEAPON_NOCLIP, 25, 12,
-		46, 0.10f, 1, 0, BULLET_NONE,
+		8, 0.10f, 1, 0, BULLET_NONE,
 		"models/weapons/view/v_chainsaw.mdl", "models/weapons/world/w_chainsaw.mdl", "models/weapons/player/p_crowbar.mdl",
 		"weapons/chainsaw/chainsaw_attack1_loop.wav", NULL, "weapons/chainsaw/chainsaw_reload.wav", 0, 4, 1, -1, -1, 0, 1, -1, -1, -1, 11, -1, -1, -1 },
 
-	{ "weapon_beretta", WEAPON_BERETTA, 1, 0, ROSTER_GUN, "9MM", 150, 15, 30, 15,
-		19, 0.22f, 1, 0.014f, BULLET_PLAYER_9MM,
+	{ "weapon_beretta", WEAPON_BERETTA, 1, 0, ROSTER_GUN, "9MM", 150, 15, 15, 15,
+		7, 0.22f, 1, 0.014f, BULLET_PLAYER_9MM,
 		"models/weapons/view/v_beretta.mdl", "models/weapons/world/w_beretta.mdl", "models/weapons/player/p_9mmhandgun.mdl",
 		"weapons/beretta/usp_unsil-1.wav", "weapons/beretta/usp1.wav", "weapons/beretta/magin.wav", 0, 1, 1, 13, 2, 1.75f, 3, 11, 10, 12, -1, -1, 4, 9 },
-	{ "weapon_deagle", WEAPON_DEAGLE, 1, 1, ROSTER_GUN, ".50 ACTION EXPRESS", 35, 7, 14, 18,
-		48, 0.42f, 1, 0.012f, BULLET_PLAYER_357,
+	{ "weapon_deagle", WEAPON_DEAGLE, 1, 1, ROSTER_GUN, ".50 ACTION EXPRESS", 35, 7, 7, 18,
+		20, 0.42f, 1, 0.012f, BULLET_PLAYER_357,
 		"models/weapons/view/v_deagle.mdl", "models/weapons/world/w_deagle.mdl", "models/weapons/player/p_taurus.mdl",
 		"weapons/deagle/deagle-1.wav", NULL, "weapons/deagle/de_clipin.wav", 0, 1, 1, 5, 3, 2.25f, 4, 7, 8, 9, 14, 2, -1, -1 },
-	{ "weapon_uzi", WEAPON_UZI, 1, 2, ROSTER_GUN, "9MM", 150, 30, 60, 16,
-		16, 0.075f, 1, 0.016f, BULLET_PLAYER_9MM,
+	{ "weapon_uzi", WEAPON_UZI, 1, 2, ROSTER_GUN, "9MM", 150, 30, 30, 16,
+		5, 0.075f, 1, 0.016f, BULLET_PLAYER_9MM,
 		"models/weapons/view/v_uzi.mdl", "models/weapons/world/w_uzi.mdl", "models/weapons/player/p_ap9.mdl",
 		"weapons/uzi/tmp-1.wav", NULL, "weapons/uzi/magin.wav", 0, 3, 3, 6, 1, 2.2f, 2, 8, 9, 7, -1, -1, -1, -1 },
-	{ "weapon_fiveseven", WEAPON_FIVESEVEN, 1, 3, ROSTER_GUN, "5.7 X 28MM", 100, 20, 40, 16,
-		25, 0.24f, 1, 0.018f, BULLET_PLAYER_9MM,
+	{ "weapon_fiveseven", WEAPON_FIVESEVEN, 1, 3, ROSTER_GUN, "5.7 X 28MM", 100, 20, 20, 16,
+		9, 0.24f, 1, 0.018f, BULLET_PLAYER_9MM,
 		"models/weapons/view/v_fiveseven.mdl", "models/weapons/world/w_fiveseven.mdl", "models/weapons/player/p_taurus.mdl",
 		"weapons/fiveseven/fiveseven-1.wav", NULL, "weapons/fiveseven/MagIn.wav", 0, 1, 2, 4, 5, 2.1f, 6, 7, 8, 9, -1, 3, -1, -1 },
 
-	{ "weapon_m4a1", WEAPON_M4A1, 2, 0, ROSTER_GUN, "5.56 X 45MM", 180, 30, 60, 20,
-		27, 0.10f, 1, 0.014f, BULLET_PLAYER_MP5,
+	{ "weapon_m4a1", WEAPON_M4A1, 2, 0, ROSTER_GUN, "5.56 X 45MM", 180, 30, 30, 20,
+		10, 0.10f, 1, 0.014f, BULLET_PLAYER_MP5,
 		"models/weapons/view/v_m4a1.mdl", "models/weapons/world/w_m4a1.mdl", "models/weapons/player/p_9mmar.mdl",
 		"weapons/m4a1/m4a1_unsil-1.wav", "weapons/m4a1/m4a1-1.wav", "weapons/m4a1/magin.wav", 0, 1, 3, 14, 4, 2.35f, 5, 15, 16, 17, -1, -1, 6, 13 },
-	{ "weapon_mossberg", WEAPON_MOSSBERG, 2, 1, ROSTER_SHOTGUN, "12GA BUCKSHOT", 64, 8, 16, 15,
-		11, 0.82f, 8, 0.014f, BULLET_PLAYER_BUCKSHOT,
+	{ "weapon_mossberg", WEAPON_MOSSBERG, 2, 1, ROSTER_SHOTGUN, "12GA BUCKSHOT", 64, 8, 8, 15,
+		5, 0.82f, 8, 0.014f, BULLET_PLAYER_BUCKSHOT,
 		"models/weapons/view/v_mossberg.mdl", "models/weapons/world/w_mossberg.mdl", "models/weapons/player/p_shotgun.mdl",
 		"weapons/mossberg/mossberg-1.wav", NULL, "weapons/mossberg/insertshell.wav", 0, 1, 2, 3, 11, 0.55f, 14, 5, 6, 7, -1, -1, -1, -1 },
 	{ "weapon_awp", WEAPON_AWP, 2, 2, ROSTER_GUN, ".308 WINCHESTER", 20, 5, 5, 25,
-		115, 1.55f, 1, 0.008f, BULLET_PLAYER_357,
+		60, 1.55f, 1, 0.008f, BULLET_PLAYER_357,
 		"models/weapons/view/v_awp.mdl", "models/weapons/world/w_awp.mdl", "models/weapons/player/p_sniper.mdl",
 		"weapons/awp/awp-1.wav", NULL, "weapons/awp/clipin.wav", 0, 1, 3, 4, 11, 3.2f, 12, 5, 6, 7, -1, -1, -1, -1 },
-	{ "weapon_g3sg1", WEAPON_G3SG1, 2, 3, ROSTER_GUN, "5.56 X 45MM", 180, 20, 40, 22,
-		42, 0.31f, 1, 0.010f, BULLET_PLAYER_MP5,
+	{ "weapon_g3sg1", WEAPON_G3SG1, 2, 3, ROSTER_GUN, "5.56 X 45MM", 180, 20, 10, 22,
+		16, 0.31f, 1, 0.010f, BULLET_PLAYER_MP5,
 		"models/weapons/view/v_g3sg1.mdl", "models/weapons/world/w_g3sg1.mdl", "models/weapons/player/p_sniper.mdl",
 		"weapons/g3/G3SG1-1.wav", NULL, "weapons/g3/MagIn.wav", 0, 1, 2, 3, 10, 2.6f, 11, 4, 5, 6, -1, -1, -1, -1 },
 
-	{ "weapon_scout", WEAPON_SCOUT, 3, 0, ROSTER_GUN, "BOLT", 30, 5, 10, 18,
-		72, 0.85f, 1, 0.006f, BULLET_PLAYER_357,
+	{ "weapon_scout", WEAPON_SCOUT, 3, 0, ROSTER_GUN, "BOLT", 30, 5, 5, 18,
+		28, 0.85f, 1, 0.006f, BULLET_PLAYER_357,
 		"models/weapons/view/v_scout.mdl", "models/weapons/world/w_crossbow.mdl", "models/weapons/player/p_sniper.mdl",
 		"weapons/scout/scout_fire-1.wav", NULL, "weapons/scout/xbow_clipin.wav", 0, 1, 1, 3, 18, 1.35f, 20, 5, 6, 7, 11, 2, -1, -1 },
-	{ "weapon_tesla", WEAPON_TESLA, 3, 1, ROSTER_TESLA, "BATTERY", 48, 6, 12, 23,
-		58, 0.56f, 1, 0.008f, BULLET_PLAYER_357,
+	{ "weapon_tesla", WEAPON_TESLA, 3, 1, ROSTER_TESLA, "BATTERY", 48, 6, 4, 23,
+		24, 0.56f, 1, 0.008f, BULLET_PLAYER_357,
 		"models/weapons/view/v_tesla.mdl", "models/weapons/world/w_tesla.mdl", "models/weapons/player/p_hkg36.mdl",
 		"weapons/tesla/stunrifle_shoota.wav", NULL, "weapons/tesla/stunrifle_reloada.wav", 0, 1, 1, -1, 2, 2.4f, 3, -1, -1, -1, -1, -1, -1, -1 },
-	{ "weapon_m60", WEAPON_M60, 3, 2, ROSTER_GUN, "5.56 X 45MM", 180, 100, 100, 26,
-		34, 0.09f, 1, 0.016f, BULLET_PLAYER_MP5,
+	{ "weapon_m60", WEAPON_M60, 3, 2, ROSTER_GUN, "5.56 X 45MM", 180, 100, 50, 26,
+		12, 0.09f, 1, 0.016f, BULLET_PLAYER_MP5,
 		"models/weapons/view/v_m60.mdl", "models/weapons/world/w_m60.mdl", "models/weapons/player/p_9mmar.mdl",
 		"weapons/m60/m60-1.wav", NULL, "weapons/m60/m60_boxin.wav", 0, 1, 2, 3, 10, 4.8f, 11, 4, 5, 6, -1, -1, -1, -1 }
 };
@@ -955,13 +954,13 @@ void CWeaponRoster::FireGun( const RosterWeaponDef& def )
 	m_pPlayer->m_iWeaponFlash = NORMAL_GUN_FLASH;
 
 	if( def.id == WEAPON_SCOUT )
-		CRosterBolt::CreateBolt( m_pPlayer, src - gpGlobals->v_up * 2.0f, direction, def.damage * ROSTER_DAMAGE_SCALE );
+		CRosterBolt::CreateBolt( m_pPlayer, src - gpGlobals->v_up * 2.0f, direction, def.damage );
 	else
 	{
 		const float spread = GetCurrentSpread();
 		m_pPlayer->FireBulletsPlayer( def.pellets, src, direction,
 			Vector( spread, spread, spread ), 8192, def.bulletType,
-			def.damage * ROSTER_DAMAGE_SCALE, m_pPlayer->pev, m_pPlayer->random_seed,
+			def.damage, m_pPlayer->pev, m_pPlayer->random_seed,
 			def.kind == ROSTER_TESLA ? 2 : 1 );
 	}
 
@@ -1013,11 +1012,11 @@ void CWeaponRoster::MeleeAttack( const RosterWeaponDef& def, BOOL wasSneaking, B
 		if( hit )
 		{
 			float damage = def.damage;
-			if( def.id == WEAPON_VALVEBAT && IsBreakableEntity( hit ) ) damage = 240.0f;
+			if( def.id == WEAPON_VALVEBAT && IsBreakableEntity( hit ) ) damage = 80.0f;
 			if( def.id == WEAPON_KNIFE )
 			{
-				if( IsBreakableEntity( hit ) ) damage = 5.0f;
-				else if( IsZombieEntity( hit ) ) damage = 64.0f;
+				if( IsBreakableEntity( hit ) ) damage = 2.0f;
+				else if( IsZombieEntity( hit ) ) damage = 24.0f;
 				if( wasSneaking && IsAttackFromBehind( m_pPlayer, hit ) ) damage *= 2.0f;
 			}
 			if( stab ) damage *= 1.5f;
@@ -1035,7 +1034,7 @@ void CWeaponRoster::MeleeAttack( const RosterWeaponDef& def, BOOL wasSneaking, B
 				DecalGunshot( &tr, BULLET_PLAYER_MELEE );
 			}
 			ClearMultiDamage();
-			hit->TraceAttack( m_pPlayer->pev, damage * ROSTER_DAMAGE_SCALE, gpGlobals->v_forward, &tr,
+			hit->TraceAttack( m_pPlayer->pev, damage, gpGlobals->v_forward, &tr,
 				( def.id == WEAPON_KNIFE ? DMG_SLASH : DMG_CLUB ) | DMG_NEVERGIB );
 			ApplyMultiDamage( m_pPlayer->pev, m_pPlayer->pev );
 		}
@@ -1281,22 +1280,35 @@ struct RosterAmmoDef
 
 static const RosterAmmoDef g_RosterAmmo[] =
 {
-	{ "ammo_9mmclip", "9MM", 20, 150, "models/weapons/ammo/w_9mmclip.mdl" },
-	{ "ammo_glockclip", "9MM", 20, 150, "models/weapons/ammo/w_9mmclip.mdl" },
-	{ "ammo_9mmAR", "5.56 X 45MM", 30, 180, "models/weapons/ammo/w_9mmarclip.mdl" },
-	{ "ammo_mp5clip", "5.56 X 45MM", 30, 180, "models/weapons/ammo/w_9mmarclip.mdl" },
-	{ "ammo_9mmbox", "9MM", 50, 150, "models/weapons/ammo/w_9mmarclip.mdl" },
-	{ "ammo_th_ap9", "9MM", 30, 150, "models/weapons/ammo/w_ap9clip.mdl" },
-	{ "ammo_357", ".50 ACTION EXPRESS", 7, 35, "models/weapons/ammo/w_357ammobox.mdl" },
-	{ "ammo_th_taurus", "5.7 X 28MM", 20, 100, "models/weapons/ammo/w_taurusclip.mdl" },
-	{ "ammo_buckshot", "12GA BUCKSHOT", 12, 64, "models/weapons/ammo/w_shotbox.mdl" },
-	{ "ammo_th_sniper", ".308 WINCHESTER", 5, 20, "models/weapons/ammo/w_357ammobox.mdl" },
-	{ "ammo_einar1", "5.56 X 45MM", 20, 180, "models/weapons/ammo/w_9mmarclip.mdl" },
+	// Canonical mapper-facing names. Legacy BSP classnames below remain aliases.
+	{ "ammo_9mm", "9MM", 12, 150, "models/weapons/ammo/w_9mmclip.mdl" },
+	{ "ammo_9mm_uzi", "9MM", 24, 150, "models/weapons/ammo/w_ap9clip.mdl" },
+	{ "ammo_9mm_box", "9MM", 30, 150, "models/weapons/ammo/w_9mmarclip.mdl" },
+	{ "ammo_50ae", ".50 ACTION EXPRESS", 4, 35, "models/weapons/ammo/w_357ammobox.mdl" },
+	{ "ammo_57x28mm", "5.7 X 28MM", 15, 100, "models/weapons/ammo/w_taurusclip.mdl" },
+	{ "ammo_556x45mm", "5.56 X 45MM", 20, 180, "models/weapons/ammo/w_9mmarclip.mdl" },
+	{ "ammo_556x45mm_marksman", "5.56 X 45MM", 15, 180, "models/weapons/ammo/w_9mmarclip.mdl" },
+	{ "ammo_12ga", "12GA BUCKSHOT", 6, 64, "models/weapons/ammo/w_shotbox.mdl" },
+	{ "ammo_308win", ".308 WINCHESTER", 3, 20, "models/weapons/ammo/w_357ammobox.mdl" },
+	{ "ammo_bolt", "BOLT", 5, 30, "models/weapons/ammo/w_crossbow_clip.mdl" },
+	{ "ammo_battery", "BATTERY", 4, 48, "models/weapons/ammo/w_gaussammo.mdl" },
+	{ "ammo_fuel", "FUEL", 20, 100, "models/weapons/ammo/w_gas.mdl" },
+	{ "ammo_9mmclip", "9MM", 12, 150, "models/weapons/ammo/w_9mmclip.mdl" },
+	{ "ammo_glockclip", "9MM", 12, 150, "models/weapons/ammo/w_9mmclip.mdl" },
+	{ "ammo_9mmAR", "5.56 X 45MM", 20, 180, "models/weapons/ammo/w_9mmarclip.mdl" },
+	{ "ammo_mp5clip", "5.56 X 45MM", 20, 180, "models/weapons/ammo/w_9mmarclip.mdl" },
+	{ "ammo_9mmbox", "9MM", 30, 150, "models/weapons/ammo/w_9mmarclip.mdl" },
+	{ "ammo_th_ap9", "9MM", 24, 150, "models/weapons/ammo/w_ap9clip.mdl" },
+	{ "ammo_357", ".50 ACTION EXPRESS", 4, 35, "models/weapons/ammo/w_357ammobox.mdl" },
+	{ "ammo_th_taurus", "5.7 X 28MM", 15, 100, "models/weapons/ammo/w_taurusclip.mdl" },
+	{ "ammo_buckshot", "12GA BUCKSHOT", 6, 64, "models/weapons/ammo/w_shotbox.mdl" },
+	{ "ammo_th_sniper", ".308 WINCHESTER", 3, 20, "models/weapons/ammo/w_357ammobox.mdl" },
+	{ "ammo_einar1", "5.56 X 45MM", 15, 180, "models/weapons/ammo/w_9mmarclip.mdl" },
 	{ "ammo_crossbow", "BOLT", 5, 30, "models/weapons/ammo/w_crossbow_clip.mdl" },
-	{ "ammo_gaussclip", "BATTERY", 6, 48, "models/weapons/ammo/w_gaussammo.mdl" },
+	{ "ammo_gaussclip", "BATTERY", 4, 48, "models/weapons/ammo/w_gaussammo.mdl" },
 	{ "ammo_chainsawfuel", "FUEL", 20, 100, "models/weapons/ammo/w_gas.mdl" },
-	{ "ammo_nails", "5.7 X 28MM", 20, 100, "models/weapons/ammo/w_taurusclip.mdl" },
-	{ "ammo_shells", "12GA BUCKSHOT", 12, 64, "models/weapons/ammo/w_shotbox.mdl" }
+	{ "ammo_nails", "5.7 X 28MM", 15, 100, "models/weapons/ammo/w_taurusclip.mdl" },
+	{ "ammo_shells", "12GA BUCKSHOT", 6, 64, "models/weapons/ammo/w_shotbox.mdl" }
 };
 
 const RosterAmmoDef *FindRosterAmmo( const char *entity )
@@ -1328,6 +1340,18 @@ public:
 	}
 };
 
+LINK_ENTITY_TO_CLASS( ammo_9mm, CRosterAmmo )
+LINK_ENTITY_TO_CLASS( ammo_9mm_uzi, CRosterAmmo )
+LINK_ENTITY_TO_CLASS( ammo_9mm_box, CRosterAmmo )
+LINK_ENTITY_TO_CLASS( ammo_50ae, CRosterAmmo )
+LINK_ENTITY_TO_CLASS( ammo_57x28mm, CRosterAmmo )
+LINK_ENTITY_TO_CLASS( ammo_556x45mm, CRosterAmmo )
+LINK_ENTITY_TO_CLASS( ammo_556x45mm_marksman, CRosterAmmo )
+LINK_ENTITY_TO_CLASS( ammo_12ga, CRosterAmmo )
+LINK_ENTITY_TO_CLASS( ammo_308win, CRosterAmmo )
+LINK_ENTITY_TO_CLASS( ammo_bolt, CRosterAmmo )
+LINK_ENTITY_TO_CLASS( ammo_battery, CRosterAmmo )
+LINK_ENTITY_TO_CLASS( ammo_fuel, CRosterAmmo )
 LINK_ENTITY_TO_CLASS( ammo_9mmclip, CRosterAmmo )
 LINK_ENTITY_TO_CLASS( ammo_glockclip, CRosterAmmo )
 LINK_ENTITY_TO_CLASS( ammo_9mmAR, CRosterAmmo )

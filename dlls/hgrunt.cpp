@@ -309,6 +309,9 @@ void CHGrunt::GibMonster( void )
 
 		if( pGun )
 		{
+			CBasePlayerWeapon *pDroppedWeapon = dynamic_cast<CBasePlayerWeapon *>( pGun );
+			if( pDroppedWeapon )
+				pDroppedWeapon->m_iDefaultAmmo = FBitSet( pev->weapons, HGRUNT_SHOTGUN ) ? 4 : 12;
 			pGun->pev->velocity = Vector( RANDOM_FLOAT( -100, 100 ), RANDOM_FLOAT( -100, 100 ), RANDOM_FLOAT( 200, 300 ) );
 			pGun->pev->avelocity = Vector( 0, RANDOM_FLOAT( 200, 400 ), 0 );
 		}
@@ -931,14 +934,18 @@ void CHGrunt::HandleAnimEvent( MonsterEvent_t *pEvent )
 				SetBodygroup( GUN_GROUP, GUN_NONE );
 
 				// now spawn a gun.
+				CBaseEntity *pDroppedWeaponEntity;
 				if( FBitSet( pev->weapons, HGRUNT_SHOTGUN ) )
 				{
-					 DropItem( "weapon_shotgun", vecGunPos, vecGunAngles );
+					pDroppedWeaponEntity = DropItem( "weapon_shotgun", vecGunPos, vecGunAngles );
 				}
 				else
 				{
-					 DropItem( "weapon_9mmAR", vecGunPos, vecGunAngles );
+					pDroppedWeaponEntity = DropItem( "weapon_9mmAR", vecGunPos, vecGunAngles );
 				}
+				CBasePlayerWeapon *pDroppedWeapon = dynamic_cast<CBasePlayerWeapon *>( pDroppedWeaponEntity );
+				if( pDroppedWeapon )
+					pDroppedWeapon->m_iDefaultAmmo = FBitSet( pev->weapons, HGRUNT_SHOTGUN ) ? 4 : 12;
 
 				if( FBitSet( pev->weapons, HGRUNT_GRENADELAUNCHER ) )
 				{

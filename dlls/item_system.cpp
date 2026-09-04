@@ -113,7 +113,7 @@ void ApplyQuickItemEffect( CBasePlayer *player, int item )
 {
 	if( item == QUICK_ITEM_ADRENALINE )
 	{
-		player->TakeHealth( 35, DMG_GENERIC );
+		player->TakeHealth( 30, DMG_GENERIC );
 		float flIntensity = sv_adrenaline_blue_intensity.value;
 		if( flIntensity < 0.0f ) flIntensity = 0.0f;
 		if( flIntensity > 255.0f ) flIntensity = 255.0f;
