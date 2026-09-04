@@ -578,7 +578,12 @@ int CBreakable::TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, flo
 
 	// Make a shard noise each time func breakable is hit.
 	// Don't play shard noise if cbreakable actually died.
-	DamageSound();
+	// Player melee already supplies tomahawk_wall for metal. Do not bury it
+	// under the randomized, pitch-shifted debris/metal damage sound.
+	const BOOL playerMetalMelee = m_Material == matMetal &&
+		pevAttacker == pevInflictor && FBitSet( pevAttacker->flags, FL_CLIENT ) &&
+		(bitsDamageType & (DMG_CLUB | DMG_SLASH));
+	if( !playerMetalMelee ) DamageSound();
 
 	return 1;
 }

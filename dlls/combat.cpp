@@ -28,6 +28,7 @@
 #include "decals.h"
 #include "animation.h"
 #include "weapons.h"
+#include "player.h"
 #include "func_break.h"
 #include "game.h"
 #include "ballistic_bullet.h"
@@ -35,6 +36,8 @@
 extern DLL_GLOBAL Vector		g_vecAttackDir;
 extern DLL_GLOBAL int			g_iSkillLevel;
 extern int gmsgHitMarker;
+extern int gmsgRosterTrail;
+extern int gmsgTeslaShot;
 
 extern Vector VecBModelOrigin( entvars_t *pevBModel );
 extern entvars_t *g_pevLastInflictor;
@@ -1318,9 +1321,21 @@ void CBaseMonster::TraceAttack( entvars_t *pevAttacker, float flDamage, Vector v
 {
 	if( pev->takedamage )
 	{
-		m_LastHitGroup = ptr->iHitgroup;
+		CBasePlayer *attackingPlayer = NULL;
+		CBasePlayerWeapon *attackingWeapon = NULL;
+		if( pevAttacker && ( pevAttacker->flags & FL_CLIENT ) )
+		{
+			attackingPlayer = (CBasePlayer *)CBaseEntity::Instance( ENT( pevAttacker ) );
+			if( attackingPlayer && attackingPlayer->m_pActiveItem )
+				attackingWeapon = (CBasePlayerWeapon *)attackingPlayer->m_pActiveItem;
+		}
+		int hitGroup = ptr->iHitgroup;
+		if( attackingWeapon && hitGroup == HITGROUP_HEAD &&
+			( attackingWeapon->m_iId == WEAPON_UMBRELLA || attackingWeapon->m_iId == WEAPON_KNIFE ) )
+			hitGroup = HITGROUP_GENERIC;
+		m_LastHitGroup = hitGroup;
 
-		switch( ptr->iHitgroup )
+		switch( hitGroup )
 		{
 		case HITGROUP_GENERIC:
 			break;
@@ -1344,6 +1359,13 @@ void CBaseMonster::TraceAttack( entvars_t *pevAttacker, float flDamage, Vector v
 		default:
 			break;
 		}
+
+		// A fitted suppressor trades body damage for precise head damage.
+		if( attackingWeapon && ( attackingWeapon->m_iId == WEAPON_BERETTA ||
+			attackingWeapon->m_iId == WEAPON_M4A1 ) && ( attackingWeapon->pev->iuser1 & ( 1 << 1 ) ) )
+			flDamage *= hitGroup == HITGROUP_HEAD ? 1.5f : 0.7f;
+		if( attackingWeapon && attackingWeapon->m_iId == WEAPON_TESLA )
+			bitsDamageType |= DMG_SHOCK;
 
 		SpawnBlood( ptr->vecEndPos, BloodColor(), flDamage );// a little surface blood.
 		TraceBleed( flDamage, vecDir, ptr, bitsDamageType );
@@ -1567,7 +1589,7 @@ Go to the trouble of combining multiple pellets into a single damage call.
 This version is used by Players, uses the random seed generator to sync client and server side shots.
 ================
 */
-Vector CBaseEntity::FireBulletsPlayer( ULONG cShots, Vector vecSrc, Vector vecDirShooting, Vector vecSpread, float flDistance, int iBulletType, int iDamage, entvars_t *pevAttacker, int shared_rand )
+Vector CBaseEntity::FireBulletsPlayer( ULONG cShots, Vector vecSrc, Vector vecDirShooting, Vector vecSpread, float flDistance, int iBulletType, float iDamage, entvars_t *pevAttacker, int shared_rand, int rosterTrail )
 {
 	TraceResult tr;
 	Vector vecRight = gpGlobals->v_right;
@@ -1642,6 +1664,17 @@ Vector CBaseEntity::FireBulletsPlayer( ULONG cShots, Vector vecSrc, Vector vecDi
 		vecEnd = vecSrc + vecDir * flDistance;
 		UTIL_TraceLine( vecSrc, vecEnd, dont_ignore_monsters, ENT( pev )/*pentIgnore*/, &tr );
 
+		// Roster weapons do not run the legacy client firing events. Send the
+		// authoritative endpoint for each pellet, using the existing client tracer.
+		const int trailMessage = rosterTrail == 2 ? gmsgTeslaShot : gmsgRosterTrail;
+		if( rosterTrail && trailMessage )
+		{
+			MESSAGE_BEGIN( MSG_PAS, trailMessage, vecSrc );
+				WRITE_BYTE( entindex() );
+				WRITE_COORD( vecSrc.x ); WRITE_COORD( vecSrc.y ); WRITE_COORD( vecSrc.z );
+				WRITE_COORD( tr.vecEndPos.x ); WRITE_COORD( tr.vecEndPos.y ); WRITE_COORD( tr.vecEndPos.z );
+			MESSAGE_END();
+		}
 		// The event-side tracer is immediate. The server keeps this authoritative
 		// result for damage and hit feedback after the simulated travel time.
 		if( tr.flFraction != 1.0f )

@@ -61,11 +61,11 @@ MULTIDAMAGE gMultiDamage;
 #define WEAPON_SPREAD_RUNTIME_PLAYERS 33
 #define WEAPON_SPREAD_CVAR_NAME_LENGTH 64
 #define WEAPON_SPREAD_CVAR_VALUE_LENGTH 16
-#define WEAPON_SPREAD_CVAR_COUNT 10
+#define WEAPON_SPREAD_CVAR_COUNT 11
 #define WEAPON_RECOIL_RUNTIME_PLAYERS 33
 #define WEAPON_RECOIL_CVAR_NAME_LENGTH 64
 #define WEAPON_RECOIL_CVAR_VALUE_LENGTH 16
-#define WEAPON_RECOIL_CVAR_COUNT 10
+#define WEAPON_RECOIL_CVAR_COUNT 11
 
 struct WeaponSpreadRuntimeState
 {
@@ -185,14 +185,15 @@ void WeaponSpreadResetAllRuntimeState( void )
 	memset( g_WeaponRecoilRuntime, 0, sizeof( g_WeaponRecoilRuntime ) );
 }
 
-static float WeaponSpreadGetCvarFloatDefault( const cvar_t& cvar, float flDefault )
+static float WeaponSpreadGetCvarFloatByName( const char *pszName, float flDefault )
 {
-	return cvar.string ? cvar.value : flDefault;
+	cvar_t *pCvar = CVAR_GET_POINTER( pszName );
+	return pCvar ? pCvar->value : flDefault;
 }
 
-static float WeaponSpreadGetPositiveCvarFloat( const cvar_t& cvar, float flDefault )
+static float WeaponSpreadGetPositiveCvarFloatByName( const char *pszName, float flDefault )
 {
-	return WeaponSpreadMax( WeaponSpreadGetCvarFloatDefault( cvar, flDefault ), 0.0f );
+	return WeaponSpreadMax( WeaponSpreadGetCvarFloatByName( pszName, flDefault ), 0.0f );
 }
 
 static void WeaponSpreadInitCvar( cvar_t& cvar, char *pszName, int iNameSize, char *pszDefault, int iDefaultSize,
@@ -245,13 +246,14 @@ void WeaponSpreadRegisterServerCvars( void )
 	{
 		WEAPON_GLOCK,
 		WEAPON_PYTHON,
-		WEAPON_MP5,
-		WEAPON_CROSSBOW,
-		WEAPON_SHOTGUN,
 		WEAPON_AP9,
+		WEAPON_TAURUS,
+		WEAPON_MP5,
+		WEAPON_SHOTGUN,
 		WEAPON_SNIPER,
 		WEAPON_TFCSNIPER,
-		WEAPON_TAURUS,
+		WEAPON_CROSSBOW,
+		WEAPON_GAUSS,
 		WEAPON_CHAINGUN
 	};
 
@@ -278,17 +280,17 @@ static WeaponSpreadTuning WeaponSpreadGetServerTuning( int iWeaponId )
 	if( !pCvars )
 		return tuning;
 
-	tuning.minSpread = WeaponSpreadGetPositiveCvarFloat( pCvars->minSpread, tuning.minSpread );
-	tuning.maxSpread = WeaponSpreadGetPositiveCvarFloat( pCvars->maxSpread, tuning.maxSpread );
-	tuning.focusRate = WeaponSpreadGetPositiveCvarFloat( pCvars->focusRate, tuning.focusRate );
-	tuning.shotSpreadAdd = WeaponSpreadGetPositiveCvarFloat( pCvars->shotSpreadAdd, tuning.shotSpreadAdd );
-	tuning.sprintMaxSpreadAddFraction = WeaponSpreadGetPositiveCvarFloat( pCvars->sprintMaxSpreadAddFraction, tuning.sprintMaxSpreadAddFraction );
-	tuning.ads.minSpreadAdd = WeaponSpreadGetCvarFloatDefault( pCvars->adsMinSpreadAdd, tuning.ads.minSpreadAdd );
-	tuning.ads.maxSpreadAdd = WeaponSpreadGetCvarFloatDefault( pCvars->adsMaxSpreadAdd, tuning.ads.maxSpreadAdd );
-	tuning.ads.focusRateAdd = WeaponSpreadGetCvarFloatDefault( pCvars->adsFocusRateAdd, tuning.ads.focusRateAdd );
-	tuning.ads.shotSpreadAddAdd = WeaponSpreadGetCvarFloatDefault( pCvars->adsShotSpreadAddAdd, tuning.ads.shotSpreadAddAdd );
+	tuning.minSpread = WeaponSpreadGetPositiveCvarFloatByName( pCvars->minName, tuning.minSpread );
+	tuning.maxSpread = WeaponSpreadGetPositiveCvarFloatByName( pCvars->maxName, tuning.maxSpread );
+	tuning.focusRate = WeaponSpreadGetPositiveCvarFloatByName( pCvars->focusName, tuning.focusRate );
+	tuning.shotSpreadAdd = WeaponSpreadGetPositiveCvarFloatByName( pCvars->shotAddName, tuning.shotSpreadAdd );
+	tuning.sprintMaxSpreadAddFraction = WeaponSpreadGetPositiveCvarFloatByName( pCvars->sprintMaxAddFractionName, tuning.sprintMaxSpreadAddFraction );
+	tuning.ads.minSpreadAdd = WeaponSpreadGetCvarFloatByName( pCvars->adsMinAddName, tuning.ads.minSpreadAdd );
+	tuning.ads.maxSpreadAdd = WeaponSpreadGetCvarFloatByName( pCvars->adsMaxAddName, tuning.ads.maxSpreadAdd );
+	tuning.ads.focusRateAdd = WeaponSpreadGetCvarFloatByName( pCvars->adsFocusAddName, tuning.ads.focusRateAdd );
+	tuning.ads.shotSpreadAddAdd = WeaponSpreadGetCvarFloatByName( pCvars->adsShotAddName, tuning.ads.shotSpreadAddAdd );
 
-	if( WeaponSpreadGetCvarFloatDefault( pCvars->enabled, ( tuning.flags & WEAPON_SPREAD_DYNAMIC_CROSSHAIR ) ? 1.0f : 0.0f ) > 0.0f )
+	if( WeaponSpreadGetCvarFloatByName( pCvars->enabledName, ( tuning.flags & WEAPON_SPREAD_DYNAMIC_CROSSHAIR ) ? 1.0f : 0.0f ) > 0.0f )
 		tuning.flags |= WEAPON_SPREAD_DYNAMIC_CROSSHAIR;
 	else
 		tuning.flags &= ~WEAPON_SPREAD_DYNAMIC_CROSSHAIR;
@@ -327,6 +329,17 @@ static float WeaponRecoilGetCvarFloatDefault( const cvar_t& cvar, float flDefaul
 static float WeaponRecoilGetPositiveCvarFloat( const cvar_t& cvar, float flDefault )
 {
 	return WeaponRecoilMaxFloat( WeaponRecoilGetCvarFloatDefault( cvar, flDefault ), 0.0f );
+}
+
+static float WeaponRecoilGetCvarFloatByName( const char *pszName, float flDefault )
+{
+	cvar_t *pCvar = CVAR_GET_POINTER( pszName );
+	return pCvar ? pCvar->value : flDefault;
+}
+
+static float WeaponRecoilGetPositiveCvarFloatByName( const char *pszName, float flDefault )
+{
+	return WeaponRecoilMaxFloat( WeaponRecoilGetCvarFloatByName( pszName, flDefault ), 0.0f );
 }
 
 static void WeaponRecoilInitCvar( cvar_t& cvar, char *pszName, int iNameSize, char *pszDefault, int iDefaultSize,
@@ -373,13 +386,14 @@ void WeaponRecoilRegisterServerCvars( void )
 	{
 		WEAPON_GLOCK,
 		WEAPON_PYTHON,
+		WEAPON_AP9,
+		WEAPON_TAURUS,
 		WEAPON_MP5,
 		WEAPON_SHOTGUN,
-		WEAPON_GAUSS,
-		WEAPON_AP9,
 		WEAPON_SNIPER,
 		WEAPON_TFCSNIPER,
-		WEAPON_TAURUS,
+		WEAPON_CROSSBOW,
+		WEAPON_GAUSS,
 		WEAPON_CHAINGUN
 	};
 
@@ -417,13 +431,15 @@ static WeaponRecoilTuning WeaponRecoilGetServerTuning( int iWeaponId )
 	if( !pCvars )
 		return tuning;
 
-	tuning.pitch = WeaponRecoilGetPositiveCvarFloat( pCvars->pitch, tuning.pitch );
-	tuning.pitchRandom = WeaponRecoilGetPositiveCvarFloat( pCvars->pitchRandom, tuning.pitchRandom );
-	tuning.yawMin = WeaponRecoilGetCvarFloatDefault( pCvars->yawMin, tuning.yawMin );
-	tuning.yawMax = WeaponRecoilGetCvarFloatDefault( pCvars->yawMax, tuning.yawMax );
-	tuning.attackTime = WeaponRecoilGetPositiveCvarFloat( pCvars->attack, tuning.attackTime );
-	tuning.returnRate = WeaponRecoilGetPositiveCvarFloat( pCvars->returnRate, tuning.returnRate );
-	tuning.maxPitch = WeaponRecoilGetPositiveCvarFloat( pCvars->maxPitch, tuning.maxPitch );
+	// The client and server DLL register the same archived cvars. Always resolve
+	// the engine-owned instance by name instead of reading a duplicate struct.
+	tuning.pitch = WeaponRecoilGetPositiveCvarFloatByName( pCvars->pitchName, tuning.pitch );
+	tuning.pitchRandom = WeaponRecoilGetPositiveCvarFloatByName( pCvars->pitchRandomName, tuning.pitchRandom );
+	tuning.yawMin = WeaponRecoilGetCvarFloatByName( pCvars->yawMinName, tuning.yawMin );
+	tuning.yawMax = WeaponRecoilGetCvarFloatByName( pCvars->yawMaxName, tuning.yawMax );
+	tuning.attackTime = WeaponRecoilGetPositiveCvarFloatByName( pCvars->attackName, tuning.attackTime );
+	tuning.returnRate = WeaponRecoilGetPositiveCvarFloatByName( pCvars->returnName, tuning.returnRate );
+	tuning.maxPitch = WeaponRecoilGetPositiveCvarFloatByName( pCvars->maxPitchName, tuning.maxPitch );
 
 	if( tuning.yawMin > tuning.yawMax )
 	{
@@ -766,82 +782,42 @@ void W_Precache( void )
 	UTIL_PrecacheOther( "item_security" );
 	UTIL_PrecacheOther( "item_longjump" );
 
-	// shotgun
-	UTIL_PrecacheOtherWeapon( "weapon_shotgun" );
-	UTIL_PrecacheOther( "ammo_buckshot" );
-
-	// umbrella
+	// Complete weapon roster. Legacy map names resolve to these classes, but the
+	// registered ItemInfo/HUD names remain canonical.
 	UTIL_PrecacheOtherWeapon( "weapon_umbrella" );
-
-	// glock
-	UTIL_PrecacheOtherWeapon( "weapon_9mmhandgun" );
-	UTIL_PrecacheOther( "ammo_9mmclip" );
-
-	// mp5
-	UTIL_PrecacheOtherWeapon( "weapon_9mmAR" );
-	UTIL_PrecacheOther( "ammo_9mmAR" );
-	UTIL_PrecacheOther( "ammo_ARgrenades" );
-
-	// 9mm ammo box
-	UTIL_PrecacheOther( "ammo_9mmbox" );
-
-#if !OEM_BUILD && !HLDEMO_BUILD
-	// python
-	UTIL_PrecacheOtherWeapon( "weapon_357" );
-	UTIL_PrecacheOther( "ammo_357" );
-
-	// gauss
-	UTIL_PrecacheOtherWeapon( "weapon_gauss" );
-	UTIL_PrecacheOther( "ammo_gaussclip" );
-
-	// rpg
-	UTIL_PrecacheOtherWeapon( "weapon_rpg" );
-	UTIL_PrecacheOther( "ammo_rpgclip" );
-
-	// crossbow
-	UTIL_PrecacheOtherWeapon( "weapon_crossbow" );
-	UTIL_PrecacheOther( "ammo_crossbow" );
-
-	// chainsaw
+	UTIL_PrecacheOtherWeapon( "weapon_valvebat" );
+	UTIL_PrecacheOtherWeapon( "weapon_knife" );
 	UTIL_PrecacheOtherWeapon( "weapon_chainsaw" );
-	UTIL_PrecacheOther( "ammo_chainsawfuel" );
-#endif
-	// tripmine
-	UTIL_PrecacheOtherWeapon( "weapon_tripmine" );
-#if !OEM_BUILD && !HLDEMO_BUILD
-	// satchel charge
-	UTIL_PrecacheOtherWeapon( "weapon_satchel" );
-#endif
-	// hand grenade
-	UTIL_PrecacheOtherWeapon("weapon_handgrenade");
-#if !OEM_BUILD && !HLDEMO_BUILD
-	// squeak grenade
-	UTIL_PrecacheOtherWeapon( "weapon_snark" );
-#endif
-	// ap9
-	UTIL_PrecacheOtherWeapon( "weapon_th_ap9" );
+	UTIL_PrecacheOtherWeapon( "weapon_beretta" );
+	UTIL_PrecacheOtherWeapon( "weapon_deagle" );
+	UTIL_PrecacheOtherWeapon( "weapon_uzi" );
+	UTIL_PrecacheOtherWeapon( "weapon_fiveseven" );
+	UTIL_PrecacheOtherWeapon( "weapon_m4a1" );
+	UTIL_PrecacheOtherWeapon( "weapon_mossberg" );
+	UTIL_PrecacheOtherWeapon( "weapon_awp" );
+	UTIL_PrecacheOtherWeapon( "weapon_g3sg1" );
+	UTIL_PrecacheOtherWeapon( "weapon_scout" );
+	UTIL_PrecacheOtherWeapon( "weapon_tesla" );
+	UTIL_PrecacheOtherWeapon( "weapon_m60" );
+
+	// Item-slot inventory and the existing map pickup classes that feed it.
+	UTIL_PrecacheOther( "item_adrenaline" );
+	UTIL_PrecacheOther( "item_grenade" );
+	UTIL_PrecacheOther( "item_evilrat" );
+
+	// Compatibility ammo pickups remapped to the new shared pools.
+	UTIL_PrecacheOther( "ammo_9mmclip" );
+	UTIL_PrecacheOther( "ammo_9mmAR" );
+	UTIL_PrecacheOther( "ammo_9mmbox" );
 	UTIL_PrecacheOther( "ammo_th_ap9" );
-
-	// chaingun
-	UTIL_PrecacheOtherWeapon( "weapon_th_chaingun" );
-
-	// syringe
-	UTIL_PrecacheOtherWeapon( "weapon_syringe" );
-
-	// shovel
-	UTIL_PrecacheOtherWeapon( "weapon_th_shovel" );
-
-	// tfcsniper
-	UTIL_PrecacheOtherWeapon( "weapon_einar1" );
-	// UTIL_PrecacheOther( "ammo_einar1" );
-
-	// sniper
-	UTIL_PrecacheOtherWeapon( "weapon_th_sniper" );
-	UTIL_PrecacheOther( "ammo_th_sniper" );
-
-	// taurus
-	UTIL_PrecacheOtherWeapon( "weapon_th_taurus" );
+	UTIL_PrecacheOther( "ammo_357" );
 	UTIL_PrecacheOther( "ammo_th_taurus" );
+	UTIL_PrecacheOther( "ammo_buckshot" );
+	UTIL_PrecacheOther( "ammo_th_sniper" );
+	UTIL_PrecacheOther( "ammo_einar1" );
+	UTIL_PrecacheOther( "ammo_crossbow" );
+	UTIL_PrecacheOther( "ammo_gaussclip" );
+	UTIL_PrecacheOther( "ammo_chainsawfuel" );
 
 #if !OEM_BUILD && !HLDEMO_BUILD
 	if( g_pGameRules->IsDeathmatch() )
@@ -1740,17 +1716,6 @@ void CBasePlayerWeapon::ApplyShotRecoilKick( float flEventScale )
 		pRuntime->vecPending[m_iId] = g_vecZero;
 		pRuntime->flPendingTime[m_iId] = 0.0f;
 	}
-}
-
-void SendMeleeFeedback( CBasePlayer *pPlayer, int iEffect )
-{
-	if( !pPlayer || !gmsgMeleeFX || iEffect <= MELEE_FEEDBACK_NONE )
-		return;
-
-	MESSAGE_BEGIN( MSG_ONE, gmsgMeleeFX, NULL, pPlayer->pev );
-		WRITE_BYTE( iEffect );
-		WRITE_LONG( pPlayer->random_seed );
-	MESSAGE_END();
 }
 
 //=========================================================

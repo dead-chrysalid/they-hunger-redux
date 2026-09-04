@@ -23,6 +23,8 @@
 #include "player.h"
 #include "talkmonster.h"
 #include "gamerules.h"
+#include "func_break.h"
+#include "melee_impact_shared.h"
 
 static char *memfgets( byte *pMemFile, int fileSize, int &filePos, char *pBuffer, int bufferSize );
 
@@ -1577,6 +1579,15 @@ float TEXTURETYPE_PlaySound( TraceResult *ptr,  Vector vecSrc, Vector vecEnd, in
 		}
 	}
 
+	const BOOL playerMelee = iBulletType == BULLET_PLAYER_MELEE;
+	// Brush entity material takes precedence over its decorative texture.
+	CBreakable *breakable = dynamic_cast<CBreakable *>( pEntity );
+	if( playerMelee && breakable && breakable->m_Material == matMetal )
+	{
+		UTIL_EmitAmbientSound( ENT( 0 ), ptr->vecEndPos, SH_MELEE_METAL_SOUND, 0.9f, ATTN_NORM, 0, PITCH_NORM );
+		return 0.0f; // no generic crowbar impact layered over this strike
+	}
+
 	switch( chTextureType )
 	{
 	default:
@@ -1588,6 +1599,31 @@ float TEXTURETYPE_PlaySound( TraceResult *ptr,  Vector vecSrc, Vector vecEnd, in
 		cnt = 2;
 		break;
 	case CHAR_TEX_METAL:
+	case CHAR_TEX_VENT:
+	case CHAR_TEX_GRATE:
+		if( playerMelee )
+		{
+			UTIL_EmitAmbientSound( ENT( 0 ), ptr->vecEndPos, SH_MELEE_METAL_SOUND, 0.9f, ATTN_NORM, 0, PITCH_NORM );
+			return 0.0f;
+		}
+		if( chTextureType == CHAR_TEX_VENT )
+		{
+			fvol = 0.5f;
+			fvolbar = 0.3f;
+			rgsz[0] = "player/pl_duct1.wav";
+			rgsz[1] = "player/pl_duct1.wav";
+			cnt = 2;
+			break;
+		}
+		if( chTextureType == CHAR_TEX_GRATE )
+		{
+			fvol = 0.9f;
+			fvolbar = 0.5f;
+			rgsz[0] = "player/pl_grate1.wav";
+			rgsz[1] = "player/pl_grate4.wav";
+			cnt = 2;
+			break;
+		}
 		fvol = 0.9f;
 		fvolbar = 0.3f;
 		rgsz[0] = "player/pl_metal1.wav";
@@ -1601,20 +1637,6 @@ float TEXTURETYPE_PlaySound( TraceResult *ptr,  Vector vecSrc, Vector vecEnd, in
 		rgsz[1] = "player/pl_dirt2.wav";
 		rgsz[2] = "player/pl_dirt3.wav";
 		cnt = 3;
-		break;
-	case CHAR_TEX_VENT:
-		fvol = 0.5f;
-		fvolbar = 0.3f;
-		rgsz[0] = "player/pl_duct1.wav";
-		rgsz[1] = "player/pl_duct1.wav";
-		cnt = 2;
-		break;
-	case CHAR_TEX_GRATE:
-		fvol = 0.9f;
-		fvolbar = 0.5f;
-		rgsz[0] = "player/pl_grate1.wav";
-		rgsz[1] = "player/pl_grate4.wav";
-		cnt = 2;
 		break;
 	case CHAR_TEX_TILE:
 		fvol = 0.8f;

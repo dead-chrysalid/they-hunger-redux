@@ -28,8 +28,8 @@
 #include "view.h"
 #include "com_weapons.h"
 #include "rt_live_editor.h"
+#include "../game_shared/roster_scope_shared.h"
 float HUD_GetFOV( void );
-extern int g_iPlayerMoveFlags;
 
 // Spectator Mode
 extern "C" 
@@ -65,7 +65,6 @@ void VectorAngles( const float *forward, float *angles );
 
 #include "r_studioint.h"
 #include "com_model.h"
-#include "../game_shared/melee_fx_shared.h"
 #include "../game_shared/weapon_recoil_shared.h"
 
 extern engine_studio_api_t IEngineStudio;
@@ -89,6 +88,7 @@ extern Vector   dead_viewangles;
 #define SNIPER_ADS_HUD_EASE_RATE	8.0f
 
 float g_flSniperAdsBlend = 0.0f;
+float g_flScopeEntryFade = 0.0f;
 
 vec3_t v_origin, v_angles, v_cl_angles, v_sim_org, v_lastAngles;
 float v_frametime, v_lastDistance;	
@@ -124,6 +124,9 @@ cvar_t	*cl_viewmodel_sway_limit;
 cvar_t	*cl_viewmodel_sway_move;
 cvar_t	*cl_viewmodel_sway_move_speed;
 cvar_t	*cl_viewmodel_sway_move_limit;
+cvar_t	*cl_viewmodel_sway_ads;
+cvar_t	*cl_viewmodel_sway_ads_limit;
+cvar_t	*cl_viewmodel_sway_ads_angle_limit;
 cvar_t	*cl_recoil_enabled;
 cvar_t	*cl_recoil_scale;
 cvar_t	*cl_recoil_attack_scale;
@@ -152,17 +155,9 @@ cvar_t	*cl_melee_shovel_secondary_shake_amp;
 cvar_t	*cl_melee_shovel_secondary_shake_freq;
 cvar_t	*cl_melee_shovel_secondary_shake_duration;
 
-static float g_flMeleeShakeRemaining = 0.0f;
-static float g_flMeleeShakeDuration = 0.0f;
-static float g_flMeleeShakeAmplitude = 0.0f;
-static float g_flMeleeShakeFrequency = 0.0f;
-static float g_flMeleeShakePitchPhase = 0.0f;
-static float g_flMeleeShakeYawPhase = 0.0f;
-static float g_flMeleeShakeRollPhase = 0.0f;
-
 #define WEAPON_RECOIL_CVAR_NAME_LENGTH 64
 #define WEAPON_RECOIL_CVAR_VALUE_LENGTH 16
-#define WEAPON_RECOIL_CVAR_COUNT 10
+#define WEAPON_RECOIL_CVAR_COUNT 11
 
 struct WeaponRecoilCvarSet
 {
@@ -464,13 +459,14 @@ static void V_RegisterWeaponRecoilCvars( void )
 	{
 		WEAPON_GLOCK,
 		WEAPON_PYTHON,
+		WEAPON_AP9,
+		WEAPON_TAURUS,
 		WEAPON_MP5,
 		WEAPON_SHOTGUN,
-		WEAPON_GAUSS,
-		WEAPON_AP9,
 		WEAPON_SNIPER,
 		WEAPON_TFCSNIPER,
-		WEAPON_TAURUS,
+		WEAPON_CROSSBOW,
+		WEAPON_GAUSS,
 		WEAPON_CHAINGUN
 	};
 
@@ -604,135 +600,6 @@ void V_ApplyWeaponRecoilKick( int iWeaponId, float flEventScale, unsigned int iR
 	}
 }
 
-static void V_ApplyMeleeQueuedRecoil( cvar_t *pPitch, cvar_t *pPitchRandom, cvar_t *pYawMin, cvar_t *pYawMax,
-	cvar_t *pAttack, cvar_t *pReturn, cvar_t *pMax, float flDefaultPitch, float flDefaultPitchRandom,
-	float flDefaultYawMin, float flDefaultYawMax, float flDefaultAttack, float flDefaultReturn,
-	float flDefaultMax, unsigned int iRandomSeed )
-{
-	const float flGlobalScale = V_GetPositiveCvarFloat( cl_melee_recoil_scale, 1.0f );
-	if( flGlobalScale <= 0.0f )
-		return;
-
-	const float flPitch = ( V_GetPositiveCvarFloat( pPitch, flDefaultPitch ) +
-		V_RandomFloatRange( 0.0f, V_GetPositiveCvarFloat( pPitchRandom, flDefaultPitchRandom ), iRandomSeed, 43 ) ) * flGlobalScale;
-	float flYawMin = V_GetCvarFloatDefault( pYawMin, flDefaultYawMin );
-	float flYawMax = V_GetCvarFloatDefault( pYawMax, flDefaultYawMax );
-
-	if( flYawMin > flYawMax )
-	{
-		const float flSwap = flYawMin;
-		flYawMin = flYawMax;
-		flYawMax = flSwap;
-	}
-
-	const float flYaw = V_RandomFloatRange( flYawMin, flYawMax, iRandomSeed, 47 ) * flGlobalScale;
-	const float flAttackTime = V_GetPositiveCvarFloat( pAttack, flDefaultAttack );
-	const float flMaxPitch = V_GetPositiveCvarFloat( pMax, flDefaultMax );
-
-	g_ev_recoilpending[0] += flPitch;
-	g_ev_recoilpending[1] += flYaw;
-	g_flRecoilPendingTime = V_MaxFloat( g_flRecoilPendingTime, flAttackTime );
-	g_flRecoilReturnRate = V_GetPositiveCvarFloat( pReturn, flDefaultReturn );
-
-	V_ClampQueuedWeaponRecoilPitch( flMaxPitch );
-
-	if( flAttackTime <= 0.0f )
-	{
-		VectorAdd( g_ev_punchangle, g_ev_recoilpending, g_ev_punchangle );
-		VectorClear( g_ev_recoilpending );
-		g_flRecoilPendingTime = 0.0f;
-	}
-}
-
-static void V_StartMeleeViewShake( cvar_t *pAmplitude, cvar_t *pFrequency, cvar_t *pDuration,
-	float flDefaultAmplitude, float flDefaultFrequency, float flDefaultDuration, unsigned int iRandomSeed )
-{
-	const float flShakeScale = V_GetPositiveCvarFloat( cl_melee_shake_scale, 1.0f );
-	const float flAmplitude = V_GetPositiveCvarFloat( pAmplitude, flDefaultAmplitude ) * flShakeScale;
-	const float flDuration = V_GetPositiveCvarFloat( pDuration, flDefaultDuration );
-
-	if( flAmplitude <= 0.0f || flDuration <= 0.0f )
-		return;
-
-	g_flMeleeShakeAmplitude = flAmplitude;
-	g_flMeleeShakeFrequency = V_GetPositiveCvarFloat( pFrequency, flDefaultFrequency );
-	g_flMeleeShakeDuration = flDuration;
-	g_flMeleeShakeRemaining = flDuration;
-	g_flMeleeShakePitchPhase = V_RandomFloatRange( 0.0f, 6.2831853f, iRandomSeed, 53 );
-	g_flMeleeShakeYawPhase = V_RandomFloatRange( 0.0f, 6.2831853f, iRandomSeed, 59 );
-	g_flMeleeShakeRollPhase = V_RandomFloatRange( 0.0f, 6.2831853f, iRandomSeed, 61 );
-}
-
-void V_ApplyMeleeFeedback( int iEffect, unsigned int iRandomSeed )
-{
-	if( cl_melee_fx_enabled && cl_melee_fx_enabled->value <= 0.0f )
-		return;
-
-	switch( iEffect )
-	{
-	case MELEE_FEEDBACK_UMBRELLA_MISS:
-		V_ApplyMeleeQueuedRecoil(
-			cl_melee_umbrella_miss_recoil_pitch,
-			cl_melee_umbrella_miss_recoil_pitch_rand,
-			cl_melee_umbrella_miss_recoil_yaw_min,
-			cl_melee_umbrella_miss_recoil_yaw_max,
-			cl_melee_umbrella_miss_recoil_attack,
-			cl_melee_umbrella_miss_recoil_return,
-			cl_melee_umbrella_miss_recoil_max,
-			1.0f, 0.15f, -0.12f, 0.12f, 0.055f, 8.0f, 2.4f, iRandomSeed );
-		break;
-	case MELEE_FEEDBACK_UMBRELLA_HIT:
-		V_StartMeleeViewShake(
-			cl_melee_umbrella_hit_shake_amp,
-			cl_melee_umbrella_hit_shake_freq,
-			cl_melee_umbrella_hit_shake_duration,
-			0.35f, 48.0f, 0.12f, iRandomSeed );
-		break;
-	case MELEE_FEEDBACK_SHOVEL_PRIMARY:
-		V_ApplyMeleeQueuedRecoil(
-			cl_melee_shovel_recoil_pitch,
-			cl_melee_shovel_recoil_pitch_rand,
-			cl_melee_shovel_recoil_yaw_min,
-			cl_melee_shovel_recoil_yaw_max,
-			cl_melee_shovel_recoil_attack,
-			cl_melee_shovel_recoil_return,
-			cl_melee_shovel_recoil_max,
-			1.65f, 0.25f, -0.18f, 0.18f, 0.07f, 7.5f, 3.2f, iRandomSeed );
-		break;
-	case MELEE_FEEDBACK_SHOVEL_SECONDARY:
-		V_StartMeleeViewShake(
-			cl_melee_shovel_secondary_shake_amp,
-			cl_melee_shovel_secondary_shake_freq,
-			cl_melee_shovel_secondary_shake_duration,
-			0.4f, 44.0f, 0.12f, iRandomSeed );
-		break;
-	default:
-		break;
-	}
-}
-
-static void V_ApplyMeleeViewShake( float frametime, float *viewangles )
-{
-	if( g_flMeleeShakeRemaining <= 0.0f || g_flMeleeShakeDuration <= 0.0f || g_flMeleeShakeAmplitude <= 0.0f )
-		return;
-
-	const float flElapsed = g_flMeleeShakeDuration - g_flMeleeShakeRemaining;
-	const float flFade = V_ClampFloat( g_flMeleeShakeRemaining / g_flMeleeShakeDuration, 0.0f, 1.0f );
-	const float flCycle = flElapsed * g_flMeleeShakeFrequency * 6.2831853f;
-	const float flAmplitude = g_flMeleeShakeAmplitude * flFade;
-
-	viewangles[PITCH] += sinf( flCycle + g_flMeleeShakePitchPhase ) * flAmplitude;
-	viewangles[YAW] += sinf( flCycle * 0.73f + g_flMeleeShakeYawPhase ) * flAmplitude * 0.55f;
-	viewangles[ROLL] += sinf( flCycle * 1.21f + g_flMeleeShakeRollPhase ) * flAmplitude * 0.25f;
-
-	g_flMeleeShakeRemaining -= frametime;
-	if( g_flMeleeShakeRemaining <= 0.0f )
-	{
-		g_flMeleeShakeRemaining = 0.0f;
-		g_flMeleeShakeDuration = 0.0f;
-	}
-}
-
 static float V_DotProduct( const float *a, const float *b )
 {
 	return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -759,40 +626,8 @@ static float V_GetViewModelSwayScale( const cl_entity_t *view )
 {
 	const char *pViewmodelName = ( view && view->model && view->model->name ) ? view->model->name : "";
 
-	if( !stricmp( pViewmodelName, "models/weapons/view/v_9mmhandgun.mdl" ) )
-		return 0.8f;
-	if( !stricmp( pViewmodelName, "models/weapons/view/v_taurus.mdl" ) ||
-		!stricmp( pViewmodelName, "models/weapons/view/v_357.mdl" ) )
-		return 0.8f;
-	if( !stricmp( pViewmodelName, "models/weapons/view/v_ap9.mdl" ) )
-		return 0.7f;
-	if( !stricmp( pViewmodelName, "models/weapons/view/v_9mmar.mdl" ) )
-		return 1.0f;
-	if( !stricmp( pViewmodelName, "models/weapons/view/v_shotgun.mdl" ) )
-		return 1.8f;
-	if( !stricmp( pViewmodelName, "models/weapons/view/v_hkg36.mdl" ) ||
-		!stricmp( pViewmodelName, "models/weapons/view/v_mosin.mdl" ) ||
-		!stricmp( pViewmodelName, "models/weapons/view/v_crossbow.mdl" ) )
-		return 1.25f;
 	if( !stricmp( pViewmodelName, "models/weapons/view/v_umbrella.mdl" ) )
 		return 0.6f;
-	if( !stricmp( pViewmodelName, "models/weapons/view/v_shovel.mdl" ) ||
-		!stricmp( pViewmodelName, "models/weapons/view/v_chainsaw.mdl" ) )
-		return 1.0f;
-	if( !stricmp( pViewmodelName, "models/weapons/view/v_grenade.mdl" ) ||
-		!stricmp( pViewmodelName, "models/weapons/view/v_satchel.mdl" ) ||
-		!stricmp( pViewmodelName, "models/weapons/view/v_satchel_radio.mdl" ) ||
-		!stricmp( pViewmodelName, "models/weapons/view/v_squeak.mdl" ) ||
-		!stricmp( pViewmodelName, "models/weapons/view/v_tripmine.mdl" ) ||
-		!stricmp( pViewmodelName, "models/weapons/view/v_tnt.mdl" ) )
-		return 1.0f;
-	if( !stricmp( pViewmodelName, "models/weapons/view/v_rpg.mdl" ) ||
-		!stricmp( pViewmodelName, "models/weapons/view/v_gauss.mdl" ) ||
-		!stricmp( pViewmodelName, "models/v_hgun.mdl" ) ||
-		!stricmp( pViewmodelName, "models/v_tfc_sniper.mdl" ) ||
-		!stricmp( pViewmodelName, "models/weapons/view/v_tfac.mdl" ) ||
-		!stricmp( pViewmodelName, "models/weapons/view/v_syringe.mdl" ) )
-		return 1.0f;
 
 	return 1.0f;
 }
@@ -1048,6 +883,7 @@ V_CalcIntermissionRefdef
 */
 void V_CalcIntermissionRefdef( struct ref_params_s *pparams )
 {
+	g_flSniperAdsBlend = g_flScopeEntryFade = 0.0f;
 	cl_entity_t /**ent,*/ *view;
 	float old;
 
@@ -1109,8 +945,6 @@ void V_CalcNormalRefdef( struct ref_params_s *pparams )
 	int i;
 	vec3_t angles;
 	float bob, waterOffset;
-	qboolean sprinting;
-	static qboolean sprintSoundActive = false;
 	static viewinterp_t ViewInterp;
 
 	static float oldz = 0;
@@ -1140,20 +974,6 @@ void V_CalcNormalRefdef( struct ref_params_s *pparams )
 	VectorCopy( pparams->simorg, pparams->vieworg );
 	pparams->vieworg[2] += bob ;
 
-	sprinting = false;
-	if( !( g_iPlayerMoveFlags & PM_PLAYER_SPRINT_DISABLED ) &&
-		pparams->cmd && ( pparams->cmd->buttons & IN_RUN ) &&
-		( pparams->cmd->buttons & IN_FORWARD ) && pparams->cmd->forwardmove > 0.0f &&
-		pparams->onground != -1 && pparams->waterlevel == 0 )
-	{
-		if( pparams->simvel[0] * pparams->simvel[0] + pparams->simvel[1] * pparams->simvel[1] > ( 120.0f * 120.0f ) )
-		{
-			sprinting = true;
-		}
-	}
-	if( sprinting && !sprintSoundActive && pparams->health > 0 )
-		PlaySound( "player/movement_sprint.wav", 0.48f );
-	sprintSoundActive = sprinting;
 	VectorAdd( pparams->vieworg, pparams->viewheight, pparams->vieworg );
 
 	if( pparams->health <= 0 )
@@ -1311,25 +1131,53 @@ void V_CalcNormalRefdef( struct ref_params_s *pparams )
 	// with view model distortion, this may be a cause. (SJB). 
 	view->origin[2] -= 1.0f;
 
-	// Keep the sniper ADS blend as a HUD-only signal for scope overlays. The
-	// viewmodel pose and visibility are owned entirely by weapon animations.
+	// FOV zoom and blackout start together. The overlay waits for ADS-in to end.
 	const char *pViewmodelName = ( view->model && view->model->name ) ? view->model->name : "";
-	const qboolean sniperAdsActive = ( HUD_GetFOV() > 0 ) &&
-		( !stricmp( pViewmodelName, "models/weapons/view/v_hkg36.mdl" ) ||
-		  !stricmp( pViewmodelName, "models/weapons/view/v_mosin.mdl" ) ||
-		  !stricmp( pViewmodelName, "models/weapons/view/v_crossbow.mdl" ) );
-
-	const float sniperAdsTarget = sniperAdsActive ? 1.0f : 0.0f;
-	if( pparams->frametime > 0.0f )
+	const bool awp = !stricmp( pViewmodelName, "models/weapons/view/v_awp.mdl" );
+	const bool g3 = !stricmp( pViewmodelName, "models/weapons/view/v_g3sg1.mdl" );
+	const RosterScopePresentation scope = RosterScopeView( awp ? 1 : (g3 ? 2 : 0),
+		view->curstate.sequence, pparams->time - view->curstate.animtime,
+		HUD_GetFOV(), pparams->health > 0 && !CL_IsThirdPerson(), g_flSniperAdsBlend > 0.0f );
+	g_flSniperAdsBlend = scope.active ? 1.0f : 0.0f;
+	g_flScopeEntryFade = scope.entryFade;
+	if( scope.active )
 	{
-		const float flAlpha = 1.0f - expf( -SNIPER_ADS_HUD_EASE_RATE * pparams->frametime );
-		g_flSniperAdsBlend += ( sniperAdsTarget - g_flSniperAdsBlend ) * flAlpha;
+		// Keep studio events alive (bolt sounds), but omit the visible mesh.
+		// V_SetupViewModel restores kRenderNormal on the following frame.
+		view->curstate.rendermode = kRenderTransTexture;
+		view->curstate.renderamt = 0;
 	}
-	if( fabsf( g_flSniperAdsBlend - sniperAdsTarget ) < 0.001f )
-		g_flSniperAdsBlend = sniperAdsTarget;
 
+	vec3_t motionOrigin, motionAngles;
+	VectorCopy( view->origin, motionOrigin );
+	VectorCopy( view->angles, motionAngles );
 	V_AddViewModelStepSway( pparams, view );
 	V_AddViewModelSway( pparams, view );
+
+	// Limit the combined walking and turning sway after smoothing, so residual
+	// hip-fire motion cannot exceed the ADS cap. Authored animations and recoil
+	// are independent of this procedural offset.
+	if( HUD_GetFOV() > 0.0f )
+	{
+		const float scale = V_ClampFloat( cl_viewmodel_sway_ads->value, 0.0f, 1.0f );
+		const float posLimit = Q_max( 0.0f, cl_viewmodel_sway_ads_limit->value );
+		const float angLimit = Q_max( 0.0f, cl_viewmodel_sway_ads_angle_limit->value );
+		vec3_t offset, rotation;
+		for( int i = 0; i < 3; ++i )
+		{
+			offset[i] = ( view->origin[i] - motionOrigin[i] ) * scale;
+			rotation[i] = ( view->angles[i] - motionAngles[i] ) * scale;
+		}
+		const float posLength = V_VectorLength( offset );
+		const float angLength = V_VectorLength( rotation );
+		const float posScale = posLength > posLimit ? posLimit / posLength : 1.0f;
+		const float angScale = angLength > angLimit ? angLimit / angLength : 1.0f;
+		for( int i = 0; i < 3; ++i )
+		{
+			view->origin[i] = motionOrigin[i] + offset[i] * posScale;
+			view->angles[i] = motionAngles[i] + rotation[i] * angScale;
+		}
+	}
 
 	// fudge position around to keep amount of weapon visible
 	// roughly equal with different FOV
@@ -1356,7 +1204,6 @@ void V_CalcNormalRefdef( struct ref_params_s *pparams )
 	// Include client side punch, too
 	V_ApplyQueuedWeaponRecoil( pparams->frametime );
 	VectorAdd( pparams->viewangles, (float *)&g_ev_punchangle, pparams->viewangles );
-	V_ApplyMeleeViewShake( pparams->frametime, pparams->viewangles );
 
 	V_DropPunchAngle( pparams->frametime, (float *)&g_ev_punchangle );
 
@@ -2052,29 +1899,17 @@ int V_FindViewModelByWeaponModel( int weaponindex )
 {
 	static const char *modelmap[][2] =
 	{
-		{ "models/p_crossbow.mdl",	"models/weapons/view/v_crossbow.mdl" },
 		{ "models/weapons/player/p_crowbar.mdl",	"models/weapons/view/v_umbrella.mdl" },
 		{ "models/weapons/world/w_chainsaw.mdl",	"models/weapons/view/v_chainsaw.mdl" },
-		{ "models/p_gauss.mdl",		"models/weapons/view/v_gauss.mdl" },
-		{ "models/weapons/player/p_9mmhandgun.mdl",	"models/weapons/view/v_9mmhandgun.mdl" },
+		{ "models/weapons/player/p_9mmhandgun.mdl",	"models/weapons/view/v_beretta.mdl" },
 		{ "models/p_grenade.mdl",	"models/weapons/view/v_grenade.mdl" },
-		{ "models/p_hgun.mdl",		"models/v_hgun.mdl" },
-		{ "models/weapons/player/p_9mmar.mdl",		"models/weapons/view/v_9mmar.mdl" },
-		{ "models/p_357.mdl",		"models/weapons/view/v_357.mdl" },
-		{ "models/p_rpg.mdl",		"models/weapons/view/v_rpg.mdl" },
-		{ "models/weapons/player/p_shotgun.mdl",	"models/weapons/view/v_shotgun.mdl" },
-		{ "models/p_squeak.mdl",	"models/weapons/view/v_squeak.mdl" },
-		{ "models/p_tripmine.mdl",	"models/weapons/view/v_tripmine.mdl" },
-		{ "models/p_satchel_radio.mdl",	"models/weapons/view/v_satchel_radio.mdl" },
-		{ "models/p_satchel.mdl",	"models/weapons/view/v_satchel.mdl" },
-		{ "models/weapons/player/p_ap9.mdl",		"models/weapons/view/v_ap9.mdl" },
-		{ "models/weapons/player/p_hkg36.mdl",		"models/weapons/view/v_hkg36.mdl" },
-		{ "models/weapons/player/p_shovel.mdl",	"models/weapons/view/v_shovel.mdl" },
-		{ "models/weapons/player/p_sniper.mdl",	"models/v_tfc_sniper.mdl" },
-		{ "models/weapons/player/p_taurus.mdl",	"models/weapons/view/v_taurus.mdl" },
-		{ "models/weapons/player/p_tfac.mdl",		"models/weapons/view/v_tfac.mdl" },
-		{ "models/weapons/world/w_syringe.mdl",	"models/weapons/view/v_syringe.mdl" },
-		{ "models/weapons/player/p_tnt.mdl",		"models/weapons/view/v_tnt.mdl" },
+		{ "models/weapons/player/p_9mmar.mdl",		"models/weapons/view/v_m4a1.mdl" },
+		{ "models/weapons/player/p_shotgun.mdl",	"models/weapons/view/v_mossberg.mdl" },
+		{ "models/weapons/player/p_ap9.mdl",		"models/weapons/view/v_uzi.mdl" },
+		{ "models/weapons/player/p_hkg36.mdl",		"models/weapons/view/v_tesla.mdl" },
+		{ "models/weapons/player/p_shovel.mdl",	"models/weapons/view/v_valvebat.mdl" },
+		{ "models/weapons/player/p_sniper.mdl",	"models/weapons/view/v_awp.mdl" },
+		{ "models/weapons/player/p_taurus.mdl",	"models/weapons/view/v_fiveseven.mdl" },
 		{ NULL, NULL }
 	};
 
@@ -2368,14 +2203,18 @@ void V_Init( void )
 	cl_viewmodel_sway_move = gEngfuncs.pfnRegisterVariable( "cl_viewmodel_sway_move","0.12", FCVAR_ARCHIVE );
 	cl_viewmodel_sway_move_speed = gEngfuncs.pfnRegisterVariable( "cl_viewmodel_sway_move_speed","10", FCVAR_ARCHIVE );
 	cl_viewmodel_sway_move_limit = gEngfuncs.pfnRegisterVariable( "cl_viewmodel_sway_move_limit","18", FCVAR_ARCHIVE );
-	// Retain legacy archived names as no-ops so existing configs load quietly.
+	// Retain the legacy bob-only setting; ADS motion now shares the sway controls.
 	gEngfuncs.pfnRegisterVariable( "cl_viewmodel_bob_ads","0.35", FCVAR_ARCHIVE );
-	gEngfuncs.pfnRegisterVariable( "cl_viewmodel_sway_ads","0.35", FCVAR_ARCHIVE );
+	cl_viewmodel_sway_ads = gEngfuncs.pfnRegisterVariable( "cl_viewmodel_sway_ads","0.35", FCVAR_ARCHIVE );
+	cl_viewmodel_sway_ads_limit = gEngfuncs.pfnRegisterVariable( "cl_viewmodel_sway_ads_limit","0.35", FCVAR_ARCHIVE );
+	cl_viewmodel_sway_ads_angle_limit = gEngfuncs.pfnRegisterVariable( "cl_viewmodel_sway_ads_angle_limit","0.5", FCVAR_ARCHIVE );
 	cl_recoil_enabled = gEngfuncs.pfnRegisterVariable( "cl_recoil_enabled", "1", FCVAR_ARCHIVE );
 	cl_recoil_scale = gEngfuncs.pfnRegisterVariable( "cl_recoil_scale", "1", FCVAR_ARCHIVE );
 	cl_recoil_attack_scale = gEngfuncs.pfnRegisterVariable( "cl_recoil_attack_scale", "1", FCVAR_ARCHIVE );
 	cl_recoil_return_scale = gEngfuncs.pfnRegisterVariable( "cl_recoil_return_scale", "1", FCVAR_ARCHIVE );
 	V_RegisterWeaponRecoilCvars();
+	// Compatibility-only no-ops: old user configs may still contain these names,
+	// but the melee camera pivot and strike shake systems no longer exist.
 	cl_melee_fx_enabled = gEngfuncs.pfnRegisterVariable( "cl_melee_fx_enabled", "1", FCVAR_ARCHIVE );
 	cl_melee_recoil_scale = gEngfuncs.pfnRegisterVariable( "cl_melee_recoil_scale", "1", FCVAR_ARCHIVE );
 	cl_melee_shake_scale = gEngfuncs.pfnRegisterVariable( "cl_melee_shake_scale", "1", FCVAR_ARCHIVE );

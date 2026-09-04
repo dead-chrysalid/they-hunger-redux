@@ -13,6 +13,9 @@
 #ifndef WEAPON_MP5
 #define WEAPON_MP5 4
 #endif
+#ifndef WEAPON_CROSSBOW
+#define WEAPON_CROSSBOW 6
+#endif
 #ifndef WEAPON_SHOTGUN
 #define WEAPON_SHOTGUN 7
 #endif
@@ -72,25 +75,27 @@ inline const char *WeaponRecoilGetShortName( int iWeaponId )
 	switch( iWeaponId )
 	{
 	case WEAPON_GLOCK:
-		return "glock";
+		return "beretta";
 	case WEAPON_PYTHON:
-		return "python";
+		return "deagle";
 	case WEAPON_MP5:
-		return "mp5";
+		return "m4a1";
+	case WEAPON_CROSSBOW:
+		return "scout";
 	case WEAPON_SHOTGUN:
-		return "shotgun";
+		return "mossberg";
 	case WEAPON_GAUSS:
-		return "gauss";
+		return "tesla";
 	case WEAPON_AP9:
-		return "ap9";
+		return "uzi";
 	case WEAPON_SNIPER:
-		return "sniper";
+		return "awp";
 	case WEAPON_TFCSNIPER:
-		return "tfcsniper";
+		return "g3sg1";
 	case WEAPON_TAURUS:
-		return "taurus";
+		return "fiveseven";
 	case WEAPON_CHAINGUN:
-		return "chaingun";
+		return "m60";
 	default:
 		return "";
 	}
@@ -108,6 +113,9 @@ inline WeaponRecoilTuning WeaponRecoilGetTuning( int iWeaponId )
 
 	case WEAPON_MP5:
 		return WeaponRecoilMakeTuning( 1.00f, 0.20f, -0.16f, 0.16f, 0.090f, 5.5f, 6.0f, WEAPON_RECOIL_ENABLED );
+
+	case WEAPON_CROSSBOW:
+		return WeaponRecoilMakeTuning( 1.50f, 0.10f, -0.08f, 0.08f, 0.090f, 5.0f, 4.0f, WEAPON_RECOIL_ENABLED );
 
 	case WEAPON_SHOTGUN:
 		return WeaponRecoilMakeTuning( 3.00f, 0.20f, -0.22f, 0.22f, 0.100f, 5.0f, 6.0f, WEAPON_RECOIL_ENABLED );

@@ -17,14 +17,11 @@
 #define WEAPONS_H
 
 #include "effects.h"
-#include "../game_shared/melee_fx_shared.h"
-#include "../game_shared/weapon_spread_shared.h"
 
 class CBasePlayer;
 extern int gmsgWeapPickup;
 
 void DeactivateSatchels( CBasePlayer *pOwner );
-void SendMeleeFeedback( CBasePlayer *pPlayer, int iEffect );
 
 // Contact Grenade / Timed grenade / Satchel Charge
 class CGrenade : public CBaseMonster
@@ -76,26 +73,39 @@ public:
 #define WEAPON_NONE				0
 #define WEAPON_UMBRELLA			1
 #define WEAPON_CROWBAR			WEAPON_UMBRELLA // compatibility with old maps/saves
-#define	WEAPON_GLOCK			2
-#define WEAPON_PYTHON			3
-#define WEAPON_MP5				4
-#define WEAPON_VULCAN			5
-#define WEAPON_CROSSBOW			6
-#define WEAPON_SHOTGUN			7
+#define WEAPON_BERETTA			2
+#define WEAPON_GLOCK			WEAPON_BERETTA
+#define WEAPON_DEAGLE			3
+#define WEAPON_PYTHON			WEAPON_DEAGLE
+#define WEAPON_M4A1				4
+#define WEAPON_MP5				WEAPON_M4A1
+#define WEAPON_KNIFE			5
+#define WEAPON_VULCAN			WEAPON_KNIFE
+#define WEAPON_SCOUT				6
+#define WEAPON_CROSSBOW			WEAPON_SCOUT
+#define WEAPON_MOSSBERG			7
+#define WEAPON_SHOTGUN			WEAPON_MOSSBERG
 #define WEAPON_RPG				8
-#define WEAPON_GAUSS			9
+#define WEAPON_TESLA				9
+#define WEAPON_GAUSS			WEAPON_TESLA
 #define WEAPON_CHAINSAW			24
 #define WEAPON_HORNETGUN		11
 #define WEAPON_HANDGRENADE		12
 #define WEAPON_TRIPMINE			13
 #define	WEAPON_SATCHEL			14
 #define	WEAPON_SNARK			15
-#define WEAPON_AP9			17
-#define WEAPON_SHOVEL			18
-#define WEAPON_SNIPER			19
-#define WEAPON_TFCSNIPER		20
-#define WEAPON_TAURUS			21
-#define WEAPON_CHAINGUN			22
+#define WEAPON_UZI				17
+#define WEAPON_AP9			WEAPON_UZI
+#define WEAPON_VALVEBAT			18
+#define WEAPON_SHOVEL			WEAPON_VALVEBAT
+#define WEAPON_AWP				19
+#define WEAPON_SNIPER			WEAPON_AWP
+#define WEAPON_G3SG1				20
+#define WEAPON_TFCSNIPER		WEAPON_G3SG1
+#define WEAPON_FIVESEVEN		21
+#define WEAPON_TAURUS			WEAPON_FIVESEVEN
+#define WEAPON_M60				22
+#define WEAPON_CHAINGUN			WEAPON_M60
 #define WEAPON_SYRINGE			23
 #define WEAPON_MEDKIT			WEAPON_SYRINGE
 
@@ -104,6 +114,8 @@ public:
 #define WEAPON_SUIT				31	// ?????
 
 #define MAX_NORMAL_BATTERY	100
+
+#include "../game_shared/weapon_spread_shared.h"
 
 // weapon weight factors (for auto-switching)   (-1 = noswitch)
 #define UMBRELLA_WEIGHT		0
@@ -306,6 +318,8 @@ public:
 	virtual void InteractionUse( CBasePlayer *pPlayer ) { DefaultTouch( (CBaseEntity *)pPlayer ); }
 
 	virtual CBasePlayerItem *GetWeaponPtr( void ) { return NULL; };
+	virtual void PrepareQuickItemUse( void ) {}
+	virtual BOOL IsReloading( void ) const { return FALSE; }
 
 	static ItemInfo ItemInfoArray[ MAX_WEAPONS ];
 	static AmmoInfo AmmoInfoArray[ MAX_AMMO_SLOTS ];
@@ -396,6 +410,7 @@ public:
 	void PrintState( void );
 
 	virtual CBasePlayerItem *GetWeaponPtr( void ) { return (CBasePlayerItem *)this; };
+	BOOL IsReloading( void ) const { return m_fInReload || m_fInSpecialReload; }
 	//float GetNextAttackDelay( float delay );
 
 	float m_flPumpTime;
@@ -919,6 +934,7 @@ public:
 	void EXPORT DeploySoundThink( void );
 	BOOL CanHolster( void );
 	void Holster( int skiplocal = 0 );
+	void PrepareQuickItemUse( void );
 
 	void EndAttack( BOOL fSendAnim = TRUE );
 	void ItemPostFrame( void );

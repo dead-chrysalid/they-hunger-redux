@@ -45,20 +45,13 @@ else()
 endif()
 
 set (SVDLL_SOURCES 
-	hunger/ap9.cpp
 	hunger/babykelly.cpp
 	hunger/boss.cpp
-	hunger/chaingun.cpp
 	hunger/chicken.cpp
 	hunger/civilian.cpp
 	hunger/cyberfranklin.cpp
 	hunger/hand.cpp
-	hunger/syringe.cpp
 	hunger/megasquid.cpp
-	hunger/shovel.cpp
-	hunger/sniper.cpp
-	hunger/taurus.cpp
-	hunger/tfcsniper.cpp
 	hunger/zombiebull.cpp
 	agrunt.cpp
 	airtank.cpp
@@ -78,12 +71,9 @@ set (SVDLL_SOURCES
 	client.cpp
 	combat.cpp
 	controller.cpp
-	crossbow.cpp
-	umbrella.cpp
 	defaultai.cpp
 	doors.cpp
 	effects.cpp
-	chainsaw.cpp
 	explode.cpp
 	flyingmonster.cpp
 	func_break.cpp
@@ -91,21 +81,17 @@ set (SVDLL_SOURCES
 	game.cpp
 	gamerules.cpp
 	gargantua.cpp
-	gauss.cpp
 	genericmonster.cpp
 	ggrenade.cpp
 	globals.cpp
-	glock.cpp
 	gman.cpp
 	h_ai.cpp
 	h_battery.cpp
 	h_cine.cpp
 	h_cycler.cpp
 	h_export.cpp
-	handgrenade.cpp
 	hassassin.cpp
 	headcrab.cpp
-	healthkit.cpp
 	hgrunt.cpp
 	hornet.cpp
 #	hornetgun.cpp
@@ -120,7 +106,6 @@ set (SVDLL_SOURCES
 	monsters.cpp
 	monsterstate.cpp
 	mortar.cpp
-	mp5.cpp
 	multiplay_gamerules.cpp
 	nihilanth.cpp
 	nodes.cpp
@@ -131,15 +116,12 @@ set (SVDLL_SOURCES
 	plats.cpp
 	player.cpp
 	playermonster.cpp
-	python.cpp
 	rat.cpp
 	roach.cpp
-	rpg.cpp
 	satchel.cpp
 	schedule.cpp
 	scientist.cpp
 	scripted.cpp
-	shotgun.cpp
 	singleplay_gamerules.cpp
 	skill.cpp
 	sound.cpp
@@ -153,11 +135,13 @@ set (SVDLL_SOURCES
 	tempmonster.cpp
 	tentacle.cpp
 	triggers.cpp
-	tripmine.cpp
 	turret.cpp
 	util.cpp
 	vehicle.cpp
 	weapons.cpp
+	weapon_roster.cpp
+	chainsaw.cpp
+	item_system.cpp
 	world.cpp
 	xen.cpp
 	zombie.cpp

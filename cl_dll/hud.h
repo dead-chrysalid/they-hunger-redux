@@ -125,6 +125,7 @@ public:
 	int MsgFunc_PickupFx( const char *pszName, int iSize, void *pbuf );
 	int MsgFunc_HideWeapon( const char *pszName, int iSize, void *pbuf );
 	void NotifyWeaponFired( int iWeaponId, float flPreShotSpread, float flPostShotSpread );
+	void NotifyRosterWeaponFired( int iWeaponId );
 	void DrawCrosshairOverlay( void );
 	int GetCrosshairLeafSpriteIndex( void ) const { return m_HUD_crosshairLeaf; }
 	int GetCrosshairDotSpriteIndex( void ) const { return m_HUD_crosshairDot; }
@@ -829,7 +830,6 @@ public:
 	int  _cdecl MsgFunc_Concuss( const char *pszName, int iSize, void *pbuf );
 	int _cdecl MsgFunc_HitMarker( const char *pszName, int iSize, void *pbuf );
 	int _cdecl MsgFunc_ScreenOverlay( const char *pszName, int iSize, void *pbuf );
-	int _cdecl MsgFunc_MeleeFX( const char *pszName, int iSize, void *pbuf );
 	int _cdecl MsgFunc_KillEffect( const char *pszName, int iSize, void *pbuf );
 	void TriggerKillEffect( void );
 	void PlayPendingKillEffectSound( float flTime );

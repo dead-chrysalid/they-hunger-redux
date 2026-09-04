@@ -36,6 +36,7 @@
 #include <string.h>
 
 #include "r_studioint.h"
+#include "parsemsg.h"
 #include "com_model.h"
 
 extern engine_studio_api_t IEngineStudio;
@@ -76,6 +77,15 @@ struct EV_HLDM_TracerViewmodelOffset
 
 static const EV_HLDM_TracerViewmodelOffset g_TracerViewmodelOffsets[] =
 {
+	{ "models/weapons/view/v_beretta.mdl", 0.0f, 0.0f, 0.0f },
+	{ "models/weapons/view/v_deagle.mdl", 0.0f, 0.0f, 0.0f },
+	{ "models/weapons/view/v_uzi.mdl", 0.0f, 0.0f, 0.0f },
+	{ "models/weapons/view/v_fiveseven.mdl", 0.0f, 0.0f, 0.0f },
+	{ "models/weapons/view/v_m4a1.mdl", 0.0f, 0.0f, 0.0f },
+	{ "models/weapons/view/v_mossberg.mdl", 0.0f, 0.0f, 0.0f },
+	{ "models/weapons/view/v_awp.mdl", 0.0f, 0.0f, 0.0f },
+	{ "models/weapons/view/v_g3sg1.mdl", 0.0f, 0.0f, 0.0f },
+	{ "models/weapons/view/v_m60.mdl", 0.0f, 0.0f, 0.0f },
 	// Per-weapon manual tracer origin tuning from viewmodel attachment 0.
 	// Values are local view axes: forward, right, up.
 	{ "models/weapons/view/v_9mmar.mdl",      0.0f, 0.0f, 0.0f }, // MP5
@@ -250,6 +260,12 @@ float EV_HLDM_PlayTextureSound( int idx, pmtrace_t *ptr, float *vecSrc, float *v
 			chTextureType = PM_FindTextureType( szbuffer );
 		}
 	}
+
+	// Roster melee traces and their material sounds are authoritative on the
+	// server. Suppress the legacy client material sound so it cannot layer a
+	// pitch-shifted vanilla clang over tomahawk_wall.wav.
+	if( iBulletType == BULLET_PLAYER_MELEE )
+		return 0.0f;
 	
 	switch (chTextureType)
 	{
@@ -476,7 +492,71 @@ void EV_HLDM_CreateTracer( int idx, float *vecSrc, float *end, float *forward, f
 	EV_CreateTracer( vecTracerSrc, end );
 }
 
+int EV_RosterTrail( const char *name, int size, void *buffer )
+{
+	if( !buffer || size != 13 ) return 1;
+	BEGIN_READ( buffer, size );
+	const int shooter = READ_BYTE();
+	vec3_t start, end, angles, forward, right, up;
+	for( int i = 0; i < 3; ++i ) start[i] = READ_COORD();
+	for( int i = 0; i < 3; ++i ) end[i] = READ_COORD();
+	VectorSubtract( end, start, forward );
+	VectorAngles( forward, angles );
+	AngleVectors( angles, forward, right, up );
+	EV_HLDM_CreateTracer( shooter, start, end, forward, right, up );
+	return 1;
+}
+
+int EV_RosterRecoil( const char *name, int size, void *buffer )
+{
+	if( !buffer || size != 5 ) return 1;
+	BEGIN_READ( buffer, size );
+	const int weaponId = READ_BYTE();
+	const unsigned int randomSeed = (unsigned int)READ_LONG();
+	gHUD.m_Ammo.NotifyRosterWeaponFired( weaponId );
+	V_ApplyWeaponRecoilKick( weaponId, 1.0f, randomSeed );
+	return 1;
+}
+
 #define MAX_DEFERRED_HITSCAN_IMPACTS 256
+
+int EV_TeslaShot( const char *name, int size, void *buffer )
+{
+	if( !buffer || size != 13 ) return 1;
+	BEGIN_READ( buffer, size );
+	const int shooter = READ_BYTE();
+	vec3_t start, end;
+	for( int i = 0; i < 3; ++i ) start[i] = READ_COORD();
+	for( int i = 0; i < 3; ++i ) end[i] = READ_COORD();
+	const int sprite = gEngfuncs.pEventAPI->EV_FindModelIndex( "sprites/lgtning.spr" );
+	if( !sprite ) return 1;
+	cl_entity_t *view = gEngfuncs.GetViewModel();
+	if( EV_IsLocal( shooter ) && view && view->model &&
+		!stricmp( view->model->name, "models/weapons/view/v_tesla.mdl" ) )
+	{
+		// Start at the rendered viewmodel muzzle. This remains stable with the
+		// project-specific viewmodel scale and does not depend on user-entity
+		// attachment encoding in the renderer.
+		vec3_t muzzle;
+		VectorCopy( view->attachment[0], muzzle );
+		float muzzleDistanceSquared = 0.0f;
+		for( int axis = 0; axis < 3; ++axis )
+		{
+			const float delta = muzzle[axis] - start[axis];
+			muzzleDistanceSquared += delta * delta;
+		}
+		// Attachments are populated by studio drawing; on the first rendered
+		// frame they can still be zero or stale, so retain the server muzzle.
+		if( muzzleDistanceSquared > 65536.0f )
+			VectorCopy( start, muzzle );
+		gEngfuncs.pEfxAPI->R_BeamPoints( muzzle, end, sprite,
+			0.16f, 0.3f, 0.2f, 1.0f, 18, 0, 20, 0.3f, 0.65f, 1.0f );
+	}
+	else
+		gEngfuncs.pEfxAPI->R_BeamPoints( start, end, sprite,
+			0.16f, 0.3f, 0.2f, 1.0f, 18, 0, 20, 0.3f, 0.65f, 1.0f );
+	return 1;
+}
 
 struct EV_HLDM_DeferredImpact
 {

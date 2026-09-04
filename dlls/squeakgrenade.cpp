@@ -408,7 +408,8 @@ void CSqueakGrenade::SuperBounceTouch( CBaseEntity *pOther )
 }
 #endif
 
-LINK_ENTITY_TO_CLASS( weapon_snark, CSqueak )
+// The rat was retired as a selectable weapon. monster_snark remains as the
+// Evil Rat item's projectile; legacy pickups are converted by weapon_roster.cpp.
 
 void CSqueak::Spawn()
 {

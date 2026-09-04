@@ -575,7 +575,11 @@ void ClientCommand( edict_t *pEntity )
 	}
 	else if( FStrEq( pcmd, "lastinv" ) )
 	{
-		GetClassPtr( (CBasePlayer *)pev )->SelectLastItem();
+		GetClassPtr( (CBasePlayer *)pev )->UseSelectedQuickItem();
+	}
+	else if( FStrEq( pcmd, "cycleitem" ) )
+	{
+		GetClassPtr( (CBasePlayer *)pev )->CycleQuickItem();
 	}
 	else if( FStrEq( pcmd, "spectate" ) ) // clients wants to become a spectator
 	{
@@ -891,8 +895,6 @@ void ClientPrecache( void )
 	PRECACHE_SOUND( "player/pl_fallpain3.wav" );
 	PRECACHE_SOUND( "player/movement_jump.wav" );
 	PRECACHE_SOUND( "player/movement_land.wav" );
-	PRECACHE_SOUND( "player/movement_sprint.wav" );
-
 	PRECACHE_SOUND( "player/pl_step1.wav" );		// walk on concrete
 	PRECACHE_SOUND( "player/pl_step2.wav" );
 	PRECACHE_SOUND( "player/pl_step3.wav" );
@@ -1829,6 +1831,11 @@ void UpdateClientData( const struct edict_s *ent, int sendweapons, struct client
 		cd->iuser1		= pev->iuser1;
 		cd->iuser2		= pev->iuser2;
 		cd->iuser4		= pev->iuser4;
+		// Export reload state after ItemPostFrame too, avoiding a prediction tick
+		// where a newly-started reload still permits sprint movement.
+		if( pl && pl->m_pActiveItem && pl->m_pActiveItem->IsReloading() )
+			cd->iuser4 |= PM_PLAYER_WEAPON_RELOADING;
+		else cd->iuser4 &= ~PM_PLAYER_WEAPON_RELOADING;
 	}
 #if CLIENT_WEAPONS
 	if( sendweapons )

@@ -37,6 +37,7 @@
 #include "pm_shared.h"
 #include "hltv.h"
 #include "boss_health_shared.h"
+#include "movement_speed_shared.h"
 
 // #define DUCKFIX
 
@@ -78,6 +79,8 @@ TYPEDESCRIPTION	CBasePlayer::m_playerSaveData[] =
 	DEFINE_FIELD( CBasePlayer, m_fStaminaSprintLocked, FIELD_BOOLEAN ),
 	DEFINE_FIELD( CBasePlayer, m_flSprintCooldownEnd, FIELD_TIME ),
 	DEFINE_FIELD( CBasePlayer, m_iStaminaSaveVersion, FIELD_INTEGER ),
+	DEFINE_ARRAY( CBasePlayer, m_rgQuickItems, FIELD_INTEGER, QUICK_ITEM_COUNT ),
+	DEFINE_FIELD( CBasePlayer, m_iSelectedQuickItem, FIELD_INTEGER ),
 
 	DEFINE_FIELD( CBasePlayer, m_afButtonLast, FIELD_INTEGER ),
 	DEFINE_FIELD( CBasePlayer, m_afButtonPressed, FIELD_INTEGER ),
@@ -190,11 +193,14 @@ int gmsgGeigerRange = 0;
 int gmsgTeamNames = 0;
 int gmsgHitMarker = 0;
 int gmsgScreenOverlay = 0;
-int gmsgMeleeFX = 0;
 int gmsgKillEffect = 0;
 int gmsgStamina = 0;
 int gmsgInteraction = 0;
 int gmsgBossHealth = 0;
+int gmsgItemSlot = 0;
+int gmsgRosterTrail = 0;
+int gmsgTeslaShot = 0;
+int gmsgRosterRecoil = 0;
 
 void SendPickupFx( CBasePlayer *pPlayer, PickupFxCategory category )
 {
@@ -352,11 +358,14 @@ void LinkUserMessages( void )
 	gmsgTeamNames = REG_USER_MSG( "TeamNames", -1 );
 	gmsgHitMarker = REG_USER_MSG( "HitMarker", 3 );
 	gmsgScreenOverlay = REG_USER_MSG( "ScreenOverlay", 16 );
-	gmsgMeleeFX = REG_USER_MSG( "MeleeFX", MELEE_FEEDBACK_MESSAGE_SIZE );
 	gmsgKillEffect = REG_USER_MSG( "KillEffect", 1 );
 	gmsgStamina = REG_USER_MSG( "Stamina", 5 );
 	gmsgInteraction = REG_USER_MSG( "Interaction", -1 );
 	gmsgBossHealth = REG_USER_MSG( "BossHealth", BOSS_HEALTH_MESSAGE_SIZE );
+	gmsgItemSlot = REG_USER_MSG( "ItemSlot", QUICK_ITEM_COUNT + 1 );
+	gmsgRosterTrail = REG_USER_MSG( "RosterTrail", 13 ); // shooter + six coordinates
+	gmsgTeslaShot = REG_USER_MSG( "TeslaShot", 13 );
+	gmsgRosterRecoil = REG_USER_MSG( "RosterRecoil", 5 ); // weapon id + shared random seed
 
 	gmsgStatusText = REG_USER_MSG( "StatusText", -1 );
 	gmsgStatusValue = REG_USER_MSG( "StatusValue", 3 );
@@ -426,6 +435,7 @@ BOOL CBasePlayer::ConsumeStamina( float flAmount, BOOL fRequireFullAmount )
 
 BOOL CBasePlayer::IsSprintRequested( void ) const
 {
+	if( m_pActiveItem && m_pActiveItem->IsReloading() ) return FALSE;
 	if( !( pev->button & IN_RUN ) || !( pev->button & IN_FORWARD ) ||
 		( pev->iuser4 & PM_PLAYER_SPRINT_DISABLED ) )
 		return FALSE;
@@ -498,7 +508,8 @@ void CBasePlayer::UpdateStamina( void )
 	}
 	else
 	{
-		const float flMinimumSprintSpeed = Q_max( 0.0f, sv_stamina_sprint_min_speed.value );
+		// Weapon encumbrance lowers both movement speed and the sprint threshold.
+		const float flMinimumSprintSpeed = SH_SprintThreshold( sv_stamina_sprint_min_speed.value, pev->maxspeed );
 		fSprinting = IsSprintRequested() && pev->velocity.Length2D() >= flMinimumSprintSpeed;
 		if( fSprinting )
 		{
@@ -544,7 +555,10 @@ void CBasePlayer::SendStaminaUpdate( BOOL fForce )
 
 	const int iMaximum = (int)( GetMaxStamina() + 0.5f );
 	const int iCurrent = Q_max( 0, Q_min( iMaximum, (int)( m_flStamina + 0.5f ) ) );
-	const int iMode = pev->waterlevel == 3 ? 1 : 0;
+	const BOOL stealth = (pev->flags & FL_NOTARGET) &&
+		FStrEq( STRING( pev->viewmodel ), "models/weapons/view/v_knife_glass.mdl" );
+	// Oxygen takes priority underwater; stealth otherwise reuses the same bar.
+	const int iMode = pev->waterlevel == 3 ? 1 : (stealth ? 2 : 0);
 	const BOOL fCriticalChange =
 		m_iClientStaminaMax != iMaximum ||
 		m_iClientStaminaMode != iMode ||
@@ -2539,7 +2553,11 @@ void CBasePlayer::PreThink( void )
 
 	ItemPreFrame();
 	WaterMove();
+	if( m_pActiveItem && m_pActiveItem->IsReloading() )
+		pev->iuser4 |= PM_PLAYER_WEAPON_RELOADING;
+	else pev->iuser4 &= ~PM_PLAYER_WEAPON_RELOADING;
 	UpdateStamina();
+	UpdateQuickItem();
 	UpdateInteractionCandidates( m_fInitHUD );
 
 	if( g_pGameRules && g_pGameRules->FAllowFlashlight() )
@@ -3645,6 +3663,19 @@ void CBasePlayer::Spawn( void )
 	m_flNextBossHealthUpdate = 0.0f;
 	m_iClientBossHealthKind = -1;
 	m_iClientBossHealthValue = -1;
+	for( int i = 0; i < QUICK_ITEM_COUNT; ++i )
+	{
+		m_rgQuickItems[i] = 0;
+		m_rgClientQuickItems[i] = -1;
+	}
+	m_iSelectedQuickItem = QUICK_ITEM_ADRENALINE;
+	m_iClientSelectedQuickItem = -1;
+	m_flQuickItemEnd = 0.0f;
+	m_flQuickItemEffectTime = 0.0f;
+	m_iQuickItemPendingEffect = -1;
+	m_iszQuickItemRestoreViewmodel = 0;
+	m_iszQuickItemRestoreWeaponmodel = 0;
+	m_iQuickItemRestoreAnim = 0;
 
 	// reset all ammo values to 0
 	for( int i = 0; i < MAX_AMMO_SLOTS; i++ )
@@ -3757,6 +3788,14 @@ int CBasePlayer::Restore( CRestore &restore )
 	m_flNextBossHealthUpdate = 0.0f;
 	m_iClientBossHealthKind = -1;
 	m_iClientBossHealthValue = -1;
+	for( int i = 0; i < QUICK_ITEM_COUNT; ++i )
+		m_rgClientQuickItems[i] = -1;
+	m_iClientSelectedQuickItem = -1;
+	m_flQuickItemEnd = 0.0f;
+	m_flQuickItemEffectTime = 0.0f;
+	m_iQuickItemPendingEffect = -1;
+	m_iszQuickItemRestoreViewmodel = 0;
+	m_iszQuickItemRestoreWeaponmodel = 0;
 
 	SAVERESTOREDATA *pSaveData = (SAVERESTOREDATA *)gpGlobals->pSaveData;
 	// landmark isn't present.
@@ -4304,59 +4343,32 @@ void CBasePlayer::CheatImpulseCommands( int iImpulse )
 		GiveNamedItem( "item_suit" );
 		GiveNamedItem( "item_battery" );
 		GiveNamedItem( "weapon_umbrella" );
-		GiveNamedItem( "weapon_9mmhandgun" );
-		GiveNamedItem( "ammo_9mmclip" );
-		GiveNamedItem( "weapon_shotgun" );
-		GiveNamedItem( "ammo_buckshot" );
-		GiveNamedItem( "weapon_9mmAR" );
-		GiveNamedItem( "ammo_9mmAR" );
-		GiveNamedItem( "ammo_ARgrenades" );
-		GiveNamedItem( "weapon_handgrenade" );
-		GiveNamedItem( "weapon_einar1" );
-#if !OEM_BUILD
-		GiveNamedItem( "weapon_357" );
-		GiveNamedItem( "ammo_357" );
-		GiveNamedItem( "weapon_crossbow" );
-		GiveNamedItem( "ammo_crossbow" );
+		GiveNamedItem( "weapon_valvebat" );
+		GiveNamedItem( "weapon_knife" );
 		GiveNamedItem( "weapon_chainsaw" );
-		GiveNamedItem( "ammo_chainsawfuel" );
-		GiveNamedItem( "weapon_gauss" );
-		GiveNamedItem( "ammo_gaussclip" );
-		GiveNamedItem( "weapon_rpg" );
-		GiveNamedItem( "ammo_rpgclip" );
-		GiveNamedItem( "weapon_satchel" );
-		GiveNamedItem( "weapon_snark" );
-#endif
-		GiveNamedItem( "weapon_th_ap9" );
-		GiveNamedItem( "ammo_th_ap9" );
-		GiveNamedItem( "weapon_th_chaingun" );
-		{
-			edict_t *pentSyringe = CREATE_NAMED_ENTITY( MAKE_STRING( "weapon_syringe" ) );
-			if( FNullEnt( pentSyringe ) )
-			{
-				ALERT( at_console, "NULL Ent in GiveNamedItem!\n" );
-			}
-			else
-			{
-				VARS( pentSyringe )->origin = pev->origin;
-				pentSyringe->v.spawnflags |= SF_NORESPAWN;
-				DispatchSpawn( pentSyringe );
-
-				CBasePlayerWeapon *pSyringe = (CBasePlayerWeapon *)CBaseEntity::Instance( pentSyringe );
-				if( pSyringe )
-					pSyringe->m_iDefaultAmmo = 1;
-
-				const BOOL wasInteractionPickupAuthorized = m_fInteractionPickupAuthorized;
-				m_fInteractionPickupAuthorized = TRUE;
-				DispatchTouch( pentSyringe, ENT( pev ) );
-				m_fInteractionPickupAuthorized = wasInteractionPickupAuthorized;
-			}
-		}
-		GiveNamedItem( "weapon_th_shovel" );
-		GiveNamedItem( "weapon_th_sniper" );
-		GiveNamedItem( "ammo_th_sniper" );
-		GiveNamedItem( "weapon_th_taurus" );
-		GiveNamedItem( "ammo_th_taurus" );
+		GiveNamedItem( "weapon_beretta" );
+		GiveNamedItem( "weapon_deagle" );
+		GiveNamedItem( "weapon_uzi" );
+		GiveNamedItem( "weapon_fiveseven" );
+		GiveNamedItem( "weapon_m4a1" );
+		GiveNamedItem( "weapon_mossberg" );
+		GiveNamedItem( "weapon_awp" );
+		GiveNamedItem( "weapon_g3sg1" );
+		GiveNamedItem( "weapon_scout" );
+		GiveNamedItem( "weapon_tesla" );
+		GiveNamedItem( "weapon_m60" );
+		GiveAmmo( 150, "9MM", 150 );
+		GiveAmmo( 35, ".50 ACTION EXPRESS", 35 );
+		GiveAmmo( 100, "5.7 X 28MM", 100 );
+		GiveAmmo( 180, "5.56 X 45MM", 180 );
+		GiveAmmo( 64, "12GA BUCKSHOT", 64 );
+		GiveAmmo( 20, ".308 WINCHESTER", 20 );
+		GiveAmmo( 30, "BOLT", 30 );
+		GiveAmmo( 48, "BATTERY", 48 );
+		GiveAmmo( 100, "FUEL", 100 );
+		GiveQuickItem( QUICK_ITEM_ADRENALINE, 5 );
+		GiveQuickItem( QUICK_ITEM_GRENADE, 5 );
+		GiveQuickItem( QUICK_ITEM_EVIL_RAT, 5 );
 
 		gEvilImpulse101 = FALSE;
 		break;
@@ -4659,6 +4671,14 @@ void CBasePlayer::ItemPostFrame()
 	// holster and other viewmodel sequences.
 	PlayerUse();
 
+	// Flashlight input is independent of weapon/item animation and tank gates.
+	if( pev->impulse == 100 )
+	{
+		if( FlashlightIsOn() ) FlashlightTurnOff();
+		else FlashlightTurnOn();
+		pev->impulse = 0;
+	}
+
 	// check if the player is using a tank
 	if( m_pTank != 0 )
 		return;
@@ -4762,6 +4782,7 @@ void CBasePlayer::UpdateClientData( void )
 {
 	const BOOL fForceStamina = m_fInitHUD || m_iClientStamina < 0;
 	const BOOL fForceBossHealth = m_fInitHUD || m_iClientBossHealthKind < 0;
+	const BOOL fForceQuickItems = m_fInitHUD || m_iClientSelectedQuickItem < 0;
 
 	if( m_fInitHUD )
 	{
@@ -4806,6 +4827,7 @@ void CBasePlayer::UpdateClientData( void )
 
 	SendStaminaUpdate( fForceStamina );
 	UpdateBossHealth( fForceBossHealth );
+	SendQuickItemUpdate( fForceQuickItems );
 
 	if( m_iHideHUD != m_iClientHideHUD )
 	{

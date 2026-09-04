@@ -25,6 +25,7 @@ extern "C"
 #include "camera.h"
 #include "in_defs.h"
 #include "rt_live_editor.h"
+#include "movement_speed_shared.h"
 //#include "view.h"
 #include <string.h>
 #include <ctype.h>
@@ -829,6 +830,7 @@ void DLLEXPORT CL_CreateMove( float frametime, struct usercmd_s *cmd, int active
 
 		// clip to maxspeed
 		spd = gEngfuncs.GetClientMaxspeed();
+		spd = SH_CommandSpeedLimit( spd, (in_speed.state & 1) && cmd->forwardmove > 0.0f );
 		if( spd != 0.0f )
 		{
 			// scale the 3 speeds so that the total velocity is not > cl.maxspeed
@@ -1110,6 +1112,8 @@ void InitInput( void )
 	gEngfuncs.pfnAddCommand( "-reload", IN_ReloadUp );
 	gEngfuncs.pfnAddCommand( "+alt1", IN_Alt1Down );
 	gEngfuncs.pfnAddCommand( "-alt1", IN_Alt1Up );
+	gEngfuncs.pfnAddCommand( "+weaponability", IN_Alt1Down );
+	gEngfuncs.pfnAddCommand( "-weaponability", IN_Alt1Up );
 	gEngfuncs.pfnAddCommand( "+score", IN_ScoreDown );
 	gEngfuncs.pfnAddCommand( "-score", IN_ScoreUp );
 	gEngfuncs.pfnAddCommand( "+showscores", IN_ScoreDown );

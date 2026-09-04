@@ -21,6 +21,8 @@
 #include "pmtrace.h"	
 #include "pm_shared.h"
 #include "interaction_shared.h"
+#include "com_model.h"
+#include "parsemsg.h"
 
 void Game_AddObjects( void );
 
@@ -515,9 +517,48 @@ HUD_CreateEntities
 Gives us a chance to add additional entities to the render this frame
 =========================
 */
+static void AddTeslaViewmodelLightning( void )
+{
+	static float nextArcTime = 0.0f;
+	const float clientTime = gEngfuncs.GetClientTime();
+	if( clientTime < nextArcTime )
+		return;
+
+	cl_entity_t *view = gEngfuncs.GetViewModel();
+	if( !view || !view->model ||
+		stricmp( view->model->name, "models/weapons/view/v_tesla.mdl" ) )
+		return;
+
+	const int sprite = gEngfuncs.pEventAPI->EV_FindModelIndex( "sprites/lgtning.spr" );
+	if( !sprite )
+		return;
+
+	// The authored additive cards are not represented reliably by the RT studio
+	// path. Keep their animated electrical read by bridging the attachment points
+	// along the cylinder with short-lived, noisy beams.
+	for( int i = 1; i < 3; ++i )
+	{
+		float distanceSquared = 0.0f;
+		for( int axis = 0; axis < 3; ++axis )
+		{
+			const float delta = view->attachment[i + 1][axis] - view->attachment[i][axis];
+			distanceSquared += delta * delta;
+		}
+		if( distanceSquared <= 0.01f )
+			continue;
+
+		gEngfuncs.pEfxAPI->R_BeamPoints( view->attachment[i], view->attachment[i + 1], sprite,
+			0.075f, 0.085f, 0.15f, 1.0f, 14, 0, 22,
+			0.3f, 0.65f, 1.0f );
+	}
+
+	nextArcTime = clientTime + 0.045f;
+}
+
 void DLLEXPORT HUD_CreateEntities( void )
 {
 	gHUD.m_Interaction.ForceCandidateEntities();
+	AddTeslaViewmodelLightning();
 	// e.g., create a persistent cl_entity_t somewhere.
 	// Load an appropriate model into it ( gEngfuncs.CL_LoadModel )
 	// Call gEngfuncs.CL_CreateVisibleEntity to add it to the visedicts list
@@ -556,6 +597,15 @@ fired during this frame, handle the event by it's tag ( e.g., muzzleflash, sound
 */
 void DLLEXPORT HUD_StudioEvent( const struct mstudioevent_s *event, const struct cl_entity_s *entity )
 {
+	const bool scopeModel = entity->model &&
+		(!stricmp( entity->model->name, "models/weapons/view/v_awp.mdl" ) ||
+		 !stricmp( entity->model->name, "models/weapons/view/v_g3sg1.mdl" ));
+	// Scope transitions are silent; retain the model's bolt/reload audio.
+	if( scopeModel && event->event == 5004 &&
+		(entity->curstate.sequence == (!stricmp( entity->model->name, "models/weapons/view/v_awp.mdl" ) ? 5 : 4) ||
+		 entity->curstate.sequence == (!stricmp( entity->model->name, "models/weapons/view/v_awp.mdl" ) ? 6 : 5)) ) return;
+	if( scopeModel && entity == gEngfuncs.GetViewModel() && entity->curstate.rendermode == kRenderTransTexture &&
+		entity->curstate.renderamt == 0 && event->event != 5004 ) return;
 	switch( event->event )
 	{
 	case 5001:
@@ -961,6 +1011,12 @@ Indices must start at 1, not zero.
 */
 cl_entity_t DLLEXPORT *HUD_GetUserEntity( int index )
 {
+	if( index == 2 )
+	{
+		cl_entity_t *view = gEngfuncs.GetViewModel();
+		return view && view->model && g_iAlive &&
+			!stricmp( view->model->name, "models/weapons/view/v_tesla.mdl" ) ? view : NULL;
+	}
 #if BEAM_TEST
 	// None by default, you would return a valic pointer if you create a client side
 	//  beam and attach it to a client side entity.
