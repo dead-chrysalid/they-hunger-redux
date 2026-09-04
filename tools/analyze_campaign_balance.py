@@ -33,6 +33,7 @@ HOSTILES = {
     "monster_th_megasquid": "MegaSquid",
     "monster_th_zombiebull": "ZombieBull",
     "monster_zombie": "Zombie",
+    "monster_zombie_fresh": "FreshZombie",
     "einar_hand": "Hand",
 }
 
