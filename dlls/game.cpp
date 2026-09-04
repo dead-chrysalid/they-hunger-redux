@@ -145,6 +145,9 @@ cvar_t sk_th_cyberfranklin_health3 = { "sk_th_cyberfranklin_health3", "0" };
 cvar_t sk_th_boss_health1 = { "sk_th_boss_health1", "0" };
 cvar_t sk_th_boss_health2 = { "sk_th_boss_health2", "0" };
 cvar_t sk_th_boss_health3 = { "sk_th_boss_health3", "0" };
+cvar_t sk_th_zombie_fresh_health1 = { "sk_th_zombie_fresh_health1", "0" };
+cvar_t sk_th_zombie_fresh_health2 = { "sk_th_zombie_fresh_health2", "0" };
+cvar_t sk_th_zombie_fresh_health3 = { "sk_th_zombie_fresh_health3", "0" };
 
 cvar_t	sk_agrunt_dmg_punch1 = {"sk_agrunt_dmg_punch1","0"};
 cvar_t	sk_agrunt_dmg_punch2 = {"sk_agrunt_dmg_punch2","0"};
@@ -672,6 +675,9 @@ void GameDLLInit( void )
 	CVAR_REGISTER( &sk_th_boss_health1 );
 	CVAR_REGISTER( &sk_th_boss_health2 );
 	CVAR_REGISTER( &sk_th_boss_health3 );
+	CVAR_REGISTER( &sk_th_zombie_fresh_health1 );
+	CVAR_REGISTER( &sk_th_zombie_fresh_health2 );
+	CVAR_REGISTER( &sk_th_zombie_fresh_health3 );
 
 	CVAR_REGISTER( &sk_agrunt_dmg_punch1 );// {"sk_agrunt_dmg_punch1","0"};
 	CVAR_REGISTER( &sk_agrunt_dmg_punch2 );// {"sk_agrunt_dmg_punch2","0"};
