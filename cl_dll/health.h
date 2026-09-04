@@ -153,6 +153,10 @@ private:
 	int m_HUD_quickItems[3];
 	int m_iSelectedQuickItem;
 	int m_iQuickItemCounts[3];
+	int m_iPreviousQuickItem;
+	float m_flQuickItemTransitionStart;
+	bool m_bQuickItemStateReceived;
+	void SelectQuickItem( int item, bool animate );
 	int m_HUD_hazards[NUM_DMG_TYPES];
 	int m_HUD_bossBar;
 	int m_HUD_bossPortraits[BOSS_HEALTH_KIND_COUNT];

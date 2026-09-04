@@ -139,6 +139,8 @@ public:
 	int					m_rgClientQuickItems[QUICK_ITEM_COUNT];
 	int					m_iClientSelectedQuickItem;
 	float				m_flQuickItemEnd;
+	float				m_flQuickItemEffectTime;
+	int					m_iQuickItemPendingEffect;
 	string_t			m_iszQuickItemRestoreViewmodel;
 	string_t			m_iszQuickItemRestoreWeaponmodel;
 	int					m_iQuickItemRestoreAnim;
@@ -390,6 +392,7 @@ extern int gmsgInteraction;
 extern int gmsgPickupFx;
 extern int gmsgBossHealth;
 extern int gmsgItemSlot;
+extern int gmsgRosterRecoil;
 
 void SendPickupFx( CBasePlayer *pPlayer, PickupFxCategory category );
 extern BOOL gInitHUD;

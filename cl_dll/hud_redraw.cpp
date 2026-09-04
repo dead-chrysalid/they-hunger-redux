@@ -20,6 +20,7 @@
 #include "hud.h"
 #include "cl_util.h"
 #include "const.h"
+#include "pm_shared.h"
 
 #if USE_VGUI
 #include "vgui_TeamFortressViewport.h"
@@ -38,6 +39,8 @@ extern int g_iVisibleMouse;
 
 float HUD_GetFOV( void );
 float g_smoothedWeaponFOV = 0.0f;
+extern float g_flScopeEntryFade;
+extern float g_flSniperAdsBlend;
 
 extern cvar_t *sensitivity;
 // Global camera FOV easing rate (1/seconds).
@@ -364,7 +367,7 @@ void CHud::Think( void )
 	float flDt = (float)m_flTimeDelta;
 	newfov = HUD_GetFOV();
 	const int defaultFov = Q_max( (int)default_fov->value, 90 );
-	const int targetFov = ( newfov == 0 ) ? defaultFov : newfov;
+	const int targetFov = g_flSniperAdsBlend > 0.0f ? 25 : (( newfov == 0 ) ? defaultFov : newfov);
 
 	// Keep camera FOV transitions smooth globally for any weapon zoom state change.
 	if( g_smoothedWeaponFOV <= 0.0f )
@@ -631,6 +634,9 @@ int CHud::Redraw( float flTime, int intermission )
 	m_ScreenOverlays.DrawTopmost( flTime );
 	PlayPendingKillEffectSound( flTime );
 	DrawKillEffectVignette( flTime );
+	if( !m_fPlayerDead && !intermission && g_iUser1 == OBS_NONE && g_flScopeEntryFade > 0.0f )
+		gEngfuncs.pfnFillRGBABlend( 0, 0, ScreenWidth, ScreenHeight, 0, 0, 0,
+			(int)(255.0f * g_flScopeEntryFade) );
 
 	return 1;
 }

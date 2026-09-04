@@ -70,6 +70,7 @@ cvar_t sv_stamina_sprint_resume_fraction = { "sv_stamina_sprint_resume_fraction"
 cvar_t sv_stamina_sprint_cooldown = { "sv_stamina_sprint_cooldown", "0.35", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_stamina_jump_cost = { "sv_stamina_jump_cost", "200", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_stamina_underwater_seconds = { "sv_stamina_underwater_seconds", "12", FCVAR_SERVER | FCVAR_ARCHIVE };
+cvar_t sv_adrenaline_blue_intensity = { "sv_adrenaline_blue_intensity", "95", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_interact_enabled = { "sv_interact_enabled", "1", FCVAR_SERVER | FCVAR_ARCHIVE };
 static cvar_t sv_interact_pickups_require_use_storage = { "sv_interact_pickups_require_use", "1", FCVAR_SERVER | FCVAR_ARCHIVE };
 static cvar_t sv_interact_outline_radius_storage = { "sv_interact_outline_radius", "240", FCVAR_SERVER | FCVAR_ARCHIVE };
@@ -579,6 +580,7 @@ void GameDLLInit( void )
 	CVAR_REGISTER( &sv_stamina_sprint_cooldown );
 	CVAR_REGISTER( &sv_stamina_jump_cost );
 	CVAR_REGISTER( &sv_stamina_underwater_seconds );
+	CVAR_REGISTER( &sv_adrenaline_blue_intensity );
 	CVAR_REGISTER( &sv_interact_enabled );
 	if( cvar_t *existing = CVAR_GET_POINTER( sv_interact_pickups_require_use_storage.name ))
 		sv_interact_pickups_require_use = existing;

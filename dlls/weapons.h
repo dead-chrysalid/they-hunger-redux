@@ -318,6 +318,8 @@ public:
 	virtual void InteractionUse( CBasePlayer *pPlayer ) { DefaultTouch( (CBaseEntity *)pPlayer ); }
 
 	virtual CBasePlayerItem *GetWeaponPtr( void ) { return NULL; };
+	virtual void PrepareQuickItemUse( void ) {}
+	virtual BOOL IsReloading( void ) const { return FALSE; }
 
 	static ItemInfo ItemInfoArray[ MAX_WEAPONS ];
 	static AmmoInfo AmmoInfoArray[ MAX_AMMO_SLOTS ];
@@ -408,6 +410,7 @@ public:
 	void PrintState( void );
 
 	virtual CBasePlayerItem *GetWeaponPtr( void ) { return (CBasePlayerItem *)this; };
+	BOOL IsReloading( void ) const { return m_fInReload || m_fInSpecialReload; }
 	//float GetNextAttackDelay( float delay );
 
 	float m_flPumpTime;
@@ -931,6 +934,7 @@ public:
 	void EXPORT DeploySoundThink( void );
 	BOOL CanHolster( void );
 	void Holster( int skiplocal = 0 );
+	void PrepareQuickItemUse( void );
 
 	void EndAttack( BOOL fSendAnim = TRUE );
 	void ItemPostFrame( void );

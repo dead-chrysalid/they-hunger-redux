@@ -36,6 +36,8 @@
 extern DLL_GLOBAL Vector		g_vecAttackDir;
 extern DLL_GLOBAL int			g_iSkillLevel;
 extern int gmsgHitMarker;
+extern int gmsgRosterTrail;
+extern int gmsgTeslaShot;
 
 extern Vector VecBModelOrigin( entvars_t *pevBModel );
 extern entvars_t *g_pevLastInflictor;
@@ -1587,7 +1589,7 @@ Go to the trouble of combining multiple pellets into a single damage call.
 This version is used by Players, uses the random seed generator to sync client and server side shots.
 ================
 */
-Vector CBaseEntity::FireBulletsPlayer( ULONG cShots, Vector vecSrc, Vector vecDirShooting, Vector vecSpread, float flDistance, int iBulletType, int iDamage, entvars_t *pevAttacker, int shared_rand )
+Vector CBaseEntity::FireBulletsPlayer( ULONG cShots, Vector vecSrc, Vector vecDirShooting, Vector vecSpread, float flDistance, int iBulletType, float iDamage, entvars_t *pevAttacker, int shared_rand, int rosterTrail )
 {
 	TraceResult tr;
 	Vector vecRight = gpGlobals->v_right;
@@ -1662,6 +1664,17 @@ Vector CBaseEntity::FireBulletsPlayer( ULONG cShots, Vector vecSrc, Vector vecDi
 		vecEnd = vecSrc + vecDir * flDistance;
 		UTIL_TraceLine( vecSrc, vecEnd, dont_ignore_monsters, ENT( pev )/*pentIgnore*/, &tr );
 
+		// Roster weapons do not run the legacy client firing events. Send the
+		// authoritative endpoint for each pellet, using the existing client tracer.
+		const int trailMessage = rosterTrail == 2 ? gmsgTeslaShot : gmsgRosterTrail;
+		if( rosterTrail && trailMessage )
+		{
+			MESSAGE_BEGIN( MSG_PAS, trailMessage, vecSrc );
+				WRITE_BYTE( entindex() );
+				WRITE_COORD( vecSrc.x ); WRITE_COORD( vecSrc.y ); WRITE_COORD( vecSrc.z );
+				WRITE_COORD( tr.vecEndPos.x ); WRITE_COORD( tr.vecEndPos.y ); WRITE_COORD( tr.vecEndPos.z );
+			MESSAGE_END();
+		}
 		// The event-side tracer is immediate. The server keeps this authoritative
 		// result for damage and hit feedback after the simulated travel time.
 		if( tr.flFraction != 1.0f )

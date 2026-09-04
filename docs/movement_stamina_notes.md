@@ -24,8 +24,6 @@ OpenGameArt:
 
 - `movement_jump.wav` and `movement_land.wav`: "Jump Landing" by Macro / Dan Knoflicek
   - https://opengameart.org/content/jump-landing
-- `movement_sprint.wav`: "Air whoosh" by pyranostudios
-  - https://opengameart.org/content/air-whoosh
 
 The derivatives were trimmed, downmixed, resampled, normalized, and faded for short
 GoldSrc movement cues. CC0 does not require attribution; the provenance is retained here

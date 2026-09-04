@@ -37,6 +37,7 @@
 #include "pm_shared.h"
 #include "hltv.h"
 #include "boss_health_shared.h"
+#include "movement_speed_shared.h"
 
 // #define DUCKFIX
 
@@ -197,6 +198,9 @@ int gmsgStamina = 0;
 int gmsgInteraction = 0;
 int gmsgBossHealth = 0;
 int gmsgItemSlot = 0;
+int gmsgRosterTrail = 0;
+int gmsgTeslaShot = 0;
+int gmsgRosterRecoil = 0;
 
 void SendPickupFx( CBasePlayer *pPlayer, PickupFxCategory category )
 {
@@ -359,6 +363,9 @@ void LinkUserMessages( void )
 	gmsgInteraction = REG_USER_MSG( "Interaction", -1 );
 	gmsgBossHealth = REG_USER_MSG( "BossHealth", BOSS_HEALTH_MESSAGE_SIZE );
 	gmsgItemSlot = REG_USER_MSG( "ItemSlot", QUICK_ITEM_COUNT + 1 );
+	gmsgRosterTrail = REG_USER_MSG( "RosterTrail", 13 ); // shooter + six coordinates
+	gmsgTeslaShot = REG_USER_MSG( "TeslaShot", 13 );
+	gmsgRosterRecoil = REG_USER_MSG( "RosterRecoil", 5 ); // weapon id + shared random seed
 
 	gmsgStatusText = REG_USER_MSG( "StatusText", -1 );
 	gmsgStatusValue = REG_USER_MSG( "StatusValue", 3 );
@@ -428,6 +435,7 @@ BOOL CBasePlayer::ConsumeStamina( float flAmount, BOOL fRequireFullAmount )
 
 BOOL CBasePlayer::IsSprintRequested( void ) const
 {
+	if( m_pActiveItem && m_pActiveItem->IsReloading() ) return FALSE;
 	if( !( pev->button & IN_RUN ) || !( pev->button & IN_FORWARD ) ||
 		( pev->iuser4 & PM_PLAYER_SPRINT_DISABLED ) )
 		return FALSE;
@@ -500,7 +508,8 @@ void CBasePlayer::UpdateStamina( void )
 	}
 	else
 	{
-		const float flMinimumSprintSpeed = Q_max( 0.0f, sv_stamina_sprint_min_speed.value );
+		// Weapon encumbrance lowers both movement speed and the sprint threshold.
+		const float flMinimumSprintSpeed = SH_SprintThreshold( sv_stamina_sprint_min_speed.value, pev->maxspeed );
 		fSprinting = IsSprintRequested() && pev->velocity.Length2D() >= flMinimumSprintSpeed;
 		if( fSprinting )
 		{
@@ -546,7 +555,10 @@ void CBasePlayer::SendStaminaUpdate( BOOL fForce )
 
 	const int iMaximum = (int)( GetMaxStamina() + 0.5f );
 	const int iCurrent = Q_max( 0, Q_min( iMaximum, (int)( m_flStamina + 0.5f ) ) );
-	const int iMode = pev->waterlevel == 3 ? 1 : 0;
+	const BOOL stealth = (pev->flags & FL_NOTARGET) &&
+		FStrEq( STRING( pev->viewmodel ), "models/weapons/view/v_knife_glass.mdl" );
+	// Oxygen takes priority underwater; stealth otherwise reuses the same bar.
+	const int iMode = pev->waterlevel == 3 ? 1 : (stealth ? 2 : 0);
 	const BOOL fCriticalChange =
 		m_iClientStaminaMax != iMaximum ||
 		m_iClientStaminaMode != iMode ||
@@ -2541,6 +2553,9 @@ void CBasePlayer::PreThink( void )
 
 	ItemPreFrame();
 	WaterMove();
+	if( m_pActiveItem && m_pActiveItem->IsReloading() )
+		pev->iuser4 |= PM_PLAYER_WEAPON_RELOADING;
+	else pev->iuser4 &= ~PM_PLAYER_WEAPON_RELOADING;
 	UpdateStamina();
 	UpdateQuickItem();
 	UpdateInteractionCandidates( m_fInitHUD );
@@ -3656,6 +3671,8 @@ void CBasePlayer::Spawn( void )
 	m_iSelectedQuickItem = QUICK_ITEM_ADRENALINE;
 	m_iClientSelectedQuickItem = -1;
 	m_flQuickItemEnd = 0.0f;
+	m_flQuickItemEffectTime = 0.0f;
+	m_iQuickItemPendingEffect = -1;
 	m_iszQuickItemRestoreViewmodel = 0;
 	m_iszQuickItemRestoreWeaponmodel = 0;
 	m_iQuickItemRestoreAnim = 0;
@@ -3775,6 +3792,8 @@ int CBasePlayer::Restore( CRestore &restore )
 		m_rgClientQuickItems[i] = -1;
 	m_iClientSelectedQuickItem = -1;
 	m_flQuickItemEnd = 0.0f;
+	m_flQuickItemEffectTime = 0.0f;
+	m_iQuickItemPendingEffect = -1;
 	m_iszQuickItemRestoreViewmodel = 0;
 	m_iszQuickItemRestoreWeaponmodel = 0;
 
@@ -4651,6 +4670,14 @@ void CBasePlayer::ItemPostFrame()
 	// before animation/cooldown gates keeps USE responsive during deploy, reload,
 	// holster and other viewmodel sequences.
 	PlayerUse();
+
+	// Flashlight input is independent of weapon/item animation and tank gates.
+	if( pev->impulse == 100 )
+	{
+		if( FlashlightIsOn() ) FlashlightTurnOff();
+		else FlashlightTurnOn();
+		pev->impulse = 0;
+	}
 
 	// check if the player is using a tank
 	if( m_pTank != 0 )

@@ -105,7 +105,7 @@ int g_weaponselect = 0;
 #define SCOPE_CROSSHAIR_FIT_PADDING 8
 #define WEAPON_SPREAD_CVAR_NAME_LENGTH 64
 #define WEAPON_SPREAD_CVAR_VALUE_LENGTH 16
-#define WEAPON_SPREAD_CVAR_COUNT 10
+#define WEAPON_SPREAD_CVAR_COUNT 11
 #define HUD_V6_WEAPON_SLOTS 4
 
 #define AMMO_COUNTER_OFFSET_X 10
@@ -275,13 +275,14 @@ static void CrosshairRegisterWeaponSpreadCvars( void )
 	{
 		WEAPON_GLOCK,
 		WEAPON_PYTHON,
-		WEAPON_MP5,
-		WEAPON_CROSSBOW,
-		WEAPON_SHOTGUN,
 		WEAPON_AP9,
+		WEAPON_TAURUS,
+		WEAPON_MP5,
+		WEAPON_SHOTGUN,
 		WEAPON_SNIPER,
 		WEAPON_TFCSNIPER,
-		WEAPON_TAURUS,
+		WEAPON_CROSSBOW,
+		WEAPON_GAUSS,
 		WEAPON_CHAINGUN
 	};
 
@@ -361,10 +362,11 @@ static bool CrosshairIsADSActive()
 
 static bool CrosshairShouldUseScopeOverlay( WEAPON *pWeapon )
 {
-	if( !pWeapon || !CrosshairIsADSActive() )
+	if( !pWeapon || g_flSniperAdsBlend <= 0.0f )
 		return false;
 
-	if( pWeapon->iId != WEAPON_CROSSBOW && pWeapon->iId != WEAPON_SNIPER && pWeapon->iId != WEAPON_TFCSNIPER )
+	// These historic client IDs now belong to AWP and G3SG1.
+	if( pWeapon->iId != WEAPON_SNIPER && pWeapon->iId != WEAPON_TFCSNIPER )
 		return false;
 
 	return pWeapon->hZoomedCrosshair != 0;
@@ -1848,6 +1850,13 @@ void CHudAmmo::NotifyWeaponFired( int iWeaponId, float flPreShotSpread, float fl
 	(void)flPostShotSpread;
 	m_flSpreadBase[iWeaponId] = flBaseAfterShot;
 	m_flSpreadLastUpdate[iWeaponId] = flNow;
+}
+
+void CHudAmmo::NotifyRosterWeaponFired( int iWeaponId )
+{
+	const float flNow = CrosshairGetTime();
+	const float flSpread = GetWeaponSpread( iWeaponId, flNow );
+	NotifyWeaponFired( iWeaponId, flSpread, flSpread );
 }
 
 void CHudAmmo::DrawCrosshairOverlay( void )

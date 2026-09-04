@@ -25,6 +25,7 @@
 #include "customentity.h"
 #include "gamerules.h"
 #include "hud_effects_shared.h"
+#include "melee_impact_shared.h"
 
 #define	CHAINSAW_PRIMARY_VOLUME			450
 #define	CHAINSAW_BODYHIT_VOLUME			128
@@ -116,7 +117,29 @@ enum chainsaw_attack_state
 
 LINK_ENTITY_TO_CLASS( weapon_chainsaw, CChainsaw )
 
-extern void FindHullIntersection( const Vector &vecSrc, TraceResult &tr, float *mins, float *maxs, edict_t *pEntity );
+// Refine a hull strike against BSP geometry using the original melee trace.
+static void FindHullIntersection( const Vector &vecSrc, TraceResult &tr, float *mins, float *maxs, edict_t *pEntity )
+{
+	const Vector hullEnd = vecSrc + ( tr.vecEndPos - vecSrc ) * 2.0f;
+	TraceResult candidate;
+	UTIL_TraceLine( vecSrc, hullEnd, dont_ignore_monsters, pEntity, &candidate );
+	if( candidate.flFraction < 1.0f ) { tr = candidate; return; }
+	float distance = 1e6f;
+	float *bounds[] = { mins, maxs };
+	for( int x = 0; x < 2; ++x )
+		for( int y = 0; y < 2; ++y )
+			for( int z = 0; z < 2; ++z )
+			{
+				const Vector end = hullEnd + Vector( bounds[x][0], bounds[y][1], bounds[z][2] );
+				UTIL_TraceLine( vecSrc, end, dont_ignore_monsters, pEntity, &candidate );
+				const float hitDistance = (candidate.vecEndPos - vecSrc).Length();
+				if( candidate.flFraction < 1.0f && hitDistance < distance )
+				{
+					tr = candidate;
+					distance = hitDistance;
+				}
+			}
+}
 
 void CChainsaw::Spawn()
 {
@@ -140,6 +163,7 @@ void CChainsaw::Spawn()
 
 void CChainsaw::Precache( void )
 {
+	m_iId = WEAPON_CHAINSAW;
 	PRECACHE_MODEL( "models/weapons/world/w_chainsaw.mdl" );
 	PRECACHE_MODEL( "models/weapons/view/v_chainsaw.mdl" );
 
@@ -149,6 +173,7 @@ void CChainsaw::Precache( void )
 	PRECACHE_SOUND( "weapons/357_cock1.wav" );
 	PRECACHE_SOUND( "weapons/cbar_hit1.wav" );
 	PRECACHE_SOUND( "weapons/cbar_hit2.wav" );
+	PRECACHE_SOUND( SH_MELEE_METAL_SOUND );
 	PRECACHE_SOUND( "weapons/cbar_hitbod1.wav" );
 	PRECACHE_SOUND( "weapons/cbar_hitbod2.wav" );
 	PRECACHE_SOUND( "weapons/cbar_hitbod3.wav" );
@@ -234,16 +259,29 @@ void CChainsaw::Holster( int skiplocal /* = 0 */ )
 	CBasePlayerWeapon::Holster( skiplocal );
 }
 
+void CChainsaw::PrepareQuickItemUse( void )
+{
+	// The new item layer must not leave a saw loop or delayed damage pass running.
+	StopChainsawSounds( m_pPlayer );
+	SetThink( NULL );
+	pev->nextthink = 0;
+	m_fInAttack = CHAINSAW_ATTACK_OFF;
+	m_fSecondaryTickPending = FALSE;
+	m_fDeploySoundPending = FALSE;
+	SendWeaponAnim( HasAmmo() ? CHAINSAW_IDLE1 : CHAINSAW_EMPTY );
+	m_flTimeWeaponIdle = UTIL_WeaponTimeBase();
+}
+
 int CChainsaw::GetItemInfo( ItemInfo *p )
 {
-	p->pszName = STRING( pev->classname );
-	p->pszAmmo1 = "gas";
-	p->iMaxAmmo1 = URANIUM_MAX_CARRY;
+	p->pszName = "weapon_chainsaw";
+	p->pszAmmo1 = "FUEL";
+	p->iMaxAmmo1 = 100;
 	p->pszAmmo2 = NULL;
 	p->iMaxAmmo2 = -1;
 	p->iMaxClip = WEAPON_NOCLIP;
 	p->iSlot = 0;
-	p->iPosition = 2;
+	p->iPosition = 3;
 	p->iId = m_iId = WEAPON_CHAINSAW;
 	p->iFlags = 0;
 	p->iWeight = CHAINSAW_WEIGHT;
@@ -795,5 +833,5 @@ class CChainsawFuel : public CBasePlayerAmmo
 	}
 };
 
-LINK_ENTITY_TO_CLASS( ammo_chainsawfuel, CChainsawFuel )
+// Fuel pickups are registered by the roster's FUEL ammo adapter.
 #endif

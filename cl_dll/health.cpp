@@ -61,19 +61,19 @@ extern int giDmgFlags[NUM_DMG_TYPES];
 namespace
 {
 void DrawHealthText( unsigned int style, int x, int y, const char *text,
-	int r = HUD_V6_TEXT_R, int g = HUD_V6_TEXT_G, int b = HUD_V6_TEXT_B )
+	int r = HUD_V6_TEXT_R, int g = HUD_V6_TEXT_G, int b = HUD_V6_TEXT_B, int alpha = 255 )
 {
 	if( !text || !text[0] )
 		return;
 
 	if( HudTextAvailable( style ))
 	{
-		HudTextDrawString( style, x, y, ScreenWidth, text, r, g, b, 255, false );
+		HudTextDrawString( style, x, y, ScreenWidth, text, r, g, b, alpha, false );
 		return;
 	}
 
 	for( const unsigned char *cursor = (const unsigned char *)text; *cursor; ++cursor )
-		x += gEngfuncs.pfnDrawCharacter( x, y, *cursor, r, g, b );
+		x += gEngfuncs.pfnDrawCharacter( x, y, *cursor, r * alpha / 255, g * alpha / 255, b * alpha / 255 );
 }
 
 const char *GetHazardSpriteName( int index )
@@ -238,6 +238,9 @@ int CHudHealth::Init( void )
 		m_iQuickItemCounts[i] = 0;
 	}
 	m_iSelectedQuickItem = 0;
+	m_iPreviousQuickItem = 0;
+	m_flQuickItemTransitionStart = -1.0f;
+	m_bQuickItemStateReceived = false;
 	m_HUD_bossBar = -1;
 	for( int i = 0; i < BOSS_HEALTH_KIND_COUNT; ++i )
 		m_HUD_bossPortraits[i] = -1;
@@ -262,6 +265,10 @@ int CHudHealth::Init( void )
 
 void CHudHealth::Reset( void )
 {
+	m_iSelectedQuickItem = m_iPreviousQuickItem = 0;
+	m_flQuickItemTransitionStart = -1.0f;
+	m_bQuickItemStateReceived = false;
+	memset( m_iQuickItemCounts, 0, sizeof( m_iQuickItemCounts ) );
 	m_bitsDamage = 0;
 	memset( m_dmg, 0, sizeof(DAMAGE_IMAGE) * NUM_DMG_TYPES );
 	ResetIncomingDamageEffects();
@@ -389,17 +396,28 @@ int CHudHealth::MsgFunc_ItemSlot( const char *pszName, int iSize, void *pbuf )
 	if( !pbuf || iSize != 4 )
 		return 1;
 	BEGIN_READ( pbuf, iSize );
-	m_iSelectedQuickItem = Q_max( 0, Q_min( 2, READ_BYTE() ) );
+	// Q_min/Q_max evaluate operands repeatedly. Read the wire byte exactly once.
+	const int selected = READ_BYTE();
 	for( int i = 0; i < 3; ++i )
 		m_iQuickItemCounts[i] = READ_BYTE();
+	SelectQuickItem( Q_max( 0, Q_min( 2, selected ) ), m_bQuickItemStateReceived );
+	m_bQuickItemStateReceived = true;
 	m_iFlags |= HUD_ACTIVE;
 	return 1;
 }
 
 void CHudHealth::CycleQuickItemPrediction( void )
 {
-	m_iSelectedQuickItem = ( m_iSelectedQuickItem + 1 ) % 3;
+	SelectQuickItem( ( m_iSelectedQuickItem + 1 ) % 3, true );
 	m_iFlags |= HUD_ACTIVE;
+}
+
+void CHudHealth::SelectQuickItem( int item, bool animate )
+{
+	if( item == m_iSelectedQuickItem ) return;
+	m_iPreviousQuickItem = m_iSelectedQuickItem;
+	m_iSelectedQuickItem = item;
+	m_flQuickItemTransitionStart = animate ? gHUD.m_flTime : -1.0f;
 }
 
 void CHudHealth::DrawBossHealth( float fTime )
@@ -536,24 +554,32 @@ int CHudHealth::Draw( float flTime )
 		"hud_v7_status_item_icon_x", 218, -256, 1024, widgetScale );
 	const int itemY = widgetY + StatusLocalValue(
 		"hud_v7_status_item_icon_y", 69, -256, 512, widgetScale );
-	const int itemSprite = m_HUD_quickItems[m_iSelectedQuickItem];
-	const int itemWidth = Q_max( 1, HudV6ScaleValue(
-		(float)HealthSpriteWidth( itemSprite ) * widgetScale * itemScale ));
-	const int itemHeight = Q_max( 1, HudV6ScaleValue(
-		(float)HealthSpriteHeight( itemSprite ) * widgetScale * itemScale ));
-	gHUD.DrawSpriteScaled(
-		itemSprite, itemX, itemY, itemWidth, itemHeight, 255, 255, 255, 255 );
-
-	char itemCount[16];
-	snprintf( itemCount, sizeof( itemCount ), "%d",
-		HudV6ClampCount( m_iQuickItemCounts[m_iSelectedQuickItem] ));
 	const unsigned int itemStyle = HudV6FontStyle(
 		"hud_v7_status_item_count_font_size", 22 );
 	const int itemCountX = widgetX + StatusLocalValue(
 		"hud_v7_status_item_count_x", 244, -256, 1024, widgetScale );
 	const int itemCountY = widgetY + StatusLocalValue(
 		"hud_v7_status_item_count_y", 72, -256, 512, widgetScale );
-	DrawHealthText( itemStyle, itemCountX, itemCountY, itemCount, 255, 255, 255 );
+	const float transitionTime = 0.22f;
+	const float elapsed = flTime - m_flQuickItemTransitionStart;
+	const bool transitioning = m_flQuickItemTransitionStart >= 0.0f && elapsed >= 0.0f && elapsed < transitionTime;
+	const float progress = transitioning ? elapsed / transitionTime : 1.0f;
+	const float eased = progress * progress * ( 3.0f - 2.0f * progress );
+	const int travel = Q_max( 1, HudV6ScaleValue( 22.0f * widgetScale ) );
+	for( int pass = transitioning ? 0 : 1; pass < 2; ++pass )
+	{
+		const bool incoming = pass == 1;
+		const int item = incoming ? m_iSelectedQuickItem : m_iPreviousQuickItem;
+		const int alpha = (int)( 255.0f * ( incoming ? eased : 1.0f - eased ) );
+		const int offset = (int)( travel * ( incoming ? eased - 1.0f : eased ) );
+		const int sprite = m_HUD_quickItems[item];
+		const int width = Q_max( 1, HudV6ScaleValue( (float)HealthSpriteWidth( sprite ) * widgetScale * itemScale ) );
+		const int height = Q_max( 1, HudV6ScaleValue( (float)HealthSpriteHeight( sprite ) * widgetScale * itemScale ) );
+		gHUD.DrawSpriteScaled( sprite, itemX, itemY + offset, width, height, 255, 255, 255, alpha );
+		char count[16];
+		snprintf( count, sizeof( count ), "%d", HudV6ClampCount( m_iQuickItemCounts[item] ) );
+		DrawHealthText( itemStyle, itemCountX, itemCountY + offset, count, 255, 255, 255, alpha );
+	}
 
 	return 1;
 }

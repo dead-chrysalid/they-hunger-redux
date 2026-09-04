@@ -11,10 +11,15 @@
 #include "weapons.h"
 #include "player.h"
 #include "gamerules.h"
+#include "game.h"
 #include "shake.h"
+#include "studio.h"
 
 namespace
 {
+float g_flAdrenalineDuration = 2.160f;
+float AdrenalineInjectDelay( void );
+
 const char *QuickItemViewModel( int item )
 {
 	switch( item )
@@ -47,9 +52,87 @@ float QuickItemDuration( int item )
 	switch( item )
 	{
 	// Durations come directly from the supplied MDL sequence tables.
-	case QUICK_ITEM_ADRENALINE: return 2.160f; // 55 frames at 25 fps
+	case QUICK_ITEM_ADRENALINE:
+		AdrenalineInjectDelay(); // load duration and inject event from the same MDL
+		return g_flAdrenalineDuration;
 	case QUICK_ITEM_GRENADE: return 1.633f; // 50 frames at 30 fps
 	default: return 0.833f; // 26 frames at 30 fps
+	}
+}
+
+float AdrenalineInjectDelay( void )
+{
+	// Read the same event the client plays, so edits to the MDL's FPS or sound
+	// frame also move the authoritative heal. Cache only the resulting time.
+	static float delay = -1.0f;
+	if( delay >= 0.0f ) return delay;
+	delay = 23.0f / 25.0f; // fallback for a missing/malformed event table
+	int length = 0;
+	byte *data = LOAD_FILE_FOR_ME( "models/weapons/view/v_adrenaline.mdl", &length );
+	if( !data ) return delay;
+	if( length >= (int)sizeof( studiohdr_t ) )
+	{
+		const studiohdr_t *header = (const studiohdr_t *)data;
+		if( header->numseq > 0 && header->seqindex >= 0 &&
+			header->seqindex <= length - (int)sizeof( mstudioseqdesc_t ) )
+		{
+			const mstudioseqdesc_t *sequence = (const mstudioseqdesc_t *)( data + header->seqindex );
+			if( sequence->fps > 0.0f && sequence->numframes > 1 )
+				g_flAdrenalineDuration = ( sequence->numframes - 1 ) / sequence->fps;
+			if( sequence->fps > 0.0f && sequence->eventindex >= 0 &&
+				sequence->eventindex <= length && sequence->numevents >= 0 &&
+				sequence->numevents <= ( length - sequence->eventindex ) / (int)sizeof( mstudioevent_t ) )
+			{
+				const mstudioevent_t *events = (const mstudioevent_t *)( data + sequence->eventindex );
+				for( int i = 0; i < sequence->numevents; ++i )
+				{
+					if( events[i].event == 5004 && events[i].frame >= 0 &&
+						events[i].frame < sequence->numframes &&
+						!strncmp( events[i].options, "weapons/adrenaline/inject.wav", sizeof( events[i].options ) ) )
+						delay = events[i].frame / sequence->fps;
+				}
+			}
+		}
+	}
+	FREE_FILE( data );
+	return delay;
+}
+
+float QuickItemEffectDelay( int item )
+{
+	switch( item )
+	{
+	case QUICK_ITEM_ADRENALINE: return AdrenalineInjectDelay();
+	case QUICK_ITEM_GRENADE: return 40.0f / 30.0f;
+	case QUICK_ITEM_EVIL_RAT: return 10.0f / 30.0f;
+	default: return 0.0f;
+	}
+}
+
+void ApplyQuickItemEffect( CBasePlayer *player, int item )
+{
+	if( item == QUICK_ITEM_ADRENALINE )
+	{
+		player->TakeHealth( 35, DMG_GENERIC );
+		float flIntensity = sv_adrenaline_blue_intensity.value;
+		if( flIntensity < 0.0f ) flIntensity = 0.0f;
+		if( flIntensity > 255.0f ) flIntensity = 255.0f;
+		const int intensity = (int)flIntensity;
+		UTIL_ScreenFade( player, Vector( 45, 105, 255 ), 0.35f, 0.25f, intensity, FFADE_IN );
+		return;
+	}
+
+	UTIL_MakeVectors( player->pev->v_angle );
+	const Vector start = player->GetGunPosition() + gpGlobals->v_forward * 16.0f;
+	const Vector velocity = gpGlobals->v_forward * 650.0f + player->pev->velocity;
+	if( item == QUICK_ITEM_GRENADE )
+		CGrenade::ShootTimed( player->pev, start, velocity, 3.0f );
+	else if( item == QUICK_ITEM_EVIL_RAT )
+	{
+		CBaseEntity *rat = CBaseEntity::Create( "monster_snark", start,
+			player->pev->v_angle, player->edict() );
+		if( rat )
+			rat->pev->velocity = velocity * 0.45f;
 	}
 }
 
@@ -178,6 +261,7 @@ void CBasePlayer::UseSelectedQuickItem( void )
 	if( !viewModel )
 		return;
 
+	if( m_pActiveItem ) m_pActiveItem->PrepareQuickItemUse();
 	m_iszQuickItemRestoreViewmodel = pev->viewmodel;
 	m_iszQuickItemRestoreWeaponmodel = pev->weaponmodel;
 	m_iQuickItemRestoreAnim = pev->weaponanim;
@@ -189,36 +273,32 @@ void CBasePlayer::UseSelectedQuickItem( void )
 	m_flNextAttack = UTIL_WeaponTimeBase() + QuickItemDuration( item );
 	SetAnimation( PLAYER_ATTACK1 );
 
-	if( item == QUICK_ITEM_ADRENALINE )
-	{
-		EMIT_SOUND( edict(), CHAN_ITEM, "weapons/adrenaline/inject.wav", 0.9f, ATTN_NORM );
-		TakeHealth( 35, DMG_GENERIC );
-		UTIL_ScreenFade( this, Vector( 45, 105, 255 ), 0.35f, 0.25f, 95, FFADE_IN );
-	}
-	else
-	{
-		UTIL_MakeVectors( pev->v_angle );
-		const Vector start = GetGunPosition() + gpGlobals->v_forward * 16.0f;
-		const Vector velocity = gpGlobals->v_forward * 650.0f + pev->velocity;
-		if( item == QUICK_ITEM_GRENADE )
-		{
-			EMIT_SOUND( edict(), CHAN_ITEM, "weapons/grenade/pinpull.wav", 0.9f, ATTN_NORM );
-			CGrenade::ShootTimed( pev, start, velocity, 3.0f );
-		}
-		else
-		{
-			CBaseEntity *rat = CBaseEntity::Create( "monster_snark", start,
-				pev->v_angle, edict() );
-			if( rat )
-				rat->pev->velocity = velocity * 0.45f;
-		}
-	}
+	// Effects happen on their authored animation frame, not on Q press.
+	m_iQuickItemPendingEffect = item;
+	m_flQuickItemEffectTime = gpGlobals->time + QuickItemEffectDelay( item );
+	if( item == QUICK_ITEM_GRENADE )
+		EMIT_SOUND( edict(), CHAN_ITEM, "weapons/grenade/pinpull.wav", 0.9f, ATTN_NORM );
 
 	SendQuickItemUpdate( TRUE );
 }
 
 void CBasePlayer::UpdateQuickItem( void )
 {
+	if( m_flQuickItemEffectTime > 0.0f )
+	{
+		if( !IsAlive() )
+		{
+			m_flQuickItemEffectTime = 0.0f;
+			m_iQuickItemPendingEffect = -1;
+		}
+		else if( gpGlobals->time >= m_flQuickItemEffectTime )
+		{
+			const int item = m_iQuickItemPendingEffect;
+			m_flQuickItemEffectTime = 0.0f;
+			m_iQuickItemPendingEffect = -1;
+			ApplyQuickItemEffect( this, item );
+		}
+	}
 	if( m_flQuickItemEnd <= 0.0f || gpGlobals->time < m_flQuickItemEnd )
 		return;
 
