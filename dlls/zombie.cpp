@@ -198,7 +198,9 @@ static BOOL ZombieIsHeadless( const entvars_t *pev )
 		!FStrEq( modelName, "models/characters/enemies/zombie_fresh.mdl" ) )
 		return FALSE;
 
-	if( pev->body == 1 || pev->body == 3 )
+	// Body 3 is the pope/priest variant.  It used to be mislabeled
+	// "headless2", but it has a head and must retain its head hitgroup.
+	if( pev->body == 1 )
 		return TRUE;
 
 	return FStrEq( modelName, "models/characters/enemies/zombie_headless.mdl" ) && pev->body >= 11 && pev->body <= 17;
