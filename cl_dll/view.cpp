@@ -1119,6 +1119,12 @@ void V_CalcNormalRefdef( struct ref_params_s *pparams )
 	view->origin[2] += waterOffset;
 	VectorAdd( view->origin, pparams->viewheight, view->origin );
 
+	// Match the camera's anti-node-plane bias so the viewmodel does not retain a
+	// small world-space separation that changes its screen position with pitch.
+	view->origin[0] += 1.0f / 32.0f;
+	view->origin[1] += 1.0f / 32.0f;
+	view->origin[2] += 1.0f / 32.0f;
+
 	// Let the viewmodel shake at about 10% of the amplitude
 	gEngfuncs.V_ApplyShake( view->origin, view->angles, 0.9f );
 
@@ -1174,24 +1180,27 @@ void V_CalcNormalRefdef( struct ref_params_s *pparams )
 		}
 	}
 
-	// fudge position around to keep amount of weapon visible
-	// roughly equal with different FOV
+	// Preserve the legacy one-unit visual drop and view-size compensation in
+	// camera-local vertical space. World-Z offsets drift on screen as pitch changes.
+	float flViewModelUpOffset = -1.0f;
 	if( pparams->viewsize == 110.0f )
 	{
-		view->origin[2] += 1.0f;
+		flViewModelUpOffset += 1.0f;
 	}
 	else if( pparams->viewsize == 100.0f )
 	{
-		view->origin[2] += 2.0f;
+		flViewModelUpOffset += 2.0f;
 	}
 	else if( pparams->viewsize == 90.0f )
 	{
-		view->origin[2] += 1.0f;
+		flViewModelUpOffset += 1.0f;
 	}
 	else if( pparams->viewsize == 80.0f )
 	{
-		view->origin[2] += 0.5f;
+		flViewModelUpOffset += 0.5f;
 	}
+	for( i = 0; i < 3; ++i )
+		view->origin[i] += pparams->up[i] * flViewModelUpOffset;
 
 	// Add in the punchangle, if any
 	VectorAdd( pparams->viewangles, pparams->punchangle, pparams->viewangles );
