@@ -237,8 +237,8 @@ int CHudHealth::Init( void )
 		m_HUD_quickItems[i] = -1;
 		m_iQuickItemCounts[i] = 0;
 	}
-	m_iSelectedQuickItem = 0;
-	m_iPreviousQuickItem = 0;
+	m_iSelectedQuickItem = -1;
+	m_iPreviousQuickItem = -1;
 	m_flQuickItemTransitionStart = -1.0f;
 	m_bQuickItemStateReceived = false;
 	m_HUD_bossBar = -1;
@@ -255,7 +255,7 @@ int CHudHealth::Init( void )
 	m_flBossAlpha = 0.0f;
 	m_flBossHideTime = 0.0f;
 	m_flBossLastDrawTime = -1.0f;
-	m_iSelectedQuickItem = 0;
+	m_iSelectedQuickItem = -1;
 	for( int i = 0; i < 3; ++i )
 		m_iQuickItemCounts[i] = 0;
 
@@ -265,7 +265,7 @@ int CHudHealth::Init( void )
 
 void CHudHealth::Reset( void )
 {
-	m_iSelectedQuickItem = m_iPreviousQuickItem = 0;
+	m_iSelectedQuickItem = m_iPreviousQuickItem = -1;
 	m_flQuickItemTransitionStart = -1.0f;
 	m_bQuickItemStateReceived = false;
 	memset( m_iQuickItemCounts, 0, sizeof( m_iQuickItemCounts ) );
@@ -400,7 +400,9 @@ int CHudHealth::MsgFunc_ItemSlot( const char *pszName, int iSize, void *pbuf )
 	const int selected = READ_BYTE();
 	for( int i = 0; i < 3; ++i )
 		m_iQuickItemCounts[i] = READ_BYTE();
-	SelectQuickItem( Q_max( 0, Q_min( 2, selected ) ), m_bQuickItemStateReceived );
+	const int requested = Q_max( 0, Q_min( 2, selected ) );
+	const int ownedSelection = m_iQuickItemCounts[requested] > 0 ? requested : NextOwnedQuickItem( requested );
+	SelectQuickItem( ownedSelection, m_bQuickItemStateReceived );
 	m_bQuickItemStateReceived = true;
 	m_iFlags |= HUD_ACTIVE;
 	return 1;
@@ -408,8 +410,19 @@ int CHudHealth::MsgFunc_ItemSlot( const char *pszName, int iSize, void *pbuf )
 
 void CHudHealth::CycleQuickItemPrediction( void )
 {
-	SelectQuickItem( ( m_iSelectedQuickItem + 1 ) % 3, true );
+	SelectQuickItem( NextOwnedQuickItem( m_iSelectedQuickItem ), true );
 	m_iFlags |= HUD_ACTIVE;
+}
+
+int CHudHealth::NextOwnedQuickItem( int current ) const
+{
+	for( int offset = 1; offset <= 3; ++offset )
+	{
+		const int item = ( current + offset + 3 ) % 3;
+		if( m_iQuickItemCounts[item] > 0 )
+			return item;
+	}
+	return -1;
 }
 
 void CHudHealth::SelectQuickItem( int item, bool animate )
@@ -547,6 +560,9 @@ int CHudHealth::Draw( float flTime )
 		barWidth, barHeight, 1.0f, 0, 0, 0, 160 );
 	DrawHealthSpriteCrop( m_HUD_healthBar, barX, barY,
 		barWidth, barHeight, healthFraction, 255, 255, 255, 255 );
+	if( m_iSelectedQuickItem < 0 || m_iSelectedQuickItem >= 3 ||
+		m_iQuickItemCounts[m_iSelectedQuickItem] <= 0 )
+		return 1;
 
 	const float itemScale = HudV6CvarFloat(
 		"hud_v7_status_item_icon_scale", 0.36f, 0.01f, 4.0f );
@@ -570,6 +586,8 @@ int CHudHealth::Draw( float flTime )
 	{
 		const bool incoming = pass == 1;
 		const int item = incoming ? m_iSelectedQuickItem : m_iPreviousQuickItem;
+		if( item < 0 || item >= 3 || m_iQuickItemCounts[item] <= 0 )
+			continue;
 		const int alpha = (int)( 255.0f * ( incoming ? eased : 1.0f - eased ) );
 		const int offset = (int)( travel * ( incoming ? eased - 1.0f : eased ) );
 		const int sprite = m_HUD_quickItems[item];

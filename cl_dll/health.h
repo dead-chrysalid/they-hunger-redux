@@ -157,6 +157,7 @@ private:
 	float m_flQuickItemTransitionStart;
 	bool m_bQuickItemStateReceived;
 	void SelectQuickItem( int item, bool animate );
+	int NextOwnedQuickItem( int current ) const;
 	int m_HUD_hazards[NUM_DMG_TYPES];
 	int m_HUD_bossBar;
 	int m_HUD_bossPortraits[BOSS_HEALTH_KIND_COUNT];

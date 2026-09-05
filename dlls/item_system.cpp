@@ -144,6 +144,19 @@ void SendQuickItemAnimation( CBasePlayer *player, int animation )
 		WRITE_BYTE( 0 );
 	MESSAGE_END();
 }
+
+int NextOwnedQuickItem( CBasePlayer *player, int current )
+{
+	if( !player )
+		return -1;
+	for( int offset = 1; offset <= QUICK_ITEM_COUNT; ++offset )
+	{
+		const int item = ( current + offset + QUICK_ITEM_COUNT ) % QUICK_ITEM_COUNT;
+		if( player->m_rgQuickItems[item] > 0 )
+			return item;
+	}
+	return -1;
+}
 }
 
 class CQuickItemPickup : public CBasePlayerAmmo
@@ -232,6 +245,9 @@ BOOL CBasePlayer::GiveQuickItem( int item, int count )
 	m_rgQuickItems[item] = Q_min( QuickItemLimit( item ), oldCount + count );
 	if( m_rgQuickItems[item] == oldCount )
 		return FALSE;
+	if( m_iSelectedQuickItem < 0 || m_iSelectedQuickItem >= QUICK_ITEM_COUNT ||
+		m_rgQuickItems[m_iSelectedQuickItem] <= 0 )
+		m_iSelectedQuickItem = item;
 	SendQuickItemUpdate( TRUE );
 	return TRUE;
 }
@@ -243,7 +259,9 @@ void CBasePlayer::CycleQuickItem( void )
 		SendQuickItemUpdate( TRUE );
 		return;
 	}
-	m_iSelectedQuickItem = ( m_iSelectedQuickItem + 1 ) % QUICK_ITEM_COUNT;
+	const int nextItem = NextOwnedQuickItem( this, m_iSelectedQuickItem );
+	if( nextItem >= 0 )
+		m_iSelectedQuickItem = nextItem;
 	SendQuickItemUpdate( TRUE );
 }
 
@@ -315,7 +333,17 @@ void CBasePlayer::UpdateQuickItem( void )
 			m_iQuickItemRestoreAnim = 0;
 		}
 	}
-	if( m_flQuickItemEnd <= 0.0f || gpGlobals->time < m_flQuickItemEnd )
+	if( m_flQuickItemEnd <= 0.0f )
+	{
+		if( m_iSelectedQuickItem < 0 || m_iSelectedQuickItem >= QUICK_ITEM_COUNT ||
+			m_rgQuickItems[m_iSelectedQuickItem] <= 0 )
+		{
+			m_iSelectedQuickItem = NextOwnedQuickItem( this, m_iSelectedQuickItem );
+			SendQuickItemUpdate( TRUE );
+		}
+		return;
+	}
+	if( gpGlobals->time < m_flQuickItemEnd )
 		return;
 
 	m_flQuickItemEnd = 0.0f;
@@ -325,6 +353,10 @@ void CBasePlayer::UpdateQuickItem( void )
 	m_iszQuickItemRestoreViewmodel = 0;
 	m_iszQuickItemRestoreWeaponmodel = 0;
 	m_iQuickItemRestoreAnim = 0;
+	if( m_iSelectedQuickItem < 0 || m_iSelectedQuickItem >= QUICK_ITEM_COUNT ||
+		m_rgQuickItems[m_iSelectedQuickItem] <= 0 )
+		m_iSelectedQuickItem = NextOwnedQuickItem( this, m_iSelectedQuickItem );
+	SendQuickItemUpdate( TRUE );
 }
 
 void CBasePlayer::SendQuickItemUpdate( BOOL force )
