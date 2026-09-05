@@ -299,6 +299,22 @@ void CBasePlayer::UpdateQuickItem( void )
 			ApplyQuickItemEffect( this, item );
 		}
 	}
+
+	// A weapon switch may deploy a new viewmodel while the quick-item animation
+	// is still running. In that case the new weapon already owns the visual state;
+	// discard the cached restore instead of writing the previous weapon over it.
+	if( m_flQuickItemEnd > 0.0f )
+	{
+		const char *quickItemViewModel = QuickItemViewModel( m_iSelectedQuickItem );
+		if( !quickItemViewModel || !pev->viewmodel ||
+			!FStrEq( STRING( pev->viewmodel ), quickItemViewModel ) )
+		{
+			m_flQuickItemEnd = 0.0f;
+			m_iszQuickItemRestoreViewmodel = 0;
+			m_iszQuickItemRestoreWeaponmodel = 0;
+			m_iQuickItemRestoreAnim = 0;
+		}
+	}
 	if( m_flQuickItemEnd <= 0.0f || gpGlobals->time < m_flQuickItemEnd )
 		return;
 
@@ -308,6 +324,7 @@ void CBasePlayer::UpdateQuickItem( void )
 	SendQuickItemAnimation( this, m_iQuickItemRestoreAnim );
 	m_iszQuickItemRestoreViewmodel = 0;
 	m_iszQuickItemRestoreWeaponmodel = 0;
+	m_iQuickItemRestoreAnim = 0;
 }
 
 void CBasePlayer::SendQuickItemUpdate( BOOL force )
