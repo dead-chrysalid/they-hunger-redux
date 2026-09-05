@@ -618,6 +618,7 @@ int CWeaponRoster::CurrentFireAnim( const RosterWeaponDef& def, BOOL ads ) const
 int CWeaponRoster::CurrentADSInAnim( const RosterWeaponDef& def ) const
 {
 	if( def.id == WEAPON_SCOUT && IsEmpty( def ) ) return 8;
+	if( def.id == WEAPON_DEAGLE && IsEmpty( def ) ) return 10;
 	if( def.id == WEAPON_BERETTA && !IsStateSet( ROSTER_STATE_SILENCED ) ) return 16;
 	if( def.id == WEAPON_M4A1 && !IsStateSet( ROSTER_STATE_SILENCED ) ) return 19;
 	return def.adsInAnim;
@@ -626,6 +627,7 @@ int CWeaponRoster::CurrentADSInAnim( const RosterWeaponDef& def ) const
 int CWeaponRoster::CurrentADSOutAnim( const RosterWeaponDef& def ) const
 {
 	if( def.id == WEAPON_SCOUT && IsEmpty( def ) ) return 9;
+	if( def.id == WEAPON_DEAGLE && IsEmpty( def ) ) return 11;
 	if( def.id == WEAPON_BERETTA && !IsStateSet( ROSTER_STATE_SILENCED ) ) return 15;
 	if( def.id == WEAPON_M4A1 && !IsStateSet( ROSTER_STATE_SILENCED ) ) return 20;
 	return def.adsOutAnim;
@@ -634,6 +636,7 @@ int CWeaponRoster::CurrentADSOutAnim( const RosterWeaponDef& def ) const
 int CWeaponRoster::CurrentADSHoldAnim( const RosterWeaponDef& def ) const
 {
 	if( def.id == WEAPON_SCOUT && IsEmpty( def ) ) return 10;
+	if( def.id == WEAPON_DEAGLE && IsEmpty( def ) ) return 12;
 	if( def.id == WEAPON_BERETTA && !IsStateSet( ROSTER_STATE_SILENCED ) ) return 17;
 	if( def.id == WEAPON_M4A1 && !IsStateSet( ROSTER_STATE_SILENCED ) ) return 21;
 	return def.adsHoldAnim;
@@ -930,6 +933,13 @@ void CWeaponRoster::FireGun( const RosterWeaponDef& def )
 	if( IsEmpty( def ) )
 	{
 		PlayEmptySound();
+		// The Deagle's empty-fire sequences contain its last-shot slide lock.
+		// A trigger pull on an already empty magazine must not replay that shot.
+		if( def.id == WEAPON_DEAGLE )
+		{
+			m_flNextPrimaryAttack = UTIL_WeaponTimeBase() + 0.2f;
+			return;
+		}
 		if( def.emptyFireAnim >= 0 )
 		{
 			SendWeaponAnim( def.emptyFireAnim );
