@@ -2594,20 +2594,6 @@ void PM_Jump( void )
 	if( !bunnyjump )
 		PM_PreventMegaBunnyJumping();
 
-	// Don't play jump sounds while frozen.
-	if( !( pmove->flags & FL_FROZEN ))
-	{
-		if( tfc )
-		{
-			pmove->PM_PlaySound( CHAN_BODY, "player/plyrjmp8.wav", 0.5, ATTN_NORM, 0, PITCH_NORM );
-		}
-		else
-		{
-			PM_PlayStepSound( PM_MapTextureTypeStepType( pmove->chtexturetype ), 0.35f );
-			pmove->PM_PlaySound( CHAN_BODY, "player/movement_jump.wav", 0.62f, ATTN_NORM, 0, PITCH_NORM );
-		}
-	}
-
 	pmove->punchangle[0] -= 2.0f;
 	if( pmove->punchangle[0] < -8.0f )
 		pmove->punchangle[0] = -8.0f;
