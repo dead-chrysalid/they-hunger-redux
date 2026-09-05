@@ -283,7 +283,7 @@ BOOL IsAttackFromBehind( CBasePlayer *player, CBaseEntity *target )
 	return DotProduct( gpGlobals->v_forward, toAttacker ) < -0.35f;
 }
 
-int g_iRosterTeslaBeam = 0;
+const char *const TESLA_HUM_SOUND = "weapons/tesla/stunrifle_hum_loop.wav";
 }
 
 class CRosterBolt : public CBaseEntity
@@ -510,7 +510,10 @@ void CWeaponRoster::Precache( void )
 		PRECACHE_SOUND( SH_MELEE_METAL_SOUND );
 	}
 	if( def->kind == ROSTER_TESLA )
-		g_iRosterTeslaBeam = PRECACHE_MODEL( "sprites/lgtning.spr" );
+	{
+		PRECACHE_MODEL( "sprites/lgtning.spr" );
+		PRECACHE_SOUND( (char *)TESLA_HUM_SOUND );
+	}
 	if( def->id == WEAPON_FIVESEVEN )
 		PRECACHE_MODEL( "sprites/laserdot.spr" );
 	if( def->id == WEAPON_SCOUT )
@@ -761,6 +764,11 @@ BOOL CWeaponRoster::Deploy( void )
 		def->kind == ROSTER_MELEE ? "crowbar" : "mp5" );
 	if( deployed )
 	{
+		if( def->kind == ROSTER_TESLA )
+		{
+			STOP_SOUND( m_pPlayer->edict(), CHAN_STATIC, TESLA_HUM_SOUND );
+			EMIT_SOUND( m_pPlayer->edict(), CHAN_STATIC, TESLA_HUM_SOUND, 1.0f, ATTN_NORM );
+		}
 		const float duration = RosterAnimationDuration( def->id, drawAnimation );
 		const float drawLock = Q_min( duration, 0.15f );
 		m_pPlayer->m_flNextAttack = UTIL_WeaponTimeBase() + drawLock;
@@ -776,6 +784,8 @@ void CWeaponRoster::Holster( int skiplocal )
 	const RosterWeaponDef *def = Definition();
 	if( def )
 	{
+		if( def->kind == ROSTER_TESLA && m_pPlayer )
+			STOP_SOUND( m_pPlayer->edict(), CHAN_STATIC, TESLA_HUM_SOUND );
 		EndADS( *def, FALSE );
 		SetState( ROSTER_STATE_SPRINT, FALSE );
 		SetState( ROSTER_STATE_CHAINSAW_ATTACK, FALSE );
@@ -933,9 +943,9 @@ void CWeaponRoster::FireGun( const RosterWeaponDef& def )
 	if( IsEmpty( def ) )
 	{
 		PlayEmptySound();
-		// The Deagle's empty-fire sequences contain its last-shot slide lock.
+		// The Deagle and Scout empty-fire sequences contain their last-shot state.
 		// A trigger pull on an already empty magazine must not replay that shot.
-		if( def.id == WEAPON_DEAGLE )
+		if( def.id == WEAPON_DEAGLE || def.id == WEAPON_SCOUT )
 		{
 			m_flNextPrimaryAttack = UTIL_WeaponTimeBase() + 0.2f;
 			return;

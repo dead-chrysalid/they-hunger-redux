@@ -1450,12 +1450,11 @@ void CBaseEntity::FireBullets( ULONG cShots, Vector vecSrc, Vector vecDirShootin
 	if( BallisticBulletsEnabled( iBulletType ) )
 	{
 		float flDamage;
-		int bitsDamageType = DMG_BULLET;
+		int bitsDamageType = DMG_BULLET | DMG_NEVERGIB;
 
 		if( iDamage )
 		{
 			flDamage = iDamage;
-			bitsDamageType |= ( iDamage > 16 ) ? DMG_ALWAYSGIB : DMG_NEVERGIB;
 		}
 		else
 		{
@@ -1543,13 +1542,12 @@ void CBaseEntity::FireBullets( ULONG cShots, Vector vecSrc, Vector vecDirShootin
 		{
 			CBaseEntity *pEntity = CBaseEntity::Instance( tr.pHit );
 			float flDamage = 0.0f;
-			int bitsDamageType = DMG_BULLET;
+			int bitsDamageType = DMG_BULLET | DMG_NEVERGIB;
 			int iEffects = DELAYED_HITSCAN_EFFECT_TEXTURE_SOUND | DELAYED_HITSCAN_EFFECT_GUNSHOT_DECAL;
 
 			if( iDamage )
 			{
 				flDamage = iDamage;
-				bitsDamageType |= ( iDamage > 16 ) ? DMG_ALWAYSGIB : DMG_NEVERGIB;
 			} 
 			else switch( iBulletType )
 			{
@@ -1603,12 +1601,11 @@ Vector CBaseEntity::FireBulletsPlayer( ULONG cShots, Vector vecSrc, Vector vecDi
 	if( BallisticBulletsEnabled( iBulletType ) )
 	{
 		float flDamage;
-		int bitsDamageType = DMG_BULLET;
+		int bitsDamageType = DMG_BULLET | DMG_NEVERGIB;
 
 		if( iDamage )
 		{
 			flDamage = iDamage;
-			bitsDamageType |= ( iDamage > 16 ) ? DMG_ALWAYSGIB : DMG_NEVERGIB;
 		}
 		else
 		{
@@ -1681,13 +1678,12 @@ Vector CBaseEntity::FireBulletsPlayer( ULONG cShots, Vector vecSrc, Vector vecDi
 		{
 			CBaseEntity *pEntity = CBaseEntity::Instance( tr.pHit );
 			float flDamage = 0.0f;
-			int bitsDamageType = DMG_BULLET;
+			int bitsDamageType = DMG_BULLET | DMG_NEVERGIB;
 			int iEffects = DELAYED_HITSCAN_EFFECT_NONE;
 
 			if( iDamage )
 			{
 				flDamage = iDamage;
-				bitsDamageType |= ( iDamage > 16 ) ? DMG_ALWAYSGIB : DMG_NEVERGIB;
 				iEffects = DELAYED_HITSCAN_EFFECT_TEXTURE_SOUND | DELAYED_HITSCAN_EFFECT_GUNSHOT_DECAL;
 			} 
 			else switch( iBulletType )
