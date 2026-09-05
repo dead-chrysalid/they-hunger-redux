@@ -44,7 +44,7 @@ const char *CBreakable::pSpawnObjects[] =
 	"ammo_9mmclip",		// 4
 	"weapon_9mmAR",		// 5
 	"ammo_9mmAR",		// 6
-	"ammo_ARgrenades",	// 7
+	"item_grenade",		// 7 (legacy machine-gun grenade slot)
 	"weapon_shotgun",	// 8
 	"ammo_buckshot",	// 9
 	"weapon_crossbow",	// 10
@@ -52,7 +52,7 @@ const char *CBreakable::pSpawnObjects[] =
 	"weapon_357",		// 12
 	"ammo_357",		// 13
 	"weapon_rpg",		// 14
-	"ammo_rpgclip",		// 15
+	"item_grenade",		// 15 (legacy RPG ammo slot)
 	"ammo_gaussclip",	// 16
 	"weapon_handgrenade",	// 17
 	"weapon_tripmine",	// 18

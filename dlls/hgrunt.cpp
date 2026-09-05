@@ -318,7 +318,7 @@ void CHGrunt::GibMonster( void )
 
 		if( FBitSet( pev->weapons, HGRUNT_GRENADELAUNCHER ) )
 		{
-			pGun = DropItem( "ammo_ARgrenades", vecGunPos, vecGunAngles );
+			pGun = DropItem( "item_grenade", vecGunPos, vecGunAngles );
 			if ( pGun )
 			{
 				pGun->pev->velocity = Vector( RANDOM_FLOAT( -100, 100 ), RANDOM_FLOAT( -100, 100 ), RANDOM_FLOAT( 200, 300 ) );
@@ -949,7 +949,7 @@ void CHGrunt::HandleAnimEvent( MonsterEvent_t *pEvent )
 
 				if( FBitSet( pev->weapons, HGRUNT_GRENADELAUNCHER ) )
 				{
-					DropItem( "ammo_ARgrenades", BodyTarget( pev->origin ), vecGunAngles );
+					DropItem( "item_grenade", BodyTarget( pev->origin ), vecGunAngles );
 				}
 			}
 		}
