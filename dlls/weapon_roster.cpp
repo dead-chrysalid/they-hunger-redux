@@ -137,7 +137,7 @@ static const RosterWeaponDef g_Roster[] =
 	{ "weapon_tesla", WEAPON_TESLA, 3, 1, ROSTER_TESLA, "BATTERY", 48, 6, 4, 23,
 		24, 0.56f, 1, 0.008f, BULLET_PLAYER_357,
 		"models/weapons/view/v_tesla.mdl", "models/weapons/world/w_tesla.mdl", "models/weapons/player/p_hkg36.mdl",
-		"weapons/tesla/stunrifle_shoota.wav", NULL, "weapons/tesla/stunrifle_reloada.wav", 0, 1, 1, -1, 2, 2.4f, 3, -1, -1, -1, -1, -1, -1, -1 },
+		"weapons/tesla/stunrifle_shoota.wav", NULL, NULL, 0, 1, 1, -1, 2, 2.4f, 3, -1, -1, -1, -1, -1, -1, -1 },
 	{ "weapon_m60", WEAPON_M60, 3, 2, ROSTER_GUN, "5.56 X 45MM", 180, 100, 50, 26,
 		12, 0.09f, 1, 0.016f, BULLET_PLAYER_MP5,
 		"models/weapons/view/v_m60.mdl", "models/weapons/world/w_m60.mdl", "models/weapons/player/p_9mmar.mdl",
