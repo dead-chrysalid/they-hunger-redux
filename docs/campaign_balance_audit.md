@@ -116,10 +116,10 @@ Treat medium difficulty as the authored baseline. Use 0.8× HP on easy and 1.25�
 | Barnacle | 25 | 30 | Cheap to shoot, still worth avoiding. |
 | Vortigaunt / Baby Kelly | 30 | 45 | Three to five mid-tier body hits, two good headshots. |
 | Zombie cop / Barney | 35 | 45 | Makes the hostile cop sturdier without inflating its loot value. |
-| Zombie | 50 | 55 | Three knife hits with the zombie bonus; three handgun headshots. |
+| Zombie | 50 | 72 | Raised 30% from the initial baseline; fresh zombies retain their separate durability premium. |
 | Human soldier | 50 | 65 | One AWP body shot; two M4 headshots plus a graze. |
 | Bullsquid | 40 | 70 | A durable mid-tier threat instead of a pistol-speed kill. |
-| Zork (alien grunt classname) | 450 effective | 2,200 | Phase-driven target. At the 90% threshold, roughly 220 body damage exposes the heart; heart hits retain the 10× multiplier. |
+| Zork (alien grunt classname) | 450 effective | 1,760 | Phase-driven target. At the 90% threshold, roughly 176 body damage exposes the heart; heart hits retain the 10× multiplier. |
 | Ichthyosaur | 150 | 180 | Keeps underwater encounters threatening. |
 | Apache (default) | 250 | 300 | Small increase; retain the 40/50 HP scripted overrides initially. |
 | Hand | 20 (derived) | 24 explicit | Decouple from headcrab tuning. |
