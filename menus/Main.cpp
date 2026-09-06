@@ -40,8 +40,6 @@ private:
 
 	CSourceButton m_resume;
 	CSourceButton m_campaign;
-	CSourceButton m_weaponGuide;
-	CSourceButton m_bestiary;
 	CSourceButton m_graphics;
 	CSourceButton m_controls;
 	CSourceButton m_audio;
@@ -74,8 +72,6 @@ void CMenuMain::_Init()
 {
 	ConfigureButton( m_resume, "RESUME", UI_CloseMenu );
 	ConfigureButton( m_campaign, "CAMPAIGN", UI_SourceCampaign_Menu );
-	ConfigureButton( m_weaponGuide, "WEAPON GUIDE", UI_WeaponGuide_Menu );
-	ConfigureButton( m_bestiary, "BESTIARY", UI_Bestiary_Menu );
 	ConfigureButton( m_graphics, "GRAPHICS", UI_SourceGraphics_Menu );
 	ConfigureButton( m_controls, "CONTROLS", UI_SourceControls_Menu );
 	ConfigureButton( m_audio, "AUDIO", UI_SourceAudio_Menu );
@@ -91,7 +87,7 @@ void CMenuMain::Layout( bool connected )
 	m_panelX = Q_max( 72, (int)( uiStatic.width * 0.15f ) );
 	// Keep the logo and its menu block together, but let the composition sit
 	// lower in the frame than the first pass of the redesign.
-	m_panelY = connected ? 286 : 346;
+	m_panelY = connected ? 346 : 376;
 
 	const int rowHeight = 39;
 	const int rowGap = 1;
@@ -109,8 +105,6 @@ void CMenuMain::Layout( bool connected )
 
 	place( m_resume, connected );
 	place( m_campaign, true );
-	place( m_weaponGuide, true );
-	place( m_bestiary, true );
 	place( m_graphics, true );
 	place( m_controls, true );
 	place( m_audio, true );
@@ -175,7 +169,7 @@ void CMenuMain::DrawRootLayer( int offsetX, int offsetY, float alpha )
 		(int)( logoWidth * uiStatic.scaleX ), (int)( logoHeight * uiStatic.scaleY ),
 		uiColorWhite, m_logo, QM_DRAWTRANS );
 
-	const int visibleRows = m_connected ? 10 : 8;
+	const int visibleRows = m_connected ? 8 : 6;
 	Point panelPos( rootPos.x + (int)( m_panelX * uiStatic.scaleX ) + offsetX,
 		rootPos.y + (int)( m_panelY * uiStatic.scaleY ) + offsetY );
 	Size panelSize( (int)( m_panelWidth * uiStatic.scaleX ),

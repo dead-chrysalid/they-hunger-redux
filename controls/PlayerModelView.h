@@ -35,10 +35,6 @@ public:
 	bool KeyDown( int key ) override;
 	bool KeyUp( int key ) override;
 	void CalcFov();
-	void SetPreviewModel( const char *path, const char *sequenceName = "idle",
-		const char *fallbackSequenceName = NULL, float framingScale = 1.0f,
-		int body = 0, int skin = 0 );
-	void SetAutoRotate( bool enabled, float degreesPerSecond = 18.0f );
 
 	HIMAGE hPlayerImage;
 
@@ -58,15 +54,9 @@ public:
 	CColor backgroundColor;
 	CColor outlineFocusColor;
 private:
-	int FindSequence( const char *primary, const char *fallback ) const;
-	void FitModelToView( float framingScale );
-
 	cl_entity_t ent2;
 
 	bool mouseYawControl;
-	bool autoRotate;
-	float autoRotateSpeed;
-	int lastRotateTime;
 
 	int prevCursorX, prevCursorY;
 };
