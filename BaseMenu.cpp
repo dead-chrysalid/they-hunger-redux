@@ -33,6 +33,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #endif
 
 cvar_t		*ui_showmodels;
+cvar_t		*ui_scale;
 cvar_t		*ui_show_window_stack;
 
 static bool uiBackgroundMapPending = true;
@@ -52,16 +53,16 @@ const char	*uiSounds[] = {
 	"sound/UI/buttonclickrelease.wav",
 	"sound/UI/buttonrollover.wav",
 #else
-	"media/launch_upmenu1.wav",
-	"media/launch_dnmenu1.wav",
-	"media/launch_select2.wav",
-	"",
+	"sound/ui/menu_click.wav",
+	"sound/ui/menu_click.wav",
+	"sound/ui/menu_click.wav",
+	"sound/ui/menu_hover.wav",
 #endif
-	"media/launch_glow1.wav",
-	"media/launch_deny2.wav",
-	"media/launch_select1.wav",
-	"media/launch_deny1.wav",
-	"media/launch_glow1.wav",
+	"sound/ui/menu_checkbox_click.wav",
+	"sound/ui/menu_click.wav",
+	"sound/ui/menu_click.wav",
+	"sound/ui/menu_click.wav",
+	"sound/ui/menu_hover.wav",
 	""
 };
 
@@ -577,6 +578,12 @@ UI_StartBackGroundMap
 */
 bool UI_StartBackGroundMap( void )
 {
+#if XASH_RAYTRACING
+	// They Still Hunger uses a static authored title wallpaper. Avoid starting
+	// and briefly exposing a 3D background map beneath it.
+	uiBackgroundMapPending = false;
+	return FALSE;
+#endif
 	if( !uiBackgroundMapPending )
 		return FALSE;
 
@@ -614,6 +621,7 @@ UI_CloseMenu
 */
 void UI_CloseMenu( void )
 {
+	EngFuncs::CvarSetValue( "_rt_menu_blur", 0.0f );
 	uiStatic.menu.Clean();
 
 //	EngFuncs::KEY_ClearStates ();
@@ -779,6 +787,12 @@ void UI_MouseMove( int x, int y )
 	if( !clientActive && !menuActive )
 		return;
 
+	// The Source console is composited over an intentionally active menu so the
+	// menu remains visible beneath its blur. Do not let that retained menu track
+	// the console cursor and change its hover/selection state behind the overlay.
+	if( menuActive && EngFuncs::GetCvarFloat( "_rt_console_active" ) > 0.5f )
+		return;
+
 	if( uiStatic.cursorX == x && uiStatic.cursorY == y )
 		return;
 
@@ -836,6 +850,14 @@ void UI_SetActiveMenu( int fActive )
 
 	if( fActive )
 	{
+		// Pause-menu feedback belongs to the Escape press, not the first frame
+		// rendered after the deferred root window is created.
+		if( CL_IsActive() && !uiStatic.menu.IsActive() )
+		{
+			EngFuncs::PlayLocalSound( uiStatic.sounds[SND_IN] );
+			uiStatic.suppressNextEnterSound = true;
+		}
+
 		EngFuncs::KEY_SetDest( KEY_MENU );
 		uiStatic.nextFrameActive = true; // main menu open moved to UI_UpdateMenu
 	}
@@ -1270,17 +1292,17 @@ int UI_VidInit( void )
 	if(!calledOnce) UI_Precache();
 	// don't allow screenwidth is slower than 4:3 screens
 	// it's really not intended to use, just for keeping menu working
+	const float userScale = ui_scale ? bound( 0.65f, ui_scale->value, 1.15f ) : 0.80f;
 	if (ScreenWidth * 3 < ScreenHeight * 4)
 	{
-		uiStatic.scaleX = uiStatic.scaleY = ScreenWidth / 1024.0f;
-		uiStatic.yOffset = ( ScreenHeight / 2.0f ) / uiStatic.scaleX - 768.0f / 2.0f;
+		uiStatic.scaleX = uiStatic.scaleY = ScreenWidth / 1024.0f * userScale;
 	}
 	else
 	{
 		// Sizes are based on screen height
-		uiStatic.scaleX = uiStatic.scaleY = ScreenHeight / 768.0f;
-		uiStatic.yOffset = 0;
+		uiStatic.scaleX = uiStatic.scaleY = ScreenHeight / 768.0f * userScale;
 	}
+	uiStatic.yOffset = (int)( ScreenHeight / ( 2.0f * uiStatic.scaleY ) - 768.0f / 2.0f );
 
 	
 	uiStatic.width = ScreenWidth / uiStatic.scaleX;
@@ -1384,6 +1406,7 @@ void UI_Init( void )
 {
 	// register our cvars and commands
 	ui_showmodels = EngFuncs::CvarRegister( "ui_showmodels", "0", FCVAR_ARCHIVE );
+	ui_scale = EngFuncs::CvarRegister( "ui_scale", "0.80", FCVAR_ARCHIVE );
 	ui_show_window_stack = EngFuncs::CvarRegister( "ui_show_window_stack", "0", FCVAR_ARCHIVE );
 	ui_borderclip = EngFuncs::CvarRegister( "ui_borderclip", "0", FCVAR_ARCHIVE );
 	ui_language = EngFuncs::CvarRegister( "ui_language", "english", FCVAR_ARCHIVE );

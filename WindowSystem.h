@@ -33,7 +33,7 @@ public:
 	CMenuBaseWindow *Current() const { return stack.IsValidIndex( active ) ? stack[active] : NULL; }
 
 	bool IsActive( void ) { return !stack.IsEmpty(); }
-	int  Count( void ) { return stack.Count(); }
+	int  Count( void ) const { return stack.Count(); }
 	void Clean( void )
 	{
 		stack.RemoveAll();
@@ -43,6 +43,7 @@ public:
 	void Remove( CMenuBaseWindow *menu );
 
 	bool IsVisible( const CMenuBaseWindow *menu ) const;
+	bool HasVisibleNonRootWindow( void ) const;
 
 	void VidInit( bool firstTime );
 	void Update( void );

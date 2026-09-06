@@ -73,6 +73,7 @@ extern IGameClientExports *g_pClient;
 #endif
 extern cvar_t	*ui_precache;
 extern cvar_t	*ui_showmodels;
+extern cvar_t	*ui_scale;
 extern cvar_t   *ui_show_window_stack;
 extern cvar_t	*ui_borderclip;
 extern cvar_t	*ui_language;
@@ -144,6 +145,7 @@ typedef struct
 
 	bool needMapListUpdate;
 	bool nextFrameActive;
+	bool suppressNextEnterSound;
 	bool renderPicbuttonText;
 
 	int lowmemory;
@@ -330,6 +332,15 @@ void UI_GamePad_Menu( void );
 void UI_Zoo_Menu( void );
 void UI_WeaponGuide_Menu( void );
 void UI_Bestiary_Menu( void );
+
+// They Still Hunger Source-style modal menus.
+void UI_SourceCampaign_Menu( void );
+void UI_SourceGraphics_Menu( void );
+void UI_SourceControls_Menu( void );
+void UI_SourceAudio_Menu( void );
+void UI_SourceModSettings_Menu( void );
+void UI_SourceQuit_Menu( void );
+void UI_SourceQuitToTitle_Menu( void );
 
 bool UI_AdvUserOptions_IsAvailable( void );
 void UI_AdvUserOptions_Menu( void );

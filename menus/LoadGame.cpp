@@ -20,23 +20,28 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #include "Framework.h"
 #include "keydefs.h"
-#include "Bitmap.h"
-#include "PicButton.h"
+#include "SourceUI.h"
 #include "Table.h"
-#include "Action.h"
-#include "YesNoMessageBox.h"
-
-#define ART_BANNER_LOAD "gfx/shell/head_load"
-#define ART_BANNER_SAVE "gfx/shell/head_save"
-
-#define LEVELSHOT_X		BASE_OFFSET_X
-#define LEVELSHOT_Y		400
-#define LEVELSHOT_W		192
-#define LEVELSHOT_H		160
 
 #define MAX_CELLSTRING CS_SIZE
 
 class CMenuLoadGame;
+
+class CSourceDeleteSaveWindow : public CSourceWindow
+{
+public:
+	CSourceDeleteSaveWindow( CMenuLoadGame *owner ) :
+		CSourceWindow( "CSourceDeleteSaveWindow" ), m_owner( owner ) {}
+	void Draw() override;
+
+private:
+	void _Init() override;
+	void Confirm();
+
+	CSourceButton m_yes;
+	CSourceButton m_no;
+	CMenuLoadGame *m_owner;
+};
 
 class CMenuSavePreview : public CMenuBaseItem
 {
@@ -87,10 +92,11 @@ private:
 	int			m_iNumItems;
 };
 
-class CMenuLoadGame : public CMenuFramework
+class CMenuLoadGame : public CSourceWindow
 {
 public:
-	CMenuLoadGame() : CMenuFramework( "CMenuLoadGame" ), savesListModel( this ) { }
+	CMenuLoadGame() : CSourceWindow( "CMenuLoadGame" ), m_fSaveMode( false ),
+		savesListModel( this ), deleteConfirm( this ) { hintText[0] = 0; }
 
 	// true to turn this menu into save mode, false to turn into load mode
 	void SetSaveMode( bool saveMode );
@@ -104,11 +110,11 @@ private:
 	void SaveGame();
 	void UpdateGame();
 	void DeleteGame();
+	void ConfirmDelete();
 
-	CMenuPicButton	load;
-	CMenuPicButton  save;
-	CMenuPicButton	remove;
-	CMenuPicButton	cancel;
+	CSourceButton load;
+	CSourceButton save;
+	CSourceButton remove;
 
 	CMenuTable	savesList;
 
@@ -116,15 +122,19 @@ private:
 	bool m_fSaveMode;
 	char		hintText[MAX_HINT_TEXT];
 
-	// prompt dialog
-	CMenuYesNoMessageBox msgBox;
 	CMenuSavesListModel savesListModel;
+	CSourceDeleteSaveWindow deleteConfirm;
 
 	friend class CMenuSavesListModel;
+	friend class CSourceDeleteSaveWindow;
 };
 
 void CMenuSavePreview::Draw()
 {
+	SourceUIDrawPanel( m_scPos, m_scSize, 205 );
+	const int inset = Q_max( 1, (int)uiStatic.scaleY );
+	Point imagePos( m_scPos.x + inset, m_scPos.y + inset );
+	Size imageSize( m_scSize.w - inset * 2, m_scSize.h - inset * 2 );
 	if( szName && *szName )
 	{
 		char saveshot[128];
@@ -133,15 +143,14 @@ void CMenuSavePreview::Draw()
 				  "save/%s.bmp", szName );
 
 		if( EngFuncs::FileExists( saveshot ))
-			UI_DrawPic( m_scPos, m_scSize, uiColorWhite, saveshot );
+			UI_DrawPic( imagePos, imageSize, uiColorWhite, saveshot );
 		else
-			UI_DrawPic( m_scPos, m_scSize, uiColorWhite, fallback, QM_DRAWADDITIVE );
+			UI_DrawPic( imagePos, imageSize, uiColorWhite, fallback, QM_DRAWADDITIVE );
 	}
 	else
-		UI_DrawPic( m_scPos, m_scSize, uiColorWhite, fallback, QM_DRAWADDITIVE );
+		UI_DrawPic( imagePos, imageSize, uiColorWhite, fallback, QM_DRAWADDITIVE );
 
-	// draw the rectangle
-	UI_DrawRectangle( m_scPos, m_scSize, uiInputFgColor );
+	UI_DrawRectangleExt( m_scPos, m_scSize, uiColorWhite, inset );
 }
 
 /*
@@ -154,6 +163,9 @@ void CMenuSavesListModel::Update( void )
 	char	comment[256];
 	char	**filenames;
 	int	i = 0, j, numFiles;
+	memset( saveName, 0, sizeof( saveName ) );
+	memset( delName, 0, sizeof( delName ) );
+	memset( m_szCells, 0, sizeof( m_szCells ) );
 
 	filenames = EngFuncs::GetFilesList( "save/*.sav", &numFiles, TRUE );
 
@@ -257,7 +269,7 @@ void CMenuSavesListModel::Update( void )
 
 void CMenuSavesListModel::OnDeleteEntry(int line)
 {
-	parent->msgBox.Show();
+	parent->ConfirmDelete();
 }
 
 /*
@@ -267,59 +279,45 @@ UI_LoadGame_Init
 */
 void CMenuLoadGame::_Init( void )
 {
+	Configure( "LOAD GAME", 1040, 650 );
+	AddChrome();
+
 	save.SetNameAndStatus( L( "GameUI_Save" ), L( "Save current game" ) );
-	save.SetPicture( PC_SAVE_GAME );
 	save.onReleased = VoidCb( &CMenuLoadGame::SaveGame );
-	save.SetCoord( BASE_OFFSET_X, 230 );
+	save.SetRect( 690, 382, 310, 44 );
+	save.iFlags |= QMF_NOTIFY;
 
 	load.SetNameAndStatus( L( "GameUI_Load" ), L( "Load saved game" ) );
-	load.SetPicture( PC_LOAD_GAME );
 	load.onReleased = VoidCb( &CMenuLoadGame::LoadGame );
-	load.SetCoord( BASE_OFFSET_X, 230 );
+	load.SetRect( 690, 382, 310, 44 );
+	load.iFlags |= QMF_NOTIFY;
 
 	remove.SetNameAndStatus( L( "Delete" ), L( "Delete saved game" ) );
-	remove.SetPicture( PC_DELETE );
-	remove.onReleased = msgBox.MakeOpenEvent();
-	remove.SetCoord( BASE_OFFSET_X, 280 );
-
-#if !XASH_RAYTRACING
-	cancel.SetNameAndStatus( L( "GameUI_Cancel" ), L( "Return back to main menu" ) );
-#else
-	cancel.SetNameAndStatus( L( "Back" ), L( "Return back to main menu" ) );
-#endif
-	cancel.SetPicture( PC_CANCEL );
-	cancel.onReleased = VoidCb( &CMenuLoadGame::Hide );
-	cancel.SetCoord( BASE_OFFSET_X, 330 );
+	remove.onReleased = VoidCb( &CMenuLoadGame::ConfirmDelete );
+	remove.SetRect( 690, 438, 310, 44 );
+	remove.iFlags |= QMF_NOTIFY;
 
 	savesList.szName = hintText;
 	savesList.onChanged = VoidCb( &CMenuLoadGame::UpdateGame );
-	// savesList.onDeleteEntry = msgBox.MakeOpenEvent();
 	savesList.SetupColumn( 0, L( "GameUI_Time" ), 0.30f );
 	savesList.SetupColumn( 1, L( "GameUI_Game" ), 0.55f );
 	savesList.SetupColumn( 2, L( "GameUI_ElapsedTime" ), 0.15f );
 
 	savesList.SetModel( &savesListModel );
 	savesList.SetCharSize( QM_SMALLFONT );
-	savesList.SetRect( 360 + BASE_OFFSET_X, 230, -20, 465 );
+	savesList.SetModernStyle( true, 32 );
+	savesList.SetRect( 34, 84, 620, 520 );
+	savesList.bShowScrollBar = false;
+	savesList.iBackgroundColor = SourceUIColor( 5, 5, 6, 185 );
+	savesList.iHeaderColor = SourceUIColor( 255, 255, 255, 24 );
 
-	msgBox.SetMessage( L( "Delete this saved game?" ) );
-	msgBox.onPositive = VoidCb( &CMenuLoadGame::DeleteGame );
-	msgBox.Link( this );
+	levelShot.SetRect( 690, 84, 310, 260 );
 
-	levelShot.SetRect( LEVELSHOT_X, LEVELSHOT_Y, LEVELSHOT_W, LEVELSHOT_H );
-
-	AddItem( background );
-	AddItem( banner );
 	AddItem( load );
 	AddItem( save );
 	AddItem( remove );
-	AddItem( cancel );
 	AddItem( levelShot );
 	AddItem( savesList );
-
-#if XASH_RAYTRACING
-    cancel.pos.y += 15;
-#endif
 }
 
 void CMenuLoadGame::LoadGame()
@@ -357,8 +355,15 @@ void CMenuLoadGame::SaveGame()
 
 void CMenuLoadGame::UpdateGame()
 {
+	const int row = savesList.GetCurrentIndex();
+	if( row < 0 || !savesListModel.saveName[row][0] )
+	{
+		remove.SetGrayed( true );
+		levelShot.szName = NULL;
+		return;
+	}
 	// first item is for creating new saves
-	if( IsSaveMode() && savesList.GetCurrentIndex() == 0 )
+	if( IsSaveMode() && row == 0 )
 	{
 		remove.SetGrayed( true );
 		levelShot.szName = NULL;
@@ -366,7 +371,7 @@ void CMenuLoadGame::UpdateGame()
 	else
 	{
 		remove.SetGrayed( false );
-		levelShot.szName = savesListModel.saveName[savesList.GetCurrentIndex()];
+		levelShot.szName = savesListModel.saveName[row];
 	}
 }
 
@@ -385,7 +390,45 @@ void CMenuLoadGame::DeleteGame()
 		EngFuncs::PIC_Free( cmd );
 
 		savesListModel.Update();
+		UpdateGame();
 	}
+}
+
+void CMenuLoadGame::ConfirmDelete()
+{
+	const int row = savesList.GetCurrentIndex();
+	if( row < 0 || !savesListModel.delName[row][0] )
+		return;
+	deleteConfirm.Show();
+}
+
+void CSourceDeleteSaveWindow::_Init()
+{
+	Configure( "DELETE SAVE", 560, 250 );
+	AddChrome();
+	m_yes.SetNameAndStatus( "DELETE", "" );
+	m_yes.SetRect( 58, 166, 190, 44 );
+	m_yes.onReleased = VoidCb( &CSourceDeleteSaveWindow::Confirm );
+	AddItem( m_yes );
+	m_no.SetNameAndStatus( "CANCEL", "" );
+	m_no.SetRect( 312, 166, 190, 44 );
+	m_no.onReleased = VoidCb( &CSourceWindow::CloseWindow );
+	AddItem( m_no );
+}
+
+void CSourceDeleteSaveWindow::Draw()
+{
+	CSourceWindow::Draw();
+	Point pos( m_scPos.x + 32 * uiStatic.scaleX, m_scPos.y + 78 * uiStatic.scaleY );
+	Size size( m_scSize.w - 64 * uiStatic.scaleX, 62 * uiStatic.scaleY );
+	UI_DrawString( uiStatic.hDefaultFont, pos, size, "Delete the selected saved game?",
+		uiColorWhite, uiMediumFontSize * uiStatic.scaleY, QM_CENTER, ETF_FORCECOL );
+}
+
+void CSourceDeleteSaveWindow::Confirm()
+{
+	m_owner->DeleteGame();
+	CloseWindow();
 }
 
 void CMenuLoadGame::SetSaveMode(bool saveMode)
@@ -393,14 +436,14 @@ void CMenuLoadGame::SetSaveMode(bool saveMode)
 	m_fSaveMode = saveMode;
 	if( saveMode )
 	{
-		banner.SetPicture( ART_BANNER_SAVE );
+		m_title = "SAVE GAME";
 		save.SetVisibility( true );
 		load.SetVisibility( false );
 		szName = "CMenuSaveGame";
 	}
 	else
 	{
-		banner.SetPicture( ART_BANNER_LOAD );
+		m_title = "LOAD GAME";
 		save.SetVisibility( false );
 		load.SetVisibility( true );
 		szName = "CMenuLoadGame";
@@ -417,8 +460,6 @@ UI_LoadGame_Precache
 void UI_LoadSaveGame_Precache( void )
 {
 	menu_loadgame = new CMenuLoadGame();
-	EngFuncs::PIC_Load( ART_BANNER_SAVE );
-	EngFuncs::PIC_Load( ART_BANNER_LOAD );
 }
 
 void UI_LoadSaveGame_Menu( bool saveMode )

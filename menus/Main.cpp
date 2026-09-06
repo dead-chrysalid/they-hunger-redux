@@ -1,327 +1,242 @@
 /*
-Copyright (C) 1997-2001 Id Software, Inc.
-
-This program is free software; you can redistribute it and/or
-modify it under the terms of the GNU General Public License
-as published by the Free Software Foundation; either version 2
-of the License, or (at your option) any later version.
-
-This program is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
-
-See the GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with this program; if not, write to the Free Software
-Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
-
+Main.cpp -- They Still Hunger Source-style main and pause menu
 */
 
-
 #include "Framework.h"
-#include "Action.h"
-#include "Bitmap.h"
-#include "PicButton.h"
-#include "YesNoMessageBox.h"
+#include "SourceUI.h"
 #include "keydefs.h"
-#include "MenuStrings.h"
-#include "PlayerIntroduceDialog.h"
 
-#include <initializer_list>
-
-#define ART_MINIMIZE_N	"gfx/shell/min_n"
-#define ART_MINIMIZE_F	"gfx/shell/min_f"
-#define ART_MINIMIZE_D	"gfx/shell/min_d"
-#define ART_CLOSEBTN_N	"gfx/shell/cls_n"
-#define ART_CLOSEBTN_F	"gfx/shell/cls_f"
-#define ART_CLOSEBTN_D	"gfx/shell/cls_d"
+#include <math.h>
 
 #if XASH_RAYTRACING
 bool rt_isdrawing_main = false;
 #endif
 
-class CMenuMain: public CMenuFramework
+class CMenuMain : public CMenuFramework
 {
 public:
-	CMenuMain() : CMenuFramework( "CMenuMain" ) { }
+	CMenuMain() : CMenuFramework( "CMenuMain" ),
+		m_wallpaper( SOURCE_UI_WALLPAPER ), m_logo( SOURCE_UI_LOGO ),
+		m_menuPanel( SOURCE_UI_MENU_PANEL ), m_skull( SOURCE_UI_SKULL ),
+		m_connected( false ), m_skullReady( false ), m_skullX( 0 ), m_skullY( 0.0f ),
+		m_lastDrawTime( 0 ), m_panelX( 0 ), m_panelY( 0 ), m_panelWidth( 340 ) {}
 
 	bool KeyDown( int key ) override;
-
-#if XASH_RAYTRACING
-	void Draw() override
-	{
-		rt_isdrawing_main = true;
-		CMenuFramework::Draw();
-		rt_isdrawing_main = false;
-	}
-#endif
+	void Draw() override;
 
 private:
 	void _Init() override;
-	void _VidInit( ) override;
+	void _VidInit() override;
+	void Layout( bool connected );
+	void ConfigureButton( CSourceButton &button, const char *name, CEventCallback released );
+	void UpdateSkull();
+	void DrawSkull( int offsetX = 0, int offsetY = 0 );
+	void DrawRootLayer( int offsetX, int offsetY, float alpha );
 
-	void VidInit(bool connected);
+	CImage m_wallpaper;
+	CImage m_logo;
+	CImage m_menuPanel;
+	CImage m_skull;
 
-	void QuitDialog( void *pExtra = NULL );
-	void DisconnectCb();
-	void DisconnectDialogCb();
-	
-	class CMenuMainBanner : public CMenuBannerBitmap
-	{
-	public:
-		virtual void Draw();
-	} banner;
+	CSourceButton m_resume;
+	CSourceButton m_campaign;
+	CSourceButton m_weaponGuide;
+	CSourceButton m_bestiary;
+	CSourceButton m_graphics;
+	CSourceButton m_controls;
+	CSourceButton m_audio;
+	CSourceButton m_modSettings;
+	CSourceButton m_quitToTitle;
+	CSourceButton m_quit;
 
-	CMenuPicButton	resumeGame;
-	CMenuPicButton	disconnect;
-	CMenuPicButton	singleplayer;
-    CMenuPicButton	graphics;
-    CMenuPicButton	audio;
-    CMenuPicButton	controls;
-	CMenuPicButton	multiPlayer;
-	CMenuPicButton	weaponGuide;
-	CMenuPicButton	bestiary;
-	CMenuPicButton	customGame;
-	CMenuPicButton	quit;
-
-	// quit dialog
-	CMenuYesNoMessageBox dialog;
-
-	bool bCustomGame;
+	bool m_connected;
+	bool m_skullReady;
+	int m_skullX;
+	float m_skullY;
+	int m_lastDrawTime;
+	int m_panelX;
+	int m_panelY;
+	int m_panelWidth;
 };
 
-void CMenuMain::CMenuMainBanner::Draw()
+void CMenuMain::ConfigureButton( CSourceButton &button, const char *name, CEventCallback released )
 {
-	if( !CMenuBackgroundBitmap::ShouldDrawLogoMovie() )
-		return; // no logos for steam background
-
-	if( EngFuncs::GetLogoLength() <= 0.05f || EngFuncs::GetLogoWidth() <= 32 )
-		return;	// don't draw stub logo (GoldSrc rules)
-
-	float	logoWidth, logoHeight, logoPosY;
-	float	scaleX, scaleY;
-
-	scaleX = ScreenWidth / 640.0f;
-	scaleY = ScreenHeight / 480.0f;
-
-	// a1ba: multiply by height scale to look better on widescreens
-	logoWidth = EngFuncs::GetLogoWidth() * scaleX;
-	logoHeight = EngFuncs::GetLogoHeight() * scaleY * uiStatic.scaleY;
-	logoPosY = 70 * scaleY * uiStatic.scaleY;	// 70 it's empirically determined value (magic number)
-
-	EngFuncs::DrawLogo( "logo.avi", 0, logoPosY, logoWidth, logoHeight );
+	button.SetNameAndStatus( name, "" );
+	button.SetCharSize( QM_MENUFONT );
+	button.SetCompact( false );
+	button.SetTextAlignment( QM_LEFT );
+	button.iFlags |= QMF_NOTIFY | QMF_DROPSHADOW;
+	button.onReleased = released;
+	AddItem( button );
 }
 
-void CMenuMain::QuitDialog(void *pExtra)
+void CMenuMain::_Init()
 {
-	if( CL_IsActive() && EngFuncs::GetCvarFloat( "host_serverstate" ) && EngFuncs::GetCvarFloat( "maxplayers" ) == 1.0f )
-		dialog.SetMessage( L( "StringsList_235" ) );
-	else
-		dialog.SetMessage( L( "GameUI_QuitConfirmationText" ) );
-
-	dialog.onPositive.SetCommand( FALSE, "quit\n" );
-	dialog.Show();
+	ConfigureButton( m_resume, "RESUME", UI_CloseMenu );
+	ConfigureButton( m_campaign, "CAMPAIGN", UI_SourceCampaign_Menu );
+	ConfigureButton( m_weaponGuide, "WEAPON GUIDE", UI_WeaponGuide_Menu );
+	ConfigureButton( m_bestiary, "BESTIARY", UI_Bestiary_Menu );
+	ConfigureButton( m_graphics, "GRAPHICS", UI_SourceGraphics_Menu );
+	ConfigureButton( m_controls, "CONTROLS", UI_SourceControls_Menu );
+	ConfigureButton( m_audio, "AUDIO", UI_SourceAudio_Menu );
+	ConfigureButton( m_modSettings, "MOD SETTINGS", UI_SourceModSettings_Menu );
+	ConfigureButton( m_quitToTitle, "QUIT TO TITLE", UI_SourceQuitToTitle_Menu );
+	ConfigureButton( m_quit, "QUIT", UI_SourceQuit_Menu );
 }
 
-void CMenuMain::DisconnectCb()
+void CMenuMain::Layout( bool connected )
 {
-	EngFuncs::ClientCmd( FALSE, "disconnect\n" );
-	UI_ResetTitleScreenStartup();
-	VidInit( false );
-}
+	m_connected = connected;
+	m_panelWidth = 320;
+	m_panelX = Q_max( 72, (int)( uiStatic.width * 0.15f ) );
+	// Keep the logo and its menu block together, but let the composition sit
+	// lower in the frame than the first pass of the redesign.
+	m_panelY = connected ? 286 : 346;
 
-void CMenuMain::DisconnectDialogCb()
-{
-	dialog.onPositive = VoidCb( &CMenuMain::DisconnectCb );
-	if( gpGlobals->maxClients < 2 )
-		dialog.SetMessage( L( "Quit to title?" ) );
-	else
-		dialog.SetMessage( L( "Really disconnect?" ) );
-	dialog.Show();
-}
-
-/*
-=================
-CMenuMain::Key
-=================
-*/
-bool CMenuMain::KeyDown( int key )
-{
-	if( UI::Key::IsEscape( key ) )
+	const int rowHeight = 39;
+	const int rowGap = 1;
+	int row = 0;
+	auto place = [&]( CSourceButton &button, bool visible )
 	{
-		if ( CL_IsActive( ))
+		button.SetVisibility( visible );
+		if( visible )
 		{
-			if( !dialog.IsVisible() )
-				UI_CloseMenu();
+			button.SetRect( m_panelX + 54, m_panelY + 14 + row * ( rowHeight + rowGap ),
+				m_panelWidth - 66, rowHeight );
+			++row;
 		}
-		else
-		{
-			QuitDialog( );
-		}
-		return true;
-	}
-	return CMenuFramework::KeyDown( key );
-}
+	};
 
-void CMenuMain::_Init( void )
-{
-#if !XASH_RAYTRACING
-	if( EngFuncs::GetCvarFloat( "host_allow_changegame" ))
-		bCustomGame = true;
-	else
-#endif
-		bCustomGame = false;
-	
-	resumeGame.SetNameAndStatus( L( "Resume" ), L( "" ) );
-	resumeGame.SetPicture( PC_RESUME_GAME );
-	resumeGame.iFlags |= QMF_NOTIFY;
-	resumeGame.onReleased = UI_CloseMenu;
+	place( m_resume, connected );
+	place( m_campaign, true );
+	place( m_weaponGuide, true );
+	place( m_bestiary, true );
+	place( m_graphics, true );
+	place( m_controls, true );
+	place( m_audio, true );
+	place( m_modSettings, true );
+	place( m_quitToTitle, connected );
+	place( m_quit, true );
 
-	disconnect.SetNameAndStatus( L( "GameUI_GameMenu_Disconnect" ), L( "" ) );
-	disconnect.SetPicture( PC_DISCONNECT );
-	disconnect.iFlags |= QMF_NOTIFY;
-	disconnect.onReleased = VoidCb( &CMenuMain::DisconnectDialogCb );
-
-	singleplayer.SetNameAndStatus( L( "Campaign" ), L( "" ) );
-	singleplayer.SetPicture( PC_SAVE_LOAD_GAME );
-	singleplayer.onReleased = UI_SaveLoad_Menu;
-	singleplayer.iFlags |= QMF_NOTIFY;
-
-	multiPlayer.SetNameAndStatus( L( "GameUI_Multiplayer" ), L( "" ) );
-	multiPlayer.SetPicture( PC_MULTIPLAYER );
-	multiPlayer.iFlags |= QMF_NOTIFY;
-	multiPlayer.onReleased = UI_MultiPlayer_Menu;
-
-	weaponGuide.SetNameAndStatus( L( "Weapon Guide" ), L( "Browse the current weapon roster" ) );
-	weaponGuide.SetPicture( PC_VIEW_README );
-	weaponGuide.iFlags |= QMF_NOTIFY;
-	weaponGuide.onReleased = UI_WeaponGuide_Menu;
-
-	bestiary.SetNameAndStatus( L( "Bestiary" ), L( "Browse the creatures encountered in the campaign" ) );
-	bestiary.SetPicture( PC_PREVIEWS );
-	bestiary.iFlags |= QMF_NOTIFY;
-	bestiary.onReleased = UI_Bestiary_Menu;
-
-    graphics.SetNameAndStatus( L( "Graphics" ), L( "" ) );
-    graphics.SetPicture( PC_VID_MODES );
-    graphics.iFlags |= QMF_NOTIFY;
-    graphics.onReleased = UI_VidModes_Menu;
-
-    audio.SetNameAndStatus( L( "GameUI_Audio" ), L( "" ) );
-    audio.SetPicture( PC_AUDIO );
-    audio.iFlags |= QMF_NOTIFY;
-    audio.onReleased = UI_Audio_Menu;
-
-    controls.SetNameAndStatus( L( "Controls" ), L( "" ) );
-    controls.SetPicture( PC_CONTROLS );
-    controls.iFlags |= QMF_NOTIFY;
-    controls.onReleased = UI_Controls_Menu;
-
-	customGame.SetNameAndStatus( L( "GameUI_ChangeGame" ), L( "" ) );
-	customGame.SetPicture( PC_CUSTOM_GAME );
-	customGame.iFlags |= QMF_NOTIFY;
-	customGame.onReleased = UI_CustomGame_Menu;
-
-	quit.SetNameAndStatus( L( "GameUI_GameMenu_Quit" ), L( "" ) );
-	quit.SetPicture( PC_QUIT );
-	quit.iFlags |= QMF_NOTIFY;
-	quit.onReleased = MenuCb( &CMenuMain::QuitDialog );
-	
-	if ( gMenu.m_gameinfo.gamemode == GAME_SINGLEPLAYER_ONLY )
-		multiPlayer.SetGrayed( true );
-	
-	// server.dll needs for reading savefiles or startup newgame
-	if( !EngFuncs::CheckGameDll( ))
-	{
-        singleplayer.SetGrayed( true );
-	}
-
-	dialog.Link( this );
-
-	AddItem( background );
-	AddItem( banner );
-
-	AddItem( resumeGame );
-
-	AddItem( singleplayer );
-
-	AddItem( multiPlayer );
-	AddItem( weaponGuide );
-	AddItem( bestiary );
-
-    AddItem( graphics );
-    AddItem( controls );
-    AddItem( audio );
-
-	AddItem( quit );
-    AddItem( disconnect );
-
-    if( bCustomGame )
-        AddItem( customGame );
-}
-
-void PlaceOnLine( std::initializer_list< CMenuPicButton* > arr, int y )
-{
-    int i = 0;
-    for( auto* b : arr )
-    {
-        b->SetCoord( BASE_OFFSET_X + ( i * 150 ), y );
-        i++;
-    }
-}
-
-/*
-=================
-UI_Main_Init
-=================
-*/
-void CMenuMain::VidInit( bool connected )
-{
-    bool isSingle = gpGlobals->maxClients < 2;
-
-    bool showResume     = connected;
-    bool showDisconnect = connected;
-
-    resumeGame.SetVisibility( showResume );
-    disconnect.SetVisibility( showDisconnect );
-
-	if( isSingle )
-		disconnect.SetNameAndStatus( L( "Quit to Title" ), L( "" ) );
-	else
-		disconnect.SetNameAndStatus( L( "GameUI_GameMenu_Disconnect" ), L( "" ) );
-
-	struct Offset
-    {
-        int base = 450;
-        int Next()
-        {
-            int c = base;
-            base += 50;
-            return c;
-        }
-        void Padding() { base += 0; }
-    } offset;
-
-    if( showResume )
-    {
-        PlaceOnLine( { &resumeGame }, offset.Next() );
-        offset.Padding();
-    }
-
-    PlaceOnLine( { &singleplayer }, offset.Next() );
-	PlaceOnLine( { &multiPlayer, &weaponGuide, &bestiary }, offset.Next() );
-    offset.Padding();
-
-    PlaceOnLine( { &graphics, &controls, &audio }, offset.Next() );
-    offset.Padding();
-
-    PlaceOnLine( { &quit, &disconnect, &customGame }, offset.Next() );
+	m_skullReady = false;
 }
 
 void CMenuMain::_VidInit()
 {
-	VidInit( CL_IsActive() );
+	Layout( CL_IsActive() );
+	m_lastDrawTime = uiStatic.realTime;
+}
+
+void CMenuMain::UpdateSkull()
+{
+	CMenuBaseItem *focused = ItemAtCursor();
+	if( !focused || focused == this || !focused->IsVisible() )
+		return;
+
+	const Point focusedPos = focused->GetRenderPosition();
+	const Size focusedSize = focused->GetRenderSize();
+	const int skullSize = Q_max( 20, (int)( 25.0f * uiStatic.scaleY ) );
+	const float targetY = focusedPos.y + ( focusedSize.h - skullSize ) * 0.5f;
+	const int elapsed = bound( 0, uiStatic.realTime - m_lastDrawTime, 80 );
+	const float blend = 1.0f - expf( -(float)elapsed / 48.0f );
+	if( !m_skullReady )
+	{
+		m_skullY = targetY;
+		m_skullReady = true;
+	}
+	else
+	{
+		m_skullY += ( targetY - m_skullY ) * blend;
+	}
+
+	m_skullX = focusedPos.x - skullSize - Q_max( 8, (int)( 10.0f * uiStatic.scaleX ) );
+}
+
+void CMenuMain::DrawSkull( int offsetX, int offsetY )
+{
+	if( !m_skullReady )
+		return;
+	const int skullSize = Q_max( 20, (int)( 25.0f * uiStatic.scaleY ) );
+	UI_DrawPic( m_skullX + offsetX, (int)m_skullY + offsetY,
+		skullSize, skullSize, uiColorWhite, m_skull, QM_DRAWTRANS );
+}
+
+void CMenuMain::DrawRootLayer( int offsetX, int offsetY, float alpha )
+{
+	if( alpha < 0.999f )
+		UI_EnableAlphaFactor( alpha );
+
+	const int logoWidth = 650;
+	const int logoHeight = 234;
+	const int logoY = Q_max( 24, m_panelY - logoHeight - 16 );
+	const Point rootPos = m_scPos;
+	UI_DrawPic( rootPos.x + (int)( m_panelX * uiStatic.scaleX ) + offsetX,
+		rootPos.y + (int)( logoY * uiStatic.scaleY ) + offsetY,
+		(int)( logoWidth * uiStatic.scaleX ), (int)( logoHeight * uiStatic.scaleY ),
+		uiColorWhite, m_logo, QM_DRAWTRANS );
+
+	const int visibleRows = m_connected ? 10 : 8;
+	Point panelPos( rootPos.x + (int)( m_panelX * uiStatic.scaleX ) + offsetX,
+		rootPos.y + (int)( m_panelY * uiStatic.scaleY ) + offsetY );
+	Size panelSize( (int)( m_panelWidth * uiStatic.scaleX ),
+		(int)( ( 28 + visibleRows * 40 ) * uiStatic.scaleY ) );
+	if( m_menuPanel.IsValid() )
+		UI_DrawPic( panelPos, panelSize, SourceUIColor( 255, 255, 255, 225 ), m_menuPanel, QM_DRAWTRANS );
+	else
+		SourceUIDrawPanel( panelPos, panelSize, 205 );
+
+	SourceUISetRenderOffset( offsetX, offsetY );
+	CMenuFramework::Draw();
+	SourceUISetRenderOffset( 0, 0 );
+	DrawSkull( offsetX, offsetY );
+
+	if( alpha < 0.999f )
+		UI_DisableAlphaFactor();
+}
+
+void CMenuMain::Draw()
+{
+	const bool connected = CL_IsActive();
+	if( connected != m_connected )
+	{
+		Layout( connected );
+		CalcItemsPositions();
+		CalcItemsSizes();
+	}
+
+#if XASH_RAYTRACING
+	rt_isdrawing_main = true;
+#endif
+
+	// Keep blur active through child-window closing animations, while ignoring
+	// hidden/stale stack entries left by unrelated menus.
+	const bool modalOpen = WindowStack()->HasVisibleNonRootWindow();
+	const bool consoleOpen = EngFuncs::GetCvarFloat( "_rt_console_active" ) > 0.5f;
+	EngFuncs::CvarSetValue( "_rt_menu_blur",
+		connected || modalOpen || consoleOpen ? 1.0f : 0.0f );
+	if( !connected )
+		SourceUIDrawImageCover( m_wallpaper );
+
+	UpdateSkull();
+	DrawRootLayer( 0, 0, 1.0f );
+	m_lastDrawTime = uiStatic.realTime;
+
+#if XASH_RAYTRACING
+	rt_isdrawing_main = false;
+#endif
+}
+
+bool CMenuMain::KeyDown( int key )
+{
+	if( UI::Key::IsEscape( key ) )
+	{
+		if( CL_IsActive() )
+			UI_CloseMenu();
+		else
+			UI_SourceQuit_Menu();
+		return true;
+	}
+	return CMenuFramework::KeyDown( key );
 }
 
 ADD_MENU( menu_main, CMenuMain, UI_Main_Menu );

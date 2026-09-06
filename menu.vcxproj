@@ -172,6 +172,7 @@
     <ClInclude Include="controls\ProgressBar.h" />
     <ClInclude Include="controls\ScrollView.h" />
     <ClInclude Include="controls\Slider.h" />
+    <ClInclude Include="controls\SourceUI.h" />
     <ClInclude Include="controls\SpinControl.h" />
     <ClInclude Include="controls\Switch.h" />
     <ClInclude Include="controls\Table.h" />
@@ -241,6 +242,7 @@
     <ClCompile Include="controls\ProgressBar.cpp" />
     <ClCompile Include="controls\ScrollView.cpp" />
     <ClCompile Include="controls\Slider.cpp" />
+    <ClCompile Include="controls\SourceUI.cpp" />
     <ClCompile Include="controls\SpinControl.cpp" />
     <ClCompile Include="controls\Switch.cpp" />
     <ClCompile Include="controls\Table.cpp" />
@@ -272,6 +274,7 @@
     <ClCompile Include="menus\LoadGame.cpp" />
     <ClCompile Include="menus\Main.cpp" />
     <ClCompile Include="menus\GuideMenus.cpp" />
+    <ClCompile Include="menus\SourceMenus.cpp" />
     <ClCompile Include="menus\Multiplayer.cpp" />
     <ClCompile Include="menus\NewGame.cpp" />
     <ClCompile Include="menus\PlayerIntroduceDialog.cpp" />

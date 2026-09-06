@@ -73,6 +73,29 @@ bool CWindowStack::IsVisible( const CMenuBaseWindow *menu ) const
 	return true;
 }
 
+bool CWindowStack::HasVisibleNonRootWindow( void ) const
+{
+	FOR_EACH_LL( stack, i )
+	{
+		CMenuBaseWindow *window = stack[i];
+		if( window && !window->IsRoot() && IsVisible( window ) )
+			return true;
+	}
+
+	return false;
+}
+
+#if XASH_RAYTRACING
+static void UI_SelectWindowCompositeLayer( const CMenuBaseWindow *window,
+	bool modalVisible, bool consoleVisible )
+{
+	// A child window blurs only the root beneath it. The engine console is the
+	// topmost modal and blurs every MainUI window beneath the console panel.
+	EngFuncs::CvarSetValue( "_rt_menu_overlay",
+		consoleVisible || ( modalVisible && window->IsRoot() ) ? 0.0f : 1.0f );
+}
+#endif
+
 void CWindowStack::Update( )
 {
 	if( !IsActive() )
@@ -81,6 +104,7 @@ void CWindowStack::Update( )
 	CUtlVector<CMenuBaseWindow *> drawList( 16 );
 	CUtlVector<int> removeList( 16 );
 
+	const bool hadVisibleModal = HasVisibleNonRootWindow();
 	bool stop = Current()->IsMaximized();
 
 	// always add current window
@@ -119,6 +143,11 @@ void CWindowStack::Update( )
 		if( stack[i]->IsMaximized() )
 		{
 			stop = true;
+			// Source windows use a translucent full-screen veil, so their root must
+			// still be submitted this frame as blur-eligible geometry. The legacy
+			// stack normally omits an underlying maximized window entirely.
+			if( hadVisibleModal && stack[i]->IsRoot() )
+				drawList.AddToTail( stack[i] );
 		}
 		else
 		{
@@ -154,10 +183,18 @@ void CWindowStack::Update( )
 	{
 		stack.Remove( removeList[j] );
 	}
+	const bool modalVisible = HasVisibleNonRootWindow();
+#if XASH_RAYTRACING
+	const bool consoleVisible = EngFuncs::GetCvarFloat( "_rt_console_active" ) > 0.5f;
+#endif
 
 	FOR_EACH_VEC_BACK( drawList, k )
 	{
 		CMenuBaseWindow *window = drawList[k];
+
+#if XASH_RAYTRACING
+		UI_SelectWindowCompositeLayer( window, modalVisible, consoleVisible );
+#endif
 
 		if( window->eTransitionType > CMenuBaseWindow::ANIM_CLOSING )
 		{
@@ -174,11 +211,19 @@ void CWindowStack::Update( )
 
 			if( window->eTransitionType == CMenuBaseWindow::ANIM_CLOSING )
 			{
+#if XASH_RAYTRACING
+				UI_SelectWindowCompositeLayer( window, modalVisible, consoleVisible );
+#endif
 				if( window->DrawAnimation( ) )
 					window->DisableTransition();
 			}
 		}
 	}
+
+#if XASH_RAYTRACING
+	// Keep subsequent cursor/debug UI in the sharp layer.
+	EngFuncs::CvarSetValue( "_rt_menu_overlay", 1.0f );
+#endif
 
 	if( ui_show_window_stack && ui_show_window_stack->value )
 	{
@@ -228,6 +273,8 @@ void CWindowStack::Update( )
 
 void CWindowStack::Add( CMenuBaseWindow *menu )
 {
+	const bool wasActive = IsActive();
+
 	if( menu == Current() )
 		return; // do nothing
 
@@ -254,7 +301,12 @@ void CWindowStack::Add( CMenuBaseWindow *menu )
 	if( this == &uiStatic.menu ) // hack!
 	{
 		uiStatic.firstDraw = true;
-		uiStatic.enterSound = gpGlobals->time + 0.15f;	// make some delay
+		// A button opening a child window already emits its release sound. Only
+		// schedule the delayed enter sound when the whole menu stack is first
+		// opened; otherwise submenu buttons audibly click twice.
+		uiStatic.enterSound = ( wasActive || uiStatic.suppressNextEnterSound ) ?
+			-1 : gpGlobals->time + 0.15f;
+		uiStatic.suppressNextEnterSound = false;
 
 		EngFuncs::KEY_SetDest ( KEY_MENU );
 	}

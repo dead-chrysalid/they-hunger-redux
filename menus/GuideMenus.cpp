@@ -2,11 +2,9 @@
 GuideMenus.cpp -- themed weapon guide and bestiary
 */
 
-#include "Framework.h"
+#include "SourceUI.h"
 #include "Action.h"
-#include "SpinControl.h"
 #include "PlayerModelView.h"
-#include "StringArrayModel.h"
 #include "Image.h"
 
 struct GuideEntry
@@ -150,6 +148,9 @@ static const GuideEntry g_enemyGuide[] =
 static const char *g_weaponNames[V_ARRAYSIZE( g_weaponGuide )];
 static const char *g_enemyNames[V_ARRAYSIZE( g_enemyGuide )];
 static const char *g_animationNames[] = { "STANDING", "WALKING" };
+static float g_weaponValues[V_ARRAYSIZE( g_weaponGuide )];
+static float g_enemyValues[V_ARRAYSIZE( g_enemyGuide )];
+static const float g_animationValues[] = { 0.0f, 1.0f };
 
 class CMenuGuideInfo : public CMenuBaseItem
 {
@@ -169,7 +170,6 @@ public:
 	void VidInit() override
 	{
 		CMenuBaseItem::VidInit();
-		colorStroke.SetDefault( uiPromptBorderColor );
 	}
 
 	void Draw() override
@@ -177,8 +177,7 @@ public:
 		if( !m_entry )
 			return;
 
-		UI_FillRect( m_scPos, m_scSize, PackAlpha( uiInputBgColor, 220 ) );
-		UI_DrawRectangleExt( m_scPos, m_scSize, colorStroke, uiStatic.outlineWidth );
+		SourceUIDrawPanel( m_scPos, m_scSize, 190 );
 
 		const int padX = (int)(18 * uiStatic.scaleX);
 		const int padY = (int)(16 * uiStatic.scaleY);
@@ -188,22 +187,22 @@ public:
 		const int width = m_scSize.w - padX * 2;
 		int y = m_scPos.y + padY;
 
-		UI_DrawString( uiStatic.hBoldFont, x, y, width, medium, "FIELD NOTES", uiColorHelp, medium, QM_TOPLEFT, ETF_SHADOW | ETF_FORCECOL );
+		UI_DrawString( uiStatic.hBoldFont, x, y, width, medium, "FIELD NOTES", SourceUIColor( 210, 210, 210 ), medium, QM_TOPLEFT, ETF_SHADOW | ETF_FORCECOL );
 		y += medium + (int)(8 * uiStatic.scaleY);
 		const int flavourHeight = (int)((m_weapon ? 112 : 180) * uiStatic.scaleY);
 		UI_DrawString( uiStatic.hDefaultFont, x, y, width, flavourHeight, m_entry->flavour,
-			uiPromptTextColor, small, QM_TOPLEFT, ETF_SHADOW );
+			SourceUIColor( 235, 235, 235 ), small, QM_TOPLEFT, ETF_SHADOW | ETF_FORCECOL );
 		y += flavourHeight + (int)(10 * uiStatic.scaleY);
 
-		UI_DrawString( uiStatic.hBoldFont, x, y, width, medium, "STATISTICS", uiColorHelp, medium, QM_TOPLEFT, ETF_SHADOW | ETF_FORCECOL );
+		UI_DrawString( uiStatic.hBoldFont, x, y, width, medium, "STATISTICS", SourceUIColor( 210, 210, 210 ), medium, QM_TOPLEFT, ETF_SHADOW | ETF_FORCECOL );
 		y += medium + (int)(6 * uiStatic.scaleY);
 		UI_DrawString( uiStatic.hDefaultFont, x, y, width, (int)(90 * uiStatic.scaleY), m_entry->stats,
-			uiInputTextColor, small, QM_TOPLEFT, ETF_SHADOW | ETF_FORCECOL );
+			uiColorWhite, small, QM_TOPLEFT, ETF_SHADOW | ETF_FORCECOL );
 
 		if( m_weapon && m_entry->abilityName )
 		{
 			y += (int)(100 * uiStatic.scaleY);
-			UI_DrawString( uiStatic.hBoldFont, x, y, width, medium, "ABILITY", uiColorHelp, medium, QM_TOPLEFT, ETF_SHADOW | ETF_FORCECOL );
+			UI_DrawString( uiStatic.hBoldFont, x, y, width, medium, "ABILITY", SourceUIColor( 210, 210, 210 ), medium, QM_TOPLEFT, ETF_SHADOW | ETF_FORCECOL );
 			y += medium + (int)(6 * uiStatic.scaleY);
 
 			const int iconSize = (int)(72 * uiStatic.scaleY);
@@ -213,9 +212,9 @@ public:
 			const int textX = x + iconSize + (int)(14 * uiStatic.scaleX);
 			const int textWidth = width - iconSize - (int)(14 * uiStatic.scaleX);
 			UI_DrawString( uiStatic.hBoldFont, textX, y, textWidth, medium, m_entry->abilityName,
-				uiInputTextColor, medium, QM_TOPLEFT, ETF_SHADOW | ETF_FORCECOL );
+				uiColorWhite, medium, QM_TOPLEFT, ETF_SHADOW | ETF_FORCECOL );
 			UI_DrawString( uiStatic.hSmallFont, textX, y + medium + (int)(4 * uiStatic.scaleY), textWidth,
-				(int)(82 * uiStatic.scaleY), m_entry->abilityDescription, uiPromptTextColor, small, QM_TOPLEFT, ETF_SHADOW );
+				(int)(82 * uiStatic.scaleY), m_entry->abilityDescription, SourceUIColor( 235, 235, 235 ), small, QM_TOPLEFT, ETF_SHADOW | ETF_FORCECOL );
 		}
 	}
 
@@ -225,18 +224,14 @@ private:
 	CImage m_abilityIcon;
 };
 
-class CMenuGuide : public CMenuFramework
+class CMenuGuide : public CSourceWindow
 {
 public:
-	CMenuGuide( const char *name, bool weapon ) : CMenuFramework( name ),
-		m_weapon( weapon ),
-		m_entryModel( weapon ? g_weaponNames : g_enemyNames,
-			weapon ? V_ARRAYSIZE( g_weaponGuide ) : V_ARRAYSIZE( g_enemyGuide ) ),
-		m_animationModel( g_animationNames, V_ARRAYSIZE( g_animationNames ) ) { }
+	CMenuGuide( const char *name, bool weapon ) : CSourceWindow( name ), m_weapon( weapon ) { }
 
 	void Show() override
 	{
-		CMenuFramework::Show();
+		CSourceWindow::Show();
 		ApplySelection();
 	}
 
@@ -244,55 +239,58 @@ private:
 	void _Init() override
 	{
 		for( size_t i = 0; i < V_ARRAYSIZE( g_weaponGuide ); ++i )
+		{
 			g_weaponNames[i] = g_weaponGuide[i].name;
+			g_weaponValues[i] = (float)i;
+		}
 		for( size_t i = 0; i < V_ARRAYSIZE( g_enemyGuide ); ++i )
+		{
 			g_enemyNames[i] = g_enemyGuide[i].name;
+			g_enemyValues[i] = (float)i;
+		}
 
-		m_title.SetNameAndStatus( m_weapon ? "WEAPON GUIDE" : "BESTIARY", NULL );
-		m_title.SetRect( 70, 52, 880, 48 );
-		m_title.SetCharSize( QM_BIGFONT );
-		m_title.colorBase = uiInputTextColor;
-		m_title.iFlags |= QMF_INACTIVE | QMF_DROPSHADOW;
+		Configure( m_weapon ? "WEAPON GUIDE" : "BESTIARY", 1180, 700 );
+		AddChrome();
 
-		m_selector.SetNameAndStatus( m_weapon ? "WEAPON" : "ENEMY", "Use the arrows to browse entries" );
-		m_selector.SetRect( 530, 125, 420, 34 );
-		m_selector.Setup( &m_entryModel );
-		m_selector.SetCurrentValue( 0.0f );
+		m_selector.SetNameAndStatus( m_weapon ? "WEAPON" : "ENEMY", "Choose an entry to inspect" );
+		m_selector.SetRect( 560, 88, 570, 0 );
+		m_selector.Setup( m_weapon ? g_weaponNames : g_enemyNames,
+			m_weapon ? g_weaponValues : g_enemyValues,
+			m_weapon ? V_ARRAYSIZE( g_weaponGuide ) : V_ARRAYSIZE( g_enemyGuide ) );
+		m_selector.SetSelection( 0 );
 		m_selector.onChanged = VoidCb( &CMenuGuide::SelectionChanged );
 
 		m_animation.SetNameAndStatus( "ANIMATION", "Choose the standing or walking model animation" );
-		m_animation.SetRect( 530, 635, 300, 32 );
-		m_animation.Setup( &m_animationModel );
-		m_animation.SetCurrentValue( 0.0f );
+		m_animation.SetRect( 560, 630, 300, 0 );
+		m_animation.Setup( g_animationNames, g_animationValues, V_ARRAYSIZE( g_animationNames ) );
+		m_animation.SetSelection( 0 );
 		m_animation.onChanged = VoidCb( &CMenuGuide::SelectionChanged );
 		m_animation.SetVisibility( !m_weapon );
 
-		m_view.SetRect( 70, 150, 430, 440 );
+		m_view.SetRect( 28, 82, 505, 510 );
 		m_view.SetNameAndStatus( "", "Drag left or right to rotate the model" );
 		m_view.eOverrideMode = CMenuPlayerModelView::PMV_SHOWMODEL;
 		m_view.bDrawAsPlayer = false;
+		m_view.backgroundColor = SourceUIColor( 4, 4, 5, 220 );
+		m_view.colorStroke = SourceUIColor( 255, 255, 255, 70 );
+		m_view.colorFocus = SourceUIColor( 255, 255, 255, 175 );
 		m_view.SetAutoRotate( true, 18.0f );
 
 		m_hint.SetNameAndStatus( "DRAG MODEL TO ROTATE", NULL );
-		m_hint.SetRect( 70, 600, 430, 24 );
+		m_hint.SetRect( 28, 600, 505, 24 );
 		m_hint.SetCharSize( QM_SMALLFONT );
 		m_hint.eTextAlignment = QM_CENTER;
-		m_hint.colorBase = uiColorHelp;
+		m_hint.colorBase = SourceUIColor( 190, 190, 190 );
 		m_hint.iFlags |= QMF_INACTIVE | QMF_DROPSHADOW;
 
-		m_info.SetRect( 530, 180, 420, 430 );
+		m_info.SetRect( 560, 165, 570, 445 );
 
-		AddItem( background );
-		AddItem( m_title );
 		AddItem( m_selector );
 		AddItem( m_view );
 		AddItem( m_hint );
 		AddItem( m_info );
 		AddItem( m_animation );
-		AddButton( "DONE", "Return to the previous menu", PC_DONE, VoidCb( &CMenuGuide::Hide ), QMF_NOTIFY )->SetCoord( 70, 660 );
 	}
-
-	void _VidInit() override { }
 
 	void SelectionChanged()
 	{
@@ -301,23 +299,20 @@ private:
 
 	void ApplySelection()
 	{
-		int index = (int)m_selector.GetCurrentValue();
+		int index = m_selector.GetSelection();
 		const int count = m_weapon ? V_ARRAYSIZE( g_weaponGuide ) : V_ARRAYSIZE( g_enemyGuide );
 		index = bound( 0, index, count - 1 );
 		const GuideEntry &entry = m_weapon ? g_weaponGuide[index] : g_enemyGuide[index];
 
-		const bool walking = !m_weapon && (int)m_animation.GetCurrentValue() == 1;
+		const bool walking = !m_weapon && m_animation.GetSelection() == 1;
 		m_view.SetPreviewModel( entry.model, walking ? "walk" : "idle",
 			walking ? "run" : "stand", entry.framingScale, entry.body, entry.skin );
 		m_info.SetEntry( &entry, m_weapon );
 	}
 
 	bool m_weapon;
-	CStringArrayModel m_entryModel;
-	CStringArrayModel m_animationModel;
-	CMenuAction m_title;
-	CMenuSpinControl m_selector;
-	CMenuSpinControl m_animation;
+	CSourceDropdown m_selector;
+	CSourceDropdown m_animation;
 	CMenuPlayerModelView m_view;
 	CMenuAction m_hint;
 	CMenuGuideInfo m_info;
