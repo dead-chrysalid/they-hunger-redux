@@ -330,6 +330,8 @@ void UI_FileDialog_Menu( void );
 void UI_TouchButtons_GetButtonList();
 void UI_GamePad_Menu( void );
 void UI_Zoo_Menu( void );
+void UI_WeaponGuide_Menu( void );
+void UI_Bestiary_Menu( void );
 
 // They Still Hunger Source-style modal menus.
 void UI_SourceCampaign_Menu( void );

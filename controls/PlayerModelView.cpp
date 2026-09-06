@@ -16,6 +16,9 @@ GNU General Public License for more details.
 #include "extdll_menu.h"
 #include "BaseMenu.h"
 #include "PlayerModelView.h"
+#include "studio.h"
+
+#include <ctype.h>
 
 CMenuPlayerModelView::CMenuPlayerModelView() : CMenuBaseItem()
 {
@@ -23,6 +26,9 @@ CMenuPlayerModelView::CMenuPlayerModelView() : CMenuBaseItem()
 
 	ent = NULL;
 	mouseYawControl = false;
+	autoRotate = false;
+	autoRotateSpeed = 18.0f;
+	lastRotateTime = 0;
 	prevCursorX = 0;
 	prevCursorY = 0;
 	hPlayerImage = 0;
@@ -77,6 +83,103 @@ void CMenuPlayerModelView::VidInit()
 	ent->angles[1] = ent->curstate.angles[1] = 180.0f;
 
 	ent->player = bDrawAsPlayer; // yes, draw me as playermodel
+	lastRotateTime = uiStatic.realTime;
+}
+
+static bool SequenceNameContains( const char *label, const char *needle )
+{
+	if( !label || !needle || !needle[0] )
+		return false;
+
+	for( const char *start = label; *start; ++start )
+	{
+		const char *a = start;
+		const char *b = needle;
+		while( *a && *b && tolower( (unsigned char)*a ) == tolower( (unsigned char)*b ) )
+		{
+			++a;
+			++b;
+		}
+		if( !*b )
+			return true;
+	}
+
+	return false;
+}
+
+int CMenuPlayerModelView::FindSequence( const char *primary, const char *fallback ) const
+{
+	if( !ent || !ent->model || !ent->model->cache.data )
+		return 0;
+
+	studiohdr_t *header = (studiohdr_t *)ent->model->cache.data;
+	if( header->numseq <= 0 || header->seqindex <= 0 )
+		return 0;
+
+	mstudioseqdesc_t *sequences = (mstudioseqdesc_t *)((byte *)header + header->seqindex);
+	const char *names[2] = { primary, fallback };
+
+	for( int pass = 0; pass < 2; ++pass )
+	{
+		for( int name = 0; name < 2; ++name )
+		{
+			if( !names[name] || !names[name][0] )
+				continue;
+
+			for( int sequence = 0; sequence < header->numseq; ++sequence )
+			{
+				if( pass == 0 ? !stricmp( sequences[sequence].label, names[name] )
+					: SequenceNameContains( sequences[sequence].label, names[name] ) )
+					return sequence;
+			}
+		}
+	}
+
+	return 0;
+}
+
+void CMenuPlayerModelView::FitModelToView( float framingScale )
+{
+	if( !ent || !ent->model )
+		return;
+
+	framingScale = bound( 0.5f, framingScale, 3.0f );
+	const float centerZ = (ent->model->mins[2] + ent->model->maxs[2]) * 0.5f;
+	const float halfHeight = Q_max( 4.0f, (ent->model->maxs[2] - ent->model->mins[2]) * 0.5f );
+	const float halfWidth = Q_max( 4.0f, Q_max(
+		Q_max( fabs( ent->model->mins[0] ), fabs( ent->model->maxs[0] ) ),
+		Q_max( fabs( ent->model->mins[1] ), fabs( ent->model->maxs[1] ) ) ) );
+	const float verticalDistance = halfHeight / tan( DEG2RAD( refdef.fov_y * 0.5f ) );
+	const float horizontalDistance = halfWidth / tan( DEG2RAD( refdef.fov_x * 0.5f ) );
+	const float distance = Q_max( verticalDistance, horizontalDistance ) * 1.25f * framingScale;
+
+	ent->origin[0] = ent->curstate.origin[0] = bound( 18.0f, distance, 1800.0f );
+	ent->origin[2] = ent->curstate.origin[2] = -centerZ;
+}
+
+void CMenuPlayerModelView::SetPreviewModel( const char *path, const char *sequenceName,
+	const char *fallbackSequenceName, float framingScale, int body, int skin )
+{
+	if( !ent || !path || !path[0] )
+		return;
+
+	EngFuncs::SetModel( ent, path );
+	ent->curstate.body = body;
+	ent->curstate.skin = skin;
+	ent->curstate.sequence = FindSequence( sequenceName, fallbackSequenceName );
+	ent->curstate.frame = 0.0f;
+	ent->curstate.animtime = gpGlobals->time;
+	ent->curstate.framerate = 1.0f;
+	ent->angles[1] = ent->curstate.angles[1] = 180.0f;
+	FitModelToView( framingScale );
+	lastRotateTime = uiStatic.realTime;
+}
+
+void CMenuPlayerModelView::SetAutoRotate( bool enabled, float degreesPerSecond )
+{
+	autoRotate = enabled;
+	autoRotateSpeed = degreesPerSecond;
+	lastRotateTime = uiStatic.realTime;
 }
 
 bool CMenuPlayerModelView::KeyUp( int key )
@@ -125,6 +228,19 @@ bool CMenuPlayerModelView::KeyDown( int key )
 
 void CMenuPlayerModelView::Draw()
 {
+	if( autoRotate && ent )
+	{
+		int elapsed = uiStatic.realTime - lastRotateTime;
+		if( !mouseYawControl && elapsed > 0 && elapsed < 250 )
+		{
+			float yaw = ent->angles[1] + autoRotateSpeed * (elapsed / 1000.0f);
+			if( yaw > 180.0f )
+				yaw -= 360.0f;
+			ent->angles[1] = ent->curstate.angles[1] = yaw;
+		}
+		lastRotateTime = uiStatic.realTime;
+	}
+
 	// draw the background
 	UI_FillRect( m_scPos, m_scSize, backgroundColor );
 
