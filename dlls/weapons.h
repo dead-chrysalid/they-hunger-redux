@@ -113,6 +113,27 @@ public:
 
 #define WEAPON_SUIT				31	// ?????
 
+enum RosterWeaponState
+{
+	ROSTER_STATE_ADS = 1 << 0,
+	ROSTER_STATE_SILENCED = 1 << 1,
+	ROSTER_STATE_LASER = 1 << 2,
+	ROSTER_STATE_SNEAK = 1 << 3,
+	ROSTER_STATE_TRIGGER_HELD = 1 << 4,
+	ROSTER_STATE_SPRINT = 1 << 5,
+	ROSTER_STATE_CHAINSAW_ATTACK = 1 << 6,
+	ROSTER_STATE_STEALTH_CRIT = 1 << 7
+};
+
+enum WeaponAbilityKind
+{
+	WEAPON_ABILITY_NONE = 0,
+	WEAPON_ABILITY_SILENCER,
+	WEAPON_ABILITY_LASER,
+	WEAPON_ABILITY_STEALTH,
+	WEAPON_ABILITY_COUNT
+};
+
 #define MAX_NORMAL_BATTERY	100
 
 #include "../game_shared/weapon_spread_shared.h"

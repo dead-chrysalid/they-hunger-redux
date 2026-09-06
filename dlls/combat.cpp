@@ -1330,7 +1330,12 @@ void CBaseMonster::TraceAttack( entvars_t *pevAttacker, float flDamage, Vector v
 				attackingWeapon = (CBasePlayerWeapon *)attackingPlayer->m_pActiveItem;
 		}
 		int hitGroup = ptr->iHitgroup;
-		if( attackingWeapon && hitGroup == HITGROUP_HEAD &&
+		const BOOL stealthKnifeCrit = attackingWeapon &&
+			attackingWeapon->m_iId == WEAPON_KNIFE &&
+			( attackingWeapon->pev->iuser1 & ROSTER_STATE_STEALTH_CRIT );
+		if( stealthKnifeCrit )
+			hitGroup = HITGROUP_HEAD;
+		else if( attackingWeapon && hitGroup == HITGROUP_HEAD &&
 			( attackingWeapon->m_iId == WEAPON_UMBRELLA || attackingWeapon->m_iId == WEAPON_KNIFE ) )
 			hitGroup = HITGROUP_GENERIC;
 		m_LastHitGroup = hitGroup;

@@ -27,17 +27,6 @@ enum RosterKind
 	ROSTER_TESLA
 };
 
-enum RosterState
-{
-	ROSTER_STATE_ADS = 1 << 0,
-	ROSTER_STATE_SILENCED = 1 << 1,
-	ROSTER_STATE_LASER = 1 << 2,
-	ROSTER_STATE_SNEAK = 1 << 3,
-	ROSTER_STATE_TRIGGER_HELD = 1 << 4,
-	ROSTER_STATE_SPRINT = 1 << 5,
-	ROSTER_STATE_CHAINSAW_ATTACK = 1 << 6
-};
-
 struct RosterWeaponDef
 {
 	const char *classname;
@@ -909,8 +898,14 @@ void CWeaponRoster::PrimaryAttack( void )
 	if( !def || !m_pPlayer ) return;
 	if( IsSemiAutomatic( *def ) ) SetState( ROSTER_STATE_TRIGGER_HELD, TRUE );
 	const BOOL wasSneaking = IsStateSet( ROSTER_STATE_SNEAK );
-	if( wasSneaking ) CancelSneak( *def );
-	if( def->kind == ROSTER_MELEE ) MeleeAttack( *def, wasSneaking );
+	if( wasSneaking )
+	{
+		m_pPlayer->ConsumeStamina( m_pPlayer->GetStamina(), FALSE );
+		CancelSneak( *def );
+		MeleeAttack( *def, TRUE, TRUE );
+		return;
+	}
+	if( def->kind == ROSTER_MELEE ) MeleeAttack( *def, FALSE );
 	else FireGun( *def );
 }
 
@@ -920,6 +915,13 @@ void CWeaponRoster::SecondaryAttack( void )
 	if( !def || !m_pPlayer ) return;
 	if( def->kind == ROSTER_MELEE )
 	{
+		if( IsStateSet( ROSTER_STATE_SNEAK ) )
+		{
+			m_pPlayer->ConsumeStamina( m_pPlayer->GetStamina(), FALSE );
+			CancelSneak( *def );
+			MeleeAttack( *def, TRUE, TRUE );
+			return;
+		}
 		float staminaCost = 0.0f;
 		switch( def->id )
 		{
@@ -930,9 +932,7 @@ void CWeaponRoster::SecondaryAttack( void )
 		if( staminaCost > 0.0f && !m_pPlayer->ConsumeStamina( staminaCost, TRUE ) )
 			return;
 		m_pPlayer->SendStaminaUpdate( TRUE );
-		const BOOL wasSneaking = IsStateSet( ROSTER_STATE_SNEAK );
-		if( wasSneaking ) CancelSneak( *def );
-		MeleeAttack( *def, wasSneaking, TRUE );
+		MeleeAttack( *def, FALSE, TRUE );
 		return;
 	}
 	if( def->adsInAnim >= 0 && !IsStateSet( ROSTER_STATE_ADS ) ) BeginADS( *def );
@@ -1037,7 +1037,7 @@ void CWeaponRoster::MeleeAttack( const RosterWeaponDef& def, BOOL wasSneaking, B
 			{
 				if( IsBreakableEntity( hit ) ) damage = 2.0f;
 				else if( IsZombieEntity( hit ) ) damage = 24.0f;
-				if( wasSneaking && IsAttackFromBehind( m_pPlayer, hit ) ) damage *= 2.0f;
+				if( wasSneaking && IsAttackFromBehind( m_pPlayer, hit ) ) damage *= 5.0f;
 			}
 			if( stab ) damage *= 1.5f;
 			// Resolve the impact before damage can destroy/hide the hit brush.
@@ -1054,9 +1054,11 @@ void CWeaponRoster::MeleeAttack( const RosterWeaponDef& def, BOOL wasSneaking, B
 				DecalGunshot( &tr, BULLET_PLAYER_MELEE );
 			}
 			ClearMultiDamage();
+			SetState( ROSTER_STATE_STEALTH_CRIT, wasSneaking );
 			hit->TraceAttack( m_pPlayer->pev, damage, gpGlobals->v_forward, &tr,
 				( def.id == WEAPON_KNIFE ? DMG_SLASH : DMG_CLUB ) | DMG_NEVERGIB );
 			ApplyMultiDamage( m_pPlayer->pev, m_pPlayer->pev );
+			SetState( ROSTER_STATE_STEALTH_CRIT, FALSE );
 		}
 	}
 	const float animationDuration = RosterAnimationDuration( def.id, animation );
