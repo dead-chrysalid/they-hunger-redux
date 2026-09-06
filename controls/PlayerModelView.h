@@ -38,6 +38,7 @@ public:
 	void SetPreviewModel( const char *path, const char *sequenceName = "idle",
 		const char *fallbackSequenceName = NULL, float framingScale = 1.0f,
 		int body = 0, int skin = 0 );
+	void SetPreviewFraming( float scale, float horizontalOffset, float verticalOffset );
 	void SetAutoRotate( bool enabled, float degreesPerSecond = 18.0f );
 
 	HIMAGE hPlayerImage;
@@ -67,6 +68,9 @@ private:
 	char previewSequence[64];
 	char previewFallbackSequence[64];
 	float previewFramingScale;
+	float previewScale;
+	float previewHorizontalOffset;
+	float previewVerticalOffset;
 	float previewYaw;
 	float previewAnimationStart;
 	int previewBody;

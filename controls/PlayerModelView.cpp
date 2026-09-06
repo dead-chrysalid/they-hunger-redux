@@ -29,6 +29,9 @@ CMenuPlayerModelView::CMenuPlayerModelView() : CMenuBaseItem()
 	previewSequence[0] = '\0';
 	previewFallbackSequence[0] = '\0';
 	previewFramingScale = 1.0f;
+	previewScale = 1.0f;
+	previewHorizontalOffset = 0.0f;
+	previewVerticalOffset = 0.0f;
 	previewYaw = 180.0f;
 	previewAnimationStart = 0.0f;
 	previewBody = 0;
@@ -162,10 +165,12 @@ void CMenuPlayerModelView::FitModelToView( float framingScale )
 		Q_max( fabs( ent->model->mins[1] ), fabs( ent->model->maxs[1] ) ) ) );
 	const float verticalDistance = halfHeight / tan( DEG2RAD( refdef.fov_y * 0.5f ) );
 	const float horizontalDistance = halfWidth / tan( DEG2RAD( refdef.fov_x * 0.5f ) );
-	const float distance = Q_max( verticalDistance, horizontalDistance ) * 1.25f * framingScale;
+	const float distance = Q_max( verticalDistance, horizontalDistance ) * 1.25f *
+		framingScale / bound( 0.25f, previewScale, 4.0f );
 
 	ent->origin[0] = ent->curstate.origin[0] = bound( 18.0f, distance, 1800.0f );
-	ent->origin[2] = ent->curstate.origin[2] = -centerZ;
+	ent->origin[1] = ent->curstate.origin[1] = previewHorizontalOffset;
+	ent->origin[2] = ent->curstate.origin[2] = -centerZ + previewVerticalOffset;
 }
 
 void CMenuPlayerModelView::SetPreviewModel( const char *path, const char *sequenceName,
@@ -185,6 +190,15 @@ void CMenuPlayerModelView::SetPreviewModel( const char *path, const char *sequen
 	previewAnimationStart = gpGlobals->time;
 	ApplyPreviewModel();
 	lastRotateTime = uiStatic.realTime;
+}
+
+void CMenuPlayerModelView::SetPreviewFraming( float scale, float horizontalOffset,
+	float verticalOffset )
+{
+	previewScale = bound( 0.25f, scale, 4.0f );
+	previewHorizontalOffset = horizontalOffset;
+	previewVerticalOffset = verticalOffset;
+	FitModelToView( previewFramingScale );
 }
 
 void CMenuPlayerModelView::ApplyPreviewModel()
