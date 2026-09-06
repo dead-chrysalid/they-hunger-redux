@@ -145,13 +145,6 @@ static const GuideEntry g_enemyGuide[] =
 		"HEALTH  300 DEFAULT\nATTACK  CANNON / ROCKETS\nPACE  AIRBORNE\nTHREAT  VEHICLE", NULL, NULL, NULL, 1.4f, 0, 0 },
 };
 
-static const char *g_weaponNames[V_ARRAYSIZE( g_weaponGuide )];
-static const char *g_enemyNames[V_ARRAYSIZE( g_enemyGuide )];
-static const char *g_animationNames[] = { "STANDING", "WALKING" };
-static float g_weaponValues[V_ARRAYSIZE( g_weaponGuide )];
-static float g_enemyValues[V_ARRAYSIZE( g_enemyGuide )];
-static const float g_animationValues[] = { 0.0f, 1.0f };
-
 class CMenuGuideInfo : public CMenuBaseItem
 {
 public:
@@ -183,13 +176,21 @@ public:
 		const int padY = (int)(16 * uiStatic.scaleY);
 		const int small = (int)(uiSmallFontSize * uiStatic.scaleY);
 		const int medium = (int)(uiMediumFontSize * uiStatic.scaleY);
+		const int large = (int)(uiLargeFontSize * uiStatic.scaleY);
 		const int x = m_scPos.x + padX;
 		const int width = m_scSize.w - padX * 2;
 		int y = m_scPos.y + padY;
 
+		UI_DrawString( uiStatic.hBigFont, x, y, width, large, m_entry->name,
+			uiColorWhite, large, QM_TOPLEFT, ETF_SHADOW | ETF_FORCECOL );
+		y += large + (int)(10 * uiStatic.scaleY);
+		UI_FillRect( x, y, width, Q_max( 1, (int)uiStatic.scaleY ),
+			SourceUIColor( 255, 255, 255, 65 ) );
+		y += (int)(14 * uiStatic.scaleY);
+
 		UI_DrawString( uiStatic.hBoldFont, x, y, width, medium, "FIELD NOTES", SourceUIColor( 210, 210, 210 ), medium, QM_TOPLEFT, ETF_SHADOW | ETF_FORCECOL );
 		y += medium + (int)(8 * uiStatic.scaleY);
-		const int flavourHeight = (int)((m_weapon ? 112 : 180) * uiStatic.scaleY);
+		const int flavourHeight = (int)((m_weapon ? 100 : 155) * uiStatic.scaleY);
 		UI_DrawString( uiStatic.hDefaultFont, x, y, width, flavourHeight, m_entry->flavour,
 			SourceUIColor( 235, 235, 235 ), small, QM_TOPLEFT, ETF_SHADOW | ETF_FORCECOL );
 		y += flavourHeight + (int)(10 * uiStatic.scaleY);
@@ -224,48 +225,255 @@ private:
 	CImage m_abilityIcon;
 };
 
-class CMenuGuide : public CSourceWindow
+class CMenuGuideCard : public CMenuBaseItem
 {
 public:
-	CMenuGuide( const char *name, bool weapon ) : CSourceWindow( name ), m_weapon( weapon ) { }
-
-	void Show() override
+	CMenuGuideCard() : m_entry( NULL )
 	{
-		CSourceWindow::Show();
-		ApplySelection();
+		SetCharSize( QM_BOLDFONT );
+		eFocusAnimation = QM_NOFOCUSANIMATION;
+	}
+
+	void SetEntry( const GuideEntry *entry )
+	{
+		m_entry = entry;
+		SetNameAndStatus( entry ? entry->name : "", "Open entry" );
+	}
+
+	bool KeyDown( int key ) override
+	{
+		if( UI::Key::IsEnter( key ) ||
+			( UI::Key::IsLeftMouse( key ) && FBitSet( iFlags, QMF_HASMOUSEFOCUS ) ) )
+		{
+			_Event( QM_PRESSED );
+			return true;
+		}
+		return false;
+	}
+
+	bool KeyUp( int key ) override
+	{
+		if( UI::Key::IsEnter( key ) ||
+			( UI::Key::IsLeftMouse( key ) && FBitSet( iFlags, QMF_HASMOUSEFOCUS ) ) )
+		{
+			_Event( QM_RELEASED );
+			PlayLocalSound( uiStatic.sounds[SND_LAUNCH] );
+			return true;
+		}
+		return false;
+	}
+
+	void Draw() override
+	{
+		if( !m_entry )
+			return;
+
+		const bool focused = IsCurrentSelected();
+		const int bandHeight = Q_max( m_scChSize + 14,
+			(int)(48 * uiStatic.scaleY) );
+		Point bandPos( m_scPos.x, m_scPos.y + m_scSize.h - bandHeight );
+		Size bandSize( m_scSize.w, bandHeight );
+		UI_FillRect( bandPos, bandSize,
+			SourceUIColor( focused ? 24 : 5, focused ? 24 : 5, focused ? 25 : 6, 245 ) );
+		UI_DrawString( font, bandPos.x + (int)(12 * uiStatic.scaleX), bandPos.y,
+			bandSize.w - (int)(24 * uiStatic.scaleX), bandSize.h, m_entry->name,
+			uiColorWhite, m_scChSize, QM_LEFT, ETF_FORCECOL | ETF_SHADOW );
+
+		if( focused )
+		{
+			UI_FillRect( m_scPos, m_scSize, SourceUIColor( 255, 255, 255, 12 ) );
+			UI_DrawRectangleExt( m_scPos, m_scSize, uiColorWhite,
+				Q_max( 2, (int)(2 * uiStatic.scaleY) ) );
+		}
+		else
+		{
+			UI_DrawRectangleExt( m_scPos, m_scSize,
+				SourceUIColor( 255, 255, 255, 80 ), Q_max( 1, (int)uiStatic.scaleY ) );
+		}
+	}
+
+private:
+	const GuideEntry *m_entry;
+};
+
+class CMenuGuideGallery : public CMenuItemsHolder
+{
+public:
+	enum
+	{
+		CARD_COLUMNS = 4,
+		CARD_ROWS = 2,
+		CARDS_PER_PAGE = CARD_COLUMNS * CARD_ROWS
+	};
+
+	CMenuGuideGallery() : m_entries( NULL ), m_count( 0 ), m_page( 0 ), m_selected( 0 )
+	{
+		bDrawStroke = false;
+	}
+
+	void Setup( const GuideEntry *entries, int count )
+	{
+		m_entries = entries;
+		m_count = count;
+		m_page = 0;
+		m_selected = 0;
+	}
+
+	void Refresh()
+	{
+		for( int slot = 0; slot < CARDS_PER_PAGE; ++slot )
+		{
+			const int index = m_page * CARDS_PER_PAGE + slot;
+			const bool visible = m_entries && index < m_count;
+			m_views[slot].SetVisibility( visible );
+			m_cards[slot].SetVisibility( visible );
+			if( !visible )
+				continue;
+
+			const GuideEntry &entry = m_entries[index];
+			m_cards[slot].SetEntry( &entry );
+			m_views[slot].SetPreviewModel( entry.model, "idle", "stand",
+				entry.framingScale * 1.15f, entry.body, entry.skin );
+		}
+	}
+
+	void SetPage( int page )
+	{
+		m_page = bound( 0, page, Q_max( 0, PageCount() - 1 ) );
+		Refresh();
+	}
+
+	void PreviousPage() { SetPage( m_page - 1 ); }
+	void NextPage() { SetPage( m_page + 1 ); }
+	int Page() const { return m_page; }
+	int PageCount() const { return Q_max( 1, ( m_count + CARDS_PER_PAGE - 1 ) / CARDS_PER_PAGE ); }
+	int SelectedIndex() const { return m_selected; }
+
+	void ActivateFocused()
+	{
+		CMenuBaseItem *focused = ItemAtCursor();
+		for( int slot = 0; slot < CARDS_PER_PAGE; ++slot )
+		{
+			if( focused != &m_cards[slot] )
+				continue;
+			const int index = m_page * CARDS_PER_PAGE + slot;
+			if( index < m_count )
+			{
+				m_selected = index;
+				_Event( QM_CHANGED );
+			}
+			return;
+		}
+	}
+
+	bool KeyDown( int key ) override
+	{
+		if( key == K_MWHEELUP || UI::Key::IsPageUp( key ) )
+		{
+			PreviousPage();
+			PlayLocalSound( uiStatic.sounds[SND_MOVE] );
+			return true;
+		}
+		if( key == K_MWHEELDOWN || UI::Key::IsPageDown( key ) )
+		{
+			NextPage();
+			PlayLocalSound( uiStatic.sounds[SND_MOVE] );
+			return true;
+		}
+		return CMenuItemsHolder::KeyDown( key );
 	}
 
 private:
 	void _Init() override
 	{
-		for( size_t i = 0; i < V_ARRAYSIZE( g_weaponGuide ); ++i )
+		const int gap = 14;
+		const int cardWidth = (1124 - gap * ( CARD_COLUMNS - 1 )) / CARD_COLUMNS;
+		const int cardHeight = (530 - gap * ( CARD_ROWS - 1 )) / CARD_ROWS;
+		for( int slot = 0; slot < CARDS_PER_PAGE; ++slot )
 		{
-			g_weaponNames[i] = g_weaponGuide[i].name;
-			g_weaponValues[i] = (float)i;
-		}
-		for( size_t i = 0; i < V_ARRAYSIZE( g_enemyGuide ); ++i )
-		{
-			g_enemyNames[i] = g_enemyGuide[i].name;
-			g_enemyValues[i] = (float)i;
-		}
+			const int column = slot % CARD_COLUMNS;
+			const int row = slot / CARD_COLUMNS;
+			const int x = column * ( cardWidth + gap );
+			const int y = row * ( cardHeight + gap );
 
+			m_views[slot].SetRect( x + 6, y + 6, cardWidth - 12, cardHeight - 58 );
+			m_views[slot].SetNameAndStatus( "", NULL );
+			m_views[slot].eOverrideMode = CMenuPlayerModelView::PMV_SHOWMODEL;
+			m_views[slot].eFocusAnimation = QM_NOFOCUSANIMATION;
+			m_views[slot].bDrawAsPlayer = false;
+			m_views[slot].backgroundColor = SourceUIColor( 3, 3, 4, 238 );
+			m_views[slot].colorStroke = SourceUIColor( 255, 255, 255, 35 );
+			m_views[slot].iFlags |= QMF_INACTIVE;
+			m_views[slot].SetAutoRotate( true, 11.0f + slot * 0.7f );
+
+			m_cards[slot].SetRect( x, y, cardWidth, cardHeight );
+			m_cards[slot].onReleased = VoidCb( &CMenuGuideGallery::ActivateFocused );
+
+			AddItem( m_views[slot] );
+			AddItem( m_cards[slot] );
+		}
+	}
+
+	const GuideEntry *m_entries;
+	int m_count;
+	int m_page;
+	int m_selected;
+	CMenuPlayerModelView m_views[CARDS_PER_PAGE];
+	CMenuGuideCard m_cards[CARDS_PER_PAGE];
+};
+
+class CMenuGuide : public CSourceWindow
+{
+public:
+	CMenuGuide( const char *name, bool weapon ) : CSourceWindow( name ),
+		m_weapon( weapon ), m_detailMode( false ), m_walking( false ), m_selected( 0 )
+	{
+		m_pageText[0] = '\0';
+	}
+
+	void Show() override
+	{
+		CSourceWindow::Show();
+		ShowGallery();
+	}
+
+	bool KeyDown( int key ) override
+	{
+		if( m_detailMode && UI::Key::IsEscape( key ) )
+		{
+			ShowGallery();
+			PlayLocalSound( uiStatic.sounds[SND_OUT] );
+			return true;
+		}
+		return CSourceWindow::KeyDown( key );
+	}
+
+private:
+	void _Init() override
+	{
 		Configure( m_weapon ? "WEAPON GUIDE" : "BESTIARY", 1180, 700 );
 		AddChrome();
 
-		m_selector.SetNameAndStatus( m_weapon ? "WEAPON" : "ENEMY", "Choose an entry to inspect" );
-		m_selector.SetRect( 560, 88, 570, 0 );
-		m_selector.Setup( m_weapon ? g_weaponNames : g_enemyNames,
-			m_weapon ? g_weaponValues : g_enemyValues,
+		m_gallery.Setup( m_weapon ? g_weaponGuide : g_enemyGuide,
 			m_weapon ? V_ARRAYSIZE( g_weaponGuide ) : V_ARRAYSIZE( g_enemyGuide ) );
-		m_selector.SetSelection( 0 );
-		m_selector.onChanged = VoidCb( &CMenuGuide::SelectionChanged );
+		m_gallery.SetRect( 28, 76, 1124, 530 );
+		m_gallery.onChanged = VoidCb( &CMenuGuide::OpenSelectedEntry );
 
-		m_animation.SetNameAndStatus( "ANIMATION", "Choose the standing or walking model animation" );
-		m_animation.SetRect( 560, 630, 300, 0 );
-		m_animation.Setup( g_animationNames, g_animationValues, V_ARRAYSIZE( g_animationNames ) );
-		m_animation.SetSelection( 0 );
-		m_animation.onChanged = VoidCb( &CMenuGuide::SelectionChanged );
-		m_animation.SetVisibility( !m_weapon );
+		m_previous.SetNameAndStatus( "< PREVIOUS", "Previous page" );
+		m_previous.SetRect( 28, 620, 165, 42 );
+		m_previous.SetCompact( true );
+		m_previous.onReleased = VoidCb( &CMenuGuide::PreviousPage );
+
+		m_page.SetNameAndStatus( m_pageText, NULL );
+		m_page.SetRect( 430, 620, 320, 42 );
+		m_page.SetCharSize( QM_SMALLFONT );
+		m_page.eTextAlignment = QM_CENTER;
+		m_page.iFlags |= QMF_INACTIVE | QMF_DROPSHADOW;
+
+		m_next.SetNameAndStatus( "NEXT >", "Next page" );
+		m_next.SetRect( 987, 620, 165, 42 );
+		m_next.SetCompact( true );
+		m_next.onReleased = VoidCb( &CMenuGuide::NextPage );
 
 		m_view.SetRect( 28, 82, 505, 510 );
 		m_view.SetNameAndStatus( "", "Drag left or right to rotate the model" );
@@ -283,39 +491,131 @@ private:
 		m_hint.colorBase = SourceUIColor( 190, 190, 190 );
 		m_hint.iFlags |= QMF_INACTIVE | QMF_DROPSHADOW;
 
-		m_info.SetRect( 560, 165, 570, 445 );
+		m_info.SetRect( 560, 82, 570, 510 );
 
-		AddItem( m_selector );
+		m_back.SetNameAndStatus( "< BACK TO GALLERY", "Return to all entries" );
+		m_back.SetRect( 28, 630, 230, 38 );
+		m_back.SetCompact( true );
+		m_back.onReleased = VoidCb( &CMenuGuide::ShowGallery );
+
+		m_standing.SetNameAndStatus( "STANDING", "Play the standing animation" );
+		m_standing.SetRect( 755, 630, 170, 38 );
+		m_standing.SetCompact( true );
+		m_standing.onReleased = VoidCb( &CMenuGuide::ShowStanding );
+
+		m_walkingButton.SetNameAndStatus( "WALKING", "Play the walking animation" );
+		m_walkingButton.SetRect( 940, 630, 170, 38 );
+		m_walkingButton.SetCompact( true );
+		m_walkingButton.onReleased = VoidCb( &CMenuGuide::ShowWalking );
+
+		AddItem( m_gallery );
+		AddItem( m_previous );
+		AddItem( m_page );
+		AddItem( m_next );
 		AddItem( m_view );
 		AddItem( m_hint );
 		AddItem( m_info );
-		AddItem( m_animation );
+		AddItem( m_back );
+		AddItem( m_standing );
+		AddItem( m_walkingButton );
 	}
 
-	void SelectionChanged()
+	void ShowGallery()
 	{
-		ApplySelection();
+		m_detailMode = false;
+		m_gallery.SetVisibility( true );
+		m_previous.SetVisibility( true );
+		m_page.SetVisibility( true );
+		m_next.SetVisibility( true );
+		m_view.SetVisibility( false );
+		m_hint.SetVisibility( false );
+		m_info.SetVisibility( false );
+		m_back.SetVisibility( false );
+		m_standing.SetVisibility( false );
+		m_walkingButton.SetVisibility( false );
+		m_gallery.Refresh();
+		UpdatePageControls();
 	}
 
-	void ApplySelection()
+	void OpenSelectedEntry()
 	{
-		int index = m_selector.GetSelection();
+		m_selected = m_gallery.SelectedIndex();
+		m_detailMode = true;
+		m_walking = false;
+		m_gallery.SetVisibility( false );
+		m_previous.SetVisibility( false );
+		m_page.SetVisibility( false );
+		m_next.SetVisibility( false );
+		m_view.SetVisibility( true );
+		m_hint.SetVisibility( true );
+		m_info.SetVisibility( true );
+		m_back.SetVisibility( true );
+		m_standing.SetVisibility( !m_weapon );
+		m_walkingButton.SetVisibility( !m_weapon );
+		ApplyDetailSelection();
+	}
+
+	void ApplyDetailSelection()
+	{
+		int index = m_selected;
 		const int count = m_weapon ? V_ARRAYSIZE( g_weaponGuide ) : V_ARRAYSIZE( g_enemyGuide );
 		index = bound( 0, index, count - 1 );
 		const GuideEntry &entry = m_weapon ? g_weaponGuide[index] : g_enemyGuide[index];
 
-		const bool walking = !m_weapon && m_animation.GetSelection() == 1;
-		m_view.SetPreviewModel( entry.model, walking ? "walk" : "idle",
-			walking ? "run" : "stand", entry.framingScale, entry.body, entry.skin );
+		m_view.SetPreviewModel( entry.model, m_walking ? "walk" : "idle",
+			m_walking ? "run" : "stand", entry.framingScale, entry.body, entry.skin );
 		m_info.SetEntry( &entry, m_weapon );
+		m_standing.colorBase = m_walking ? SourceUIColor( 170, 170, 168 ) : uiColorWhite;
+		m_walkingButton.colorBase = m_walking ? uiColorWhite : SourceUIColor( 170, 170, 168 );
+	}
+
+	void PreviousPage()
+	{
+		m_gallery.PreviousPage();
+		UpdatePageControls();
+	}
+
+	void NextPage()
+	{
+		m_gallery.NextPage();
+		UpdatePageControls();
+	}
+
+	void UpdatePageControls()
+	{
+		snprintf( m_pageText, sizeof( m_pageText ), "PAGE %d / %d  -  MOUSE WHEEL TO BROWSE",
+			m_gallery.Page() + 1, m_gallery.PageCount() );
+		m_previous.SetGrayed( m_gallery.Page() <= 0 );
+		m_next.SetGrayed( m_gallery.Page() >= m_gallery.PageCount() - 1 );
+	}
+
+	void ShowStanding()
+	{
+		m_walking = false;
+		ApplyDetailSelection();
+	}
+
+	void ShowWalking()
+	{
+		m_walking = true;
+		ApplyDetailSelection();
 	}
 
 	bool m_weapon;
-	CSourceDropdown m_selector;
-	CSourceDropdown m_animation;
+	bool m_detailMode;
+	bool m_walking;
+	int m_selected;
+	char m_pageText[96];
+	CMenuGuideGallery m_gallery;
+	CSourceButton m_previous;
+	CMenuAction m_page;
+	CSourceButton m_next;
 	CMenuPlayerModelView m_view;
 	CMenuAction m_hint;
 	CMenuGuideInfo m_info;
+	CSourceButton m_back;
+	CSourceButton m_standing;
+	CSourceButton m_walkingButton;
 };
 
 class CMenuWeaponGuide : public CMenuGuide

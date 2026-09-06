@@ -60,8 +60,17 @@ public:
 private:
 	int FindSequence( const char *primary, const char *fallback ) const;
 	void FitModelToView( float framingScale );
+	void ApplyPreviewModel();
 
 	cl_entity_t ent2;
+	char previewModel[128];
+	char previewSequence[64];
+	char previewFallbackSequence[64];
+	float previewFramingScale;
+	float previewYaw;
+	float previewAnimationStart;
+	int previewBody;
+	int previewSkin;
 
 	bool mouseYawControl;
 	bool autoRotate;

@@ -25,6 +25,14 @@ CMenuPlayerModelView::CMenuPlayerModelView() : CMenuBaseItem()
 	memset( &refdef, 0, sizeof( refdef ) );
 
 	ent = NULL;
+	previewModel[0] = '\0';
+	previewSequence[0] = '\0';
+	previewFallbackSequence[0] = '\0';
+	previewFramingScale = 1.0f;
+	previewYaw = 180.0f;
+	previewAnimationStart = 0.0f;
+	previewBody = 0;
+	previewSkin = 0;
 	mouseYawControl = false;
 	autoRotate = false;
 	autoRotateSpeed = 18.0f;
@@ -56,7 +64,9 @@ void CMenuPlayerModelView::VidInit()
 	refdef.viewport[3] = m_scSize.h;
 	CalcFov();
 
-	ent = EngFuncs::GetPlayerModel();
+	// Each preview owns its entity. The engine-provided player-model entity is a
+	// singleton and cannot represent several guide cards in the same frame.
+	ent = &ent2;
 
 	memset( ent, 0, sizeof( cl_entity_t ));
 
@@ -80,10 +90,11 @@ void CMenuPlayerModelView::VidInit()
 	ent->latched.prevcontroller[3] = 127;
 	ent->origin[0] = ent->curstate.origin[0] = 45.0f / tan( DEG2RAD( refdef.fov_y / 2.0f ));
 	ent->origin[2] = ent->curstate.origin[2] = 2.0f;
-	ent->angles[1] = ent->curstate.angles[1] = 180.0f;
+	ent->angles[1] = ent->curstate.angles[1] = previewYaw;
 
 	ent->player = bDrawAsPlayer; // yes, draw me as playermodel
 	lastRotateTime = uiStatic.realTime;
+	ApplyPreviewModel();
 }
 
 static bool SequenceNameContains( const char *label, const char *needle )
@@ -160,19 +171,38 @@ void CMenuPlayerModelView::FitModelToView( float framingScale )
 void CMenuPlayerModelView::SetPreviewModel( const char *path, const char *sequenceName,
 	const char *fallbackSequenceName, float framingScale, int body, int skin )
 {
-	if( !ent || !path || !path[0] )
+	if( !path || !path[0] )
 		return;
 
-	EngFuncs::SetModel( ent, path );
-	ent->curstate.body = body;
-	ent->curstate.skin = skin;
-	ent->curstate.sequence = FindSequence( sequenceName, fallbackSequenceName );
-	ent->curstate.frame = 0.0f;
-	ent->curstate.animtime = gpGlobals->time;
-	ent->curstate.framerate = 1.0f;
-	ent->angles[1] = ent->curstate.angles[1] = 180.0f;
-	FitModelToView( framingScale );
+	Q_strncpy( previewModel, path, sizeof( previewModel ) );
+	Q_strncpy( previewSequence, sequenceName ? sequenceName : "idle", sizeof( previewSequence ) );
+	Q_strncpy( previewFallbackSequence, fallbackSequenceName ? fallbackSequenceName : "",
+		sizeof( previewFallbackSequence ) );
+	previewFramingScale = framingScale;
+	previewBody = body;
+	previewSkin = skin;
+	previewYaw = 180.0f;
+	previewAnimationStart = gpGlobals->time;
+	ApplyPreviewModel();
 	lastRotateTime = uiStatic.realTime;
+}
+
+void CMenuPlayerModelView::ApplyPreviewModel()
+{
+	if( !ent || !previewModel[0] )
+		return;
+
+	EngFuncs::SetModel( ent, previewModel );
+	ent->curstate.body = previewBody;
+	ent->curstate.skin = previewSkin;
+	ent->curstate.sequence = FindSequence( previewSequence,
+		previewFallbackSequence[0] ? previewFallbackSequence : NULL );
+	ent->curstate.frame = 0.0f;
+	ent->curstate.animtime = previewAnimationStart;
+	ent->curstate.framerate = 1.0f;
+	ent->angles[1] = ent->curstate.angles[1] = previewYaw;
+	ent->player = bDrawAsPlayer;
+	FitModelToView( previewFramingScale );
 }
 
 void CMenuPlayerModelView::SetAutoRotate( bool enabled, float degreesPerSecond )
@@ -206,7 +236,7 @@ bool CMenuPlayerModelView::KeyDown( int key )
 		prevCursorY =  uiStatic.cursorY;
 	}
 
-	float yaw = ent->angles[1];
+	float yaw = previewYaw;
 
 	if( UI::Key::IsLeftArrow( key ))
 		yaw -= 10.0f;
@@ -219,7 +249,8 @@ bool CMenuPlayerModelView::KeyDown( int key )
 	if( yaw > 180.0f ) yaw -= 360.0f;
 	else if( yaw < -180.0f ) yaw += 360.0f;
 
-	ent->angles[1] = ent->curstate.angles[1] = yaw;
+	previewYaw = yaw;
+	ent->angles[1] = ent->curstate.angles[1] = previewYaw;
 
 	PlayLocalSound( uiStatic.sounds[SND_LAUNCH] );
 	return true;
@@ -233,10 +264,11 @@ void CMenuPlayerModelView::Draw()
 		int elapsed = uiStatic.realTime - lastRotateTime;
 		if( !mouseYawControl && elapsed > 0 && elapsed < 250 )
 		{
-			float yaw = ent->angles[1] + autoRotateSpeed * (elapsed / 1000.0f);
+			float yaw = previewYaw + autoRotateSpeed * (elapsed / 1000.0f);
 			if( yaw > 180.0f )
 				yaw -= 360.0f;
-			ent->angles[1] = ent->curstate.angles[1] = yaw;
+			previewYaw = yaw;
+			ent->angles[1] = ent->curstate.angles[1] = previewYaw;
 		}
 		lastRotateTime = uiStatic.realTime;
 	}
@@ -283,7 +315,7 @@ void CMenuPlayerModelView::Draw()
 			float diffX = uiStatic.cursorX - prevCursorX;
 			if( diffX )
 			{
-				float yaw = ent->angles[1];
+				float yaw = previewYaw;
 
 				yaw += diffX / uiStatic.scaleX;
 
@@ -291,7 +323,8 @@ void CMenuPlayerModelView::Draw()
 					yaw -= 360.0f;
 				else if( yaw < -180.0f )
 					yaw += 360.0f;
-				ent->angles[1] = ent->curstate.angles[1] = yaw;
+				previewYaw = yaw;
+				ent->angles[1] = ent->curstate.angles[1] = previewYaw;
 			}
 
 			prevCursorX = uiStatic.cursorX;
