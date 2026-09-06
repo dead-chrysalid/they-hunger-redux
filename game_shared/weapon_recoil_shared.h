@@ -106,13 +106,13 @@ inline WeaponRecoilTuning WeaponRecoilGetTuning( int iWeaponId )
 	switch( iWeaponId )
 	{
 	case WEAPON_GLOCK:
-		return WeaponRecoilMakeTuning( 1.00f, 0.10f, -0.12f, 0.12f, 0.050f, 5.2f, 2.0f, WEAPON_RECOIL_ENABLED );
+		return WeaponRecoilMakeTuning( 0.60f, 0.10f, -0.12f, 0.12f, 0.050f, 5.2f, 2.0f, WEAPON_RECOIL_ENABLED );
 
 	case WEAPON_PYTHON:
 		return WeaponRecoilMakeTuning( 4.00f, 0.15f, -0.18f, 0.18f, 0.075f, 5.0f, 4.0f, WEAPON_RECOIL_ENABLED );
 
 	case WEAPON_MP5:
-		return WeaponRecoilMakeTuning( 1.00f, 0.20f, -0.16f, 0.16f, 0.090f, 5.5f, 6.0f, WEAPON_RECOIL_ENABLED );
+		return WeaponRecoilMakeTuning( 0.65f, 0.15f, -0.16f, 0.16f, 0.075f, 5.4f, 4.0f, WEAPON_RECOIL_ENABLED );
 
 	case WEAPON_CROSSBOW:
 		return WeaponRecoilMakeTuning( 1.50f, 0.10f, -0.08f, 0.08f, 0.090f, 5.0f, 4.0f, WEAPON_RECOIL_ENABLED );
@@ -124,19 +124,19 @@ inline WeaponRecoilTuning WeaponRecoilGetTuning( int iWeaponId )
 		return WeaponRecoilMakeTuning( 1.00f, 0.10f, -0.10f, 0.10f, 0.090f, 5.4f, 3.5f, WEAPON_RECOIL_ENABLED );
 
 	case WEAPON_AP9:
-		return WeaponRecoilMakeTuning( 1.20f, 0.20f, -0.20f, 0.20f, 0.075f, 5.6f, 7.0f, WEAPON_RECOIL_ENABLED );
+		return WeaponRecoilMakeTuning( 0.50f, 0.10f, -0.16f, 0.16f, 0.040f, 5.5f, 6.0f, WEAPON_RECOIL_ENABLED );
 
 	case WEAPON_SNIPER:
-		return WeaponRecoilMakeTuning( 1.50f, 0.10f, -0.08f, 0.08f, 0.105f, 4.8f, 4.0f, WEAPON_RECOIL_ENABLED );
+		return WeaponRecoilMakeTuning( 4.00f, 0.10f, -0.08f, 0.08f, 0.105f, 4.8f, 4.0f, WEAPON_RECOIL_ENABLED );
 
 	case WEAPON_TFCSNIPER:
-		return WeaponRecoilMakeTuning( 3.00f, 0.10f, -0.08f, 0.08f, 0.100f, 4.8f, 4.0f, WEAPON_RECOIL_ENABLED );
+		return WeaponRecoilMakeTuning( 1.00f, 0.10f, -0.08f, 0.08f, 0.065f, 4.8f, 4.0f, WEAPON_RECOIL_ENABLED );
 
 	case WEAPON_TAURUS:
-		return WeaponRecoilMakeTuning( 1.10f, 0.12f, -0.16f, 0.16f, 0.075f, 5.4f, 4.0f, WEAPON_RECOIL_ENABLED );
+		return WeaponRecoilMakeTuning( 0.80f, 0.20f, -0.20f, 0.20f, 0.075f, 5.6f, 7.0f, WEAPON_RECOIL_ENABLED );
 
 	case WEAPON_CHAINGUN:
-		return WeaponRecoilMakeTuning( 1.00f, 0.04f, -0.18f, 0.20f, 0.100f, 6.0f, 4.0f, WEAPON_RECOIL_ENABLED );
+		return WeaponRecoilMakeTuning( 0.80f, 0.04f, -0.18f, 0.20f, 0.080f, 6.0f, 4.0f, WEAPON_RECOIL_ENABLED );
 
 	default:
 		return WeaponRecoilMakeTuning( 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 4.0f, 0.0f, 0 );

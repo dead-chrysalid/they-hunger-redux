@@ -11,7 +11,7 @@
   The shared movement flag prevents speed, sprint bob, posture, and entry audio from
   restarting until the cooldown expires.
 - Full submersion turns stamina into oxygen. The default
-  `sv_stamina_underwater_seconds 12` matches Half-Life's original full-lung duration.
+  `sv_stamina_underwater_seconds 30` provides a longer full-lung duration.
   Drowning begins at zero and retains the original escalating once-per-second damage and
   surface recovery behavior.
 - The stamina HUD stays visible underwater, changes to blue, and labels the shared meter
