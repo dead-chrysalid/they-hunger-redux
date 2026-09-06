@@ -598,6 +598,9 @@
     <ClCompile Include="menus\Main.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="menus\GuideMenus.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="menus\Multiplayer.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
