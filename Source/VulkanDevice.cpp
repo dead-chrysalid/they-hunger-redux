@@ -732,11 +732,16 @@ void RTGL1::VulkanDevice::Render( VkCommandBuffer cmd, const RgDrawFrameInfo& dr
             postef.pChromaticAberration;
         if( scenePost.chromaticAberrationIntensity )
         {
+			const float requestedIntensity = chromaticAberration && chromaticAberration->isActive
+				? std::clamp( chromaticAberration->intensity, 0.0f, 2.0f ) : 0.0f;
+			const float sceneIntensity = std::clamp(
+				*scenePost.chromaticAberrationIntensity, 0.0f, 2.0f );
+			const float effectiveIntensity = std::max( sceneIntensity, requestedIntensity );
             chromaticAberrationOverride = {
-                .isActive = *scenePost.chromaticAberrationIntensity > 0.0f,
+				.isActive = effectiveIntensity > 0.0f,
                 .transitionDurationIn = 0.0f,
                 .transitionDurationOut = 0.0f,
-                .intensity = std::clamp( *scenePost.chromaticAberrationIntensity, 0.0f, 2.0f ),
+				.intensity = effectiveIntensity,
             };
             chromaticAberration = &chromaticAberrationOverride;
         }
