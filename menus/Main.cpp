@@ -80,6 +80,8 @@ private:
     CMenuPicButton	audio;
     CMenuPicButton	controls;
 	CMenuPicButton	multiPlayer;
+	CMenuPicButton	weaponGuide;
+	CMenuPicButton	bestiary;
 	CMenuPicButton	customGame;
 	CMenuPicButton	quit;
 
@@ -191,6 +193,16 @@ void CMenuMain::_Init( void )
 	multiPlayer.iFlags |= QMF_NOTIFY;
 	multiPlayer.onReleased = UI_MultiPlayer_Menu;
 
+	weaponGuide.SetNameAndStatus( L( "Weapon Guide" ), L( "Browse the current weapon roster" ) );
+	weaponGuide.SetPicture( PC_VIEW_README );
+	weaponGuide.iFlags |= QMF_NOTIFY;
+	weaponGuide.onReleased = UI_WeaponGuide_Menu;
+
+	bestiary.SetNameAndStatus( L( "Bestiary" ), L( "Browse the creatures encountered in the campaign" ) );
+	bestiary.SetPicture( PC_PREVIEWS );
+	bestiary.iFlags |= QMF_NOTIFY;
+	bestiary.onReleased = UI_Bestiary_Menu;
+
     graphics.SetNameAndStatus( L( "Graphics" ), L( "" ) );
     graphics.SetPicture( PC_VID_MODES );
     graphics.iFlags |= QMF_NOTIFY;
@@ -235,6 +247,8 @@ void CMenuMain::_Init( void )
 	AddItem( singleplayer );
 
 	AddItem( multiPlayer );
+	AddItem( weaponGuide );
+	AddItem( bestiary );
 
     AddItem( graphics );
     AddItem( controls );
@@ -296,7 +310,7 @@ void CMenuMain::VidInit( bool connected )
     }
 
     PlaceOnLine( { &singleplayer }, offset.Next() );
-    PlaceOnLine( { &multiPlayer }, offset.Next() );
+	PlaceOnLine( { &multiPlayer, &weaponGuide, &bestiary }, offset.Next() );
     offset.Padding();
 
     PlaceOnLine( { &graphics, &controls, &audio }, offset.Next() );
