@@ -631,7 +631,7 @@ void RTGL1::Rasterizer::OnFramebuffersSizeChange( const ResolutionState& resolut
                                     *allocator,
                                     *cmdManager );
 	swapchainPass->CreateFramebuffers( resolutionState.upscaledWidth,
-		resolutionState.upscaledHeight, storageFramebuffers );
+		resolutionState.upscaledHeight, storageFramebuffers, *allocator, *cmdManager );
     VkImage sceneDepthImages[ MAX_FRAMES_IN_FLIGHT ];
     VkImageView sceneDepthViews[ MAX_FRAMES_IN_FLIGHT ];
     for( uint32_t frame = 0; frame < MAX_FRAMES_IN_FLIGHT; ++frame )

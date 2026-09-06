@@ -27,6 +27,9 @@
 namespace RTGL1
 {
 
+class CommandBufferManager;
+class MemoryAllocator;
+
 class SwapchainPass final : public IShaderDependency
 {
 public:
@@ -43,7 +46,9 @@ public:
 
     void           CreateFramebuffers( uint32_t                               swapchainWidth,
                                        uint32_t                               swapchainHeight,
-									   const std::shared_ptr< Framebuffers >& storageFramebuffers );
+									   const std::shared_ptr< Framebuffers >& storageFramebuffers,
+                                       MemoryAllocator&                        allocator,
+                                       CommandBufferManager&                   cmdManager );
     void           DestroyFramebuffers();
 
     void           OnShaderReload( const ShaderManager* shaderManager ) override;
@@ -64,6 +69,9 @@ private:
 
     VkFramebuffer                          fbPing[ MAX_FRAMES_IN_FLIGHT ];
     VkFramebuffer                          fbPong[ MAX_FRAMES_IN_FLIGHT ];
+    VkImage                                depthImages[ MAX_FRAMES_IN_FLIGHT ];
+    VkImageView                            depthViews[ MAX_FRAMES_IN_FLIGHT ];
+    VkDeviceMemory                         depthMemory[ MAX_FRAMES_IN_FLIGHT ];
 };
 
 }
