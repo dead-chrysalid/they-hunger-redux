@@ -318,6 +318,9 @@ typedef enum RgMeshPrimitiveFlagBits
 	// Draw after full-frame post effects. This keeps active UI sharp while the
 	// world, HUD, and obscured menu layers can be blurred underneath it.
 	RG_MESH_PRIMITIVE_UI_OVERLAY                    = 2097152,
+	// A 3D primitive composited with UI. Unlike ordinary flat UI, it needs a
+	// private depth test/write pass so its triangles preserve model occlusion.
+	RG_MESH_PRIMITIVE_UI_3D                         = 4194304,
 } RgMeshPrimitiveFlagBits;
 typedef uint32_t RgMeshPrimitiveFlags;
 

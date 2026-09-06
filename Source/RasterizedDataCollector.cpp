@@ -141,8 +141,10 @@ namespace
             r = r | PipelineStateFlagBits::ADDITIVE;
         }
 
-		// Allow depth test for world / sky geometry.
-		if( rasterType != GeometryRasterType::SWAPCHAIN )
+		// Flat swapchain UI intentionally ignores depth. Model previews share the
+		// sharp UI layer but still need normal triangle occlusion.
+		if( rasterType != GeometryRasterType::SWAPCHAIN ||
+			( info.flags & RG_MESH_PRIMITIVE_UI_3D ) )
         {
             r = r | PipelineStateFlagBits::DEPTH_TEST;
 
