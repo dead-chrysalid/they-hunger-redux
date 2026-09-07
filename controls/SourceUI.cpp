@@ -665,12 +665,14 @@ void CSourceWindow::VidInit()
 
 void CSourceWindow::Draw()
 {
+	const bool solidBlackBackground = CL_IsActive() && UseSolidBlackInGameBackground();
 #if XASH_RAYTRACING
 	// Child windows keep the background blur active. WindowSystem owns the
 	// per-window sharp/blur layer selection so transitions cannot invert it.
-	EngFuncs::CvarSetValue( "_rt_menu_blur", 1.0f );
+	EngFuncs::CvarSetValue( "_rt_menu_blur", solidBlackBackground ? 0.0f : 1.0f );
 #endif
-	UI_FillRect( 0, 0, ScreenWidth, ScreenHeight, SourceUIColor( 0, 0, 0, 116 ) );
+	UI_FillRect( 0, 0, ScreenWidth, ScreenHeight,
+		SourceUIColor( 0, 0, 0, solidBlackBackground ? 255 : 116 ) );
 	SourceUIDrawPanel( m_scPos, m_scSize, 225 );
 	Point titlePos( m_scPos.x + 22 * uiStatic.scaleX, m_scPos.y + 12 * uiStatic.scaleY );
 	Size titleSize( m_scSize.w - 76 * uiStatic.scaleX, 34 * uiStatic.scaleY );

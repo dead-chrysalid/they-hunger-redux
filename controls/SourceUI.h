@@ -161,6 +161,7 @@ public:
 	void CloseWindow();
 
 protected:
+	virtual bool UseSolidBlackInGameBackground() const { return false; }
 	const char *m_title;
 	int m_windowWidth;
 	int m_windowHeight;

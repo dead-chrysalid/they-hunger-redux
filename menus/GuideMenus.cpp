@@ -529,6 +529,8 @@ public:
 	}
 
 private:
+	bool UseSolidBlackInGameBackground() const override { return true; }
+
 	void _Init() override
 	{
 		Configure( m_weapon ? "WEAPON GUIDE" : "BESTIARY", 1180, 700 );
