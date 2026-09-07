@@ -151,6 +151,7 @@
     <ClInclude Include="..\..\public\pstdint.h" />
     <ClInclude Include="..\..\public\xash3d_mathlib.h" />
     <ClInclude Include="BaseMenu.h" />
+    <ClInclude Include="GuideProgress.h" />
     <ClInclude Include="BMPUtils.h" />
     <ClInclude Include="BtnsBMPTable.h" />
     <ClInclude Include="CFGScript.h" />
@@ -223,6 +224,7 @@
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="BaseMenu.cpp" />
+    <ClCompile Include="GuideProgress.cpp" />
     <ClCompile Include="Btns.cpp" />
     <ClCompile Include="CFGScript.cpp" />
     <ClCompile Include="controls\Action.cpp" />

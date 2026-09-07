@@ -17,6 +17,9 @@
     <ClInclude Include="BaseMenu.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="GuideProgress.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="BtnsBMPTable.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -446,6 +449,9 @@
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="BaseMenu.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="GuideProgress.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="Btns.cpp">
