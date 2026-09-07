@@ -83,6 +83,7 @@ set (CLDLL_SOURCES
 	flashlight.cpp
 	GameStudioModelRenderer.cpp
 	geiger.cpp
+	guide_progress.cpp
 	health.cpp
 	hud_asset_manifest.cpp
 	hud.cpp

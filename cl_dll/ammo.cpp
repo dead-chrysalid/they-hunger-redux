@@ -59,6 +59,7 @@
 #include "hud_text.h"
 #include "hud_v6.h"
 #include "../game_shared/weapon_spread_shared.h"
+#include "guide_progress.h"
 #if USE_VGUI
 #include "vgui_TeamFortressViewport.h"
 #endif
@@ -2031,6 +2032,7 @@ int CHudAmmo::MsgFunc_WeapPickup( const char *pszName, int iSize, void *pbuf )
 {
 	BEGIN_READ( pbuf, iSize );
 	int iIndex = READ_BYTE();
+	GuideProgress_UnlockWeapon( iIndex );
 
 	// Add the weapon to the history
 	gHR.AddToHistory( HISTSLOT_WEAP, iIndex );

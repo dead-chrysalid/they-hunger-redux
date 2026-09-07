@@ -32,6 +32,7 @@
 #include "func_break.h"
 #include "game.h"
 #include "ballistic_bullet.h"
+#include "guide_progress.h"
 
 extern DLL_GLOBAL Vector		g_vecAttackDir;
 extern DLL_GLOBAL int			g_iSkillLevel;
@@ -905,6 +906,7 @@ int CBaseMonster::TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, f
 
 	if( pev->health <= 0 )
 	{
+		GuideProgress_NotifyEnemyKilled( pev, pevAttacker );
 
 		g_pevLastInflictor = pevInflictor;
 

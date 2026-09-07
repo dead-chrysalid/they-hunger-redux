@@ -397,6 +397,7 @@ extern int gmsgBossHealth;
 extern int gmsgItemSlot;
 extern int gmsgRosterRecoil;
 extern int gmsgWeaponAbility;
+extern int gmsgGuideUnlock;
 
 void SendPickupFx( CBasePlayer *pPlayer, PickupFxCategory category );
 extern BOOL gInitHUD;

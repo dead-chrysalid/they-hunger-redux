@@ -83,6 +83,7 @@ set (SVDLL_SOURCES
 	gargantua.cpp
 	genericmonster.cpp
 	ggrenade.cpp
+	guide_progress.cpp
 	globals.cpp
 	gman.cpp
 	h_ai.cpp
