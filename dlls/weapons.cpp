@@ -1804,7 +1804,13 @@ void CBasePlayerAmmo::DefaultTouch( CBaseEntity *pOther )
 
 	if( AddAmmo( pOther ) )
 	{
-		SendPickupFx( pPlayer, PICKUP_FX_AMMO );
+		const int interactionKind = InteractionKind( pPlayer );
+		const PickupFxCategory category = interactionKind == INTERACTION_MEDKIT
+			? PICKUP_FX_HEALING
+			: interactionKind == INTERACTION_ITEM
+				? PICKUP_FX_CONSUMABLE
+				: PICKUP_FX_AMMO;
+		SendPickupFx( pPlayer, category );
 		if( g_pGameRules->AmmoShouldRespawn( this ) == GR_AMMO_RESPAWN_YES )
 		{
 			Respawn();

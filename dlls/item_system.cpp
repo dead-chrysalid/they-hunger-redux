@@ -165,6 +165,7 @@ public:
 	void Spawn( void );
 	void Precache( void );
 	BOOL AddAmmo( CBaseEntity *other );
+	int InteractionKind( CBasePlayer *pPlayer );
 
 private:
 	int ItemType( void ) const;
@@ -235,6 +236,16 @@ BOOL CQuickItemPickup::AddAmmo( CBaseEntity *other )
 	if( !other || !other->IsPlayer() )
 		return FALSE;
 	return ( (CBasePlayer *)other )->GiveQuickItem( ItemType(), 1 );
+}
+
+int CQuickItemPickup::InteractionKind( CBasePlayer *pPlayer )
+{
+	(void)pPlayer;
+	if( pev->effects & EF_NODRAW )
+		return INTERACTION_NONE;
+	return ItemType() == QUICK_ITEM_ADRENALINE
+		? INTERACTION_MEDKIT
+		: INTERACTION_ITEM;
 }
 
 BOOL CBasePlayer::GiveQuickItem( int item, int count )
