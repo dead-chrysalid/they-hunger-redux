@@ -13,6 +13,7 @@
 #define SOURCE_UI_DROPDOWN "gfx/shell/sourceui/dropdown.png"
 #define SOURCE_UI_DROPDOWN_ARROW "gfx/shell/sourceui/dropdown_triangle_down.png"
 #define SOURCE_UI_CLOSE "gfx/shell/sourceui/close_symbol.png"
+#define SOURCE_UI_NOTIFICATION "gfx/shell/sourceui/notification.png"
 
 unsigned int SourceUIColor( int r, int g, int b, int a = 255 );
 void SourceUIDrawPanel( Point pos, Size size, int alpha = 218 );
@@ -29,9 +30,12 @@ public:
 	void Draw() override;
 	void SetCompact( bool compact ) { m_compact = compact; }
 	void SetTextAlignment( int alignment ) { eTextAlignment = alignment; }
+	void SetNotificationCvar( const char *name );
 
 private:
 	bool m_compact;
+	const char *m_notificationCvar;
+	CImage m_notification;
 };
 
 class CSourceImageButton : public CMenuBaseItem

@@ -63,13 +63,23 @@ void SourceUIDrawImageCover( CImage &image, int alpha, int offsetX, int offsetY 
 		EngFuncs::PIC_Draw( drawX, drawY, (int)drawWidth, (int)drawHeight );
 }
 
-CSourceButton::CSourceButton() : CMenuBaseItem(), m_compact( false )
+CSourceButton::CSourceButton() : CMenuBaseItem(), m_compact( false ),
+	m_notificationCvar( NULL ), m_notification()
 {
 	SetCharSize( QM_MENUFONT );
 	eTextAlignment = QM_CENTER;
 	eFocusAnimation = QM_NOFOCUSANIMATION;
 	colorBase = SourceUIColor( 232, 232, 228, 255 );
 	colorFocus = SourceUIColor( 255, 255, 255, 255 );
+}
+
+void CSourceButton::SetNotificationCvar( const char *name )
+{
+	m_notificationCvar = name;
+	if( name )
+		m_notification = SOURCE_UI_NOTIFICATION;
+	else
+		m_notification.Reset();
 }
 
 bool CSourceButton::KeyDown( int key )
@@ -109,6 +119,21 @@ void CSourceButton::Draw()
 	UI_DrawString( font, textPos, textSize, szName,
 		focused ? colorFocus : colorBase, m_scChSize, eTextAlignment,
 		ETF_FORCECOL | ( iFlags & QMF_DROPSHADOW ? ETF_SHADOW : 0 ) );
+
+	if( m_notificationCvar && EngFuncs::GetCvarFloat( m_notificationCvar ) > 0.0f )
+	{
+		if( focused )
+		{
+			EngFuncs::CvarSetValue( m_notificationCvar, 0.0f );
+		}
+		else if( m_notification.IsValid() )
+		{
+			const int size = Q_max( 14, (int)( 18.0f * uiStatic.scaleY ) );
+			UI_DrawPic( drawPos.x + m_scSize.w - size - Q_max( 4, inset / 2 ),
+				drawPos.y + Q_max( 2, ( m_scSize.h - size ) / 2 ), size, size,
+				uiColorWhite, m_notification, QM_DRAWTRANS );
+		}
+	}
 }
 
 CSourceImageButton::CSourceImageButton() : CMenuBaseItem(), m_image(), m_clickSoundEnabled( true )

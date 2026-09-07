@@ -75,7 +75,9 @@ void CMenuMain::_Init()
 	ConfigureButton( m_resume, "RESUME", UI_CloseMenu );
 	ConfigureButton( m_campaign, "CAMPAIGN", UI_SourceCampaign_Menu );
 	ConfigureButton( m_weaponGuide, "WEAPON GUIDE", UI_WeaponGuide_Menu );
+	m_weaponGuide.SetNotificationCvar( "sh_guide_weapons_notice" );
 	ConfigureButton( m_bestiary, "BESTIARY", UI_Bestiary_Menu );
+	m_bestiary.SetNotificationCvar( "sh_bestiary_notice" );
 	ConfigureButton( m_graphics, "GRAPHICS", UI_SourceGraphics_Menu );
 	ConfigureButton( m_controls, "CONTROLS", UI_SourceControls_Menu );
 	ConfigureButton( m_audio, "AUDIO", UI_SourceAudio_Menu );

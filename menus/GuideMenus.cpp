@@ -6,6 +6,7 @@ GuideMenus.cpp -- themed weapon guide and bestiary
 #include "Action.h"
 #include "PlayerModelView.h"
 #include "Image.h"
+#include "GuideProgress.h"
 
 struct GuideEntry
 {
@@ -84,67 +85,67 @@ static const GuideEntry g_weaponGuide[] =
 static const GuideEntry g_enemyGuide[] =
 {
 	{ "ZOMBIE", "models/characters/enemies/zombie.mdl",
-		"The common dead are slow, durable and never alone for long. Their head is the shortest route through them; their claws punish anyone who mistakes slow for harmless.",
+		"A decrepit, reanimated corpse. It bumbles around aimlessly until it senses a living being.",
 		"HEALTH  72\nATTACK  20 / 40\nPACE  SLOW\nTHREAT  COMMON", NULL, NULL, NULL, 1.0f, 1, 0, 0.60f, 2.0f, -24.0f },
 	{ "FRESH ZOMBIE", "models/characters/enemies/zombie_fresh.mdl",
-		"Death has not had time to stiffen this one. Fresh zombies move faster and endure more punishment than the older dead, turning familiar corridors into short, ugly races.",
+		"The infection affects the living just as readily as the dead. The resulting creature retains greater physical strength and some basic mental functions.",
 		"HEALTH  85\nATTACK  20 / 40\nPACE  FAST\nTHREAT  COMMON", NULL, NULL, NULL, 1.0f, 0, 0, 0.60f, 0.0f, -26.0f },
 	{ "ZOMBIE COP", "models/characters/allies/barney.mdl",
-		"A uniform, a pistol and just enough memory to use both. These undead officers fight at range and may leave a few usable rounds behind.",
+		"Some people's bodies are spared almost completely by the infection. Do not be fooled: they are no longer the people they once were.",
 		"HEALTH  45\nWEAPON  BERETTA\nDROP  4 x 9MM\nTHREAT  RANGED", NULL, NULL, NULL, 1.0f, 0, 2, 0.55f, -6.0f, -26.0f },
-	{ "HEADCRAB", "models/characters/enemies/hungercrab.mdl",
-		"Small enough to overlook and quick enough to make that fatal. It waits low, closes the distance in a leap and aims for the face.",
+	{ "HEAD CRAB", "models/characters/enemies/hungercrab.mdl",
+		"A disembodied head crawling around on thin, spider-like legs. Rather disturbingly, it also talks.",
 		"HEALTH  12\nBITE  10\nPACE  QUICK\nTHREAT  SWARM", NULL, NULL, NULL, 0.9f, 0, 0, 0.40f, 0.0f, -2.0f },
-	{ "LEECH", "models/characters/enemies/fish.mdl",
-		"A hungry nuisance in dark water. One is almost nothing; a school turns every breath and every slow turn into borrowed time.",
+	{ "ZOMBIE FISH", "models/characters/enemies/fish.mdl",
+		"A fish warped by the infection. It seems to feed on blood. Rockwell never had carnivorous fish, but now every lake is full of them.",
 		"HEALTH  2\nHABITAT  WATER\nPACE  QUICK\nTHREAT  SWARM", NULL, NULL, NULL, 0.8f, 0, 0, 0.75f, 0.0f, 0.0f },
-	{ "SNARK", "models/weapons/world/w_squeak.mdl",
-		"A frantic living grenade that bites whatever it can reach before bursting. Distance is safety, provided it chooses someone else first.",
+	{ "ZOMBIE RAT", "models/weapons/world/w_squeak.mdl",
+		"A bloodied rat driven into a frenzy by the infection. It is volatile and dies on its own after a short time.",
 		"HEALTH  2\nATTACK  BITE / BLAST\nPACE  FRANTIC\nTHREAT  VOLATILE", NULL, NULL, NULL, 0.85f, 0, 0, 0.70f, 0.0f, -6.0f },
 	{ "BARNACLE", "models/barnacle.mdl",
-		"The ceiling grows teeth. Its tongue is the real danger: once caught, the safest shot is usually the one taken before reaching the mouth.",
+		"It is hard to tell whether this creature is a plant or an animal. Regardless, its jaws can bite a human head off in mere moments.",
 		"HEALTH  30\nATTACK  GRAB / BITE\nPACE  STATIONARY\nTHREAT  AMBUSH", NULL, NULL, NULL, 1.2f, 0, 0, 1.80f, 0.0f, -126.0f },
-	{ "ICHTHYOSAUR", "models/characters/enemies/icky.mdl",
-		"Deep water belongs to it. The creature circles outside a clean firing line, then closes fast enough to turn an underwater detour into a hunt.",
+	{ "ZOMBIE SHARK", "models/characters/enemies/icky.mdl",
+		"A massive marine creature warped by the infection into something unrecognizable. It is extremely fast and aggressive. Fighting it underwater is a death sentence.",
 		"HEALTH  180\nBITE  25\nHABITAT  WATER\nTHREAT  HEAVY", NULL, NULL, NULL, 1.3f, 0, 0, 0.75f, 0.0f, -8.0f },
-	{ "HOUNDEYE", "models/characters/enemies/houndeye_killfx.mdl",
-		"Individually nervous, collectively lethal. A pack synchronises its sonic attacks, making clustered houndeyes more dangerous than their size suggests.",
+	{ "HOUND", "models/characters/enemies/houndeye_killfx.mdl",
+		"Dogs affected by the infection remain loyal to their masters. For better or worse.",
 		"HEALTH  28\nSONIC BLAST  15\nPACE  QUICK\nTHREAT  PACK", NULL, NULL, NULL, 0.95f, 0, 0, 0.60f, 0.0f, -20.0f },
 	{ "BULLSQUID", "models/characters/enemies/bullsquid.mdl",
-		"Territorial muscle with an answer at every distance: corrosive spit across a room, teeth and tail when cornered.",
+		"Some people think alligators live in the sewers. That is obviously not true. This is what lives in the sewers.",
 		"HEALTH  70\nBITE  25\nTAIL  35\nSPIT  10", NULL, NULL, NULL, 1.1f, 0, 0, 0.70f, 0.0f, -28.0f },
 	{ "SOLDIER", "models/characters/enemies/hgrunt.mdl",
-		"Trained, armed and willing to use cover. Soldiers coordinate, throw grenades and turn open ground into a firing lane. Their weapons are often worth the risk.",
+		"A U.S. Army soldier unfortunate enough to be drafted in a time of zombie need. Some die and get reanimated.",
 		"HEALTH  65\nATTACK  RIFLE / SHOTGUN\nDROP  12 RIFLE / 4 SHELLS\nTHREAT  TACTICAL", NULL, NULL, NULL, 1.0f, 0, 0, 3.00f, 0.0f, 88.0f },
 	{ "ZORK", "models/characters/enemies/agrunt.mdl",
-		"A walking vault of meat and armour. Body shots merely force the creature into its exposed-heart phase. Once the chest opens, strikes to the heart deal ten times damage; trying to kill it through the shell is ruinously wasteful.",
+		"Dr. Franklin's magnum opus. An armored creature made of infected flesh and metal parts, brought to life with electricity. Its only weakness is its heart, which becomes exposed after the Zork endures enough damage.",
 		"HEALTH  1760\nHEART DAMAGE  x10\nATTACK  PUNCH / HORNETS\nTHREAT  ARMOURED", NULL, NULL, NULL, 1.15f, 0, 0, 0.55f, 0.0f, -40.0f },
-	{ "VORTIGAUNT", "models/characters/enemies/islave.mdl",
-		"A prisoner that still commands lightning. Its charge is loud enough to respect, but close quarters exchange electricity for claws.",
+	{ "KELLY", "models/characters/enemies/islave.mdl",
+		"Dr. Franklin's test subject, modified post-mortem to wield electricity. Their wails echo through the tunnels beneath Rockwood Asylum.",
 		"HEALTH  45\nCLAW  10 / 25\nLIGHTNING  10\nTHREAT  RANGED", NULL, NULL, NULL, 1.0f, 0, 0, 0.55f, 0.0f, -24.0f },
 	{ "THE HAND", "models/characters/enemies/thehand.mdl",
-		"A severed thing that never learned it was dead. It keeps low, moves quickly and makes cluttered floors dangerous.",
+		"The infection does not seem to require an intact brain to reanimate a body.",
 		"HEALTH  24\nATTACK  BITE\nPACE  QUICK\nTHREAT  AMBUSH", NULL, NULL, NULL, 0.85f, 0, 0, 0.55f, 0.0f, 0.0f },
-	{ "CHICKEN", "models/characters/enemies/chicken.mdl",
-		"It looks ridiculous until it starts running. Chickens attack with the commitment of headcrabs and leave a cloud of feathers where confidence used to be.",
+	{ "ZOMBIE CHICKEN", "models/characters/enemies/chicken.mdl",
+		"It is a zombified chicken. It would be hilarious under any other circumstances.",
 		"HEALTH  12\nATTACK  LEAP / BITE\nPACE  QUICK\nTHREAT  SWARM", NULL, NULL, NULL, 0.9f, 0, 0, 0.65f, 0.0f, -12.0f },
 	{ "ZOMBIE BULL", "models/characters/enemies/zombiebull.mdl",
-		"Rot has made the bull meaner, not weaker. Its charge controls the room, and a clean impact can throw a victim clear across it.",
+		"A charging wall of flesh that was once a peaceful farm animal. Parts of it have rotted away, exposing bone and skull.",
 		"HEALTH  240\nATTACK  BITE / CHARGE\nPACE  FAST\nTHREAT  HEAVY", NULL, NULL, NULL, 1.15f, 0, 0, 1.20f, 0.0f, -30.0f },
 	{ "BABY KELLY", "models/characters/enemies/babykelly.mdl",
-		"Small, quick and electrically gifted. Baby Kelly closes through gunfire and carries enough unnatural charge to punish hesitation.",
+		"A small, reanimated skeleton. Who says you have to be alive to raise a family?",
 		"HEALTH  45\nATTACK  CLAW / LIGHTNING\nPACE  QUICK\nTHREAT  RANGED", NULL, NULL, NULL, 0.95f, 0, 0, 0.40f, 0.0f, -18.0f },
 	{ "MEGA SQUID", "models/characters/enemies/megasquid.mdl",
-		"A grotesque answer to the ordinary bullsquid. It controls enormous spaces with long-range spit and backs that reach with boss-class endurance.",
+		"This thing could easily pass for an alien. Is it a fusion of multiple animals, or a completely new life-form created by the infection? In any case, it spits acid.",
 		"HEALTH  650\nATTACK  SPIT / BITE\nRANGE  EXTREME\nTHREAT  BOSS", NULL, NULL, NULL, 1.35f, 0, 0, 0.90f, 0.0f, -102.0f },
 	{ "CYBER FRANKLIN", "models/characters/bosses/franklin2.mdl",
-		"More weapon than man by the time you meet him. Franklin tracks relentlessly and pours sustained fire into any opening; hard cover is part of the fight, not scenery.",
+		"Even death cannot undo a brilliant man like the late Dr. Franklin so easily, can it? He repairs himself with metal and sheer infection-induced madness.",
 		"HEALTH  600\nATTACK  HEAVY GUN\nPACE  DELIBERATE\nTHREAT  BOSS", NULL, NULL, NULL, 1.15f, 0, 0, 0.60f, 0.0f, -38.0f },
-	{ "THE BOSS", "models/characters/bosses/boss.mdl",
-		"The last machine in the sky and the loudest. Its armour absorbs a campaign's worth of bad decisions while its gun turns exposed ground into a death sentence.",
+	{ "CHESTER ROCKWOOD", "models/characters/bosses/boss.mdl",
+		"The treacherous sheriff wages war on all living things if he is not stopped. He believes himself part of a new race. What kind of nonsense is that?",
 		"HEALTH  700\nATTACK  AUTOCANNON\nPACE  AIRBORNE\nTHREAT  BOSS", NULL, NULL, NULL, 1.35f, 0, 0, 2.20f, 0.0f, 0.0f },
 	{ "APACHE", "models/characters/vehicles/apache2.mdl",
-		"Armour, altitude and a weapon for every angle. The gunship must be fought on its terms: from cover, during openings, with ammunition worth spending.",
+		"The army has sent its full force to subdue the Rockwell zombie outbreak. They do not have time to pick and choose their targets.",
 		"HEALTH  300 DEFAULT\nATTACK  CANNON / ROCKETS\nPACE  AIRBORNE\nTHREAT  VEHICLE", NULL, NULL, NULL, 1.4f, 0, 0, 2.45f, 0.0f, 24.0f },
 };
 
@@ -194,13 +195,13 @@ public:
 		UI_DrawString( uiStatic.hBoldFont, x, y, width, medium, "FIELD NOTES", SourceUIColor( 210, 210, 210 ), medium, QM_TOPLEFT, ETF_SHADOW | ETF_FORCECOL );
 		y += medium + (int)(8 * uiStatic.scaleY);
 		const int flavourHeight = (int)((m_weapon ? 100 : 155) * uiStatic.scaleY);
-		UI_DrawString( uiStatic.hDefaultFont, x, y, width, flavourHeight, m_entry->flavour,
+		UI_DrawString( uiStatic.hSmallFont, x, y, width, flavourHeight, m_entry->flavour,
 			SourceUIColor( 235, 235, 235 ), small, QM_TOPLEFT, ETF_SHADOW | ETF_FORCECOL );
 		y += flavourHeight + (int)(10 * uiStatic.scaleY);
 
 		UI_DrawString( uiStatic.hBoldFont, x, y, width, medium, "STATISTICS", SourceUIColor( 210, 210, 210 ), medium, QM_TOPLEFT, ETF_SHADOW | ETF_FORCECOL );
 		y += medium + (int)(6 * uiStatic.scaleY);
-		UI_DrawString( uiStatic.hDefaultFont, x, y, width, (int)(90 * uiStatic.scaleY), m_entry->stats,
+		UI_DrawString( uiStatic.hSmallFont, x, y, width, (int)(90 * uiStatic.scaleY), m_entry->stats,
 			uiColorWhite, small, QM_TOPLEFT, ETF_SHADOW | ETF_FORCECOL );
 
 		if( m_weapon && m_entry->abilityName )
@@ -231,23 +232,31 @@ private:
 class CMenuGuideCard : public CMenuBaseItem
 {
 public:
-	CMenuGuideCard() : m_entry( NULL )
+	CMenuGuideCard() : m_entry( NULL ), m_index( -1 ), m_weapon( false ),
+		m_unlocked( false ), m_new( false ), m_notification( SOURCE_UI_NOTIFICATION )
 	{
 		SetCharSize( QM_BOLDFONT );
 		eFocusAnimation = QM_NOFOCUSANIMATION;
 	}
 
-	void SetEntry( const GuideEntry *entry )
+	void SetEntry( const GuideEntry *entry, int index, bool weapon, bool unlocked )
 	{
 		m_entry = entry;
-		SetNameAndStatus( entry ? entry->name : "", "Open entry" );
+		m_index = index;
+		m_weapon = weapon;
+		m_unlocked = unlocked;
+		m_new = unlocked && GuideProgress_IsNew( weapon, index );
+		SetNameAndStatus( entry ? ( unlocked ? entry->name : "UNKNOWN" ) : "",
+			unlocked ? "Open entry" : "Record locked" );
 	}
+
+	bool IsUnlocked() const { return m_unlocked; }
 
 	bool KeyDown( int key ) override
 	{
-		if( UI::Key::IsEnter( key ) ||
+		if( m_unlocked && ( UI::Key::IsEnter( key ) ||
 			( UI::Key::IsLeftMouse( key ) && FBitSet( iFlags, QMF_HASMOUSEFOCUS ) &&
-				UI_CursorInRect( m_scPos, m_scSize ) ) )
+				UI_CursorInRect( m_scPos, m_scSize ) ) ) )
 		{
 			_Event( QM_PRESSED );
 			return true;
@@ -257,9 +266,9 @@ public:
 
 	bool KeyUp( int key ) override
 	{
-		if( UI::Key::IsEnter( key ) ||
+		if( m_unlocked && ( UI::Key::IsEnter( key ) ||
 			( UI::Key::IsLeftMouse( key ) && FBitSet( iFlags, QMF_HASMOUSEFOCUS ) &&
-				UI_CursorInRect( m_scPos, m_scSize ) ) )
+				UI_CursorInRect( m_scPos, m_scSize ) ) ) )
 		{
 			_Event( QM_RELEASED );
 			PlayLocalSound( uiStatic.sounds[SND_LAUNCH] );
@@ -276,6 +285,11 @@ public:
 		const bool focused = FBitSet( iFlags, QMF_HASMOUSEFOCUS ) ||
 			( FBitSet( iFlags, QMF_HASKEYBOARDFOCUS ) && Parent() &&
 				FBitSet( Parent()->iFlags, QMF_HASKEYBOARDFOCUS ) );
+		if( focused && m_new )
+		{
+			GuideProgress_MarkCardSeen( m_weapon, m_index );
+			m_new = false;
+		}
 		const int bandHeight = Q_max( m_scChSize + 14,
 			(int)(48 * uiStatic.scaleY) );
 		Point bandPos( m_scPos.x, m_scPos.y + m_scSize.h - bandHeight );
@@ -283,8 +297,17 @@ public:
 		UI_FillRect( bandPos, bandSize,
 			SourceUIColor( focused ? 24 : 5, focused ? 24 : 5, focused ? 25 : 6, 245 ) );
 		UI_DrawString( font, bandPos.x + (int)(12 * uiStatic.scaleX), bandPos.y,
-			bandSize.w - (int)(24 * uiStatic.scaleX), bandSize.h, m_entry->name,
+			bandSize.w - (int)(24 * uiStatic.scaleX), bandSize.h,
+			m_unlocked ? m_entry->name : "UNKNOWN",
 			uiColorWhite, m_scChSize, QM_LEFT, ETF_FORCECOL | ETF_SHADOW );
+
+		if( m_new && m_notification.IsValid() )
+		{
+			const int size = Q_max( 22, (int)( 28.0f * uiStatic.scaleY ) );
+			UI_DrawPic( m_scPos.x + m_scSize.w - size - Q_max( 6, (int)( 8 * uiStatic.scaleX ) ),
+				m_scPos.y + Q_max( 6, (int)( 8 * uiStatic.scaleY ) ), size, size,
+				uiColorWhite, m_notification, QM_DRAWTRANS );
+		}
 
 		if( focused )
 		{
@@ -301,6 +324,11 @@ public:
 
 private:
 	const GuideEntry *m_entry;
+	int m_index;
+	bool m_weapon;
+	bool m_unlocked;
+	bool m_new;
+	CImage m_notification;
 };
 
 class CMenuGuideGallery : public CMenuItemsHolder
@@ -313,16 +341,17 @@ public:
 		CARDS_PER_PAGE = CARD_COLUMNS * CARD_ROWS
 	};
 
-	CMenuGuideGallery() : m_entries( NULL ), m_count( 0 ),
+	CMenuGuideGallery() : m_entries( NULL ), m_count( 0 ), m_weapon( false ),
 		m_page( 0 ), m_selected( 0 )
 	{
 		bDrawStroke = false;
 	}
 
-	void Setup( const GuideEntry *entries, int count )
+	void Setup( const GuideEntry *entries, int count, bool weapon )
 	{
 		m_entries = entries;
 		m_count = count;
+		m_weapon = weapon;
 		m_page = 0;
 		m_selected = 0;
 	}
@@ -333,17 +362,22 @@ public:
 		{
 			const int index = m_page * CARDS_PER_PAGE + slot;
 			const bool visible = m_entries && index < m_count;
-			m_views[slot].SetVisibility( visible );
+			m_views[slot].SetVisibility( false );
 			m_cards[slot].SetVisibility( visible );
 			if( !visible )
 				continue;
 
 			const GuideEntry &entry = m_entries[index];
-			m_cards[slot].SetEntry( &entry );
-			m_views[slot].SetPreviewModel( entry.model, "idle", "stand",
-				entry.framingScale * 1.15f, entry.body, entry.skin );
-			m_views[slot].SetPreviewFraming( entry.previewScale,
-				entry.previewHorizontal, entry.previewVertical );
+			const bool unlocked = GuideProgress_IsUnlocked( m_weapon, index );
+			m_views[slot].SetVisibility( unlocked );
+			m_cards[slot].SetEntry( &entry, index, m_weapon, unlocked );
+			if( unlocked )
+			{
+				m_views[slot].SetPreviewModel( entry.model, "idle", "stand",
+					entry.framingScale * 1.15f, entry.body, entry.skin );
+				m_views[slot].SetPreviewFraming( entry.previewScale,
+					entry.previewHorizontal, entry.previewVertical );
+			}
 		}
 	}
 
@@ -378,7 +412,7 @@ public:
 			if( focused != &m_cards[slot] )
 				continue;
 			const int index = m_page * CARDS_PER_PAGE + slot;
-			if( index < m_count )
+			if( index < m_count && m_cards[slot].IsUnlocked() )
 			{
 				m_selected = index;
 				_Event( QM_CHANGED );
@@ -454,6 +488,7 @@ private:
 
 	const GuideEntry *m_entries;
 	int m_count;
+	bool m_weapon;
 	int m_page;
 	int m_selected;
 	CMenuPlayerModelView m_views[CARDS_PER_PAGE];
@@ -500,7 +535,7 @@ private:
 		AddChrome();
 
 		m_gallery.Setup( m_weapon ? g_weaponGuide : g_enemyGuide,
-			m_weapon ? V_ARRAYSIZE( g_weaponGuide ) : V_ARRAYSIZE( g_enemyGuide ) );
+			m_weapon ? V_ARRAYSIZE( g_weaponGuide ) : V_ARRAYSIZE( g_enemyGuide ), m_weapon );
 		m_gallery.SetRect( 28, 76, 1124, 530 );
 		m_gallery.onChanged = VoidCb( &CMenuGuide::OpenSelectedEntry );
 		m_gallery.onPressed = VoidCb( &CMenuGuide::UpdatePageControls );

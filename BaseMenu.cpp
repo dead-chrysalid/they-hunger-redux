@@ -21,6 +21,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 */
 #include "extdll_menu.h"
 #include "BaseMenu.h"
+#include "GuideProgress.h"
 #include "PicButton.h"
 #include "keydefs.h"
 #include "Utils.h"
@@ -1405,6 +1406,7 @@ UI_Init
 void UI_Init( void )
 {
 	// register our cvars and commands
+	GuideProgress_RegisterCvars();
 	ui_showmodels = EngFuncs::CvarRegister( "ui_showmodels", "0", FCVAR_ARCHIVE );
 	ui_scale = EngFuncs::CvarRegister( "ui_scale", "0.80", FCVAR_ARCHIVE );
 	ui_show_window_stack = EngFuncs::CvarRegister( "ui_show_window_stack", "0", FCVAR_ARCHIVE );
