@@ -111,19 +111,36 @@ VkPipeline RTGL1::RasterizerPipelines::CreatePipeline( PipelineStateFlags pipeli
     bool     depthTest   = pipelineState & PipelineStateFlagBits::DEPTH_TEST;
     bool     depthWrite  = pipelineState & PipelineStateFlagBits::DEPTH_WRITE;
     bool     isLines     = pipelineState & PipelineStateFlagBits::DRAW_AS_LINES;
+    bool     pullDepthForward = pipelineState & PipelineStateFlagBits::DEPTH_PULL_FORWARD;
+	bool     depthOnly    = pipelineState & PipelineStateFlagBits::DEPTH_ONLY;
 
+    struct VertSpecializationData
+    {
+        uint32_t applyVertexColorGamma;
+        uint32_t pullDepthForward;
+    } vertSpecData = {
+        .applyVertexColorGamma = applyVertexColorGamma,
+        .pullDepthForward      = pullDepthForward ? 1u : 0u,
+    };
 
-    VkSpecializationMapEntry vertMapEntry = {
-        .constantID = 0,
-        .offset     = 0,
-        .size       = sizeof( uint32_t ),
+    VkSpecializationMapEntry vertMapEntries[] = {
+        {
+            .constantID = 0,
+            .offset     = offsetof( VertSpecializationData, applyVertexColorGamma ),
+            .size       = sizeof( uint32_t ),
+        },
+        {
+            .constantID = 1,
+            .offset     = offsetof( VertSpecializationData, pullDepthForward ),
+            .size       = sizeof( uint32_t ),
+        },
     };
 
     VkSpecializationInfo vertSpecInfo = {
-        .mapEntryCount = 1,
-        .pMapEntries   = &vertMapEntry,
-        .dataSize      = sizeof( applyVertexColorGamma ),
-        .pData         = &applyVertexColorGamma,
+        .mapEntryCount = std::size( vertMapEntries ),
+        .pMapEntries   = vertMapEntries,
+        .dataSize      = sizeof( vertSpecData ),
+        .pData         = &vertSpecData,
     };
 
     VkSpecializationMapEntry fragMapEntry = {
@@ -219,6 +236,9 @@ VkPipeline RTGL1::RasterizerPipelines::CreatePipeline( PipelineStateFlags pipeli
             blendDst = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
         }
     }
+	const VkColorComponentFlags colorWriteMask = depthOnly ? 0 :
+		VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
+		VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
     VkPipelineColorBlendAttachmentState colorBlendAttchs[] = {
         // base 
         {
@@ -229,8 +249,7 @@ VkPipeline RTGL1::RasterizerPipelines::CreatePipeline( PipelineStateFlags pipeli
             .srcAlphaBlendFactor = blendSrc,
             .dstAlphaBlendFactor = blendDst,
             .alphaBlendOp        = VK_BLEND_OP_ADD,
-			.colorWriteMask      = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
-				VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT,
+			.colorWriteMask      = colorWriteMask,
         },
         // screenEmission
         {
@@ -241,8 +260,7 @@ VkPipeline RTGL1::RasterizerPipelines::CreatePipeline( PipelineStateFlags pipeli
             .srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE,
             .dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE,
             .alphaBlendOp        = VK_BLEND_OP_ADD,
-			.colorWriteMask      = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
-				VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT,
+			.colorWriteMask      = colorWriteMask,
         },
         // reactive
         {
@@ -253,8 +271,7 @@ VkPipeline RTGL1::RasterizerPipelines::CreatePipeline( PipelineStateFlags pipeli
             .srcAlphaBlendFactor = VK_BLEND_FACTOR_ZERO,
             .dstAlphaBlendFactor = VK_BLEND_FACTOR_ZERO,
             .alphaBlendOp        = VK_BLEND_OP_ADD,
-			.colorWriteMask      = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
-				VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT,
+			.colorWriteMask      = colorWriteMask,
         },
     };
 

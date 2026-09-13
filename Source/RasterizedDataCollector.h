@@ -47,6 +47,8 @@ enum class PipelineStateFlagBits
     DEPTH_TEST    = 0b001000,
     DEPTH_WRITE   = 0b010000,
     DRAW_AS_LINES = 0b100000,
+    DEPTH_PULL_FORWARD = 0b1000000,
+	DEPTH_ONLY     = 0b10000000,
 };
 using PipelineStateFlags = uint32_t;
 

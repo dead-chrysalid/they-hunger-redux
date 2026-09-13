@@ -38,6 +38,7 @@ layout(push_constant) uniform RasterizerVert_BT
 } rasterizerVertInfo;
 
 layout (constant_id = 0) const uint applyVertexColorGamma = 0;
+layout (constant_id = 1) const uint pullDepthForward = 0;
 
 void main()
 {
@@ -54,4 +55,10 @@ void main()
 
     const mat4 viewProj = globalUniform.viewProjCubemap[gl_ViewIndex];
     gl_Position = viewProj * rasterizerVertInfo.model * vec4(position, 1.0);
+
+    if (pullDepthForward != 0)
+    {
+        gl_Position.z -= 0.0005 * gl_Position.w;
+    }
+
 }

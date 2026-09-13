@@ -34,7 +34,7 @@ layout(push_constant) uniform RasterizerFrag_BT
     layout(offset = 64) uint packedColor;
     layout(offset = 68) uint textureIndex;
     layout(offset = 72) uint emissiveTextureIndex;
-    layout(offset = 76) uint emissiveMult;
+    layout(offset = 76) float emissiveMult;
     layout(offset = 80) float outlineWidth;
 } rasterizerFragInfo;
 
@@ -48,7 +48,19 @@ void main()
     vec4 albedoAlpha = getTextureSample(rasterizerFragInfo.textureIndex, vertTexCoord);
 
 
-    outColor = unpackUintColor( rasterizerFragInfo.packedColor ) * vertColor * albedoAlpha;
+    vec4 primitiveColor = unpackUintColor( rasterizerFragInfo.packedColor );
+
+    // Emissive cards carry their final self-lit color and coverage in the
+    // texture. Studio vertex lighting is appropriate for the opaque housing,
+    // but can reduce embedded effects to black in dark scenes.
+    if (rasterizerFragInfo.emissiveMult > 0.0)
+    {
+        outColor = primitiveColor * albedoAlpha;
+    }
+    else
+    {
+        outColor = primitiveColor * vertColor * albedoAlpha;
+    }
 
 
     if (alphaTest != 0)
