@@ -44,6 +44,9 @@
 #define CHAINSAW_SECONDARY_ANIM_INTERVAL	1.53f
 #define CHAINSAW_SECONDARY_LOCK_INTERVAL	( 18.0f / 45.0f )
 #define CHAINSAW_SECONDARY_TICK_DELAY	( 6.0f / 45.0f )
+#define CHAINSAW_SPRINT_IN_INTERVAL		0.320f
+#define CHAINSAW_SPRINT_RUN_INTERVAL		0.593f
+#define CHAINSAW_SPRINT_OUT_INTERVAL		0.320f
 
 #define CHAINSAW_SOUND_CHANNEL			CHAN_WEAPON
 
@@ -78,7 +81,15 @@ static void PlayChainsawSound( CBasePlayer *pPlayer, const char *pszSound )
 	EMIT_SOUND_DYN( ENT( pPlayer->pev ), CHAINSAW_SOUND_CHANNEL, pszSound, 1.0f, ATTN_NORM, 0, PITCH_NORM );
 }
 
-static void StopChainsawSounds( CBasePlayer *pPlayer )
+static void PlayChainsawHum( CBasePlayer *pPlayer )
+{
+	if( !pPlayer )
+		return;
+
+	EMIT_SOUND( ENT( pPlayer->pev ), CHAN_STATIC, "weapons/chainsaw/chainsaw_idle.wav", 1.0f, ATTN_NORM );
+}
+
+static void StopChainsawSounds( CBasePlayer *pPlayer, BOOL preserveHum = FALSE )
 {
 	if( !pPlayer )
 		return;
@@ -87,7 +98,8 @@ static void StopChainsawSounds( CBasePlayer *pPlayer )
 	{
 		STOP_SOUND( ENT( pPlayer->pev ), CHAINSAW_SOUND_CHANNEL, g_pszChainsawSounds[i] );
 #if CHAINSAW_SOUND_CHANNEL != CHAN_STATIC
-		STOP_SOUND( ENT( pPlayer->pev ), CHAN_STATIC, g_pszChainsawSounds[i] );
+		if( !preserveHum || i != 0 )
+			STOP_SOUND( ENT( pPlayer->pev ), CHAN_STATIC, g_pszChainsawSounds[i] );
 #endif
 	}
 }
@@ -105,7 +117,10 @@ enum chainsaw_e
 	CHAINSAW_SLASH2,
 	CHAINSAW_SLASH3,
 	CHAINSAW_SLASH4,
-	CHAINSAW_EMPTY
+	CHAINSAW_EMPTY,
+	CHAINSAW_SPRINT_IN,
+	CHAINSAW_SPRINT_RUN,
+	CHAINSAW_SPRINT_OUT
 };
 
 enum chainsaw_attack_state
@@ -154,9 +169,12 @@ void CChainsaw::Spawn()
 	m_flNextPrimaryHit = 0.0f;
 	m_flNextPrimaryLoop = 0.0f;
 	m_flDeploySoundTime = 0.0f;
+	m_flNextIdleSound = 0.0f;
 	m_iSecondarySwing = 0;
 	m_fSecondaryTickPending = FALSE;
 	m_fDeploySoundPending = FALSE;
+	m_fInSprint = FALSE;
+	m_fUnderwater = FALSE;
 
 	FallInit();// get ready to fall down.
 }
@@ -204,6 +222,9 @@ BOOL CChainsaw::Deploy( void )
 		m_fSecondaryTickPending = FALSE;
 		m_fDeploySoundPending = TRUE;
 		m_flDeploySoundTime = gpGlobals->time + CHAINSAW_DRAW_SOUND_DELAY;
+		m_flNextIdleSound = gpGlobals->time + CHAINSAW_DRAW_INTERVAL;
+		m_fInSprint = FALSE;
+		m_fUnderwater = FALSE;
 		SetThink( &CChainsaw::DeploySoundThink );
 		pev->nextthink = m_flDeploySoundTime;
 		m_pPlayer->m_flNextAttack = UTIL_WeaponTimeBase() + CHAINSAW_DRAW_INTERVAL;
@@ -218,7 +239,8 @@ void CChainsaw::DeploySoundThink( void )
 	pev->nextthink = 0;
 	m_fDeploySoundPending = FALSE;
 
-	if( !m_pPlayer || m_pPlayer->m_pActiveItem != this )
+	if( !m_pPlayer || m_pPlayer->m_pActiveItem != this ||
+		!m_pPlayer->IsAlive() || m_pPlayer->pev->waterlevel == 3 || !HasAmmo() )
 		return;
 
 	PlayChainsawSound( m_pPlayer, "weapons/chainsaw/chainsaw_draw.wav" );
@@ -254,6 +276,9 @@ void CChainsaw::Holster( int skiplocal /* = 0 */ )
 	pev->nextthink = 0;
 	m_fSecondaryTickPending = FALSE;
 	m_fDeploySoundPending = FALSE;
+	m_flNextIdleSound = 0.0f;
+	m_fInSprint = FALSE;
+	m_fUnderwater = FALSE;
 	m_pPlayer->m_flNextAttack = UTIL_WeaponTimeBase() + 0.5f;
 	m_fInAttack = CHAINSAW_ATTACK_OFF;
 	CBasePlayerWeapon::Holster( skiplocal );
@@ -261,14 +286,15 @@ void CChainsaw::Holster( int skiplocal /* = 0 */ )
 
 void CChainsaw::PrepareQuickItemUse( void )
 {
-	// The new item layer must not leave a saw loop or delayed damage pass running.
-	StopChainsawSounds( m_pPlayer );
+	// Cancel action audio/damage, but keep the background motor running like Tesla.
+	StopChainsawSounds( m_pPlayer, TRUE );
 	SetThink( NULL );
 	pev->nextthink = 0;
 	m_fInAttack = CHAINSAW_ATTACK_OFF;
 	m_fSecondaryTickPending = FALSE;
 	m_fDeploySoundPending = FALSE;
-	SendWeaponAnim( HasAmmo() ? CHAINSAW_IDLE1 : CHAINSAW_EMPTY );
+	m_fInSprint = FALSE;
+	SendWeaponAnim( HasAmmo() && m_pPlayer->pev->waterlevel != 3 ? CHAINSAW_IDLE1 : CHAINSAW_EMPTY );
 	m_flTimeWeaponIdle = UTIL_WeaponTimeBase();
 }
 
@@ -320,6 +346,83 @@ void CChainsaw::ItemPostFrame( void )
 	const float flNow = UTIL_WeaponTimeBase();
 	const BOOL fPrimaryDown = ( m_pPlayer->pev->button & IN_ATTACK ) != 0;
 	const BOOL fSecondaryDown = ( m_pPlayer->pev->button & IN_ATTACK2 ) != 0;
+	const BOOL fUnderwater = m_pPlayer->pev->waterlevel == 3;
+
+	if( fUnderwater )
+	{
+		if( !m_fUnderwater )
+		{
+			if( m_fInAttack != CHAINSAW_ATTACK_OFF )
+				EndAttack( FALSE );
+			StopChainsawSounds( m_pPlayer );
+			SetThink( NULL );
+			pev->nextthink = 0;
+			m_fSecondaryTickPending = FALSE;
+			m_fDeploySoundPending = FALSE;
+			m_flNextIdleSound = 0.0f;
+			m_fInSprint = FALSE;
+			m_fUnderwater = TRUE;
+			SendWeaponAnim( CHAINSAW_EMPTY );
+		}
+		m_flNextPrimaryAttack = m_flNextSecondaryAttack = flNow + 0.1f;
+		m_flTimeWeaponIdle = flNow + CHAINSAW_EMPTY_INTERVAL;
+		return;
+	}
+
+	if( m_fUnderwater )
+	{
+		m_fUnderwater = FALSE;
+		SendWeaponAnim( HasAmmo() ? CHAINSAW_IDLE1 : CHAINSAW_EMPTY );
+		m_flNextIdleSound = HasAmmo() ? gpGlobals->time : 0.0f;
+		m_flTimeWeaponIdle = flNow;
+	}
+
+	if( HasAmmo() && gpGlobals->time >= m_flNextIdleSound )
+	{
+		PlayChainsawHum( m_pPlayer );
+		m_flNextIdleSound = gpGlobals->time + CHAINSAW_IDLE_INTERVAL;
+	}
+	else if( !HasAmmo() && m_flNextIdleSound != 0.0f )
+	{
+		STOP_SOUND( ENT( m_pPlayer->pev ), CHAN_STATIC, "weapons/chainsaw/chainsaw_idle.wav" );
+		m_flNextIdleSound = 0.0f;
+	}
+
+	const BOOL fSprinting = m_pPlayer->m_fWasSprinting;
+	if( fSprinting )
+	{
+		if( !m_fInSprint )
+		{
+			StopChainsawSounds( m_pPlayer, TRUE );
+			if( m_fInAttack != CHAINSAW_ATTACK_OFF )
+				EndAttack( FALSE );
+			if( m_fSecondaryTickPending )
+			{
+				SetThink( NULL );
+				pev->nextthink = 0;
+				m_fSecondaryTickPending = FALSE;
+			}
+			m_fInSprint = TRUE;
+			SendWeaponAnim( CHAINSAW_SPRINT_IN );
+			m_flNextPrimaryAttack = m_flNextSecondaryAttack = flNow + CHAINSAW_SPRINT_IN_INTERVAL;
+			m_flTimeWeaponIdle = flNow + CHAINSAW_SPRINT_IN_INTERVAL;
+		}
+		else if( m_flTimeWeaponIdle <= flNow )
+		{
+			SendWeaponAnim( CHAINSAW_SPRINT_RUN );
+			m_flTimeWeaponIdle = flNow + CHAINSAW_SPRINT_RUN_INTERVAL;
+		}
+		return;
+	}
+
+	if( m_fInSprint )
+	{
+		m_fInSprint = FALSE;
+		SendWeaponAnim( CHAINSAW_SPRINT_OUT );
+		// Return-to-ready is cosmetic: attacks can interrupt it like roster weapons.
+		m_flNextPrimaryAttack = m_flNextSecondaryAttack = flNow;
+		m_flTimeWeaponIdle = flNow + CHAINSAW_SPRINT_OUT_INTERVAL;
+	}
 
 	if( fSecondaryDown && m_flNextSecondaryAttack <= flNow )
 	{
@@ -502,7 +605,9 @@ void CChainsaw::SecondaryAttackTick( void )
 	SetThink( NULL );
 	pev->nextthink = 0;
 
-	if( !m_pPlayer )
+	if( !m_pPlayer || m_pPlayer->m_pActiveItem != this ||
+		!m_pPlayer->IsAlive() || m_pPlayer->pev->waterlevel == 3 ||
+		m_pPlayer->m_fWasSprinting )
 		return;
 
 	// If this was a one-fuel swing, the second damage pass is intentionally free.
@@ -773,7 +878,6 @@ void CChainsaw::WeaponIdle( void )
 	if( HasAmmo() )
 	{
 		SendWeaponAnim( CHAINSAW_IDLE1 );
-		PlayChainsawSound( m_pPlayer, "weapons/chainsaw/chainsaw_idle.wav" );
 		m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + CHAINSAW_IDLE_INTERVAL;
 	}
 	else

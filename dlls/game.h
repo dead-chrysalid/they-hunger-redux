@@ -58,6 +58,7 @@ extern cvar_t sv_stamina_sprint_resume_fraction;
 extern cvar_t sv_stamina_sprint_cooldown;
 extern cvar_t sv_stamina_jump_cost;
 extern cvar_t sv_stamina_underwater_seconds;
+extern cvar_t *sv_scout_sight_drain_rate;
 extern cvar_t sv_adrenaline_blue_intensity;
 extern cvar_t sv_interact_enabled;
 extern cvar_t *sv_interact_pickups_require_use;

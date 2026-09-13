@@ -47,6 +47,127 @@ extern entvars_t *g_pevLastInflictor;
 #define	HUMAN_GIB_COUNT			6
 #define ALIEN_GIB_COUNT			4
 
+#define TESLA_CHAIN_TARGETS		2
+#define TESLA_CHAIN_RADIUS		240.0f
+
+static void DrawTeslaArc( const Vector &vecStart, const Vector &vecEnd )
+{
+	MESSAGE_BEGIN( MSG_BROADCAST, SVC_TEMPENTITY );
+		WRITE_BYTE( TE_BEAMPOINTS );
+		WRITE_COORD( vecStart.x );
+		WRITE_COORD( vecStart.y );
+		WRITE_COORD( vecStart.z );
+		WRITE_COORD( vecEnd.x );
+		WRITE_COORD( vecEnd.y );
+		WRITE_COORD( vecEnd.z );
+		WRITE_SHORT( g_sModelIndexLaser );
+		WRITE_BYTE( 0 );   // start frame
+		WRITE_BYTE( 24 );  // frame rate
+		WRITE_BYTE( 2 );   // life, tenths of a second
+		WRITE_BYTE( 12 );  // width
+		WRITE_BYTE( 24 );  // noise
+		WRITE_BYTE( 40 );
+		WRITE_BYTE( 170 );
+		WRITE_BYTE( 255 );
+		WRITE_BYTE( 255 ); // brightness
+		WRITE_BYTE( 30 );  // scroll speed
+	MESSAGE_END();
+}
+
+void ApplyTeslaChainDamage(
+	CBaseEntity *pShooter,
+	entvars_t *pevAttacker,
+	CBaseEntity *pPrimaryTarget,
+	const Vector &vecImpact )
+{
+	if( !pPrimaryTarget || !pPrimaryTarget->MyMonsterPointer() || !pevAttacker )
+		return;
+
+	CBaseEntity *pAttackerEntity = CBaseEntity::Instance( pevAttacker );
+	CBaseMonster *pAttackerMonster = pAttackerEntity ? pAttackerEntity->MyMonsterPointer() : NULL;
+	if( !pAttackerMonster || pAttackerMonster->IRelationship( pPrimaryTarget ) <= R_NO )
+		return;
+
+	CBaseEntity *usedTargets[TESLA_CHAIN_TARGETS + 1];
+	usedTargets[0] = pPrimaryTarget;
+	int usedCount = 1;
+	CBaseEntity *pCurrentTarget = pPrimaryTarget;
+	Vector vecCurrent = vecImpact;
+	const float chainDamage[TESLA_CHAIN_TARGETS] = { 18.0f, 10.0f };
+
+	for( int chain = 0; chain < TESLA_CHAIN_TARGETS; ++chain )
+	{
+		CBaseEntity *pCandidate = NULL;
+		CBaseEntity *pBestTarget = NULL;
+		Vector vecBestTarget;
+		float flBestDistance = TESLA_CHAIN_RADIUS + 1.0f;
+
+		while( ( pCandidate = UTIL_FindEntityInSphere( pCandidate, vecCurrent, TESLA_CHAIN_RADIUS ) ) != NULL )
+		{
+			CBaseMonster *pCandidateMonster = pCandidate->MyMonsterPointer();
+			if( !pCandidateMonster || !pCandidateMonster->IsAlive() ||
+				pCandidate->pev->takedamage == DAMAGE_NO ||
+				pAttackerMonster->IRelationship( pCandidate ) <= R_NO )
+				continue;
+
+			BOOL alreadyUsed = FALSE;
+			for( int used = 0; used < usedCount; ++used )
+			{
+				if( usedTargets[used] == pCandidate )
+				{
+					alreadyUsed = TRUE;
+					break;
+				}
+			}
+			if( alreadyUsed )
+				continue;
+
+			const Vector vecCandidate = pCandidate->BodyTarget( vecCurrent );
+			const float flDistance = ( vecCandidate - vecCurrent ).Length();
+			if( flDistance >= flBestDistance )
+				continue;
+
+			TraceResult trSight;
+			UTIL_TraceLine( vecCurrent, vecCandidate, dont_ignore_monsters,
+				pCurrentTarget->edict(), &trSight );
+			if( trSight.flFraction < 1.0f && trSight.pHit != pCandidate->edict() )
+				continue;
+
+			pBestTarget = pCandidate;
+			vecBestTarget = vecCandidate;
+			flBestDistance = flDistance;
+		}
+
+		if( !pBestTarget )
+			break;
+
+		DrawTeslaArc( vecCurrent, vecBestTarget );
+		if( chain == 0 )
+		{
+			UTIL_EmitAmbientSound( pShooter ? pShooter->edict() : ENT( pevAttacker ),
+				vecBestTarget, "debris/zap4.wav", 0.45f, ATTN_NORM, 0,
+				RANDOM_LONG( 112, 124 ) );
+		}
+
+		TraceResult trDamage;
+		memset( &trDamage, 0, sizeof( trDamage ) );
+		trDamage.flFraction = 1.0f;
+		trDamage.vecEndPos = vecBestTarget;
+		trDamage.pHit = pBestTarget->edict();
+		trDamage.iHitgroup = HITGROUP_GENERIC;
+		const Vector vecDirection = ( vecBestTarget - vecCurrent ).Normalize();
+		ClearMultiDamage();
+		pBestTarget->TraceAttack( pevAttacker, chainDamage[chain], vecDirection,
+			&trDamage, DMG_SHOCK | DMG_NEVERGIB );
+		ApplyMultiDamage( pShooter ? pShooter->pev : pevAttacker, pevAttacker );
+		ClearMultiDamage();
+
+		usedTargets[usedCount++] = pBestTarget;
+		pCurrentTarget = pBestTarget;
+		vecCurrent = vecBestTarget;
+	}
+}
+
 
 // HACKHACK -- The gib velocity equations don't work
 void CGib::LimitVelocity( void )
@@ -1428,12 +1549,20 @@ static void ResolveHitscanImpact(
 
 	if( iEffects & DELAYED_HITSCAN_EFFECT_GUNSHOT_DECAL )
 		DecalGunshot( &trace, iBulletType );
+	if( iEffects & DELAYED_HITSCAN_EFFECT_TESLA_DECAL )
+		DecalTeslaShot( &trace );
 
 	if( ( iEffects & DELAYED_HITSCAN_EFFECT_GLASS_DECAL ) && !FNullEnt( trace.pHit ) && VARS( trace.pHit )->rendermode != 0 )
 		UTIL_DecalTrace( &trace, DECAL_GLASSBREAK1 + RANDOM_LONG( 0, 2 ) );
 
-	if( fDeferImpact )
+	if( fDeferImpact || ( iEffects & DELAYED_HITSCAN_EFFECT_TESLA_ARC ) )
+	{
 		ApplyMultiDamage( pShooter->pev, pevAttacker );
+		ClearMultiDamage();
+	}
+
+	if( iEffects & DELAYED_HITSCAN_EFFECT_TESLA_ARC )
+		ApplyTeslaChainDamage( pShooter, pevAttacker, pTarget, trace.vecEndPos );
 }
 
 /*
@@ -1609,6 +1738,8 @@ Vector CBaseEntity::FireBulletsPlayer( ULONG cShots, Vector vecSrc, Vector vecDi
 	{
 		float flDamage;
 		int bitsDamageType = DMG_BULLET | DMG_NEVERGIB;
+		if( rosterTrail == 2 )
+			bitsDamageType |= DMG_SHOCK;
 
 		if( iDamage )
 		{
@@ -1692,6 +1823,13 @@ Vector CBaseEntity::FireBulletsPlayer( ULONG cShots, Vector vecSrc, Vector vecDi
 			{
 				flDamage = iDamage;
 				iEffects = DELAYED_HITSCAN_EFFECT_TEXTURE_SOUND | DELAYED_HITSCAN_EFFECT_GUNSHOT_DECAL;
+				if( rosterTrail == 2 )
+				{
+					bitsDamageType |= DMG_SHOCK;
+					iEffects = DELAYED_HITSCAN_EFFECT_TEXTURE_SOUND |
+						DELAYED_HITSCAN_EFFECT_TESLA_DECAL |
+						DELAYED_HITSCAN_EFFECT_TESLA_ARC;
+				}
 			} 
 			else switch( iBulletType )
 			{

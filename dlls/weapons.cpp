@@ -665,6 +665,17 @@ void DecalGunshot( TraceResult *pTrace, int iBulletType )
 	}
 }
 
+void DecalTeslaShot( TraceResult *pTrace )
+{
+	if( !UTIL_IsValidEntity( pTrace->pHit ) )
+		return;
+
+	const bool brushHit = VARS( pTrace->pHit )->solid == SOLID_BSP ||
+		VARS( pTrace->pHit )->movetype == MOVETYPE_PUSHSTEP;
+	CBaseEntity *pEntity = FNullEnt( pTrace->pHit ) ? NULL : CBaseEntity::Instance( pTrace->pHit );
+	UTIL_TeslaGunshotDecalTrace( pTrace, brushHit ? DamageDecal( pEntity, DMG_SHOCK ) : -1 );
+}
+
 //
 // EjectBrass - tosses a brass shell from passed origin at passed velocity
 //
@@ -1155,6 +1166,16 @@ void CBasePlayerWeapon::ItemPostFrame( void )
 	}
 	else if( ( m_pPlayer->pev->button & IN_ATTACK ) && CanAttack( m_flNextPrimaryAttack, gpGlobals->time, UseDecrement() ) )
 	{
+		const BOOL fCanFireUnderwater = m_iId == WEAPON_UMBRELLA ||
+			m_iId == WEAPON_VALVEBAT || m_iId == WEAPON_KNIFE ||
+			m_iId == WEAPON_CHAINSAW || m_iId == WEAPON_SCOUT;
+		if( m_pPlayer->pev->waterlevel == 3 && !fCanFireUnderwater )
+		{
+			PlayEmptySound();
+			m_flNextPrimaryAttack = UTIL_WeaponTimeBase() + 0.2f;
+			return;
+		}
+
 		if( ( m_iClip == 0 && pszAmmo1() ) || ( iMaxClip() == -1 && !m_pPlayer->m_rgAmmo[PrimaryAmmoIndex()] ) )
 		{
 			m_fFireOnEmpty = TRUE;
@@ -2384,8 +2405,11 @@ TYPEDESCRIPTION	CChainsaw::m_SaveData[] =
 	DEFINE_FIELD( CChainsaw, m_fInAttack, FIELD_INTEGER ),
 	DEFINE_FIELD( CChainsaw, m_flNextPrimaryHit, FIELD_TIME ),
 	DEFINE_FIELD( CChainsaw, m_flNextPrimaryLoop, FIELD_TIME ),
+	DEFINE_FIELD( CChainsaw, m_flNextIdleSound, FIELD_TIME ),
 	DEFINE_FIELD( CChainsaw, m_iSecondarySwing, FIELD_INTEGER ),
 	DEFINE_FIELD( CChainsaw, m_fSecondaryTickPending, FIELD_BOOLEAN ),
+	DEFINE_FIELD( CChainsaw, m_fInSprint, FIELD_BOOLEAN ),
+	DEFINE_FIELD( CChainsaw, m_fUnderwater, FIELD_BOOLEAN ),
 };
 
 int CChainsaw::Save( CSave &save )
@@ -2409,6 +2433,8 @@ int CChainsaw::Restore( CRestore &restore )
 	SET_MODEL( ENT( pev ), "models/weapons/world/w_chainsaw.mdl" );
 	m_flDeploySoundTime = 0.0f;
 	m_fDeploySoundPending = FALSE;
+	m_flNextIdleSound = 0.0f;
+	m_fUnderwater = FALSE;
 	return 1;
 }
 

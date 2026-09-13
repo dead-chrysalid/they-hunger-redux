@@ -122,7 +122,8 @@ enum RosterWeaponState
 	ROSTER_STATE_TRIGGER_HELD = 1 << 4,
 	ROSTER_STATE_SPRINT = 1 << 5,
 	ROSTER_STATE_CHAINSAW_ATTACK = 1 << 6,
-	ROSTER_STATE_STEALTH_CRIT = 1 << 7
+	ROSTER_STATE_STEALTH_CRIT = 1 << 7,
+	ROSTER_STATE_SIGHT = 1 << 8
 };
 
 enum WeaponAbilityKind
@@ -131,6 +132,7 @@ enum WeaponAbilityKind
 	WEAPON_ABILITY_SILENCER,
 	WEAPON_ABILITY_LASER,
 	WEAPON_ABILITY_STEALTH,
+	WEAPON_ABILITY_SIGHT,
 	WEAPON_ABILITY_COUNT
 };
 
@@ -485,6 +487,7 @@ extern void ApplyMultiDamage(entvars_t* pevInflictor, entvars_t* pevAttacker );
 extern void AddMultiDamage( entvars_t *pevInflictor, CBaseEntity *pEntity, float flDamage, int bitsDamageType);
 
 extern void DecalGunshot( TraceResult *pTrace, int iBulletType );
+extern void DecalTeslaShot( TraceResult *pTrace );
 extern void SpawnBlood(Vector vecSpot, int bloodColor, float flDamage);
 extern int DamageDecal( CBaseEntity *pEntity, int bitsDamageType );
 extern void RadiusDamage( Vector vecSrc, entvars_t *pevInflictor, entvars_t *pevAttacker, float flDamage, float flRadius, int iClassIgnore, int bitsDamageType );
@@ -980,9 +983,12 @@ public:
 	float m_flNextPrimaryHit;
 	float m_flNextPrimaryLoop;
 	float m_flDeploySoundTime;
+	float m_flNextIdleSound;
 	int m_iSecondarySwing;
 	BOOL m_fSecondaryTickPending;
 	BOOL m_fDeploySoundPending;
+	BOOL m_fInSprint;
+	BOOL m_fUnderwater;
 
 	virtual BOOL UseDecrement( void )
 	{

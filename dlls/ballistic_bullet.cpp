@@ -206,11 +206,17 @@ void CDelayedHitscanImpact::ImpactThink( void )
 
 		if( m_iEffects & DELAYED_HITSCAN_EFFECT_GUNSHOT_DECAL )
 			DecalGunshot( &trace, m_iBulletType );
+		if( m_iEffects & DELAYED_HITSCAN_EFFECT_TESLA_DECAL )
+			DecalTeslaShot( &trace );
 
 		if( ( m_iEffects & DELAYED_HITSCAN_EFFECT_GLASS_DECAL ) && pTarget->pev->rendermode != 0 )
 			UTIL_DecalTrace( &trace, DECAL_GLASSBREAK1 + RANDOM_LONG( 0, 2 ) );
 
 		ApplyMultiDamage( pevInflictor, pevDamageAttacker );
+		ClearMultiDamage();
+
+		if( m_iEffects & DELAYED_HITSCAN_EFFECT_TESLA_ARC )
+			ApplyTeslaChainDamage( pShooter, pevDamageAttacker, pTarget, trace.vecEndPos );
 	}
 
 	SetThink( NULL );
@@ -531,10 +537,16 @@ void CBallisticBullet::Impact( CBaseEntity *pOther, TraceResult *pTrace )
 		gMultiDamage.type = DMG_BULLET | DMG_NEVERGIB;
 		pOther->TraceAttack( pevAttacker, m_flDamage, vecDir, pTrace, m_bitsDamageType );
 		ApplyMultiDamage( pevInflictor, pevAttacker );
+		ClearMultiDamage();
+		if( m_bitsDamageType & DMG_SHOCK )
+			ApplyTeslaChainDamage( pShooter, pevAttacker, pOther, pTrace->vecEndPos );
 	}
 
 	TEXTURETYPE_PlaySound( pTrace, pev->origin - vecDir * 16.0f, pev->origin + vecDir * 16.0f, m_iBulletType );
-	DecalGunshot( pTrace, m_iBulletType );
+	if( m_bitsDamageType & DMG_SHOCK )
+		DecalTeslaShot( pTrace );
+	else
+		DecalGunshot( pTrace, m_iBulletType );
 
 	FinishFlight();
 }

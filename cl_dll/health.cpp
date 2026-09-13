@@ -32,6 +32,16 @@
 
 #include "mobility_int.h"
 
+enum HudWeaponAbilityKind
+{
+	HUD_WEAPON_ABILITY_NONE = 0,
+	HUD_WEAPON_ABILITY_SILENCER,
+	HUD_WEAPON_ABILITY_LASER,
+	HUD_WEAPON_ABILITY_STEALTH,
+	HUD_WEAPON_ABILITY_SIGHT,
+	HUD_WEAPON_ABILITY_KIND_COUNT
+};
+
 DECLARE_MESSAGE( m_Health, Health )
 DECLARE_MESSAGE( m_Health, Damage )
 DECLARE_MESSAGE( m_Health, BossHealth )
@@ -243,7 +253,7 @@ int CHudHealth::Init( void )
 	m_iPreviousQuickItem = -1;
 	m_flQuickItemTransitionStart = -1.0f;
 	m_bQuickItemStateReceived = false;
-	for( int ability = 0; ability < 3; ++ability )
+	for( int ability = 0; ability < HUD_WEAPON_ABILITY_COUNT; ++ability )
 		for( int state = 0; state < 2; ++state )
 			m_HUD_weaponAbilities[ability][state] = -1;
 	m_iWeaponAbilityKind = 0;
@@ -274,6 +284,7 @@ int CHudHealth::Init( void )
 void CHudHealth::Reset( void )
 {
 	SetStealthChromaticIntensity( 0.0f );
+	SetVisionSelectiveColorActive( false );
 	m_iSelectedQuickItem = m_iPreviousQuickItem = -1;
 	m_flQuickItemTransitionStart = -1.0f;
 	m_bQuickItemStateReceived = false;
@@ -313,6 +324,8 @@ int CHudHealth::VidInit( void )
 	m_HUD_weaponAbilities[1][1] = gHUD.GetSpriteIndex( "ability/laser_on" );
 	m_HUD_weaponAbilities[2][0] = gHUD.GetSpriteIndex( "ability/stealth_off" );
 	m_HUD_weaponAbilities[2][1] = gHUD.GetSpriteIndex( "ability/stealth_on" );
+	m_HUD_weaponAbilities[3][0] = gHUD.GetSpriteIndex( "ability/sight_off" );
+	m_HUD_weaponAbilities[3][1] = gHUD.GetSpriteIndex( "ability/sight_on" );
 	m_HUD_bossBar = gHUD.GetSpriteIndex( "boss/healthbar" );
 	m_HUD_bossPortraits[BOSS_HEALTH_COPTER] = gHUD.GetSpriteIndex( "boss/copter" );
 	m_HUD_bossPortraits[BOSS_HEALTH_FRANKLIN] = gHUD.GetSpriteIndex( "boss/franklin" );
@@ -438,7 +451,8 @@ int CHudHealth::MsgFunc_WpnAbility( const char *pszName, int iSize, void *pbuf )
 		return 1;
 	BEGIN_READ( pbuf, iSize );
 	const int kind = READ_BYTE();
-	m_iWeaponAbilityKind = kind >= 0 && kind <= 3 ? kind : 0;
+	m_iWeaponAbilityKind = kind >= HUD_WEAPON_ABILITY_NONE && kind < HUD_WEAPON_ABILITY_KIND_COUNT
+		? kind : HUD_WEAPON_ABILITY_NONE;
 	m_bWeaponAbilityActive = READ_BYTE() != 0;
 	m_iFlags |= HUD_ACTIVE;
 	return 1;
@@ -451,11 +465,22 @@ void CHudHealth::SetStealthChromaticIntensity( float intensity )
 		gEngfuncs.Cvar_SetValue( "_rt_stealth_chraber", Q_max( 0.0f, intensity ) );
 }
 
+void CHudHealth::SetVisionSelectiveColorActive( bool active )
+{
+	cvar_t *cvar = gEngfuncs.pfnGetCvarPointer( "_rt_vision_selective" );
+	if( cvar )
+		gEngfuncs.Cvar_SetValue( "_rt_vision_selective", active ? 1.0f : 0.0f );
+}
+
 void CHudHealth::Think( void )
 {
-	const bool stealthActive = m_iWeaponAbilityKind == 3 && m_bWeaponAbilityActive;
-	const float target = stealthActive ? 1.0f : 0.0f;
-	const float duration = stealthActive ? 0.35f : 0.5f;
+	const bool visionAbilityActive =
+		( m_iWeaponAbilityKind == HUD_WEAPON_ABILITY_STEALTH ||
+		  m_iWeaponAbilityKind == HUD_WEAPON_ABILITY_SIGHT ) &&
+		m_bWeaponAbilityActive;
+	const float target = visionAbilityActive ? 1.0f : 0.0f;
+	SetVisionSelectiveColorActive( visionAbilityActive );
+	const float duration = visionAbilityActive ? 0.35f : 0.5f;
 	const float delta = Q_max( 0.0f, Q_min( (float)gHUD.m_flTimeDelta, 0.1f ) );
 	const float step = duration > 0.0f ? delta / duration : 1.0f;
 	if( m_flStealthChromaticIntensity < target )
@@ -612,7 +637,8 @@ int CHudHealth::Draw( float flTime )
 	DrawHealthSpriteCrop( m_HUD_healthBar, barX, barY,
 		barWidth, barHeight, healthFraction, 255, 255, 255, 255 );
 
-	if( m_iWeaponAbilityKind > 0 && m_iWeaponAbilityKind <= 3 )
+	if( m_iWeaponAbilityKind > HUD_WEAPON_ABILITY_NONE &&
+		m_iWeaponAbilityKind < HUD_WEAPON_ABILITY_KIND_COUNT )
 	{
 		const float abilityScale = HudV6CvarFloat(
 			"hud_v7_status_ability_icon_scale", 0.55f, 0.01f, 4.0f );

@@ -121,6 +121,7 @@ public:
 	int					m_iFlashBattery;		// Flashlight Battery Draw
 	float				m_flStamina;
 	float				m_flStaminaRegenStart;
+	float				m_flTeslaWaterDamageTime;
 	BOOL				m_fStaminaSprintLocked;
 	float				m_flSprintCooldownEnd;
 	BOOL				m_fWasSprinting;
@@ -286,6 +287,7 @@ public:
 	BOOL ConsumeStamina( float flAmount, BOOL fRequireFullAmount = TRUE );
 	BOOL IsSprintRequested( void ) const;
 	void UpdateStamina( void );
+	void UpdateTeslaWaterDamage( void );
 	void UpdateBossHealth( BOOL fForce );
 	void SendWeaponAbilityUpdate( BOOL fForce = FALSE );
 	void ResetStamina( void );

@@ -144,7 +144,7 @@ int CHudStamina::MsgFunc_Stamina( const char *pszName, int iSize, void *pbuf )
 	const int current = Q_max( 0, currentValue );
 	const int maximum = Q_max( 1, maximumValue );
 	m_flTargetFraction = Q_max( 0.0f, Q_min( (float)current / (float)maximum, 1.0f ) );
-	m_iOxygenMode = oxygenMode; // 0 stamina, 1 oxygen, 2 knife stealth
+	m_iOxygenMode = oxygenMode; // 0 stamina, 1 oxygen, 2 knife stealth, 3 Scout sight
 	m_iFlags |= HUD_ACTIVE;
 	return 1;
 }
@@ -246,6 +246,12 @@ int CHudStamina::Draw( float flTime )
 			foregroundGreen = 220;
 			foregroundBlue = 40;
 		}
+		else if( m_iOxygenMode == 3 )
+		{
+			foregroundRed = 255;
+			foregroundGreen = 48;
+			foregroundBlue = 40;
+		}
 
 		StaminaDrawSubpixelBar( x, y, width, thickness, fraction,
 			foregroundRed, foregroundGreen, foregroundBlue,
@@ -255,7 +261,8 @@ int CHudStamina::Draw( float flTime )
 	if( m_iOxygenMode )
 	{
 		const unsigned int style = HUD_TEXT_STYLE_SMALL;
-		const char *label = m_iOxygenMode == 2 ? "STEALTH" : "O2";
+		const char *label = m_iOxygenMode == 2 ? "STEALTH" :
+			( m_iOxygenMode == 3 ? "SIGHT" : "O2" );
 		const int labelWidth = HudTextAvailable( style )
 			? HudTextMeasureString( style, label, NULL )
 			: (int)strlen( label ) * gHUD.m_scrinfo.charWidths[(unsigned char)'O'];
@@ -267,8 +274,10 @@ int CHudStamina::Draw( float flTime )
 		const int labelAlpha = (int)( 220.0f * m_flVisibility + 0.5f );
 		if( HudTextAvailable( style ) )
 			HudTextDrawString( style, labelX, labelY, ScreenWidth, label,
-				m_iOxygenMode == 2 ? 255 : 120, m_iOxygenMode == 2 ? 220 : 200,
-				m_iOxygenMode == 2 ? 40 : 255, labelAlpha, false );
+				m_iOxygenMode == 3 ? 255 : ( m_iOxygenMode == 2 ? 255 : 120 ),
+				m_iOxygenMode == 3 ? 48 : ( m_iOxygenMode == 2 ? 220 : 200 ),
+				m_iOxygenMode == 3 ? 40 : ( m_iOxygenMode == 2 ? 40 : 255 ),
+				labelAlpha, false );
 		else
 			DrawConsoleString( labelX, labelY, label );
 	}

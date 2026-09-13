@@ -588,11 +588,22 @@ void DLLEXPORT HUD_StudioEvent( const struct mstudioevent_s *event, const struct
 	case 5004:
 		if( IsChainsawSoundEvent( event->options ) )
 			break;
-		// Tesla's hum is a continuous weapon-owned loop, independent of sequences.
 		if( entity->model &&
-			!stricmp( entity->model->name, "models/weapons/view/v_tesla.mdl" ) &&
-			!stricmp( event->options, "weapons/tesla/stunrifle_idleb.wav" ) )
-			break;
+			!stricmp( entity->model->name, "models/weapons/view/v_tesla.mdl" ) )
+		{
+			// Idle audio is owned by the held weapon, not by animation events.
+			if( !stricmp( event->options, "weapons/tesla/stunrifle_idleb.wav" ) ||
+				!stricmp( event->options, "weapons/tesla/stunrifle_hum_loop.wav" ) )
+				break;
+			// Preserve the model-authored reload timing while using the replacement sound.
+			if( !stricmp( event->options, "weapons/tesla/stunrifle_reloadb.wav" ) )
+			{
+				gEngfuncs.pfnPlaySoundByNameAtLocation(
+					"weapons/tesla/tesla-reload.wav", 1.0,
+					(float *)&entity->attachment[0] );
+				break;
+			}
+		}
 
 		gEngfuncs.pfnPlaySoundByNameAtLocation( (char *)event->options, 1.0, (float *)&entity->attachment[0] );
 		break;

@@ -76,6 +76,7 @@ TYPEDESCRIPTION	CBasePlayer::m_playerSaveData[] =
 	DEFINE_FIELD( CBasePlayer, m_iFlashBattery, FIELD_INTEGER ),
 	DEFINE_FIELD( CBasePlayer, m_flStamina, FIELD_FLOAT ),
 	DEFINE_FIELD( CBasePlayer, m_flStaminaRegenStart, FIELD_TIME ),
+	DEFINE_FIELD( CBasePlayer, m_flTeslaWaterDamageTime, FIELD_TIME ),
 	DEFINE_FIELD( CBasePlayer, m_fStaminaSprintLocked, FIELD_BOOLEAN ),
 	DEFINE_FIELD( CBasePlayer, m_flSprintCooldownEnd, FIELD_TIME ),
 	DEFINE_FIELD( CBasePlayer, m_iStaminaSaveVersion, FIELD_INTEGER ),
@@ -338,6 +339,10 @@ void CBasePlayer::SendWeaponAbilityUpdate( BOOL fForce )
 			kind = WEAPON_ABILITY_STEALTH;
 			active = ( weapon->pev->iuser1 & ROSTER_STATE_SNEAK ) != 0;
 			break;
+		case WEAPON_SCOUT:
+			kind = WEAPON_ABILITY_SIGHT;
+			active = ( weapon->pev->iuser1 & ROSTER_STATE_SIGHT ) != 0;
+			break;
 		}
 	}
 
@@ -430,6 +435,7 @@ void CBasePlayer::ResetStamina( void )
 {
 	m_flStamina = GetMaxStamina();
 	m_flStaminaRegenStart = 0.0f;
+	m_flTeslaWaterDamageTime = 0.0f;
 	m_fStaminaSprintLocked = FALSE;
 	m_flSprintCooldownEnd = 0.0f;
 	m_fWasSprinting = FALSE;
@@ -542,6 +548,15 @@ void CBasePlayer::UpdateStamina( void )
 	else
 		pev->iuser4 &= ~PM_PLAYER_STAMINA_SPRINT_LOCKED;
 
+	const BOOL fScoutSight = m_pActiveItem && m_pActiveItem->m_iId == WEAPON_SCOUT &&
+		( m_pActiveItem->pev->iuser1 & ROSTER_STATE_SIGHT );
+	if( fScoutSight )
+	{
+		const float flSightDrain = sv_scout_sight_drain_rate
+			? Q_max( 0.0f, sv_scout_sight_drain_rate->value ) : 0.0f;
+		ConsumeStamina( flSightDrain * Q_max( 0.0f, gpGlobals->frametime ), FALSE );
+	}
+
 	BOOL fSprinting = FALSE;
 	if( pev->waterlevel == 3 )
 	{
@@ -563,7 +578,7 @@ void CBasePlayer::UpdateStamina( void )
 			if( m_flStamina <= 0.0f )
 				fSprinting = FALSE;
 		}
-		else if( m_flStamina < flMaximum && gpGlobals->time >= m_flStaminaRegenStart )
+		else if( !fScoutSight && m_flStamina < flMaximum && gpGlobals->time >= m_flStaminaRegenStart )
 		{
 			m_flStamina = Q_min( flMaximum,
 				m_flStamina + Q_max( 0.0f, sv_stamina_regen_rate.value ) *
@@ -593,6 +608,24 @@ void CBasePlayer::UpdateStamina( void )
 		pev->iuser4 &= ~PM_PLAYER_STAMINA_JUMP_LOCKED;
 }
 
+void CBasePlayer::UpdateTeslaWaterDamage( void )
+{
+	const BOOL fTeslaSubmerged = IsAlive() && pev->waterlevel == 3 &&
+		m_pActiveItem && m_pActiveItem->m_iId == WEAPON_TESLA;
+	if( !fTeslaSubmerged )
+	{
+		m_flTeslaWaterDamageTime = 0.0f;
+		return;
+	}
+
+	if( m_flTeslaWaterDamageTime > gpGlobals->time )
+		return;
+
+	TakeDamage( VARS( eoNullEntity ), VARS( eoNullEntity ), 5.0f,
+		DMG_SHOCK | DMG_NEVERGIB );
+	m_flTeslaWaterDamageTime = gpGlobals->time + 0.5f;
+}
+
 void CBasePlayer::SendStaminaUpdate( BOOL fForce )
 {
 	if( !gmsgStamina )
@@ -602,8 +635,10 @@ void CBasePlayer::SendStaminaUpdate( BOOL fForce )
 	const int iCurrent = Q_max( 0, Q_min( iMaximum, (int)( m_flStamina + 0.5f ) ) );
 	const BOOL stealth = (pev->flags & FL_NOTARGET) &&
 		FStrEq( STRING( pev->viewmodel ), "models/weapons/view/v_knife_glass.mdl" );
-	// Oxygen takes priority underwater; stealth otherwise reuses the same bar.
-	const int iMode = pev->waterlevel == 3 ? 1 : (stealth ? 2 : 0);
+	const BOOL sight = m_pActiveItem && m_pActiveItem->m_iId == WEAPON_SCOUT &&
+		( m_pActiveItem->pev->iuser1 & ROSTER_STATE_SIGHT );
+	// Oxygen takes priority underwater; weapon abilities otherwise reuse the bar.
+	const int iMode = pev->waterlevel == 3 ? 1 : (stealth ? 2 : (sight ? 3 : 0));
 	const BOOL fCriticalChange =
 		m_iClientStaminaMax != iMaximum ||
 		m_iClientStaminaMode != iMode ||
@@ -697,7 +732,10 @@ static CBaseEntity *BuildInteractionState( CBasePlayer *player,
 		return NULL;
 
 	const float outlineRadius = Q_max( 0.0f, sv_interact_outline_radius->value );
-	const BOOL includeEnemies = sv_interact_outline_enemies.value > 0.0f;
+	const BOOL scoutSight = player->m_pActiveItem &&
+		player->m_pActiveItem->m_iId == WEAPON_SCOUT &&
+		( player->m_pActiveItem->pev->iuser1 & ROSTER_STATE_SIGHT );
+	const BOOL includeEnemies = scoutSight || sv_interact_outline_enemies.value > 0.0f;
 	const BOOL includeFriendlies = sv_interact_outline_friendlies.value > 0.0f;
 	const float actorRadius = includeEnemies || includeFriendlies
 		? Q_max( 0.0f, sv_interact_enemy_radius.value ) : 0.0f;
@@ -782,7 +820,7 @@ static CBaseEntity *BuildInteractionState( CBasePlayer *player,
 			distanceSquared <= outlineCandidateRange * outlineCandidateRange )
 		{
 			const BOOL outlineRequiresLineOfSight = outlineKind == INTERACTION_ENEMY
-				? sv_interact_enemy_require_los.value > 0.0f
+				? ( !scoutSight && sv_interact_enemy_require_los.value > 0.0f )
 				: outlineKind == INTERACTION_FRIENDLY
 					? sv_interact_friendly_require_los.value > 0.0f
 					: sv_interact_item_require_los.value > 0.0f;
@@ -2598,6 +2636,7 @@ void CBasePlayer::PreThink( void )
 
 	ItemPreFrame();
 	WaterMove();
+	UpdateTeslaWaterDamage();
 	if( m_pActiveItem && m_pActiveItem->IsReloading() )
 		pev->iuser4 |= PM_PLAYER_WEAPON_RELOADING;
 	else pev->iuser4 &= ~PM_PLAYER_WEAPON_RELOADING;

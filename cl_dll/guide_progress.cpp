@@ -2,6 +2,7 @@
 #include "cl_util.h"
 #include "parsemsg.h"
 #include "guide_progress.h"
+#include "ammohistory.h"
 
 namespace
 {
@@ -42,6 +43,7 @@ void UnlockGuideEntry( bool weapon, int index )
 	SetGuideMask( unlockedName, unlocked | bit );
 	SetGuideMask( newName, GuideMask( newName ) | bit );
 	gEngfuncs.Cvar_SetValue( noticeName, 1.0f );
+	gHR.ShowGuideUnlock( weapon );
 }
 
 int WeaponGuideIndex( int weaponId )
@@ -81,9 +83,11 @@ void GuideUnlockAll()
 	SetGuideMask( GUIDE_WEAPONS_UNLOCKED, ( 1u << GUIDE_WEAPON_COUNT ) - 1u );
 	SetGuideMask( GUIDE_WEAPONS_NEW, ( 1u << GUIDE_WEAPON_COUNT ) - 1u );
 	gEngfuncs.Cvar_SetValue( GUIDE_WEAPONS_NOTICE, 1.0f );
+	gHR.ShowGuideUnlock( true );
 	SetGuideMask( GUIDE_ENEMIES_UNLOCKED, ( 1u << GUIDE_ENEMY_COUNT ) - 1u );
 	SetGuideMask( GUIDE_ENEMIES_NEW, ( 1u << GUIDE_ENEMY_COUNT ) - 1u );
 	gEngfuncs.Cvar_SetValue( GUIDE_ENEMIES_NOTICE, 1.0f );
+	gHR.ShowGuideUnlock( false );
 	ConsolePrint( "Weapon Guide and Bestiary entries unlocked.\n" );
 }
 
@@ -116,4 +120,3 @@ void GuideProgress_UnlockWeapon( int weaponId )
 {
 	UnlockGuideEntry( true, WeaponGuideIndex( weaponId ) );
 }
-

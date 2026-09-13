@@ -137,9 +137,11 @@ private:
 	HudV6ToastQueue m_ToastQueue;
 	int m_iSaveZombieFrames[SAVE_ZOMBIE_FRAME_COUNT];
 	float m_flSaveZombieStartTime;
+	int m_iToastSprites[HUD_V6_TOAST_ICON_COUNT];
 
-	void AddLine( const char *text, float createTime );
-	void AddWrappedText( const char *text, bool uppercase = true );
+	void AddLine( const char *text, float createTime, HudV6ToastIcon icon );
+	void AddWrappedText( const char *text, HudV6ToastIcon icon,
+		bool uppercase = true );
 	void ExpireLines( float time );
 	void StartSaveZombie();
 	void DrawSaveZombie( float time );
@@ -150,6 +152,8 @@ public:
 		for( int i = 0; i < SAVE_ZOMBIE_FRAME_COUNT; ++i )
 			m_iSaveZombieFrames[i] = -1;
 		m_flSaveZombieStartTime = -1.0f;
+		for( int i = 0; i < HUD_V6_TOAST_ICON_COUNT; ++i )
+			m_iToastSprites[i] = -1;
 		iHistoryGap = 0;
 		iCurrentHistorySlot = 0;
 	}
@@ -173,6 +177,7 @@ public:
 
 	void AddToHistory( int iType, int iId, int iCount = 0 );
 	void AddToHistory( int iType, const char *szName, int iCount = 0 );
+	void ShowGuideUnlock( bool weapon );
 	void ShowSaveFeedback();
 
 	void CheckClearHistory( void );

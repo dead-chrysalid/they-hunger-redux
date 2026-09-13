@@ -69,6 +69,8 @@ cvar_t sv_stamina_sprint_resume_fraction = { "sv_stamina_sprint_resume_fraction"
 cvar_t sv_stamina_sprint_cooldown = { "sv_stamina_sprint_cooldown", "0.35", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_stamina_jump_cost = { "sv_stamina_jump_cost", "200", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_stamina_underwater_seconds = { "sv_stamina_underwater_seconds", "30", FCVAR_SERVER | FCVAR_ARCHIVE };
+static cvar_t sv_scout_sight_drain_rate_storage = { "sv_scout_sight_drain_rate", "100", FCVAR_SERVER | FCVAR_ARCHIVE };
+cvar_t *sv_scout_sight_drain_rate = &sv_scout_sight_drain_rate_storage;
 cvar_t sv_adrenaline_blue_intensity = { "sv_adrenaline_blue_intensity", "15", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_interact_enabled = { "sv_interact_enabled", "1", FCVAR_SERVER | FCVAR_ARCHIVE };
 static cvar_t sv_interact_pickups_require_use_storage = { "sv_interact_pickups_require_use", "1", FCVAR_SERVER | FCVAR_ARCHIVE };
@@ -606,6 +608,10 @@ void GameDLLInit( void )
 	CVAR_REGISTER( &sv_stamina_sprint_cooldown );
 	CVAR_REGISTER( &sv_stamina_jump_cost );
 	CVAR_REGISTER( &sv_stamina_underwater_seconds );
+	if( cvar_t *existing = CVAR_GET_POINTER( sv_scout_sight_drain_rate_storage.name ) )
+		sv_scout_sight_drain_rate = existing;
+	else
+		CVAR_REGISTER( &sv_scout_sight_drain_rate_storage );
 	CVAR_REGISTER( &sv_adrenaline_blue_intensity );
 	CVAR_REGISTER( &sv_interact_enabled );
 	if( cvar_t *existing = CVAR_GET_POINTER( sv_interact_pickups_require_use_storage.name ))

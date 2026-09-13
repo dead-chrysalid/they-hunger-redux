@@ -19,6 +19,7 @@
 #include "../game_shared/boss_health_shared.h"
 
 #define DMG_IMAGE_LIFE		2	// seconds that image is up
+#define HUD_WEAPON_ABILITY_COUNT 4
 
 #define DMG_IMAGE_POISON	0
 #define DMG_IMAGE_ACID		1
@@ -158,11 +159,12 @@ private:
 	int m_iPreviousQuickItem;
 	float m_flQuickItemTransitionStart;
 	bool m_bQuickItemStateReceived;
-	int m_HUD_weaponAbilities[3][2];
+	int m_HUD_weaponAbilities[HUD_WEAPON_ABILITY_COUNT][2];
 	int m_iWeaponAbilityKind;
 	bool m_bWeaponAbilityActive;
 	float m_flStealthChromaticIntensity;
 	void SetStealthChromaticIntensity( float intensity );
+	void SetVisionSelectiveColorActive( bool active );
 	void SelectQuickItem( int item, bool animate );
 	int NextOwnedQuickItem( int current ) const;
 	int m_HUD_hazards[NUM_DMG_TYPES];

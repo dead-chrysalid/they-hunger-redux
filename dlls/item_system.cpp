@@ -15,6 +15,8 @@
 #include "shake.h"
 #include "studio.h"
 
+extern int gmsgItemPickup;
+
 namespace
 {
 float g_flAdrenalineDuration = 2.160f;
@@ -145,6 +147,17 @@ void SendQuickItemAnimation( CBasePlayer *player, int animation )
 	MESSAGE_END();
 }
 
+const char *QuickItemPickupName( int item )
+{
+	switch( item )
+	{
+	case QUICK_ITEM_ADRENALINE: return "item_adrenaline";
+	case QUICK_ITEM_GRENADE: return "item_grenade";
+	case QUICK_ITEM_EVIL_RAT: return "item_evilrat";
+	default: return NULL;
+	}
+}
+
 int NextOwnedQuickItem( CBasePlayer *player, int current )
 {
 	if( !player )
@@ -260,6 +273,13 @@ BOOL CBasePlayer::GiveQuickItem( int item, int count )
 		m_rgQuickItems[m_iSelectedQuickItem] <= 0 )
 		m_iSelectedQuickItem = item;
 	SendQuickItemUpdate( TRUE );
+	const char *pickupName = QuickItemPickupName( item );
+	if( gmsgItemPickup && pickupName )
+	{
+		MESSAGE_BEGIN( MSG_ONE, gmsgItemPickup, NULL, pev );
+			WRITE_STRING( pickupName );
+		MESSAGE_END();
+	}
 	return TRUE;
 }
 

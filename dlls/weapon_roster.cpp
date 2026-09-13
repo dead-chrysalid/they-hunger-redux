@@ -12,6 +12,7 @@
 #include "weapons.h"
 #include "player.h"
 #include "gamerules.h"
+#include "game.h"
 #include "melee_impact_shared.h"
 
 #include <string.h>
@@ -90,7 +91,7 @@ static const RosterWeaponDef g_Roster[] =
 		"models/weapons/view/v_beretta.mdl", "models/weapons/world/w_beretta.mdl", "models/weapons/player/p_9mmhandgun.mdl",
 		"weapons/beretta/usp_unsil-1.wav", "weapons/beretta/usp1.wav", "weapons/beretta/magin.wav", 0, 1, 1, 13, 2, 1.75f, 3, 11, 10, 12, -1, -1, 4, 9 },
 	{ "weapon_deagle", WEAPON_DEAGLE, 1, 1, ROSTER_GUN, ".50 ACTION EXPRESS", 35, 7, 7, 18,
-		20, 0.42f, 1, 0.012f, BULLET_PLAYER_357,
+		40, 0.42f, 1, 0.012f, BULLET_PLAYER_357,
 		"models/weapons/view/v_deagle.mdl", "models/weapons/world/w_deagle.mdl", "models/weapons/player/p_taurus.mdl",
 		"weapons/deagle/deagle-1.wav", NULL, "weapons/deagle/de_clipin.wav", 0, 1, 1, 5, 3, 2.25f, 4, 7, 8, 9, 14, 2, -1, -1 },
 	{ "weapon_uzi", WEAPON_UZI, 1, 2, ROSTER_GUN, "9MM", 150, 30, 30, 16,
@@ -120,13 +121,13 @@ static const RosterWeaponDef g_Roster[] =
 		"weapons/g3/G3SG1-1.wav", NULL, "weapons/g3/MagIn.wav", 0, 1, 2, 3, 10, 2.6f, 11, 4, 5, 6, -1, -1, -1, -1 },
 
 	{ "weapon_scout", WEAPON_SCOUT, 3, 0, ROSTER_GUN, "BOLT", 30, 5, 5, 18,
-		28, 0.85f, 1, 0.006f, BULLET_PLAYER_357,
+		28, 1.2f, 1, 0.006f, BULLET_PLAYER_357,
 		"models/weapons/view/v_scout.mdl", "models/weapons/world/w_crossbow.mdl", "models/weapons/player/p_sniper.mdl",
 		"weapons/scout/scout_fire-1.wav", NULL, "weapons/scout/xbow_clipin.wav", 0, 1, 1, 3, 18, 1.35f, 20, 5, 6, 7, 11, 2, -1, -1 },
-	{ "weapon_tesla", WEAPON_TESLA, 3, 1, ROSTER_TESLA, "BATTERY", 48, 6, 4, 23,
-		24, 0.56f, 1, 0.008f, BULLET_PLAYER_357,
+	{ "weapon_tesla", WEAPON_TESLA, 3, 1, ROSTER_TESLA, "BATTERY", 48, 8, 4, 23,
+		30, 0.45f, 1, 0.008f, BULLET_PLAYER_357,
 		"models/weapons/view/v_tesla.mdl", "models/weapons/world/w_tesla.mdl", "models/weapons/player/p_hkg36.mdl",
-		"weapons/tesla/stunrifle_shoota.wav", NULL, NULL, 0, 1, 1, -1, 2, 2.4f, 3, -1, -1, -1, -1, -1, -1, -1 },
+		"weapons/tesla/tesla-shoot.wav", NULL, NULL, 0, 1, 1, -1, 2, 2.4f, 3, -1, -1, -1, -1, -1, -1, -1 },
 	{ "weapon_m60", WEAPON_M60, 3, 2, ROSTER_GUN, "5.56 X 45MM", 180, 100, 50, 26,
 		12, 0.09f, 1, 0.016f, BULLET_PLAYER_MP5,
 		"models/weapons/view/v_m60.mdl", "models/weapons/world/w_m60.mdl", "models/weapons/player/p_9mmar.mdl",
@@ -272,7 +273,10 @@ BOOL IsAttackFromBehind( CBasePlayer *player, CBaseEntity *target )
 	return DotProduct( gpGlobals->v_forward, toAttacker ) < -0.35f;
 }
 
-const char *const TESLA_HUM_SOUND = "weapons/tesla/stunrifle_hum_loop.wav";
+const char *const ABILITY_ACTIVATE_SOUND = "common/ability_activate.wav";
+const char *const TESLA_IDLE_SOUND = "weapons/tesla/tesla-idle.wav";
+const char *const TESLA_RELOAD_SOUND = "weapons/tesla/tesla-reload.wav";
+const float TESLA_IDLE_RESTART_TIME = 14.0f;
 }
 
 class CRosterBolt : public CBaseEntity
@@ -396,8 +400,11 @@ private:
 	void ToggleLaser( const RosterWeaponDef& def );
 	void ToggleSneak( const RosterWeaponDef& def );
 	void CancelSneak( const RosterWeaponDef& def );
+	void ToggleSight( const RosterWeaponDef& def );
+	void CancelSight( const RosterWeaponDef& def );
 	void SendLaserState( BOOL active );
 	EHANDLE m_hLaserSpot;
+	float m_flNextTeslaIdleSound;
 	BOOL IsReloading( void ) const { return CBasePlayerWeapon::IsReloading() ||
 		(m_iId == WEAPON_MOSSBERG && m_pPlayer && m_pPlayer->pev->weaponanim == 12 && m_flTimeWeaponIdle > UTIL_WeaponTimeBase()); }
 	void FireGun( const RosterWeaponDef& def );
@@ -477,7 +484,10 @@ void CWeaponRoster::Precache( void )
 	if( def->silencedSound ) PRECACHE_SOUND( (char *)def->silencedSound );
 	if( def->reloadSound ) PRECACHE_SOUND( (char *)def->reloadSound );
 	if( def->id == WEAPON_KNIFE )
+	{
 		PRECACHE_MODEL( "models/weapons/view/v_knife_glass.mdl" );
+		PRECACHE_SOUND( (char *)ABILITY_ACTIVATE_SOUND );
+	}
 	if( def->id == WEAPON_BERETTA )
 	{
 		PRECACHE_SOUND( "weapons/beretta/silencer_on.wav" );
@@ -501,12 +511,17 @@ void CWeaponRoster::Precache( void )
 	if( def->kind == ROSTER_TESLA )
 	{
 		PRECACHE_MODEL( "sprites/lgtning.spr" );
-		PRECACHE_SOUND( (char *)TESLA_HUM_SOUND );
+		PRECACHE_SOUND( (char *)TESLA_IDLE_SOUND );
+		PRECACHE_SOUND( (char *)TESLA_RELOAD_SOUND );
+		PRECACHE_SOUND( "debris/zap4.wav" );
 	}
 	if( def->id == WEAPON_FIVESEVEN )
 		PRECACHE_MODEL( "sprites/laserdot.spr" );
 	if( def->id == WEAPON_SCOUT )
+	{
 		UTIL_PrecacheOther( "roster_bolt" );
+		PRECACHE_SOUND( (char *)ABILITY_ACTIVATE_SOUND );
+	}
 }
 
 int CWeaponRoster::GetItemInfo( ItemInfo *p )
@@ -748,6 +763,7 @@ BOOL CWeaponRoster::Deploy( void )
 	SetState( ROSTER_STATE_SPRINT, FALSE );
 	SetState( ROSTER_STATE_CHAINSAW_ATTACK, FALSE );
 	if( def->id == WEAPON_KNIFE ) CancelSneak( *def );
+	if( def->id == WEAPON_SCOUT ) CancelSight( *def );
 	const int drawAnimation = CurrentDrawAnim( *def );
 	const BOOL deployed = DefaultDeploy( def->viewModel, def->playerModel, drawAnimation,
 		def->kind == ROSTER_MELEE ? "crowbar" : "mp5" );
@@ -755,8 +771,9 @@ BOOL CWeaponRoster::Deploy( void )
 	{
 		if( def->kind == ROSTER_TESLA )
 		{
-			STOP_SOUND( m_pPlayer->edict(), CHAN_STATIC, TESLA_HUM_SOUND );
-			EMIT_SOUND( m_pPlayer->edict(), CHAN_STATIC, TESLA_HUM_SOUND, 1.0f, ATTN_NORM );
+			STOP_SOUND( m_pPlayer->edict(), CHAN_STATIC, TESLA_IDLE_SOUND );
+			EMIT_SOUND( m_pPlayer->edict(), CHAN_STATIC, TESLA_IDLE_SOUND, 1.0f, ATTN_NORM );
+			m_flNextTeslaIdleSound = gpGlobals->time + TESLA_IDLE_RESTART_TIME;
 		}
 		const float duration = RosterAnimationDuration( def->id, drawAnimation );
 		const float drawLock = Q_min( duration, 0.15f );
@@ -774,11 +791,15 @@ void CWeaponRoster::Holster( int skiplocal )
 	if( def )
 	{
 		if( def->kind == ROSTER_TESLA && m_pPlayer )
-			STOP_SOUND( m_pPlayer->edict(), CHAN_STATIC, TESLA_HUM_SOUND );
+		{
+			STOP_SOUND( m_pPlayer->edict(), CHAN_STATIC, TESLA_IDLE_SOUND );
+			m_flNextTeslaIdleSound = 0.0f;
+		}
 		EndADS( *def, FALSE );
 		SetState( ROSTER_STATE_SPRINT, FALSE );
 		SetState( ROSTER_STATE_CHAINSAW_ATTACK, FALSE );
 		if( def->id == WEAPON_KNIFE ) CancelSneak( *def );
+		if( def->id == WEAPON_SCOUT ) CancelSight( *def );
 		if( def->id == WEAPON_M60 && m_pPlayer ) m_pPlayer->pev->maxspeed = 0;
 	}
 	m_fInReload = FALSE;
@@ -797,6 +818,7 @@ void CWeaponRoster::PrepareQuickItemUse( void )
 	if( !def ) return;
 	EndADS( *def, FALSE );
 	if( def->id == WEAPON_KNIFE ) CancelSneak( *def );
+	if( def->id == WEAPON_SCOUT ) CancelSight( *def );
 	// This is not a holster/deploy: only restore a valid unscoped idle pose.
 	SendWeaponAnim( CurrentIdleAnim( *def ) );
 }
@@ -868,6 +890,7 @@ void CWeaponRoster::ToggleSneak( const RosterWeaponDef& def )
 	SetState( ROSTER_STATE_SNEAK, enable );
 	if( enable )
 	{
+		EMIT_SOUND( m_pPlayer->edict(), CHAN_ITEM, ABILITY_ACTIVATE_SOUND, 1.0f, ATTN_NORM );
 		m_pPlayer->pev->flags |= FL_NOTARGET;
 		m_pPlayer->pev->viewmodel = MAKE_STRING( "models/weapons/view/v_knife_glass.mdl" );
 	}
@@ -890,6 +913,29 @@ void CWeaponRoster::CancelSneak( const RosterWeaponDef& def )
 		m_pPlayer->pev->viewmodel = MAKE_STRING( def.viewModel );
 	}
 	m_pPlayer->SendStaminaUpdate( TRUE );
+}
+
+void CWeaponRoster::ToggleSight( const RosterWeaponDef& def )
+{
+	if( !m_pPlayer || def.id != WEAPON_SCOUT ) return;
+	const BOOL enable = !IsStateSet( ROSTER_STATE_SIGHT );
+	if( enable && m_pPlayer->GetStamina() <= 0.0f ) return;
+	SetState( ROSTER_STATE_SIGHT, enable );
+	if( enable )
+		EMIT_SOUND( m_pPlayer->edict(), CHAN_ITEM, ABILITY_ACTIVATE_SOUND, 1.0f, ATTN_NORM );
+	m_flNextSecondaryAttack = UTIL_WeaponTimeBase() + 0.25f;
+	m_pPlayer->SendStaminaUpdate( TRUE );
+	m_pPlayer->SendWeaponAbilityUpdate( TRUE );
+	m_pPlayer->UpdateInteractionCandidates( TRUE );
+}
+
+void CWeaponRoster::CancelSight( const RosterWeaponDef& def )
+{
+	if( !m_pPlayer || def.id != WEAPON_SCOUT || !IsStateSet( ROSTER_STATE_SIGHT ) ) return;
+	SetState( ROSTER_STATE_SIGHT, FALSE );
+	m_pPlayer->SendStaminaUpdate( TRUE );
+	m_pPlayer->SendWeaponAbilityUpdate( TRUE );
+	m_pPlayer->UpdateInteractionCandidates( TRUE );
 }
 
 void CWeaponRoster::PrimaryAttack( void )
@@ -1195,10 +1241,18 @@ void CWeaponRoster::ItemPostFrame( void )
 	const RosterWeaponDef *def = Definition();
 	if( !def || !m_pPlayer ) return;
 	if( def->id == WEAPON_M60 ) m_pPlayer->pev->maxspeed = 147.0f;
+	if( def->kind == ROSTER_TESLA && gpGlobals->time >= m_flNextTeslaIdleSound )
+	{
+		EMIT_SOUND( m_pPlayer->edict(), CHAN_STATIC, TESLA_IDLE_SOUND, 1.0f, ATTN_NORM );
+		m_flNextTeslaIdleSound = gpGlobals->time + TESLA_IDLE_RESTART_TIME;
+	}
 
 	const BOOL sprinting = m_pPlayer->m_fWasSprinting && !IsReloading();
 	if( def->id == WEAPON_FIVESEVEN )
 		SendLaserState( IsStateSet( ROSTER_STATE_LASER ) && !sprinting && !IsReloading() && !IsStateSet( ROSTER_STATE_ADS ) );
+	if( def->id == WEAPON_SCOUT && IsStateSet( ROSTER_STATE_SIGHT ) &&
+		m_pPlayer->GetStamina() <= 0.0f )
+		CancelSight( *def );
 	if( sprinting )
 	{
 		if( !IsStateSet( ROSTER_STATE_SPRINT ) )
@@ -1225,6 +1279,7 @@ void CWeaponRoster::ItemPostFrame( void )
 		if( def->id == WEAPON_KNIFE ) ToggleSneak( *def );
 		else if( def->id == WEAPON_BERETTA || def->id == WEAPON_M4A1 ) ToggleSilencer( *def );
 		else if( def->id == WEAPON_FIVESEVEN ) ToggleLaser( *def );
+		else if( def->id == WEAPON_SCOUT ) ToggleSight( *def );
 	}
 
 	if( IsStateSet( ROSTER_STATE_ADS ) && !( m_pPlayer->pev->button & IN_ATTACK2 ) ) EndADS( *def, TRUE );
@@ -1233,8 +1288,6 @@ void CWeaponRoster::ItemPostFrame( void )
 		m_pPlayer->ConsumeStamina( 100.0f * Q_max( gpGlobals->frametime, 0.0f ), FALSE );
 		if( m_pPlayer->GetStamina() <= 0.0f ) CancelSneak( *def );
 	}
-
-
 	if( def->id == WEAPON_MOSSBERG && m_fInSpecialReload != 0 &&
 		( m_pPlayer->pev->button & ( IN_ATTACK | IN_ATTACK2 ) ) )
 	{
