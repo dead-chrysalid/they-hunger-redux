@@ -318,6 +318,15 @@ typedef enum RgMeshPrimitiveFlagBits
 	// Draw after full-frame post effects. This keeps active UI sharp while the
 	// world, HUD, and obscured menu layers can be blurred underneath it.
 	RG_MESH_PRIMITIVE_UI_OVERLAY                    = 2097152,
+	// A 3D primitive composited with UI. Unlike ordinary flat UI, it needs a
+	// private depth test/write pass so its triangles preserve model occlusion.
+	RG_MESH_PRIMITIVE_UI_3D                         = 4194304,
+	// A narrowly authored first-person effect card that sits just beneath its
+	// opaque housing and needs a small depth tolerance in the private 3D pass.
+	RG_MESH_PRIMITIVE_DEPTH_PULL_FORWARD            = 8388608,
+	// Populate a non-world raster depth target without touching its color. Used
+	// to let separately composited effects occlude against ray-traced geometry.
+	RG_MESH_PRIMITIVE_RASTER_DEPTH_ONLY              = 16777216,
 } RgMeshPrimitiveFlagBits;
 typedef uint32_t RgMeshPrimitiveFlags;
 
@@ -778,6 +787,8 @@ typedef struct RgPostEffectInverseBlackAndWhite
     RgBool32    isActive;
     float       transitionDurationIn;
     float       transitionDurationOut;
+    // Keep saturated red hues while desaturating the rest of the image.
+    RgBool32    preserveRed;
 } RgPostEffectInverseBlackAndWhite;
 
 typedef struct RgPostEffectHueShift

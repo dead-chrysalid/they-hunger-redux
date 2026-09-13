@@ -197,7 +197,9 @@ struct EffectFilmLook final : public EffectSimple< EffectFilmLook_PushConst >
 
 
 struct EffectInverseBW_PushConst
-{};
+{
+    uint32_t preserveRed;
+};
 
 struct EffectInverseBW final : public EffectSimple<EffectInverseBW_PushConst>
 {
@@ -209,7 +211,8 @@ struct EffectInverseBW final : public EffectSimple<EffectInverseBW_PushConst>
         {
             return SetupNull();
         }
-        
+
+        GetPush().preserveRed = params->preserveRed;
         return EffectSimple::Setup(args, params->isActive, params->transitionDurationIn, params->transitionDurationOut);
     }
 };

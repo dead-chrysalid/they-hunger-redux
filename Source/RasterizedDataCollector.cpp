@@ -110,6 +110,8 @@ namespace
         PipelineStateFlags r = 0;
 		const bool interactionOutline =
 			( info.flags & RG_MESH_PRIMITIVE_INTERACTION_OUTLINE ) != 0;
+		const bool depthOnly =
+			( info.flags & RG_MESH_PRIMITIVE_RASTER_DEPTH_ONLY ) != 0;
 
         if( info.flags & RG_MESH_PRIMITIVE_ALPHA_TESTED )
         {
@@ -123,6 +125,13 @@ namespace
 			if( info.flags & RG_MESH_PRIMITIVE_INTERACTION_OUTLINE_OCCLUDED )
 				r = r | PipelineStateFlagBits::DEPTH_TEST;
 			return r;
+		}
+
+		if( depthOnly )
+		{
+			return r | PipelineStateFlagBits::DEPTH_TEST |
+				PipelineStateFlagBits::DEPTH_WRITE |
+				PipelineStateFlagBits::DEPTH_ONLY;
 		}
 
         if( info.flags & RG_MESH_PRIMITIVE_TRANSLUCENT )
@@ -139,15 +148,26 @@ namespace
         if( info.emissive > std::numeric_limits< float >::epsilon() )
         {
             r = r | PipelineStateFlagBits::ADDITIVE;
+
+			if( info.flags & RG_MESH_PRIMITIVE_DEPTH_PULL_FORWARD )
+			{
+				r = r | PipelineStateFlagBits::DEPTH_PULL_FORWARD;
+			}
         }
 
-		// Allow depth test for world / sky geometry.
-		if( rasterType != GeometryRasterType::SWAPCHAIN )
+		// Flat swapchain UI intentionally ignores depth. Model previews share the
+		// sharp UI layer but still need normal triangle occlusion.
+		if( rasterType != GeometryRasterType::SWAPCHAIN ||
+			( info.flags & RG_MESH_PRIMITIVE_UI_3D ) )
         {
             r = r | PipelineStateFlagBits::DEPTH_TEST;
 
-            // depth write if not semi-transparent
-            if( !( r & PipelineStateFlagBits::TRANSLUCENT ) )
+            // Blended geometry must test against the established scene depth,
+            // but never populate it. In particular, the transparent portion of
+            // an additive effect card is still a triangle fragment; writing its
+            // depth would hide the remaining layered cards drawn afterward.
+            if( !( r & PipelineStateFlagBits::TRANSLUCENT ) &&
+                !( r & PipelineStateFlagBits::ADDITIVE ) )
             {
                 r = r | PipelineStateFlagBits::DEPTH_WRITE;
             }

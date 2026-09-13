@@ -55,12 +55,17 @@ vec4 baseColor()
 
 void main()
 {
-    vec4 ldrColor = baseColor() * getTextureSample( rasterizerFragInfo.textureIndex, vertTexCoord );
+    vec4 textureSample = getTextureSample( rasterizerFragInfo.textureIndex, vertTexCoord );
+    vec4 ldrColor = baseColor() * textureSample;
+    bool selfLit = rasterizerFragInfo.emissiveMult > 0.0;
 
     outReactivity = 0.9 * ldrColor.a;
     outColor      = ldrColor;
 
-    if( !classicShading( ivec2( gl_FragCoord ) ) )
+    // Additive effect cards are authored as self-lit color. Their vertex color
+    // and texture already define their contribution, so applying dark-scene
+    // illumination here makes them disappear despite valid RGB and alpha.
+    if( !selfLit && !classicShading( ivec2( gl_FragCoord ) ) )
     {
 #if !SHIPPING_HACK
         if( globalUniform.illumVolumeEnable != 0 )

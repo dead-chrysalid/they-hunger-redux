@@ -20,11 +20,28 @@
 
 #version 460
 
+struct EffectInverseBW_PushConst
+{
+    uint preserveRed;
+};
+
+#define EFFECT_PUSH_CONST_T EffectInverseBW_PushConst
 #include "EfSimple.inl"
 
 float getBW(vec3 color)
 {
     return max(max(color.r, color.g), color.b);
+}
+
+float getRedWeight(vec3 color)
+{
+    const float maximum = max(max(color.r, color.g), color.b);
+    const float minimum = min(min(color.r, color.g), color.b);
+    const float chroma = maximum - minimum;
+    const float saturation = chroma / max(maximum, 1e-5);
+    const float redDominance = color.r - max(color.g, color.b);
+    const float hueRed = smoothstep(0.0, 0.14, redDominance);
+    return hueRed * smoothstep(0.18, 0.42, saturation);
 }
 
 void main()
@@ -37,6 +54,14 @@ void main()
     }
 
     vec3 color = effect_loadFromSource(pix);
+
+    if(push.custom.preserveRed != 0)
+    {
+        const float luminance = dot(color, vec3(0.2126, 0.7152, 0.0722));
+        const vec3 selectiveColor = mix(vec3(luminance), color, getRedWeight(color));
+        effect_storeToTarget(mix(color, selectiveColor, getProgress()), pix);
+        return;
+    }
 
     // sample albedo, so dark places will be visible too
     const ivec2 rendPix = ivec2(effect_getFramebufUV(pix) * vec2(globalUniform.renderWidth, globalUniform.renderHeight));
