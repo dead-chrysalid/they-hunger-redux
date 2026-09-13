@@ -253,7 +253,7 @@ void CEinarCyberFranklin::Spawn()
 	pev->movetype = MOVETYPE_STEP;
 	m_bloodColor = BLOOD_COLOR_RED;
 	pev->effects = 0;
-	pev->health = gSkillData.agruntHealth * 6;
+	pev->health = GetSkillCvar( "sk_th_cyberfranklin_health" );
 	m_flFieldOfView = -1.0;// indicates the width of this monster's forward view cone ( as a dotproduct result )
 	m_MonsterState = MONSTERSTATE_NONE;
 	m_afCapability = 0;

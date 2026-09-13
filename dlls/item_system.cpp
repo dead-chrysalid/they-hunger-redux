@@ -15,6 +15,8 @@
 #include "shake.h"
 #include "studio.h"
 
+extern int gmsgItemPickup;
+
 namespace
 {
 float g_flAdrenalineDuration = 2.160f;
@@ -113,7 +115,7 @@ void ApplyQuickItemEffect( CBasePlayer *player, int item )
 {
 	if( item == QUICK_ITEM_ADRENALINE )
 	{
-		player->TakeHealth( 35, DMG_GENERIC );
+		player->TakeHealth( 30, DMG_GENERIC );
 		float flIntensity = sv_adrenaline_blue_intensity.value;
 		if( flIntensity < 0.0f ) flIntensity = 0.0f;
 		if( flIntensity > 255.0f ) flIntensity = 255.0f;
@@ -144,6 +146,30 @@ void SendQuickItemAnimation( CBasePlayer *player, int animation )
 		WRITE_BYTE( 0 );
 	MESSAGE_END();
 }
+
+const char *QuickItemPickupName( int item )
+{
+	switch( item )
+	{
+	case QUICK_ITEM_ADRENALINE: return "item_adrenaline";
+	case QUICK_ITEM_GRENADE: return "item_grenade";
+	case QUICK_ITEM_EVIL_RAT: return "item_evilrat";
+	default: return NULL;
+	}
+}
+
+int NextOwnedQuickItem( CBasePlayer *player, int current )
+{
+	if( !player )
+		return -1;
+	for( int offset = 1; offset <= QUICK_ITEM_COUNT; ++offset )
+	{
+		const int item = ( current + offset + QUICK_ITEM_COUNT ) % QUICK_ITEM_COUNT;
+		if( player->m_rgQuickItems[item] > 0 )
+			return item;
+	}
+	return -1;
+}
 }
 
 class CQuickItemPickup : public CBasePlayerAmmo
@@ -152,6 +178,7 @@ public:
 	void Spawn( void );
 	void Precache( void );
 	BOOL AddAmmo( CBaseEntity *other );
+	int InteractionKind( CBasePlayer *pPlayer );
 
 private:
 	int ItemType( void ) const;
@@ -224,6 +251,16 @@ BOOL CQuickItemPickup::AddAmmo( CBaseEntity *other )
 	return ( (CBasePlayer *)other )->GiveQuickItem( ItemType(), 1 );
 }
 
+int CQuickItemPickup::InteractionKind( CBasePlayer *pPlayer )
+{
+	(void)pPlayer;
+	if( pev->effects & EF_NODRAW )
+		return INTERACTION_NONE;
+	return ItemType() == QUICK_ITEM_ADRENALINE
+		? INTERACTION_MEDKIT
+		: INTERACTION_ITEM;
+}
+
 BOOL CBasePlayer::GiveQuickItem( int item, int count )
 {
 	if( item < 0 || item >= QUICK_ITEM_COUNT || count <= 0 )
@@ -232,7 +269,17 @@ BOOL CBasePlayer::GiveQuickItem( int item, int count )
 	m_rgQuickItems[item] = Q_min( QuickItemLimit( item ), oldCount + count );
 	if( m_rgQuickItems[item] == oldCount )
 		return FALSE;
+	if( m_iSelectedQuickItem < 0 || m_iSelectedQuickItem >= QUICK_ITEM_COUNT ||
+		m_rgQuickItems[m_iSelectedQuickItem] <= 0 )
+		m_iSelectedQuickItem = item;
 	SendQuickItemUpdate( TRUE );
+	const char *pickupName = QuickItemPickupName( item );
+	if( gmsgItemPickup && pickupName )
+	{
+		MESSAGE_BEGIN( MSG_ONE, gmsgItemPickup, NULL, pev );
+			WRITE_STRING( pickupName );
+		MESSAGE_END();
+	}
 	return TRUE;
 }
 
@@ -243,7 +290,9 @@ void CBasePlayer::CycleQuickItem( void )
 		SendQuickItemUpdate( TRUE );
 		return;
 	}
-	m_iSelectedQuickItem = ( m_iSelectedQuickItem + 1 ) % QUICK_ITEM_COUNT;
+	const int nextItem = NextOwnedQuickItem( this, m_iSelectedQuickItem );
+	if( nextItem >= 0 )
+		m_iSelectedQuickItem = nextItem;
 	SendQuickItemUpdate( TRUE );
 }
 
@@ -299,7 +348,33 @@ void CBasePlayer::UpdateQuickItem( void )
 			ApplyQuickItemEffect( this, item );
 		}
 	}
-	if( m_flQuickItemEnd <= 0.0f || gpGlobals->time < m_flQuickItemEnd )
+
+	// A weapon switch may deploy a new viewmodel while the quick-item animation
+	// is still running. In that case the new weapon already owns the visual state;
+	// discard the cached restore instead of writing the previous weapon over it.
+	if( m_flQuickItemEnd > 0.0f )
+	{
+		const char *quickItemViewModel = QuickItemViewModel( m_iSelectedQuickItem );
+		if( !quickItemViewModel || !pev->viewmodel ||
+			!FStrEq( STRING( pev->viewmodel ), quickItemViewModel ) )
+		{
+			m_flQuickItemEnd = 0.0f;
+			m_iszQuickItemRestoreViewmodel = 0;
+			m_iszQuickItemRestoreWeaponmodel = 0;
+			m_iQuickItemRestoreAnim = 0;
+		}
+	}
+	if( m_flQuickItemEnd <= 0.0f )
+	{
+		if( m_iSelectedQuickItem < 0 || m_iSelectedQuickItem >= QUICK_ITEM_COUNT ||
+			m_rgQuickItems[m_iSelectedQuickItem] <= 0 )
+		{
+			m_iSelectedQuickItem = NextOwnedQuickItem( this, m_iSelectedQuickItem );
+			SendQuickItemUpdate( TRUE );
+		}
+		return;
+	}
+	if( gpGlobals->time < m_flQuickItemEnd )
 		return;
 
 	m_flQuickItemEnd = 0.0f;
@@ -308,6 +383,11 @@ void CBasePlayer::UpdateQuickItem( void )
 	SendQuickItemAnimation( this, m_iQuickItemRestoreAnim );
 	m_iszQuickItemRestoreViewmodel = 0;
 	m_iszQuickItemRestoreWeaponmodel = 0;
+	m_iQuickItemRestoreAnim = 0;
+	if( m_iSelectedQuickItem < 0 || m_iSelectedQuickItem >= QUICK_ITEM_COUNT ||
+		m_rgQuickItems[m_iSelectedQuickItem] <= 0 )
+		m_iSelectedQuickItem = NextOwnedQuickItem( this, m_iSelectedQuickItem );
+	SendQuickItemUpdate( TRUE );
 }
 
 void CBasePlayer::SendQuickItemUpdate( BOOL force )

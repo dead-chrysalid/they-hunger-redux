@@ -19,6 +19,7 @@
 #include "../game_shared/boss_health_shared.h"
 
 #define DMG_IMAGE_LIFE		2	// seconds that image is up
+#define HUD_WEAPON_ABILITY_COUNT 4
 
 #define DMG_IMAGE_POISON	0
 #define DMG_IMAGE_ACID		1
@@ -124,12 +125,14 @@ public:
 	virtual int Init( void );
 	virtual int VidInit( void );
 	virtual int Draw( float fTime );
+	virtual void Think( void );
 	virtual void Reset( void );
 	int DrawDamageEffects( float fTime );
 	int MsgFunc_Health( const char *pszName,  int iSize, void *pbuf );
 	int MsgFunc_Damage( const char *pszName,  int iSize, void *pbuf );
 	int MsgFunc_BossHealth( const char *pszName, int iSize, void *pbuf );
 	int MsgFunc_ItemSlot( const char *pszName, int iSize, void *pbuf );
+	int MsgFunc_WpnAbility( const char *pszName, int iSize, void *pbuf );
 	void CycleQuickItemPrediction( void );
 	int m_iHealth;
 
@@ -156,7 +159,14 @@ private:
 	int m_iPreviousQuickItem;
 	float m_flQuickItemTransitionStart;
 	bool m_bQuickItemStateReceived;
+	int m_HUD_weaponAbilities[HUD_WEAPON_ABILITY_COUNT][2];
+	int m_iWeaponAbilityKind;
+	bool m_bWeaponAbilityActive;
+	float m_flStealthChromaticIntensity;
+	void SetStealthChromaticIntensity( float intensity );
+	void SetVisionSelectiveColorActive( bool active );
 	void SelectQuickItem( int item, bool animate );
+	int NextOwnedQuickItem( int current ) const;
 	int m_HUD_hazards[NUM_DMG_TYPES];
 	int m_HUD_bossBar;
 	int m_HUD_bossPortraits[BOSS_HEALTH_KIND_COUNT];

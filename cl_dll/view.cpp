@@ -86,9 +86,11 @@ extern Vector   dead_viewangles;
 #define	CAM_MODE_RELAX		1
 #define CAM_MODE_FOCUS		2
 #define SNIPER_ADS_HUD_EASE_RATE	8.0f
+#define SCOPE_ENTRY_FADE_OUT_TIME	0.14f
 
 float g_flSniperAdsBlend = 0.0f;
 float g_flScopeEntryFade = 0.0f;
+static float g_flScopeEntryFadeOutStart = -1.0f;
 
 vec3_t v_origin, v_angles, v_cl_angles, v_sim_org, v_lastAngles;
 float v_frametime, v_lastDistance;	
@@ -884,6 +886,7 @@ V_CalcIntermissionRefdef
 void V_CalcIntermissionRefdef( struct ref_params_s *pparams )
 {
 	g_flSniperAdsBlend = g_flScopeEntryFade = 0.0f;
+	g_flScopeEntryFadeOutStart = -1.0f;
 	cl_entity_t /**ent,*/ *view;
 	float old;
 
@@ -1119,6 +1122,12 @@ void V_CalcNormalRefdef( struct ref_params_s *pparams )
 	view->origin[2] += waterOffset;
 	VectorAdd( view->origin, pparams->viewheight, view->origin );
 
+	// Match the camera's anti-node-plane bias so the viewmodel does not retain a
+	// small world-space separation that changes its screen position with pitch.
+	view->origin[0] += 1.0f / 32.0f;
+	view->origin[1] += 1.0f / 32.0f;
+	view->origin[2] += 1.0f / 32.0f;
+
 	// Let the viewmodel shake at about 10% of the amplitude
 	gEngfuncs.V_ApplyShake( view->origin, view->angles, 0.9f );
 
@@ -1126,20 +1135,29 @@ void V_CalcNormalRefdef( struct ref_params_s *pparams )
 	// motion is added later as a dedicated multi-axis step sway.
 	view->origin[2] += bob;
 
-	// pushing the view origin down off of the same X/Z plane as the ent's origin will give the
-	// gun a very nice 'shifting' effect when the player looks up/down. If there is a problem
-	// with view model distortion, this may be a cause. (SJB). 
-	view->origin[2] -= 1.0f;
-
 	// FOV zoom and blackout start together. The overlay waits for ADS-in to end.
 	const char *pViewmodelName = ( view->model && view->model->name ) ? view->model->name : "";
 	const bool awp = !stricmp( pViewmodelName, "models/weapons/view/v_awp.mdl" );
 	const bool g3 = !stricmp( pViewmodelName, "models/weapons/view/v_g3sg1.mdl" );
+	const bool wasScopeActive = g_flSniperAdsBlend > 0.0f;
 	const RosterScopePresentation scope = RosterScopeView( awp ? 1 : (g3 ? 2 : 0),
 		view->curstate.sequence, pparams->time - view->curstate.animtime,
-		HUD_GetFOV(), pparams->health > 0 && !CL_IsThirdPerson(), g_flSniperAdsBlend > 0.0f );
+		HUD_GetFOV(), pparams->health > 0 && !CL_IsThirdPerson(), wasScopeActive );
 	g_flSniperAdsBlend = scope.active ? 1.0f : 0.0f;
-	g_flScopeEntryFade = scope.entryFade;
+	if( scope.active )
+	{
+		if( !wasScopeActive || g_flScopeEntryFadeOutStart < 0.0f )
+			g_flScopeEntryFadeOutStart = pparams->time;
+		float fadeProgress = ( pparams->time - g_flScopeEntryFadeOutStart ) / SCOPE_ENTRY_FADE_OUT_TIME;
+		fadeProgress = Q_max( 0.0f, Q_min( fadeProgress, 1.0f ) );
+		const float eased = fadeProgress * fadeProgress * ( 3.0f - 2.0f * fadeProgress );
+		g_flScopeEntryFade = 1.0f - eased;
+	}
+	else
+	{
+		g_flScopeEntryFadeOutStart = -1.0f;
+		g_flScopeEntryFade = scope.entryFade;
+	}
 	if( scope.active )
 	{
 		// Keep studio events alive (bolt sounds), but omit the visible mesh.
@@ -1179,24 +1197,27 @@ void V_CalcNormalRefdef( struct ref_params_s *pparams )
 		}
 	}
 
-	// fudge position around to keep amount of weapon visible
-	// roughly equal with different FOV
+	// Preserve the legacy one-unit visual drop and view-size compensation in
+	// camera-local vertical space. World-Z offsets drift on screen as pitch changes.
+	float flViewModelUpOffset = -1.0f;
 	if( pparams->viewsize == 110.0f )
 	{
-		view->origin[2] += 1.0f;
+		flViewModelUpOffset += 1.0f;
 	}
 	else if( pparams->viewsize == 100.0f )
 	{
-		view->origin[2] += 2.0f;
+		flViewModelUpOffset += 2.0f;
 	}
 	else if( pparams->viewsize == 90.0f )
 	{
-		view->origin[2] += 1.0f;
+		flViewModelUpOffset += 1.0f;
 	}
 	else if( pparams->viewsize == 80.0f )
 	{
-		view->origin[2] += 0.5f;
+		flViewModelUpOffset += 0.5f;
 	}
+	for( i = 0; i < 3; ++i )
+		view->origin[i] += pparams->up[i] * flViewModelUpOffset;
 
 	// Add in the punchangle, if any
 	VectorAdd( pparams->viewangles, pparams->punchangle, pparams->viewangles );

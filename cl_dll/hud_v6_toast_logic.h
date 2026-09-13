@@ -4,10 +4,21 @@
 #include <string>
 #include <vector>
 
+enum HudV6ToastIcon
+{
+	HUD_V6_TOAST_ICON_WEAPON = 0,
+	HUD_V6_TOAST_ICON_AMMO,
+	HUD_V6_TOAST_ICON_ITEM,
+	HUD_V6_TOAST_ICON_HEALING,
+	HUD_V6_TOAST_ICON_GUIDE,
+	HUD_V6_TOAST_ICON_COUNT
+};
+
 struct HudV6ToastLine
 {
 	float activationTime = 0.0f;
 	std::string text;
+	HudV6ToastIcon icon = HUD_V6_TOAST_ICON_ITEM;
 };
 
 class HudV6ToastQueue
@@ -16,7 +27,8 @@ public:
 	static const int MAX_ACTIVE = 32;
 
 	void Reset();
-	void Add( const char *text, float activationTime, int visibleLimit );
+	void Add( const char *text, float activationTime, int visibleLimit,
+		HudV6ToastIcon icon = HUD_V6_TOAST_ICON_ITEM );
 	void Update( float time, float lifetime, int visibleLimit );
 
 	int ActiveCount() const { return m_ActiveCount; }

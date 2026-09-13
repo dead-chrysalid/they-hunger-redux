@@ -41,9 +41,8 @@ cvar_t explosionfix	= { "explosionfix", "0", FCVAR_SERVER };
 cvar_t monsteryawspeedfix	= { "monsteryawspeedfix", "1", FCVAR_SERVER };
 cvar_t corpsephysics = { "corpsephysics", "0", FCVAR_SERVER };
 cvar_t sv_ignore_monster_fade_corpse = { "sv_ignore_monster_fade_corpse", "0", FCVAR_SERVER | FCVAR_ARCHIVE };
-cvar_t killfx_human_head_gibs = { "killfx_human_head_gibs", "1", FCVAR_SERVER | FCVAR_ARCHIVE };
-cvar_t sv_zork_health_scale = { "sv_zork_health_scale", "5", FCVAR_SERVER | FCVAR_ARCHIVE };
-cvar_t sv_zork_hurt_fraction = { "sv_zork_hurt_fraction", "0.75", FCVAR_SERVER | FCVAR_ARCHIVE };
+cvar_t killfx_human_head_gibs = { "killfx_human_head_gibs", "0", FCVAR_SERVER | FCVAR_ARCHIVE };
+cvar_t sv_zork_heart_expose_fraction = { "sv_zork_heart_expose_fraction", "0.90", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_zork_heart_damage_scale = { "sv_zork_heart_damage_scale", "10", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_zork_heart_hit_radius = { "sv_zork_heart_hit_radius", "5", FCVAR_SERVER | FCVAR_ARCHIVE };
 static cvar_t sv_physical_bullets_storage = { "sv_physical_bullets", "0", FCVAR_SERVER | FCVAR_ARCHIVE };
@@ -61,22 +60,24 @@ cvar_t *sv_hitscan_impact_delay_min = &sv_hitscan_impact_delay_min_storage;
 cvar_t *sv_hitscan_impact_delay_max = &sv_hitscan_impact_delay_max_storage;
 cvar_t sv_stamina_enabled = { "sv_stamina_enabled", "1", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_stamina_max = { "sv_stamina_max", "1000", FCVAR_SERVER | FCVAR_ARCHIVE };
-cvar_t sv_stamina_regen_rate = { "sv_stamina_regen_rate", "100", FCVAR_SERVER | FCVAR_ARCHIVE };
+cvar_t sv_stamina_regen_rate = { "sv_stamina_regen_rate", "300", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_stamina_regen_delay = { "sv_stamina_regen_delay", "0.7", FCVAR_SERVER | FCVAR_ARCHIVE };
-cvar_t sv_stamina_depleted_regen_delay = { "sv_stamina_depleted_regen_delay", "2.0", FCVAR_SERVER | FCVAR_ARCHIVE };
-cvar_t sv_stamina_sprint_drain_rate = { "sv_stamina_sprint_drain_rate", "60", FCVAR_SERVER | FCVAR_ARCHIVE };
-cvar_t sv_stamina_sprint_min_speed = { "sv_stamina_sprint_min_speed", "120", FCVAR_SERVER | FCVAR_ARCHIVE };
+cvar_t sv_stamina_depleted_regen_delay = { "sv_stamina_depleted_regen_delay", "2.2", FCVAR_SERVER | FCVAR_ARCHIVE };
+cvar_t sv_stamina_sprint_drain_rate = { "sv_stamina_sprint_drain_rate", "200", FCVAR_SERVER | FCVAR_ARCHIVE };
+cvar_t sv_stamina_sprint_min_speed = { "sv_stamina_sprint_min_speed", "200", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_stamina_sprint_resume_fraction = { "sv_stamina_sprint_resume_fraction", "0.03", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_stamina_sprint_cooldown = { "sv_stamina_sprint_cooldown", "0.35", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_stamina_jump_cost = { "sv_stamina_jump_cost", "200", FCVAR_SERVER | FCVAR_ARCHIVE };
-cvar_t sv_stamina_underwater_seconds = { "sv_stamina_underwater_seconds", "12", FCVAR_SERVER | FCVAR_ARCHIVE };
-cvar_t sv_adrenaline_blue_intensity = { "sv_adrenaline_blue_intensity", "95", FCVAR_SERVER | FCVAR_ARCHIVE };
+cvar_t sv_stamina_underwater_seconds = { "sv_stamina_underwater_seconds", "30", FCVAR_SERVER | FCVAR_ARCHIVE };
+static cvar_t sv_scout_sight_drain_rate_storage = { "sv_scout_sight_drain_rate", "100", FCVAR_SERVER | FCVAR_ARCHIVE };
+cvar_t *sv_scout_sight_drain_rate = &sv_scout_sight_drain_rate_storage;
+cvar_t sv_adrenaline_blue_intensity = { "sv_adrenaline_blue_intensity", "15", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_interact_enabled = { "sv_interact_enabled", "1", FCVAR_SERVER | FCVAR_ARCHIVE };
 static cvar_t sv_interact_pickups_require_use_storage = { "sv_interact_pickups_require_use", "1", FCVAR_SERVER | FCVAR_ARCHIVE };
 static cvar_t sv_interact_outline_radius_storage = { "sv_interact_outline_radius", "240", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t *sv_interact_pickups_require_use = &sv_interact_pickups_require_use_storage;
 cvar_t *sv_interact_outline_radius = &sv_interact_outline_radius_storage;
-cvar_t sv_interact_outline_full_opacity_radius = { "sv_interact_outline_full_opacity_radius", "200", FCVAR_SERVER | FCVAR_ARCHIVE };
+cvar_t sv_interact_outline_full_opacity_radius = { "sv_interact_outline_full_opacity_radius", "240", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_interact_use_range = { "sv_interact_use_range", "96", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_interact_aim_dot = { "sv_interact_aim_dot", "0.55", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_interact_hitbox_targeting = { "sv_interact_hitbox_targeting", "1", FCVAR_SERVER | FCVAR_ARCHIVE };
@@ -121,6 +122,34 @@ cvar_t *g_psv_developer;
 cvar_t	sk_agrunt_health1 = {"sk_agrunt_health1","0"};
 cvar_t	sk_agrunt_health2 = {"sk_agrunt_health2","0"};
 cvar_t	sk_agrunt_health3 = {"sk_agrunt_health3","0"};
+
+// They Still Hunger enemies with distinct balance identities. Keeping these
+// separate prevents later tuning of their nearest vanilla base class from
+// changing boss and variant health by accident.
+cvar_t sk_th_barnacle_health1 = { "sk_th_barnacle_health1", "0" };
+cvar_t sk_th_barnacle_health2 = { "sk_th_barnacle_health2", "0" };
+cvar_t sk_th_barnacle_health3 = { "sk_th_barnacle_health3", "0" };
+cvar_t sk_th_babykelly_health1 = { "sk_th_babykelly_health1", "0" };
+cvar_t sk_th_babykelly_health2 = { "sk_th_babykelly_health2", "0" };
+cvar_t sk_th_babykelly_health3 = { "sk_th_babykelly_health3", "0" };
+cvar_t sk_th_hand_health1 = { "sk_th_hand_health1", "0" };
+cvar_t sk_th_hand_health2 = { "sk_th_hand_health2", "0" };
+cvar_t sk_th_hand_health3 = { "sk_th_hand_health3", "0" };
+cvar_t sk_th_zombiebull_health1 = { "sk_th_zombiebull_health1", "0" };
+cvar_t sk_th_zombiebull_health2 = { "sk_th_zombiebull_health2", "0" };
+cvar_t sk_th_zombiebull_health3 = { "sk_th_zombiebull_health3", "0" };
+cvar_t sk_th_megasquid_health1 = { "sk_th_megasquid_health1", "0" };
+cvar_t sk_th_megasquid_health2 = { "sk_th_megasquid_health2", "0" };
+cvar_t sk_th_megasquid_health3 = { "sk_th_megasquid_health3", "0" };
+cvar_t sk_th_cyberfranklin_health1 = { "sk_th_cyberfranklin_health1", "0" };
+cvar_t sk_th_cyberfranklin_health2 = { "sk_th_cyberfranklin_health2", "0" };
+cvar_t sk_th_cyberfranklin_health3 = { "sk_th_cyberfranklin_health3", "0" };
+cvar_t sk_th_boss_health1 = { "sk_th_boss_health1", "0" };
+cvar_t sk_th_boss_health2 = { "sk_th_boss_health2", "0" };
+cvar_t sk_th_boss_health3 = { "sk_th_boss_health3", "0" };
+cvar_t sk_th_zombie_fresh_health1 = { "sk_th_zombie_fresh_health1", "0" };
+cvar_t sk_th_zombie_fresh_health2 = { "sk_th_zombie_fresh_health2", "0" };
+cvar_t sk_th_zombie_fresh_health3 = { "sk_th_zombie_fresh_health3", "0" };
 
 cvar_t	sk_agrunt_dmg_punch1 = {"sk_agrunt_dmg_punch1","0"};
 cvar_t	sk_agrunt_dmg_punch2 = {"sk_agrunt_dmg_punch2","0"};
@@ -544,8 +573,7 @@ void GameDLLInit( void )
 	CVAR_REGISTER( &corpsephysics );
 	CVAR_REGISTER( &sv_ignore_monster_fade_corpse );
 	CVAR_REGISTER( &killfx_human_head_gibs );
-	CVAR_REGISTER( &sv_zork_health_scale );
-	CVAR_REGISTER( &sv_zork_hurt_fraction );
+	CVAR_REGISTER( &sv_zork_heart_expose_fraction );
 	CVAR_REGISTER( &sv_zork_heart_damage_scale );
 	CVAR_REGISTER( &sv_zork_heart_hit_radius );
 	if( cvar_t *existing = CVAR_GET_POINTER( sv_physical_bullets_storage.name ))
@@ -580,6 +608,10 @@ void GameDLLInit( void )
 	CVAR_REGISTER( &sv_stamina_sprint_cooldown );
 	CVAR_REGISTER( &sv_stamina_jump_cost );
 	CVAR_REGISTER( &sv_stamina_underwater_seconds );
+	if( cvar_t *existing = CVAR_GET_POINTER( sv_scout_sight_drain_rate_storage.name ) )
+		sv_scout_sight_drain_rate = existing;
+	else
+		CVAR_REGISTER( &sv_scout_sight_drain_rate_storage );
 	CVAR_REGISTER( &sv_adrenaline_blue_intensity );
 	CVAR_REGISTER( &sv_interact_enabled );
 	if( cvar_t *existing = CVAR_GET_POINTER( sv_interact_pickups_require_use_storage.name ))
@@ -628,6 +660,30 @@ void GameDLLInit( void )
 	CVAR_REGISTER( &sk_agrunt_health1 );// {"sk_agrunt_health1","0"};
 	CVAR_REGISTER( &sk_agrunt_health2 );// {"sk_agrunt_health2","0"};
 	CVAR_REGISTER( &sk_agrunt_health3 );// {"sk_agrunt_health3","0"};
+	CVAR_REGISTER( &sk_th_barnacle_health1 );
+	CVAR_REGISTER( &sk_th_barnacle_health2 );
+	CVAR_REGISTER( &sk_th_barnacle_health3 );
+	CVAR_REGISTER( &sk_th_babykelly_health1 );
+	CVAR_REGISTER( &sk_th_babykelly_health2 );
+	CVAR_REGISTER( &sk_th_babykelly_health3 );
+	CVAR_REGISTER( &sk_th_hand_health1 );
+	CVAR_REGISTER( &sk_th_hand_health2 );
+	CVAR_REGISTER( &sk_th_hand_health3 );
+	CVAR_REGISTER( &sk_th_zombiebull_health1 );
+	CVAR_REGISTER( &sk_th_zombiebull_health2 );
+	CVAR_REGISTER( &sk_th_zombiebull_health3 );
+	CVAR_REGISTER( &sk_th_megasquid_health1 );
+	CVAR_REGISTER( &sk_th_megasquid_health2 );
+	CVAR_REGISTER( &sk_th_megasquid_health3 );
+	CVAR_REGISTER( &sk_th_cyberfranklin_health1 );
+	CVAR_REGISTER( &sk_th_cyberfranklin_health2 );
+	CVAR_REGISTER( &sk_th_cyberfranklin_health3 );
+	CVAR_REGISTER( &sk_th_boss_health1 );
+	CVAR_REGISTER( &sk_th_boss_health2 );
+	CVAR_REGISTER( &sk_th_boss_health3 );
+	CVAR_REGISTER( &sk_th_zombie_fresh_health1 );
+	CVAR_REGISTER( &sk_th_zombie_fresh_health2 );
+	CVAR_REGISTER( &sk_th_zombie_fresh_health3 );
 
 	CVAR_REGISTER( &sk_agrunt_dmg_punch1 );// {"sk_agrunt_dmg_punch1","0"};
 	CVAR_REGISTER( &sk_agrunt_dmg_punch2 );// {"sk_agrunt_dmg_punch2","0"};

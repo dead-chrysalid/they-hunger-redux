@@ -665,6 +665,17 @@ void DecalGunshot( TraceResult *pTrace, int iBulletType )
 	}
 }
 
+void DecalTeslaShot( TraceResult *pTrace )
+{
+	if( !UTIL_IsValidEntity( pTrace->pHit ) )
+		return;
+
+	const bool brushHit = VARS( pTrace->pHit )->solid == SOLID_BSP ||
+		VARS( pTrace->pHit )->movetype == MOVETYPE_PUSHSTEP;
+	CBaseEntity *pEntity = FNullEnt( pTrace->pHit ) ? NULL : CBaseEntity::Instance( pTrace->pHit );
+	UTIL_TeslaGunshotDecalTrace( pTrace, brushHit ? DamageDecal( pEntity, DMG_SHOCK ) : -1 );
+}
+
 //
 // EjectBrass - tosses a brass shell from passed origin at passed velocity
 //
@@ -807,6 +818,18 @@ void W_Precache( void )
 
 	// Compatibility ammo pickups remapped to the new shared pools.
 	UTIL_PrecacheOther( "ammo_9mmclip" );
+	UTIL_PrecacheOther( "ammo_9mm" );
+	UTIL_PrecacheOther( "ammo_9mm_uzi" );
+	UTIL_PrecacheOther( "ammo_9mm_box" );
+	UTIL_PrecacheOther( "ammo_50ae" );
+	UTIL_PrecacheOther( "ammo_57x28mm" );
+	UTIL_PrecacheOther( "ammo_556x45mm" );
+	UTIL_PrecacheOther( "ammo_556x45mm_marksman" );
+	UTIL_PrecacheOther( "ammo_12ga" );
+	UTIL_PrecacheOther( "ammo_308win" );
+	UTIL_PrecacheOther( "ammo_bolt" );
+	UTIL_PrecacheOther( "ammo_battery" );
+	UTIL_PrecacheOther( "ammo_fuel" );
 	UTIL_PrecacheOther( "ammo_9mmAR" );
 	UTIL_PrecacheOther( "ammo_9mmbox" );
 	UTIL_PrecacheOther( "ammo_th_ap9" );
@@ -1143,6 +1166,16 @@ void CBasePlayerWeapon::ItemPostFrame( void )
 	}
 	else if( ( m_pPlayer->pev->button & IN_ATTACK ) && CanAttack( m_flNextPrimaryAttack, gpGlobals->time, UseDecrement() ) )
 	{
+		const BOOL fCanFireUnderwater = m_iId == WEAPON_UMBRELLA ||
+			m_iId == WEAPON_VALVEBAT || m_iId == WEAPON_KNIFE ||
+			m_iId == WEAPON_CHAINSAW || m_iId == WEAPON_SCOUT;
+		if( m_pPlayer->pev->waterlevel == 3 && !fCanFireUnderwater )
+		{
+			PlayEmptySound();
+			m_flNextPrimaryAttack = UTIL_WeaponTimeBase() + 0.2f;
+			return;
+		}
+
 		if( ( m_iClip == 0 && pszAmmo1() ) || ( iMaxClip() == -1 && !m_pPlayer->m_rgAmmo[PrimaryAmmoIndex()] ) )
 		{
 			m_fFireOnEmpty = TRUE;
@@ -1792,7 +1825,13 @@ void CBasePlayerAmmo::DefaultTouch( CBaseEntity *pOther )
 
 	if( AddAmmo( pOther ) )
 	{
-		SendPickupFx( pPlayer, PICKUP_FX_AMMO );
+		const int interactionKind = InteractionKind( pPlayer );
+		const PickupFxCategory category = interactionKind == INTERACTION_MEDKIT
+			? PICKUP_FX_HEALING
+			: interactionKind == INTERACTION_ITEM
+				? PICKUP_FX_CONSUMABLE
+				: PICKUP_FX_AMMO;
+		SendPickupFx( pPlayer, category );
 		if( g_pGameRules->AmmoShouldRespawn( this ) == GR_AMMO_RESPAWN_YES )
 		{
 			Respawn();
@@ -2366,8 +2405,11 @@ TYPEDESCRIPTION	CChainsaw::m_SaveData[] =
 	DEFINE_FIELD( CChainsaw, m_fInAttack, FIELD_INTEGER ),
 	DEFINE_FIELD( CChainsaw, m_flNextPrimaryHit, FIELD_TIME ),
 	DEFINE_FIELD( CChainsaw, m_flNextPrimaryLoop, FIELD_TIME ),
+	DEFINE_FIELD( CChainsaw, m_flNextIdleSound, FIELD_TIME ),
 	DEFINE_FIELD( CChainsaw, m_iSecondarySwing, FIELD_INTEGER ),
 	DEFINE_FIELD( CChainsaw, m_fSecondaryTickPending, FIELD_BOOLEAN ),
+	DEFINE_FIELD( CChainsaw, m_fInSprint, FIELD_BOOLEAN ),
+	DEFINE_FIELD( CChainsaw, m_fUnderwater, FIELD_BOOLEAN ),
 };
 
 int CChainsaw::Save( CSave &save )
@@ -2391,6 +2433,8 @@ int CChainsaw::Restore( CRestore &restore )
 	SET_MODEL( ENT( pev ), "models/weapons/world/w_chainsaw.mdl" );
 	m_flDeploySoundTime = 0.0f;
 	m_fDeploySoundPending = FALSE;
+	m_flNextIdleSound = 0.0f;
+	m_fUnderwater = FALSE;
 	return 1;
 }
 

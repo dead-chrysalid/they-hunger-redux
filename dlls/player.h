@@ -121,6 +121,7 @@ public:
 	int					m_iFlashBattery;		// Flashlight Battery Draw
 	float				m_flStamina;
 	float				m_flStaminaRegenStart;
+	float				m_flTeslaWaterDamageTime;
 	BOOL				m_fStaminaSprintLocked;
 	float				m_flSprintCooldownEnd;
 	BOOL				m_fWasSprinting;
@@ -134,6 +135,8 @@ public:
 	float				m_flNextBossHealthUpdate;
 	int					m_iClientBossHealthKind;
 	int					m_iClientBossHealthValue;
+	int					m_iClientWeaponAbilityKind;
+	int					m_iClientWeaponAbilityActive;
 	int					m_rgQuickItems[QUICK_ITEM_COUNT];
 	int					m_iSelectedQuickItem;
 	int					m_rgClientQuickItems[QUICK_ITEM_COUNT];
@@ -284,7 +287,9 @@ public:
 	BOOL ConsumeStamina( float flAmount, BOOL fRequireFullAmount = TRUE );
 	BOOL IsSprintRequested( void ) const;
 	void UpdateStamina( void );
+	void UpdateTeslaWaterDamage( void );
 	void UpdateBossHealth( BOOL fForce );
+	void SendWeaponAbilityUpdate( BOOL fForce = FALSE );
 	void ResetStamina( void );
 	void SendStaminaUpdate( BOOL fForce = FALSE );
 	void UpdateInteractionCandidates( BOOL fForce = FALSE );
@@ -393,6 +398,8 @@ extern int gmsgPickupFx;
 extern int gmsgBossHealth;
 extern int gmsgItemSlot;
 extern int gmsgRosterRecoil;
+extern int gmsgWeaponAbility;
+extern int gmsgGuideUnlock;
 
 void SendPickupFx( CBasePlayer *pPlayer, PickupFxCategory category );
 extern BOOL gInitHUD;

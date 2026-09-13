@@ -1321,6 +1321,28 @@ void UTIL_GunshotDecalTrace( TraceResult *pTrace, int decalNumber )
 	MESSAGE_END();
 }
 
+void UTIL_TeslaGunshotDecalTrace( TraceResult *pTrace, int decalNumber )
+{
+	int index = 255; // no decal; still emit the blue impact for studio-model hits
+	if( decalNumber >= 0 )
+	{
+		index = gDecals[decalNumber].index;
+		if( index < 0 )
+			return;
+	}
+	if( pTrace->flFraction == 1.0f )
+		return;
+
+	MESSAGE_BEGIN( MSG_PAS, SVC_TEMPENTITY, pTrace->vecEndPos );
+		WRITE_BYTE( TE_TESLAGUNSHOTDECAL );
+		WRITE_COORD( pTrace->vecEndPos.x );
+		WRITE_COORD( pTrace->vecEndPos.y );
+		WRITE_COORD( pTrace->vecEndPos.z );
+		WRITE_SHORT( (short)ENTINDEX( pTrace->pHit ) );
+		WRITE_BYTE( index );
+	MESSAGE_END();
+}
+
 void UTIL_Sparks( const Vector &position )
 {
 	MESSAGE_BEGIN( MSG_PVS, SVC_TEMPENTITY, position );

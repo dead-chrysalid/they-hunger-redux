@@ -32,13 +32,15 @@ void HudV6ToastQueue::Reset()
 	m_ActiveCount = 0;
 }
 
-void HudV6ToastQueue::Add( const char *text, float activationTime, int visibleLimit )
+void HudV6ToastQueue::Add( const char *text, float activationTime, int visibleLimit,
+	HudV6ToastIcon icon )
 {
 	if( !text || !text[0] )
 		return;
 
 	HudV6ToastLine line;
 	line.text = text;
+	line.icon = icon;
 	visibleLimit = ClampVisibleLimit( visibleLimit );
 	if( m_ActiveCount < visibleLimit && m_Pending.empty() )
 	{

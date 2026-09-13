@@ -41,7 +41,7 @@ int main()
 
 	HudV6ToastQueue ordered;
 	ordered.Add( "> COMMAND ONE", 2.0f, 12 );
-	ordered.Add( "+ PICKUP ONE", 2.0f, 12 );
+	ordered.Add( "+ PICKUP ONE", 2.0f, 12, HUD_V6_TOAST_ICON_GUIDE );
 	ordered.Add( "> COMMAND TWO", 2.0f, 12 );
 	ordered.Add( "+ PICKUP TWO", 2.0f, 12 );
 	const std::vector<int> order = ordered.BuildDrawOrder();
@@ -52,6 +52,8 @@ int main()
 	assert( ordered.ActiveAt( order[3] ).text == "> COMMAND TWO" );
 	for( int i = 0; i < ordered.ActiveCount(); ++i )
 		assert( ordered.ActiveAt( i ).activationTime == 2.0f );
+	assert( ordered.ActiveAt( 1 ).icon == HUD_V6_TOAST_ICON_GUIDE );
+	assert( ordered.ActiveAt( 3 ).icon == HUD_V6_TOAST_ICON_ITEM );
 
 	HudV6ToastQueue overflow;
 	for( int i = 0; i < 13; ++i )

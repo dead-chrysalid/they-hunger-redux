@@ -81,6 +81,15 @@ public:
 
 LINK_ENTITY_TO_CLASS( monster_zombie, CZombie )
 
+class CFreshZombie : public CZombie
+{
+public:
+	void Spawn();
+	void SetActivity( Activity NewActivity );
+};
+
+LINK_ENTITY_TO_CLASS( monster_zombie_fresh, CFreshZombie )
+
 const char *CZombie::pAttackHitSounds[] =
 {
 	"zombie/claw_strike1.wav",
@@ -181,11 +190,17 @@ static BOOL ZombieIsHeadless( const entvars_t *pev )
         return TRUE;
     if( FStrEq( modelName, "models/characters/enemies/lpzombie_headless.mdl" ) )
         return TRUE;
+	if( FStrEq( modelName, "models/characters/enemies/zombie_fresh_headless.mdl" ) )
+		return TRUE;
 
-	if( !FStrEq( modelName, "models/characters/enemies/zombie.mdl" ) && !FStrEq( modelName, "models/characters/enemies/zombie_headless.mdl" ) )
+	if( !FStrEq( modelName, "models/characters/enemies/zombie.mdl" ) &&
+		!FStrEq( modelName, "models/characters/enemies/zombie_headless.mdl" ) &&
+		!FStrEq( modelName, "models/characters/enemies/zombie_fresh.mdl" ) )
 		return FALSE;
 
-	if( pev->body == 1 || pev->body == 3 )
+	// Body 3 is the pope/priest variant.  It used to be mislabeled
+	// "headless2", but it has a head and must retain its head hitgroup.
+	if( pev->body == 1 )
 		return TRUE;
 
 	return FStrEq( modelName, "models/characters/enemies/zombie_headless.mdl" ) && pev->body >= 11 && pev->body <= 17;
@@ -227,6 +242,7 @@ void CZombie::Killed( entvars_t *pevAttacker, int iGib )
     const BOOL usesZombie2Model = pev->model && FStrEq( STRING( pev->model ), "models/characters/enemies/zombie2.mdl" );
     const BOOL usesNurseCivilianModel = pev->model && FStrEq( STRING( pev->model ), "models/characters/enemies/nurse.mdl" );
     const BOOL usesLowPolyModel = pev->model && FStrEq( STRING( pev->model ), "models/characters/enemies/lpzombie.mdl" );
+	const BOOL usesFreshModel = pev->model && FStrEq( STRING( pev->model ), "models/characters/enemies/zombie_fresh.mdl" );
 
 	if( headshotByPlayer )
 	{
@@ -278,6 +294,14 @@ void CZombie::Killed( entvars_t *pevAttacker, int iGib )
             pev->body = lowPolyBody;
             pev->skin = lowPolySkin;
         }
+		else if( usesFreshModel )
+		{
+			const int freshBody = pev->body;
+			const int freshSkin = pev->skin;
+			SET_MODEL( ENT( pev ), "models/characters/enemies/zombie_fresh_headless.mdl" );
+			pev->body = freshBody;
+			pev->skin = freshSkin;
+		}
 
 		if( CVAR_GET_FLOAT( "killfx_human_head_gibs" ) != 0.0f )
 			CGib::SpawnHeadGib( pev );
@@ -456,6 +480,24 @@ void CZombie::Spawn()
 	MonsterInit();
 }
 
+void CFreshZombie::Spawn()
+{
+	if( !pev->model )
+		pev->model = MAKE_STRING( "models/characters/enemies/zombie_fresh.mdl" );
+	if( !pev->health )
+		pev->health = GetSkillCvar( "sk_th_zombie_fresh_health" );
+
+	CZombie::Spawn();
+}
+
+void CFreshZombie::SetActivity( Activity NewActivity )
+{
+	CZombie::SetActivity( NewActivity );
+
+	if( NewActivity == ACT_WALK || NewActivity == ACT_RUN )
+		m_flGroundSpeed *= 1.15f;
+}
+
 //=========================================================
 // Precache - precaches all resources this monster needs
 //=========================================================
@@ -475,8 +517,10 @@ void CZombie::Precache()
         PRECACHE_MODEL( "models/characters/enemies/zombie2_headless.mdl" );
     else if( FStrEq( modelName, "models/characters/enemies/nurse.mdl" ) )
         PRECACHE_MODEL( "models/characters/enemies/nurse_headless.mdl" );
-    else if( FStrEq( modelName, "models/characters/enemies/lpzombie.mdl" ) )
+	else if( FStrEq( modelName, "models/characters/enemies/lpzombie.mdl" ) )
         PRECACHE_MODEL( "models/characters/enemies/lpzombie_headless.mdl" );
+	else if( FStrEq( modelName, "models/characters/enemies/zombie_fresh.mdl" ) )
+		PRECACHE_MODEL( "models/characters/enemies/zombie_fresh_headless.mdl" );
 
 	PRECACHE_SOUND_ARRAY( pAttackHitSounds );
         PRECACHE_SOUND_ARRAY( pAttackMissSounds );

@@ -21,6 +21,7 @@
 #include	"decals.h"
 #include	"gamerules.h"
 #include	"game.h"
+#include	"guide_progress.h"
 
 bool g_fIsXash3D = false;
 
@@ -559,6 +560,7 @@ int CBaseEntity::TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, fl
 	pev->health -= flDamage;
 	if( pev->health <= 0 )
 	{
+		GuideProgress_NotifyEnemyKilled( pev, pevAttacker );
 		Killed( pevAttacker, GIB_NORMAL );
 		return 0;
 	}

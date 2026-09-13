@@ -263,6 +263,11 @@ void CMonsterMaker::MakeMonster( void )
 	if( pev->skin )
 		pevCreate->skin = pev->skin;
 
+	// Preserve the mapper-selected body on the spawned child.  A maker with no
+	// body key has the engine default of zero, which is also the pre-existing
+	// default for newly-created children, so legacy makers remain unchanged.
+	pevCreate->body = pev->body;
+
 	// Override monster health.
 	if( pev->health )
 		pevCreate->health = pev->health;
