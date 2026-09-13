@@ -27,59 +27,61 @@ struct GuideEntry
 
 static const GuideEntry g_weaponGuide[] =
 {
-	{ "UMBRELLA", "models/weapons/world/w_umbrella.mdl",
-		"A rain-day relic with a sharpened answer for anything that gets too close. Reliable, unremarkable and always ready. It cannot score headshots.",
-		"DAMAGE  10\nHEAVY  15\nCADENCE  0.50 SEC\nHEADSHOTS  NO", NULL, NULL, NULL, 1.05f, 0, 0, 0.50f, 0.0f, -6.0f },
-	{ "VALVE BAT", "models/weapons/world/w_valvebat.mdl",
-		"Heavy iron for stubborn doors, brittle walls and sturdier skulls. Slower than the umbrella, but few breakable things survive the argument.",
-		"DAMAGE  14 / 42 HEAD\nHEAVY  21 / 63 HEAD\nCADENCE  0.65 SEC\nBREAKABLE DAMAGE  MASSIVE", NULL, NULL, NULL, 1.05f, 0, 0, 0.80f, 0.0f, -6.0f },
-	{ "KNIFE", "models/weapons/world/w_knife.mdl",
-		"Fast, quiet and made for flesh rather than masonry. Zombies suffer badly under the blade. Patience and a turned back make it something worse.",
+	{ "UMBRELLA", "models/weapons/guide/g_umbrella.mdl",
+		"You grabbed it for the rain. The brass tip has held up better than expected.",
+		"DAMAGE  10\nHEAVY  15\nCADENCE  0.50 SEC\nHEADSHOTS  NO", NULL, NULL, NULL, 1.05f, 0, 0, 0.50f, 0.00f, 2.00f },
+	{ "VALVE BAT", "models/weapons/guide/g_valvebat.mdl",
+		"A length of pipe with a valve still attached. Heavy enough to break a padlock, if you have room to swing.",
+		"DAMAGE  14 / 42 HEAD\nHEAVY  21 / 63 HEAD\nCADENCE  0.65 SEC\nBREAKABLE DAMAGE  MASSIVE", NULL, NULL, NULL, 1.05f, 0, 0, 0.60f, 0.00f, 2.00f },
+	{ "KNIFE", "models/weapons/guide/g_knife.mdl",
+		"A short blade with a good edge. Keep it close; the dead have a habit of getting within arm's reach.",
 		"DAMAGE  8\nVS ZOMBIES  24\nCADENCE  0.28 SEC\nHEADSHOTS  NO",
 		"STEALTH", "Become invisible to enemies while stamina drains at 100 per second. Attacking performs a guaranteed critical stab, spends all remaining stamina and ends stealth. A hit from behind deals five times damage.",
-		"sprites/HUD/abilities/stealth_on.png", 1.0f, 0, 0, 1.00f, 0.0f, 0.0f },
-	{ "CHAINSAW", "models/weapons/world/w_chainsaw.mdl",
-		"A fuel-fed panic button. Its teeth carve a wide path through anything in reach and leave no useful corpse behind. Noise is the least of its costs.",
-		"DAMAGE  8 PER TICK\nOUTPUT  80 DPS\nCAPACITY  100\nAMMO  FUEL", NULL, NULL, NULL, 1.1f, 0, 0, 1.45f, 0.0f, 10.0f },
-	{ "BERETTA", "models/weapons/world/w_beretta.mdl",
-		"The dependable all-rounder. Common ammunition, a forgiving magazine and enough precision to reward a steady hand.",
+		"sprites/HUD/abilities/stealth_on.png", 1.0f, 0, 0, 0.90f, 0.00f, 0.00f },
+	{ "CHAINSAW", "models/weapons/guide/g_chainsaw.mdl",
+		"There's plenty of fallen timber around Rockwell. These days, getting fuel for the saw is the harder job.",
+		"DAMAGE  8 PER TICK\nOUTPUT  80 DPS\nCAPACITY  100\nAMMO  FUEL", NULL, NULL, NULL, 1.1f, 0, 0, 1.55f, 0.00f, 12.00f },
+	{ "BERETTA", "models/weapons/guide/g_beretta.mdl",
+		"A familiar sight on Rockwell's police belts. Spare magazines are still out there, often on officers who won't part with them willingly.",
 		"DAMAGE  7 / 21 HEAD\nCAPACITY  15\nCADENCE  0.22 SEC\nAMMO  9MM",
 		"SILENCER", "Toggle the detachable silencer. Silenced shots deal 1.5 times head damage but only 0.7 times damage everywhere else.",
-		"sprites/HUD/abilities/silencer_on.png", 1.0f, 0, 0, 1.00f, 0.0f, 0.0f },
-	{ "DEAGLE", "models/weapons/world/w_deagle.mdl",
-		"Seven expensive conclusions in a very large frame. Ammunition is scarce; certainty is not.",
-		"DAMAGE  20 / 60 HEAD\nCAPACITY  7\nCADENCE  0.42 SEC\nAMMO  .50 ACTION EXPRESS", NULL, NULL, NULL, 1.0f, 0, 0, 1.00f, 0.0f, 0.0f },
-	{ "UZI", "models/weapons/world/w_uzi.mdl",
-		"A compact storm of nine-millimetre fire. It solves nearby crowds quickly and empties pockets even faster.",
-		"DAMAGE  5 / 15 HEAD\nCAPACITY  30\nCADENCE  0.075 SEC\nAMMO  9MM", NULL, NULL, NULL, 1.0f, 0, 0, 1.00f, 0.0f, 0.0f },
-	{ "FIVE-SEVEN", "models/weapons/world/w_fiveseven.mdl",
-		"A sharper handgun for the long night. It hits harder than the Beretta, but rewards deliberate shots when the silencer is absent.",
+		"sprites/HUD/abilities/silencer_on.png", 1.0f, 0, 0, 1.35f, 0.00f, -1.00f },
+	{ "DEAGLE", "models/weapons/guide/g_deagle.mdl",
+		"A large pistol chambered for .50 Action Express. Whoever brought it here packed very little ammunition.",
+		"DAMAGE  40 / 120 HEAD\nCAPACITY  7\nCADENCE  0.42 SEC\nAMMO  .50 ACTION EXPRESS", NULL, NULL, NULL, 1.0f, 0, 0, 0.90f, 0.00f, -1.00f },
+	{ "UZI", "models/weapons/guide/g_uzi.mdl",
+		"Small enough to hide under a coat. Best fired in short bursts, though that takes practice when something is coming down the hall.",
+		"DAMAGE  5 / 15 HEAD\nCAPACITY  30\nCADENCE  0.075 SEC\nAMMO  9MM", NULL, NULL, NULL, 1.0f, 0, 0, 1.10f, 0.00f, 4.00f },
+	{ "FIVE-SEVEN", "models/weapons/guide/g_fiveseven.mdl",
+		"A lightweight pistol with an unusually large magazine. The little red dot is easier to follow than iron sights in the dark.",
 		"DAMAGE  9 / 27 HEAD\nCAPACITY  20\nCADENCE  0.24 SEC\nAMMO  5.7 x 28MM",
 		"LASER SIGHT", "Toggle a projected laser dot for hip-fire aiming. The dot is a visual aid and does not alter weapon accuracy.",
-		"sprites/HUD/abilities/laser_on.png", 1.0f, 0, 0, 1.00f, 0.0f, 0.0f },
-	{ "M4A1", "models/weapons/world/w_m4a1.mdl",
-		"The standard rifle: controllable, adaptable and hungry enough to make every long burst a decision.",
+		"sprites/HUD/abilities/laser_on.png", 1.0f, 0, 0, 1.00f, 0.00f, -1.00f },
+	{ "M4A1", "models/weapons/guide/g_m4a1.mdl",
+		"The troops sent into Rockwell carried these. Check their magazines before moving on.",
 		"DAMAGE  10 / 30 HEAD\nCAPACITY  30\nCADENCE  0.10 SEC\nAMMO  5.56 x 45MM",
 		"SILENCER", "Toggle the detachable silencer. Silenced shots deal 1.5 times head damage but only 0.7 times damage everywhere else.",
-		"sprites/HUD/abilities/silencer_on.png", 1.15f, 0, 0, 1.00f, 0.0f, 0.0f },
-	{ "MOSSBERG", "models/weapons/world/w_mossberg.mdl",
-		"Eight shells, eight pellets apiece and no patience for distance. At close range it turns a scarce trigger pull into a very final answer.",
-		"DAMAGE  5 x 8 / 15 x 8 HEAD\nCAPACITY  8\nCADENCE  0.82 SEC\nAMMO  12GA BUCKSHOT", NULL, NULL, NULL, 1.1f, 0, 0, 1.00f, 0.0f, 0.0f },
-	{ "AWP", "models/weapons/world/w_awp.mdl",
-		"A slow bolt, a narrow view and one ruinously powerful shot. Its rare ammunition belongs to hard targets and harder choices.",
-		"DAMAGE  60 / 180 HEAD\nCAPACITY  5\nCADENCE  1.55 SEC\nAMMO  .308 WINCHESTER", NULL, NULL, NULL, 1.15f, 0, 0, 1.00f, 0.0f, 0.0f },
-	{ "G3SG1", "models/weapons/world/w_g3sg1.mdl",
-		"A scoped semi-automatic rifle with more authority than the M4A1. It trades automatic fire for calm, repeatable damage.",
-		"DAMAGE  16 / 48 HEAD\nCAPACITY  20\nCADENCE  0.31 SEC\nAMMO  5.56 x 45MM", NULL, NULL, NULL, 1.15f, 0, 0, 1.00f, 0.0f, 0.0f },
-	{ "SCOUT", "models/weapons/world/w_crossbow.mdl",
-		"A five-bolt crossbow for quiet, deliberate work. The mechanism cycles quickly, but an empty magazine leaves no room for bluffing.",
-		"DAMAGE  28 / 84 HEAD\nCAPACITY  5\nCADENCE  0.85 SEC\nAMMO  BOLT", NULL, NULL, NULL, 1.0f, 0, 0, 1.00f, 0.0f, 0.0f },
-	{ "TESLA", "models/weapons/world/w_tesla.mdl",
-		"A captured thunderclap shaped like a rifle. It fires one electrical discharge at a time and asks for batteries the world rarely gives up.",
-		"DAMAGE  24 / 72 HEAD\nCAPACITY  6\nCADENCE  0.56 SEC\nAMMO  BATTERY", NULL, NULL, NULL, 1.1f, 0, 0, 1.00f, 0.0f, 0.0f },
-	{ "M60", "models/weapons/world/w_m60.mdl",
-		"A belt-fed ending for battles too large for restraint. Tremendous sustained fire comes with weight, appetite and very little subtlety.",
-		"DAMAGE  12 / 36 HEAD\nCAPACITY  100\nCADENCE  0.09 SEC\nAMMO  5.56 x 45MM", NULL, NULL, NULL, 1.15f, 0, 0, 2.10f, -4.0f, -8.0f },
+		"sprites/HUD/abilities/silencer_on.png", 1.15f, 0, 0, 2.00f, 0.00f, 1.00f },
+	{ "MOSSBERG", "models/weapons/guide/g_mossberg.mdl",
+		"A pump shotgun of the sort kept behind counters and beside farmhouse doors. Load it whenever you get a quiet moment.",
+		"DAMAGE  5 x 8 / 15 x 8 HEAD\nCAPACITY  8\nCADENCE  0.82 SEC\nAMMO  12GA BUCKSHOT", NULL, NULL, NULL, 1.1f, 0, 0, 1.35f, 0.00f, -2.00f },
+	{ "AWP", "models/weapons/guide/g_awp.mdl",
+		"A heavy bolt-action rifle with a clear scope. Work the bolt without looking away; a fallen target isn't always a dead one.",
+		"DAMAGE  60 / 180 HEAD\nCAPACITY  5\nCADENCE  1.55 SEC\nAMMO  .308 WINCHESTER", NULL, NULL, NULL, 1.15f, 0, 0, 2.30f, 0.00f, -2.00f },
+	{ "G3SG1", "models/weapons/guide/g_g3sg1.mdl",
+		"A scoped rifle with a self-loading action. Useful when the first shot draws company.",
+		"DAMAGE  16 / 48 HEAD\nCAPACITY  20\nCADENCE  0.31 SEC\nAMMO  5.56 x 45MM", NULL, NULL, NULL, 1.15f, 0, 0, 1.65f, 0.00f, -2.00f },
+	{ "SCOUT", "models/weapons/guide/g_scout.mdl",
+		"The scope picks out shapes through solid walls. Whatever was done to it, someone expected to hunt in these corridors.",
+		"DAMAGE  28 / 84 HEAD\nCAPACITY  5\nCADENCE  0.85 SEC\nAMMO  BOLT",
+		"X-RAY SIGHT", "Reveal hostile creatures through walls while stamina drains. The sight remains active while firing or aiming and shuts down when stamina is exhausted.",
+		"sprites/HUD/abilities/sight_on.png", 1.0f, 0, 0, 1.10f, 0.00f, 1.00f },
+	{ "TESLA", "models/weapons/guide/g_tesla.mdl",
+		"A portable electrical weapon built from equipment better suited to a laboratory. Keep the contacts dry.",
+		"DAMAGE  30 / 90 HEAD\nCHAIN  18, THEN 10\nARC RANGE  240\nWATER FEEDBACK  10 DPS\nCAPACITY  6\nCADENCE  0.45 SEC\nAMMO  BATTERY", NULL, NULL, NULL, 1.1f, 0, 0, 2.10f, 0.00f, 0.00f },
+	{ "M60", "models/weapons/guide/g_m60.mdl",
+		"An infantry machine gun meant to be fed by a second man. You'll have to carry the spare belts yourself.",
+		"DAMAGE  12 / 36 HEAD\nCAPACITY  100\nCADENCE  0.09 SEC\nAMMO  5.56 x 45MM", NULL, NULL, NULL, 1.15f, 0, 0, 3.20f, -4.00f, -1.00f },
 };
 
 static const GuideEntry g_enemyGuide[] =
@@ -174,52 +176,71 @@ public:
 		if( !m_entry )
 			return;
 
-		SourceUIDrawPanel( m_scPos, m_scSize, 190 );
+		const float sy = uiStatic.scaleY;
+		const int x = m_scPos.x + (int)(24 * uiStatic.scaleX);
+		const int width = m_scSize.w - (int)(48 * uiStatic.scaleX);
+		const int body = Q_max( 1, (int)(19 * sy) );
+		const int caption = Q_max( 1, (int)(14 * sy) );
+		const int title = Q_max( 1, (int)(32 * sy) );
+		const unsigned int muted = SourceUIColor( 157, 153, 145 );
+		const unsigned int paper = SourceUIColor( 232, 228, 219 );
+		int y = m_scPos.y + (int)(8 * sy);
 
-		const int padX = (int)(18 * uiStatic.scaleX);
-		const int padY = (int)(16 * uiStatic.scaleY);
-		const int small = (int)(uiSmallFontSize * uiStatic.scaleY);
-		const int medium = (int)(uiMediumFontSize * uiStatic.scaleY);
-		const int large = (int)(uiLargeFontSize * uiStatic.scaleY);
-		const int x = m_scPos.x + padX;
-		const int width = m_scSize.w - padX * 2;
-		int y = m_scPos.y + padY;
+		UI_DrawString( uiStatic.hBoldFont, x, y, width, caption,
+			m_weapon ? "SURVIVOR'S FIELD GUIDE / WEAPONS" : "SURVIVOR'S FIELD GUIDE / CREATURES",
+			muted, caption, QM_TOPLEFT, ETF_FORCECOL );
+		y += (int)(26 * sy);
+		UI_DrawString( uiStatic.hBigFont, x, y, width, title, m_entry->name,
+			paper, title, QM_TOPLEFT, ETF_FORCECOL );
+		y += title + (int)(18 * sy);
+		UI_FillRect( x, y, (int)(42 * uiStatic.scaleX), Q_max( 1, (int)(2 * sy) ),
+			SourceUIColor( 151, 72, 57 ) );
+		y += (int)(20 * sy);
 
-		UI_DrawString( uiStatic.hBigFont, x, y, width, large, m_entry->name,
-			uiColorWhite, large, QM_TOPLEFT, ETF_SHADOW | ETF_FORCECOL );
-		y += large + (int)(10 * uiStatic.scaleY);
-		UI_FillRect( x, y, width, Q_max( 1, (int)uiStatic.scaleY ),
-			SourceUIColor( 255, 255, 255, 65 ) );
-		y += (int)(14 * uiStatic.scaleY);
+		// Measure wrapped copy so short entries do not leave arbitrary holes.
+		const int notesHeight = g_FontMgr->GetTextHeightExt( uiStatic.hDefaultFont,
+			m_entry->flavour, body, width );
+		UI_DrawString( uiStatic.hDefaultFont, x, y, width, notesHeight, m_entry->flavour,
+			SourceUIColor( 201, 198, 191 ), body, QM_TOPLEFT, ETF_FORCECOL );
+		y += notesHeight + (int)(24 * sy);
 
-		UI_DrawString( uiStatic.hBoldFont, x, y, width, medium, "FIELD NOTES", SourceUIColor( 210, 210, 210 ), medium, QM_TOPLEFT, ETF_SHADOW | ETF_FORCECOL );
-		y += medium + (int)(8 * uiStatic.scaleY);
-		const int flavourHeight = (int)((m_weapon ? 100 : 155) * uiStatic.scaleY);
-		UI_DrawString( uiStatic.hSmallFont, x, y, width, flavourHeight, m_entry->flavour,
-			SourceUIColor( 235, 235, 235 ), small, QM_TOPLEFT, ETF_SHADOW | ETF_FORCECOL );
-		y += flavourHeight + (int)(10 * uiStatic.scaleY);
-
-		UI_DrawString( uiStatic.hBoldFont, x, y, width, medium, "STATISTICS", SourceUIColor( 210, 210, 210 ), medium, QM_TOPLEFT, ETF_SHADOW | ETF_FORCECOL );
-		y += medium + (int)(6 * uiStatic.scaleY);
-		UI_DrawString( uiStatic.hSmallFont, x, y, width, (int)(90 * uiStatic.scaleY), m_entry->stats,
-			uiColorWhite, small, QM_TOPLEFT, ETF_SHADOW | ETF_FORCECOL );
+		// The existing data uses double spaces to separate each label and value.
+		for( const char *line = m_entry->stats; line && *line; )
+		{
+			const char *end = strchr( line, '\n' );
+			const int length = end ? (int)(end - line) : (int)strlen( line );
+			char row[256];
+			snprintf( row, sizeof( row ), "%.*s", length, line );
+			char *value = strstr( row, "  " );
+			if( value ) { *value++ = '\0'; while( *value == ' ' ) ++value; }
+			const int rowHeight = (int)(29 * sy);
+			UI_FillRect( x, y + rowHeight - 1, width, 1, SourceUIColor( 255, 255, 255, 22 ) );
+			UI_DrawString( uiStatic.hBoldFont, x, y, width / 2, rowHeight, row,
+				muted, caption, QM_LEFT, ETF_FORCECOL );
+			UI_DrawString( uiStatic.hDefaultFont, x + width / 2, y, width / 2, rowHeight,
+				value ? value : "", paper, body, QM_RIGHT, ETF_FORCECOL );
+			y += rowHeight;
+			line = end ? end + 1 : NULL;
+		}
 
 		if( m_weapon && m_entry->abilityName )
 		{
-			y += (int)(100 * uiStatic.scaleY);
-			UI_DrawString( uiStatic.hBoldFont, x, y, width, medium, "ABILITY", SourceUIColor( 210, 210, 210 ), medium, QM_TOPLEFT, ETF_SHADOW | ETF_FORCECOL );
-			y += medium + (int)(6 * uiStatic.scaleY);
-
-			const int iconSize = (int)(72 * uiStatic.scaleY);
+			y += (int)(24 * sy);
+			const int iconSize = (int)(44 * sy);
 			if( m_abilityIcon.IsValid() )
-				UI_DrawPic( x, y, iconSize, iconSize, uiColorWhite, m_abilityIcon, QM_DRAWTRANS );
-
+				UI_DrawPic( x, y, iconSize, iconSize, paper, m_abilityIcon, QM_DRAWTRANS );
 			const int textX = x + iconSize + (int)(14 * uiStatic.scaleX);
-			const int textWidth = width - iconSize - (int)(14 * uiStatic.scaleX);
-			UI_DrawString( uiStatic.hBoldFont, textX, y, textWidth, medium, m_entry->abilityName,
-				uiColorWhite, medium, QM_TOPLEFT, ETF_SHADOW | ETF_FORCECOL );
-			UI_DrawString( uiStatic.hSmallFont, textX, y + medium + (int)(4 * uiStatic.scaleY), textWidth,
-				(int)(82 * uiStatic.scaleY), m_entry->abilityDescription, SourceUIColor( 235, 235, 235 ), small, QM_TOPLEFT, ETF_SHADOW | ETF_FORCECOL );
+			const int textWidth = width - (textX - x);
+			UI_DrawString( uiStatic.hBoldFont, textX, y, textWidth, caption, "SPECIAL ABILITY",
+				muted, caption, QM_TOPLEFT, ETF_FORCECOL );
+			UI_DrawString( uiStatic.hBoldFont, textX, y + (int)(20 * sy), textWidth, body,
+				m_entry->abilityName, paper, body, QM_TOPLEFT, ETF_FORCECOL );
+			y += iconSize + (int)(10 * sy);
+			const int abilityHeight = g_FontMgr->GetTextHeightExt( uiStatic.hDefaultFont,
+				m_entry->abilityDescription, body, width );
+			UI_DrawString( uiStatic.hDefaultFont, x, y, width, abilityHeight,
+				m_entry->abilityDescription, SourceUIColor( 201, 198, 191 ),
+				body, QM_TOPLEFT, ETF_FORCECOL );
 		}
 	}
 
@@ -295,11 +316,12 @@ public:
 		Point bandPos( m_scPos.x, m_scPos.y + m_scSize.h - bandHeight );
 		Size bandSize( m_scSize.w, bandHeight );
 		UI_FillRect( bandPos, bandSize,
-			SourceUIColor( focused ? 24 : 5, focused ? 24 : 5, focused ? 25 : 6, 245 ) );
+			SourceUIColor( focused ? 24 : 10, focused ? 22 : 10, focused ? 20 : 11, 245 ) );
 		UI_DrawString( font, bandPos.x + (int)(12 * uiStatic.scaleX), bandPos.y,
 			bandSize.w - (int)(24 * uiStatic.scaleX), bandSize.h,
 			m_unlocked ? m_entry->name : "UNKNOWN",
-			uiColorWhite, m_scChSize, QM_LEFT, ETF_FORCECOL | ETF_SHADOW );
+			m_unlocked ? SourceUIColor( 225, 221, 213 ) : SourceUIColor( 116, 113, 107 ),
+			m_scChSize, QM_LEFT, ETF_FORCECOL );
 
 		if( m_new && m_notification.IsValid() )
 		{
@@ -312,13 +334,13 @@ public:
 		if( focused )
 		{
 			UI_FillRect( m_scPos, m_scSize, SourceUIColor( 255, 255, 255, 12 ) );
-			UI_DrawRectangleExt( m_scPos, m_scSize, uiColorWhite,
-				Q_max( 2, (int)(2 * uiStatic.scaleY) ) );
+			UI_DrawRectangleExt( m_scPos, m_scSize, SourceUIColor( 170, 153, 132, 150 ),
+				Q_max( 1, (int)uiStatic.scaleY ) );
 		}
 		else
 		{
 			UI_DrawRectangleExt( m_scPos, m_scSize,
-				SourceUIColor( 255, 255, 255, 80 ), Q_max( 1, (int)uiStatic.scaleY ) );
+				SourceUIColor( 255, 255, 255, 32 ), Q_max( 1, (int)uiStatic.scaleY ) );
 		}
 	}
 
@@ -474,7 +496,7 @@ private:
 			m_views[slot].eFocusAnimation = QM_NOFOCUSANIMATION;
 			m_views[slot].bDrawAsPlayer = false;
 			m_views[slot].backgroundColor = SourceUIColor( 3, 3, 4, 238 );
-			m_views[slot].colorStroke = SourceUIColor( 255, 255, 255, 35 );
+			m_views[slot].colorStroke = SourceUIColor( 0, 0, 0, 0 );
 			m_views[slot].iFlags |= QMF_INACTIVE;
 			m_views[slot].SetAutoRotate( true, 11.0f + slot * 0.7f );
 
@@ -529,8 +551,6 @@ public:
 	}
 
 private:
-	bool UseSolidBlackInGameBackground() const override { return true; }
-
 	void _Init() override
 	{
 		Configure( m_weapon ? "WEAPON GUIDE" : "BESTIARY", 1180, 700 );
@@ -551,6 +571,7 @@ private:
 		m_page.SetRect( 430, 620, 320, 42 );
 		m_page.SetCharSize( QM_SMALLFONT );
 		m_page.eTextAlignment = QM_CENTER;
+		m_page.colorBase = SourceUIColor( 155, 151, 143 );
 		m_page.iFlags |= QMF_INACTIVE | QMF_DROPSHADOW;
 
 		m_next.SetNameAndStatus( "NEXT >", "Next page" );
@@ -562,21 +583,23 @@ private:
 		m_view.SetNameAndStatus( "", "Drag left or right to rotate the model" );
 		m_view.eOverrideMode = CMenuPlayerModelView::PMV_SHOWMODEL;
 		m_view.bDrawAsPlayer = false;
-		m_view.backgroundColor = SourceUIColor( 4, 4, 5, 220 );
-		m_view.colorStroke = SourceUIColor( 255, 255, 255, 70 );
-		m_view.colorFocus = SourceUIColor( 255, 255, 255, 175 );
+		m_view.backgroundColor = SourceUIColor( 7, 7, 8, 245 );
+		m_view.colorStroke = SourceUIColor( 255, 255, 255, 24 );
+		m_view.iStrokeWidth = 1;
+		m_view.eFocusAnimation = QM_NOFOCUSANIMATION;
+		m_view.colorFocus = SourceUIColor( 255, 255, 255, 45 );
 		m_view.SetAutoRotate( true, 18.0f );
 
-		m_hint.SetNameAndStatus( "DRAG MODEL TO ROTATE", NULL );
+		m_hint.SetNameAndStatus( "Drag to rotate", NULL );
 		m_hint.SetRect( 28, 600, 505, 20 );
 		m_hint.SetCharSize( QM_SMALLFONT );
 		m_hint.eTextAlignment = QM_CENTER;
-		m_hint.colorBase = SourceUIColor( 190, 190, 190 );
+		m_hint.colorBase = SourceUIColor( 140, 137, 131 );
 		m_hint.iFlags |= QMF_INACTIVE | QMF_DROPSHADOW;
 
 		m_info.SetRect( 560, 82, 570, 510 );
 
-		m_back.SetNameAndStatus( "< BACK TO GALLERY", "Return to all entries" );
+		m_back.SetNameAndStatus( "<  ALL ENTRIES", "Return to all entries" );
 		m_back.SetRect( 28, 630, 230, 38 );
 		m_back.SetCompact( true );
 		m_back.onReleased = VoidCb( &CMenuGuide::ShowGallery );
@@ -591,6 +614,14 @@ private:
 		m_walkingButton.SetCompact( true );
 		m_walkingButton.onReleased = VoidCb( &CMenuGuide::ShowWalking );
 
+		// Navigation is secondary to the model and field notes.
+		CSourceButton *navigation[] = { &m_previous, &m_next, &m_back, &m_standing, &m_walkingButton };
+		for( auto button : navigation )
+		{
+			button->SetCharSize( QM_SMALLFONT );
+			button->colorBase = SourceUIColor( 190, 185, 175 );
+		}
+
 		AddItem( m_gallery );
 		AddItem( m_previous );
 		AddItem( m_page );
@@ -601,6 +632,7 @@ private:
 		AddItem( m_back );
 		AddItem( m_standing );
 		AddItem( m_walkingButton );
+
 	}
 
 	void ShowGallery()
@@ -665,7 +697,7 @@ private:
 
 	void UpdatePageControls()
 	{
-		snprintf( m_pageText, sizeof( m_pageText ), "PAGE %d / %d  -  MOUSE WHEEL TO BROWSE",
+		snprintf( m_pageText, sizeof( m_pageText ), "%02d / %02d     -     Scroll to browse",
 			m_gallery.Page() + 1, m_gallery.PageCount() );
 		m_previous.SetGrayed( m_gallery.Page() <= 0 );
 		m_next.SetGrayed( m_gallery.Page() >= m_gallery.PageCount() - 1 );

@@ -25,26 +25,28 @@ static void SourceUIApplyVideoMode( int mode )
 class CSourceCampaignWindow : public CSourceWindow
 {
 public:
-	CSourceCampaignWindow() : CSourceWindow( "CSourceCampaignWindow" ) {}
+	CSourceCampaignWindow() : CSourceWindow( "CSourceCampaignWindow" ), m_episode( 0 ) {}
+	void Draw() override;
 
 private:
 	void _Init() override;
 	void StartEpisode( const char *command );
-	void EpisodeOne() { StartEpisode( "newgame\n" ); }
-	void EpisodeTwo() { StartEpisode( "map they16\n" ); }
-	void EpisodeThree() { StartEpisode( "hazardcourse\n" ); }
-	void LoadGame();
+	void EpisodeOne() { m_episode = 0; }
+	void EpisodeTwo() { m_episode = 1; }
+	void EpisodeThree() { m_episode = 2; }
+	void StartSelected();
 
 	CSourceImageButton m_episodeOne;
 	CSourceImageButton m_episodeTwo;
 	CSourceImageButton m_episodeThree;
 	CSourceDropdown m_difficulty;
-	CSourceButton m_load;
+	CSourceButton m_start;
+	int m_episode;
 };
 
 void CSourceCampaignWindow::_Init()
 {
-	Configure( "CAMPAIGN", 1030, 430 );
+	Configure( "CAMPAIGN", 850, 550 );
 	AddChrome();
 
 	m_episodeOne.SetNameAndStatus( "EPISODE 1", "" );
@@ -70,13 +72,35 @@ void CSourceCampaignWindow::_Init()
 	m_difficulty.SetNameAndStatus( "DIFFICULTY", "" );
 	m_difficulty.Setup( difficultyLabels, difficultyValues, 3 );
 	m_difficulty.LinkCvar( "skill" );
-	m_difficulty.SetRect( 838, 86, 158, 0 );
+	m_difficulty.SetRect( 34, 388, 250, 0 );
 	AddItem( m_difficulty );
 
-	m_load.SetNameAndStatus( "LOAD GAME", "" );
-	m_load.SetRect( 838, 188, 158, 46 );
-	m_load.onReleased = VoidCb( &CSourceCampaignWindow::LoadGame );
-	AddItem( m_load );
+	m_start.SetNameAndStatus( "START EPISODE", "" );
+	m_start.SetRect( 566, 413, 250, 46 );
+	m_start.onReleased = VoidCb( &CSourceCampaignWindow::StartSelected );
+	AddItem( m_start );
+}
+
+void CSourceCampaignWindow::Draw()
+{
+	CSourceWindow::Draw();
+	CSourceImageButton *cards[] = { &m_episodeOne, &m_episodeTwo, &m_episodeThree };
+	const Point pos = cards[m_episode]->GetRenderPosition();
+	const Size size = cards[m_episode]->GetRenderSize();
+	UI_DrawRectangleExt( pos, size, SourceUIColor( 165, 48, 40 ), Q_max( 2, (int)( 3 * uiStatic.scaleY ) ) );
+	if( !m_difficulty.IsOpen() )
+	{
+		Point caption( m_scPos.x + 34 * uiStatic.scaleX, m_scPos.y + 482 * uiStatic.scaleY );
+		UI_DrawString( uiStatic.hDefaultFont, caption, Size( 782 * uiStatic.scaleX, 32 * uiStatic.scaleY ),
+			CL_IsActive() ? "Starting an episode replaces your current session. Save your progress first." : "Choose an episode and difficulty, then start your journey.",
+			SourceUIColor( 180, 180, 176 ), uiSmallFontSize * uiStatic.scaleY, QM_LEFT, ETF_FORCECOL );
+	}
+}
+
+void CSourceCampaignWindow::StartSelected()
+{
+	const char *commands[] = { "newgame\n", "map they16\n", "hazardcourse\n" };
+	StartEpisode( commands[m_episode] );
 }
 
 void CSourceCampaignWindow::StartEpisode( const char *command )
@@ -85,12 +109,6 @@ void CSourceCampaignWindow::StartEpisode( const char *command )
 		return;
 	EngFuncs::CvarSetValue( "skill", m_difficulty.GetSelectedValue() );
 	EngFuncs::ClientCmd( FALSE, command );
-}
-
-void CSourceCampaignWindow::LoadGame()
-{
-	Hide();
-	UI_LoadGame_Menu();
 }
 
 class CSourceGraphicsWindow : public CSourceWindow

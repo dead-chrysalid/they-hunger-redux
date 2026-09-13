@@ -31,8 +31,14 @@ class CSourceDeleteSaveWindow : public CSourceWindow
 {
 public:
 	CSourceDeleteSaveWindow( CMenuLoadGame *owner ) :
-		CSourceWindow( "CSourceDeleteSaveWindow" ), m_owner( owner ) {}
+		CSourceWindow( "CSourceDeleteSaveWindow" ), m_owner( owner ), m_overwrite( false ) {}
 	void Draw() override;
+	void SetOverwrite( bool overwrite )
+	{
+		m_overwrite = overwrite;
+		m_title = overwrite ? "REPLACE SAVE" : "DELETE SAVE";
+		m_yes.SetNameAndStatus( overwrite ? "REPLACE" : "DELETE", "" );
+	}
 
 private:
 	void _Init() override;
@@ -41,6 +47,7 @@ private:
 	CSourceButton m_yes;
 	CSourceButton m_no;
 	CMenuLoadGame *m_owner;
+	bool m_overwrite;
 };
 
 class CMenuSavePreview : public CMenuBaseItem
@@ -59,7 +66,7 @@ public:
 class CMenuSavesListModel : public CMenuBaseModel
 {
 public:
-	CMenuSavesListModel( CMenuLoadGame *parent ) : parent( parent ) { }
+	CMenuSavesListModel( CMenuLoadGame *parent ) : parent( parent ), m_iNumItems( 0 ) { }
 
 	void Update() override;
 	int GetColumns() const override
@@ -101,13 +108,21 @@ public:
 	// true to turn this menu into save mode, false to turn into load mode
 	void SetSaveMode( bool saveMode );
 	bool IsSaveMode() { return m_fSaveMode; }
-	void UpdateList() { savesListModel.Update(); }
+	void UpdateList()
+	{
+		savesListModel.Update();
+		savesList.SetCurrentIndex( 0 );
+		UpdateGame();
+		SetCursorToItem( savesList );
+	}
+	void Draw() override;
 
 private:
 	void _Init( void );
 
 	void LoadGame();
 	void SaveGame();
+	void ConfirmSave();
 	void UpdateGame();
 	void DeleteGame();
 	void ConfirmDelete();
@@ -283,7 +298,7 @@ void CMenuLoadGame::_Init( void )
 	AddChrome();
 
 	save.SetNameAndStatus( L( "GameUI_Save" ), L( "Save current game" ) );
-	save.onReleased = VoidCb( &CMenuLoadGame::SaveGame );
+	save.onReleased = VoidCb( &CMenuLoadGame::ConfirmSave );
 	save.SetRect( 690, 382, 310, 44 );
 	save.iFlags |= QMF_NOTIFY;
 
@@ -301,7 +316,7 @@ void CMenuLoadGame::_Init( void )
 	savesList.onChanged = VoidCb( &CMenuLoadGame::UpdateGame );
 	savesList.SetupColumn( 0, L( "GameUI_Time" ), 0.30f );
 	savesList.SetupColumn( 1, L( "GameUI_Game" ), 0.55f );
-	savesList.SetupColumn( 2, L( "GameUI_ElapsedTime" ), 0.15f );
+	savesList.SetupColumn( 2, "ELAPSED", 0.15f );
 
 	savesList.SetModel( &savesListModel );
 	savesList.SetCharSize( QM_SMALLFONT );
@@ -311,7 +326,7 @@ void CMenuLoadGame::_Init( void )
 	savesList.iBackgroundColor = SourceUIColor( 5, 5, 6, 185 );
 	savesList.iHeaderColor = SourceUIColor( 255, 255, 255, 24 );
 
-	levelShot.SetRect( 690, 84, 310, 260 );
+	levelShot.SetRect( 690, 84, 310, 233 );
 
 	AddItem( load );
 	AddItem( save );
@@ -322,7 +337,9 @@ void CMenuLoadGame::_Init( void )
 
 void CMenuLoadGame::LoadGame()
 {
-	const char *saveName = savesListModel.saveName[savesList.GetCurrentIndex()];
+	const int row = savesList.GetCurrentIndex();
+	if( row < 0 || row >= savesListModel.GetRows() ) return;
+	const char *saveName = savesListModel.saveName[row];
 	if( saveName[0] )
 	{
 		char	cmd[128];
@@ -338,7 +355,9 @@ void CMenuLoadGame::LoadGame()
 
 void CMenuLoadGame::SaveGame()
 {
-	const char *saveName = savesListModel.saveName[savesList.GetCurrentIndex()];
+	const int row = savesList.GetCurrentIndex();
+	if( !CL_IsActive() || gpGlobals->maxClients > 1 || row < 0 || row >= savesListModel.GetRows() ) return;
+	const char *saveName = savesListModel.saveName[row];
 	if( saveName[0] )
 	{
 		char	cmd[128];
@@ -356,7 +375,10 @@ void CMenuLoadGame::SaveGame()
 void CMenuLoadGame::UpdateGame()
 {
 	const int row = savesList.GetCurrentIndex();
-	if( row < 0 || !savesListModel.saveName[row][0] )
+	const bool valid = row >= 0 && row < savesListModel.GetRows() && savesListModel.saveName[row][0];
+	load.SetGrayed( !valid );
+	save.SetGrayed( !valid || !CL_IsActive() || gpGlobals->maxClients > 1 );
+	if( !valid )
 	{
 		remove.SetGrayed( true );
 		levelShot.szName = NULL;
@@ -377,7 +399,9 @@ void CMenuLoadGame::UpdateGame()
 
 void CMenuLoadGame::DeleteGame()
 {
-	const char *delName = savesListModel.delName[savesList.GetCurrentIndex()];
+	const int row = savesList.GetCurrentIndex();
+	if( row < 0 || row >= savesListModel.GetRows() ) return;
+	const char *delName = savesListModel.delName[row];
 
 	if( delName[0] )
 	{
@@ -390,6 +414,7 @@ void CMenuLoadGame::DeleteGame()
 		EngFuncs::PIC_Free( cmd );
 
 		savesListModel.Update();
+		savesList.SetCurrentIndex( Q_max( 0, Q_min( row, savesListModel.GetRows() - 1 ) ) );
 		UpdateGame();
 	}
 }
@@ -397,9 +422,19 @@ void CMenuLoadGame::DeleteGame()
 void CMenuLoadGame::ConfirmDelete()
 {
 	const int row = savesList.GetCurrentIndex();
-	if( row < 0 || !savesListModel.delName[row][0] )
+	if( row < 0 || row >= savesListModel.GetRows() || !savesListModel.delName[row][0] )
 		return;
 	deleteConfirm.Show();
+	deleteConfirm.SetOverwrite( false );
+}
+
+void CMenuLoadGame::ConfirmSave()
+{
+	const int row = savesList.GetCurrentIndex();
+	if( row < 0 || row >= savesListModel.GetRows() || !CL_IsActive() ) return;
+	if( !savesListModel.delName[row][0] ) { SaveGame(); return; }
+	deleteConfirm.Show();
+	deleteConfirm.SetOverwrite( true );
 }
 
 void CSourceDeleteSaveWindow::_Init()
@@ -421,14 +456,23 @@ void CSourceDeleteSaveWindow::Draw()
 	CSourceWindow::Draw();
 	Point pos( m_scPos.x + 32 * uiStatic.scaleX, m_scPos.y + 78 * uiStatic.scaleY );
 	Size size( m_scSize.w - 64 * uiStatic.scaleX, 62 * uiStatic.scaleY );
-	UI_DrawString( uiStatic.hDefaultFont, pos, size, "Delete the selected saved game?",
+	UI_DrawString( uiStatic.hDefaultFont, pos, size,
+		m_overwrite ? "Replace this save with your current progress?" : "Delete the selected saved game?",
 		uiColorWhite, uiMediumFontSize * uiStatic.scaleY, QM_CENTER, ETF_FORCECOL );
 }
 
 void CSourceDeleteSaveWindow::Confirm()
 {
-	m_owner->DeleteGame();
-	CloseWindow();
+	if( m_overwrite )
+	{
+		CloseWindow();
+		m_owner->SaveGame();
+	}
+	else
+	{
+		m_owner->DeleteGame();
+		CloseWindow();
+	}
 }
 
 void CMenuLoadGame::SetSaveMode(bool saveMode)
@@ -447,6 +491,33 @@ void CMenuLoadGame::SetSaveMode(bool saveMode)
 		save.SetVisibility( false );
 		load.SetVisibility( true );
 		szName = "CMenuLoadGame";
+	}
+}
+
+void CMenuLoadGame::Draw()
+{
+	CSourceWindow::Draw();
+	Point pos( m_scPos.x + 690 * uiStatic.scaleX, m_scPos.y + 500 * uiStatic.scaleY );
+	const char *saveHelp[] = { "Select New Saved Game to", "create a save, or choose an", "existing entry to replace it." };
+	const char *loadHelp[] = { "Choose a saved game to", "continue your journey." };
+	const int lineCount = IsSaveMode() ? 3 : 2;
+	for( int i = 0; i < lineCount; ++i )
+	{
+		UI_DrawString( uiStatic.hDefaultFont, pos, Size( 310 * uiStatic.scaleX, 24 * uiStatic.scaleY ),
+			IsSaveMode() ? saveHelp[i] : loadHelp[i],
+			SourceUIColor( 180, 180, 176 ), uiSmallFontSize * uiStatic.scaleY, QM_LEFT, ETF_FORCECOL );
+		pos.y += 28 * uiStatic.scaleY;
+	}
+	if( !savesListModel.GetRows() )
+	{
+		pos = Point( m_scPos.x + 58 * uiStatic.scaleX, m_scPos.y + 210 * uiStatic.scaleY );
+		UI_DrawString( uiStatic.hDefaultFont, pos, Size( 572 * uiStatic.scaleX, 28 * uiStatic.scaleY ),
+			"No saved games yet.",
+			SourceUIColor( 190, 190, 184 ), uiMediumFontSize * uiStatic.scaleY, QM_CENTER, ETF_FORCECOL );
+		pos.y += 36 * uiStatic.scaleY;
+		UI_DrawString( uiStatic.hDefaultFont, pos, Size( 572 * uiStatic.scaleX, 28 * uiStatic.scaleY ),
+			"Start an episode from Campaign to begin.",
+			SourceUIColor( 190, 190, 184 ), uiMediumFontSize * uiStatic.scaleY, QM_CENTER, ETF_FORCECOL );
 	}
 }
 
@@ -471,6 +542,7 @@ void UI_LoadSaveGame_Menu( bool saveMode )
 	}
 
 	if( !EngFuncs::CheckGameDll( )) return;
+	if( saveMode && ( !CL_IsActive() || gpGlobals->maxClients > 1 ) ) return;
 
 	menu_loadgame->Show();
 	menu_loadgame->SetSaveMode( saveMode );

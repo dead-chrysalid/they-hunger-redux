@@ -25,7 +25,7 @@ unsigned int SourceUIColor( int r, int g, int b, int a )
 void SourceUIDrawPanel( Point pos, Size size, int alpha )
 {
 	UI_FillRect( pos, size, SourceUIColor( 5, 5, 6, alpha ) );
-	UI_DrawRectangleExt( pos, size, SourceUIColor( 245, 245, 240, 235 ),
+	UI_DrawRectangleExt( pos, size, SourceUIColor( 190, 190, 184, 105 ),
 		Q_max( 1, (int)( 1.0f * uiStatic.scaleY ) ) );
 }
 
@@ -108,16 +108,17 @@ bool CSourceButton::KeyUp( int key )
 void CSourceButton::Draw()
 {
 	const bool focused = this == m_pParent->ItemAtCursor();
+	const bool disabled = ( iFlags & QMF_GRAYED ) != 0;
 	const Point renderOffset = SourceUIRenderOffset();
 	Point drawPos( m_scPos.x + renderOffset.x, m_scPos.y + renderOffset.y );
-	if( focused )
+	if( focused && !disabled )
 		UI_FillRect( drawPos, m_scSize, SourceUIColor( 255, 255, 255, 18 ) );
 
 	const int inset = (int)( ( m_compact ? 8.0f : 12.0f ) * uiStatic.scaleX );
 	Point textPos( drawPos.x + inset, drawPos.y );
 	Size textSize( m_scSize.w - inset * 2, m_scSize.h );
 	UI_DrawString( font, textPos, textSize, szName,
-		focused ? colorFocus : colorBase, m_scChSize, eTextAlignment,
+		disabled ? SourceUIColor( 115, 115, 112 ) : focused ? colorFocus : colorBase, m_scChSize, eTextAlignment,
 		ETF_FORCECOL | ( iFlags & QMF_DROPSHADOW ? ETF_SHADOW : 0 ) );
 
 	if( m_notificationCvar && EngFuncs::GetCvarFloat( m_notificationCvar ) > 0.0f )
@@ -665,22 +666,23 @@ void CSourceWindow::VidInit()
 
 void CSourceWindow::Draw()
 {
-	const bool solidBlackBackground = CL_IsActive() && UseSolidBlackInGameBackground();
 #if XASH_RAYTRACING
 	// Child windows keep the background blur active. WindowSystem owns the
 	// per-window sharp/blur layer selection so transitions cannot invert it.
-	EngFuncs::CvarSetValue( "_rt_menu_blur", solidBlackBackground ? 0.0f : 1.0f );
+	EngFuncs::CvarSetValue( "_rt_menu_blur", 1.0f );
 #endif
 	UI_FillRect( 0, 0, ScreenWidth, ScreenHeight,
-		SourceUIColor( 0, 0, 0, solidBlackBackground ? 255 : 116 ) );
+		SourceUIColor( 0, 0, 0, 116 ) );
 	SourceUIDrawPanel( m_scPos, m_scSize, 225 );
+	UI_FillRect( m_scPos.x, m_scPos.y, m_scSize.w, Q_max( 2, (int)( 3 * uiStatic.scaleY ) ),
+		SourceUIColor( 130, 37, 32, 230 ) );
 	Point titlePos( m_scPos.x + 22 * uiStatic.scaleX, m_scPos.y + 12 * uiStatic.scaleY );
 	Size titleSize( m_scSize.w - 76 * uiStatic.scaleX, 34 * uiStatic.scaleY );
 	UI_DrawString( uiStatic.hBigFont, titlePos, titleSize, m_title, uiColorWhite,
 		uiLargeFontSize * uiStatic.scaleY, QM_LEFT, ETF_FORCECOL | ETF_SHADOW );
 	UI_FillRect( m_scPos.x + 20 * uiStatic.scaleX, m_scPos.y + 54 * uiStatic.scaleY,
 		m_scSize.w - 40 * uiStatic.scaleX, Q_max( 1, (int)uiStatic.scaleY ),
-		SourceUIColor( 255, 255, 255, 90 ) );
+		SourceUIColor( 255, 255, 255, 38 ) );
 	CMenuBaseWindow::Draw();
 	if( CSourceDropdown::OpenDropdown() &&
 		CSourceDropdown::OpenDropdown()->Parent() == this )
