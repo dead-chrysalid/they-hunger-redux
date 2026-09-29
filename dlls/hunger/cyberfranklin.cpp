@@ -34,6 +34,8 @@ public:
 	void Spawn();
 	void Precache();
 	void HandleAnimEvent( MonsterEvent_t *pEvent );
+	void TraceAttack( entvars_t *pevAttacker, float flDamage, Vector vecDir, TraceResult *ptr, int bitsDamageType );
+	int TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, float flDamage, int bitsDamageType );
 
 	void AlertSound();
 	void DeathSound();
@@ -51,6 +53,23 @@ public:
 };
 
 LINK_ENTITY_TO_CLASS( monster_th_cyberfranklin, CEinarCyberFranklin )
+
+void CEinarCyberFranklin::TraceAttack( entvars_t *pevAttacker, float flDamage, Vector vecDir, TraceResult *ptr, int bitsDamageType )
+{
+	// Cyber Franklin shares CAGrunt behavior, but not Zork's exposed-heart
+	// weakpoint. His model uses group 11 for two sections of the head, so fold
+	// those into the standard head group before applying normal multipliers.
+	if( ptr->iHitgroup == 11 )
+		ptr->iHitgroup = HITGROUP_HEAD;
+
+	CSquadMonster::TraceAttack( pevAttacker, flDamage, vecDir, ptr, bitsDamageType );
+}
+
+int CEinarCyberFranklin::TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, float flDamage, int bitsDamageType )
+{
+	// Bypass Zork's staged health clamp and heart-state bookkeeping.
+	return CSquadMonster::TakeDamage( pevInflictor, pevAttacker, flDamage, bitsDamageType );
+}
 
 const char *CEinarCyberFranklin::pAttackHitSounds[] =
 {

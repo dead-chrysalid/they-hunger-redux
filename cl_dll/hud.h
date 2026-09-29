@@ -648,6 +648,7 @@ private:
 	screen_overlay_t m_Overlays[MAX_ACTIVE_OVERLAYS];
 	int m_iBloodOverlay;
 	int m_iVeinsOverlay;
+	int m_iMassacreOverlay;
 };
 
 //

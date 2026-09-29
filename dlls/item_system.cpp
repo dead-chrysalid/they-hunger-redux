@@ -16,6 +16,7 @@
 #include "studio.h"
 
 extern int gmsgItemPickup;
+extern int gmsgGrenadeCook;
 
 namespace
 {
@@ -128,7 +129,8 @@ void ApplyQuickItemEffect( CBasePlayer *player, int item )
 	const Vector start = player->GetGunPosition() + gpGlobals->v_forward * 16.0f;
 	const Vector velocity = gpGlobals->v_forward * 650.0f + player->pev->velocity;
 	if( item == QUICK_ITEM_GRENADE )
-		CGrenade::ShootTimed( player->pev, start, velocity, 3.0f );
+		CGrenade::ShootTimed( player->pev, start, velocity,
+			Q_max( 0.0f, player->m_flGrenadeFuseEnd - gpGlobals->time ) );
 	else if( item == QUICK_ITEM_EVIL_RAT )
 	{
 		CBaseEntity *rat = CBaseEntity::Create( "monster_snark", start,
@@ -239,6 +241,7 @@ void CQuickItemPickup::Precache( void )
 
 void CQuickItemPickup::Spawn( void )
 {
+	pev->classname = MAKE_STRING( QuickItemPickupName( ItemType() ) );
 	Precache();
 	SET_MODEL( ENT( pev ), QuickItemWorldModel( ItemType() ) );
 	CBasePlayerAmmo::Spawn();
@@ -298,6 +301,7 @@ void CBasePlayer::CycleQuickItem( void )
 
 void CBasePlayer::UseSelectedQuickItem( void )
 {
+	if( IsChainsawMassacreRunning() ) return;
 	if( !IsAlive() || m_flQuickItemEnd > 0.0f || m_iSelectedQuickItem < 0 ||
 		m_iSelectedQuickItem >= QUICK_ITEM_COUNT || m_rgQuickItems[m_iSelectedQuickItem] <= 0 ||
 		m_flNextAttack > UTIL_WeaponTimeBase() )
@@ -326,13 +330,49 @@ void CBasePlayer::UseSelectedQuickItem( void )
 	m_iQuickItemPendingEffect = item;
 	m_flQuickItemEffectTime = gpGlobals->time + QuickItemEffectDelay( item );
 	if( item == QUICK_ITEM_GRENADE )
+	{
+		m_iGrenadeStage = 1;
+		m_flQuickItemEffectTime = gpGlobals->time + 1.2f;
+		m_flGrenadeFuseEnd = m_flQuickItemEffectTime + 3.0f;
+		m_flQuickItemEnd = m_flGrenadeFuseEnd + 0.5f;
+		m_flNextAttack = UTIL_WeaponTimeBase() + 4.7f;
 		EMIT_SOUND( edict(), CHAN_ITEM, "weapons/grenade/pinpull.wav", 0.9f, ATTN_NORM );
+	}
 
 	SendQuickItemUpdate( TRUE );
 }
 
 void CBasePlayer::UpdateQuickItem( void )
 {
+	if( m_iGrenadeStage )
+	{
+		const float remaining = m_flGrenadeFuseEnd - gpGlobals->time;
+		if( !IsAlive() || remaining <= 0.0f )
+		{
+			CGrenade::ShootTimed( pev, GetGunPosition(), g_vecZero, Q_max( 0.0f, remaining ) );
+			m_iGrenadeStage = 0;
+			m_flQuickItemEffectTime = 0.0f;
+			m_iQuickItemPendingEffect = -1;
+			m_flQuickItemEnd = gpGlobals->time;
+			m_flNextAttack = UTIL_WeaponTimeBase();
+			SendGrenadeCook( 0.0f );
+		}
+		else if( m_iGrenadeStage == 1 )
+		{
+			if( gpGlobals->time < m_flQuickItemEffectTime ) return;
+			if( m_bQuickItemHeld )
+			{
+				SendGrenadeCook( remaining );
+				return;
+			}
+			m_iGrenadeStage = 2;
+			SendQuickItemAnimation( this, 1 );
+			m_flQuickItemEffectTime = gpGlobals->time + 0.1f;
+			m_flQuickItemEnd = gpGlobals->time + 11.0f / 30.0f;
+			m_flNextAttack = UTIL_WeaponTimeBase() + 11.0f / 30.0f;
+			SendGrenadeCook( 0.0f );
+		}
+	}
 	if( m_flQuickItemEffectTime > 0.0f )
 	{
 		if( !IsAlive() )
@@ -346,6 +386,7 @@ void CBasePlayer::UpdateQuickItem( void )
 			m_flQuickItemEffectTime = 0.0f;
 			m_iQuickItemPendingEffect = -1;
 			ApplyQuickItemEffect( this, item );
+			if( item == QUICK_ITEM_GRENADE ) m_iGrenadeStage = 0;
 		}
 	}
 
@@ -388,6 +429,14 @@ void CBasePlayer::UpdateQuickItem( void )
 		m_rgQuickItems[m_iSelectedQuickItem] <= 0 )
 		m_iSelectedQuickItem = NextOwnedQuickItem( this, m_iSelectedQuickItem );
 	SendQuickItemUpdate( TRUE );
+}
+
+void CBasePlayer::SendGrenadeCook( float remaining )
+{
+	if( !gmsgGrenadeCook ) return;
+	MESSAGE_BEGIN( MSG_ONE, gmsgGrenadeCook, NULL, pev );
+		WRITE_SHORT( (int)( Q_max( 0.0f, remaining ) * 1000.0f ) );
+	MESSAGE_END();
 }
 
 void CBasePlayer::SendQuickItemUpdate( BOOL force )

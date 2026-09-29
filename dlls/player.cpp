@@ -1,3 +1,4 @@
+#include "chainsaw_massacre_shared.h"
 /***
 *
 *	Copyright (c) 1996-2002, Valve LLC. All rights reserved.
@@ -82,6 +83,14 @@ TYPEDESCRIPTION	CBasePlayer::m_playerSaveData[] =
 	DEFINE_FIELD( CBasePlayer, m_iStaminaSaveVersion, FIELD_INTEGER ),
 	DEFINE_ARRAY( CBasePlayer, m_rgQuickItems, FIELD_INTEGER, QUICK_ITEM_COUNT ),
 	DEFINE_FIELD( CBasePlayer, m_iSelectedQuickItem, FIELD_INTEGER ),
+	DEFINE_FIELD( CBasePlayer, m_iGrenadeStage, FIELD_INTEGER ),
+	DEFINE_FIELD( CBasePlayer, m_flGrenadeFuseEnd, FIELD_TIME ),
+	DEFINE_FIELD( CBasePlayer, m_flQuickItemEnd, FIELD_TIME ),
+	DEFINE_FIELD( CBasePlayer, m_flQuickItemEffectTime, FIELD_TIME ),
+	DEFINE_FIELD( CBasePlayer, m_iQuickItemPendingEffect, FIELD_INTEGER ),
+	DEFINE_FIELD( CBasePlayer, m_iszQuickItemRestoreViewmodel, FIELD_STRING ),
+	DEFINE_FIELD( CBasePlayer, m_iszQuickItemRestoreWeaponmodel, FIELD_STRING ),
+	DEFINE_FIELD( CBasePlayer, m_iQuickItemRestoreAnim, FIELD_INTEGER ),
 
 	DEFINE_FIELD( CBasePlayer, m_afButtonLast, FIELD_INTEGER ),
 	DEFINE_FIELD( CBasePlayer, m_afButtonPressed, FIELD_INTEGER ),
@@ -199,6 +208,7 @@ int gmsgStamina = 0;
 int gmsgInteraction = 0;
 int gmsgBossHealth = 0;
 int gmsgItemSlot = 0;
+int gmsgGrenadeCook = 0;
 int gmsgRosterTrail = 0;
 int gmsgTeslaShot = 0;
 int gmsgRosterRecoil = 0;
@@ -339,6 +349,10 @@ void CBasePlayer::SendWeaponAbilityUpdate( BOOL fForce )
 			kind = WEAPON_ABILITY_STEALTH;
 			active = ( weapon->pev->iuser1 & ROSTER_STATE_SNEAK ) != 0;
 			break;
+        case WEAPON_CHAINSAW:
+            kind = WEAPON_ABILITY_MASSACRE;
+            active = IsChainsawMassacreActive();
+            break;
 		case WEAPON_SCOUT:
 			kind = WEAPON_ABILITY_SIGHT;
 			active = ( weapon->pev->iuser1 & ROSTER_STATE_SIGHT ) != 0;
@@ -411,6 +425,7 @@ void LinkUserMessages( void )
 	gmsgInteraction = REG_USER_MSG( "Interaction", -1 );
 	gmsgBossHealth = REG_USER_MSG( "BossHealth", BOSS_HEALTH_MESSAGE_SIZE );
 	gmsgItemSlot = REG_USER_MSG( "ItemSlot", QUICK_ITEM_COUNT + 1 );
+	gmsgGrenadeCook = REG_USER_MSG( "GrenadeCook", 2 );
 	gmsgRosterTrail = REG_USER_MSG( "RosterTrail", 13 ); // shooter + six coordinates
 	gmsgTeslaShot = REG_USER_MSG( "TeslaShot", 13 );
 	gmsgRosterRecoil = REG_USER_MSG( "RosterRecoil", 5 ); // weapon id + shared random seed
@@ -482,6 +497,18 @@ BOOL CBasePlayer::ConsumeStamina( float flAmount, BOOL fRequireFullAmount )
 	}
 
 	return TRUE;
+}
+
+BOOL CBasePlayer::IsChainsawMassacreRunning( void ) const
+{
+    return m_pActiveItem && m_pActiveItem->m_iId == WEAPON_CHAINSAW &&
+        static_cast<CChainsaw *>( m_pActiveItem )->IsMassacreRunning();
+}
+
+BOOL CBasePlayer::IsChainsawMassacreActive( void ) const
+{
+    return m_pActiveItem && m_pActiveItem->m_iId == WEAPON_CHAINSAW &&
+        static_cast<CChainsaw *>( m_pActiveItem )->IsMassacreActive();
 }
 
 BOOL CBasePlayer::IsSprintRequested( void ) const
@@ -578,7 +605,7 @@ void CBasePlayer::UpdateStamina( void )
 			if( m_flStamina <= 0.0f )
 				fSprinting = FALSE;
 		}
-		else if( !fScoutSight && m_flStamina < flMaximum && gpGlobals->time >= m_flStaminaRegenStart )
+		else if( !fScoutSight && !IsChainsawMassacreRunning() && m_flStamina < flMaximum && gpGlobals->time >= m_flStaminaRegenStart )
 		{
 			m_flStamina = Q_min( flMaximum,
 				m_flStamina + Q_max( 0.0f, sv_stamina_regen_rate.value ) *
@@ -632,13 +659,16 @@ void CBasePlayer::SendStaminaUpdate( BOOL fForce )
 		return;
 
 	const int iMaximum = (int)( GetMaxStamina() + 0.5f );
-	const int iCurrent = Q_max( 0, Q_min( iMaximum, (int)( m_flStamina + 0.5f ) ) );
+	const BOOL massacre = IsChainsawMassacreRunning();
+    const float displayedStamina = massacre && pev->waterlevel != 3 ? GetMaxStamina() *
+        static_cast<CChainsaw *>( m_pActiveItem )->MassacreRemaining() : m_flStamina;
+    const int iCurrent = Q_max( 0, Q_min( iMaximum, (int)( displayedStamina + 0.5f ) ) );
 	const BOOL stealth = (pev->flags & FL_NOTARGET) &&
 		FStrEq( STRING( pev->viewmodel ), "models/weapons/view/v_knife_glass.mdl" );
 	const BOOL sight = m_pActiveItem && m_pActiveItem->m_iId == WEAPON_SCOUT &&
 		( m_pActiveItem->pev->iuser1 & ROSTER_STATE_SIGHT );
 	// Oxygen takes priority underwater; weapon abilities otherwise reuse the bar.
-	const int iMode = pev->waterlevel == 3 ? 1 : (stealth ? 2 : (sight ? 3 : 0));
+	const int iMode = pev->waterlevel == 3 ? 1 : (massacre ? 4 : (stealth ? 2 : (sight ? 3 : 0)));
 	const BOOL fCriticalChange =
 		m_iClientStaminaMax != iMaximum ||
 		m_iClientStaminaMode != iMode ||
@@ -1178,6 +1208,10 @@ int CBasePlayer::TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, fl
 		return 0;
 	}
 
+    // Rage protects against every damage type, including environmental and
+    // time-based damage, before the ordinary armor calculation.
+    if( IsChainsawMassacreActive() ) flDamage *= SH_MASSACRE_DAMAGE_SCALE;
+
 	// keep track of amount of damage last sustained
 	m_lastDamageAmount = (int)flDamage;
 
@@ -1330,7 +1364,13 @@ int CBasePlayer::TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, fl
 		}
 	}
 
-	pev->punchangle.x = -2;
+	if( fTookDamage )
+	{
+		const float flViewPunch = ( bitsDamageType & DMG_BULLET )
+			? Q_max( 0.0f, Q_min( 30.0f, sv_player_bullet_view_punch.value ) )
+			: 2.0f;
+		pev->punchangle.x = -flViewPunch;
+	}
 
 	if( fTookDamage && !ftrivial && fmajor && flHealthPrev >= 75 )
 	{
@@ -2634,6 +2674,17 @@ void CBasePlayer::PreThink( void )
 
 	UTIL_MakeVectors( pev->v_angle );             // is this still used?
 
+    // Tick independently of weapon attack/reload locks and underwater state.
+    if( m_pActiveItem && m_pActiveItem->m_iId == WEAPON_CHAINSAW )
+        static_cast<CChainsaw *>( m_pActiveItem )->UpdateMassacre();
+    if( IsChainsawMassacreRunning() )
+    {
+        pev->iuser4 |= PM_PLAYER_MASSACRE_LOCKED;
+        const int blocked = IN_ATTACK | IN_ATTACK2 | IN_JUMP | IN_DUCK | IN_USE | IN_RUN;
+        pev->button &= ~blocked;
+        m_afButtonPressed &= ~blocked;
+    }
+    else pev->iuser4 &= ~( PM_PLAYER_MASSACRE_LOCKED | PM_PLAYER_MASSACRE_CHARGING );
 	ItemPreFrame();
 	WaterMove();
 	UpdateTeslaWaterDamage();
@@ -3755,6 +3806,9 @@ void CBasePlayer::Spawn( void )
 		m_rgClientQuickItems[i] = -1;
 	}
 	m_iSelectedQuickItem = QUICK_ITEM_ADRENALINE;
+	m_bQuickItemHeld = FALSE;
+	m_iGrenadeStage = 0;
+	m_flGrenadeFuseEnd = 0.0f;
 	m_iClientSelectedQuickItem = -1;
 	m_flQuickItemEnd = 0.0f;
 	m_flQuickItemEffectTime = 0.0f;
@@ -3879,12 +3933,16 @@ int CBasePlayer::Restore( CRestore &restore )
 	for( int i = 0; i < QUICK_ITEM_COUNT; ++i )
 		m_rgClientQuickItems[i] = -1;
 	m_iClientSelectedQuickItem = -1;
+	m_bQuickItemHeld = FALSE; // A restored grenade is released, never stranded by a lost key-up.
+	if( !m_iGrenadeStage )
+	{
 	m_flQuickItemEnd = 0.0f;
 	m_flQuickItemEffectTime = 0.0f;
 	m_iQuickItemPendingEffect = -1;
 	m_iszQuickItemRestoreViewmodel = 0;
 	m_iszQuickItemRestoreWeaponmodel = 0;
 
+	}
 	SAVERESTOREDATA *pSaveData = (SAVERESTOREDATA *)gpGlobals->pSaveData;
 	// landmark isn't present.
 	if( !pSaveData->fUseLandmark )
@@ -3947,6 +4005,7 @@ int CBasePlayer::Restore( CRestore &restore )
 
 void CBasePlayer::SelectNextItem( int iItem )
 {
+	if( IsChainsawMassacreRunning() ) return;
 	CBasePlayerItem *pItem;
 
 	pItem = m_rgpPlayerItems[iItem];
@@ -3993,6 +4052,7 @@ void CBasePlayer::SelectNextItem( int iItem )
 
 void CBasePlayer::SelectItem( const char *pstr )
 {
+	if( IsChainsawMassacreRunning() ) return;
 	if( !pstr )
 		return;
 
@@ -5445,6 +5505,7 @@ int CBasePlayer::GetCustomDecalFrames( void )
 //=========================================================
 void CBasePlayer::DropPlayerItem( char *pszItemName )
 {
+	if( IsChainsawMassacreRunning() ) return;
 	if( !g_pGameRules->IsMultiplayer() || ( weaponstay.value > 0 ) )
 	{
 		// no dropping in single player.
@@ -5608,6 +5669,7 @@ BOOL CBasePlayer::HasPlayerItemFromID( int nID )
 //=========================================================
 BOOL CBasePlayer::SwitchWeapon( CBasePlayerItem *pWeapon ) 
 {
+	if( IsChainsawMassacreRunning() ) return FALSE;
 	if( !pWeapon->CanDeploy() )
 	{
 		return FALSE;

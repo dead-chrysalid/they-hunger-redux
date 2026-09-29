@@ -131,14 +131,14 @@ void CGameRules::RefreshSkillData ( void )
 	ALERT( at_console, "\nGAME SKILL LEVEL:%d\n",iSkill );
 
 	//Agrunt		
-	gSkillData.agruntHealth = GetSkillCvar( "sk_agrunt_health" );
-	gSkillData.agruntDmgPunch = GetSkillCvar( "sk_agrunt_dmg_punch" );
+	gSkillData.agruntHealth = GetSkillCvar( "sk_th_zork_health" );
+	gSkillData.agruntDmgPunch = GetSkillCvar( "sk_th_zork_dmg_punch" );
 
 	// Apache 
-	gSkillData.apacheHealth = GetSkillCvar( "sk_apache_health" );
+	gSkillData.apacheHealth = GetSkillCvar( "sk_th_apache_health" );
 
 	// Barney
-	gSkillData.barneyHealth = GetSkillCvar( "sk_barney_health" );
+	gSkillData.barneyHealth = GetSkillCvar( "sk_th_zombie_cop_health" );
 
 	// Big Momma
 	gSkillData.bigmommaHealthFactor = GetSkillCvar( "sk_bigmomma_health_factor" );
@@ -147,10 +147,10 @@ void CGameRules::RefreshSkillData ( void )
 	gSkillData.bigmommaRadiusBlast = GetSkillCvar( "sk_bigmomma_radius_blast" );
 
 	// Bullsquid
-	gSkillData.bullsquidHealth = GetSkillCvar( "sk_bullsquid_health" );
-	gSkillData.bullsquidDmgBite = GetSkillCvar( "sk_bullsquid_dmg_bite" );
-	gSkillData.bullsquidDmgWhip = GetSkillCvar( "sk_bullsquid_dmg_whip" );
-	gSkillData.bullsquidDmgSpit = GetSkillCvar( "sk_bullsquid_dmg_spit" );
+	gSkillData.bullsquidHealth = GetSkillCvar( "sk_th_bullsquid_health" );
+	gSkillData.bullsquidDmgBite = GetSkillCvar( "sk_th_bullsquid_dmg_bite" );
+	gSkillData.bullsquidDmgWhip = GetSkillCvar( "sk_th_bullsquid_dmg_whip" );
+	gSkillData.bullsquidDmgSpit = GetSkillCvar( "sk_th_bullsquid_dmg_spit" );
 
 	// Gargantua
 	gSkillData.gargantuaHealth = GetSkillCvar( "sk_gargantua_health" );
@@ -162,33 +162,33 @@ void CGameRules::RefreshSkillData ( void )
 	gSkillData.hassassinHealth = GetSkillCvar( "sk_hassassin_health" );
 
 	// Headcrab
-	gSkillData.headcrabHealth = GetSkillCvar( "sk_headcrab_health" );
-	gSkillData.headcrabDmgBite = GetSkillCvar( "sk_headcrab_dmg_bite" );
+	gSkillData.headcrabHealth = GetSkillCvar( "sk_th_head_crab_health" );
+	gSkillData.headcrabDmgBite = GetSkillCvar( "sk_th_head_crab_dmg_bite" );
 
 	// Hgrunt 
-	gSkillData.hgruntHealth = GetSkillCvar( "sk_hgrunt_health" );
-	gSkillData.hgruntDmgKick = GetSkillCvar( "sk_hgrunt_kick" );
-	gSkillData.hgruntShotgunPellets = GetSkillCvar( "sk_hgrunt_pellets" );
-	gSkillData.hgruntGrenadeSpeed = GetSkillCvar( "sk_hgrunt_gspeed" );
+	gSkillData.hgruntHealth = GetSkillCvar( "sk_th_soldier_health" );
+	gSkillData.hgruntDmgKick = GetSkillCvar( "sk_th_soldier_kick" );
+	gSkillData.hgruntShotgunPellets = GetSkillCvar( "sk_th_soldier_pellets" );
+	gSkillData.hgruntGrenadeSpeed = GetSkillCvar( "sk_th_soldier_gspeed" );
 
 	// Houndeye
-	gSkillData.houndeyeHealth = GetSkillCvar( "sk_houndeye_health" );
-	gSkillData.houndeyeDmgBlast = GetSkillCvar( "sk_houndeye_dmg_blast" );
+	gSkillData.houndeyeHealth = GetSkillCvar( "sk_th_hound_health" );
+	gSkillData.houndeyeDmgBlast = GetSkillCvar( "sk_th_hound_dmg_bite" );
 
 	// ISlave
-	gSkillData.slaveHealth = GetSkillCvar( "sk_islave_health" );
-	gSkillData.slaveDmgClaw = GetSkillCvar( "sk_islave_dmg_claw" );
-	gSkillData.slaveDmgClawrake = GetSkillCvar( "sk_islave_dmg_clawrake" );
-	gSkillData.slaveDmgZap = GetSkillCvar( "sk_islave_dmg_zap" );
+	gSkillData.slaveHealth = GetSkillCvar( "sk_th_kelly_health" );
+	gSkillData.slaveDmgClaw = GetSkillCvar( "sk_th_kelly_dmg_claw" );
+	gSkillData.slaveDmgClawrake = GetSkillCvar( "sk_th_kelly_dmg_clawrake" );
+	gSkillData.slaveDmgZap = GetSkillCvar( "sk_th_kelly_dmg_zap" );
 
 	// Icthyosaur
-	gSkillData.ichthyosaurHealth = GetSkillCvar( "sk_ichthyosaur_health" );
-	gSkillData.ichthyosaurDmgShake = GetSkillCvar( "sk_ichthyosaur_shake" );
+	gSkillData.ichthyosaurHealth = GetSkillCvar( "sk_th_zombie_shark_health" );
+	gSkillData.ichthyosaurDmgShake = GetSkillCvar( "sk_th_zombie_shark_dmg_bite" );
 
 	// Leech
-	gSkillData.leechHealth = GetSkillCvar( "sk_leech_health" );
+	gSkillData.leechHealth = GetSkillCvar( "sk_th_zombie_fish_health" );
 
-	gSkillData.leechDmgBite = GetSkillCvar( "sk_leech_dmg_bite" );
+	gSkillData.leechDmgBite = GetSkillCvar( "sk_th_zombie_fish_dmg_bite" );
 
 	// Controller
 	gSkillData.controllerHealth = GetSkillCvar( "sk_controller_health" );
@@ -204,14 +204,14 @@ void CGameRules::RefreshSkillData ( void )
 	gSkillData.scientistHealth = GetSkillCvar( "sk_scientist_health" );
 
 	// Snark
-	gSkillData.snarkHealth = GetSkillCvar( "sk_snark_health" );
-	gSkillData.snarkDmgBite = GetSkillCvar( "sk_snark_dmg_bite" );
-	gSkillData.snarkDmgPop = GetSkillCvar( "sk_snark_dmg_pop" );
+	gSkillData.snarkHealth = GetSkillCvar( "sk_th_zombie_rat_health" );
+	gSkillData.snarkDmgBite = GetSkillCvar( "sk_th_zombie_rat_dmg_bite" );
+	gSkillData.snarkDmgPop = GetSkillCvar( "sk_th_zombie_rat_dmg_pop" );
 
 	// Zombie
-	gSkillData.zombieHealth = GetSkillCvar( "sk_zombie_health" );
-	gSkillData.zombieDmgOneSlash = GetSkillCvar( "sk_zombie_dmg_one_slash" );
-	gSkillData.zombieDmgBothSlash = GetSkillCvar( "sk_zombie_dmg_both_slash" );
+	gSkillData.zombieHealth = GetSkillCvar( "sk_th_zombie_health" );
+	gSkillData.zombieDmgOneSlash = GetSkillCvar( "sk_th_zombie_dmg_one_slash" );
+	gSkillData.zombieDmgBothSlash = GetSkillCvar( "sk_th_zombie_dmg_both_slash" );
 
 	//Turret
 	gSkillData.turretHealth = GetSkillCvar( "sk_turret_health" );
@@ -262,12 +262,12 @@ void CGameRules::RefreshSkillData ( void )
 	gSkillData.plrDmgTripmine = GetSkillCvar( "sk_plr_tripmine" );
 
 	// MONSTER WEAPONS
-	gSkillData.monDmg12MM = GetSkillCvar( "sk_12mm_bullet" );
-	gSkillData.monDmgMP5 = GetSkillCvar ("sk_9mmAR_bullet" );
-	gSkillData.monDmg9MM = GetSkillCvar( "sk_9mm_bullet" );
+	gSkillData.monDmg12MM = GetSkillCvar( "sk_th_enemy_heavy_bullet" );
+	gSkillData.monDmgMP5 = GetSkillCvar ("sk_th_enemy_rifle_bullet" );
+	gSkillData.monDmg9MM = GetSkillCvar( "sk_th_zombie_cop_bullet" );
 
 	// MONSTER HORNET
-	gSkillData.monDmgHornet = GetSkillCvar( "sk_hornet_dmg" );
+	gSkillData.monDmgHornet = GetSkillCvar( "sk_th_zork_dmg_hornet" );
 
 	// PLAYER HORNET
 // Up to this point, player hornet damage and monster hornet damage were both using
@@ -285,11 +285,11 @@ void CGameRules::RefreshSkillData ( void )
 	gSkillData.scientistHeal = GetSkillCvar ( "sk_scientist_heal" );
 
 	// monster damage adj
-	gSkillData.monHead = GetSkillCvar( "sk_monster_head" );
-	gSkillData.monChest = GetSkillCvar( "sk_monster_chest" );
-	gSkillData.monStomach = GetSkillCvar( "sk_monster_stomach" );
-	gSkillData.monLeg = GetSkillCvar( "sk_monster_leg" );
-	gSkillData.monArm = GetSkillCvar( "sk_monster_arm" );
+	gSkillData.monHead = GetSkillCvar( "sk_th_hitgroup_head" );
+	gSkillData.monChest = GetSkillCvar( "sk_th_hitgroup_chest" );
+	gSkillData.monStomach = GetSkillCvar( "sk_th_hitgroup_stomach" );
+	gSkillData.monLeg = GetSkillCvar( "sk_th_hitgroup_leg" );
+	gSkillData.monArm = GetSkillCvar( "sk_th_hitgroup_arm" );
 
 	// player damage adj
 	gSkillData.plrHead = GetSkillCvar( "sk_player_head" );

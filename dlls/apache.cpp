@@ -24,6 +24,7 @@
 #include "apache.h"
 
 extern DLL_GLOBAL int		g_iSkillLevel;
+extern int gmsgHitMarker;
 
 #define SF_WAITFORTRIGGER	(0x04 | 0x40) // UNDONE: Fix!
 #define SF_NOWRECKAGE		0x08
@@ -834,44 +835,42 @@ int CApache::TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, float 
 	if( pevInflictor->owner == edict() )
 		return 0;
 
-	if( bitsDamageType & DMG_BLAST )
+	const float flPreDamageHealth = pev->health;
+	const BOOL fWasAlive = pev->deadflag == DEAD_NO;
+	const int iHitGroup = m_LastHitGroup;
+	const int iResult = CBaseEntity::TakeDamage( pevInflictor, pevAttacker, flDamage, bitsDamageType );
+
+	if( iResult && gmsgHitMarker && fWasAlive && !FNullEnt( pevAttacker ) &&
+		( pevAttacker->flags & FL_CLIENT ) && pevAttacker != pev )
 	{
-		flDamage *= 2.0f;
+		MESSAGE_BEGIN( MSG_ONE, gmsgHitMarker, NULL, pevAttacker );
+			WRITE_BYTE( iHitGroup );
+
+			int iHealthPercent = 0;
+			if( pev->health > 0.0f )
+			{
+				const float flMaxHealth = pev->max_health > 0.0f ? pev->max_health : 100.0f;
+				iHealthPercent = (int)( ( pev->health / flMaxHealth ) * 100.0f );
+			}
+			WRITE_BYTE( iHealthPercent );
+			WRITE_BYTE( flPreDamageHealth >= pev->max_health && pev->health <= 0.0f ? 1 : 0 );
+		MESSAGE_END();
 	}
 
-	/*
-	if( ( bitsDamageType & DMG_BULLET ) && flDamage > 50.0f )
-	{
-		// clip bullet damage at 50
-		flDamage = 50.0f;
-	}
-	*/
-
-	// ALERT( at_console, "%.0f\n", flDamage );
-	return CBaseEntity::TakeDamage( pevInflictor, pevAttacker, flDamage, bitsDamageType );
+	// Direct damage has no hitgroup. Prevent a later blast or trigger from
+	// inheriting the preceding traced hit's critical marker.
+	m_LastHitGroup = HITGROUP_GENERIC;
+	return iResult;
 }
 
 void CApache::TraceAttack( entvars_t *pevAttacker, float flDamage, Vector vecDir, TraceResult *ptr, int bitsDamageType )
 {
-	// ALERT( at_console, "%d %.0f\n", ptr->iHitgroup, flDamage );
+	const BOOL fCritical = ptr->iHitgroup == HITGROUP_HEAD || ptr->iHitgroup == HITGROUP_CHEST;
+	m_LastHitGroup = fCritical ? HITGROUP_HEAD : HITGROUP_GENERIC;
 
-	// ignore blades
-	if( ptr->iHitgroup == 6 && ( bitsDamageType & ( DMG_ENERGYBEAM | DMG_BULLET | DMG_CLUB ) ) )
-		return;
-
-	// hit hard, hits cockpit, hits engines
-	if( flDamage > 50 || ptr->iHitgroup == 1 || ptr->iHitgroup == 2 )
-	{
-		// ALERT( at_console, "%.0f\n", flDamage );
-		AddMultiDamage( pevAttacker, this, flDamage / 4, bitsDamageType );
+	AddMultiDamage( pevAttacker, this, fCritical ? flDamage * 3.0f : flDamage, bitsDamageType );
+	if( fCritical )
 		m_iDoSmokePuff = 3 + ( flDamage / 20.0f );
-	}
-	else
-	{
-		// do tenth damage in the body
-		AddMultiDamage( pevAttacker, this, flDamage / 10.0f, bitsDamageType );
-		UTIL_Ricochet( ptr->vecEndPos, 2.0f );
-	}
 }
 
 class CApacheHVR : public CGrenade

@@ -161,6 +161,7 @@ int CHudMessage::Init( void )
 	CVAR_CREATE( "hud_message_accent_red", "205", FCVAR_ARCHIVE );
 	CVAR_CREATE( "hud_message_accent_green", "34", FCVAR_ARCHIVE );
 	CVAR_CREATE( "hud_message_accent_blue", "45", FCVAR_ARCHIVE );
+	CVAR_CREATE( "hud_message_accent_alpha", "235", FCVAR_ARCHIVE );
 	CVAR_CREATE( "hud_message_glitch", "1", FCVAR_ARCHIVE );
 	CVAR_CREATE( "hud_message_y_offset", "-28", FCVAR_ARCHIVE );
 
@@ -452,10 +453,11 @@ void CHudMessage::MessageDrawScan( client_textmessage_t *pMessage, float time )
 	const int accentRed = MessageCvarByte( "hud_message_accent_red", 205 );
 	const int accentGreen = MessageCvarByte( "hud_message_accent_green", 34 );
 	const int accentBlue = MessageCvarByte( "hud_message_accent_blue", 45 );
+	const int accentAlpha = MessageCvarByte( "hud_message_accent_alpha", 235 );
 	const int accentWidth = Q_max( 1, (int)( panelWidth * ease + 0.5f ));
 	const int accentX = panelX + ( panelWidth - accentWidth ) / 2;
 	gEngfuncs.pfnFillRGBABlend( accentX, panelY, accentWidth, 2,
-		accentRed, accentGreen, accentBlue, (int)( 235.0f * alpha + 0.5f ) );
+		accentRed, accentGreen, accentBlue, (int)( accentAlpha * alpha + 0.5f ) );
 
 	int revealedCharacters = totalCharacters;
 	if( pMessage->effect == 2 )

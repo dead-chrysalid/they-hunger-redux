@@ -787,7 +787,6 @@ void W_Precache( void )
 
 	// common world objects
 	UTIL_PrecacheOther( "item_suit" );
-	UTIL_PrecacheOther( "item_healthkit" );
 	UTIL_PrecacheOther( "item_battery" );
 	UTIL_PrecacheOther( "item_antidote" );
 	UTIL_PrecacheOther( "item_security" );
@@ -816,8 +815,7 @@ void W_Precache( void )
 	UTIL_PrecacheOther( "item_grenade" );
 	UTIL_PrecacheOther( "item_evilrat" );
 
-	// Compatibility ammo pickups remapped to the new shared pools.
-	UTIL_PrecacheOther( "ammo_9mmclip" );
+	// Canonical ammo pickups for the shared pools.
 	UTIL_PrecacheOther( "ammo_9mm" );
 	UTIL_PrecacheOther( "ammo_9mm_uzi" );
 	UTIL_PrecacheOther( "ammo_9mm_box" );
@@ -830,17 +828,6 @@ void W_Precache( void )
 	UTIL_PrecacheOther( "ammo_bolt" );
 	UTIL_PrecacheOther( "ammo_battery" );
 	UTIL_PrecacheOther( "ammo_fuel" );
-	UTIL_PrecacheOther( "ammo_9mmAR" );
-	UTIL_PrecacheOther( "ammo_9mmbox" );
-	UTIL_PrecacheOther( "ammo_th_ap9" );
-	UTIL_PrecacheOther( "ammo_357" );
-	UTIL_PrecacheOther( "ammo_th_taurus" );
-	UTIL_PrecacheOther( "ammo_buckshot" );
-	UTIL_PrecacheOther( "ammo_th_sniper" );
-	UTIL_PrecacheOther( "ammo_einar1" );
-	UTIL_PrecacheOther( "ammo_crossbow" );
-	UTIL_PrecacheOther( "ammo_gaussclip" );
-	UTIL_PrecacheOther( "ammo_chainsawfuel" );
 
 #if !OEM_BUILD && !HLDEMO_BUILD
 	if( g_pGameRules->IsDeathmatch() )
@@ -2428,6 +2415,11 @@ int CChainsaw::Restore( CRestore &restore )
 	if( !restore.ReadFields( "CChainsaw", this, m_SaveData, ARRAYSIZE( m_SaveData ) ) )
 		return 0;
 
+    // Timed rage is intentionally cancelled on load/level transition. Never
+    // restore resistance or a switch lock without its synchronized audio/HUD.
+    m_flMassacreStart = m_flMassacreEnd = 0.0f;
+    m_fMassacreActivated = FALSE;
+	m_fMassacreRevved = FALSE;
 	pev->classname = MAKE_STRING( "weapon_chainsaw" );
 	m_iId = WEAPON_CHAINSAW;
 	SET_MODEL( ENT( pev ), "models/weapons/world/w_chainsaw.mdl" );

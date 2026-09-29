@@ -19,7 +19,7 @@
 #include "../game_shared/boss_health_shared.h"
 
 #define DMG_IMAGE_LIFE		2	// seconds that image is up
-#define HUD_WEAPON_ABILITY_COUNT 4
+#define HUD_WEAPON_ABILITY_COUNT 5
 
 #define DMG_IMAGE_POISON	0
 #define DMG_IMAGE_ACID		1
@@ -134,6 +134,14 @@ public:
 	int MsgFunc_ItemSlot( const char *pszName, int iSize, void *pbuf );
 	int MsgFunc_WpnAbility( const char *pszName, int iSize, void *pbuf );
 	void CycleQuickItemPrediction( void );
+	int MsgFunc_GrenadeCook( const char *pszName, int iSize, void *pbuf );
+	void DrawItemHints( float time );
+	void ResetTutorials( void );
+	float m_flItemHintsLastTime;
+	float m_flGrenadeCookEnd;
+	float m_flTutorialEnd;
+	int m_iTutorialKind;
+	int m_iTutorialPending;
 	int m_iHealth;
 
 private:

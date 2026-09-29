@@ -48,6 +48,7 @@ class CSqueakGrenade : public CGrenade
 	void Spawn( void );
 	void Precache( void );
 	int Classify( void );
+	int IRelationship( CBaseEntity *target );
 	void EXPORT SuperBounceTouch( CBaseEntity *pOther );
 	void EXPORT HuntThink( void );
 	int BloodColor( void ) { return BLOOD_COLOR_RED; }
@@ -88,6 +89,18 @@ TYPEDESCRIPTION	CSqueakGrenade::m_SaveData[] =
 IMPLEMENT_SAVERESTORE( CSqueakGrenade, CGrenade )
 
 #define SQUEEK_DETONATE_DELAY	15.0f
+
+int CSqueakGrenade::IRelationship( CBaseEntity *target )
+{
+	if( m_hOwner && m_hOwner->IsPlayer() )
+	{
+		if( !target || target->IsPlayer() || FClassnameIs( target->pev, "monster_snark" ) )
+			return R_NO;
+		CBaseMonster *monster = target->MyMonsterPointer();
+		return monster && monster->IRelationship( m_hOwner ) >= R_DL ? R_HT : R_NO;
+	}
+	return CBaseMonster::IRelationship( target );
+}
 
 int CSqueakGrenade::Classify( void )
 {
@@ -180,7 +193,23 @@ void CSqueakGrenade::Killed( entvars_t *pevAttacker, int iGib )
 
 	UTIL_BloodDrips( pev->origin, g_vecZero, BloodColor(), 80 );
 
-	if( m_hOwner != 0 )
+	if( m_hOwner != 0 && m_hOwner->IsPlayer() )
+	{
+		// Player rats must not injure their owner or allies when they expire either.
+		CBaseEntity *target = NULL;
+		const float radius = pev->dmg * 2.5f;
+		while( ( target = UTIL_FindEntityInSphere( target, pev->origin, radius ) ) != NULL )
+		{
+			if( !target->pev->takedamage || IRelationship( target ) < R_DL ) continue;
+			TraceResult trace;
+			const Vector point = target->BodyTarget( pev->origin );
+			UTIL_TraceLine( pev->origin, point, dont_ignore_monsters, edict(), &trace );
+			if( trace.flFraction < 1.0f && trace.pHit != target->edict() ) continue;
+			const float damage = pev->dmg * Q_max( 0.0f, 1.0f - ( point - pev->origin ).Length() / radius );
+			if( damage > 0.0f ) target->TakeDamage( pev, m_hOwner->pev, damage, DMG_BLAST );
+		}
+	}
+	else if( m_hOwner != 0 )
 		RadiusDamage( pev, m_hOwner->pev, pev->dmg, CLASS_NONE, DMG_BLAST );
 	else
 		RadiusDamage( pev, pev, pev->dmg, CLASS_NONE, DMG_BLAST );
@@ -251,7 +280,7 @@ void CSqueakGrenade::HuntThink( void )
 
 	UTIL_MakeVectors( pev->angles );
 
-	if( m_hEnemy == 0 || !m_hEnemy->IsAlive() )
+	if( m_hEnemy == 0 || !m_hEnemy->IsAlive() || IRelationship( m_hEnemy ) <= R_NO )
 	{
 		// find target, bounce a bit towards it.
 		Look( 512 );
@@ -340,7 +369,8 @@ void CSqueakGrenade::SuperBounceTouch( CBaseEntity *pOther )
 	flpitch = 155.0f - 60.0f * ( ( m_flDie - gpGlobals->time ) / SQUEEK_DETONATE_DELAY );
 
 	if( !FBitSet( pOther->pev->flags, FL_WORLDBRUSH )
-	    && pOther->pev->takedamage && m_flNextAttack < gpGlobals->time )
+	    && pOther->pev->takedamage && m_flNextAttack < gpGlobals->time
+	    && ( !m_hOwner || !m_hOwner->IsPlayer() || IRelationship( pOther ) >= R_DL ) )
 	{
 		// attack!
 
@@ -352,7 +382,10 @@ void CSqueakGrenade::SuperBounceTouch( CBaseEntity *pOther )
 			{
 				// ALERT( at_console, "hit enemy\n" );
 				ClearMultiDamage();
-				pOther->TraceAttack( pev, gSkillData.snarkDmgBite, gpGlobals->v_forward, &tr, DMG_SLASH ); 
+				const BOOL playerRat = m_hOwner && m_hOwner->IsPlayer();
+				pOther->TraceAttack( pev, gSkillData.snarkDmgBite * ( playerRat ? 2.0f : 1.0f ), gpGlobals->v_forward, &tr, DMG_SLASH );
+				if( playerRat )
+					pev->velocity = pev->velocity * 0.25f;
 				if( m_hOwner != 0 )
 					ApplyMultiDamage( pev, m_hOwner->pev );
 				else

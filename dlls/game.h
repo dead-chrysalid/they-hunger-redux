@@ -44,6 +44,7 @@ extern cvar_t sv_bullet_gravity;
 extern cvar_t sv_bullet_size;
 extern cvar_t sv_bullet_aim_mode;
 extern cvar_t sv_bullet_zero_distance;
+extern cvar_t sv_player_bullet_view_punch;
 extern cvar_t *sv_hitscan_impact_delay;
 extern cvar_t *sv_hitscan_impact_delay_min;
 extern cvar_t *sv_hitscan_impact_delay_max;

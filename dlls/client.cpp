@@ -573,6 +573,12 @@ void ClientCommand( edict_t *pEntity )
 	{
 		GetClassPtr( (CBasePlayer *)pev )->SelectItem( pcmd );
 	}
+	else if( FStrEq( pcmd, "item_hold" ) || FStrEq( pcmd, "item_release" ) )
+	{
+		CBasePlayer *player = GetClassPtr( (CBasePlayer *)pev );
+		player->m_bQuickItemHeld = FStrEq( pcmd, "item_hold" );
+		if( player->m_bQuickItemHeld ) player->UseSelectedQuickItem();
+	}
 	else if( FStrEq( pcmd, "lastinv" ) )
 	{
 		GetClassPtr( (CBasePlayer *)pev )->UseSelectedQuickItem();
@@ -1014,7 +1020,7 @@ const char *GetGameDescription()
 	if( g_pGameRules ) // this function may be called before the world has spawned, and the game rules initialized
 		return g_pGameRules->GetGameDescription();
 	else
-		return "They Hunger";
+		return "They Hunger Redux";
 }
 
 /*

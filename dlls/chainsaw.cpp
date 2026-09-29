@@ -26,6 +26,8 @@
 #include "gamerules.h"
 #include "hud_effects_shared.h"
 #include "melee_impact_shared.h"
+#include "chainsaw_massacre_shared.h"
+#include "pm_shared.h"
 
 #define	CHAINSAW_PRIMARY_VOLUME			450
 #define	CHAINSAW_BODYHIT_VOLUME			128
@@ -158,6 +160,12 @@ static void FindHullIntersection( const Vector &vecSrc, TraceResult &tr, float *
 
 void CChainsaw::Spawn()
 {
+	SetThink( NULL );
+	pev->nextthink = 0;
+	m_fSecondaryTickPending = FALSE;
+	m_flMassacreStart = m_flMassacreEnd = 0.0f;
+	m_fMassacreActivated = FALSE;
+	m_fMassacreRevved = FALSE;
 	pev->classname = MAKE_STRING( "weapon_chainsaw" );
 	Precache();
 	m_iId = WEAPON_CHAINSAW;
@@ -181,6 +189,7 @@ void CChainsaw::Spawn()
 
 void CChainsaw::Precache( void )
 {
+	PRECACHE_SOUND( SH_MASSACRE_SOUND );
 	m_iId = WEAPON_CHAINSAW;
 	PRECACHE_MODEL( "models/weapons/world/w_chainsaw.mdl" );
 	PRECACHE_MODEL( "models/weapons/view/v_chainsaw.mdl" );
@@ -271,6 +280,7 @@ int CChainsaw::AddToPlayer( CBasePlayer *pPlayer )
 
 void CChainsaw::Holster( int skiplocal /* = 0 */ )
 {
+	EndMassacre(); // Also handles death, stripping weapons and forced transitions.
 	StopChainsawSounds( m_pPlayer );
 	SetThink( NULL );
 	pev->nextthink = 0;
@@ -339,13 +349,114 @@ BOOL CChainsaw::UseAmmo( int count )
 	return used == count;
 }
 
+BOOL CChainsaw::IsMassacreRunning( void ) const
+{
+	return SH_MassacreRunning( m_flMassacreStart, m_flMassacreEnd, gpGlobals->time );
+}
+
+BOOL CChainsaw::IsMassacreActive( void ) const
+{
+	return SH_MassacreActive( m_flMassacreStart, m_flMassacreEnd, gpGlobals->time );
+}
+
+float CChainsaw::MassacreRemaining( void ) const
+{
+	return SH_MassacreRemaining( m_flMassacreStart, m_flMassacreEnd, gpGlobals->time );
+}
+
+void CChainsaw::BeginMassacre( void )
+{
+	if( !m_pPlayer || !m_pPlayer->IsAlive() || IsMassacreRunning() || !HasAmmo() ||
+		m_pPlayer->pev->waterlevel == 3 || m_pPlayer->m_flQuickItemEnd > 0.0f ||
+		!m_pPlayer->HasStamina( m_pPlayer->GetMaxStamina() ) ) return;
+	// Require a full bar, then drain it alongside the fixed ten-second timer.
+	// Additional costs such as jumping do not shorten the rage duration.
+	m_flMassacreStart = gpGlobals->time;
+	m_flMassacreEnd = gpGlobals->time + SH_MASSACRE_DURATION;
+	m_pPlayer->m_flStaminaRegenStart = m_flMassacreEnd;
+	m_fMassacreActivated = FALSE;
+	m_fMassacreRevved = FALSE;
+	StopChainsawSounds( m_pPlayer, TRUE );
+	SetThink( NULL );
+	pev->nextthink = 0;
+	m_fInAttack = CHAINSAW_ATTACK_OFF;
+	m_fSecondaryTickPending = m_fDeploySoundPending = m_fInSprint = FALSE;
+	m_pPlayer->m_fWasSprinting = FALSE;
+	m_pPlayer->pev->iuser4 |= PM_PLAYER_MASSACRE_LOCKED;
+	m_pPlayer->pev->iuser4 &= ~PM_PLAYER_MASSACRE_CHARGING;
+	SendWeaponAnim( CHAINSAW_RELOAD );
+	m_flNextPrimaryAttack = m_flNextSecondaryAttack = UTIL_WeaponTimeBase() + SH_MASSACRE_RELOAD_DURATION;
+	m_flTimeWeaponIdle = m_flNextPrimaryAttack;
+	m_pPlayer->SendStaminaUpdate( TRUE );
+}
+
+void CChainsaw::UpdateMassacre( void )
+{
+	if( m_flMassacreEnd <= 0.0f ) return;
+	if( !m_pPlayer || !m_pPlayer->IsAlive() || m_pPlayer->m_pActiveItem != this || !IsMassacreRunning() || !HasAmmo() ||
+		m_pPlayer->pev->waterlevel == 3 )
+	{
+		EndMassacre();
+		return;
+	}
+	m_pPlayer->m_flStaminaRegenStart = m_flMassacreEnd;
+	// Forced movement begins with the swings, after the full rev animation.
+	if( gpGlobals->time >= m_flMassacreStart + SH_MASSACRE_RELOAD_DURATION )
+		m_pPlayer->pev->iuser4 |= PM_PLAYER_MASSACRE_CHARGING;
+	m_pPlayer->m_flStamina = Q_min( m_pPlayer->m_flStamina,
+		m_pPlayer->GetMaxStamina() * MassacreRemaining() );
+	if( !m_fMassacreRevved && gpGlobals->time >= m_flMassacreStart + SH_MASSACRE_REV_DELAY )
+	{
+		m_fMassacreRevved = TRUE;
+		PlayChainsawSound( m_pPlayer, "weapons/chainsaw/chainsaw_reload.wav" );
+	}
+	if( !m_fMassacreActivated && IsMassacreActive() )
+	{
+		m_fMassacreActivated = TRUE;
+		const float remaining = m_flMassacreEnd - gpGlobals->time;
+		const float fadeIn = Q_min( SH_MASSACRE_FADE_IN, remaining * 0.5f );
+		const float fadeOut = Q_min( SH_MASSACRE_FADE_OUT, remaining - fadeIn );
+		UTIL_ScreenOverlay( m_pPlayer, HUD_SCREEN_OVERLAY_MASSACRE, 220,
+			fadeIn, Q_max( 0.0f, remaining - fadeIn - fadeOut ), fadeOut );
+		EMIT_SOUND( m_pPlayer->edict(), CHAN_STREAM, SH_MASSACRE_SOUND, 1.0f, ATTN_NONE );
+		m_pPlayer->SendWeaponAbilityUpdate( TRUE );
+	}
+}
+
+void CChainsaw::EndMassacre( void )
+{
+	if( m_flMassacreEnd <= 0.0f ) return;
+	if( m_pPlayer && gpGlobals->time >= m_flMassacreEnd )
+		m_pPlayer->ConsumeStamina( m_pPlayer->GetStamina(), FALSE );
+	SetThink( NULL );
+	pev->nextthink = 0;
+	m_fSecondaryTickPending = FALSE;
+	m_flMassacreStart = m_flMassacreEnd = 0.0f;
+	m_fMassacreActivated = FALSE;
+	m_fMassacreRevved = FALSE;
+	if( m_pPlayer )
+	{
+		m_pPlayer->pev->iuser4 &= ~( PM_PLAYER_MASSACRE_LOCKED | PM_PLAYER_MASSACRE_CHARGING );
+		STOP_SOUND( m_pPlayer->edict(), CHAN_STREAM, SH_MASSACRE_SOUND );
+		UTIL_ScreenOverlay( m_pPlayer, HUD_SCREEN_OVERLAY_MASSACRE, 0, 0, 0, 0 );
+		m_pPlayer->SendWeaponAbilityUpdate( TRUE );
+		m_pPlayer->SendStaminaUpdate( TRUE );
+	}
+}
+
 void CChainsaw::ItemPostFrame( void )
 {
 	UpdateSpreadRecovery();
 
 	const float flNow = UTIL_WeaponTimeBase();
-	const BOOL fPrimaryDown = ( m_pPlayer->pev->button & IN_ATTACK ) != 0;
-	const BOOL fSecondaryDown = ( m_pPlayer->pev->button & IN_ATTACK2 ) != 0;
+	if( ( m_pPlayer->m_afButtonPressed & IN_ALT1 ) &&
+		m_flNextPrimaryAttack <= flNow && m_flNextSecondaryAttack <= flNow )
+		BeginMassacre();
+	const BOOL massacre = IsMassacreRunning();
+	// Let the reload play exactly once even though the rage starts at frame 30.
+	if( massacre && gpGlobals->time < m_flMassacreStart + SH_MASSACRE_RELOAD_DURATION ) return;
+	const BOOL fPrimaryDown = !massacre && ( m_pPlayer->pev->button & IN_ATTACK ) != 0;
+	const BOOL fSecondaryDown = massacre || ( m_pPlayer->pev->button & IN_ATTACK2 ) != 0;
 	const BOOL fUnderwater = m_pPlayer->pev->waterlevel == 3;
 
 	if( fUnderwater )
@@ -452,7 +563,7 @@ void CChainsaw::ItemPostFrame( void )
 
 	m_fFireOnEmpty = FALSE;
 
-	if( !IsUseable() && m_flNextPrimaryAttack < gpGlobals->time )
+	if( !massacre && !IsUseable() && m_flNextPrimaryAttack < gpGlobals->time )
 	{
 		if( !( iFlags() & ITEM_FLAG_NOAUTOSWITCHEMPTY ) && g_pGameRules->GetNextBestWeapon( m_pPlayer, this ) )
 		{
@@ -594,6 +705,7 @@ void CChainsaw::SecondaryAttack( void )
 
 	m_flNextPrimaryAttack = m_flNextSecondaryAttack = flNow + CHAINSAW_SECONDARY_LOCK_INTERVAL;
 	m_flTimeWeaponIdle = flNow + CHAINSAW_SECONDARY_ANIM_INTERVAL;
+	if( IsMassacreRunning() && !HasAmmo() ) EndMassacre();
 }
 
 void CChainsaw::SecondaryAttackTick( void )
@@ -616,6 +728,7 @@ void CChainsaw::SecondaryAttackTick( void )
 
 	m_pPlayer->SetAnimation( PLAYER_ATTACK1 );
 	ChainsawAttack( CHAINSAW_SECONDARY_DAMAGE_SCALE, TRUE );
+	if( IsMassacreRunning() && !HasAmmo() ) EndMassacre();
 }
 
 static BOOL PointInsideChainsawHitbox( const Vector &vecPoint, const Vector &vecSrc, const Vector &vecForward, const Vector &vecRight, const Vector &vecUp )
@@ -767,7 +880,7 @@ BOOL CChainsaw::ChainsawAttack( float flDamageScale, BOOL fPlayHitSounds )
 		else
 			flDmg = gSkillData.plrDmgMelee;
 
-		flDmg *= flDamageScale;
+		flDmg *= flDamageScale * 1.5f;
 
 		TraceResult hitTrace;
 		memset( &hitTrace, 0, sizeof( hitTrace ) );
@@ -890,6 +1003,7 @@ void CChainsaw::WeaponIdle( void )
 
 BOOL CChainsaw::CanHolster( void )
 {
+	if( IsMassacreRunning() ) return FALSE;
 #if CLIENT_DLL
 	return TRUE;
 #else

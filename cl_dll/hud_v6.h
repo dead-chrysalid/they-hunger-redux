@@ -171,8 +171,8 @@ inline void HudV6AmmoName( const char *name, char *out, size_t outSize )
 	};
 	static const Alias aliases[] =
 	{
-		{ "9mm", "HANDGUN AMMO" },
-		{ "taurus", "HANDGUN AMMO" },
+		{ "9mm", "9MM" },
+		{ "taurus", "9MM" },
 		{ "ap9", "STEN MK II AMMO" },
 		{ "bullets", "RIFLE AMMO" },
 		{ "gas", "FUEL" },

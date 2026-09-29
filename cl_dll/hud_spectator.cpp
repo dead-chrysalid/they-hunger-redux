@@ -571,7 +571,7 @@ bool CHudSpectator::GetDirectorCamera( vec3_t &position, vec3_t &angle )
 //-----------------------------------------------------------------------------
 int CHudSpectator::VidInit()
 {
-	if( HUD_IsGame( "StillHunger" ) )
+	if( HUD_IsGame( "HungerRedux" ) )
 	{
 		m_hsprPlayer = m_hsprPlayerBlue = m_hsprPlayerRed = m_hsprPlayerDead = 0;
 		m_hsprUnkownMap = m_hsprBeam = m_hsprCamera = 0;
@@ -1258,6 +1258,8 @@ bool CHudSpectator::ParseOverviewFile()
 
 	if( m_OverviewData.map[0] == '\0' )
 		return ret; // not active yet
+	if( gEngfuncs.GetMaxClients() == 1 )
+		return ret; // Campaign maps do not need multiplayer spectator overviews.
 
 	strcpy( levelname, m_OverviewData.map + 5 );
 	levelname[strlen( levelname ) - 4] = 0;

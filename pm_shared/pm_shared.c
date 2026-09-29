@@ -2903,6 +2903,16 @@ void PM_CheckParamters( void )
 		pmove->maxspeed *= PLAYER_SPRINT_SPEED_SCALE;
 	}
 
+	if( pmove->iuser4 & PM_PLAYER_MASSACRE_CHARGING )
+	{
+		pmove->maxspeed *= PLAYER_MASSACRE_SPEED_SCALE;
+		pmove->cmd.forwardmove = pmove->maxspeed;
+		pmove->cmd.sidemove = pmove->cmd.upmove = 0;
+		pmove->cmd.buttons &= ~( IN_BACK | IN_MOVELEFT | IN_MOVERIGHT | IN_DUCK | IN_JUMP | IN_USE | IN_RUN | IN_ATTACK | IN_ATTACK2 );
+		pmove->cmd.buttons |= IN_FORWARD;
+		spd = pmove->maxspeed;
+	}
+
 	// Slow down, I'm pulling it! (a box maybe) but only when I'm standing on ground
 	//
 	// JoshA: Moved this to CheckParamters rather than working on the velocity,

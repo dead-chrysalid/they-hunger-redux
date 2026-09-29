@@ -24,7 +24,6 @@ enum RosterKind
 	ROSTER_MELEE,
 	ROSTER_GUN,
 	ROSTER_SHOTGUN,
-	ROSTER_CHAINSAW,
 	ROSTER_TESLA
 };
 
@@ -81,11 +80,6 @@ static const RosterWeaponDef g_Roster[] =
 		8, 0.28f, 1, 0, BULLET_NONE,
 		"models/weapons/view/v_knife.mdl", "models/weapons/world/w_knife.mdl", "models/weapons/player/p_crowbar.mdl",
 		"weapons/knife/hzknife_slash1.wav", NULL, NULL, 0, 1, 2, -1, -1, 0, 3, -1, -1, -1, -1, -1, -1, -1 },
-	{ "weapon_chainsaw", WEAPON_CHAINSAW, 0, 3, ROSTER_CHAINSAW, "FUEL", 100, WEAPON_NOCLIP, 25, 12,
-		8, 0.10f, 1, 0, BULLET_NONE,
-		"models/weapons/view/v_chainsaw.mdl", "models/weapons/world/w_chainsaw.mdl", "models/weapons/player/p_crowbar.mdl",
-		"weapons/chainsaw/chainsaw_attack1_loop.wav", NULL, "weapons/chainsaw/chainsaw_reload.wav", 0, 4, 1, -1, -1, 0, 1, -1, -1, -1, 11, -1, -1, -1 },
-
 	{ "weapon_beretta", WEAPON_BERETTA, 1, 0, ROSTER_GUN, "9MM", 150, 15, 15, 15,
 		7, 0.22f, 1, 0.014f, BULLET_PLAYER_9MM,
 		"models/weapons/view/v_beretta.mdl", "models/weapons/world/w_beretta.mdl", "models/weapons/player/p_9mmhandgun.mdl",
@@ -140,7 +134,6 @@ static const RosterWeaponDef g_Roster[] =
 static const float g_UmbrellaDurations[] = { 1.667f, 1.000f, 1.000f, 1.250f, 1.500f, 1.333f, 1.000f, 1.000f, 0.320f, 0.593f, 0.320f };
 static const float g_ValveBatDurations[] = { 1.667f, 1.667f, 1.667f, 1.333f, 1.767f, 1.667f, 1.667f, 1.667f, 1.767f, 1.767f, 0.320f, 0.593f, 0.320f };
 static const float g_KnifeDurations[] = { 2.083f, 0.933f, 0.933f, 1.000f, 1.522f, 0.933f, 0.933f, 0.933f, 0.320f, 0.593f, 0.320f };
-static const float g_ChainsawDurations[] = { 5.000f, 1.500f, 1.500f, 0.500f, 0.500f, 1.500f, 3.100f, 1.500f, 1.500f, 1.500f, 1.500f, 1.667f, 0.320f, 0.593f, 0.320f };
 static const float g_BerettaDurations[] = { 0.267f, 0.867f, 2.912f, 1.000f, 3.000f, 0.267f, 0.867f, 2.912f, 1.000f, 3.000f, 0.200f, 0.200f, 0.0f, 0.867f, 0.867f, 0.200f, 0.200f, 0.0f, 0.225f, 0.667f, 0.225f, 0.225f, 0.667f, 0.225f };
 static const float g_DeagleDurations[] = { 9.000f, 0.833f, 0.833f, 2.297f, 1.000f, 0.833f, 0.833f, 0.300f, 0.300f, 0.0f, 0.300f, 0.300f, 0.0f, 2.297f, 9.000f, 0.375f, 0.588f, 0.375f, 0.375f, 0.588f, 0.375f };
 static const float g_UziDurations[] = { 0.0f, 2.462f, 1.000f, 0.300f, 0.300f, 0.300f, 0.300f, 0.0f, 0.200f, 0.200f, 0.200f, 0.583f, 0.200f };
@@ -165,7 +158,6 @@ static const RosterAnimationTable g_RosterAnimationTables[] =
 	{ WEAPON_UMBRELLA, g_UmbrellaDurations, ARRAYSIZE( g_UmbrellaDurations ) },
 	{ WEAPON_VALVEBAT, g_ValveBatDurations, ARRAYSIZE( g_ValveBatDurations ) },
 	{ WEAPON_KNIFE, g_KnifeDurations, ARRAYSIZE( g_KnifeDurations ) },
-	{ WEAPON_CHAINSAW, g_ChainsawDurations, ARRAYSIZE( g_ChainsawDurations ) },
 	{ WEAPON_BERETTA, g_BerettaDurations, ARRAYSIZE( g_BerettaDurations ) },
 	{ WEAPON_DEAGLE, g_DeagleDurations, ARRAYSIZE( g_DeagleDurations ) },
 	{ WEAPON_UZI, g_UziDurations, ARRAYSIZE( g_UziDurations ) },
@@ -371,6 +363,7 @@ public:
 	void PrimaryAttack( void );
 	void SecondaryAttack( void );
 	void Reload( void );
+	void ItemPreFrame( void );
 	void ItemPostFrame( void );
 	void PrepareQuickItemUse( void );
 	void WeaponIdle( void );
@@ -656,7 +649,6 @@ int CWeaponRoster::CurrentSprintInAnim( const RosterWeaponDef& def ) const
 	case WEAPON_UMBRELLA: return 8;
 	case WEAPON_VALVEBAT: return 10;
 	case WEAPON_KNIFE: return 8;
-	case WEAPON_CHAINSAW: return 12;
 	case WEAPON_BERETTA: return IsStateSet( ROSTER_STATE_SILENCED ) ? 18 : 21;
 	case WEAPON_DEAGLE: return IsEmpty( def ) ? 18 : 15;
 	case WEAPON_UZI: return 10;
@@ -679,7 +671,6 @@ int CWeaponRoster::CurrentSprintRunAnim( const RosterWeaponDef& def ) const
 	case WEAPON_UMBRELLA: return 9;
 	case WEAPON_VALVEBAT: return 11;
 	case WEAPON_KNIFE: return 9;
-	case WEAPON_CHAINSAW: return 13;
 	case WEAPON_BERETTA: return IsStateSet( ROSTER_STATE_SILENCED ) ? 19 : 22;
 	case WEAPON_DEAGLE: return IsEmpty( def ) ? 19 : 16;
 	case WEAPON_UZI: return 11;
@@ -702,7 +693,6 @@ int CWeaponRoster::CurrentSprintOutAnim( const RosterWeaponDef& def ) const
 	case WEAPON_UMBRELLA: return 10;
 	case WEAPON_VALVEBAT: return 12;
 	case WEAPON_KNIFE: return 10;
-	case WEAPON_CHAINSAW: return 14;
 	case WEAPON_BERETTA: return IsStateSet( ROSTER_STATE_SILENCED ) ? 20 : 23;
 	case WEAPON_DEAGLE: return IsEmpty( def ) ? 20 : 17;
 	case WEAPON_UZI: return 12;
@@ -886,7 +876,7 @@ void CWeaponRoster::ToggleSneak( const RosterWeaponDef& def )
 {
 	if( !m_pPlayer ) return;
 	const BOOL enable = !IsStateSet( ROSTER_STATE_SNEAK );
-	if( enable && m_pPlayer->GetStamina() <= 0.0f ) return;
+	if( enable && ( m_pPlayer->GetStamina() <= 0.0f || m_pPlayer->pev->waterlevel == 3 ) ) return;
 	SetState( ROSTER_STATE_SNEAK, enable );
 	if( enable )
 	{
@@ -1086,6 +1076,8 @@ void CWeaponRoster::MeleeAttack( const RosterWeaponDef& def, BOOL wasSneaking, B
 				if( wasSneaking && IsAttackFromBehind( m_pPlayer, hit ) ) damage *= 5.0f;
 			}
 			if( stab ) damage *= 1.5f;
+			if( def.id == WEAPON_UMBRELLA || def.id == WEAPON_VALVEBAT )
+				damage *= stab ? 1.4f : 1.2f;
 			// Resolve the impact before damage can destroy/hide the hit brush.
 			if( hit->Classify() != CLASS_NONE && hit->Classify() != CLASS_MACHINE )
 			{
@@ -1236,6 +1228,20 @@ void CWeaponRoster::SendLaserState( BOOL active )
 	}
 }
 
+void CWeaponRoster::ItemPreFrame( void )
+{
+	if( m_pPlayer && m_iId == WEAPON_KNIFE && m_pPlayer->pev->waterlevel == 3 &&
+		IsStateSet( ROSTER_STATE_SNEAK ) )
+	{
+		const RosterWeaponDef *def = Definition();
+		if( def )
+		{
+			CancelSneak( *def );
+			m_pPlayer->SendWeaponAbilityUpdate( TRUE );
+		}
+	}
+}
+
 void CWeaponRoster::ItemPostFrame( void )
 {
 	const RosterWeaponDef *def = Definition();
@@ -1355,7 +1361,6 @@ struct RosterAmmoDef
 
 static const RosterAmmoDef g_RosterAmmo[] =
 {
-	// Canonical mapper-facing names. Legacy BSP classnames below remain aliases.
 	{ "ammo_9mm", "9MM", 12, 150, "models/weapons/ammo/w_9mmclip.mdl" },
 	{ "ammo_9mm_uzi", "9MM", 24, 150, "models/weapons/ammo/w_ap9clip.mdl" },
 	{ "ammo_9mm_box", "9MM", 30, 150, "models/weapons/ammo/w_9mmarclip.mdl" },
@@ -1364,30 +1369,42 @@ static const RosterAmmoDef g_RosterAmmo[] =
 	{ "ammo_556x45mm", "5.56 X 45MM", 20, 180, "models/weapons/ammo/w_9mmarclip.mdl" },
 	{ "ammo_556x45mm_marksman", "5.56 X 45MM", 15, 180, "models/weapons/ammo/w_9mmarclip.mdl" },
 	{ "ammo_12ga", "12GA BUCKSHOT", 6, 64, "models/weapons/ammo/w_shotbox.mdl" },
-	{ "ammo_308win", ".308 WINCHESTER", 3, 20, "models/weapons/ammo/w_357ammobox.mdl" },
+	{ "ammo_308win", ".308 WINCHESTER", 3, 20, "models/weapons/ammo/ammo_rifle.mdl" },
 	{ "ammo_bolt", "BOLT", 5, 30, "models/weapons/ammo/w_crossbow_clip.mdl" },
 	{ "ammo_battery", "BATTERY", 4, 48, "models/weapons/ammo/w_gaussammo.mdl" },
-	{ "ammo_fuel", "FUEL", 20, 100, "models/weapons/ammo/w_gas.mdl" },
-	{ "ammo_9mmclip", "9MM", 12, 150, "models/weapons/ammo/w_9mmclip.mdl" },
-	{ "ammo_glockclip", "9MM", 12, 150, "models/weapons/ammo/w_9mmclip.mdl" },
-	{ "ammo_9mmAR", "5.56 X 45MM", 20, 180, "models/weapons/ammo/w_9mmarclip.mdl" },
-	{ "ammo_mp5clip", "5.56 X 45MM", 20, 180, "models/weapons/ammo/w_9mmarclip.mdl" },
-	{ "ammo_9mmbox", "9MM", 30, 150, "models/weapons/ammo/w_9mmarclip.mdl" },
-	{ "ammo_th_ap9", "9MM", 24, 150, "models/weapons/ammo/w_ap9clip.mdl" },
-	{ "ammo_357", ".50 ACTION EXPRESS", 4, 35, "models/weapons/ammo/w_357ammobox.mdl" },
-	{ "ammo_th_taurus", "5.7 X 28MM", 15, 100, "models/weapons/ammo/w_taurusclip.mdl" },
-	{ "ammo_buckshot", "12GA BUCKSHOT", 6, 64, "models/weapons/ammo/w_shotbox.mdl" },
-	{ "ammo_th_sniper", ".308 WINCHESTER", 3, 20, "models/weapons/ammo/w_357ammobox.mdl" },
-	{ "ammo_einar1", "5.56 X 45MM", 15, 180, "models/weapons/ammo/w_9mmarclip.mdl" },
-	{ "ammo_crossbow", "BOLT", 5, 30, "models/weapons/ammo/w_crossbow_clip.mdl" },
-	{ "ammo_gaussclip", "BATTERY", 4, 48, "models/weapons/ammo/w_gaussammo.mdl" },
-	{ "ammo_chainsawfuel", "FUEL", 20, 100, "models/weapons/ammo/w_gas.mdl" },
-	{ "ammo_nails", "5.7 X 28MM", 15, 100, "models/weapons/ammo/w_taurusclip.mdl" },
-	{ "ammo_shells", "12GA BUCKSHOT", 6, 64, "models/weapons/ammo/w_shotbox.mdl" }
+	{ "ammo_fuel", "FUEL", 20, 100, "models/weapons/ammo/w_gas.mdl" }
+};
+
+// Compatibility names share canonical quantities, limits and models.
+static const RosterAlias g_RosterAmmoAliases[] =
+{
+	{ "ammo_9mmclip", "ammo_9mm" },
+	{ "ammo_glockclip", "ammo_9mm" },
+	{ "ammo_9mmAR", "ammo_556x45mm" },
+	{ "ammo_mp5clip", "ammo_556x45mm" },
+	{ "ammo_9mmbox", "ammo_9mm_box" },
+	{ "ammo_th_ap9", "ammo_9mm_uzi" },
+	{ "ammo_357", "ammo_50ae" },
+	{ "ammo_th_taurus", "ammo_57x28mm" },
+	{ "ammo_buckshot", "ammo_12ga" },
+	{ "ammo_th_sniper", "ammo_308win" },
+	{ "ammo_einar1", "ammo_556x45mm_marksman" },
+	{ "ammo_crossbow", "ammo_bolt" },
+	{ "ammo_gaussclip", "ammo_battery" },
+	{ "ammo_chainsawfuel", "ammo_fuel" },
+	{ "ammo_nails", "ammo_57x28mm" },
+	{ "ammo_shells", "ammo_12ga" }
 };
 
 const RosterAmmoDef *FindRosterAmmo( const char *entity )
 {
+	if( !entity ) return NULL;
+	for( int i = 0; i < ARRAYSIZE( g_RosterAmmoAliases ); ++i )
+		if( !stricmp( entity, g_RosterAmmoAliases[i].alias ) )
+		{
+			entity = g_RosterAmmoAliases[i].canonical;
+			break;
+		}
 	for( int i = 0; i < (int)( sizeof( g_RosterAmmo ) / sizeof( g_RosterAmmo[0] ) ); ++i )
 		if( !stricmp( entity, g_RosterAmmo[i].entity ) ) return &g_RosterAmmo[i];
 	return NULL;
@@ -1401,6 +1418,7 @@ public:
 	{
 		const RosterAmmoDef *def = FindRosterAmmo( STRING( pev->classname ) );
 		if( !def ) { REMOVE_ENTITY( ENT( pev ) ); return; }
+		pev->classname = MAKE_STRING( def->entity );
 		PRECACHE_MODEL( (char *)def->model );
 		PRECACHE_SOUND( "items/9mmclip1.wav" );
 		SET_MODEL( ENT( pev ), def->model );

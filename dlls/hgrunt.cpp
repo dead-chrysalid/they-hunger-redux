@@ -300,11 +300,11 @@ void CHGrunt::GibMonster( void )
 
 		if( FBitSet( pev->weapons, HGRUNT_SHOTGUN ) )
 		{
-			pGun = DropItem( "weapon_shotgun", vecGunPos, vecGunAngles );
+			pGun = DropItem( "weapon_mossberg", vecGunPos, vecGunAngles );
 		}
 		else
 		{
-			pGun = DropItem( "weapon_9mmAR", vecGunPos, vecGunAngles );
+			pGun = DropItem( "weapon_m4a1", vecGunPos, vecGunAngles );
 		}
 
 		if( pGun )
@@ -616,7 +616,7 @@ BOOL CHGrunt::CheckRangeAttack2( float flDot, float flDist )
 }
 
 //=========================================================
-// TraceAttack - make sure we're not taking it in the helmet
+// TraceAttack - map the helmet hitgroup to a normal head hit
 //=========================================================
 void CHGrunt::TraceAttack( entvars_t *pevAttacker, float flDamage, Vector vecDir, TraceResult *ptr, int bitsDamageType )
 {
@@ -630,21 +630,9 @@ void CHGrunt::TraceAttack( entvars_t *pevAttacker, float flDamage, Vector vecDir
     {
         ptr->iHitgroup = HITGROUP_GENERIC;
 	}
-	// check for helmet shot
+	// The model uses hitgroup 11 for the helmet; it takes normal head damage.
 	else if( ptr->iHitgroup == 11 )
 	{
-		// make sure we're wearing one
-		if( GetBodygroup( HEAD_GROUP ) == HEAD_GRUNT && ( bitsDamageType & (DMG_BULLET | DMG_SLASH | DMG_BLAST | DMG_CLUB ) ) )
-		{
-			// absorb damage
-			flDamage -= 20;
-			if( flDamage <= 0 )
-			{
-				UTIL_Ricochet( ptr->vecEndPos, 1.0 );
-				flDamage = 0.01f;
-			}
-		}
-		// it's head shot anyways
 		ptr->iHitgroup = HITGROUP_HEAD;
 	}
 	CSquadMonster::TraceAttack( pevAttacker, flDamage, vecDir, ptr, bitsDamageType );
@@ -937,11 +925,11 @@ void CHGrunt::HandleAnimEvent( MonsterEvent_t *pEvent )
 				CBaseEntity *pDroppedWeaponEntity;
 				if( FBitSet( pev->weapons, HGRUNT_SHOTGUN ) )
 				{
-					pDroppedWeaponEntity = DropItem( "weapon_shotgun", vecGunPos, vecGunAngles );
+					pDroppedWeaponEntity = DropItem( "weapon_mossberg", vecGunPos, vecGunAngles );
 				}
 				else
 				{
-					pDroppedWeaponEntity = DropItem( "weapon_9mmAR", vecGunPos, vecGunAngles );
+					pDroppedWeaponEntity = DropItem( "weapon_m4a1", vecGunPos, vecGunAngles );
 				}
 				CBasePlayerWeapon *pDroppedWeapon = dynamic_cast<CBasePlayerWeapon *>( pDroppedWeaponEntity );
 				if( pDroppedWeapon )

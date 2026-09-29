@@ -3,6 +3,7 @@
 
 #define PLAYER_DEFAULT_RUN_SPEED 210.0f
 #define PLAYER_SPRINT_SPEED_SCALE 1.55f
+#define PLAYER_MASSACRE_SPEED_SCALE 1.40f
 
 // Input may request sprint speed; shared movement still enforces stamina,
 // reload, water and ground restrictions authoritatively on both sides.

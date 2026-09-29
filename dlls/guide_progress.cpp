@@ -2,6 +2,8 @@
 #include "util.h"
 #include "cbase.h"
 #include "player.h"
+#include "weapons.h"
+#include "monsters.h"
 #include "guide_progress.h"
 
 namespace
@@ -72,7 +74,7 @@ CBasePlayer *GuideKillingPlayer( entvars_t *attacker )
 
 void GuideProgress_NotifyEnemyKilled( entvars_t *victim, entvars_t *attacker )
 {
-	if( !victim || !gmsgGuideUnlock )
+	if( !victim )
 		return;
 
 	const int index = GuideEnemyIndexForClassname( STRING( victim->classname ) );
@@ -80,6 +82,17 @@ void GuideProgress_NotifyEnemyKilled( entvars_t *victim, entvars_t *attacker )
 	if( index < 0 || !player )
 		return;
 
+	// The lethal-damage hook runs before Killed(). Do not reward corpse damage.
+	CBaseEntity *entity = CBaseEntity::Instance( victim );
+	CBaseMonster *monster = entity ? entity->MyMonsterPointer() : NULL;
+	if( victim->deadflag == DEAD_NO && ( !monster || !monster->HasMemory( bits_MEMORY_KILLED ) ) &&
+		player->IsAlive() && player->IsChainsawMassacreActive() )
+	{
+		const int ammo = static_cast<CChainsaw *>( player->m_pActiveItem )->m_iPrimaryAmmoType;
+		if( ammo >= 0 ) player->m_rgAmmo[ammo] = Q_min( URANIUM_MAX_CARRY, player->m_rgAmmo[ammo] + 10 );
+		player->pev->health = Q_max( player->pev->health, Q_min( player->pev->max_health, player->pev->health + 40.0f ) );
+	}
+	if( !gmsgGuideUnlock ) return;
 	MESSAGE_BEGIN( MSG_ONE, gmsgGuideUnlock, NULL, player->pev );
 		WRITE_BYTE( GUIDE_UNLOCK_ENEMY );
 		WRITE_BYTE( index );

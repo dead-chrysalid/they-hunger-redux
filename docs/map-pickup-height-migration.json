@@ -1,0 +1,1832 @@
+{
+  "offset": 8.0,
+  "maps": 59,
+  "pickupCount": 252,
+  "countsByMap": {
+    "menu": 0,
+    "they1": 0,
+    "they10": 10,
+    "they11": 4,
+    "they12": 4,
+    "they13": 5,
+    "they14": 11,
+    "they15": 0,
+    "they16": 10,
+    "they17": 2,
+    "they18": 3,
+    "they19": 4,
+    "they2": 1,
+    "they20": 5,
+    "they21": 4,
+    "they22": 3,
+    "they23": 5,
+    "they24": 8,
+    "they25": 7,
+    "they26": 5,
+    "they27": 11,
+    "they28": 3,
+    "they29": 4,
+    "they3": 1,
+    "they30": 0,
+    "they30a": 7,
+    "they31": 10,
+    "they32": 10,
+    "they33": 6,
+    "they34": 0,
+    "they35": 13,
+    "they36": 3,
+    "they37": 2,
+    "they38": 3,
+    "they39": 5,
+    "they4": 7,
+    "they40": 3,
+    "they41": 1,
+    "they42": 0,
+    "they43": 5,
+    "they44": 7,
+    "they45": 6,
+    "they46": 2,
+    "they47": 2,
+    "they48": 1,
+    "they49": 5,
+    "they5": 4,
+    "they50": 5,
+    "they51": 0,
+    "they52": 0,
+    "they53": 14,
+    "they54": 0,
+    "they55": 0,
+    "they56": 0,
+    "they6": 8,
+    "they7": 1,
+    "they8": 2,
+    "they9": 10,
+    "thintro": 0
+  },
+  "pickups": [
+    {
+      "map": "they10",
+      "entityIndex": 101,
+      "classname": "weapon_beretta",
+      "before": "-544 656 -1080",
+      "after": "-544 656 -1072"
+    },
+    {
+      "map": "they10",
+      "entityIndex": 119,
+      "classname": "ammo_9mm",
+      "before": "-620 558 -1084",
+      "after": "-620 558 -1076"
+    },
+    {
+      "map": "they10",
+      "entityIndex": 175,
+      "classname": "item_adrenaline",
+      "before": "-640 1958 -84",
+      "after": "-640 1958 -76"
+    },
+    {
+      "map": "they10",
+      "entityIndex": 176,
+      "classname": "weapon_mossberg",
+      "before": "-806 1922 -76",
+      "after": "-806 1922 -68"
+    },
+    {
+      "map": "they10",
+      "entityIndex": 177,
+      "classname": "item_grenade",
+      "before": "-706 1980 -84",
+      "after": "-706 1980 -76"
+    },
+    {
+      "map": "they10",
+      "entityIndex": 257,
+      "classname": "item_adrenaline",
+      "before": "2224 -1470 -758",
+      "after": "2224 -1470 -750"
+    },
+    {
+      "map": "they10",
+      "entityIndex": 258,
+      "classname": "weapon_m4a1",
+      "before": "1902 -1488 -788",
+      "after": "1902 -1488 -780"
+    },
+    {
+      "map": "they10",
+      "entityIndex": 303,
+      "classname": "weapon_beretta",
+      "before": "1750 -1498 -788",
+      "after": "1750 -1498 -780"
+    },
+    {
+      "map": "they10",
+      "entityIndex": 331,
+      "classname": "ammo_556x45mm_marksman",
+      "before": "2000 -1612 -772",
+      "after": "2000 -1612 -764"
+    },
+    {
+      "map": "they10",
+      "entityIndex": 337,
+      "classname": "item_adrenaline",
+      "before": "-566 756 -1080",
+      "after": "-566 756 -1072"
+    },
+    {
+      "map": "they11",
+      "entityIndex": 284,
+      "classname": "item_adrenaline",
+      "before": "-173 -2462 54",
+      "after": "-173 -2462 62"
+    },
+    {
+      "map": "they11",
+      "entityIndex": 305,
+      "classname": "ammo_12ga",
+      "before": "-252 -2450 22",
+      "after": "-252 -2450 30"
+    },
+    {
+      "map": "they11",
+      "entityIndex": 306,
+      "classname": "ammo_556x45mm_marksman",
+      "before": "-288 -2486 24",
+      "after": "-288 -2486 32"
+    },
+    {
+      "map": "they11",
+      "entityIndex": 342,
+      "classname": "weapon_m4a1",
+      "before": "-160 -2548 26",
+      "after": "-160 -2548 34"
+    },
+    {
+      "map": "they12",
+      "entityIndex": 210,
+      "classname": "item_adrenaline",
+      "before": "152 2794 26",
+      "after": "152 2794 34"
+    },
+    {
+      "map": "they12",
+      "entityIndex": 340,
+      "classname": "item_adrenaline",
+      "before": "565.820007 1165.099976 -743.529968",
+      "after": "565.82 1165.1 -735.53"
+    },
+    {
+      "map": "they12",
+      "entityIndex": 341,
+      "classname": "weapon_deagle",
+      "before": "565.950012 1185.669922 -743.769958",
+      "after": "565.95 1185.67 -735.77"
+    },
+    {
+      "map": "they12",
+      "entityIndex": 418,
+      "classname": "ammo_12ga",
+      "before": "-1782 -832 50",
+      "after": "-1782 -832 58"
+    },
+    {
+      "map": "they13",
+      "entityIndex": 160,
+      "classname": "ammo_556x45mm",
+      "before": "2390 1544 290",
+      "after": "2390 1544 298"
+    },
+    {
+      "map": "they13",
+      "entityIndex": 213,
+      "classname": "item_adrenaline",
+      "before": "2264 1504 296",
+      "after": "2264 1504 304"
+    },
+    {
+      "map": "they13",
+      "entityIndex": 299,
+      "classname": "weapon_mossberg",
+      "before": "2800 -40 84",
+      "after": "2800 -40 92"
+    },
+    {
+      "map": "they13",
+      "entityIndex": 301,
+      "classname": "item_adrenaline",
+      "before": "2744 -160 20",
+      "after": "2744 -160 28"
+    },
+    {
+      "map": "they13",
+      "entityIndex": 391,
+      "classname": "item_adrenaline",
+      "before": "1772 290 212",
+      "after": "1772 290 220"
+    },
+    {
+      "map": "they14",
+      "entityIndex": 226,
+      "classname": "item_adrenaline",
+      "before": "1656 -2000 73.639999",
+      "after": "1656 -2000 81.64"
+    },
+    {
+      "map": "they14",
+      "entityIndex": 260,
+      "classname": "weapon_mossberg",
+      "before": "1620 -914 42",
+      "after": "1620 -914 50"
+    },
+    {
+      "map": "they14",
+      "entityIndex": 284,
+      "classname": "item_grenade",
+      "before": "1172 -468 84",
+      "after": "1172 -468 92"
+    },
+    {
+      "map": "they14",
+      "entityIndex": 307,
+      "classname": "ammo_556x45mm",
+      "before": "1756 64 34",
+      "after": "1756 64 42"
+    },
+    {
+      "map": "they14",
+      "entityIndex": 401,
+      "classname": "ammo_12ga",
+      "before": "1519 199 33",
+      "after": "1519 199 41"
+    },
+    {
+      "map": "they14",
+      "entityIndex": 509,
+      "classname": "weapon_deagle",
+      "before": "-858 -177 -57",
+      "after": "-858 -177 -49"
+    },
+    {
+      "map": "they14",
+      "entityIndex": 510,
+      "classname": "item_adrenaline",
+      "before": "-432 -424 34",
+      "after": "-432 -424 42"
+    },
+    {
+      "map": "they14",
+      "entityIndex": 614,
+      "classname": "ammo_556x45mm_marksman",
+      "before": "984 -952 92",
+      "after": "984 -952 100"
+    },
+    {
+      "map": "they14",
+      "entityIndex": 623,
+      "classname": "ammo_9mm",
+      "before": "-448 -240 208",
+      "after": "-448 -240 216"
+    },
+    {
+      "map": "they14",
+      "entityIndex": 687,
+      "classname": "weapon_deagle",
+      "before": "-1442 -143 114",
+      "after": "-1442 -143 122"
+    },
+    {
+      "map": "they14",
+      "entityIndex": 714,
+      "classname": "item_adrenaline",
+      "before": "-1494 -98 50",
+      "after": "-1494 -98 58"
+    },
+    {
+      "map": "they16",
+      "entityIndex": 237,
+      "classname": "item_adrenaline",
+      "before": "2856 654 78",
+      "after": "2856 654 86"
+    },
+    {
+      "map": "they16",
+      "entityIndex": 243,
+      "classname": "item_adrenaline",
+      "before": "3040 -232 244",
+      "after": "3040 -232 252"
+    },
+    {
+      "map": "they16",
+      "entityIndex": 264,
+      "classname": "weapon_m4a1",
+      "before": "2648.929932 -200.709991 81.279999",
+      "after": "2648.93 -200.71 89.28"
+    },
+    {
+      "map": "they16",
+      "entityIndex": 402,
+      "classname": "weapon_beretta",
+      "before": "2926 -256.97998 84.449997",
+      "after": "2926 -256.98 92.45"
+    },
+    {
+      "map": "they16",
+      "entityIndex": 564,
+      "classname": "weapon_beretta",
+      "before": "-448 1168 232",
+      "after": "-448 1168 240"
+    },
+    {
+      "map": "they16",
+      "entityIndex": 569,
+      "classname": "item_adrenaline",
+      "before": "2820 -61 48",
+      "after": "2820 -61 56"
+    },
+    {
+      "map": "they16",
+      "entityIndex": 606,
+      "classname": "weapon_chainsaw",
+      "before": "-1083.219971 80.199997 68.409996",
+      "after": "-1083.22 80.2 76.41"
+    },
+    {
+      "map": "they16",
+      "entityIndex": 623,
+      "classname": "item_suit",
+      "before": "2384 48 66",
+      "after": "2384 48 74"
+    },
+    {
+      "map": "they16",
+      "entityIndex": 677,
+      "classname": "weapon_umbrella",
+      "before": "2720 -201 82",
+      "after": "2720 -201 90"
+    },
+    {
+      "map": "they16",
+      "entityIndex": 684,
+      "classname": "ammo_556x45mm",
+      "before": "2669.719971 -193.699997 80.599998",
+      "after": "2669.72 -193.7 88.6"
+    },
+    {
+      "map": "they17",
+      "entityIndex": 97,
+      "classname": "weapon_mossberg",
+      "before": "1204 -802 -280",
+      "after": "1204 -802 -272"
+    },
+    {
+      "map": "they17",
+      "entityIndex": 182,
+      "classname": "weapon_mossberg",
+      "before": "-336 -1088 -120",
+      "after": "-336 -1088 -112"
+    },
+    {
+      "map": "they18",
+      "entityIndex": 317,
+      "classname": "weapon_m4a1",
+      "before": "-884 3526 148",
+      "after": "-884 3526 156"
+    },
+    {
+      "map": "they18",
+      "entityIndex": 337,
+      "classname": "item_adrenaline",
+      "before": "-904 3062 242",
+      "after": "-904 3062 250"
+    },
+    {
+      "map": "they18",
+      "entityIndex": 363,
+      "classname": "weapon_valvebat",
+      "before": "-812 3432 145.179993",
+      "after": "-812 3432 153.18"
+    },
+    {
+      "map": "they19",
+      "entityIndex": 321,
+      "classname": "weapon_beretta",
+      "before": "2882 438 834",
+      "after": "2882 438 842"
+    },
+    {
+      "map": "they19",
+      "entityIndex": 408,
+      "classname": "weapon_beretta",
+      "before": "-2904 1512 -488",
+      "after": "-2904 1512 -480"
+    },
+    {
+      "map": "they19",
+      "entityIndex": 410,
+      "classname": "ammo_9mm",
+      "before": "-2832 1536 -488",
+      "after": "-2832 1536 -480"
+    },
+    {
+      "map": "they19",
+      "entityIndex": 425,
+      "classname": "weapon_uzi",
+      "before": "2896 506 773",
+      "after": "2896 506 781"
+    },
+    {
+      "map": "they2",
+      "entityIndex": 352,
+      "classname": "item_suit",
+      "before": "64 -928 428",
+      "after": "64 -928 436"
+    },
+    {
+      "map": "they20",
+      "entityIndex": 110,
+      "classname": "item_adrenaline",
+      "before": "160 880 -300",
+      "after": "160 880 -292"
+    },
+    {
+      "map": "they20",
+      "entityIndex": 131,
+      "classname": "weapon_g3sg1",
+      "before": "1736 1184 655",
+      "after": "1736 1184 663"
+    },
+    {
+      "map": "they20",
+      "entityIndex": 158,
+      "classname": "weapon_mossberg",
+      "before": "-912 -528 -16",
+      "after": "-912 -528 -8"
+    },
+    {
+      "map": "they20",
+      "entityIndex": 187,
+      "classname": "weapon_uzi",
+      "before": "1604 1228 642",
+      "after": "1604 1228 650"
+    },
+    {
+      "map": "they20",
+      "entityIndex": 188,
+      "classname": "weapon_valvebat",
+      "before": "-400 624 -272",
+      "after": "-400 624 -264"
+    },
+    {
+      "map": "they21",
+      "entityIndex": 338,
+      "classname": "item_adrenaline",
+      "before": "-2668 -2052 578",
+      "after": "-2668 -2052 586"
+    },
+    {
+      "map": "they21",
+      "entityIndex": 339,
+      "classname": "weapon_g3sg1",
+      "before": "-2622 -2052 582",
+      "after": "-2622 -2052 590"
+    },
+    {
+      "map": "they21",
+      "entityIndex": 369,
+      "classname": "weapon_m4a1",
+      "before": "-3384 -2384 512",
+      "after": "-3384 -2384 520"
+    },
+    {
+      "map": "they21",
+      "entityIndex": 370,
+      "classname": "ammo_556x45mm",
+      "before": "-3504 -2384 512",
+      "after": "-3504 -2384 520"
+    },
+    {
+      "map": "they22",
+      "entityIndex": 238,
+      "classname": "item_adrenaline",
+      "before": "2724 1564 1130",
+      "after": "2724 1564 1138"
+    },
+    {
+      "map": "they22",
+      "entityIndex": 457,
+      "classname": "item_adrenaline",
+      "before": "2819 1140 1034",
+      "after": "2819 1140 1042"
+    },
+    {
+      "map": "they22",
+      "entityIndex": 477,
+      "classname": "item_adrenaline",
+      "before": "2889 1912 721",
+      "after": "2889 1912 729"
+    },
+    {
+      "map": "they23",
+      "entityIndex": 678,
+      "classname": "item_adrenaline",
+      "before": "2164 1660 -844",
+      "after": "2164 1660 -836"
+    },
+    {
+      "map": "they23",
+      "entityIndex": 716,
+      "classname": "item_adrenaline",
+      "before": "2712 2556 -910",
+      "after": "2712 2556 -902"
+    },
+    {
+      "map": "they23",
+      "entityIndex": 816,
+      "classname": "weapon_awp",
+      "before": "713.369995 324.089996 749.070007",
+      "after": "713.37 324.09 757.07"
+    },
+    {
+      "map": "they23",
+      "entityIndex": 817,
+      "classname": "ammo_308win",
+      "before": "678.609985 334.679993 751.549988",
+      "after": "678.61 334.68 759.55"
+    },
+    {
+      "map": "they23",
+      "entityIndex": 818,
+      "classname": "item_adrenaline",
+      "before": "1103.039917 1965.019897 -875.690002",
+      "after": "1103.04 1965.02 -867.69"
+    },
+    {
+      "map": "they24",
+      "entityIndex": 287,
+      "classname": "item_adrenaline",
+      "before": "1185.189941 -397.529999 444.049988",
+      "after": "1185.19 -397.53 452.05"
+    },
+    {
+      "map": "they24",
+      "entityIndex": 310,
+      "classname": "weapon_valvebat",
+      "before": "-106 -620 704",
+      "after": "-106 -620 712"
+    },
+    {
+      "map": "they24",
+      "entityIndex": 345,
+      "classname": "item_adrenaline",
+      "before": "1176 -236 408",
+      "after": "1176 -236 416"
+    },
+    {
+      "map": "they24",
+      "entityIndex": 347,
+      "classname": "weapon_beretta",
+      "before": "-332 -516 608",
+      "after": "-332 -516 616"
+    },
+    {
+      "map": "they24",
+      "entityIndex": 423,
+      "classname": "item_adrenaline",
+      "before": "-296 192 1088",
+      "after": "-296 192 1096"
+    },
+    {
+      "map": "they24",
+      "entityIndex": 424,
+      "classname": "ammo_556x45mm_marksman",
+      "before": "-340 192 1088",
+      "after": "-340 192 1096"
+    },
+    {
+      "map": "they24",
+      "entityIndex": 465,
+      "classname": "weapon_tesla",
+      "before": "1190.059937 -353.579987 444.119995",
+      "after": "1190.06 -353.58 452.12"
+    },
+    {
+      "map": "they24",
+      "entityIndex": 466,
+      "classname": "ammo_battery",
+      "before": "1199.77002 -277.48999 444.419983",
+      "after": "1199.77 -277.49 452.42"
+    },
+    {
+      "map": "they25",
+      "entityIndex": 74,
+      "classname": "weapon_mossberg",
+      "before": "1959 -1306 758",
+      "after": "1959 -1306 766"
+    },
+    {
+      "map": "they25",
+      "entityIndex": 75,
+      "classname": "ammo_12ga",
+      "before": "1958 -1270 758",
+      "after": "1958 -1270 766"
+    },
+    {
+      "map": "they25",
+      "entityIndex": 76,
+      "classname": "ammo_9mm",
+      "before": "2059 -1133 722",
+      "after": "2059 -1133 730"
+    },
+    {
+      "map": "they25",
+      "entityIndex": 92,
+      "classname": "item_adrenaline",
+      "before": "1588.829956 -1156 756.419983",
+      "after": "1588.83 -1156 764.42"
+    },
+    {
+      "map": "they25",
+      "entityIndex": 375,
+      "classname": "item_adrenaline",
+      "before": "1670 -2496 753",
+      "after": "1670 -2496 761"
+    },
+    {
+      "map": "they25",
+      "entityIndex": 461,
+      "classname": "weapon_deagle",
+      "before": "1170 -1514 945",
+      "after": "1170 -1514 953"
+    },
+    {
+      "map": "they25",
+      "entityIndex": 496,
+      "classname": "ammo_556x45mm_marksman",
+      "before": "1933 -2348 753",
+      "after": "1933 -2348 761"
+    },
+    {
+      "map": "they26",
+      "entityIndex": 87,
+      "classname": "item_adrenaline",
+      "before": "2580 -524 722",
+      "after": "2580 -524 730"
+    },
+    {
+      "map": "they26",
+      "entityIndex": 88,
+      "classname": "weapon_beretta",
+      "before": "2452 -524 722",
+      "after": "2452 -524 730"
+    },
+    {
+      "map": "they26",
+      "entityIndex": 157,
+      "classname": "item_adrenaline",
+      "before": "3111 -414 856",
+      "after": "3111 -414 864"
+    },
+    {
+      "map": "they26",
+      "entityIndex": 288,
+      "classname": "ammo_12ga",
+      "before": "3340 84 1038",
+      "after": "3340 84 1046"
+    },
+    {
+      "map": "they26",
+      "entityIndex": 313,
+      "classname": "weapon_beretta",
+      "before": "2734 -844 964",
+      "after": "2734 -844 972"
+    },
+    {
+      "map": "they27",
+      "entityIndex": 17,
+      "classname": "weapon_m4a1",
+      "before": "1224 176 512",
+      "after": "1224 176 520"
+    },
+    {
+      "map": "they27",
+      "entityIndex": 18,
+      "classname": "ammo_556x45mm",
+      "before": "1104 176 512",
+      "after": "1104 176 520"
+    },
+    {
+      "map": "they27",
+      "entityIndex": 131,
+      "classname": "ammo_9mm",
+      "before": "-1380 -1044 512",
+      "after": "-1380 -1044 520"
+    },
+    {
+      "map": "they27",
+      "entityIndex": 141,
+      "classname": "item_adrenaline",
+      "before": "-1228 -434 930",
+      "after": "-1228 -434 938"
+    },
+    {
+      "map": "they27",
+      "entityIndex": 142,
+      "classname": "item_adrenaline",
+      "before": "206 -434 930",
+      "after": "206 -434 938"
+    },
+    {
+      "map": "they27",
+      "entityIndex": 244,
+      "classname": "item_grenade",
+      "before": "-1288 -1032 512",
+      "after": "-1288 -1032 520"
+    },
+    {
+      "map": "they27",
+      "entityIndex": 329,
+      "classname": "item_adrenaline",
+      "before": "-192 -1706 458",
+      "after": "-192 -1706 466"
+    },
+    {
+      "map": "they27",
+      "entityIndex": 330,
+      "classname": "weapon_deagle",
+      "before": "-194 -1754 458",
+      "after": "-194 -1754 466"
+    },
+    {
+      "map": "they27",
+      "entityIndex": 344,
+      "classname": "ammo_556x45mm_marksman",
+      "before": "-791 -1475 930",
+      "after": "-791 -1475 938"
+    },
+    {
+      "map": "they27",
+      "entityIndex": 345,
+      "classname": "item_adrenaline",
+      "before": "-757 -1474 833",
+      "after": "-757 -1474 841"
+    },
+    {
+      "map": "they27",
+      "entityIndex": 534,
+      "classname": "weapon_mossberg",
+      "before": "332 -3066 664",
+      "after": "332 -3066 672"
+    },
+    {
+      "map": "they28",
+      "entityIndex": 9,
+      "classname": "weapon_valvebat",
+      "before": "1224 1808 288",
+      "after": "1224 1808 296"
+    },
+    {
+      "map": "they28",
+      "entityIndex": 93,
+      "classname": "item_adrenaline",
+      "before": "1584 1970 294",
+      "after": "1584 1970 302"
+    },
+    {
+      "map": "they28",
+      "entityIndex": 288,
+      "classname": "weapon_deagle",
+      "before": "2430 2086 532",
+      "after": "2430 2086 540"
+    },
+    {
+      "map": "they29",
+      "entityIndex": 68,
+      "classname": "weapon_m4a1",
+      "before": "1680 1696 664",
+      "after": "1680 1696 672"
+    },
+    {
+      "map": "they29",
+      "entityIndex": 100,
+      "classname": "item_adrenaline",
+      "before": "1542 1522 732",
+      "after": "1542 1522 740"
+    },
+    {
+      "map": "they29",
+      "entityIndex": 262,
+      "classname": "item_adrenaline",
+      "before": "2364 1524 812",
+      "after": "2364 1524 820"
+    },
+    {
+      "map": "they29",
+      "entityIndex": 369,
+      "classname": "item_adrenaline",
+      "before": "2054 1968 1050",
+      "after": "2054 1968 1058"
+    },
+    {
+      "map": "they3",
+      "entityIndex": 451,
+      "classname": "item_adrenaline",
+      "before": "-2976 -2216 -316",
+      "after": "-2976 -2216 -308"
+    },
+    {
+      "map": "they30a",
+      "entityIndex": 75,
+      "classname": "item_adrenaline",
+      "before": "306 -282 1586",
+      "after": "306 -282 1594"
+    },
+    {
+      "map": "they30a",
+      "entityIndex": 76,
+      "classname": "item_adrenaline",
+      "before": "324.880005 -757.630005 1615.279907",
+      "after": "324.88 -757.63 1623.28"
+    },
+    {
+      "map": "they30a",
+      "entityIndex": 186,
+      "classname": "item_suit",
+      "before": "580 -170 1584",
+      "after": "580 -170 1592"
+    },
+    {
+      "map": "they30a",
+      "entityIndex": 217,
+      "classname": "weapon_mossberg",
+      "before": "-211 724 1584",
+      "after": "-211 724 1592"
+    },
+    {
+      "map": "they30a",
+      "entityIndex": 359,
+      "classname": "item_adrenaline",
+      "before": "-26 268 1584",
+      "after": "-26 268 1592"
+    },
+    {
+      "map": "they30a",
+      "entityIndex": 482,
+      "classname": "ammo_battery",
+      "before": "605.329956 -637.359985 1584.699951",
+      "after": "605.33 -637.36 1592.7"
+    },
+    {
+      "map": "they30a",
+      "entityIndex": 483,
+      "classname": "weapon_fiveseven",
+      "before": "207.389999 843.199951 1621.059937",
+      "after": "207.39 843.2 1629.06"
+    },
+    {
+      "map": "they31",
+      "entityIndex": 66,
+      "classname": "weapon_valvebat",
+      "before": "196 224 1440",
+      "after": "196 224 1448"
+    },
+    {
+      "map": "they31",
+      "entityIndex": 117,
+      "classname": "weapon_umbrella",
+      "before": "65.619995 803.47998 2007.469971",
+      "after": "65.62 803.48 2015.47"
+    },
+    {
+      "map": "they31",
+      "entityIndex": 235,
+      "classname": "item_adrenaline",
+      "before": "329 286 1972",
+      "after": "329 286 1980"
+    },
+    {
+      "map": "they31",
+      "entityIndex": 413,
+      "classname": "weapon_fiveseven",
+      "before": "347 178 1972",
+      "after": "347 178 1980"
+    },
+    {
+      "map": "they31",
+      "entityIndex": 450,
+      "classname": "weapon_fiveseven",
+      "before": "59 -418 1981",
+      "after": "59 -418 1989"
+    },
+    {
+      "map": "they31",
+      "entityIndex": 495,
+      "classname": "item_adrenaline",
+      "before": "474 -774 1780",
+      "after": "474 -774 1788"
+    },
+    {
+      "map": "they31",
+      "entityIndex": 523,
+      "classname": "weapon_fiveseven",
+      "before": "333 -194 1780",
+      "after": "333 -194 1788"
+    },
+    {
+      "map": "they31",
+      "entityIndex": 544,
+      "classname": "item_adrenaline",
+      "before": "338 -102 1862",
+      "after": "338 -102 1870"
+    },
+    {
+      "map": "they31",
+      "entityIndex": 580,
+      "classname": "item_adrenaline",
+      "before": "435.519989 -254.309998 1816.699951",
+      "after": "435.52 -254.31 1824.7"
+    },
+    {
+      "map": "they31",
+      "entityIndex": 581,
+      "classname": "item_adrenaline",
+      "before": "524 900 1972",
+      "after": "524 900 1980"
+    },
+    {
+      "map": "they32",
+      "entityIndex": 205,
+      "classname": "weapon_awp",
+      "before": "-100 136 1376",
+      "after": "-100 136 1384"
+    },
+    {
+      "map": "they32",
+      "entityIndex": 206,
+      "classname": "ammo_308win",
+      "before": "-49 -164 1376",
+      "after": "-49 -164 1384"
+    },
+    {
+      "map": "they32",
+      "entityIndex": 252,
+      "classname": "weapon_mossberg",
+      "before": "-24 16 1376",
+      "after": "-24 16 1384"
+    },
+    {
+      "map": "they32",
+      "entityIndex": 293,
+      "classname": "item_adrenaline",
+      "before": "0 304 1376",
+      "after": "0 304 1384"
+    },
+    {
+      "map": "they32",
+      "entityIndex": 377,
+      "classname": "item_grenade",
+      "before": "-1056 -96 1940",
+      "after": "-1056 -96 1948"
+    },
+    {
+      "map": "they32",
+      "entityIndex": 380,
+      "classname": "weapon_m4a1",
+      "before": "-940 -248 2012",
+      "after": "-940 -248 2020"
+    },
+    {
+      "map": "they32",
+      "entityIndex": 393,
+      "classname": "item_adrenaline",
+      "before": "-3608 -1140 1936",
+      "after": "-3608 -1140 1944"
+    },
+    {
+      "map": "they32",
+      "entityIndex": 394,
+      "classname": "ammo_556x45mm",
+      "before": "-3500 -1184 1936",
+      "after": "-3500 -1184 1944"
+    },
+    {
+      "map": "they32",
+      "entityIndex": 399,
+      "classname": "item_adrenaline",
+      "before": "64 214 1376",
+      "after": "64 214 1384"
+    },
+    {
+      "map": "they32",
+      "entityIndex": 400,
+      "classname": "item_adrenaline",
+      "before": "-75 -49 1409",
+      "after": "-75 -49 1417"
+    },
+    {
+      "map": "they33",
+      "entityIndex": 99,
+      "classname": "ammo_9mm",
+      "before": "240 -700 1452",
+      "after": "240 -700 1460"
+    },
+    {
+      "map": "they33",
+      "entityIndex": 100,
+      "classname": "item_adrenaline",
+      "before": "300 -776 1468",
+      "after": "300 -776 1476"
+    },
+    {
+      "map": "they33",
+      "entityIndex": 201,
+      "classname": "weapon_awp",
+      "before": "448 644 2144",
+      "after": "448 644 2152"
+    },
+    {
+      "map": "they33",
+      "entityIndex": 206,
+      "classname": "ammo_308win",
+      "before": "-1182 691 1825",
+      "after": "-1182 691 1833"
+    },
+    {
+      "map": "they33",
+      "entityIndex": 211,
+      "classname": "weapon_valvebat",
+      "before": "-2068 940 1824",
+      "after": "-2068 940 1832"
+    },
+    {
+      "map": "they33",
+      "entityIndex": 212,
+      "classname": "weapon_awp",
+      "before": "-1150 932 1824.799927",
+      "after": "-1150 932 1832.8"
+    },
+    {
+      "map": "they35",
+      "entityIndex": 125,
+      "classname": "item_adrenaline",
+      "before": "196 1166 1836",
+      "after": "196 1166 1844"
+    },
+    {
+      "map": "they35",
+      "entityIndex": 210,
+      "classname": "weapon_scout",
+      "before": "-1056 150 1896",
+      "after": "-1056 150 1904"
+    },
+    {
+      "map": "they35",
+      "entityIndex": 211,
+      "classname": "item_adrenaline",
+      "before": "-1056 190 1896",
+      "after": "-1056 190 1904"
+    },
+    {
+      "map": "they35",
+      "entityIndex": 212,
+      "classname": "ammo_bolt",
+      "before": "-1056 102 1896",
+      "after": "-1056 102 1904"
+    },
+    {
+      "map": "they35",
+      "entityIndex": 250,
+      "classname": "weapon_fiveseven",
+      "before": "-118 818 1886",
+      "after": "-118 818 1894"
+    },
+    {
+      "map": "they35",
+      "entityIndex": 421,
+      "classname": "item_adrenaline",
+      "before": "-600 -1658 1865",
+      "after": "-600 -1658 1873"
+    },
+    {
+      "map": "they35",
+      "entityIndex": 422,
+      "classname": "ammo_308win",
+      "before": "-704 420 1840",
+      "after": "-704 420 1848"
+    },
+    {
+      "map": "they35",
+      "entityIndex": 427,
+      "classname": "ammo_fuel",
+      "before": "-637.820007 207.389999 1824",
+      "after": "-637.82 207.39 1832"
+    },
+    {
+      "map": "they35",
+      "entityIndex": 428,
+      "classname": "ammo_fuel",
+      "before": "-632 228 1824",
+      "after": "-632 228 1832"
+    },
+    {
+      "map": "they35",
+      "entityIndex": 429,
+      "classname": "ammo_fuel",
+      "before": "-916 -1376 1949",
+      "after": "-916 -1376 1957"
+    },
+    {
+      "map": "they35",
+      "entityIndex": 430,
+      "classname": "weapon_chainsaw",
+      "before": "-491 -1688 1907",
+      "after": "-491 -1688 1915"
+    },
+    {
+      "map": "they35",
+      "entityIndex": 431,
+      "classname": "ammo_fuel",
+      "before": "-189.25 662.109985 1888.409912",
+      "after": "-189.25 662.11 1896.41"
+    },
+    {
+      "map": "they35",
+      "entityIndex": 432,
+      "classname": "weapon_chainsaw",
+      "before": "-1.62 873.209961 1885.159912",
+      "after": "-1.62 873.21 1893.16"
+    },
+    {
+      "map": "they36",
+      "entityIndex": 148,
+      "classname": "item_adrenaline",
+      "before": "-1380 2496 1888",
+      "after": "-1380 2496 1896"
+    },
+    {
+      "map": "they36",
+      "entityIndex": 269,
+      "classname": "ammo_fuel",
+      "before": "-1360 2392 1888.25",
+      "after": "-1360 2392 1896.25"
+    },
+    {
+      "map": "they36",
+      "entityIndex": 270,
+      "classname": "weapon_mossberg",
+      "before": "-1312 2472 1888",
+      "after": "-1312 2472 1896"
+    },
+    {
+      "map": "they37",
+      "entityIndex": 98,
+      "classname": "weapon_fiveseven",
+      "before": "-2708 984 2154",
+      "after": "-2708 984 2162"
+    },
+    {
+      "map": "they37",
+      "entityIndex": 101,
+      "classname": "weapon_mossberg",
+      "before": "-3070 1162 2016",
+      "after": "-3070 1162 2024"
+    },
+    {
+      "map": "they38",
+      "entityIndex": 120,
+      "classname": "item_adrenaline",
+      "before": "-658 1228 2162",
+      "after": "-658 1228 2170"
+    },
+    {
+      "map": "they38",
+      "entityIndex": 121,
+      "classname": "item_adrenaline",
+      "before": "-608 1258 2162",
+      "after": "-608 1258 2170"
+    },
+    {
+      "map": "they38",
+      "entityIndex": 135,
+      "classname": "weapon_mossberg",
+      "before": "-610 848 2162",
+      "after": "-610 848 2170"
+    },
+    {
+      "map": "they39",
+      "entityIndex": 56,
+      "classname": "item_grenade",
+      "before": "976 580 1088",
+      "after": "976 580 1096"
+    },
+    {
+      "map": "they39",
+      "entityIndex": 57,
+      "classname": "item_adrenaline",
+      "before": "788 640 1088",
+      "after": "788 640 1096"
+    },
+    {
+      "map": "they39",
+      "entityIndex": 58,
+      "classname": "ammo_9mm_uzi",
+      "before": "824 704 1088",
+      "after": "824 704 1096"
+    },
+    {
+      "map": "they39",
+      "entityIndex": 63,
+      "classname": "ammo_9mm_uzi",
+      "before": "-24 1168 1088",
+      "after": "-24 1168 1096"
+    },
+    {
+      "map": "they39",
+      "entityIndex": 64,
+      "classname": "item_adrenaline",
+      "before": "-60 1104 1088",
+      "after": "-60 1104 1096"
+    },
+    {
+      "map": "they4",
+      "entityIndex": 79,
+      "classname": "weapon_beretta",
+      "before": "1004 -1144 70",
+      "after": "1004 -1144 78"
+    },
+    {
+      "map": "they4",
+      "entityIndex": 242,
+      "classname": "weapon_umbrella",
+      "before": "-560 -2648 59",
+      "after": "-560 -2648 67"
+    },
+    {
+      "map": "they4",
+      "entityIndex": 254,
+      "classname": "item_adrenaline",
+      "before": "-924 -2332 372",
+      "after": "-924 -2332 380"
+    },
+    {
+      "map": "they4",
+      "entityIndex": 256,
+      "classname": "weapon_beretta",
+      "before": "-830 -2312 372",
+      "after": "-830 -2312 380"
+    },
+    {
+      "map": "they4",
+      "entityIndex": 306,
+      "classname": "item_adrenaline",
+      "before": "-651 -2140 57",
+      "after": "-651 -2140 65"
+    },
+    {
+      "map": "they4",
+      "entityIndex": 340,
+      "classname": "item_grenade",
+      "before": "-557.709961 -2830.619873 58",
+      "after": "-557.71 -2830.62 66"
+    },
+    {
+      "map": "they4",
+      "entityIndex": 405,
+      "classname": "item_evilrat",
+      "before": "-535.899963 -2827.310059 56.199997",
+      "after": "-535.9 -2827.31 64.2"
+    },
+    {
+      "map": "they40",
+      "entityIndex": 470,
+      "classname": "item_adrenaline",
+      "before": "86 -184 178",
+      "after": "86 -184 186"
+    },
+    {
+      "map": "they40",
+      "entityIndex": 486,
+      "classname": "item_adrenaline",
+      "before": "-52 104 306",
+      "after": "-52 104 314"
+    },
+    {
+      "map": "they40",
+      "entityIndex": 491,
+      "classname": "weapon_m60",
+      "before": "273.529999 -1252.599976 22.42",
+      "after": "273.53 -1252.6 30.42"
+    },
+    {
+      "map": "they41",
+      "entityIndex": 115,
+      "classname": "weapon_chainsaw",
+      "before": "1948.23999 255.229996 121",
+      "after": "1948.24 255.23 129"
+    },
+    {
+      "map": "they43",
+      "entityIndex": 52,
+      "classname": "item_adrenaline",
+      "before": "-608 1258 2146",
+      "after": "-608 1258 2154"
+    },
+    {
+      "map": "they43",
+      "entityIndex": 128,
+      "classname": "item_adrenaline",
+      "before": "-658 1228 2146",
+      "after": "-658 1228 2154"
+    },
+    {
+      "map": "they43",
+      "entityIndex": 139,
+      "classname": "item_adrenaline",
+      "before": "-336 864 1824",
+      "after": "-336 864 1832"
+    },
+    {
+      "map": "they43",
+      "entityIndex": 168,
+      "classname": "ammo_9mm",
+      "before": "-564 1284 2146",
+      "after": "-564 1284 2154"
+    },
+    {
+      "map": "they43",
+      "entityIndex": 169,
+      "classname": "weapon_valvebat",
+      "before": "-184 764 1840",
+      "after": "-184 764 1848"
+    },
+    {
+      "map": "they44",
+      "entityIndex": 142,
+      "classname": "weapon_valvebat",
+      "before": "-3104 1584 1856",
+      "after": "-3104 1584 1864"
+    },
+    {
+      "map": "they44",
+      "entityIndex": 143,
+      "classname": "ammo_308win",
+      "before": "-3024 1024 2016",
+      "after": "-3024 1024 2024"
+    },
+    {
+      "map": "they44",
+      "entityIndex": 160,
+      "classname": "weapon_awp",
+      "before": "-2784 -848 1824",
+      "after": "-2784 -848 1832"
+    },
+    {
+      "map": "they44",
+      "entityIndex": 161,
+      "classname": "ammo_308win",
+      "before": "-2816 -904 1824",
+      "after": "-2816 -904 1832"
+    },
+    {
+      "map": "they44",
+      "entityIndex": 170,
+      "classname": "item_adrenaline",
+      "before": "-2736 -912 1824",
+      "after": "-2736 -912 1832"
+    },
+    {
+      "map": "they44",
+      "entityIndex": 171,
+      "classname": "item_adrenaline",
+      "before": "-2696 -868 1824",
+      "after": "-2696 -868 1832"
+    },
+    {
+      "map": "they44",
+      "entityIndex": 173,
+      "classname": "weapon_mossberg",
+      "before": "-2184 -1176 1824",
+      "after": "-2184 -1176 1832"
+    },
+    {
+      "map": "they45",
+      "entityIndex": 235,
+      "classname": "weapon_mossberg",
+      "before": "-1152 -968 1232",
+      "after": "-1152 -968 1240"
+    },
+    {
+      "map": "they45",
+      "entityIndex": 237,
+      "classname": "weapon_awp",
+      "before": "-672 2398.929932 1888",
+      "after": "-672 2398.93 1896"
+    },
+    {
+      "map": "they45",
+      "entityIndex": 242,
+      "classname": "item_adrenaline",
+      "before": "-384 -1584 1856",
+      "after": "-384 -1584 1864"
+    },
+    {
+      "map": "they45",
+      "entityIndex": 243,
+      "classname": "item_adrenaline",
+      "before": "-1872 -1840 1784",
+      "after": "-1872 -1840 1792"
+    },
+    {
+      "map": "they45",
+      "entityIndex": 318,
+      "classname": "item_adrenaline",
+      "before": "-1832 -1764 1784",
+      "after": "-1832 -1764 1792"
+    },
+    {
+      "map": "they45",
+      "entityIndex": 323,
+      "classname": "ammo_fuel",
+      "before": "-676.039978 2344 1889.419922",
+      "after": "-676.04 2344 1897.42"
+    },
+    {
+      "map": "they46",
+      "entityIndex": 283,
+      "classname": "weapon_umbrella",
+      "before": "-928 160 1840",
+      "after": "-928 160 1848"
+    },
+    {
+      "map": "they46",
+      "entityIndex": 318,
+      "classname": "ammo_fuel",
+      "before": "-1296 -976 1824.26001",
+      "after": "-1296 -976 1832.26"
+    },
+    {
+      "map": "they47",
+      "entityIndex": 143,
+      "classname": "item_adrenaline",
+      "before": "260 -2788 1696",
+      "after": "260 -2788 1704"
+    },
+    {
+      "map": "they47",
+      "entityIndex": 524,
+      "classname": "ammo_fuel",
+      "before": "84.799995 -1136 1620.319946",
+      "after": "84.8 -1136 1628.32"
+    },
+    {
+      "map": "they48",
+      "entityIndex": 227,
+      "classname": "weapon_m60",
+      "before": "1870 1057 -143",
+      "after": "1870 1057 -135"
+    },
+    {
+      "map": "they49",
+      "entityIndex": 213,
+      "classname": "item_adrenaline",
+      "before": "2584 1088 512",
+      "after": "2584 1088 520"
+    },
+    {
+      "map": "they49",
+      "entityIndex": 278,
+      "classname": "weapon_awp",
+      "before": "2252 326 788",
+      "after": "2252 326 796"
+    },
+    {
+      "map": "they49",
+      "entityIndex": 293,
+      "classname": "item_adrenaline",
+      "before": "2216 326 788",
+      "after": "2216 326 796"
+    },
+    {
+      "map": "they49",
+      "entityIndex": 305,
+      "classname": "item_adrenaline",
+      "before": "1976 508 576",
+      "after": "1976 508 584"
+    },
+    {
+      "map": "they49",
+      "entityIndex": 306,
+      "classname": "ammo_fuel",
+      "before": "3804 -1300 327.97998",
+      "after": "3804 -1300 335.98"
+    },
+    {
+      "map": "they5",
+      "entityIndex": 42,
+      "classname": "weapon_valvebat",
+      "before": "411 -169 -88",
+      "after": "411 -169 -80"
+    },
+    {
+      "map": "they5",
+      "entityIndex": 467,
+      "classname": "weapon_mossberg",
+      "before": "-480 344 513",
+      "after": "-480 344 521"
+    },
+    {
+      "map": "they5",
+      "entityIndex": 555,
+      "classname": "item_adrenaline",
+      "before": "369 -169 -87",
+      "after": "369 -169 -79"
+    },
+    {
+      "map": "they5",
+      "entityIndex": 557,
+      "classname": "ammo_9mm_box",
+      "before": "452 -170 -88",
+      "after": "452 -170 -80"
+    },
+    {
+      "map": "they50",
+      "entityIndex": 170,
+      "classname": "item_adrenaline",
+      "before": "2224 272 952",
+      "after": "2224 272 960"
+    },
+    {
+      "map": "they50",
+      "entityIndex": 191,
+      "classname": "item_adrenaline",
+      "before": "1942 -628 724",
+      "after": "1942 -628 732"
+    },
+    {
+      "map": "they50",
+      "entityIndex": 192,
+      "classname": "weapon_uzi",
+      "before": "1942 -596 724",
+      "after": "1942 -596 732"
+    },
+    {
+      "map": "they50",
+      "entityIndex": 313,
+      "classname": "item_adrenaline",
+      "before": "1964 1396 818",
+      "after": "1964 1396 826"
+    },
+    {
+      "map": "they50",
+      "entityIndex": 336,
+      "classname": "item_adrenaline",
+      "before": "2356 352 936",
+      "after": "2356 352 944"
+    },
+    {
+      "map": "they53",
+      "entityIndex": 310,
+      "classname": "item_adrenaline",
+      "before": "-220 -1638 -546",
+      "after": "-220 -1638 -538"
+    },
+    {
+      "map": "they53",
+      "entityIndex": 311,
+      "classname": "item_adrenaline",
+      "before": "-1087 -1346 -160",
+      "after": "-1087 -1346 -152"
+    },
+    {
+      "map": "they53",
+      "entityIndex": 317,
+      "classname": "weapon_m60",
+      "before": "-56 -776 -566",
+      "after": "-56 -776 -558"
+    },
+    {
+      "map": "they53",
+      "entityIndex": 318,
+      "classname": "ammo_556x45mm",
+      "before": "-91.220001 -789.179993 -564.359985",
+      "after": "-91.22 -789.18 -556.36"
+    },
+    {
+      "map": "they53",
+      "entityIndex": 321,
+      "classname": "ammo_556x45mm",
+      "before": "-69.809998 -790.23999 -564.059998",
+      "after": "-69.81 -790.24 -556.06"
+    },
+    {
+      "map": "they53",
+      "entityIndex": 322,
+      "classname": "ammo_308win",
+      "before": "-234.619995 -785.149963 -566",
+      "after": "-234.62 -785.15 -558"
+    },
+    {
+      "map": "they53",
+      "entityIndex": 323,
+      "classname": "weapon_awp",
+      "before": "-262.079987 -776 -566",
+      "after": "-262.08 -776 -558"
+    },
+    {
+      "map": "they53",
+      "entityIndex": 324,
+      "classname": "weapon_mossberg",
+      "before": "-182.269989 -765.099976 -565.219971",
+      "after": "-182.27 -765.1 -557.22"
+    },
+    {
+      "map": "they53",
+      "entityIndex": 325,
+      "classname": "ammo_308win",
+      "before": "-219.229996 -785.23999 -566",
+      "after": "-219.23 -785.24 -558"
+    },
+    {
+      "map": "they53",
+      "entityIndex": 326,
+      "classname": "ammo_12ga",
+      "before": "-137.699997 -767.609985 -564.73999",
+      "after": "-137.7 -767.61 -556.74"
+    },
+    {
+      "map": "they53",
+      "entityIndex": 327,
+      "classname": "ammo_556x45mm",
+      "before": "-46.450001 -789.630005 -565.179993",
+      "after": "-46.45 -789.63 -557.18"
+    },
+    {
+      "map": "they53",
+      "entityIndex": 328,
+      "classname": "ammo_12ga",
+      "before": "-138.580002 -790.519958 -564.429993",
+      "after": "-138.58 -790.52 -556.43"
+    },
+    {
+      "map": "they53",
+      "entityIndex": 329,
+      "classname": "weapon_deagle",
+      "before": "-356.309998 -782.899963 -563.700012",
+      "after": "-356.31 -782.9 -555.7"
+    },
+    {
+      "map": "they53",
+      "entityIndex": 330,
+      "classname": "ammo_50ae",
+      "before": "-335.859985 -784.559998 -565.209961",
+      "after": "-335.86 -784.56 -557.21"
+    },
+    {
+      "map": "they6",
+      "entityIndex": 44,
+      "classname": "weapon_mossberg",
+      "before": "-466 -1080 98",
+      "after": "-466 -1080 106"
+    },
+    {
+      "map": "they6",
+      "entityIndex": 91,
+      "classname": "ammo_12ga",
+      "before": "-404 -1086 120",
+      "after": "-404 -1086 128"
+    },
+    {
+      "map": "they6",
+      "entityIndex": 142,
+      "classname": "weapon_scout",
+      "before": "3222.339844 -1652.359985 230.87999",
+      "after": "3222.34 -1652.36 238.88"
+    },
+    {
+      "map": "they6",
+      "entityIndex": 143,
+      "classname": "weapon_deagle",
+      "before": "3484 -1708 193",
+      "after": "3484 -1708 201"
+    },
+    {
+      "map": "they6",
+      "entityIndex": 149,
+      "classname": "ammo_bolt",
+      "before": "3076.280029 -1704.869995 347",
+      "after": "3076.28 -1704.87 355"
+    },
+    {
+      "map": "they6",
+      "entityIndex": 233,
+      "classname": "ammo_556x45mm_marksman",
+      "before": "3256 -1728 442",
+      "after": "3256 -1728 450"
+    },
+    {
+      "map": "they6",
+      "entityIndex": 246,
+      "classname": "item_adrenaline",
+      "before": "1070 71 238",
+      "after": "1070 71 246"
+    },
+    {
+      "map": "they6",
+      "entityIndex": 270,
+      "classname": "item_adrenaline",
+      "before": "3074.469971 -1671.579956 245.849991",
+      "after": "3074.47 -1671.58 253.85"
+    },
+    {
+      "map": "they7",
+      "entityIndex": 51,
+      "classname": "weapon_mossberg",
+      "before": "2476 1832 24",
+      "after": "2476 1832 32"
+    },
+    {
+      "map": "they8",
+      "entityIndex": 39,
+      "classname": "item_adrenaline",
+      "before": "352 -1200 28",
+      "after": "352 -1200 36"
+    },
+    {
+      "map": "they8",
+      "entityIndex": 81,
+      "classname": "ammo_9mm",
+      "before": "-256 864 100",
+      "after": "-256 864 108"
+    },
+    {
+      "map": "they9",
+      "entityIndex": 55,
+      "classname": "weapon_m4a1",
+      "before": "1106 748 160",
+      "after": "1106 748 168"
+    },
+    {
+      "map": "they9",
+      "entityIndex": 56,
+      "classname": "ammo_556x45mm",
+      "before": "1106 786 160",
+      "after": "1106 786 168"
+    },
+    {
+      "map": "they9",
+      "entityIndex": 57,
+      "classname": "item_adrenaline",
+      "before": "1106 824 160",
+      "after": "1106 824 168"
+    },
+    {
+      "map": "they9",
+      "entityIndex": 91,
+      "classname": "weapon_mossberg",
+      "before": "720 2376 20",
+      "after": "720 2376 28"
+    },
+    {
+      "map": "they9",
+      "entityIndex": 102,
+      "classname": "item_adrenaline",
+      "before": "764 2212 20",
+      "after": "764 2212 28"
+    },
+    {
+      "map": "they9",
+      "entityIndex": 189,
+      "classname": "item_adrenaline",
+      "before": "-1962 3198 -126",
+      "after": "-1962 3198 -118"
+    },
+    {
+      "map": "they9",
+      "entityIndex": 190,
+      "classname": "weapon_beretta",
+      "before": "-1974 3152 -120",
+      "after": "-1974 3152 -112"
+    },
+    {
+      "map": "they9",
+      "entityIndex": 207,
+      "classname": "item_adrenaline",
+      "before": "-1416 546 -1134",
+      "after": "-1416 546 -1126"
+    },
+    {
+      "map": "they9",
+      "entityIndex": 208,
+      "classname": "weapon_beretta",
+      "before": "-1494 554 -1134",
+      "after": "-1494 554 -1126"
+    },
+    {
+      "map": "they9",
+      "entityIndex": 267,
+      "classname": "ammo_556x45mm",
+      "before": "1280 1074 178",
+      "after": "1280 1074 186"
+    }
+  ]
+}

@@ -1,3 +1,4 @@
+#include "chainsaw_massacre_shared.h"
 /***
 *
 *	Copyright (c) 1996-2002, Valve LLC. All rights reserved.
@@ -114,6 +115,7 @@ CHudScreenOverlays::CHudScreenOverlays()
 {
 	m_iBloodOverlay = -1;
 	m_iVeinsOverlay = -1;
+	m_iMassacreOverlay = -1;
 	Reset();
 }
 
@@ -127,6 +129,7 @@ int CHudScreenOverlays::VidInit( void )
 {
 	m_iBloodOverlay = gHUD.GetSpriteIndex( "screen_overlay/blood" );
 	m_iVeinsOverlay = gHUD.GetSpriteIndex( "screen_overlay/veins" );
+	m_iMassacreOverlay = gHUD.GetSpriteIndex( "screen_overlay/massacre" );
 	Reset();
 	return 1;
 }
@@ -166,6 +169,8 @@ int CHudScreenOverlays::GetSpriteForEffect( int effectId ) const
 		return m_iBloodOverlay;
 	case HUD_SCREEN_OVERLAY_VEINS:
 		return m_iVeinsOverlay;
+	case HUD_SCREEN_OVERLAY_MASSACRE:
+		return m_iMassacreOverlay;
 	default:
 		return -1;
 	}
@@ -173,8 +178,14 @@ int CHudScreenOverlays::GetSpriteForEffect( int effectId ) const
 
 void CHudScreenOverlays::TriggerOverlay( int effectId, int alpha, float fadeInTime, float holdTime, float fadeOutTime, int pulseAlpha, int pulseCount, float pulse1Time, float pulse2Time, float pulseDuration )
 {
-	if( effectId == HUD_SCREEN_OVERLAY_NONE || alpha <= 0 )
-		return;
+    if( effectId == HUD_SCREEN_OVERLAY_NONE ) return;
+    if( alpha <= 0 )
+    {
+        for( int i = 0; i < MAX_ACTIVE_OVERLAYS; ++i )
+            if( m_Overlays[i].effectId == effectId )
+                m_Overlays[i].effectId = HUD_SCREEN_OVERLAY_NONE;
+        return;
+    }
 
 	if( fadeInTime < 0.0f )
 		fadeInTime = 0.0f;
@@ -270,6 +281,15 @@ int CHudScreenOverlays::DrawTopmost( float flTime )
 			flAlphaScale = 1.0f - flFadeOutAge / overlay.fadeOutTime;
 		}
 
+        if( overlay.effectId == HUD_SCREEN_OVERLAY_MASSACRE )
+        {
+            if( gHUD.m_fPlayerDead || gHUD.m_iIntermission || g_iUser1 != OBS_NONE )
+            {
+                overlay.effectId = HUD_SCREEN_OVERLAY_NONE;
+                continue;
+            }
+            flAlphaScale *= SH_MassacreHeartbeat( flAge );
+        }
 		int alpha = (int)( (float)overlay.alpha * Q_max( 0.0f, Q_min( flAlphaScale, 1.0f ) ) + 0.5f );
 		if( overlay.pulseAlpha > alpha && overlay.pulseCount > 0 && overlay.pulseDuration > 0.0f )
 		{
