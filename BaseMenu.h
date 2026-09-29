@@ -333,7 +333,7 @@ void UI_Zoo_Menu( void );
 void UI_WeaponGuide_Menu( void );
 void UI_Bestiary_Menu( void );
 
-// They Still Hunger Source-style modal menus.
+// They Hunger Redux Source-style modal menus.
 void UI_SourceCampaign_Menu( void );
 void UI_SourceGraphics_Menu( void );
 void UI_SourceControls_Menu( void );

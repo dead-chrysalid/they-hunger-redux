@@ -23,16 +23,17 @@ struct GuideEntry
 	float previewScale;
 	float previewHorizontal;
 	float previewVertical;
+	const char *healthCvar; // Skill prefix used by creature spawn code.
 };
 
 static const GuideEntry g_weaponGuide[] =
 {
 	{ "UMBRELLA", "models/weapons/guide/g_umbrella.mdl",
 		"You grabbed it for the rain. The brass tip has held up better than expected.",
-		"DAMAGE  10\nHEAVY  15\nCADENCE  0.50 SEC\nHEADSHOTS  NO", NULL, NULL, NULL, 1.05f, 0, 0, 0.50f, 0.00f, 2.00f },
+		"DAMAGE  12\nHEAVY  21\nCADENCE  0.50 SEC\nHEADSHOTS  NO", NULL, NULL, NULL, 1.05f, 0, 0, 0.50f, 0.00f, 2.00f },
 	{ "VALVE BAT", "models/weapons/guide/g_valvebat.mdl",
 		"A length of pipe with a valve still attached. Heavy enough to break a padlock, if you have room to swing.",
-		"DAMAGE  14 / 42 HEAD\nHEAVY  21 / 63 HEAD\nCADENCE  0.65 SEC\nBREAKABLE DAMAGE  MASSIVE", NULL, NULL, NULL, 1.05f, 0, 0, 0.60f, 0.00f, 2.00f },
+		"DAMAGE  16.8\nHEAVY  29.4\nHEADSHOT  x3 EASY/NORMAL, x4 HARD\nCADENCE  0.65 SEC\nBREAKABLE DAMAGE  MASSIVE", NULL, NULL, NULL, 1.05f, 0, 0, 0.60f, 0.00f, 2.00f },
 	{ "KNIFE", "models/weapons/guide/g_knife.mdl",
 		"A short blade with a good edge. Keep it close; the dead have a habit of getting within arm's reach.",
 		"DAMAGE  8\nVS ZOMBIES  24\nCADENCE  0.28 SEC\nHEADSHOTS  NO",
@@ -40,7 +41,9 @@ static const GuideEntry g_weaponGuide[] =
 		"sprites/HUD/abilities/stealth_on.png", 1.0f, 0, 0, 0.90f, 0.00f, 0.00f },
 	{ "CHAINSAW", "models/weapons/guide/g_chainsaw.mdl",
 		"There's plenty of fallen timber around Rockwell. These days, getting fuel for the saw is the harder job.",
-		"DAMAGE  8 PER TICK\nOUTPUT  80 DPS\nCAPACITY  100\nAMMO  FUEL", NULL, NULL, NULL, 1.1f, 0, 0, 1.55f, 0.00f, 12.00f },
+		"DAMAGE  12 PER TICK\nOUTPUT  120 DPS\nCAPACITY  100\nAMMO  FUEL",
+        "CHAINSAW MASSACRE", "Spend a full stamina bar on a ten-second frenzy. Rage begins during the starting animation and reduces all incoming damage by 80%. You are forced to run forward near sprint speed, automatically swinging after the starting animation. Fire buttons are ignored. Each enemy kill restores 10 fuel and 40 health, up to their normal limits. The frenzy ends early if fuel runs out. Weapon switching and quick items are locked.",
+        "sprites/HUD/abilities/massacre_on.png", 1.1f, 0, 0, 1.55f, 0.00f, 12.00f },
 	{ "BERETTA", "models/weapons/guide/g_beretta.mdl",
 		"A familiar sight on Rockwell's police belts. Spare magazines are still out there, often on officers who won't part with them willingly.",
 		"DAMAGE  7 / 21 HEAD\nCAPACITY  15\nCADENCE  0.22 SEC\nAMMO  9MM",
@@ -74,7 +77,7 @@ static const GuideEntry g_weaponGuide[] =
 	{ "SCOUT", "models/weapons/guide/g_scout.mdl",
 		"The scope picks out shapes through solid walls. Whatever was done to it, someone expected to hunt in these corridors.",
 		"DAMAGE  28 / 84 HEAD\nCAPACITY  5\nCADENCE  0.85 SEC\nAMMO  BOLT",
-		"X-RAY SIGHT", "Reveal hostile creatures through walls while stamina drains. The sight remains active while firing or aiming and shuts down when stamina is exhausted.",
+		"HUNTER'S SIGHT", "Reveal hostile creatures through walls while stamina drains. The sight remains active while firing or aiming and shuts down when stamina is exhausted.",
 		"sprites/HUD/abilities/sight_on.png", 1.0f, 0, 0, 1.10f, 0.00f, 1.00f },
 	{ "TESLA", "models/weapons/guide/g_tesla.mdl",
 		"A portable electrical weapon built from equipment better suited to a laboratory. Keep the contacts dry.",
@@ -88,67 +91,67 @@ static const GuideEntry g_enemyGuide[] =
 {
 	{ "ZOMBIE", "models/characters/enemies/zombie.mdl",
 		"A decrepit, reanimated corpse. It bumbles around aimlessly until it senses a living being.",
-		"HEALTH  72\nATTACK  20 / 40\nPACE  SLOW\nTHREAT  COMMON", NULL, NULL, NULL, 1.0f, 1, 0, 0.60f, 2.0f, -24.0f },
+		"HEALTH  --\nATTACK  20 / 40", NULL, NULL, NULL, 1.0f, 1, 0, 0.60f, 2.0f, -24.0f, "sk_th_zombie_health" },
 	{ "FRESH ZOMBIE", "models/characters/enemies/zombie_fresh.mdl",
 		"The infection affects the living just as readily as the dead. The resulting creature retains greater physical strength and some basic mental functions.",
-		"HEALTH  85\nATTACK  20 / 40\nPACE  FAST\nTHREAT  COMMON", NULL, NULL, NULL, 1.0f, 0, 0, 0.60f, 0.0f, -26.0f },
+		"HEALTH  --\nATTACK  20 / 40", NULL, NULL, NULL, 1.0f, 0, 0, 0.60f, 0.0f, -26.0f, "sk_th_zombie_fresh_health" },
 	{ "ZOMBIE COP", "models/characters/allies/barney.mdl",
 		"Some people's bodies are spared almost completely by the infection. Do not be fooled: they are no longer the people they once were.",
-		"HEALTH  45\nWEAPON  BERETTA\nDROP  4 x 9MM\nTHREAT  RANGED", NULL, NULL, NULL, 1.0f, 0, 2, 0.55f, -6.0f, -26.0f },
+		"HEALTH  --\nWEAPON  BERETTA\nDROP  4 x 9MM", NULL, NULL, NULL, 1.0f, 0, 2, 0.55f, -6.0f, -26.0f, "sk_th_zombie_cop_health" },
 	{ "HEAD CRAB", "models/characters/enemies/hungercrab.mdl",
 		"A disembodied head crawling around on thin, spider-like legs. Rather disturbingly, it also talks.",
-		"HEALTH  12\nBITE  10\nPACE  QUICK\nTHREAT  SWARM", NULL, NULL, NULL, 0.9f, 0, 0, 0.40f, 0.0f, -2.0f },
+		"HEALTH  --\nBITE  10", NULL, NULL, NULL, 0.9f, 0, 0, 0.40f, 0.0f, -2.0f, "sk_th_head_crab_health" },
 	{ "ZOMBIE FISH", "models/characters/enemies/fish.mdl",
 		"A fish warped by the infection. It seems to feed on blood. Rockwell never had carnivorous fish, but now every lake is full of them.",
-		"HEALTH  2\nHABITAT  WATER\nPACE  QUICK\nTHREAT  SWARM", NULL, NULL, NULL, 0.8f, 0, 0, 0.75f, 0.0f, 0.0f },
+		"HEALTH  --\nHABITAT  WATER", NULL, NULL, NULL, 0.8f, 0, 0, 0.75f, 0.0f, 0.0f, "sk_th_zombie_fish_health" },
 	{ "ZOMBIE RAT", "models/weapons/world/w_squeak.mdl",
 		"A bloodied rat driven into a frenzy by the infection. It is volatile and dies on its own after a short time.",
-		"HEALTH  2\nATTACK  BITE / BLAST\nPACE  FRANTIC\nTHREAT  VOLATILE", NULL, NULL, NULL, 0.85f, 0, 0, 0.70f, 0.0f, -6.0f },
+		"HEALTH  --\nATTACK  BITE / BLAST", NULL, NULL, NULL, 0.85f, 0, 0, 0.70f, 0.0f, -6.0f, "sk_th_zombie_rat_health" },
 	{ "BARNACLE", "models/barnacle.mdl",
 		"It is hard to tell whether this creature is a plant or an animal. Regardless, its jaws can bite a human head off in mere moments.",
-		"HEALTH  30\nATTACK  GRAB / BITE\nPACE  STATIONARY\nTHREAT  AMBUSH", NULL, NULL, NULL, 1.2f, 0, 0, 1.80f, 0.0f, -126.0f },
+		"HEALTH  --\nATTACK  GRAB / BITE", NULL, NULL, NULL, 1.2f, 0, 0, 1.80f, 0.0f, -126.0f, "sk_th_barnacle_health" },
 	{ "ZOMBIE SHARK", "models/characters/enemies/icky.mdl",
 		"A massive marine creature warped by the infection into something unrecognizable. It is extremely fast and aggressive. Fighting it underwater is a death sentence.",
-		"HEALTH  180\nBITE  25\nHABITAT  WATER\nTHREAT  HEAVY", NULL, NULL, NULL, 1.3f, 0, 0, 0.75f, 0.0f, -8.0f },
+		"HEALTH  --\nBITE  25\nHABITAT  WATER", NULL, NULL, NULL, 1.3f, 0, 0, 0.75f, 0.0f, -8.0f, "sk_th_zombie_shark_health" },
 	{ "HOUND", "models/characters/enemies/houndeye_killfx.mdl",
 		"Dogs affected by the infection remain loyal to their masters. For better or worse.",
-		"HEALTH  28\nSONIC BLAST  15\nPACE  QUICK\nTHREAT  PACK", NULL, NULL, NULL, 0.95f, 0, 0, 0.60f, 0.0f, -20.0f },
+		"HEALTH  --\nATTACK  BITE", NULL, NULL, NULL, 0.95f, 0, 0, 0.60f, 0.0f, -20.0f, "sk_th_hound_health" },
 	{ "BULLSQUID", "models/characters/enemies/bullsquid.mdl",
 		"Some people think alligators live in the sewers. That is obviously not true. This is what lives in the sewers.",
-		"HEALTH  70\nBITE  25\nTAIL  35\nSPIT  10", NULL, NULL, NULL, 1.1f, 0, 0, 0.70f, 0.0f, -28.0f },
+		"HEALTH  --\nBITE  25\nTAIL  35\nSPIT  10", NULL, NULL, NULL, 1.1f, 0, 0, 0.70f, 0.0f, -28.0f, "sk_th_bullsquid_health" },
 	{ "SOLDIER", "models/characters/enemies/hgrunt.mdl",
 		"A U.S. Army soldier unfortunate enough to be drafted in a time of zombie need. Some die and get reanimated.",
-		"HEALTH  65\nATTACK  RIFLE / SHOTGUN\nDROP  12 RIFLE / 4 SHELLS\nTHREAT  TACTICAL", NULL, NULL, NULL, 1.0f, 0, 0, 3.00f, 0.0f, 88.0f },
+		"HEALTH  --\nATTACK  RIFLE / SHOTGUN\nDROP  12 RIFLE / 4 SHELLS", NULL, NULL, NULL, 1.0f, 0, 0, 3.00f, 0.0f, 88.0f, "sk_th_soldier_health" },
 	{ "ZORK", "models/characters/enemies/agrunt.mdl",
 		"Dr. Franklin's magnum opus. An armored creature made of infected flesh and metal parts, brought to life with electricity. Its only weakness is its heart, which becomes exposed after the Zork endures enough damage.",
-		"HEALTH  1760\nHEART DAMAGE  x10\nATTACK  PUNCH / HORNETS\nTHREAT  ARMOURED", NULL, NULL, NULL, 1.15f, 0, 0, 0.55f, 0.0f, -40.0f },
+		"HEALTH  --\nHEART DAMAGE  x10\nATTACK  PUNCH / HORNETS", NULL, NULL, NULL, 1.15f, 0, 0, 0.55f, 0.0f, -40.0f, "sk_th_zork_health" },
 	{ "KELLY", "models/characters/enemies/islave.mdl",
 		"Dr. Franklin's test subject, modified post-mortem to wield electricity. Their wails echo through the tunnels beneath Rockwood Asylum.",
-		"HEALTH  45\nCLAW  10 / 25\nLIGHTNING  10\nTHREAT  RANGED", NULL, NULL, NULL, 1.0f, 0, 0, 0.55f, 0.0f, -24.0f },
+		"HEALTH  --\nCLAW  10 / 25\nLIGHTNING  10", NULL, NULL, NULL, 1.0f, 0, 0, 0.55f, 0.0f, -24.0f, "sk_th_kelly_health" },
 	{ "THE HAND", "models/characters/enemies/thehand.mdl",
 		"The infection does not seem to require an intact brain to reanimate a body.",
-		"HEALTH  24\nATTACK  BITE\nPACE  QUICK\nTHREAT  AMBUSH", NULL, NULL, NULL, 0.85f, 0, 0, 0.55f, 0.0f, 0.0f },
+		"HEALTH  --\nATTACK  BITE", NULL, NULL, NULL, 0.85f, 0, 0, 0.55f, 0.0f, 0.0f, "sk_th_hand_health" },
 	{ "ZOMBIE CHICKEN", "models/characters/enemies/chicken.mdl",
 		"It is a zombified chicken. It would be hilarious under any other circumstances.",
-		"HEALTH  12\nATTACK  LEAP / BITE\nPACE  QUICK\nTHREAT  SWARM", NULL, NULL, NULL, 0.9f, 0, 0, 0.65f, 0.0f, -12.0f },
+		"HEALTH  --\nATTACK  LEAP / BITE", NULL, NULL, NULL, 0.9f, 0, 0, 0.65f, 0.0f, -12.0f, "sk_th_zombie_chicken_health" },
 	{ "ZOMBIE BULL", "models/characters/enemies/zombiebull.mdl",
 		"A charging wall of flesh that was once a peaceful farm animal. Parts of it have rotted away, exposing bone and skull.",
-		"HEALTH  240\nATTACK  BITE / CHARGE\nPACE  FAST\nTHREAT  HEAVY", NULL, NULL, NULL, 1.15f, 0, 0, 1.20f, 0.0f, -30.0f },
+		"HEALTH  --\nATTACK  BITE / CHARGE", NULL, NULL, NULL, 1.15f, 0, 0, 1.20f, 0.0f, -30.0f, "sk_th_zombiebull_health" },
 	{ "BABY KELLY", "models/characters/enemies/babykelly.mdl",
 		"A small, reanimated skeleton. Who says you have to be alive to raise a family?",
-		"HEALTH  45\nATTACK  CLAW / LIGHTNING\nPACE  QUICK\nTHREAT  RANGED", NULL, NULL, NULL, 0.95f, 0, 0, 0.40f, 0.0f, -18.0f },
+		"HEALTH  --\nATTACK  CLAW / LIGHTNING", NULL, NULL, NULL, 0.95f, 0, 0, 0.40f, 0.0f, -18.0f, "sk_th_babykelly_health" },
 	{ "MEGA SQUID", "models/characters/enemies/megasquid.mdl",
 		"This thing could easily pass for an alien. Is it a fusion of multiple animals, or a completely new life-form created by the infection? In any case, it spits acid.",
-		"HEALTH  650\nATTACK  SPIT / BITE\nRANGE  EXTREME\nTHREAT  BOSS", NULL, NULL, NULL, 1.35f, 0, 0, 0.90f, 0.0f, -102.0f },
+		"HEALTH  --\nATTACK  SPIT / BITE\nRANGE  EXTREME", NULL, NULL, NULL, 1.35f, 0, 0, 0.90f, 0.0f, -102.0f, "sk_th_megasquid_health" },
 	{ "CYBER FRANKLIN", "models/characters/bosses/franklin2.mdl",
 		"Even death cannot undo a brilliant man like the late Dr. Franklin so easily, can it? He repairs himself with metal and sheer infection-induced madness.",
-		"HEALTH  600\nATTACK  HEAVY GUN\nPACE  DELIBERATE\nTHREAT  BOSS", NULL, NULL, NULL, 1.15f, 0, 0, 0.60f, 0.0f, -38.0f },
+		"HEALTH  --\nATTACK  HEAVY GUN", NULL, NULL, NULL, 1.15f, 0, 0, 0.60f, 0.0f, -38.0f, "sk_th_cyberfranklin_health" },
 	{ "CHESTER ROCKWOOD", "models/characters/bosses/boss.mdl",
 		"The treacherous sheriff wages war on all living things if he is not stopped. He believes himself part of a new race. What kind of nonsense is that?",
-		"HEALTH  700\nATTACK  AUTOCANNON\nPACE  AIRBORNE\nTHREAT  BOSS", NULL, NULL, NULL, 1.35f, 0, 0, 2.20f, 0.0f, 0.0f },
+		"HEALTH  --\nATTACK  AUTOCANNON", NULL, NULL, NULL, 1.35f, 0, 0, 2.20f, 0.0f, 0.0f, "sk_th_chester_rockwood_health" },
 	{ "APACHE", "models/characters/vehicles/apache2.mdl",
 		"The army has sent its full force to subdue the Rockwell zombie outbreak. They do not have time to pick and choose their targets.",
-		"HEALTH  300 DEFAULT\nATTACK  CANNON / ROCKETS\nPACE  AIRBORNE\nTHREAT  VEHICLE", NULL, NULL, NULL, 1.4f, 0, 0, 2.45f, 0.0f, 24.0f },
+		"HEALTH  --\nATTACK  CANNON / ROCKETS", NULL, NULL, NULL, 1.4f, 0, 0, 2.45f, 0.0f, 24.0f, "sk_th_apache_health" },
 };
 
 class CMenuGuideInfo : public CMenuBaseItem
@@ -160,6 +163,7 @@ public:
 	{
 		m_entry = entry;
 		m_weapon = weapon;
+		LoadSkillHealth();
 		if( entry && entry->abilityIcon )
 			m_abilityIcon = entry->abilityIcon;
 		else
@@ -213,6 +217,20 @@ public:
 			snprintf( row, sizeof( row ), "%.*s", length, line );
 			char *value = strstr( row, "  " );
 			if( value ) { *value++ = '\0'; while( *value == ' ' ) ++value; }
+			char healthText[32];
+			if( !m_weapon && !strcmp( row, "HEALTH" ) )
+			{
+				const int difficulty = bound( 1, (int)EngFuncs::GetCvarFloat( "skill" ), 3 );
+				char cvar[64];
+				snprintf( cvar, sizeof( cvar ), "%s%d", m_entry->healthCvar, difficulty );
+				const char *live = EngFuncs::GetCvarString( cvar );
+				const float health = live && *live ? (float)atof( live ) : m_skillHealth[difficulty - 1];
+				if( health >= 0 )
+					snprintf( healthText, sizeof( healthText ), "%g", health );
+				else
+					snprintf( healthText, sizeof( healthText ), "--" );
+				value = healthText;
+			}
 			const int rowHeight = (int)(29 * sy);
 			UI_FillRect( x, y + rowHeight - 1, width, 1, SourceUIColor( 255, 255, 255, 22 ) );
 			UI_DrawString( uiStatic.hBoldFont, x, y, width / 2, rowHeight, row,
@@ -245,6 +263,32 @@ public:
 	}
 
 private:
+	void LoadSkillHealth()
+	{
+		for( int i = 0; i < 3; ++i ) m_skillHealth[i] = -1;
+		if( !m_entry || m_weapon || !m_entry->healthCvar ) return;
+		// The server may not be loaded at the title screen. Read, never execute,
+		// the same skill.cfg through the game's search path for that fallback.
+		char *file = (char *)EngFuncs::COM_LoadFile( "skill.cfg", NULL );
+		if( !file ) return;
+		char *cursor = file;
+		char token[256];
+		while( ( cursor = EngFuncs::COM_ParseFile( cursor, token, sizeof( token ) ) ) != NULL )
+		{
+			for( int i = 0; i < 3; ++i )
+			{
+				char name[64];
+				snprintf( name, sizeof( name ), "%s%d", m_entry->healthCvar, i + 1 );
+				if( strcmp( token, name ) ) continue;
+				cursor = EngFuncs::COM_ParseFile( cursor, token, sizeof( token ) );
+				if( cursor ) m_skillHealth[i] = (float)atof( token );
+				break;
+			}
+			if( !cursor ) break;
+		}
+		EngFuncs::COM_FreeFile( file );
+	}
+	float m_skillHealth[3];
 	const GuideEntry *m_entry;
 	bool m_weapon;
 	CImage m_abilityIcon;

@@ -34,8 +34,11 @@ public:
 
 	static inline HIMAGE PIC_Load( const char *szPicName, int flags = 0)
 	{
-		return engfuncs.pfnPIC_Load( szPicName, 0, 0, flags );
+		return PIC_LoadFile( szPicName, flags );
 	}
+	static HIMAGE PIC_LoadFile( const char *name, int flags );
+	static void PIC_BeginPrecache();
+	static void PIC_EndPrecache();
 
 	static inline void PIC_Free( const char *szPicName )
 	{

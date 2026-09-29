@@ -1,5 +1,5 @@
 /*
-Main.cpp -- They Still Hunger Source-style main and pause menu
+Main.cpp -- They Hunger Redux Source-style main and pause menu
 */
 
 #include "Framework.h"
@@ -135,7 +135,7 @@ void CMenuMain::_Init()
 	ConfigureButton( m_campaign, "CAMPAIGN", UI_SourceCampaign_Menu );
 	ConfigureButton( m_load, "LOAD GAME", UI_LoadGame_Menu );
 	ConfigureButton( m_save, "SAVE GAME", UI_SaveGame_Menu );
-	ConfigureButton( m_guides, "GUIDES", VoidCb( &CMenuMain::Guides ) );
+	ConfigureButton( m_guides, "EXTRAS", VoidCb( &CMenuMain::Guides ) );
 	ConfigureButton( m_weaponGuide, "WEAPON GUIDE", VoidCb( &CMenuMain::OpenWeaponGuide ) );
 	m_weaponGuide.SetNotificationCvar( "sh_guide_weapons_notice" );
 	ConfigureButton( m_bestiary, "BESTIARY", VoidCb( &CMenuMain::OpenBestiary ) );

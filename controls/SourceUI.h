@@ -82,6 +82,7 @@ public:
 	CSourceSlider();
 	void LinkCvar( const char *name ) override;
 	void Setup( float minimum, float maximum, float step, int precision = 2 );
+	void SetupPercentage( float minimum, float maximum, float step, float baseline );
 	bool KeyDown( int key ) override;
 	bool KeyUp( int key ) override;
 	bool MouseMove( int x, int y ) override;
@@ -97,6 +98,8 @@ private:
 	float m_step;
 	float m_value;
 	int m_precision;
+	float m_cvarScale;
+	bool m_percentage;
 	bool m_dragging;
 };
 

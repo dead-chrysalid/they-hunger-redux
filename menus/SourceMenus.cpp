@@ -1,5 +1,5 @@
 /*
-SourceMenus.cpp -- modal campaign and settings windows for They Still Hunger
+SourceMenus.cpp -- modal campaign and settings windows for They Hunger Redux
 */
 
 #include "SourceUI.h"
@@ -197,21 +197,23 @@ void CSourceGraphicsWindow::_Init()
 	AddItem( m_volumetrics );
 
 	m_gamma.SetNameAndStatus( "GAMMA", "" );
-	m_gamma.Setup( 1.0f, 3.0f, 0.05f, 2 );
+	// Preserve the renderer values and existing profiles; show the tuned
+	// baseline as 100% and convert only at the control/cvar boundary.
+	m_gamma.SetupPercentage( 100.0f / 2.74f, 300.0f / 2.74f, 1.0f, 2.74f );
 	m_gamma.LinkCvar( "gamma" );
 	m_gamma.SetRect( 38, 286, 440, 56 );
 	AddItem( m_gamma );
 
 	m_brightness.SetNameAndStatus( "BRIGHTNESS", "" );
-	m_brightness.Setup( 0.0f, 2.0f, 0.05f, 2 );
+	m_brightness.SetupPercentage( 0.0f, 200.0f / 0.60f, 5.0f, 0.60f );
 	m_brightness.LinkCvar( "brightness" );
 	m_brightness.SetRect( 548, 286, 440, 56 );
 	AddItem( m_brightness );
 
-	static const char *uiScaleLabels[] = { "70%", "80%", "90%", "100%", "110%" };
-	static const float uiScaleValues[] = { 0.70f, 0.80f, 0.90f, 1.00f, 1.10f };
+	static const char *uiScaleLabels[] = { "70%", "80%", "90%", "100%", "110%", "125%", "140%" };
+	static const float uiScaleValues[] = { 0.56f, 0.64f, 0.72f, 0.80f, 0.88f, 1.00f, 1.12f };
 	m_uiScale.SetNameAndStatus( "MENU UI SCALE", "" );
-	m_uiScale.Setup( uiScaleLabels, uiScaleValues, 5 );
+	m_uiScale.Setup( uiScaleLabels, uiScaleValues, 7 );
 	m_uiScale.LinkCvar( "ui_scale" );
 	m_uiScale.SetRect( 38, 390, 440, 0 );
 	m_uiScale.onChanged = VoidCb( &CSourceGraphicsWindow::UIScaleChanged );
@@ -587,10 +589,8 @@ public:
 	void Draw() override;
 private:
 	void _Init() override;
-	CSourceCheckBox m_viewBob, m_weaponSway, m_recoil, m_meleeFx, m_autoSwitch, m_fastSwitch, m_crosshair;
-	CSourceCheckBox m_requireUse, m_prompt, m_outlines, m_physicalBullets;
-	CSourceCheckBox m_hitMarkers, m_killFx, m_killSound, m_killVignette;
-	CSourceSlider m_recoilScale, m_outlineRadius;
+	CSourceCheckBox m_crosshair, m_hitMarkers, m_physicalBullets, m_ignoreCorpseFade, m_outlines;
+	CSourceSlider m_outlineSliders[6];
 };
 
 void CSourceModSettingsWindow::Draw()
@@ -600,34 +600,64 @@ void CSourceModSettingsWindow::Draw()
 	// cannot leave the title window showing a stale construction-time value.
 	Reload();
 	CSourceWindow::Draw();
+	struct Section { const char *name; int x, y; };
+	const Section sections[] = {
+		{ "HUD", 38, 84 }, { "GAMEPLAY", 38, 268 },
+		{ "INTERACTION OUTLINES", 565, 84 }
+	};
+	for( int i = 0; i < 3; ++i )
+	{
+		UI_DrawString( uiStatic.hDefaultFont,
+			m_scPos.x + sections[i].x * uiStatic.scaleX, m_scPos.y + sections[i].y * uiStatic.scaleY,
+			440 * uiStatic.scaleX, 22 * uiStatic.scaleY, sections[i].name,
+			SourceUIColor( 160, 160, 156, 255 ), uiSmallFontSize * uiStatic.scaleY,
+			QM_LEFT, ETF_FORCECOL );
+	}
+	UI_FillRect( m_scPos.x + 525 * uiStatic.scaleX, m_scPos.y + 84 * uiStatic.scaleY,
+		Q_max( 1, (int)uiStatic.scaleX ), 550 * uiStatic.scaleY, SourceUIColor( 80, 80, 76, 150 ) );
 }
 
 void CSourceModSettingsWindow::_Init()
 {
 	Configure( "MOD SETTINGS", 1080, 690 );
 	AddChrome();
-	CSourceCheckBox *left[] = { &m_viewBob, &m_weaponSway, &m_recoil, &m_meleeFx, &m_autoSwitch, &m_fastSwitch, &m_crosshair };
-	const char *leftNames[] = { "VIEW BOB", "WEAPON SWAY", "WEAPON RECOIL", "MELEE CAMERA EFFECTS", "AUTO-SWITCH WEAPONS", "FAST WEAPON SWITCH", "CROSSHAIR" };
-	const char *leftCvars[] = { "cl_viewbob", "cl_viewmodel_sway", "cl_recoil_enabled", "cl_melee_fx_enabled", "cl_autowepswitch", "hud_fastswitch", "crosshair" };
-	for( int i = 0; i < 7; ++i )
+	CSourceCheckBox *checks[] = { &m_crosshair, &m_hitMarkers, &m_physicalBullets, &m_ignoreCorpseFade, &m_outlines };
+	const char *names[] = { "CROSSHAIR", "HIT MARKERS", "PHYSICAL BULLETS (EXPERIMENTAL)", "IGNORE CORPSE FADE", "ENABLE OUTLINES" };
+	const char *cvars[] = { "crosshair", "hit_markers", "sv_physical_bullets", "sv_ignore_monster_fade_corpse", "rt_interact_outline_enabled" };
+	const int x[] = { 38, 38, 38, 38, 565 };
+	const int y[] = { 125, 180, 309, 364, 125 };
+	for( int i = 0; i < 5; ++i )
 	{
-		left[i]->SetNameAndStatus( leftNames[i], "" ); left[i]->LinkCvar( leftCvars[i] );
-		left[i]->SetCoord( 38, 88 + i * 55 ); AddItem( *left[i] );
+		checks[i]->SetNameAndStatus( names[i], i == 2 ? "Experimental projectile simulation; hitscan is the default" :
+			i == 3 ? "Keep monster corpses that maps normally fade out" : "" );
+		checks[i]->LinkCvar( cvars[i] );
+		checks[i]->SetCoord( x[i], y[i] );
+		AddItem( *checks[i] );
 	}
-	CSourceCheckBox *right[] = { &m_requireUse, &m_prompt, &m_outlines, &m_hitMarkers, &m_killFx, &m_killSound, &m_killVignette, &m_physicalBullets };
-	const char *rightNames[] = { "USE KEY FOR PICKUPS", "INTERACTION PROMPTS", "INTERACTION OUTLINES", "HIT MARKERS", "KILL EFFECTS", "KILL SOUND", "KILL VIGNETTE", "PHYSICAL BULLETS (EXPERIMENTAL)" };
-	const char *rightCvars[] = { "sv_interact_pickups_require_use", "hud_interact_prompt_enabled", "rt_interact_outline_enabled", "hit_markers", "killfx_enable", "killfx_sound", "killfx_vignette", "sv_physical_bullets" };
-	for( int i = 0; i < 8; ++i )
+	// Everyday outline adjustments; advanced colors and core/halo tuning
+	// remain in the developer editor.
+	struct OutlineSetting {
+		const char *name, *cvar, *help;
+		float minimum, maximum, step;
+		int precision;
+	};
+	const OutlineSetting settings[] = {
+		{ "OUTLINE RANGE", "sv_interact_outline_radius", "Maximum distance for nearby item outlines, in world units", 96, 640, 8, 0 },
+		{ "NEARBY THICKNESS", "rt_interact_outline_width", "Nearby outline thickness in pixels", 0, 32, 0.5f, 1 },
+		{ "TARGETED THICKNESS", "rt_interact_outline_selected_width", "Outline thickness for the object you are aiming at, in pixels", 0, 32, 0.5f, 1 },
+		{ "NEARBY OPACITY", "rt_interact_outline_opacity", "Nearby outline opacity: 0 is invisible, 1 is fully opaque", 0, 1, 0.05f, 2 },
+		{ "TARGETED OPACITY", "rt_interact_outline_selected_opacity", "Targeted outline opacity: 0 is invisible, 1 is fully opaque", 0, 1, 0.05f, 2 },
+		{ "PULSE STRENGTH", "rt_interact_outline_pulse_amount", "Set to 0 for steady outlines", 0, 1, 0.05f, 2 }
+	};
+	for( int i = 0; i < 6; ++i )
 	{
-		right[i]->SetNameAndStatus( rightNames[i], i == 7 ? "Experimental projectile simulation; hitscan is the default" : "" ); right[i]->LinkCvar( rightCvars[i] );
-		right[i]->SetCoord( 565, 88 + i * 55 ); AddItem( *right[i] );
+		const OutlineSetting &setting = settings[i];
+		m_outlineSliders[i].SetNameAndStatus( setting.name, setting.help );
+		m_outlineSliders[i].Setup( setting.minimum, setting.maximum, setting.step, setting.precision );
+		m_outlineSliders[i].LinkCvar( setting.cvar );
+		m_outlineSliders[i].SetRect( 565, 190 + i * 78, 440, 52 );
+		AddItem( m_outlineSliders[i] );
 	}
-	m_recoilScale.SetNameAndStatus( "RECOIL STRENGTH", "" );
-	m_recoilScale.Setup( 0.0f, 2.0f, 0.05f, 2 ); m_recoilScale.LinkCvar( "cl_recoil_scale" );
-	m_recoilScale.SetRect( 38, 500, 440, 56 ); AddItem( m_recoilScale );
-	m_outlineRadius.SetNameAndStatus( "OUTLINE RANGE", "" );
-	m_outlineRadius.Setup( 92.0f, 640.0f, 8.0f, 0 ); m_outlineRadius.LinkCvar( "sv_interact_outline_radius" );
-	m_outlineRadius.SetRect( 565, 555, 440, 56 ); AddItem( m_outlineRadius );
 }
 
 class CSourceConfirmWindow : public CSourceWindow
@@ -659,7 +689,7 @@ void CSourceConfirmWindow::Draw()
 	Point pos( m_scPos.x + 34 * uiStatic.scaleX, m_scPos.y + 78 * uiStatic.scaleY );
 	Size size( m_scSize.w - 68 * uiStatic.scaleX, 78 * uiStatic.scaleY );
 	UI_DrawString( uiStatic.hDefaultFont, pos, size,
-		m_quitToTitle ? "Leave the current game and return to the title screen?" : "Exit They Still Hunger?",
+		m_quitToTitle ? "Leave the current game and return to the title screen?" : "Exit They Hunger Redux?",
 		uiColorWhite, uiMediumFontSize * uiStatic.scaleY, QM_CENTER, ETF_FORCECOL );
 }
 

@@ -29,6 +29,8 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "YesNoMessageBox.h"
 #include "BackgroundBitmap.h"
 #include "FontManager.h"
+#include <set>
+#include <string>
 #ifdef CS16CLIENT
 #include "Scoreboard.h"
 #endif
@@ -580,7 +582,7 @@ UI_StartBackGroundMap
 bool UI_StartBackGroundMap( void )
 {
 #if XASH_RAYTRACING
-	// They Still Hunger uses a static authored title wallpaper. Avoid starting
+	// They Hunger Redux uses a static authored title wallpaper. Avoid starting
 	// and briefly exposing a 3D background map beneath it.
 	uiBackgroundMapPending = false;
 	return FALSE;
@@ -911,11 +913,42 @@ int UI_MouseInRect( void )
 UI_Precache
 =================
 */
+// Cache missing legacy art only during the synchronous precache pass, so later
+// loads still see newly added files. Successful images use the engine's cache.
+static bool s_imagePrecacheActive = false;
+static std::set<std::pair<std::string, int>> s_missingPrecacheImages;
+
+void EngFuncs::PIC_BeginPrecache()
+{
+	s_missingPrecacheImages.clear();
+	s_imagePrecacheActive = true;
+}
+
+void EngFuncs::PIC_EndPrecache()
+{
+	s_imagePrecacheActive = false;
+	s_missingPrecacheImages.clear();
+}
+
+HIMAGE EngFuncs::PIC_LoadFile( const char *name, int flags )
+{
+	if( !s_imagePrecacheActive || !name || !name[0] )
+		return engfuncs.pfnPIC_Load( name, 0, 0, flags );
+	const auto key = std::make_pair( std::string( name ), flags );
+	if( s_missingPrecacheImages.count( key ) )
+		return 0;
+	const HIMAGE image = engfuncs.pfnPIC_Load( name, 0, 0, flags );
+	if( !image )
+		s_missingPrecacheImages.insert( key );
+	return image;
+}
+
 void UI_Precache( void )
 {
 	if( !uiStatic.initialized )
 		return;
 
+	EngFuncs::PIC_BeginPrecache();
 	EngFuncs::PIC_Load( UI_LEFTARROW );
 	EngFuncs::PIC_Load( UI_LEFTARROWFOCUS );
 	EngFuncs::PIC_Load( UI_RIGHTARROW );
@@ -929,8 +962,15 @@ void UI_Precache( void )
 	for( CMenuEntry *entry = s_pEntries; entry; entry = entry->m_pNext )
 	{
 		if( entry->m_pfnPrecache )
+		{
+			const double started = EngFuncs::DoubleTime();
 			entry->m_pfnPrecache();
+			if( EngFuncs::GetCvarFloat( "developer" ) >= 2 )
+				Con_DPrintf( "Startup timing: menu precache %s %.3f sec\n",
+					entry->m_szCommand ? entry->m_szCommand : "unnamed", EngFuncs::DoubleTime() - started );
+		}
 	}
+	EngFuncs::PIC_EndPrecache();
 }
 
 static bool UI_NextToken( char *&pfile, char *token, const size_t size, bool &hasPendingToken, char *pendingToken )
@@ -1293,7 +1333,7 @@ int UI_VidInit( void )
 	if(!calledOnce) UI_Precache();
 	// don't allow screenwidth is slower than 4:3 screens
 	// it's really not intended to use, just for keeping menu working
-	const float userScale = ui_scale ? bound( 0.65f, ui_scale->value, 1.15f ) : 0.80f;
+	const float userScale = ui_scale ? bound( 0.52f, ui_scale->value, 1.15f ) : 0.80f;
 	if (ScreenWidth * 3 < ScreenHeight * 4)
 	{
 		uiStatic.scaleX = uiStatic.scaleY = ScreenWidth / 1024.0f * userScale;
@@ -1322,7 +1362,10 @@ int UI_VidInit( void )
 	// trying to load chapterbackgrounds.txt
 	UI_LoadBackgroundMapList ();
 
+	const double backgroundStarted = EngFuncs::DoubleTime();
 	CMenuBackgroundBitmap::LoadBackground( );
+	if( EngFuncs::GetCvarFloat( "developer" ) >= 2 )
+		Con_DPrintf( "Startup timing: menu background %.3f sec\n", EngFuncs::DoubleTime() - backgroundStarted );
 
 	// reload all menu buttons
 	UI_LoadBmpButtons ();
@@ -1432,7 +1475,10 @@ void UI_Init( void )
 	g_FontMgr = new CFontManager();
 
 	// EngFuncs::Cmd_AddCommand( "menu_zoo", UI_Zoo_Menu );
+	const double mapsStarted = EngFuncs::DoubleTime();
 	EngFuncs::CreateMapsList( TRUE );
+	if( EngFuncs::GetCvarFloat( "developer" ) >= 2 )
+		Con_DPrintf( "Startup timing: map list %.3f sec\n", EngFuncs::DoubleTime() - mapsStarted );
 
 	uiStatic.initialized = true;
 

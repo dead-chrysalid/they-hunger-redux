@@ -281,7 +281,7 @@ void CSourceCheckBox::UpdateEditable()
 }
 
 CSourceSlider::CSourceSlider() : CMenuEditable(), m_minimum( 0.0f ), m_maximum( 1.0f ),
-	m_step( 0.05f ), m_value( 0.0f ), m_precision( 2 ), m_dragging( false )
+	m_step( 0.05f ), m_value( 0.0f ), m_precision( 2 ), m_cvarScale( 1.0f ), m_percentage( false ), m_dragging( false )
 {
 	SetSize( 360, 52 );
 	SetCharSize( QM_SMALLFONT );
@@ -301,12 +301,23 @@ void CSourceSlider::Setup( float minimum, float maximum, float step, int precisi
 	m_precision = precision;
 }
 
+void CSourceSlider::SetupPercentage( float minimum, float maximum, float step, float baseline )
+{
+	Setup( minimum, maximum, step, 0 );
+	m_cvarScale = baseline / 100.0f;
+	m_percentage = true;
+}
+
 void CSourceSlider::ChangeBy( float amount )
 {
 	m_value = bound( m_minimum, m_value + amount, m_maximum );
 	if( m_step > 0.0f )
-		m_value = floorf( ( m_value - m_minimum ) / m_step + 0.5f ) * m_step + m_minimum;
-	SetCvarValue( m_value );
+	{
+		const float origin = m_percentage ? 0.0f : m_minimum;
+		m_value = floorf( ( m_value - origin ) / m_step + 0.5f ) * m_step + origin;
+	}
+	m_value = bound( m_minimum, m_value, m_maximum );
+	SetCvarValue( m_value * m_cvarScale );
 	WriteCvar();
 	_Event( QM_CHANGED );
 }
@@ -318,9 +329,12 @@ void CSourceSlider::SetFromCursor()
 	const float fraction = bound( 0.0f, (float)( uiStatic.cursorX - railStart ) / railWidth, 1.0f );
 	m_value = m_minimum + ( m_maximum - m_minimum ) * fraction;
 	if( m_step > 0.0f )
-		m_value = floorf( ( m_value - m_minimum ) / m_step + 0.5f ) * m_step + m_minimum;
+	{
+		const float origin = m_percentage ? 0.0f : m_minimum;
+		m_value = floorf( ( m_value - origin ) / m_step + 0.5f ) * m_step + origin;
+	}
 	m_value = bound( m_minimum, m_value, m_maximum );
-	SetCvarValue( m_value );
+	SetCvarValue( m_value * m_cvarScale );
 	WriteCvar();
 	_Event( QM_CHANGED );
 }
@@ -369,7 +383,7 @@ bool CSourceSlider::MouseMove( int x, int y )
 void CSourceSlider::Draw()
 {
 	char valueText[64];
-	snprintf( valueText, sizeof( valueText ), "%.*f", m_precision, m_value );
+	snprintf( valueText, sizeof( valueText ), "%.*f%s", m_precision, m_value, m_percentage ? "%" : "" );
 	UI_DrawString( font, m_scPos.x, m_scPos.y, m_scSize.w, m_scChSize, szName,
 		SourceUIColor( 218, 218, 214, 255 ), m_scChSize, QM_LEFT, ETF_FORCECOL );
 	UI_DrawString( font, m_scPos.x, m_scPos.y, m_scSize.w, m_scChSize, valueText,
@@ -390,7 +404,7 @@ void CSourceSlider::Draw()
 
 void CSourceSlider::UpdateEditable()
 {
-	m_value = bound( m_minimum, CvarValue(), m_maximum );
+	m_value = bound( m_minimum, CvarValue() / m_cvarScale, m_maximum );
 }
 
 CSourceDropdown *CSourceDropdown::s_openDropdown = NULL;
