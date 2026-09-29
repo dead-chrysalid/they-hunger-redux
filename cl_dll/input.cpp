@@ -383,6 +383,23 @@ Return 1 to allow engine to process the key, otherwise, act on it as needed
 */
 int DLLEXPORT HUD_Key_Event( int down, int keynum, const char *pszCurrentBinding )
 {
+	// Preserve the user's existing item-use binding while observing its release.
+	static int itemKey = -1;
+	if( !down && keynum == itemKey )
+	{
+		gEngfuncs.pfnServerCmd( "item_release\n" );
+		itemKey = -1;
+		return 0;
+	}
+	if( pszCurrentBinding && !strcmp( pszCurrentBinding, "lastinv" ) )
+	{
+		if( down && itemKey < 0 )
+		{
+			itemKey = keynum;
+			gEngfuncs.pfnServerCmd( "item_hold\n" );
+		}
+		return 0;
+	}
 #if USE_VGUI
 	if (gViewPort)
 		return gViewPort->KeyInput(down, keynum, pszCurrentBinding);

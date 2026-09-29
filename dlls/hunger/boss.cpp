@@ -42,7 +42,7 @@ void CEinarBoss::Spawn()
 		pev->model = MAKE_STRING( "models/characters/bosses/boss.mdl" );
 
 	if( !pev->health )
-		pev->health = GetSkillCvar( "sk_th_boss_health" );
+		pev->health = GetSkillCvar( "sk_th_chester_rockwood_health" );
 
 	CApache::Spawn();
 }

@@ -492,8 +492,9 @@ void CBarney::Spawn()
 void CBarney::Precache()
 {
 	PRECACHE_MODEL( pev->model ? STRING( pev->model ) : "models/characters/allies/barney.mdl" );
-	if( FBitSet( pev->spawnflags, SF_MONSTER_ZOMBIECOP ) )
-		PRECACHE_MODEL( "models/characters/allies/barney_headless.mdl" );
+	// Monster makers precache a prototype before assigning the child's zombie
+	// flag. Reserve the death model now, not when that child first spawns/dies.
+	PRECACHE_MODEL( "models/characters/allies/barney_headless.mdl" );
 
 	PRECACHE_SOUND( "barney/ba_attack1.wav" );
 	PRECACHE_SOUND( "barney/ba_attack2.wav" );
@@ -688,7 +689,7 @@ void CBarney::Killed( entvars_t *pevAttacker, int iGib )
 		GetAttachment( 0, vecGunPos, vecGunAngles );
 
 		CBasePlayerWeapon *pDroppedPistol = dynamic_cast<CBasePlayerWeapon *>(
-			DropItem( "weapon_9mmhandgun", vecGunPos, vecGunAngles ) );
+			DropItem( "weapon_beretta", vecGunPos, vecGunAngles ) );
 		if( pDroppedPistol && FBitSet( pev->spawnflags, SF_MONSTER_ZOMBIECOP ) )
 			pDroppedPistol->m_iDefaultAmmo = 4;
 	}

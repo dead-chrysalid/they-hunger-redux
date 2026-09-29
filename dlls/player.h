@@ -287,6 +287,8 @@ public:
 	BOOL ConsumeStamina( float flAmount, BOOL fRequireFullAmount = TRUE );
 	BOOL IsSprintRequested( void ) const;
 	void UpdateStamina( void );
+	BOOL IsChainsawMassacreRunning( void ) const;
+	BOOL IsChainsawMassacreActive( void ) const;
 	void UpdateTeslaWaterDamage( void );
 	void UpdateBossHealth( BOOL fForce );
 	void SendWeaponAbilityUpdate( BOOL fForce = FALSE );
@@ -297,6 +299,10 @@ public:
 	BOOL GiveQuickItem( int iItem, int iCount = 1 );
 	void CycleQuickItem( void );
 	void UseSelectedQuickItem( void );
+	BOOL m_bQuickItemHeld;
+	int m_iGrenadeStage;
+	float m_flGrenadeFuseEnd;
+	void SendGrenadeCook( float remaining );
 	void UpdateQuickItem( void );
 	void SendQuickItemUpdate( BOOL fForce = FALSE );
 

@@ -1,0 +1,59 @@
+episode,map,placed_hostiles,finite_maker_budget,unlimited_hostile_makers,zombie_cops,soldiers_plus_repel,direct_adrenaline_30hp,breakable_adrenaline_30hp,direct_ammo_pickups,breakable_ammo_pickups,direct_weapons,breakable_weapons,weapons_detail,ammo_detail,changelevels,loose_ammo_units_9mm,loose_ammo_units_50ae,loose_ammo_units_57mm,loose_ammo_units_rifle,loose_ammo_units_shells,loose_ammo_units_308,loose_ammo_units_bolts,loose_ammo_units_battery,loose_ammo_units_fuel,possible_placed_cop_drop_9mm_rounds,possible_placed_soldier_drop_rifle_rounds,possible_placed_soldier_drop_shells,possible_finite_maker_cop_drop_9mm_rounds,possible_finite_maker_soldier_drop_rifle_rounds
+1,thintro,0,0,0,0,0,0,0,0,0,0,0,{},{},"[""they1""]",0,0,0,0,0,0,0,0,0,0,0,0,0,0
+1,they1,1,0,0,0,0,0,0,0,0,0,0,{},{},"[""they2"", ""thintro""]",0,0,0,0,0,0,0,0,0,0,0,0,0,0
+1,they2,0,0,0,0,0,0,0,0,0,0,0,{},{},"[""they1"", ""they3""]",0,0,0,0,0,0,0,0,0,0,0,0,0,0
+1,they3,6,25,0,0,0,1,4,0,3,0,1,"{""weapon_beretta"": 1}","{""ammo_9mm"": 3}","[""they2"", ""they4"", ""they5""]",36,0,0,0,0,0,0,0,0,0,0,0,0,0
+1,they4,5,26,0,0,0,2,1,0,0,3,0,"{""weapon_beretta"": 2, ""weapon_umbrella"": 1}",{},"[""they3"", ""they5""]",0,0,0,0,0,0,0,0,0,0,0,0,0,0
+1,they5,27,33,0,0,0,1,2,1,5,2,1,"{""weapon_mossberg"": 2, ""weapon_valvebat"": 1}","{""ammo_12ga"": 1, ""ammo_9mm"": 4, ""ammo_9mm_box"": 1}","[""they3"", ""they4"", ""they6""]",78,0,0,0,6,0,0,0,0,0,0,0,0,0
+1,they6,14,8,0,1,0,2,0,3,0,3,0,"{""weapon_deagle"": 1, ""weapon_mossberg"": 1, ""weapon_scout"": 1}","{""ammo_12ga"": 1, ""ammo_556x45mm_marksman"": 1, ""ammo_bolt"": 1}","[""they5"", ""they7""]",0,0,0,15,6,0,5,0,0,4,0,0,0,0
+1,they7,11,8,0,0,0,0,0,0,0,1,0,"{""weapon_mossberg"": 1}",{},"[""they6"", ""they8""]",0,0,0,0,0,0,0,0,0,0,0,0,0,0
+1,they8,17,7,0,0,0,1,0,1,0,0,0,{},"{""ammo_9mm"": 1}","[""they7"", ""they9""]",12,0,0,0,0,0,0,0,0,0,0,0,0,0
+1,they9,20,7,0,3,0,4,0,2,1,4,0,"{""weapon_beretta"": 2, ""weapon_m4a1"": 1, ""weapon_mossberg"": 1}","{""ammo_556x45mm"": 2, ""ammo_bolt"": 1}","[""they10"", ""they8""]",0,0,0,40,0,0,5,0,0,12,0,0,0,0
+1,they10,26,10,0,4,0,3,1,2,0,4,0,"{""weapon_beretta"": 2, ""weapon_m4a1"": 1, ""weapon_mossberg"": 1}","{""ammo_556x45mm_marksman"": 1, ""ammo_9mm"": 1}","[""they11"", ""they9""]",12,0,0,15,0,0,0,0,0,16,0,0,0,0
+1,they11,31,10,0,12,0,1,1,2,1,1,0,"{""weapon_m4a1"": 1}","{""ammo_12ga"": 1, ""ammo_556x45mm_marksman"": 1, ""ammo_bolt"": 1}","[""they10"", ""they12""]",0,0,0,15,6,0,5,0,0,48,0,0,0,0
+1,they12,28,10,0,10,0,2,2,1,2,1,1,"{""weapon_deagle"": 2}","{""ammo_12ga"": 2, ""ammo_308win"": 1}","[""they11"", ""they13""]",0,0,0,0,12,3,0,0,0,40,0,0,0,0
+1,they13,27,12,0,8,0,3,1,1,3,1,1,"{""weapon_m4a1"": 1, ""weapon_mossberg"": 1}","{""ammo_12ga"": 2, ""ammo_556x45mm"": 1, ""ammo_9mm"": 1}","[""they12"", ""they14""]",12,0,0,20,12,0,0,0,0,32,0,0,0,0
+1,they14,55,13,0,14,0,3,2,4,4,3,1,"{""weapon_deagle"": 2, ""weapon_mossberg"": 2}","{""ammo_12ga"": 3, ""ammo_556x45mm"": 1, ""ammo_556x45mm_marksman"": 1, ""ammo_9mm"": 3}","[""they13"", ""they15""]",36,0,0,35,18,0,0,0,0,56,0,0,0,0
+1,they15,7,0,0,3,0,0,0,0,0,0,0,{},{},"[""they14"", ""they16""]",0,0,0,0,0,0,0,0,0,12,0,0,0,0
+2,they16,33,15,0,8,0,3,2,1,2,5,2,"{""weapon_beretta"": 4, ""weapon_chainsaw"": 1, ""weapon_m4a1"": 1, ""weapon_umbrella"": 1}","{""ammo_308win"": 1, ""ammo_556x45mm"": 1, ""ammo_9mm"": 1}","[""they15"", ""they17""]",12,0,0,20,0,3,0,0,0,32,0,0,0,0
+2,they17,16,4,0,3,0,0,3,0,2,2,1,"{""weapon_beretta"": 1, ""weapon_mossberg"": 2}","{""ammo_12ga"": 1, ""ammo_9mm"": 1}","[""they16"", ""they18""]",12,0,0,0,6,0,0,0,0,12,0,0,0,0
+2,they18,22,4,0,3,1,1,4,0,1,2,3,"{""weapon_beretta"": 1, ""weapon_deagle"": 1, ""weapon_m4a1"": 1, ""weapon_mossberg"": 1, ""weapon_valvebat"": 1}","{""ammo_12ga"": 1}","[""they17"", ""they19""]",0,0,0,0,6,0,0,0,0,12,0,4,0,0
+2,they19,20,17,0,0,4,0,3,1,3,3,0,"{""weapon_beretta"": 2, ""weapon_uzi"": 1}","{""ammo_9mm"": 1, ""ammo_9mm_uzi"": 3}","[""they18"", ""they20""]",84,0,0,0,0,0,0,0,0,0,36,4,8,0
+2,they20,10,7,0,1,1,1,3,2,2,4,0,"{""weapon_g3sg1"": 1, ""weapon_mossberg"": 1, ""weapon_uzi"": 1, ""weapon_valvebat"": 1}","{""ammo_12ga"": 1, ""ammo_308win"": 1, ""ammo_50ae"": 1, ""ammo_556x45mm"": 1}","[""they19"", ""they21""]",0,4,0,20,6,3,0,0,0,4,0,4,4,0
+2,they21,0,14,0,0,0,1,0,1,0,2,0,"{""weapon_g3sg1"": 1, ""weapon_m4a1"": 1}","{""ammo_556x45mm"": 1}","[""they20"", ""they22"", ""they23"", ""they24"", ""they27""]",0,0,0,20,0,0,0,0,0,0,0,0,12,0
+2,they22,0,8,0,0,0,3,0,0,3,0,1,"{""weapon_uzi"": 1}","{""ammo_308win"": 1, ""ammo_50ae"": 1, ""ammo_9mm"": 1}","[""they21"", ""they23"", ""they24""]",12,4,0,0,0,3,0,0,0,0,0,0,0,0
+2,they23,12,5,0,6,0,3,4,1,3,1,1,"{""weapon_awp"": 1, ""weapon_g3sg1"": 1}","{""ammo_12ga"": 1, ""ammo_308win"": 1, ""ammo_50ae"": 1, ""ammo_556x45mm"": 1}","[""they21"", ""they22""]",0,4,0,20,6,3,0,0,0,24,0,0,0,0
+2,they24,10,13,0,0,0,3,0,2,3,3,0,"{""weapon_beretta"": 1, ""weapon_tesla"": 1, ""weapon_valvebat"": 1}","{""ammo_12ga"": 1, ""ammo_308win"": 1, ""ammo_556x45mm"": 1, ""ammo_556x45mm_marksman"": 1, ""ammo_battery"": 1}","[""they21"", ""they22"", ""they25"", ""they26"", ""they27""]",0,0,0,35,6,3,0,4,0,0,0,0,4,0
+2,they25,11,8,0,0,0,2,1,3,0,2,0,"{""weapon_deagle"": 2}","{""ammo_308win"": 1, ""ammo_556x45mm_marksman"": 1, ""ammo_9mm"": 1}","[""they24"", ""they26""]",12,0,0,15,0,3,0,0,0,0,0,0,0,0
+2,they26,0,4,0,0,0,2,0,1,1,2,0,"{""weapon_beretta"": 2}","{""ammo_12ga"": 1, ""ammo_308win"": 1}","[""they24"", ""they25""]",0,0,0,0,6,3,0,0,0,0,0,0,0,0
+2,they27,18,8,0,9,1,4,2,3,2,3,1,"{""weapon_beretta"": 1, ""weapon_deagle"": 1, ""weapon_m4a1"": 1, ""weapon_mossberg"": 1}","{""ammo_308win"": 1, ""ammo_556x45mm"": 1, ""ammo_556x45mm_marksman"": 1, ""ammo_9mm"": 1, ""ammo_9mm_uzi"": 1}","[""they21"", ""they24"", ""they28""]",36,0,0,35,0,3,0,0,0,36,12,0,0,0
+2,they28,10,2,0,2,0,1,1,0,1,2,0,"{""weapon_deagle"": 1, ""weapon_valvebat"": 1}","{""ammo_12ga"": 1}","[""they27"", ""they29""]",0,0,0,0,6,0,0,0,0,8,0,0,0,0
+2,they29,17,4,1,6,0,3,1,0,4,1,0,"{""weapon_m4a1"": 1}","{""ammo_12ga"": 1, ""ammo_308win"": 1, ""ammo_9mm_uzi"": 2}","[""they28"", ""they30""]",48,0,0,0,6,3,0,0,0,24,0,0,0,0
+3,they30,3,1,0,0,0,0,0,0,0,0,0,{},{},"[""they29"", ""they30a""]",0,0,0,0,0,0,0,0,0,0,0,0,0,0
+3,they30a,9,4,0,1,0,3,1,1,1,1,0,"{""weapon_mossberg"": 1}","{""ammo_12ga"": 1, ""ammo_battery"": 1}","[""they30"", ""they31"", ""they32""]",0,0,0,0,6,0,0,4,0,4,0,0,0,0
+3,they31,10,2,0,0,0,5,0,0,0,5,1,"{""weapon_beretta"": 1, ""weapon_fiveseven"": 3, ""weapon_umbrella"": 1, ""weapon_valvebat"": 1}",{},"[""they30a""]",0,0,0,0,0,0,0,0,0,0,0,0,0,0
+3,they32,12,17,0,0,1,4,2,1,1,4,0,"{""weapon_awp"": 1, ""weapon_knife"": 1, ""weapon_m4a1"": 1, ""weapon_mossberg"": 1}","{""ammo_12ga"": 1, ""ammo_308win"": 1}","[""they30a"", ""they33""]",0,0,0,0,6,3,0,0,0,0,12,0,0,0
+3,they33,7,6,0,1,0,1,1,2,0,3,2,"{""weapon_awp"": 2, ""weapon_beretta"": 1, ""weapon_mossberg"": 1, ""weapon_valvebat"": 1}","{""ammo_308win"": 1, ""ammo_9mm"": 1}","[""they32"", ""they34""]",12,0,0,0,0,3,0,0,0,4,0,0,0,0
+3,they34,7,9,0,0,0,0,0,0,0,0,0,{},{},"[""they33"", ""they35""]",0,0,0,0,0,0,0,0,0,0,0,0,0,0
+3,they35,25,5,0,1,0,3,0,6,2,4,0,"{""weapon_chainsaw"": 2, ""weapon_fiveseven"": 1, ""weapon_scout"": 1}","{""ammo_12ga"": 1, ""ammo_308win"": 1, ""ammo_9mm"": 1, ""ammo_bolt"": 1, ""ammo_fuel"": 4}","[""they34"", ""they36""]",12,0,0,0,6,3,5,0,80,4,0,0,0,0
+3,they36,14,4,0,5,0,1,1,1,2,1,1,"{""weapon_deagle"": 1, ""weapon_mossberg"": 1}","{""ammo_308win"": 1, ""ammo_50ae"": 1, ""ammo_fuel"": 1}","[""they35"", ""they37""]",0,4,0,0,0,3,0,0,20,20,0,0,0,0
+3,they37,5,16,0,1,0,0,1,0,0,2,0,"{""weapon_fiveseven"": 1, ""weapon_mossberg"": 1}",{},"[""they36"", ""they38""]",0,0,0,0,0,0,0,0,0,4,0,0,0,0
+3,they38,10,3,0,1,0,2,0,0,0,1,0,"{""weapon_mossberg"": 1}",{},"[""they37"", ""they39""]",0,0,0,0,0,0,0,0,0,4,0,0,0,0
+3,they39,6,0,0,0,0,2,0,2,0,0,0,{},"{""ammo_9mm_uzi"": 2}","[""they38"", ""they40""]",48,0,0,0,0,0,0,0,0,0,0,0,0,0
+3,they40,10,11,0,3,0,2,2,0,1,1,1,"{""weapon_deagle"": 1, ""weapon_m60"": 1}","{""ammo_12ga"": 1}","[""they39"", ""they41""]",0,0,0,0,6,0,0,0,0,12,0,0,0,0
+3,they41,0,1,0,0,0,0,3,0,0,1,0,"{""weapon_chainsaw"": 1}",{},"[""they40"", ""they42""]",0,0,0,0,0,0,0,0,0,0,0,0,0,0
+3,they42,1,0,0,0,0,0,0,0,0,0,0,{},{},"[""they41"", ""they43""]",0,0,0,0,0,0,0,0,0,0,0,0,0,0
+3,they43,20,0,2,1,5,3,0,1,0,1,0,"{""weapon_knife"": 1}","{""ammo_9mm"": 1}","[""they42"", ""they44""]",12,0,0,0,0,0,0,0,0,4,60,0,0,0
+3,they44,11,31,0,0,2,2,1,2,0,3,0,"{""weapon_awp"": 1, ""weapon_mossberg"": 1, ""weapon_valvebat"": 1}","{""ammo_308win"": 2}","[""they43"", ""they45""]",0,0,0,0,0,6,0,0,0,0,12,4,0,96
+3,they45,14,1,1,0,4,3,1,1,0,2,1,"{""weapon_awp"": 1, ""weapon_deagle"": 1, ""weapon_mossberg"": 1}","{""ammo_fuel"": 1}","[""they44"", ""they46""]",0,0,0,0,0,0,0,0,20,0,24,8,0,0
+3,they46,14,2,0,0,3,0,1,1,1,0,0,{},"{""ammo_12ga"": 1, ""ammo_fuel"": 1}","[""they45"", ""they47""]",0,0,0,0,6,0,0,0,20,0,24,4,0,0
+3,they47,20,6,2,0,8,1,4,1,1,0,1,"{""weapon_uzi"": 1}","{""ammo_308win"": 1, ""ammo_fuel"": 1}","[""they46"", ""they48""]",0,0,0,0,0,3,0,0,20,0,84,4,0,12
+3,they48,17,40,0,2,5,0,3,0,0,1,1,"{""weapon_m60"": 1, ""weapon_uzi"": 1}",{},"[""they47"", ""they49""]",0,0,0,0,0,0,0,0,0,8,60,0,4,0
+3,they49,25,0,0,0,10,3,1,1,0,1,0,"{""weapon_awp"": 1}","{""ammo_fuel"": 1}","[""they48"", ""they50""]",0,0,0,0,0,0,0,0,20,0,84,12,0,0
+3,they50,10,0,0,0,6,4,0,0,0,1,0,"{""weapon_uzi"": 1}",{},"[""they49"", ""they51""]",0,0,0,0,0,0,0,0,0,0,24,16,0,0
+3,they51,5,2,0,0,4,0,3,0,0,0,0,{},{},"[""they50"", ""they52""]",0,0,0,0,0,0,0,0,0,0,24,8,0,0
+3,they52,3,6,0,0,2,0,2,0,0,0,0,{},{},"[""they51"", ""they53""]",0,0,0,0,0,0,0,0,0,0,12,4,0,0
+3,they53,11,11,0,5,0,2,4,8,1,4,1,"{""weapon_awp"": 1, ""weapon_deagle"": 1, ""weapon_m60"": 1, ""weapon_mossberg"": 1, ""weapon_uzi"": 1}","{""ammo_12ga"": 2, ""ammo_308win"": 3, ""ammo_50ae"": 1, ""ammo_556x45mm"": 3}","[""they52"", ""they54""]",0,4,0,60,12,9,0,0,0,20,0,0,20,0
+3,they54,4,0,1,0,0,0,0,0,0,0,0,{},{},"[""they53"", ""they55""]",0,0,0,0,0,0,0,0,0,0,0,0,0,0
+3,they55,7,0,0,0,3,0,0,0,0,0,0,{},{},"[""they54"", ""they56""]",0,0,0,0,0,0,0,0,0,0,36,0,0,0
+3,they56,1,0,0,0,0,0,0,0,0,0,0,{},{},"[""they55""]",0,0,0,0,0,0,0,0,0,0,0,0,0,0

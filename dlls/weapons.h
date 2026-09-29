@@ -133,6 +133,7 @@ enum WeaponAbilityKind
 	WEAPON_ABILITY_LASER,
 	WEAPON_ABILITY_STEALTH,
 	WEAPON_ABILITY_SIGHT,
+	WEAPON_ABILITY_MASSACRE,
 	WEAPON_ABILITY_COUNT
 };
 
@@ -947,6 +948,16 @@ private:
 class CChainsaw : public CBasePlayerWeapon
 {
 public:
+	void BeginMassacre( void );
+	void UpdateMassacre( void );
+	void EndMassacre( void );
+	BOOL IsMassacreRunning( void ) const;
+	BOOL IsMassacreActive( void ) const;
+	float MassacreRemaining( void ) const;
+	float m_flMassacreStart;
+	float m_flMassacreEnd;
+	BOOL m_fMassacreActivated;
+	BOOL m_fMassacreRevved;
 	void Spawn( void );
 	void Precache( void );
 	int iItemSlot( void ) { return 1; }

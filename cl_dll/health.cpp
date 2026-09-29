@@ -39,6 +39,7 @@ enum HudWeaponAbilityKind
 	HUD_WEAPON_ABILITY_LASER,
 	HUD_WEAPON_ABILITY_STEALTH,
 	HUD_WEAPON_ABILITY_SIGHT,
+	HUD_WEAPON_ABILITY_MASSACRE,
 	HUD_WEAPON_ABILITY_KIND_COUNT
 };
 
@@ -47,6 +48,7 @@ DECLARE_MESSAGE( m_Health, Damage )
 DECLARE_MESSAGE( m_Health, BossHealth )
 DECLARE_MESSAGE( m_Health, ItemSlot )
 DECLARE_MESSAGE( m_Health, WpnAbility )
+DECLARE_MESSAGE( m_Health, GrenadeCook )
 
 #define INCOMING_DAMAGE_FADE_IN_TIME 0.08f
 #define INCOMING_DAMAGE_FADE_OUT_TIME 1.4f
@@ -71,6 +73,11 @@ extern int giDmgFlags[NUM_DMG_TYPES];
 
 namespace
 {
+void ResetTutorialsCommand()
+{
+	gHUD.m_Health.ResetTutorials();
+}
+
 void DrawHealthText( unsigned int style, int x, int y, const char *text,
 	int r = HUD_V6_TEXT_R, int g = HUD_V6_TEXT_G, int b = HUD_V6_TEXT_B, int alpha = 255 )
 {
@@ -230,6 +237,13 @@ int CHudHealth::Init( void )
 	HOOK_MESSAGE( Damage );
 	HOOK_MESSAGE( BossHealth );
 	HOOK_MESSAGE( ItemSlot );
+	HOOK_MESSAGE( GrenadeCook );
+	CVAR_CREATE( "hud_tutorials", "1", FCVAR_ARCHIVE );
+	CVAR_CREATE( "hud_tutorials_seen", "0", FCVAR_ARCHIVE );
+	gEngfuncs.pfnAddCommand( "tutorials_reset", ResetTutorialsCommand );
+	m_flItemHintsLastTime = -1.0f;
+	m_flGrenadeCookEnd = m_flTutorialEnd = 0.0f;
+	m_iTutorialKind = m_iTutorialPending = 0;
 	HOOK_MESSAGE( WpnAbility );
 	m_iHealth = 100;
 	m_iFlags = 0;
@@ -283,6 +297,9 @@ int CHudHealth::Init( void )
 
 void CHudHealth::Reset( void )
 {
+	m_flItemHintsLastTime = -1.0f;
+	m_flGrenadeCookEnd = m_flTutorialEnd = 0.0f;
+	m_iTutorialPending = m_iTutorialKind = 0;
 	SetStealthChromaticIntensity( 0.0f );
 	SetVisionSelectiveColorActive( false );
 	m_iSelectedQuickItem = m_iPreviousQuickItem = -1;
@@ -305,6 +322,10 @@ void CHudHealth::Reset( void )
 
 int CHudHealth::VidInit( void )
 {
+	// Map changes reset client time; never carry old deadlines into the new map.
+	m_flGrenadeCookEnd = m_flTutorialEnd = 0.0f;
+	m_iTutorialPending = m_iTutorialKind = 0;
+	m_flItemHintsLastTime = -1.0f;
 	m_HUD_damageClaws[DAMAGE_SIDE_LEFT] = gHUD.GetSpriteIndex( "damage_effect/claws_left" );
 	m_HUD_damageClaws[DAMAGE_SIDE_RIGHT] = gHUD.GetSpriteIndex( "damage_effect/claws_right" );
 	for( int i = 0; i < DAMAGE_BULLET_VARIANT_COUNT; ++i )
@@ -326,6 +347,8 @@ int CHudHealth::VidInit( void )
 	m_HUD_weaponAbilities[2][1] = gHUD.GetSpriteIndex( "ability/stealth_on" );
 	m_HUD_weaponAbilities[3][0] = gHUD.GetSpriteIndex( "ability/sight_off" );
 	m_HUD_weaponAbilities[3][1] = gHUD.GetSpriteIndex( "ability/sight_on" );
+    m_HUD_weaponAbilities[4][0] = gHUD.GetSpriteIndex( "ability/massacre_off" );
+    m_HUD_weaponAbilities[4][1] = gHUD.GetSpriteIndex( "ability/massacre_on" );
 	m_HUD_bossBar = gHUD.GetSpriteIndex( "boss/healthbar" );
 	m_HUD_bossPortraits[BOSS_HEALTH_COPTER] = gHUD.GetSpriteIndex( "boss/copter" );
 	m_HUD_bossPortraits[BOSS_HEALTH_FRANKLIN] = gHUD.GetSpriteIndex( "boss/franklin" );
@@ -432,6 +455,8 @@ int CHudHealth::MsgFunc_ItemSlot( const char *pszName, int iSize, void *pbuf )
 	for( int i = 0; i < 3; ++i )
 		m_iQuickItemCounts[i] = READ_BYTE();
 	const int requested = Q_max( 0, Q_min( 2, selected ) );
+	if( m_iQuickItemCounts[0] + m_iQuickItemCounts[1] + m_iQuickItemCounts[2] > 0 )
+		m_iTutorialPending |= 1;
 	const int ownedSelection = m_iQuickItemCounts[requested] > 0 ? requested : NextOwnedQuickItem( requested );
 	SelectQuickItem( ownedSelection, m_bQuickItemStateReceived );
 	m_bQuickItemStateReceived = true;
@@ -445,6 +470,90 @@ void CHudHealth::CycleQuickItemPrediction( void )
 	m_iFlags |= HUD_ACTIVE;
 }
 
+int CHudHealth::MsgFunc_GrenadeCook( const char *pszName, int iSize, void *pbuf )
+{
+	if( iSize != 2 ) return 1;
+	BEGIN_READ( pbuf, iSize );
+	const int milliseconds = READ_SHORT();
+	m_flGrenadeCookEnd = milliseconds > 0 ? gEngfuncs.GetClientTime() + milliseconds / 1000.0f : 0.0f;
+	return 1;
+}
+
+void CHudHealth::DrawItemHints( float time )
+{
+	if( m_flItemHintsLastTime >= 0.0f && time < m_flItemHintsLastTime )
+	{
+		m_flTutorialEnd = m_flGrenadeCookEnd = 0.0f;
+		m_iTutorialKind = 0;
+	}
+	m_flItemHintsLastTime = time;
+	if( m_iHealth <= 0 ) return;
+	const unsigned int style = HudV6FontStyle( "hud_tutorial_font_size", 28 );
+	const float remaining = m_flGrenadeCookEnd - time;
+	if( remaining > 0.0f )
+	{
+		const int width = HudV6ScaleValue( 96.0f );
+		const int x = ( ScreenWidth - width ) / 2;
+		const int y = ScreenHeight * 0.60f;
+		char text[32];
+		snprintf( text, sizeof( text ), "GRENADE  %.1fs", remaining );
+		DrawHealthText( HudV6FontStyle( "hud_grenade_font_size", 16 ), x, y, text, 225, 215, 195, 220 );
+		const int height = Q_max( 2, HudV6ScaleValue( 3.0f ) );
+		gEngfuncs.pfnFillRGBABlend( x, y + HudV6ScaleValue( 22.0f ), width, height, 30, 30, 30, 190 );
+		const int fillWidth = (int)( width * Q_max( 0.0f, Q_min( 1.0f, remaining / 3.0f ) ) );
+		if( fillWidth > 0 )
+			gEngfuncs.pfnFillRGBABlend( x, y + HudV6ScaleValue( 22.0f ),
+				fillWidth, height, 225, remaining < 1.0f ? 80 : 185, 90, 220 );
+		return;
+	}
+	if( !gEngfuncs.pfnGetCvarFloat( "hud_tutorials" ) ) return;
+	int seen = (int)gEngfuncs.pfnGetCvarFloat( "hud_tutorials_seen" );
+	m_iTutorialPending &= ~seen;
+	if( time >= m_flTutorialEnd && m_iTutorialPending )
+	{
+		for( int i = 0; i < HUD_WEAPON_ABILITY_KIND_COUNT; ++i )
+		{
+			if( !( m_iTutorialPending & ( 1 << i ) ) ) continue;
+			m_iTutorialKind = i;
+			m_iTutorialPending &= ~( 1 << i );
+			m_flTutorialEnd = time + 7.0f;
+			gEngfuncs.Cvar_SetValue( "hud_tutorials_seen", (float)( seen | ( 1 << i ) ) );
+			break;
+		}
+	}
+	if( time >= m_flTutorialEnd ) return;
+	char text[256], useKey[64], cycleKey[64], abilityKey[64];
+	const char *binding = gEngfuncs.Key_LookupBinding( "lastinv" );
+	snprintf( useKey, sizeof( useKey ), "%s", binding && binding[0] && binding[0] != '<' ? binding : "unbound" );
+	binding = gEngfuncs.Key_LookupBinding( "slot5" );
+	if( !binding || !binding[0] || binding[0] == '<' ) binding = gEngfuncs.Key_LookupBinding( "cycleitem" );
+	snprintf( cycleKey, sizeof( cycleKey ), "%s", binding && binding[0] && binding[0] != '<' ? binding : "unbound" );
+	binding = gEngfuncs.Key_LookupBinding( "weaponability" );
+	if( !binding || !binding[0] || binding[0] == '<' ) binding = gEngfuncs.Key_LookupBinding( "alt1" );
+	snprintf( abilityKey, sizeof( abilityKey ), "%s", binding && binding[0] && binding[0] != '<' ? binding : "unbound" );
+	const char *abilities[] = { "", "Toggle suppressor", "Toggle laser", "Toggle stealth", "Toggle Hunter's sight", "Activate Chainsaw Massacre (full stamina)" };
+	if( m_iTutorialKind == 0 )
+		snprintf( text, sizeof( text ), "[%s] Use item   |   [%s] Change item", useKey, cycleKey );
+	else
+		snprintf( text, sizeof( text ), "[%s] %s", abilityKey, abilities[m_iTutorialKind] );
+	const float fade = Q_max( 0.0f, Q_min( 1.0f, Q_min( ( m_flTutorialEnd - time ) / 0.7f, ( time - ( m_flTutorialEnd - 7.0f ) ) / 0.35f ) ) );
+	const int width = HudTextAvailable( style ) ? HudTextMeasureString( style, text, NULL ) : gHUD.DrawHudStringLen( text );
+	DrawHealthText( style, Q_max( 12, ( ScreenWidth - width ) / 2 ), ScreenHeight * 0.76f,
+		text, 215, 215, 205, (int)( 220 * fade ) );
+}
+
+void CHudHealth::ResetTutorials( void )
+{
+	gEngfuncs.Cvar_SetValue( "hud_tutorials_seen", 0.0f );
+	m_flTutorialEnd = 0.0f;
+	m_iTutorialKind = 0;
+	m_iTutorialPending = 0;
+	if( m_iQuickItemCounts[0] + m_iQuickItemCounts[1] + m_iQuickItemCounts[2] > 0 )
+		m_iTutorialPending |= 1;
+	if( m_iWeaponAbilityKind > 0 ) m_iTutorialPending |= 1 << m_iWeaponAbilityKind;
+	gEngfuncs.Con_Printf( "Tutorials reset. Item and weapon hints will appear again.\n" );
+}
+
 int CHudHealth::MsgFunc_WpnAbility( const char *pszName, int iSize, void *pbuf )
 {
 	if( !pbuf || iSize != 2 )
@@ -454,6 +563,7 @@ int CHudHealth::MsgFunc_WpnAbility( const char *pszName, int iSize, void *pbuf )
 	m_iWeaponAbilityKind = kind >= HUD_WEAPON_ABILITY_NONE && kind < HUD_WEAPON_ABILITY_KIND_COUNT
 		? kind : HUD_WEAPON_ABILITY_NONE;
 	m_bWeaponAbilityActive = READ_BYTE() != 0;
+	if( m_iWeaponAbilityKind ) m_iTutorialPending |= 1 << m_iWeaponAbilityKind;
 	m_iFlags |= HUD_ACTIVE;
 	return 1;
 }
@@ -575,6 +685,7 @@ int CHudHealth::Draw( float flTime )
 
 	DrawDamage( flTime );
 	DrawBossHealth( flTime );
+	DrawItemHints( flTime );
 
 	if( !( gHUD.m_iWeaponBits & ( 1 << ( WEAPON_SUIT ) ) ) )
 		return 1;

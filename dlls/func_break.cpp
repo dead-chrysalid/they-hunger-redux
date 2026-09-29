@@ -39,38 +39,38 @@ const char *CBreakable::pSpawnObjects[] =
 {
 	NULL,			// 0
 	"item_battery",		// 1
-	"item_healthkit",	// 2
-	"weapon_9mmhandgun",	// 3
-	"ammo_9mmclip",		// 4
-	"weapon_9mmAR",		// 5
-	"ammo_9mmAR",		// 6
+	"item_adrenaline",	// 2
+	"weapon_beretta",	// 3
+	"ammo_9mm",		// 4
+	"weapon_m4a1",		// 5
+	"ammo_556x45mm",		// 6
 	"item_grenade",		// 7 (legacy machine-gun grenade slot)
-	"weapon_shotgun",	// 8
-	"ammo_buckshot",	// 9
-	"weapon_crossbow",	// 10
-	"ammo_crossbow",	// 11
-	"weapon_357",		// 12
-	"ammo_357",		// 13
-	"weapon_rpg",		// 14
+	"weapon_mossberg",	// 8
+	"ammo_12ga",	// 9
+	"weapon_scout",	// 10
+	"ammo_bolt",	// 11
+	"weapon_deagle",		// 12
+	"ammo_50ae",		// 13
+	"item_grenade",		// 14
 	"item_grenade",		// 15 (legacy RPG ammo slot)
-	"ammo_gaussclip",	// 16
-	"weapon_handgrenade",	// 17
-	"weapon_tripmine",	// 18
-	"weapon_satchel",	// 19
-	"weapon_snark",		// 20
-	"weapon_hornetgun",	// 21
-	"weapon_einar1",	// 22
-	"ammo_th_sniper",	// 23
+	"ammo_battery",	// 16
+	"item_grenade",	// 17
+	"item_grenade",	// 18
+	"item_grenade",	// 19
+	"item_evilrat",		// 20
+	"weapon_tesla",	// 21
+	"weapon_g3sg1",	// 22
+	"ammo_308win",	// 23
 	"weapon_chainsaw",	// 24
-	"weapon_th_ap9",	// 25
-	"ammo_th_ap9",		// 26
-	"weapon_th_shovel",	// 27
-	"weapon_th_taurus",	// 28
-	"ammo_th_taurus",	// 29
-	"weapon_th_chaingun",	// 30
-	"weapon_syringe",	// 31
-	"weapon_th_sniper",	// 32
-	"ammo_th_sniper",	// 33
+	"weapon_uzi",	// 25
+	"ammo_9mm_uzi",		// 26
+	"weapon_valvebat",	// 27
+	"weapon_fiveseven",	// 28
+	"ammo_57x28mm",	// 29
+	"weapon_m60",	// 30
+	"item_adrenaline",	// 31
+	"weapon_awp",	// 32
+	"ammo_308win",	// 33
 };
 
 void CBreakable::KeyValue( KeyValueData* pkvd )

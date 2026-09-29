@@ -32,6 +32,8 @@ Makefile
 *.png
 !sprites/HUD/crosshair/hitmarker_neutral.png
 tools/*
+!tools/audit_map_roster.py
+!tools/roster_aliases.json
 
 latest_save_weapon_cvars.txt
 

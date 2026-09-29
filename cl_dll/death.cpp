@@ -87,7 +87,7 @@ void CHudDeathNotice::InitHUDData( void )
 
 int CHudDeathNotice::VidInit( void )
 {
-	if( HUD_IsGame( "StillHunger" ) )
+	if( HUD_IsGame( "HungerRedux" ) )
 	{
 		m_HUD_d_skull = -1;
 		return 1;
@@ -100,7 +100,7 @@ int CHudDeathNotice::VidInit( void )
 
 int CHudDeathNotice::Draw( float flTime )
 {
-	if( HUD_IsGame( "StillHunger" ) )
+	if( HUD_IsGame( "HungerRedux" ) )
 		return 1;
 
 	int x, y, r, g, b;
@@ -182,7 +182,7 @@ int CHudDeathNotice::Draw( float flTime )
 // This message handler may be better off elsewhere
 int CHudDeathNotice::MsgFunc_DeathMsg( const char *pszName, int iSize, void *pbuf )
 {
-	if( HUD_IsGame( "StillHunger" ) )
+	if( HUD_IsGame( "HungerRedux" ) )
 	{
 		m_iFlags &= ~HUD_ACTIVE;
 		return 1;

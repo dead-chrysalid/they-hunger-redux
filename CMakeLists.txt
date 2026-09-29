@@ -220,6 +220,12 @@ endif()
 
 if(HUD_V6_TESTS)
 	enable_testing()
+	add_executable(ChainsawMassacreTests tests/ChainsawMassacreTests.cpp)
+	target_include_directories(ChainsawMassacreTests PRIVATE game_shared)
+	if(MSVC)
+		target_compile_options(ChainsawMassacreTests PRIVATE /UNDEBUG)
+	endif()
+	add_test(NAME ChainsawMassacreTests COMMAND ChainsawMassacreTests)
 	add_executable(HudV6ToastLogicTests
 		tests/HudV6ToastLogicTests.cpp
 		cl_dll/hud_v6_toast_logic.cpp)

@@ -1,8 +1,8 @@
-// Source-controlled StillHunger game metadata.
+// Source-controlled HungerRedux game metadata.
 
 basedir		"valve"
-gamedir		"StillHunger"
-title		"They Still Hunger"
+gamedir		"HungerRedux"
+title		"They Hunger Redux"
 startmap		"thintro"
 trainmap		"they30"
 version		3
