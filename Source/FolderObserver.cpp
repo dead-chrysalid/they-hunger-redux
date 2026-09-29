@@ -95,33 +95,19 @@ void RTGL1::FolderObserver::RecheckFiles()
     }
 
 
+    decltype( prevAllFiles ) nextAllFiles;
+    nextAllFiles.reserve( curAllFiles.size() );
     for( const auto& cur : curAllFiles )
     {
-        bool foundInPrev = false;
-
-        for( const auto& prev : prevAllFiles )
-        {
-            // if file previously existed
-            if( cur.pathHash == prev.pathHash && cur.path == prev.path )
-            {
-                // if was changed
-                if( cur.lastWriteTime != prev.lastWriteTime )
-                {
-                    CallSubsbribers( &IFileDependency::OnFileChanged, cur.type, cur.path );
-                }
-
-                foundInPrev = true;
-                break;
-            }
-        }
-
-        // if new file
-        if( !foundInPrev )
+        // Match by full path (including hash collisions) in average constant time.
+        const auto prev = prevAllFiles.find( cur.path );
+        if( prev == prevAllFiles.end() || cur.lastWriteTime != prev->second )
         {
             CallSubsbribers( &IFileDependency::OnFileChanged, cur.type, cur.path );
         }
+        nextAllFiles.emplace( cur.path, cur.lastWriteTime );
     }
 
-    prevAllFiles = std::move( curAllFiles );
+    prevAllFiles = std::move( nextAllFiles );
     lastCheck    = Clock::now();
 }

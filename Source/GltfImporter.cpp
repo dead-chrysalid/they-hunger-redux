@@ -646,6 +646,11 @@ RTGL1::GltfImporter::GltfImporter( const std::filesystem::path& _gltfPath,
     , gltfFolder( _gltfPath.parent_path() )
     , oneGameUnitInMeters( _oneGameUnitInMeters )
 {
+    // An empty map during disconnect/transition intentionally clears the scene.
+    if( _gltfPath.empty() )
+    {
+        return;
+    }
     cgltf_result  r{ cgltf_result_success };
     cgltf_options options{};
     cgltf_data*   parsedData{ nullptr };

@@ -25,6 +25,10 @@
 
 #include <deque>
 #include <filesystem>
+#include <unordered_map>
+#include <chrono>
+#include <memory>
+#include <vector>
 
 namespace RTGL1
 {
@@ -69,7 +73,7 @@ private:
     std::vector< std::filesystem::path > foldersToCheck;
 
     Clock::time_point           lastCheck;
-    std::deque< DependentFile > prevAllFiles;
+    std::unordered_map< std::filesystem::path, Clock::time_point > prevAllFiles;
 
     std::vector< std::weak_ptr< IFileDependency > > subscribers;
 

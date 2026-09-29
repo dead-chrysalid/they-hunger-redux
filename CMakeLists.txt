@@ -302,6 +302,12 @@ endif()
 
 if (RG_WITH_EDITOR_TESTS)
     enable_testing()
+    add_executable(RtglFolderObserverTests Tests/FolderObserverTests.cpp Source/FolderObserver.cpp)
+    target_include_directories(RtglFolderObserverTests PRIVATE Source)
+    if (MSVC)
+        target_compile_options(RtglFolderObserverTests PRIVATE /UNDEBUG)
+    endif()
+    add_test(NAME RtglFolderObserverTests COMMAND RtglFolderObserverTests)
     add_executable(RtglLiveEditorPersistenceTests
         Tests/LiveEditorPersistenceTests.cpp
         Source/LiveEditorPersistence.cpp)

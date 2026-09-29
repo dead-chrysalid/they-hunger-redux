@@ -488,7 +488,8 @@ void RTGL1::SceneImportExport::CheckForNewScene( std::string_view    mapName,
 
         {
             auto staticScene = GltfImporter(
-                MakeGltfPath( GetImportMapName() ), MakeWorldTransform(), GetWorldScale() );
+                GetImportMapName().empty() ? std::filesystem::path{} : MakeGltfPath( GetImportMapName() ),
+                MakeWorldTransform(), GetWorldScale() );
 
             scene.NewScene( cmd, frameIndex, staticScene, textureManager, textureMeta );
         }
