@@ -49,6 +49,11 @@ public:
 
 	int m_LastHitGroup; // the last body region that took damage
 
+	BOOL m_fRagdoll;
+	float m_flRagdollTime;
+	Vector m_vecRagdollVelocity;
+	BOOL SupportsRagdoll( void );
+
 	MONSTERSTATE m_MonsterState;// monster's current state
 	MONSTERSTATE m_IdealMonsterState;// monster should change to this state
 

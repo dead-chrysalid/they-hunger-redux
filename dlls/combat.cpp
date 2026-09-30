@@ -31,6 +31,7 @@
 #include "player.h"
 #include "func_break.h"
 #include "game.h"
+#include "gamerules.h"
 #include "ballistic_bullet.h"
 #include "guide_progress.h"
 
@@ -611,6 +612,20 @@ Activity CBaseMonster::GetSmallFlinchActivity( void )
 }
 
 
+BOOL CBaseMonster::SupportsRagdoll( void )
+{
+	if( m_fRagdoll ) return TRUE;
+	if( sv_ragdolls.value == 0 || g_pGameRules->IsMultiplayer() || !( pev->flags & FL_MONSTER ) || IsPlayer() ) return FALSE;
+	if( pev->movetype != MOVETYPE_STEP && pev->movetype != MOVETYPE_WALK ) return FALSE;
+	// These actors have scripted destruction, explosions, or map-specific death logic.
+	if( FClassnameIs( pev, "monster_gargantua" ) || FClassnameIs( pev, "monster_bigmomma" ) ||
+		FClassnameIs( pev, "monster_th_boss" ) || FClassnameIs( pev, "monster_th_cyberfranklin" ) ||
+		FClassnameIs( pev, "monster_turret" ) || FClassnameIs( pev, "monster_miniturret" ) ||
+		FClassnameIs( pev, "monster_sentry" ) || FClassnameIs( pev, "monster_furniture" ) ||
+		FClassnameIs( pev, "monster_generic" ) || FClassnameIs( pev, "monster_gman" ) ) return FALSE;
+	return TRUE;
+}
+
 void CBaseMonster::BecomeDead( void )
 {
 	pev->takedamage = DAMAGE_YES;// don't let autoaim aim at corpses.
@@ -620,6 +635,15 @@ void CBaseMonster::BecomeDead( void )
 	pev->max_health = 5; // max_health now becomes a counter for how many blood decals the corpse can place.
 
 	// make the corpse fly away from the attack vector
+	if( m_fRagdoll )
+	{
+		// Gameplay death schedules, triggers and weapon drops still run. The
+		// client owns the corpse pose; its obsolete server hull must not block players.
+		pev->solid = SOLID_NOT;
+		pev->movetype = MOVETYPE_NONE;
+		pev->velocity = g_vecZero;
+		return;
+	}
 	pev->movetype = MOVETYPE_TOSS;
 	if (corpsephysics.value &&
 			// affect only dying monsters, not initially dead ones
@@ -721,6 +745,14 @@ void CBaseMonster::Killed( entvars_t *pevAttacker, int iGib )
 	}
 	else if( pev->flags & FL_MONSTER )
 	{
+		if( SupportsRagdoll() )
+		{
+			m_fRagdoll = TRUE;
+			m_flRagdollTime = gpGlobals->time;
+			const float strength = ( m_bitsDamageType & DMG_BLAST ) ? 260.0f : 105.0f;
+			m_vecRagdollVelocity = pev->velocity - g_vecAttackDir * strength;
+			m_vecRagdollVelocity.z += ( m_bitsDamageType & DMG_BLAST ) ? 100.0f : 20.0f;
+		}
 		SetTouch( NULL );
 		BecomeDead();
 	}
