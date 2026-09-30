@@ -125,6 +125,7 @@ int CBaseMonster::Restore( CRestore &restore )
 	if( !CBaseToggle::Restore( restore ) )
 		return 0;
 	int status = restore.ReadFields( "CBaseMonster", this, m_SaveData, ARRAYSIZE( m_SaveData ) );
+    m_fRagdollRestored = m_fRagdoll;
 
 	// We don't save/restore routes yet
 	RouteClear();

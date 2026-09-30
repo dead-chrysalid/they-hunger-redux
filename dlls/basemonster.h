@@ -50,6 +50,7 @@ public:
 	int m_LastHitGroup; // the last body region that took damage
 
 	BOOL m_fRagdoll;
+    BOOL m_fRagdollRestored; // transient: old-save fallback must not replay the lethal impulse
 	float m_flRagdollTime;
 	Vector m_vecRagdollVelocity;
 	BOOL SupportsRagdoll( void );

@@ -1350,7 +1350,7 @@ int AddToFullPack( struct entity_state_s *state, int e, edict_t *ent, edict_t *h
 	if( ragdollMonster && ragdollMonster->SupportsRagdoll() )
 	{
 		state->iuser4 = 19780; // paired with ref_gl/gl_ragdoll.c
-		state->iuser3 = ragdollCorpse ? 1 : 0;
+		state->iuser3 = ragdollCorpse ? (ragdollMonster->m_fRagdollRestored ? 2 : 1) : 0;
 		state->iuser2 = ragdollMonster->m_LastHitGroup;
 		state->fuser4 = ragdollMonster->m_flRagdollTime;
 		if( ragdollCorpse ) memcpy( state->vuser4, ragdollMonster->m_vecRagdollVelocity, 3 * sizeof(float) );

@@ -1474,6 +1474,18 @@ void CBaseMonster::TraceAttack( entvars_t *pevAttacker, float flDamage, Vector v
 //=========================================================
 void CBaseMonster::TraceAttack( entvars_t *pevAttacker, float flDamage, Vector vecDir, TraceResult *ptr, int bitsDamageType )
 {
+    if (m_fRagdoll && !g_pGameRules->IsMultiplayer()) {
+        // The engine traces actual moved corpse colliders. Apply a local visual
+        // impulse without re-running death/headless logic or destroying the body.
+        const float strength = Q_min(400.0f,Q_max(35.0f,flDamage*3.0f));
+        const Vector kick = vecDir.Normalize()*strength;
+        char command[256];
+        snprintf(command,sizeof(command),"ragdoll_impulse %d %.3f %.3f %.3f %.3f %.3f %.3f\n",
+            entindex(),ptr->vecEndPos.x,ptr->vecEndPos.y,ptr->vecEndPos.z,kick.x,kick.y,kick.z);
+        SERVER_COMMAND(command);
+        if (BloodColor()!=DONT_BLEED) SpawnBlood(ptr->vecEndPos,BloodColor(),Q_min(flDamage,30.0f));
+        return;
+    }
 	if( pev->takedamage )
 	{
 		CBasePlayer *attackingPlayer = NULL;
