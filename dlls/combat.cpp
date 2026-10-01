@@ -615,7 +615,7 @@ Activity CBaseMonster::GetSmallFlinchActivity( void )
 BOOL CBaseMonster::SupportsRagdoll( void )
 {
 	if( m_fRagdoll ) return TRUE;
-	if( sv_ragdolls.value == 0 || g_pGameRules->IsMultiplayer() || !( pev->flags & FL_MONSTER ) || IsPlayer() ) return FALSE;
+	if( sv_ragdolls->value == 0 || g_pGameRules->IsMultiplayer() || !( pev->flags & FL_MONSTER ) || IsPlayer() ) return FALSE;
 	if( pev->movetype != MOVETYPE_STEP && pev->movetype != MOVETYPE_WALK ) return FALSE;
 	// These actors have scripted destruction, explosions, or map-specific death logic.
 	if( FClassnameIs( pev, "monster_gargantua" ) || FClassnameIs( pev, "monster_bigmomma" ) ||

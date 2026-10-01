@@ -501,6 +501,28 @@ void ClientCommand( edict_t *pEntity )
 			GetClassPtr( (CBasePlayer *)pev )->GiveNamedItem( STRING( iszItem ) );
 		}
 	}
+	else if( FStrEq( pcmd, "ragdoll_testsettings" ) )
+	{
+		if( g_enable_cheats->value == 0 || g_pGameRules->IsMultiplayer() ) return;
+		// Exercise the real engine cvar and the gameplay eligibility check,
+		// including title-menu ownership of the setting before DLL loading.
+		entvars_t vars = {};
+		vars.classname = ALLOC_STRING("monster_zombie");
+		vars.flags = FL_MONSTER;
+		vars.movetype = MOVETYPE_STEP;
+		CBaseMonster probe;
+		probe.pev = &vars;
+		probe.m_fRagdoll = FALSE;
+		const float previous = CVAR_GET_FLOAT("sv_ragdolls");
+		CVAR_SET_FLOAT("sv_ragdolls", 0);
+		const BOOL disabled = !probe.SupportsRagdoll();
+		CVAR_SET_FLOAT("sv_ragdolls", 1);
+		const BOOL enabled = probe.SupportsRagdoll();
+		const BOOL shared = sv_ragdolls == CVAR_GET_POINTER("sv_ragdolls");
+		CVAR_SET_FLOAT("sv_ragdolls", previous);
+		ALERT(at_console, "Ragdoll settings check: %s (shared %d, off %d, on %d)\n",
+			shared && disabled && enabled ? "PASS" : "FAIL", shared, disabled, enabled);
+	}
 	else if( FStrEq( pcmd, "ragdoll_spawn" ) )
 	{
 		if( g_enable_cheats->value == 0 || g_pGameRules->IsMultiplayer() ) return;

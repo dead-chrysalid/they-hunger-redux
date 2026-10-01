@@ -40,7 +40,8 @@ cvar_t satchelfix	= { "satchelfix", "1", FCVAR_SERVER };
 cvar_t explosionfix	= { "explosionfix", "0", FCVAR_SERVER };
 cvar_t monsteryawspeedfix	= { "monsteryawspeedfix", "1", FCVAR_SERVER };
 cvar_t corpsephysics = { "corpsephysics", "0", FCVAR_SERVER };
-cvar_t sv_ragdolls = { "sv_ragdolls", "1", FCVAR_SERVER | FCVAR_ARCHIVE };
+static cvar_t sv_ragdolls_storage = { "sv_ragdolls", "1", FCVAR_SERVER | FCVAR_ARCHIVE };
+cvar_t *sv_ragdolls = &sv_ragdolls_storage;
 cvar_t sv_ignore_monster_fade_corpse = { "sv_ignore_monster_fade_corpse", "0", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t killfx_human_head_gibs = { "killfx_human_head_gibs", "0", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_zork_heart_expose_fraction = { "sv_zork_heart_expose_fraction", "0.90", FCVAR_SERVER | FCVAR_ARCHIVE };
@@ -576,7 +577,10 @@ void GameDLLInit( void )
 	CVAR_REGISTER( &explosionfix );
 	CVAR_REGISTER( &monsteryawspeedfix );
 	CVAR_REGISTER( &corpsephysics );
-	CVAR_REGISTER( &sv_ragdolls );
+	if( cvar_t *existing = CVAR_GET_POINTER( sv_ragdolls_storage.name ))
+		sv_ragdolls = existing;
+	else
+		CVAR_REGISTER( &sv_ragdolls_storage );
 	CVAR_REGISTER( &sv_ignore_monster_fade_corpse );
 	CVAR_REGISTER( &killfx_human_head_gibs );
 	CVAR_REGISTER( &sv_zork_heart_expose_fraction );
