@@ -470,6 +470,34 @@ called each time a player uses a "cmd" command
 extern cvar_t *g_enable_cheats;
 
 // Use CMD_ARGV,  CMD_ARGV, and CMD_ARGC to get pointers the character string command.
+static BOOL ragdollCheckPending = FALSE;
+static BOOL ragdollCheckScript = FALSE;
+void Ragdoll_QueueSettingsCheck( void )
+{
+	ragdollCheckPending = TRUE;
+	ragdollCheckScript = FStrEq( CMD_ARGV(1), "script" );
+}
+static void Ragdoll_TestSettings( void )
+{
+	if( g_enable_cheats->value == 0 || !g_pGameRules || g_pGameRules->IsMultiplayer() ) return;
+	entvars_t vars = {};
+		vars.classname = ALLOC_STRING("monster_zombie");
+		vars.flags = FL_MONSTER;
+		vars.movetype = MOVETYPE_STEP;
+		CBaseMonster probe;
+		probe.pev = &vars;
+		probe.m_fRagdoll = FALSE;
+		const float previous = CVAR_GET_FLOAT("sv_ragdolls");
+		CVAR_SET_FLOAT("sv_ragdolls", 0);
+		const BOOL disabled = !probe.SupportsRagdoll();
+		CVAR_SET_FLOAT("sv_ragdolls", 1);
+		const BOOL enabled = probe.SupportsRagdoll();
+		const BOOL shared = sv_ragdolls == CVAR_GET_POINTER("sv_ragdolls");
+		CVAR_SET_FLOAT("sv_ragdolls", previous);
+		ALERT(at_console, "Ragdoll settings check: %s (shared %d, off %d, on %d)\n",
+			shared && disabled && enabled ? "PASS" : "FAIL", shared, disabled, enabled);
+}
+
 void ClientCommand( edict_t *pEntity )
 {
 	const char *pcmd = CMD_ARGV( 0 );
@@ -500,6 +528,10 @@ void ClientCommand( edict_t *pEntity )
 			int iszItem = ALLOC_STRING( CMD_ARGV( 1 ) );	// Make a copy of the classname
 			GetClassPtr( (CBasePlayer *)pev )->GiveNamedItem( STRING( iszItem ) );
 		}
+	}
+	else if( FStrEq( pcmd, "ragdoll_testsettings" ) )
+	{
+		Ragdoll_TestSettings();
 	}
 	else if( FStrEq( pcmd, "ragdoll_spawn" ) )
 	{
@@ -901,6 +933,14 @@ void StartFrame( void )
 	static EditorPlayerState editorState = {};
 
 	CBasePlayer *editorPlayer = (CBasePlayer *)UTIL_PlayerByIndex( 1 );
+	if( ragdollCheckPending && editorPlayer && editorPlayer->IsAlive() && gpGlobals->time > 3 )
+	{
+		ragdollCheckPending = FALSE;
+		Ragdoll_TestSettings();
+		if( ragdollCheckScript && g_enable_cheats->value != 0 )
+			SERVER_COMMAND("exec ragdoll-settings-check.cfg\n");
+		ragdollCheckScript = FALSE;
+	}
 	const bool editorActive = editorPlayer && CVAR_GET_FLOAT( "rt_editor_active" ) > 0.5f;
 	if( editorActive )
 	{

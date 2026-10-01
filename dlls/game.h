@@ -17,6 +17,7 @@
 #define GAME_H
 
 extern void GameDLLInit( void );
+extern void Ragdoll_QueueSettingsCheck( void );
 
 extern cvar_t displaysoundlist;
 
@@ -33,7 +34,7 @@ extern cvar_t satchelfix;
 extern cvar_t explosionfix;
 extern cvar_t monsteryawspeedfix;
 extern cvar_t corpsephysics;
-extern cvar_t sv_ragdolls;
+extern cvar_t *sv_ragdolls;
 extern cvar_t sv_ignore_monster_fade_corpse;
 extern cvar_t killfx_human_head_gibs;
 extern cvar_t sv_zork_heart_expose_fraction;
