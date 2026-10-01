@@ -589,7 +589,7 @@ public:
 	void Draw() override;
 private:
 	void _Init() override;
-	CSourceCheckBox m_crosshair, m_hitMarkers, m_physicalBullets, m_ignoreCorpseFade, m_outlines;
+	CSourceCheckBox m_crosshair, m_hitMarkers, m_physicalBullets, m_ignoreCorpseFade, m_ragdolls, m_outlines;
 	CSourceSlider m_outlineSliders[6];
 };
 
@@ -621,15 +621,16 @@ void CSourceModSettingsWindow::_Init()
 {
 	Configure( "MOD SETTINGS", 1080, 690 );
 	AddChrome();
-	CSourceCheckBox *checks[] = { &m_crosshair, &m_hitMarkers, &m_physicalBullets, &m_ignoreCorpseFade, &m_outlines };
-	const char *names[] = { "CROSSHAIR", "HIT MARKERS", "PHYSICAL BULLETS (EXPERIMENTAL)", "IGNORE CORPSE FADE", "ENABLE OUTLINES" };
-	const char *cvars[] = { "crosshair", "hit_markers", "sv_physical_bullets", "sv_ignore_monster_fade_corpse", "rt_interact_outline_enabled" };
-	const int x[] = { 38, 38, 38, 38, 565 };
-	const int y[] = { 125, 180, 309, 364, 125 };
-	for( int i = 0; i < 5; ++i )
+	CSourceCheckBox *checks[] = { &m_crosshair, &m_hitMarkers, &m_physicalBullets, &m_ignoreCorpseFade, &m_ragdolls, &m_outlines };
+	const char *names[] = { "CROSSHAIR", "HIT MARKERS", "PHYSICAL BULLETS (EXPERIMENTAL)", "IGNORE CORPSE FADE", "ENEMY RAGDOLLS", "ENABLE OUTLINES" };
+	const char *cvars[] = { "crosshair", "hit_markers", "sv_physical_bullets", "sv_ignore_monster_fade_corpse", "sv_ragdolls", "rt_interact_outline_enabled" };
+	const int x[] = { 38, 38, 38, 38, 38, 565 };
+	const int y[] = { 125, 180, 309, 364, 419, 125 };
+	for( int i = 0; i < 6; ++i )
 	{
 		checks[i]->SetNameAndStatus( names[i], i == 2 ? "Experimental projectile simulation; hitscan is the default" :
-			i == 3 ? "Keep monster corpses that maps normally fade out" : "" );
+			i == 3 ? "Keep monster corpses that maps normally fade out" :
+			i == 4 ? "Enable physics for new enemy deaths; existing corpses keep their behavior" : "" );
 		checks[i]->LinkCvar( cvars[i] );
 		checks[i]->SetCoord( x[i], y[i] );
 		AddItem( *checks[i] );
