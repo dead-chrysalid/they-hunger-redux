@@ -63,6 +63,9 @@ TYPEDESCRIPTION	CBaseMonster::m_SaveData[] =
 	DEFINE_FIELD( CBaseMonster, m_Activity, FIELD_INTEGER ),
 	DEFINE_FIELD( CBaseMonster, m_IdealActivity, FIELD_INTEGER ),
 	DEFINE_FIELD( CBaseMonster, m_LastHitGroup, FIELD_INTEGER ),
+	DEFINE_FIELD( CBaseMonster, m_fRagdoll, FIELD_BOOLEAN ),
+	DEFINE_FIELD( CBaseMonster, m_flRagdollTime, FIELD_TIME ),
+	DEFINE_FIELD( CBaseMonster, m_vecRagdollVelocity, FIELD_VECTOR ),
 	DEFINE_FIELD( CBaseMonster, m_MonsterState, FIELD_INTEGER ),
 	DEFINE_FIELD( CBaseMonster, m_IdealMonsterState, FIELD_INTEGER ),
 	DEFINE_FIELD( CBaseMonster, m_iTaskStatus, FIELD_INTEGER ),
@@ -122,6 +125,7 @@ int CBaseMonster::Restore( CRestore &restore )
 	if( !CBaseToggle::Restore( restore ) )
 		return 0;
 	int status = restore.ReadFields( "CBaseMonster", this, m_SaveData, ARRAYSIZE( m_SaveData ) );
+    m_fRagdollRestored = m_fRagdoll;
 
 	// We don't save/restore routes yet
 	RouteClear();

@@ -501,6 +501,55 @@ void ClientCommand( edict_t *pEntity )
 			GetClassPtr( (CBasePlayer *)pev )->GiveNamedItem( STRING( iszItem ) );
 		}
 	}
+	else if( FStrEq( pcmd, "ragdoll_spawn" ) )
+	{
+		if( g_enable_cheats->value == 0 || g_pGameRules->IsMultiplayer() ) return;
+		const char *classname = CMD_ARGV( 1 );
+		const char *classes[] = { "monster_zombie", "monster_zombie_fresh", "monster_human_grunt",
+			"monster_alien_grunt", "monster_alien_slave", "monster_vortigaunt", "monster_human_assassin",
+			"monster_houndeye", "monster_bullchicken", "monster_headcrab", "monster_babycrab",
+			"monster_barney", "monster_scientist", "monster_th_chicken", "monster_th_zombiebull",
+			"monster_th_babykelly", "monster_th_megasquid" };
+		BOOL allowed = FALSE;
+		for( unsigned i = 0; i < ARRAYSIZE(classes); ++i ) if( FStrEq(classname, classes[i]) ) allowed = TRUE;
+		if( !allowed )
+		{
+			ClientPrint( pev, HUD_PRINTCONSOLE, "Usage: ragdoll_spawn <walking monster classname> (e.g. monster_zombie)\n" );
+			return;
+		}
+		UTIL_MakeVectors( Vector(0, pev->v_angle.y, 0) );
+		const Vector start = pev->origin + pev->view_ofs;
+		TraceResult tr;
+		UTIL_TraceLine( start, start + gpGlobals->v_forward * 160, ignore_monsters, pEntity, &tr );
+		if( tr.flFraction < 0.75f ) { ClientPrint(pev, HUD_PRINTCONSOLE, "Ragdoll spawn: face an open area.\n"); return; }
+		const Vector above = tr.vecEndPos;
+		UTIL_TraceLine( above, above - Vector(0,0,256), ignore_monsters, pEntity, &tr );
+		if( tr.flFraction == 1 || tr.fStartSolid ) { ClientPrint(pev, HUD_PRINTCONSOLE, "Ragdoll spawn: no clear floor.\n"); return; }
+		const Vector origin = tr.vecEndPos + Vector(0,0,2);
+		UTIL_TraceHull( origin + Vector(0,0,36), origin + Vector(0,0,36), dont_ignore_monsters, human_hull, pEntity, &tr );
+		if( tr.fStartSolid || tr.fAllSolid ) { ClientPrint(pev, HUD_PRINTCONSOLE, "Ragdoll spawn: space is occupied.\n"); return; }
+		UTIL_PrecacheOther( classname );
+		CBaseEntity *monster = CBaseEntity::Create( classname, origin, Vector(0,pev->v_angle.y+180,0), NULL );
+		if( monster )
+		{
+			monster->pev->targetname = ALLOC_STRING("__ragdoll_test_spawn");
+			ALERT(at_console, "Ragdoll test spawned %s entity %d\n", classname, monster->entindex());
+		}
+	}
+	else if( FStrEq( pcmd, "ragdoll_testkill" ) )
+	{
+		if( g_enable_cheats->value == 0 || g_pGameRules->IsMultiplayer() ) return;
+		CBaseEntity *target = NULL;
+		while( (target = UTIL_FindEntityByTargetname(target, "__ragdoll_test_spawn")) != NULL )
+		{
+			CBaseMonster *monster = target->MyMonsterPointer();
+			if( monster && monster->IsAlive() )
+			{
+				monster->TakeDamage(pev, pev, 10000, DMG_BULLET | DMG_NEVERGIB);
+				ALERT(at_console, "Ragdoll test killed entity %d; ragdoll %d\n", monster->entindex(), monster->m_fRagdoll);
+			}
+		}
+	}
 	else if( FStrEq( pcmd, "th_give_startitems" ) )
 	{
 		if( !g_pGameRules->IsMultiplayer() || g_enable_cheats->value != 0 )
@@ -1197,9 +1246,12 @@ int AddToFullPack( struct entity_state_s *state, int e, edict_t *ent, edict_t *h
 {
 	int i;
 	CBaseEntity *Entity;
+	CBaseEntity *ragdollEntity = CBaseEntity::Instance( ent );
+	CBaseMonster *ragdollMonster = ragdollEntity ? ragdollEntity->MyMonsterPointer() : NULL;
+	const BOOL ragdollCorpse = ragdollMonster && ragdollMonster->m_fRagdoll;
 
 	// don't send if flagged for NODRAW and it's not the host getting the message
-	if( ( ent->v.effects & EF_NODRAW ) && ( ent != host ) )
+	if( ( ent->v.effects & EF_NODRAW ) && ( ent != host ) && !ragdollCorpse )
 		return 0;
 
 	// Ignore ents without valid / visible models
@@ -1214,7 +1266,7 @@ int AddToFullPack( struct entity_state_s *state, int e, edict_t *ent, edict_t *h
 
 	// Ignore if not the host and not touching a PVS/PAS leaf
 	// If pSet is NULL, then the test will always succeed and the entity will be added to the update
-	if( ent != host )
+	if( ent != host && !ragdollCorpse )
 	{
 		if( !ENGINE_CHECK_VISIBILITY( (const struct edict_s *)ent, pSet ) )
 		{
@@ -1291,6 +1343,18 @@ int AddToFullPack( struct entity_state_s *state, int e, edict_t *ent, edict_t *h
 	state->starttime = ent->v.starttime;
 
 	state->modelindex = ent->v.modelindex;
+
+	// Local single-player death metadata, using existing API-10 fields. Corpse
+	// snapshots remain visible across PVS boundaries because physics can move
+	// the mesh away from its server origin, and hidden/gibbed snapshots retire it.
+	if( ragdollMonster && ragdollMonster->SupportsRagdoll() )
+	{
+		state->iuser4 = 19780; // paired with ref_gl/gl_ragdoll.c
+		state->iuser3 = ragdollCorpse ? (ragdollMonster->m_fRagdollRestored ? 2 : 1) : 0;
+		state->iuser2 = ragdollMonster->m_LastHitGroup;
+		state->fuser4 = ragdollMonster->m_flRagdollTime;
+		if( ragdollCorpse ) memcpy( state->vuser4, ragdollMonster->m_vecRagdollVelocity, 3 * sizeof(float) );
+	}
 
 	state->frame = ent->v.frame;
 
