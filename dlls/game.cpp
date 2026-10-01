@@ -546,6 +546,7 @@ extern void WeaponSpreadRegisterServerCvars( void );
 // This gets called one time when the game is initialied
 void GameDLLInit( void )
 {
+	g_engfuncs.pfnAddServerCommand("ragdoll_checksettings", Ragdoll_QueueSettingsCheck);
 	g_psv_gravity = CVAR_GET_POINTER( "sv_gravity" );
 	g_psv_aim = CVAR_GET_POINTER( "sv_aim" );
 	g_psv_allow_autoaim = CVAR_GET_POINTER( "sv_allow_autoaim" );

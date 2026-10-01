@@ -17,6 +17,7 @@
 #define GAME_H
 
 extern void GameDLLInit( void );
+extern void Ragdoll_QueueSettingsCheck( void );
 
 extern cvar_t displaysoundlist;
 
