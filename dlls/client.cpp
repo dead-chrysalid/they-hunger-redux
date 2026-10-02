@@ -521,6 +521,23 @@ void ClientCommand( edict_t *pEntity )
 	{
 		GetClassPtr( (CBasePlayer *)pev )->ForceClientDllUpdate(); 
 	}
+    else if(FStrEq(pcmd,"dismemberment_cop"))
+    {
+        if(g_enable_cheats->value!=0 && !g_pGameRules->IsMultiplayer()) {
+            Vector forward,right,up;UTIL_MakeVectorsPrivate(pev->v_angle,forward,right,up);
+            TraceResult floor,space,sight;
+            const Vector eye=pev->origin+pev->view_ofs;
+            UTIL_TraceLine(eye,eye+forward*128,ignore_monsters,ENT(pev),&sight);
+            const Vector target=sight.vecEndPos;
+            UTIL_TraceLine(target+Vector(0,0,32),target-Vector(0,0,256),dont_ignore_monsters,ENT(pev),&floor);
+            const Vector foot=floor.vecEndPos+Vector(0,0,1);
+            const Vector center=foot+Vector(0,0,36);
+            UTIL_TraceHull(center,center,dont_ignore_monsters,human_hull,ENT(pev),&space);
+            if(floor.flFraction<1 && floor.vecPlaneNormal.z>0.7f && !space.fStartSolid && !space.fAllSolid)
+                CBaseEntity::Create("monster_dismemberment_cop",foot,Vector(0,pev->v_angle.y+180,0),NULL);
+            else ClientPrint(pev,HUD_PRINTCONSOLE,"Aim at clear floor nearby to spawn the dismemberment cop.\n");
+        }
+    }
 	else if( FStrEq(pcmd, "give" ) )
 	{
 		if( g_enable_cheats->value != 0 )

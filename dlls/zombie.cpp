@@ -23,6 +23,12 @@
 #include	"cbase.h"
 #include	"monsters.h"
 #include	"schedule.h"
+#include "studio.h"
+#include "gamerules.h"
+#include "func_break.h"
+
+static const char *COP_PILOT_MODEL="models/characters/enemies/dismemberment_cop_pilot.mdl";
+static const char *COP_ARM_MODEL="models/characters/enemies/dismemberment_cop_left_arm.mdl";
 
 //
 // Spawn Flags
@@ -75,11 +81,124 @@ public:
 	void TraceAttack( entvars_t *pevAttacker, float flDamage, Vector vecDir, TraceResult *ptr, int bitsDamageType );
 	int TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, float flDamage, int bitsDamageType );
 	void Killed( entvars_t *pevAttacker, int iGib );
+	void DetachPilotArm( const Vector &direction );
+	BOOL m_fPilotTrace = FALSE;
+	Vector m_vecPilotDirection;
 
 	void RunAI();
 };
 
 LINK_ENTITY_TO_CLASS( monster_zombie, CZombie )
+
+// Simple named actor for manual proof-of-concept testing on an ordinary map.
+class CDismembermentCop : public CZombie
+{
+public:
+    void Spawn() {
+        pev->model=MAKE_STRING(COP_PILOT_MODEL); pev->body=0;
+        if(!pev->health) pev->health=20;
+        CZombie::Spawn();
+    }
+    void Precache() {
+        pev->model=MAKE_STRING(COP_PILOT_MODEL);
+        CZombie::Precache();
+    }
+};
+LINK_ENTITY_TO_CLASS( monster_dismemberment_cop, CDismembermentCop )
+
+static BOOL IsPilotCop(const entvars_t *pev) {
+    return pev->model && FStrEq(STRING(pev->model),COP_PILOT_MODEL);
+}
+
+class CDetachedCopArm : public CGib {
+public:
+    void EXPORT UpdateHull() {
+        studiohdr_t *h=(studiohdr_t *)GET_MODEL_PTR(edict());
+        if(!h || !h->numseq) { UTIL_Remove(this);return; }
+        mstudioseqdesc_t *seq=(mstudioseqdesc_t *)((byte *)h+h->seqindex);
+        Vector forward,right,up,mins(9999,9999,9999),maxs(-9999,-9999,-9999);
+        // Studio models retain GoldSrc's inverted entity pitch convention.
+        Vector renderAngles=pev->angles;renderAngles.x=-renderAngles.x;
+        UTIL_MakeVectorsPrivate(renderAngles,forward,right,up);
+        for(int corner=0;corner<8;++corner) {
+            Vector p;
+            for(int axis=0;axis<3;++axis) p[axis]=(corner & (1<<axis))?seq->bbmax[axis]:seq->bbmin[axis];
+            const Vector world=forward*p.x-right*p.y+up*p.z;
+            for(int axis=0;axis<3;++axis) { mins[axis]=Q_min(mins[axis],world[axis]);maxs[axis]=Q_max(maxs[axis],world[axis]); }
+        }
+        UTIL_SetSize(pev,mins,maxs);
+        if(!IsInWorld()) { UTIL_Remove(this);return; }
+        if(pev->velocity==g_vecZero) { SetThink(&CGib::WaitTillLand);CGib::WaitTillLand(); }
+        else { SetThink(&CDetachedCopArm::UpdateHull);pev->nextthink=gpGlobals->time+0.05f; }
+    }
+    void EXPORT ArmTouch(CBaseEntity *other) {
+        if(pev->flags & FL_ONGROUND) { pev->velocity=pev->velocity*0.9f;pev->avelocity=g_vecZero; }
+        else CGib::BounceGibTouch(other);
+    }
+};
+
+// Map the asset's shoulder pivot through the actual upper-arm pose. A corpse's
+// GetBonePosition is supplied by local renderer physics rather than its old origin.
+static BOOL PilotArmTransform(CZombie *cop,Vector &position,Vector &angles) {
+    studiohdr_t *h=(studiohdr_t *)GET_MODEL_PTR(cop->edict());
+    if(!h || h->numbones<1 || h->numbones>MAXSTUDIOBONES) return FALSE;
+    mstudiobone_t *bones=(mstudiobone_t *)((byte *)h+h->boneindex);
+    float rest[MAXSTUDIOBONES][3][4]; int arm=-1;
+    for(int i=0;i<h->numbones;++i) {
+        const float *a=bones[i].value;
+        const float sx=sin(a[3]),cx=cos(a[3]),sy=sin(a[4]),cy=cos(a[4]),sz=sin(a[5]),cz=cos(a[5]);
+        float local[3][4]={{cz*cy,cz*sy*sx-sz*cx,cz*sy*cx+sz*sx,a[0]},
+            {sz*cy,sz*sy*sx+cz*cx,sz*sy*cx-cz*sx,a[1]},{-sy,cy*sx,cy*cx,a[2]}};
+        if(bones[i].parent>=i || bones[i].parent < -1) return FALSE;
+        for(int r=0;r<3;++r) for(int c=0;c<4;++c) {
+            rest[i][r][c]=local[r][c];
+            if(bones[i].parent>=0) {
+                rest[i][r][c]=c==3?rest[bones[i].parent][r][3]:0;
+                for(int k=0;k<3;++k) rest[i][r][c]+=rest[bones[i].parent][r][k]*local[k][c];
+            }
+        }
+        if(FStrEq(bones[i].name,"Bip01 L Arm1")) arm=i;
+    }
+    if(arm<0) return FALSE;
+    Vector liveOrigin,liveAngles,f,r,u;
+    cop->GetBonePosition(arm,liveOrigin,liveAngles);
+    UTIL_MakeVectorsPrivate(liveAngles,f,r,u);
+    float world[3][3],rotation[3][3];
+    for(int row=0;row<3;++row) { world[row][0]=f[row];world[row][1]=-r[row];world[row][2]=u[row]; }
+    for(int row=0;row<3;++row) for(int c=0;c<3;++c) {
+        rotation[row][c]=0;
+        for(int k=0;k<3;++k) rotation[row][c]+=world[row][k]*rest[arm][c][k];
+    }
+    const Vector pivot(8.322648f,-4.758066f,49.893234f);
+    const Vector offset=pivot-Vector(rest[arm][0][3],rest[arm][1][3],rest[arm][2][3]);
+    position=liveOrigin;
+    for(int row=0;row<3;++row) for(int k=0;k<3;++k) position[row]+=rotation[row][k]*offset[k];
+    const float degrees=180.0f/3.14159265358979323846f;
+    const float horizontal=sqrt(rotation[0][0]*rotation[0][0]+rotation[1][0]*rotation[1][0]);
+    angles.x=-atan2(-rotation[2][0],horizontal)*degrees;
+    angles.y=atan2(rotation[1][0],rotation[0][0])*degrees;
+    angles.z=atan2(rotation[2][1],rotation[2][2])*degrees;
+    return TRUE;
+}
+
+void CZombie::DetachPilotArm(const Vector &direction) {
+    if(!IsPilotCop(pev) || pev->body!=0 || g_pGameRules->IsMultiplayer()) return;
+    Vector position,angles;
+    if(!PilotArmTransform(this,position,angles)) return;
+    CDetachedCopArm *arm=GetClassPtr((CDetachedCopArm *)NULL);
+    arm->Spawn(COP_ARM_MODEL);
+    UTIL_SetOrigin(arm->pev,position); arm->pev->angles=angles;
+    arm->pev->velocity=pev->velocity+direction.Normalize()*180+Vector(0,0,110);
+    arm->pev->avelocity=Vector(RANDOM_FLOAT(-160,160),RANDOM_FLOAT(-160,160),RANDOM_FLOAT(-160,160));
+    arm->m_bloodColor=m_bloodColor;arm->m_material=matFlesh;arm->LimitVelocity();
+    arm->SetTouch(&CDetachedCopArm::ArmTouch);arm->UpdateHull();
+    SetBodygroup(1,1);
+    UTIL_BloodDrips(position,direction.Normalize(),m_bloodColor,80);
+    if(m_fRagdoll) {
+        char command[64];snprintf(command,sizeof(command),"ragdoll_remove_arm %d\n",entindex());SERVER_COMMAND(command);
+    }
+    ALERT(at_console,"Dismemberment cop %d: left arm detached (%s)\n",entindex(),m_fRagdoll?"corpse hit":"lethal hit");
+}
 
 class CFreshZombie : public CZombie
 {
@@ -171,7 +290,9 @@ int CZombie::TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, float 
 	// HACK HACK -- until we fix this.
 	if( IsAlive() )
 		PainSound();
-	return CBaseMonster::TakeDamage( pevInflictor, pevAttacker, flDamage, bitsDamageType );
+    const int result=CBaseMonster::TakeDamage( pevInflictor, pevAttacker, flDamage, bitsDamageType );
+    m_fPilotTrace=FALSE;
+    return result;
 }
 
 static BOOL ZombieIsHeadless( const entvars_t *pev )
@@ -208,6 +329,12 @@ static BOOL ZombieIsHeadless( const entvars_t *pev )
 
 void CZombie::TraceAttack( entvars_t *pevAttacker, float flDamage, Vector vecDir, TraceResult *ptr, int bitsDamageType )
 {
+    if(IsPilotCop(pev)) {
+        if(m_fRagdoll && ptr->iHitgroup==HITGROUP_LEFTARM && flDamage>0 &&
+            (bitsDamageType & (DMG_BULLET|DMG_SLASH|DMG_CLUB))) DetachPilotArm(vecDir);
+        if(pev->body==1 && ptr->iHitgroup==HITGROUP_LEFTARM) ptr->iHitgroup=HITGROUP_GENERIC;
+        if(IsAlive()) { m_fPilotTrace=TRUE;m_vecPilotDirection=vecDir; }
+    }
 	if( ptr->iHitgroup == HITGROUP_HEAD && ZombieIsHeadless( pev ) )
 		ptr->iHitgroup = HITGROUP_GENERIC;
 
@@ -233,6 +360,12 @@ static int ZombieHeadlessBody( int body )
 
 void CZombie::Killed( entvars_t *pevAttacker, int iGib )
 {
+    if(IsPilotCop(pev) && !g_pGameRules->IsMultiplayer()) {
+        if(!HasMemory(bits_MEMORY_KILLED) && m_fPilotTrace && m_LastHitGroup==HITGROUP_LEFTARM)
+            DetachPilotArm(m_vecPilotDirection);
+        // Keep the proof-of-concept corpse available for subsequent limb hits.
+        iGib=GIB_NEVER;
+    }
 	const BOOL headshotByPlayer = !HasMemory( bits_MEMORY_KILLED ) && !ZombieIsHeadless( pev ) &&
 		m_LastHitGroup == HITGROUP_HEAD &&
 		pevAttacker && ( pevAttacker->flags & FL_CLIENT );
@@ -465,6 +598,9 @@ void CZombie::Spawn()
 	}
 
 	SET_MODEL( ENT( pev ), STRING( pev->model ) );
+    if(FStrEq(STRING(pev->model),"models/characters/enemies/zombie.mdl") && pev->body==4 && !g_pGameRules->IsMultiplayer()) {
+        SET_MODEL(ENT(pev),COP_PILOT_MODEL);pev->body=0;
+    }
 	UTIL_SetSize( pev, VEC_HUMAN_HULL_MIN, VEC_HUMAN_HULL_MAX );
 
 	pev->solid		= SOLID_SLIDEBOX;
@@ -507,6 +643,10 @@ void CZombie::Precache()
 
 	// Mapper can customize zombie's models and sounds
 	PRECACHE_MODEL( modelName );
+    if(FStrEq(modelName,"models/characters/enemies/zombie.mdl") || FStrEq(modelName,COP_PILOT_MODEL)) {
+        PRECACHE_MODEL(COP_PILOT_MODEL);PRECACHE_MODEL(COP_ARM_MODEL);
+        CBreakable::MaterialSoundPrecache(matFlesh);
+    }
 	if( FStrEq( modelName, "models/characters/enemies/zombie.mdl" ) )
 		PRECACHE_MODEL( "models/characters/enemies/zombie_headless.mdl" );
     else if( FStrEq( modelName, "models/characters/enemies/nursezombie.mdl" ) )
