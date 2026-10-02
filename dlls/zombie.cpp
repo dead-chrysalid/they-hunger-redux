@@ -203,10 +203,19 @@ public:
         const Vector normal=m_detached?Vector(-0.246f,-0.415f,0.876f).Normalize():Vector(1,0,0);
         Vector position,angles,outward;
         if(PilotPointTransform(target,m_detached?"Bip01 L Arm1":"Bip01 L Arm",point,normal,position,angles,outward)) {
-            position=position+outward*0.4f;
+            position=position+outward*0.4f+Vector(0,0,1);
+            if(UTIL_PointContents(position)==CONTENTS_SOLID) {
+                TraceResult floor;
+                UTIL_TraceLine(position+Vector(0,0,8),position,ignore_monsters,NULL,&floor);
+                if(!floor.fStartSolid && floor.flFraction<1 && floor.vecPlaneNormal.z>0.5f)
+                    position=floor.vecEndPos+Vector(0,0,1);
+            }
             if(UTIL_PointContents(position)!=CONTENTS_SOLID) {
-                static const int pressure[]={48,40,30,21,12};
-                UTIL_BloodStream(position,outward,BLOOD_COLOR_RED,pressure[m_pulse]);
+                // Keep a little cut-direction bias, but fountain above a prone
+                // corpse instead of sending the stream straight into its floor.
+                const Vector jet=Vector(outward.x*0.65f,outward.y*0.65f,1.1f+Q_max(0.0f,outward.z)*0.25f).Normalize();
+                static const int pressure[]={220,195,165,130,90};
+                UTIL_BloodStream(position,jet,BLOOD_COLOR_RED,pressure[m_pulse]);
             }
         }
         static const float interval[]={0.4f,0.55f,0.7f,0.9f,0.1f};
