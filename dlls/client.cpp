@@ -1306,6 +1306,7 @@ int AddToFullPack( struct entity_state_s *state, int e, edict_t *ent, edict_t *h
 	CBaseEntity *ragdollEntity = CBaseEntity::Instance( ent );
 	CBaseMonster *ragdollMonster = ragdollEntity ? ragdollEntity->MyMonsterPointer() : NULL;
 	const BOOL ragdollCorpse = ragdollMonster && ragdollMonster->m_fRagdoll;
+    const BOOL physicsProp = ent->v.iuser4==19781 && !g_pGameRules->IsMultiplayer();
 
 	// don't send if flagged for NODRAW and it's not the host getting the message
 	if( ( ent->v.effects & EF_NODRAW ) && ( ent != host ) && !ragdollCorpse )
@@ -1323,7 +1324,7 @@ int AddToFullPack( struct entity_state_s *state, int e, edict_t *ent, edict_t *h
 
 	// Ignore if not the host and not touching a PVS/PAS leaf
 	// If pSet is NULL, then the test will always succeed and the entity will be added to the update
-	if( ent != host && !ragdollCorpse )
+	if( ent != host && !ragdollCorpse && !physicsProp )
 	{
 		if( !ENGINE_CHECK_VISIBILITY( (const struct edict_s *)ent, pSet ) )
 		{
@@ -1400,6 +1401,11 @@ int AddToFullPack( struct entity_state_s *state, int e, edict_t *ent, edict_t *h
 	state->starttime = ent->v.starttime;
 
 	state->modelindex = ent->v.modelindex;
+    if(physicsProp) {
+        state->iuser4=19781;state->iuser3=1;state->fuser4=ent->v.fuser4;
+        memcpy(state->vuser4,ent->v.vuser4,3*sizeof(float));
+        memcpy(state->vuser3,ent->v.vuser3,3*sizeof(float));
+    }
 
 	// Local single-player death metadata, using existing API-10 fields. Corpse
 	// snapshots remain visible across PVS boundaries because physics can move

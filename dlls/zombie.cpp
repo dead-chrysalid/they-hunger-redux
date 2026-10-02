@@ -25,7 +25,6 @@
 #include	"schedule.h"
 #include "studio.h"
 #include "gamerules.h"
-#include "func_break.h"
 
 static const char *COP_PILOT_MODEL="models/characters/enemies/dismemberment_cop_pilot.mdl";
 static const char *COP_ARM_MODEL="models/characters/enemies/dismemberment_cop_left_arm.mdl";
@@ -110,30 +109,24 @@ static BOOL IsPilotCop(const entvars_t *pev) {
     return pev->model && FStrEq(STRING(pev->model),COP_PILOT_MODEL);
 }
 
-class CDetachedCopArm : public CGib {
+class CDetachedCopArm : public CBaseEntity {
 public:
-    void EXPORT UpdateHull() {
-        studiohdr_t *h=(studiohdr_t *)GET_MODEL_PTR(edict());
-        if(!h || !h->numseq) { UTIL_Remove(this);return; }
-        mstudioseqdesc_t *seq=(mstudioseqdesc_t *)((byte *)h+h->seqindex);
-        Vector forward,right,up,mins(9999,9999,9999),maxs(-9999,-9999,-9999);
-        // Studio models retain GoldSrc's inverted entity pitch convention.
-        Vector renderAngles=pev->angles;renderAngles.x=-renderAngles.x;
-        UTIL_MakeVectorsPrivate(renderAngles,forward,right,up);
-        for(int corner=0;corner<8;++corner) {
-            Vector p;
-            for(int axis=0;axis<3;++axis) p[axis]=(corner & (1<<axis))?seq->bbmax[axis]:seq->bbmin[axis];
-            const Vector world=forward*p.x-right*p.y+up*p.z;
-            for(int axis=0;axis<3;++axis) { mins[axis]=Q_min(mins[axis],world[axis]);maxs[axis]=Q_max(maxs[axis],world[axis]); }
-        }
-        UTIL_SetSize(pev,mins,maxs);
-        if(!IsInWorld()) { UTIL_Remove(this);return; }
-        if(pev->velocity==g_vecZero) { SetThink(&CGib::WaitTillLand);CGib::WaitTillLand(); }
-        else { SetThink(&CDetachedCopArm::UpdateHull);pev->nextthink=gpGlobals->time+0.05f; }
+    int ObjectCaps() { return CBaseEntity::ObjectCaps() | FCAP_DONT_SAVE; }
+    void Spawn() {
+        SET_MODEL(ENT(pev),COP_ARM_MODEL);
+        pev->classname=MAKE_STRING("dismemberment_arm_prop");
+        pev->solid=SOLID_NOT;pev->movetype=MOVETYPE_NONE;
+        pev->deadflag=DEAD_DEAD;
+        pev->iuser4=19781;pev->iuser3=1;pev->fuser4=gpGlobals->time;
+        SetThink(&CBaseEntity::SUB_Remove);pev->nextthink=gpGlobals->time+60;
     }
-    void EXPORT ArmTouch(CBaseEntity *other) {
-        if(pev->flags & FL_ONGROUND) { pev->velocity=pev->velocity*0.9f;pev->avelocity=g_vecZero; }
-        else CGib::BounceGibTouch(other);
+    void TraceAttack(entvars_t *,float damage,Vector direction,TraceResult *hit,int) {
+        if(damage<=0) return;
+        const Vector kick=direction.Normalize()*Q_min(180.0f,damage*8);
+        char command[192];
+        snprintf(command,sizeof(command),"ragdoll_impulse %d %g %g %g %g %g %g\n",
+            entindex(),hit->vecEndPos.x,hit->vecEndPos.y,hit->vecEndPos.z,kick.x,kick.y,kick.z);
+        SERVER_COMMAND(command);
     }
 };
 
@@ -186,12 +179,11 @@ void CZombie::DetachPilotArm(const Vector &direction) {
     Vector position,angles;
     if(!PilotArmTransform(this,position,angles)) return;
     CDetachedCopArm *arm=GetClassPtr((CDetachedCopArm *)NULL);
-    arm->Spawn(COP_ARM_MODEL);
+    arm->Spawn();
     UTIL_SetOrigin(arm->pev,position); arm->pev->angles=angles;
-    arm->pev->velocity=pev->velocity+direction.Normalize()*180+Vector(0,0,110);
-    arm->pev->avelocity=Vector(RANDOM_FLOAT(-160,160),RANDOM_FLOAT(-160,160),RANDOM_FLOAT(-160,160));
-    arm->m_bloodColor=m_bloodColor;arm->m_material=matFlesh;arm->LimitVelocity();
-    arm->SetTouch(&CDetachedCopArm::ArmTouch);arm->UpdateHull();
+    // Launch metadata only; Bullet owns translation, rotation and world contact.
+    arm->pev->vuser4=pev->velocity+direction.Normalize()*100+Vector(0,0,70);
+    arm->pev->vuser3=Vector(RANDOM_FLOAT(-120,120),RANDOM_FLOAT(-120,120),RANDOM_FLOAT(-120,120));
     SetBodygroup(1,1);
     UTIL_BloodDrips(position,direction.Normalize(),m_bloodColor,80);
     if(m_fRagdoll) {
@@ -645,7 +637,6 @@ void CZombie::Precache()
 	PRECACHE_MODEL( modelName );
     if(FStrEq(modelName,"models/characters/enemies/zombie.mdl") || FStrEq(modelName,COP_PILOT_MODEL)) {
         PRECACHE_MODEL(COP_PILOT_MODEL);PRECACHE_MODEL(COP_ARM_MODEL);
-        CBreakable::MaterialSoundPrecache(matFlesh);
     }
 	if( FStrEq( modelName, "models/characters/enemies/zombie.mdl" ) )
 		PRECACHE_MODEL( "models/characters/enemies/zombie_headless.mdl" );
