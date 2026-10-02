@@ -130,9 +130,10 @@ public:
     }
 };
 
-// Map the asset's shoulder pivot through the actual upper-arm pose. A corpse's
-// GetBonePosition is supplied by local renderer physics rather than its old origin.
-static BOOL PilotArmTransform(CZombie *cop,Vector &position,Vector &angles) {
+// Map an authored cut point/normal through its bone's actual pose. Corpse and
+// prop bones come from local renderer physics rather than their old origins.
+static BOOL PilotPointTransform(CBaseEntity *cop,const char *boneName,const Vector &point,const Vector &normal,
+    Vector &position,Vector &angles,Vector &worldNormal) {
     studiohdr_t *h=(studiohdr_t *)GET_MODEL_PTR(cop->edict());
     if(!h || h->numbones<1 || h->numbones>MAXSTUDIOBONES) return FALSE;
     mstudiobone_t *bones=(mstudiobone_t *)((byte *)h+h->boneindex);
@@ -150,11 +151,11 @@ static BOOL PilotArmTransform(CZombie *cop,Vector &position,Vector &angles) {
                 for(int k=0;k<3;++k) rest[i][r][c]+=rest[bones[i].parent][r][k]*local[k][c];
             }
         }
-        if(FStrEq(bones[i].name,"Bip01 L Arm1")) arm=i;
+        if(FStrEq(bones[i].name,boneName)) arm=i;
     }
     if(arm<0) return FALSE;
     Vector liveOrigin,liveAngles,f,r,u;
-    cop->GetBonePosition(arm,liveOrigin,liveAngles);
+    GET_BONE_POSITION(cop->edict(),arm,liveOrigin,liveAngles);
     UTIL_MakeVectorsPrivate(liveAngles,f,r,u);
     float world[3][3],rotation[3][3];
     for(int row=0;row<3;++row) { world[row][0]=f[row];world[row][1]=-r[row];world[row][2]=u[row]; }
@@ -162,10 +163,12 @@ static BOOL PilotArmTransform(CZombie *cop,Vector &position,Vector &angles) {
         rotation[row][c]=0;
         for(int k=0;k<3;++k) rotation[row][c]+=world[row][k]*rest[arm][c][k];
     }
-    const Vector pivot(8.322648f,-4.758066f,49.893234f);
-    const Vector offset=pivot-Vector(rest[arm][0][3],rest[arm][1][3],rest[arm][2][3]);
+    const Vector offset=point-Vector(rest[arm][0][3],rest[arm][1][3],rest[arm][2][3]);
     position=liveOrigin;
+    worldNormal=g_vecZero;
     for(int row=0;row<3;++row) for(int k=0;k<3;++k) position[row]+=rotation[row][k]*offset[k];
+    for(int row=0;row<3;++row) for(int k=0;k<3;++k) worldNormal[row]+=rotation[row][k]*normal[k];
+    worldNormal=worldNormal.Normalize();
     const float degrees=180.0f/3.14159265358979323846f;
     const float horizontal=sqrt(rotation[0][0]*rotation[0][0]+rotation[1][0]*rotation[1][0]);
     angles.x=-atan2(-rotation[2][0],horizontal)*degrees;
@@ -174,10 +177,47 @@ static BOOL PilotArmTransform(CZombie *cop,Vector &position,Vector &angles) {
     return TRUE;
 }
 
+// Short paired arterial pulses, attached to the actual corpse/prop pose.
+// These temporary effects have no collision, damage or save-game lifetime.
+class CStumpBleed : public CBaseEntity {
+public:
+    EHANDLE m_target;
+    BOOL m_detached;
+    int m_pulse;
+    int ObjectCaps() { return CBaseEntity::ObjectCaps() | FCAP_DONT_SAVE; }
+    static void Start(CBaseEntity *target,BOOL detached) {
+        CStumpBleed *bleed=GetClassPtr((CStumpBleed *)NULL);
+        bleed->pev->classname=MAKE_STRING("dismemberment_stump_bleed");
+        bleed->m_target=target;bleed->m_detached=detached;bleed->m_pulse=0;
+        bleed->pev->solid=SOLID_NOT;bleed->pev->movetype=MOVETYPE_NONE;
+        bleed->SetThink(&CStumpBleed::Pulse);bleed->pev->nextthink=gpGlobals->time+0.08f;
+    }
+    void EXPORT Pulse() {
+        CBaseEntity *target=m_target;
+        if(!target || (target->pev->effects & EF_NODRAW) || m_pulse>=5 ||
+            !FStrEq(STRING(target->pev->model),m_detached?COP_ARM_MODEL:COP_PILOT_MODEL)) {
+            UTIL_Remove(this);return;
+        }
+        // Body opening centroid, and the detached mesh's zero/pivot cut plane.
+        const Vector point=m_detached?g_vecZero:Vector(7.520768f,-5.137817f,48.245164f);
+        const Vector normal=m_detached?Vector(-0.246f,-0.415f,0.876f).Normalize():Vector(1,0,0);
+        Vector position,angles,outward;
+        if(PilotPointTransform(target,m_detached?"Bip01 L Arm1":"Bip01 L Arm",point,normal,position,angles,outward)) {
+            position=position+outward*0.4f;
+            if(UTIL_PointContents(position)!=CONTENTS_SOLID) {
+                static const int pressure[]={48,40,30,21,12};
+                UTIL_BloodStream(position,outward,BLOOD_COLOR_RED,pressure[m_pulse]);
+            }
+        }
+        static const float interval[]={0.4f,0.55f,0.7f,0.9f,0.1f};
+        pev->nextthink=gpGlobals->time+interval[m_pulse++];
+    }
+};
+
 void CZombie::DetachPilotArm(const Vector &direction) {
     if(!IsPilotCop(pev) || pev->body!=0 || g_pGameRules->IsMultiplayer()) return;
-    Vector position,angles;
-    if(!PilotArmTransform(this,position,angles)) return;
+    Vector position,angles,outward;
+    if(!PilotPointTransform(this,"Bip01 L Arm1",Vector(8.322648f,-4.758066f,49.893234f),Vector(1,0,0),position,angles,outward)) return;
     CDetachedCopArm *arm=GetClassPtr((CDetachedCopArm *)NULL);
     arm->Spawn();
     UTIL_SetOrigin(arm->pev,position); arm->pev->angles=angles;
@@ -186,6 +226,8 @@ void CZombie::DetachPilotArm(const Vector &direction) {
     arm->pev->vuser3=Vector(RANDOM_FLOAT(-120,120),RANDOM_FLOAT(-120,120),RANDOM_FLOAT(-120,120));
     SetBodygroup(1,1);
     UTIL_BloodDrips(position,direction.Normalize(),m_bloodColor,80);
+    CStumpBleed::Start(this,FALSE);
+    CStumpBleed::Start(arm,TRUE);
     if(m_fRagdoll) {
         char command[64];snprintf(command,sizeof(command),"ragdoll_remove_arm %d\n",entindex());SERVER_COMMAND(command);
     }
