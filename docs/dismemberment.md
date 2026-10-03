@@ -49,11 +49,23 @@ eviction. Parts remain outside the interaction candidate/outline system.
 Pickup samples a small area around the aim ray, with walls blocking every
 sample. Carry commands account for the network's 1/1000-second token precision
 and use the client's actual physics token after validation.
+Hold right mouse and drag to rotate the item while the camera stays still.
+Throwing blocks the weapon until primary fire is released, on both server and
+client prediction. A thrown item can deal 10 club damage once to a living enemy
+within its first two seconds of flight; drops and friendly hits deal no damage.
+The short-lived hit tracker samples the actual physics pose and sweeps against
+server enemy hulls, with walls blocking the sweep. Repeat throws replace the
+previous tracker, so a single throw cannot score duplicate hits.
+
+Dead headcrabs, skeleton pieces including the remaining skeleton torso, and
+zombie torsos with all five anatomical parts removed are also eligible. Alive
+monsters and partially dismembered zombie corpses are excluded. Carrying a
+multi-body corpse preserves its relative collider poses and joint connections.
 
 Each flesh cut plays one of six supplied flesh sounds at the detached piece.
 Skeleton breakup plays none of these sounds.
-The copies used in-game have fourfold input gain with a soft peak limiter
-(3.1–3.6 times the original RMS level), full playback volume and reduced
+The copies used in-game have 5.5-fold input gain with a soft peak limiter
+(3.5–4.4 times the original RMS level), full playback volume and reduced
 distance attenuation. Desktop originals remain unchanged. The reproducible
 authoring script is in the content worktree's `.workspace/audio` directory.
 

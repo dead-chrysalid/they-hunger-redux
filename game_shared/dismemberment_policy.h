@@ -1,5 +1,8 @@
 #ifndef DISMEMBERMENT_POLICY_H
 #define DISMEMBERMENT_POLICY_H
+inline bool SH_BodyPickupEligible(bool dead,bool detached,bool headcrab,bool skeleton,bool allMissing) {
+    return dead && (detached || headcrab || skeleton || allMissing);
+}
 inline bool SH_DismembermentEnabled(bool requested,bool serverRagdolls,bool clientRagdolls,bool multiplayer) {
     return requested && serverRagdolls && clientRagdolls && !multiplayer;
 }

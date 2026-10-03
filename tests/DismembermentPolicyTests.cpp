@@ -3,6 +3,8 @@
 
 int main()
 {
+    for(int flags=0;flags<32;++flags)
+        assert(SH_BodyPickupEligible(flags&1,flags&2,flags&4,flags&8,flags&16)==bool((flags&1) && (flags&30)));
     for(int flags=0;flags<16;++flags) {
         bool requested=(flags&1)!=0,server=(flags&2)!=0,client=(flags&4)!=0,multi=(flags&8)!=0;
         assert(SH_DismembermentEnabled(requested,server,client,multi)==(flags==7));

@@ -400,13 +400,69 @@ public:
 static BOOL PartPhysicsEnabled() {
     return sv_ragdolls->value!=0 && CVAR_GET_FLOAT("cl_ragdolls")!=0 && !g_pGameRules->IsMultiplayer();
 }
+static BOOL BodyPickupEligible(CBaseEntity *body) {
+    if(!body || body->pev->deadflag==DEAD_NO)return FALSE;
+    if(body->pev->iuser4==19781)return TRUE;
+    CBaseMonster *monster=body->MyMonsterPointer();
+    if(!monster || !monster->m_fRagdoll)return FALSE;
+    const BOOL headcrab=FClassnameIs(body->pev,"monster_headcrab") || FClassnameIs(body->pev,"monster_babycrab");
+    const BOOL skeleton=FStrEq(STRING(body->pev->model),"models/characters/enemies/islave.mdl");
+    BOOL allMissing=DismembermentHasParts(body->pev);
+    for(int i=0;i<5 && allMissing;++i)allMissing=DismembermentMissing(monster,g_partGroups[i]);
+    return SH_BodyPickupEligible(TRUE,FALSE,headcrab!=FALSE,skeleton!=FALSE,allMissing!=FALSE);
+}
+static float BodyPhysicsToken(CBaseEntity *body) {
+    CBaseMonster *monster=body->MyMonsterPointer();
+    return monster && monster->m_fRagdoll?monster->m_flRagdollTime:body->pev->fuser4;
+}
+// Track the renderer's actual moving pose, rather than the obsolete server origin.
+// This entity has no solid hull and only lives briefly after an authorized throw.
+class CThrownBodyHit : public CBaseEntity {
+    EHANDLE m_body,m_thrower;
+    Vector m_previous;
+    float m_token,m_until;
+public:
+    int ObjectCaps() {return CBaseEntity::ObjectCaps() | FCAP_DONT_SAVE;}
+    static void Start(CBaseEntity *body,CBasePlayer *thrower) {
+        CBaseEntity *previous=NULL;
+        while((previous=UTIL_FindEntityByClassname(previous,"thrown_body_hit"))!=NULL) {
+            CThrownBodyHit *old=(CThrownBodyHit *)previous;
+            if((CBaseEntity *)old->m_body==body)UTIL_Remove(old);
+        }
+        CThrownBodyHit *hit=GetClassPtr((CThrownBodyHit *)NULL);
+        hit->pev->classname=MAKE_STRING("thrown_body_hit");
+        hit->m_body=body;hit->m_thrower=thrower;hit->m_token=BodyPhysicsToken(body);
+        Vector angles;GET_BONE_POSITION(body->edict(),0,hit->m_previous,angles);
+        hit->m_until=gpGlobals->time+2.0f;
+        hit->SetThink(&CThrownBodyHit::CheckHit);hit->pev->nextthink=gpGlobals->time+0.02f;
+    }
+    void CheckHit() {
+        CBaseEntity *body=m_body,*thrower=m_thrower;
+        if(!body || !thrower || body->pev->owner || BodyPhysicsToken(body)!=m_token ||
+            gpGlobals->time>m_until || !PartPhysicsEnabled()) {UTIL_Remove(this);return;}
+        Vector point,angles;GET_BONE_POSITION(body->edict(),0,point,angles);
+        const Vector motion=point-m_previous;
+        if(motion.Length()>1.5f && motion.Length()<128) {
+            TraceResult trace;UTIL_TraceHull(m_previous,point,dont_ignore_monsters,head_hull,thrower->edict(),&trace);
+            CBaseEntity *entity=CBaseEntity::Instance(trace.pHit);
+            CBaseMonster *enemy=entity?entity->MyMonsterPointer():NULL;
+            if(enemy && enemy->IsAlive() && enemy->IRelationship(thrower)>=R_DL) {
+                DismembermentDamageScope noWeapon(WEAPON_NONE);
+                enemy->TakeDamage(body->pev,thrower->pev,10,DMG_CLUB);
+                UTIL_Remove(this);return;
+            }
+        }
+        m_previous=point;pev->nextthink=gpGlobals->time+0.02f;
+    }
+};
 static void ReleaseHeldPart(CBasePlayer *player,BOOL throwing) {
     CBaseEntity *part=player->m_hHeldBodyPart;
     if(part) {
         Vector forward,right,up;UTIL_MakeVectorsPrivate(player->pev->v_angle,forward,right,up);
         const Vector velocity=throwing?forward*500+Vector(0,0,70)+player->pev->velocity:g_vecZero;
-        char command[192];snprintf(command,sizeof(command),"ragdoll_throw %d %.9g %g %g %g\n",part->entindex(),part->pev->fuser4,velocity.x,velocity.y,velocity.z);
+        char command[192];snprintf(command,sizeof(command),"ragdoll_throw %d %.9g %g %g %g\n",part->entindex(),BodyPhysicsToken(part),velocity.x,velocity.y,velocity.z);
         SERVER_COMMAND(command);part->pev->owner=NULL;
+        if(throwing) {CThrownBodyHit::Start(part,player);player->m_fBodyPartAttackBlocked=TRUE;}
     }
     player->m_hHeldBodyPart=NULL;
 }
@@ -422,10 +478,10 @@ BOOL DismembermentUsePart(CBasePlayer *player) {
         TraceResult trace;
         UTIL_TraceLine(eye,eye+forward*128+right*(x*8)+up*(y*8),dont_ignore_monsters,player->edict(),&trace);
         CBaseEntity *hit=CBaseEntity::Instance(trace.pHit);
-        if(hit && hit->pev->iuser4==19781 && !hit->pev->owner && !(hit->pev->flags & FL_KILLME))part=hit;
+        if(BodyPickupEligible(hit) && !hit->pev->owner && !(hit->pev->flags & FL_KILLME))part=hit;
     }
     if(!part)return FALSE;
-    player->m_hHeldBodyPart=part;part->pev->owner=player->edict();player->m_flNextBodyPartUpdate=0;
+    player->m_hHeldBodyPart=part;part->pev->owner=player->edict();
     DismembermentUpdateHeldPart(player);
     return TRUE;
 }
@@ -436,12 +492,12 @@ void DismembermentUpdateHeldPart(CBasePlayer *player) {
     CBaseEntity *part=player->m_hHeldBodyPart;
     if(!part)return;
     if(!PartPhysicsEnabled() || !player->IsAlive() || player->IsObserver() ||
-        (part->pev->flags & FL_KILLME) || part->pev->iuser4!=19781) {ReleaseHeldPart(player,FALSE);return;}
+        (part->pev->flags & FL_KILLME) || !BodyPickupEligible(part)) {ReleaseHeldPart(player,FALSE);return;}
     Vector forward,right,up;UTIL_MakeVectorsPrivate(player->pev->v_angle,forward,right,up);
     const Vector eye=player->EyePosition(),wanted=eye+forward*64;
     TraceResult wall;UTIL_TraceLine(eye,wanted,ignore_monsters,player->edict(),&wall);
     const Vector target=wall.flFraction<1?wall.vecEndPos-forward*6:wanted;
-    char command[192];snprintf(command,sizeof(command),"ragdoll_hold %d %.9g %g %g %g\n",part->entindex(),part->pev->fuser4,target.x,target.y,target.z);
+    char command[192];snprintf(command,sizeof(command),"ragdoll_hold %d %.9g %g %g %g\n",part->entindex(),BodyPhysicsToken(part),target.x,target.y,target.z);
     SERVER_COMMAND(command);
 }
 void DismembermentInitialize(CBaseAnimating *actor) {

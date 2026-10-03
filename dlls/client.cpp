@@ -1988,6 +1988,10 @@ void UpdateClientData( const struct edict_s *ent, int sendweapons, struct client
 		if( pl && pl->m_pActiveItem && pl->m_pActiveItem->IsReloading() )
 			cd->iuser4 |= PM_PLAYER_WEAPON_RELOADING;
 		else cd->iuser4 &= ~PM_PLAYER_WEAPON_RELOADING;
+        if(pl && pl->m_hHeldBodyPart)cd->iuser4|=PM_PLAYER_CARRYING_BODY;
+        else cd->iuser4&=~PM_PLAYER_CARRYING_BODY;
+        if(pl && pl->m_fBodyPartAttackBlocked)cd->iuser4|=PM_PLAYER_THROW_ATTACK_BLOCKED;
+        else cd->iuser4&=~PM_PLAYER_THROW_ATTACK_BLOCKED;
 	}
 #if CLIENT_WEAPONS
 	if( sendweapons )

@@ -4837,8 +4837,13 @@ void CBasePlayer::ItemPostFrame()
 
 	// check if the player is using a tank
     if(wasHoldingPart || m_hHeldBodyPart) {
-        if(m_hHeldBodyPart && (m_afButtonPressed & IN_ATTACK)) DismembermentThrowPart(this);
+        if(m_hHeldBodyPart && !m_fBodyPartAttackBlocked && (m_afButtonPressed & IN_ATTACK)) DismembermentThrowPart(this);
+        if(!(pev->button & IN_ATTACK))m_fBodyPartAttackBlocked=FALSE;
         return; // A drop/throw must not also fire the active weapon this frame.
+    }
+    if(m_fBodyPartAttackBlocked) {
+        if(pev->button & IN_ATTACK)return;
+        m_fBodyPartAttackBlocked=FALSE;
     }
 	if( m_pTank != 0 )
 		return;
