@@ -781,6 +781,10 @@ void W_Precache( void )
     // Reserve the simple manual dismemberment targets before map activation.
     UTIL_PrecacheOther("monster_dismemberment_fresh");
     UTIL_PrecacheOther("monster_dismemberment_zombiecop");
+    UTIL_PrecacheOther("monster_dismemberment_zombie2");
+    UTIL_PrecacheOther("monster_dismemberment_zombie3");
+    UTIL_PrecacheOther("monster_dismemberment_nurse");
+    UTIL_PrecacheOther("monster_dismemberment_nursezombie");
 
 	memset( CBasePlayerItem::ItemInfoArray, 0, sizeof(CBasePlayerItem::ItemInfoArray) );
 	memset( CBasePlayerItem::AmmoInfoArray, 0, sizeof(CBasePlayerItem::AmmoInfoArray) );

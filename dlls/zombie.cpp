@@ -28,6 +28,10 @@
 #include "zombie_cut_points.h"
 #include "zombie_fresh_cut_points.h"
 #include "barney_cut_points.h"
+#include "zombie2_cut_points.h"
+#include "zombie3_cut_points.h"
+#include "nurse_cut_points.h"
+#include "nursezombie_cut_points.h"
 #include "dismemberment.h"
 
 static const char *COP_PILOT_MODEL="models/characters/enemies/dismemberment_cop_pilot.mdl";
@@ -36,15 +40,20 @@ struct DismembermentFamily {
     const char *model,*bank;
     int count,firstPart,headlessMask;
     const Vector (*cuts)[5];
+    int auxBlank, auxPart;
 };
 static const DismembermentFamily g_partFamilies[]={
-    {"models/characters/enemies/zombie.mdl","models/characters/enemies/zombie_parts.mdl",11,1,(1<<1)|(1<<3),g_zombieCut},
-    {"models/characters/enemies/zombie_fresh.mdl","models/characters/enemies/zombie_fresh_parts.mdl",11,1,1<<1,g_freshCut},
-    {"models/characters/allies/barney.mdl","models/characters/allies/barney_parts.mdl",1,2,0,g_copCut}
+    {"models/characters/enemies/zombie.mdl","models/characters/enemies/zombie_parts.mdl",11,1,(1<<1)|(1<<3),g_zombieCut,-1,-1},
+    {"models/characters/enemies/zombie_fresh.mdl","models/characters/enemies/zombie_fresh_parts.mdl",11,1,1<<1,g_freshCut,-1,-1},
+    {"models/characters/allies/barney.mdl","models/characters/allies/barney_parts.mdl",1,2,0,g_copCut,3,2},
+    {"models/characters/enemies/zombie2.mdl","models/characters/enemies/zombie2_parts.mdl",6,1,0,g_zombie2Cut,-1,-1},
+    {"models/characters/enemies/zombie3.mdl","models/characters/enemies/zombie3_parts.mdl",5,1,0,g_zombie3Cut,-1,-1},
+    {"models/characters/enemies/nurse.mdl","models/characters/enemies/nurse_parts.mdl",2,2,0,g_nurseCut,0,1},
+    {"models/characters/enemies/nursezombie.mdl","models/characters/enemies/nursezombie_parts.mdl",2,1,0,g_nursezombieCut,-1,-1}
 };
 static const DismembermentFamily *PartsFamily(const entvars_t *pev) {
     if(!pev->model) return NULL;
-    for(int i=0;i<3;++i) if(FStrEq(STRING(pev->model),g_partFamilies[i].model)) {
+    for(int i=0;i<ARRAYSIZE(g_partFamilies);++i) if(FStrEq(STRING(pev->model),g_partFamilies[i].model)) {
         studiohdr_t *h=(studiohdr_t *)GET_MODEL_PTR(ENT(pev));
         if(!h || h->numbodyparts!=g_partFamilies[i].firstPart+5) return NULL;
         mstudiobodyparts_t *parts=(mstudiobodyparts_t *)((byte *)h+h->bodypartindex);
@@ -55,7 +64,7 @@ static const DismembermentFamily *PartsFamily(const entvars_t *pev) {
 BOOL DismembermentHasParts(const entvars_t *pev) {return PartsFamily(pev)!=NULL;}
 static BOOL HasZombieParts(const entvars_t *pev) {return DismembermentHasParts(pev);}
 void DismembermentPrecache(const char *model) {
-    for(int i=0;i<3;++i) if(FStrEq(model,g_partFamilies[i].model)) {PRECACHE_MODEL(g_partFamilies[i].bank);return;}
+    for(int i=0;i<ARRAYSIZE(g_partFamilies);++i) if(FStrEq(model,g_partFamilies[i].model)) {PRECACHE_MODEL(g_partFamilies[i].bank);return;}
 }
 static const int g_partGroups[]={HITGROUP_HEAD,HITGROUP_LEFTARM,HITGROUP_RIGHTARM,HITGROUP_LEFTLEG,HITGROUP_RIGHTLEG};
 static const char *g_partBones[]={"Bip01 Head","Bip01 L Arm1","Bip01 R Arm1","Bip01 L Leg","Bip01 R Leg"};
@@ -147,6 +156,21 @@ public:
     void Spawn() {pev->model=MAKE_STRING("models/characters/enemies/zombie.mdl");if(!pev->health) pev->health=20;CZombie::Spawn();}
 };
 LINK_ENTITY_TO_CLASS(monster_dismemberment_zombie,CDismembermentZombie)
+class CDismembermentOther : public CZombie {
+    const char *ModelName() {
+        if(FClassnameIs(pev,"monster_dismemberment_zombie2")) return "models/characters/enemies/zombie2.mdl";
+        if(FClassnameIs(pev,"monster_dismemberment_zombie3")) return "models/characters/enemies/zombie3.mdl";
+        if(FClassnameIs(pev,"monster_dismemberment_nurse")) return "models/characters/enemies/nurse.mdl";
+        return "models/characters/enemies/nursezombie.mdl";
+    }
+public:
+    void Spawn() {pev->model=MAKE_STRING(ModelName());pev->health=20;CZombie::Spawn();}
+    void Precache() {pev->model=MAKE_STRING(ModelName());CZombie::Precache();}
+};
+LINK_ENTITY_TO_CLASS(monster_dismemberment_zombie2,CDismembermentOther)
+LINK_ENTITY_TO_CLASS(monster_dismemberment_zombie3,CDismembermentOther)
+LINK_ENTITY_TO_CLASS(monster_dismemberment_nurse,CDismembermentOther)
+LINK_ENTITY_TO_CLASS(monster_dismemberment_nursezombie,CDismembermentOther)
 
 static BOOL IsPilotCop(const entvars_t *pev) {
     return pev->model && FStrEq(STRING(pev->model),COP_PILOT_MODEL);
@@ -213,7 +237,9 @@ static BOOL PilotPointTransform(CBaseEntity *cop,const char *boneName,const Vect
                 for(int k=0;k<3;++k) rest[i][r][c]+=rest[bones[i].parent][r][k]*local[k][c];
             }
         }
-        if(FStrEq(bones[i].name,boneName)) arm=i;
+        if(FStrEq(bones[i].name,boneName) ||
+            (!strncmp(bones[i].name,"Bip",3) && !strncmp(boneName,"Bip",3) &&
+             strlen(bones[i].name)>5 && strlen(boneName)>5 && FStrEq(bones[i].name+5,boneName+5))) arm=i;
     }
     if(arm<0) return FALSE;
     Vector liveOrigin,liveAngles,f,r,u;
@@ -329,7 +355,9 @@ void DismembermentInitialize(CBaseAnimating *actor) {
     const DismembermentFamily *family=PartsFamily(actor->pev);
     if(!family) return;
     // Legacy raw appearance/gun values have no new anatomical selectors yet.
-    const int prefix=family->count*(family->firstPart==2?4:1);
+    studiohdr_t *header=(studiohdr_t *)GET_MODEL_PTR(actor->edict());
+    const mstudiobodyparts_t *parts=(const mstudiobodyparts_t *)((byte *)header+header->bodypartindex);
+    const int prefix=parts[family->firstPart].base;
     if(actor->pev->body>=prefix) return;
     const int variant=Q_max(0,actor->GetBodygroup(0));
     for(int part=0;part<5;++part) actor->SetBodygroup(family->firstPart+part,variant*2+(part==0 && (family->headlessMask & (1<<variant))!=0));
@@ -360,8 +388,8 @@ BOOL DismembermentDetach(CBaseMonster *actor,int group,const Vector &direction) 
     piece->pev->vuser4=actor->pev->velocity+direction.Normalize()*100+Vector(0,0,70);
     piece->pev->vuser3=Vector(RANDOM_FLOAT(-120,120),RANDOM_FLOAT(-120,120),RANDOM_FLOAT(-120,120));
     actor->SetBodygroup(family->firstPart+part,variant*2+1);
-    // Barney's original gun group also owns the interchangeable right hand.
-    if(family->firstPart==2 && part==2) actor->SetBodygroup(1,3);
+    // Hide Barney's right-hand gun group or the nurse's left-hand needle.
+    if(family->auxBlank>=0 && part==family->auxPart) actor->SetBodygroup(1,family->auxBlank);
     UTIL_BloodDrips(position,direction.Normalize(),actor->m_bloodColor,80);
     CStumpBleed::Start(actor,FALSE,g_stumpBones[part],family->cuts[variant][part],normal);
     CStumpBleed::Start(piece,TRUE,"dismemberment_root",g_vecZero,-normal);
@@ -840,6 +868,7 @@ void CZombie::Precache()
 
 	// Mapper can customize zombie's models and sounds
 	PRECACHE_MODEL( modelName );
+    DismembermentPrecache(modelName);
     if(FStrEq(modelName,"models/characters/enemies/zombie.mdl") || FStrEq(modelName,COP_PILOT_MODEL)) {
         PRECACHE_MODEL(COP_PILOT_MODEL);PRECACHE_MODEL(COP_ARM_MODEL);
         PRECACHE_MODEL(ZOMBIE_PARTS_MODEL);

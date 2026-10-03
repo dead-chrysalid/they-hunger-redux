@@ -27,6 +27,7 @@
 #include	"animation.h"
 #include	"soundent.h"
 #include	"scientist.h"
+#include "dismemberment.h"
 
 #define NUM_SCIENTIST_HEADS		4 // four heads available for scientist model
 
@@ -594,12 +595,14 @@ void CScientist::HandleAnimEvent( MonsterEvent_t *pEvent )
 		break;
 	case SCIENTIST_AE_NEEDLEON:
 		{
+			if( DismembermentHasParts(pev) && FStrEq(STRING(pev->model),"models/characters/enemies/nurse.mdl") ) { SetBodygroup(1,1); break; }
 			int oldBody = pev->body;
 			pev->body = ( oldBody % NUM_SCIENTIST_HEADS ) + NUM_SCIENTIST_HEADS * 1;
 		}
 		break;
 	case SCIENTIST_AE_NEEDLEOFF:
 		{
+			if( DismembermentHasParts(pev) && FStrEq(STRING(pev->model),"models/characters/enemies/nurse.mdl") ) { SetBodygroup(1,0); break; }
 			int oldBody = pev->body;
 			pev->body = ( oldBody % NUM_SCIENTIST_HEADS ) + NUM_SCIENTIST_HEADS * 0;
 		}
@@ -643,6 +646,7 @@ void CScientist::Spawn( void )
 	if( pev->skin == SKIN_GLASSES && pev->body == HEAD_LUTHER )
 		pev->skin = SKIN_DOCTOR;
 
+	DismembermentInitialize(this);
 	MonsterInit();
 	SetUse( &CTalkMonster::FollowerUse );
 }
@@ -1113,6 +1117,7 @@ void CDeadScientist::Spawn()
 	}
 
 	//	pev->skin += 2; // use bloody skin -- UNDONE: Turn this back on when we have a bloody skin again!
+	DismembermentInitialize(this);
 	MonsterInitDead();
 }
 
