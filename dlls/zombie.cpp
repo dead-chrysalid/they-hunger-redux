@@ -474,7 +474,7 @@ static void ReleaseHeldPart(CBasePlayer *player,BOOL throwing) {
 }
 BOOL DismembermentUsePart(CBasePlayer *player) {
     if(player->m_hHeldBodyPart) {ReleaseHeldPart(player,FALSE);return TRUE;}
-    if(!PartPhysicsEnabled() || !player->IsAlive()) return FALSE;
+    if(!PartPhysicsEnabled() || !player->IsAlive() || player->m_flQuickItemEnd>0.0f) return FALSE;
     Vector forward,right,up;UTIL_MakeVectorsPrivate(player->pev->v_angle,forward,right,up);
     const Vector eye=player->EyePosition();CBaseEntity *part=NULL;
     // Floor props need standing-eye reach and some aim tolerance. All samples
