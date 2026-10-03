@@ -50,6 +50,8 @@ Pickup samples a small area around the aim ray, with walls blocking every
 sample. Carry commands account for the network's 1/1000-second token precision
 and use the client's actual physics token after validation.
 Hold right mouse and drag to rotate the item while the camera stays still.
+Carry input uses an explicit reliable `BodyCarry` message, independent of
+weapon prediction (`cl_lw`); resets, deleted held entities and release clear it.
 Throwing blocks the weapon until primary fire is released, on both server and
 client prediction. A thrown item can deal 10 club damage once to a living enemy
 within its first two seconds of flight; drops and friendly hits deal no damage.
@@ -61,6 +63,12 @@ Dead headcrabs, skeleton pieces including the remaining skeleton torso, and
 zombie torsos with all five anatomical parts removed are also eligible. Alive
 monsters and partially dismembered zombie corpses are excluded. Carrying a
 multi-body corpse preserves its relative collider poses and joint connections.
+Living monsters contribute their current server collision bounds as kinematic
+physics hulls. Detached parts and carried/thrown corpse objects contact and
+rebound against these hulls before a killing blow. Moving actors wake resting
+parts they overlap; dead/hidden/out-of-snapshot actors retire their hulls.
+Ordinary corpse piles retain their existing collision policy, and player
+movement continues to ignore the client-owned remains.
 
 Each flesh cut plays one of six supplied flesh sounds at the detached piece.
 Skeleton breakup plays none of these sounds.

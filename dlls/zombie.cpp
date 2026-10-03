@@ -397,6 +397,11 @@ public:
 };
 
 // Explicit use-ray handling keeps body parts out of interaction outlines.
+extern int gmsgBodyCarry;
+static void SendCarryState(CBasePlayer *player,BOOL held) {
+    player->m_fBodyCarryMessageSent=held;
+    MESSAGE_BEGIN(MSG_ONE,gmsgBodyCarry,NULL,player->pev);WRITE_BYTE(held?1:0);MESSAGE_END();
+}
 static BOOL PartPhysicsEnabled() {
     return sv_ragdolls->value!=0 && CVAR_GET_FLOAT("cl_ragdolls")!=0 && !g_pGameRules->IsMultiplayer();
 }
@@ -465,6 +470,7 @@ static void ReleaseHeldPart(CBasePlayer *player,BOOL throwing) {
         if(throwing) {CThrownBodyHit::Start(part,player);player->m_fBodyPartAttackBlocked=TRUE;}
     }
     player->m_hHeldBodyPart=NULL;
+    SendCarryState(player,FALSE);
 }
 BOOL DismembermentUsePart(CBasePlayer *player) {
     if(player->m_hHeldBodyPart) {ReleaseHeldPart(player,FALSE);return TRUE;}
@@ -482,6 +488,7 @@ BOOL DismembermentUsePart(CBasePlayer *player) {
     }
     if(!part)return FALSE;
     player->m_hHeldBodyPart=part;part->pev->owner=player->edict();
+    SendCarryState(player,TRUE);
     DismembermentUpdateHeldPart(player);
     return TRUE;
 }
@@ -490,7 +497,7 @@ void DismembermentThrowPart(CBasePlayer *player) {
 }
 void DismembermentUpdateHeldPart(CBasePlayer *player) {
     CBaseEntity *part=player->m_hHeldBodyPart;
-    if(!part)return;
+    if(!part) {if(player->m_fBodyCarryMessageSent)SendCarryState(player,FALSE);return;}
     if(!PartPhysicsEnabled() || !player->IsAlive() || player->IsObserver() ||
         (part->pev->flags & FL_KILLME) || !BodyPickupEligible(part)) {ReleaseHeldPart(player,FALSE);return;}
     Vector forward,right,up;UTIL_MakeVectorsPrivate(player->pev->v_angle,forward,right,up);

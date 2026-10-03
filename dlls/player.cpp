@@ -207,6 +207,7 @@ int gmsgScreenOverlay = 0;
 int gmsgKillEffect = 0;
 int gmsgStamina = 0;
 int gmsgInteraction = 0;
+int gmsgBodyCarry = 0;
 int gmsgBossHealth = 0;
 int gmsgItemSlot = 0;
 int gmsgGrenadeCook = 0;
@@ -424,6 +425,7 @@ void LinkUserMessages( void )
 	gmsgKillEffect = REG_USER_MSG( "KillEffect", 1 );
 	gmsgStamina = REG_USER_MSG( "Stamina", 5 );
 	gmsgInteraction = REG_USER_MSG( "Interaction", -1 );
+    gmsgBodyCarry = REG_USER_MSG("BodyCarry",1);
 	gmsgBossHealth = REG_USER_MSG( "BossHealth", BOSS_HEALTH_MESSAGE_SIZE );
 	gmsgItemSlot = REG_USER_MSG( "ItemSlot", QUICK_ITEM_COUNT + 1 );
 	gmsgGrenadeCook = REG_USER_MSG( "GrenadeCook", 2 );
@@ -4958,6 +4960,8 @@ void CBasePlayer::UpdateClientData( void )
 		MESSAGE_BEGIN( MSG_ONE, gmsgResetHUD, NULL, pev );
 			WRITE_BYTE( 0 );
 		MESSAGE_END();
+        m_fBodyCarryMessageSent=m_hHeldBodyPart!=NULL;
+        MESSAGE_BEGIN(MSG_ONE,gmsgBodyCarry,NULL,pev);WRITE_BYTE(m_fBodyCarryMessageSent?1:0);MESSAGE_END();
 
 		if( !m_fGameHUDInitialized )
 		{

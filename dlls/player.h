@@ -200,6 +200,7 @@ public:
 	EHANDLE				m_pTank;				// the tank which the player is currently controlling,  NULL if no tank
     EHANDLE m_hHeldBodyPart;
     BOOL m_fBodyPartAttackBlocked=FALSE;
+    BOOL m_fBodyCarryMessageSent=FALSE;
 	float				m_fDeadTime;			// the time at which the player died  (used in PlayerDeathThink())
 
 	BOOL			m_fNoPlayerSound;	// a debugging feature. Player makes no sound if this is true. 
