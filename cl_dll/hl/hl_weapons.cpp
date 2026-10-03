@@ -807,6 +807,9 @@ void HUD_WeaponsPostThink( local_state_s *from, local_state_s *to, usercmd_t *cm
 
 	// Copy in results of prediction code
 	to->client.viewmodel = player.pev->viewmodel;
+    // Preserve authoritative hiding while carrying a physics part, including
+    // predicted weapon switches. The server restores its selected model on release.
+    if(!from->client.viewmodel)to->client.viewmodel=0;
 	to->client.fov = player.pev->fov;
 	to->client.weaponanim = player.pev->weaponanim;
 	to->client.m_flNextAttack = player.m_flNextAttack;
