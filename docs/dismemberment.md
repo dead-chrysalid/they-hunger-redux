@@ -39,11 +39,17 @@ uses an index, and bodygroup removal is only checked when selectors change.
 Settled corpses retain their pose and a single compound hit collider. Tests
 cover overlapping piles, freeze/wake, disabling physics and floor contacts.
 
-Aim at a detached part within 80 units and press interact to pick it up;
+Aim at a detached part within 128 units and press interact to pick it up;
 press interact again to throw. A damped spring carries the single rigid prop
 near the hand, retaining world collision. Death, disabling physics or loss of
 holder updates releases it. Carried parts are protected from oldest-first
 eviction. Parts remain outside the interaction candidate/outline system.
+Pickup samples a small area around the aim ray, with walls blocking every
+sample. Carry commands account for the network's 1/1000-second token precision
+and use the client's actual physics token after validation.
+
+Each flesh cut plays one of six supplied flesh sounds at the detached piece.
+Skeleton breakup plays none of these sounds.
 
 Skeletons use `islave.mdl` and one `islave_parts.mdl` bank. With dismemberment
 enabled, every death detaches the head, both arms and both legs without blood.

@@ -88,8 +88,23 @@ static const DismembermentFamily *PartsFamily(const entvars_t *pev) {
 }
 BOOL DismembermentHasParts(const entvars_t *pev) {return PartsFamily(pev)!=NULL;}
 static BOOL HasZombieParts(const entvars_t *pev) {return DismembermentHasParts(pev);}
+static const char *g_cutSounds[]={
+    "debris/dismemberment/flesh1.wav","debris/dismemberment/flesh2.wav",
+    "debris/dismemberment/flesh3.wav","debris/dismemberment/flesh5.wav",
+    "debris/dismemberment/flesh6.wav","debris/dismemberment/flesh7.wav"
+};
+static void PrecacheCutSounds() {
+    for(int i=0;i<ARRAYSIZE(g_cutSounds);++i) PRECACHE_SOUND(g_cutSounds[i]);
+}
+static void PlayCutSound(CBaseEntity *piece) {
+    EMIT_SOUND(piece->edict(),CHAN_BODY,g_cutSounds[RANDOM_LONG(0,ARRAYSIZE(g_cutSounds)-1)],0.85f,ATTN_NORM);
+}
 void DismembermentPrecache(const char *model) {
-    for(int i=0;i<ARRAYSIZE(g_partFamilies);++i) if(FStrEq(model,g_partFamilies[i].model)) {PRECACHE_MODEL(g_partFamilies[i].bank);return;}
+    for(int i=0;i<ARRAYSIZE(g_partFamilies);++i) if(FStrEq(model,g_partFamilies[i].model)) {
+        PRECACHE_MODEL(g_partFamilies[i].bank);
+        if(!FStrEq(model,"models/characters/enemies/islave.mdl")) PrecacheCutSounds();
+        return;
+    }
 }
 static const int g_partGroups[]={HITGROUP_HEAD,HITGROUP_LEFTARM,HITGROUP_RIGHTARM,HITGROUP_LEFTLEG,HITGROUP_RIGHTLEG};
 static const char *g_partBones[]={"Bip01 Head","Bip01 L Arm1","Bip01 R Arm1","Bip01 L Leg","Bip01 R Leg"};
@@ -355,6 +370,7 @@ void CZombie::DetachPilotArm(const Vector &direction) {
     arm->pev->vuser3=Vector(RANDOM_FLOAT(-120,120),RANDOM_FLOAT(-120,120),RANDOM_FLOAT(-120,120));
     SetBodygroup(1,1);
     UTIL_BloodDrips(position,direction.Normalize(),m_bloodColor,80);
+    PlayCutSound(arm);
     CStumpBleed::Start(this,FALSE);
     CStumpBleed::Start(arm,TRUE);
     if(m_fRagdoll) {
@@ -398,10 +414,17 @@ BOOL DismembermentUsePart(CBasePlayer *player) {
     if(player->m_hHeldBodyPart) {ReleaseHeldPart(player,PartPhysicsEnabled());return TRUE;}
     if(!PartPhysicsEnabled() || !player->IsAlive()) return FALSE;
     Vector forward,right,up;UTIL_MakeVectorsPrivate(player->pev->v_angle,forward,right,up);
-    TraceResult trace;const Vector eye=player->EyePosition();
-    UTIL_TraceLine(eye,eye+forward*80,dont_ignore_monsters,player->edict(),&trace);
-    CBaseEntity *part=CBaseEntity::Instance(trace.pHit);
-    if(!part || part->pev->iuser4!=19781 || part->pev->owner || (part->pev->flags & FL_KILLME)) return FALSE;
+    const Vector eye=player->EyePosition();CBaseEntity *part=NULL;
+    // Floor props need standing-eye reach and some aim tolerance. All samples
+    // start at the eye, so world geometry still blocks every pickup ray.
+    for(int ring=0;ring<=2 && !part;++ring) for(int x=-ring;x<=ring && !part;++x) for(int y=-ring;y<=ring && !part;++y) {
+        if(ring && abs(x)!=ring && abs(y)!=ring)continue;
+        TraceResult trace;
+        UTIL_TraceLine(eye,eye+forward*128+right*(x*8)+up*(y*8),dont_ignore_monsters,player->edict(),&trace);
+        CBaseEntity *hit=CBaseEntity::Instance(trace.pHit);
+        if(hit && hit->pev->iuser4==19781 && !hit->pev->owner && !(hit->pev->flags & FL_KILLME))part=hit;
+    }
+    if(!part)return FALSE;
     player->m_hHeldBodyPart=part;part->pev->owner=player->edict();player->m_flNextBodyPartUpdate=0;
     DismembermentUpdateHeldPart(player);
     return TRUE;
@@ -461,6 +484,7 @@ BOOL DismembermentDetach(CBaseMonster *actor,int group,const Vector &direction) 
     if(family->auxBlank>=0 && part==family->auxPart) actor->SetBodygroup(1,family->auxBlank);
     UTIL_BloodDrips(position,direction.Normalize(),actor->m_bloodColor,80);
     if(actor->m_bloodColor!=DONT_BLEED) {
+        PlayCutSound(piece);
         CStumpBleed::Start(actor,FALSE,g_stumpBones[part],family->cuts[variant][part],normal);
         CStumpBleed::Start(piece,TRUE,"dismemberment_root",g_vecZero,-normal);
     }
@@ -956,6 +980,7 @@ void CZombie::Precache()
     DismembermentPrecache(modelName);
     if(FStrEq(modelName,"models/characters/enemies/zombie.mdl") || FStrEq(modelName,COP_PILOT_MODEL)) {
         PRECACHE_MODEL(COP_PILOT_MODEL);PRECACHE_MODEL(COP_ARM_MODEL);
+        PrecacheCutSounds();
         PRECACHE_MODEL(ZOMBIE_PARTS_MODEL);
     }
     if( FStrEq( modelName, "models/characters/enemies/nursezombie.mdl" ) )
