@@ -97,7 +97,7 @@ static void PrecacheCutSounds() {
     for(int i=0;i<ARRAYSIZE(g_cutSounds);++i) PRECACHE_SOUND(g_cutSounds[i]);
 }
 static void PlayCutSound(CBaseEntity *piece) {
-    EMIT_SOUND(piece->edict(),CHAN_BODY,g_cutSounds[RANDOM_LONG(0,ARRAYSIZE(g_cutSounds)-1)],0.85f,ATTN_NORM);
+    EMIT_SOUND(piece->edict(),CHAN_BODY,g_cutSounds[RANDOM_LONG(0,ARRAYSIZE(g_cutSounds)-1)],1.0f,0.35f);
 }
 void DismembermentPrecache(const char *model) {
     for(int i=0;i<ARRAYSIZE(g_partFamilies);++i) if(FStrEq(model,g_partFamilies[i].model)) {
@@ -411,7 +411,7 @@ static void ReleaseHeldPart(CBasePlayer *player,BOOL throwing) {
     player->m_hHeldBodyPart=NULL;
 }
 BOOL DismembermentUsePart(CBasePlayer *player) {
-    if(player->m_hHeldBodyPart) {ReleaseHeldPart(player,PartPhysicsEnabled());return TRUE;}
+    if(player->m_hHeldBodyPart) {ReleaseHeldPart(player,FALSE);return TRUE;}
     if(!PartPhysicsEnabled() || !player->IsAlive()) return FALSE;
     Vector forward,right,up;UTIL_MakeVectorsPrivate(player->pev->v_angle,forward,right,up);
     const Vector eye=player->EyePosition();CBaseEntity *part=NULL;
@@ -429,15 +429,16 @@ BOOL DismembermentUsePart(CBasePlayer *player) {
     DismembermentUpdateHeldPart(player);
     return TRUE;
 }
+void DismembermentThrowPart(CBasePlayer *player) {
+    if(player->m_hHeldBodyPart) ReleaseHeldPart(player,PartPhysicsEnabled());
+}
 void DismembermentUpdateHeldPart(CBasePlayer *player) {
     CBaseEntity *part=player->m_hHeldBodyPart;
     if(!part)return;
     if(!PartPhysicsEnabled() || !player->IsAlive() || player->IsObserver() ||
         (part->pev->flags & FL_KILLME) || part->pev->iuser4!=19781) {ReleaseHeldPart(player,FALSE);return;}
-    if(gpGlobals->time<player->m_flNextBodyPartUpdate)return;
-    player->m_flNextBodyPartUpdate=gpGlobals->time+0.05f;
     Vector forward,right,up;UTIL_MakeVectorsPrivate(player->pev->v_angle,forward,right,up);
-    const Vector eye=player->EyePosition(),wanted=eye+forward*48+right*10-up*8;
+    const Vector eye=player->EyePosition(),wanted=eye+forward*64;
     TraceResult wall;UTIL_TraceLine(eye,wanted,ignore_monsters,player->edict(),&wall);
     const Vector target=wall.flFraction<1?wall.vecEndPos-forward*6:wanted;
     char command[192];snprintf(command,sizeof(command),"ragdoll_hold %d %.9g %g %g %g\n",part->entindex(),part->pev->fuser4,target.x,target.y,target.z);

@@ -19,5 +19,6 @@ BOOL DismembermentMissing(CBaseAnimating *actor,int hitgroup);
 BOOL DismembermentDetach(CBaseMonster *actor,int hitgroup,const Vector &direction);
 class CBasePlayer;
 BOOL DismembermentUsePart(CBasePlayer *player);
+void DismembermentThrowPart(CBasePlayer *player);
 void DismembermentUpdateHeldPart(CBasePlayer *player);
 #endif

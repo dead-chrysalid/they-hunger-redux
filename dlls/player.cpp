@@ -4819,6 +4819,7 @@ Called every frame by the player PostThink
 */
 void CBasePlayer::ItemPostFrame()
 {
+    const BOOL wasHoldingPart=m_hHeldBodyPart!=NULL;
 	//static int fInSelect = FALSE;
 
 	// Interaction input is independent of the active weapon state. Processing it
@@ -4835,6 +4836,10 @@ void CBasePlayer::ItemPostFrame()
 	}
 
 	// check if the player is using a tank
+    if(wasHoldingPart || m_hHeldBodyPart) {
+        if(m_hHeldBodyPart && (m_afButtonPressed & IN_ATTACK)) DismembermentThrowPart(this);
+        return; // A drop/throw must not also fire the active weapon this frame.
+    }
 	if( m_pTank != 0 )
 		return;
 

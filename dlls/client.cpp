@@ -1944,7 +1944,7 @@ void UpdateClientData( const struct edict_s *ent, int sendweapons, struct client
 	cd->flags		= pev->flags;
 	cd->health		= pev->health;
 
-	cd->viewmodel		= MODEL_INDEX( STRING( pev->viewmodel ) );
+	cd->viewmodel = pl->m_hHeldBodyPart ? 0 : MODEL_INDEX( STRING( pev->viewmodel ) );
 
 	cd->waterlevel		= pev->waterlevel;
 	cd->watertype		= pev->watertype;
