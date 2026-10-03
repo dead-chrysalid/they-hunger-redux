@@ -26,6 +26,19 @@ hitscan retain the firing weapon, including when the player switches before
 impact. Chainsaw kills detach at least three available parts, including the
 struck part when applicable. Other zombie damage preserves the body.
 
+Dismemberment also requires both `sv_ragdolls` and `cl_ragdolls`, including
+when changed from the console. Enabling dismemberment in the menu enables
+ragdolls; disabling ragdolls disables dismemberment. Existing physical corpses
+and detached parts preserve their current poses when physics is disabled.
+Stump pulses use the same textured blood spray/drop sprites as heavy bullet
+hits, with five diminishing bursts over roughly three seconds.
+
+Physics retains 120 Hz contacts and boot sweeps. Crowds use 48 solver iterations
+above 96 active bodies and 32 above 240; smaller scenes retain 80. Entity lookup
+uses an index, and bodygroup removal is only checked when selectors change.
+Settled corpses retain their pose and a single compound hit collider. Tests
+cover overlapping piles, freeze/wake, disabling physics and floor contacts.
+
 Skeletons use `islave.mdl` and one `islave_parts.mdl` bank. With dismemberment
 enabled, every death detaches the head, both arms and both legs without blood.
 The remaining torso retains its ragdoll. Skeleton breakup applies to any cause

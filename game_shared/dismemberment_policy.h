@@ -1,5 +1,8 @@
 #ifndef DISMEMBERMENT_POLICY_H
 #define DISMEMBERMENT_POLICY_H
+inline bool SH_DismembermentEnabled(bool requested,bool serverRagdolls,bool clientRagdolls,bool multiplayer) {
+    return requested && serverRagdolls && clientRagdolls && !multiplayer;
+}
 // Stable SDK weapon IDs. The server asserts these against weapons.h.
 inline bool SH_DismembermentWeapon(int weapon) {
     switch(weapon) {

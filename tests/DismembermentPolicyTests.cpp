@@ -3,6 +3,10 @@
 
 int main()
 {
+    for(int flags=0;flags<16;++flags) {
+        bool requested=(flags&1)!=0,server=(flags&2)!=0,client=(flags&4)!=0,multi=(flags&8)!=0;
+        assert(SH_DismembermentEnabled(requested,server,client,multi)==(flags==7));
+    }
     const int allowed[]={3,5,6,7,18,19,22,24};
     for(int weapon=0;weapon<32;++weapon) {
         bool expected=false;

@@ -43,7 +43,10 @@ static_assert(WEAPON_DEAGLE==3 && WEAPON_KNIFE==5 && WEAPON_SCOUT==6 && WEAPON_M
 static int g_damageWeapon=-1;
 DismembermentDamageScope::DismembermentDamageScope(int weapon):m_previous(g_damageWeapon) {g_damageWeapon=weapon;}
 DismembermentDamageScope::~DismembermentDamageScope() {g_damageWeapon=m_previous;}
-BOOL DismembermentEnabled() {return sv_dismemberment->value!=0 && !g_pGameRules->IsMultiplayer();}
+BOOL DismembermentEnabled() {
+    return SH_DismembermentEnabled(sv_dismemberment->value!=0,sv_ragdolls->value!=0,
+        CVAR_GET_FLOAT("cl_ragdolls")!=0,g_pGameRules->IsMultiplayer()!=FALSE);
+}
 int DismembermentDamageWeapon(entvars_t *attacker) {
     if(g_damageWeapon>=0)return g_damageWeapon;
     CBaseEntity *entity=attacker?CBaseEntity::Instance(attacker):NULL;
@@ -328,8 +331,10 @@ public:
                 // Keep a little cut-direction bias, but fountain above a prone
                 // corpse instead of sending the stream straight into its floor.
                 const Vector jet=Vector(outward.x*0.65f,outward.y*0.65f,1.1f+Q_max(0.0f,outward.z)*0.25f).Normalize();
-                static const int pressure[]={220,195,165,130,90};
-                UTIL_BloodStream(position,jet,BLOOD_COLOR_RED,pressure[m_pulse]);
+                // Same textured spray and gravity-driven drops as heavy hits.
+                // The built-in sprite effect launches upward even on a prone body.
+                static const int amount[]={65,50,40,25,15};
+                UTIL_BloodDrips(position,jet,BLOOD_COLOR_RED,amount[m_pulse]);
             }
         }
         static const float interval[]={0.4f,0.55f,0.7f,0.9f,0.1f};
