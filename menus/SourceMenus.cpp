@@ -590,6 +590,7 @@ public:
 private:
 	void _Init() override;
 	void RagdollsChanged();
+	void DismembermentChanged();
 	CSourceCheckBox m_crosshair, m_hitMarkers, m_physicalBullets, m_ignoreCorpseFade, m_ragdolls, m_dismemberment, m_outlines;
 	CSourceSlider m_outlineSliders[6];
 };
@@ -601,6 +602,7 @@ void CSourceModSettingsWindow::Draw()
 	// cannot leave the title window showing a stale construction-time value.
 	Reload();
 	m_ragdolls.SetChecked( EngFuncs::GetCvarFloat("sv_ragdolls") != 0 && EngFuncs::GetCvarFloat("cl_ragdolls") != 0 );
+	m_dismemberment.SetChecked( m_ragdolls.IsChecked() && EngFuncs::GetCvarFloat("sv_dismemberment") != 0 );
 	CSourceWindow::Draw();
 	struct Section { const char *name; int x, y; };
 	const Section sections[] = {
@@ -622,6 +624,15 @@ void CSourceModSettingsWindow::Draw()
 void CSourceModSettingsWindow::RagdollsChanged()
 {
 	EngFuncs::CvarSetValue("cl_ragdolls", m_ragdolls.IsChecked() ? 1 : 0);
+	if(!m_ragdolls.IsChecked()) EngFuncs::CvarSetValue("sv_dismemberment",0);
+}
+
+void CSourceModSettingsWindow::DismembermentChanged()
+{
+	if(m_dismemberment.IsChecked()) {
+		EngFuncs::CvarSetValue("sv_ragdolls",1);
+		EngFuncs::CvarSetValue("cl_ragdolls",1);
+	}
 }
 
 void CSourceModSettingsWindow::_Init()
@@ -638,12 +649,13 @@ void CSourceModSettingsWindow::_Init()
 		checks[i]->SetNameAndStatus( names[i], i == 2 ? "Experimental projectile simulation; hitscan is the default" :
 			i == 3 ? "Keep monster corpses that maps normally fade out" :
 			i == 4 ? "Enable physics for new enemy deaths; existing corpses keep their behavior" :
-			i == 5 ? "Enable limb cuts and skeleton breakup" : "" );
+			i == 5 ? "Enable limb cuts and skeleton breakup; also enables required ragdolls" : "" );
 		checks[i]->LinkCvar( cvars[i] );
 		checks[i]->SetCoord( x[i], y[i] );
 		AddItem( *checks[i] );
 	}
 	m_ragdolls.onChanged = VoidCb( &CSourceModSettingsWindow::RagdollsChanged );
+	m_dismemberment.onChanged = VoidCb( &CSourceModSettingsWindow::DismembermentChanged );
 	// Everyday outline adjustments; advanced colors and core/halo tuning
 	// remain in the developer editor.
 	struct OutlineSetting {
