@@ -39,6 +39,7 @@
 #include "hltv.h"
 #include "boss_health_shared.h"
 #include "movement_speed_shared.h"
+#include "dismemberment.h"
 
 // #define DUCKFIX
 
@@ -2344,6 +2345,7 @@ void CBasePlayer::PlayerUse( void )
 	}
 
 	CBaseEntity *pObject = NULL;
+	if((m_afButtonPressed & IN_USE) && DismembermentUsePart(this)) return;
 	int interactionKind = INTERACTION_NONE;
 	if( sv_interact_enabled.value > 0.0f )
 	{
@@ -3414,6 +3416,7 @@ void CBasePlayer::UpdatePlayerSound( void )
 
 void CBasePlayer::PostThink()
 {
+    DismembermentUpdateHeldPart(this);
 	if( g_fGameOver )
 		goto pt_end;	// intermission or finale
 

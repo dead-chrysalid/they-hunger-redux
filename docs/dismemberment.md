@@ -39,6 +39,12 @@ uses an index, and bodygroup removal is only checked when selectors change.
 Settled corpses retain their pose and a single compound hit collider. Tests
 cover overlapping piles, freeze/wake, disabling physics and floor contacts.
 
+Aim at a detached part within 80 units and press interact to pick it up;
+press interact again to throw. A damped spring carries the single rigid prop
+near the hand, retaining world collision. Death, disabling physics or loss of
+holder updates releases it. Carried parts are protected from oldest-first
+eviction. Parts remain outside the interaction candidate/outline system.
+
 Skeletons use `islave.mdl` and one `islave_parts.mdl` bank. With dismemberment
 enabled, every death detaches the head, both arms and both legs without blood.
 The remaining torso retains its ragdoll. Skeleton breakup applies to any cause

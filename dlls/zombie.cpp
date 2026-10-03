@@ -212,6 +212,7 @@ static void LimitDetachedParts(CBaseEntity *newPiece) {
             while((piece=UTIL_FindEntityByClassname(piece,classes[kind]))!=NULL) {
                 if(piece==newPiece || (piece->pev->flags & FL_KILLME)) continue;
                 ++count;
+                if(piece->pev->owner) continue; // Never evict a carried part.
                 if(!oldest || piece->pev->fuser4<oldest->pev->fuser4 ||
                     (piece->pev->fuser4==oldest->pev->fuser4 && piece->entindex()<oldest->entindex())) oldest=piece;
             }
@@ -378,6 +379,47 @@ public:
         char command[192];snprintf(command,sizeof(command),"ragdoll_impulse %d %g %g %g %g %g %g\n",entindex(),hit->vecEndPos.x,hit->vecEndPos.y,hit->vecEndPos.z,kick.x,kick.y,kick.z);SERVER_COMMAND(command);
     }
 };
+
+// Explicit use-ray handling keeps body parts out of interaction outlines.
+static BOOL PartPhysicsEnabled() {
+    return sv_ragdolls->value!=0 && CVAR_GET_FLOAT("cl_ragdolls")!=0 && !g_pGameRules->IsMultiplayer();
+}
+static void ReleaseHeldPart(CBasePlayer *player,BOOL throwing) {
+    CBaseEntity *part=player->m_hHeldBodyPart;
+    if(part) {
+        Vector forward,right,up;UTIL_MakeVectorsPrivate(player->pev->v_angle,forward,right,up);
+        const Vector velocity=throwing?forward*500+Vector(0,0,70)+player->pev->velocity:g_vecZero;
+        char command[192];snprintf(command,sizeof(command),"ragdoll_throw %d %.9g %g %g %g\n",part->entindex(),part->pev->fuser4,velocity.x,velocity.y,velocity.z);
+        SERVER_COMMAND(command);part->pev->owner=NULL;
+    }
+    player->m_hHeldBodyPart=NULL;
+}
+BOOL DismembermentUsePart(CBasePlayer *player) {
+    if(player->m_hHeldBodyPart) {ReleaseHeldPart(player,PartPhysicsEnabled());return TRUE;}
+    if(!PartPhysicsEnabled() || !player->IsAlive()) return FALSE;
+    Vector forward,right,up;UTIL_MakeVectorsPrivate(player->pev->v_angle,forward,right,up);
+    TraceResult trace;const Vector eye=player->EyePosition();
+    UTIL_TraceLine(eye,eye+forward*80,dont_ignore_monsters,player->edict(),&trace);
+    CBaseEntity *part=CBaseEntity::Instance(trace.pHit);
+    if(!part || part->pev->iuser4!=19781 || part->pev->owner || (part->pev->flags & FL_KILLME)) return FALSE;
+    player->m_hHeldBodyPart=part;part->pev->owner=player->edict();player->m_flNextBodyPartUpdate=0;
+    DismembermentUpdateHeldPart(player);
+    return TRUE;
+}
+void DismembermentUpdateHeldPart(CBasePlayer *player) {
+    CBaseEntity *part=player->m_hHeldBodyPart;
+    if(!part)return;
+    if(!PartPhysicsEnabled() || !player->IsAlive() || player->IsObserver() ||
+        (part->pev->flags & FL_KILLME) || part->pev->iuser4!=19781) {ReleaseHeldPart(player,FALSE);return;}
+    if(gpGlobals->time<player->m_flNextBodyPartUpdate)return;
+    player->m_flNextBodyPartUpdate=gpGlobals->time+0.05f;
+    Vector forward,right,up;UTIL_MakeVectorsPrivate(player->pev->v_angle,forward,right,up);
+    const Vector eye=player->EyePosition(),wanted=eye+forward*48+right*10-up*8;
+    TraceResult wall;UTIL_TraceLine(eye,wanted,ignore_monsters,player->edict(),&wall);
+    const Vector target=wall.flFraction<1?wall.vecEndPos-forward*6:wanted;
+    char command[192];snprintf(command,sizeof(command),"ragdoll_hold %d %.9g %g %g %g\n",part->entindex(),part->pev->fuser4,target.x,target.y,target.z);
+    SERVER_COMMAND(command);
+}
 void DismembermentInitialize(CBaseAnimating *actor) {
     const DismembermentFamily *family=PartsFamily(actor->pev);
     if(!family) return;
