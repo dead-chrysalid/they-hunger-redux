@@ -59,7 +59,7 @@ void DismembermentPrecache(const char *model) {
 }
 static const int g_partGroups[]={HITGROUP_HEAD,HITGROUP_LEFTARM,HITGROUP_RIGHTARM,HITGROUP_LEFTLEG,HITGROUP_RIGHTLEG};
 static const char *g_partBones[]={"Bip01 Head","Bip01 L Arm1","Bip01 R Arm1","Bip01 L Leg","Bip01 R Leg"};
-static const char *g_stumpBones[]={"Bip01 Neck","Bip01 L Arm","Bip01 R Arm","Bip01 Pelvis","Bip01 Pelvis"};
+static const char *g_stumpBones[]={"Bip01 Neck","Bip01 L Arm","Bip01 R Arm","Bip01 L Leg","Bip01 R Leg"};
 static int ZombiePartIndex(int group) { for(int i=0;i<5;++i) if(g_partGroups[i]==group) return i;return -1; }
 static const char *COP_ARM_MODEL="models/characters/enemies/dismemberment_cop_left_arm.mdl";
 
@@ -152,6 +152,25 @@ static BOOL IsPilotCop(const entvars_t *pev) {
     return pev->model && FStrEq(STRING(pev->model),COP_PILOT_MODEL);
 }
 
+// Keep pieces for this map's lifetime, bounded by oldest-first eviction.
+static void LimitDetachedParts(CBaseEntity *newPiece) {
+    const int limit=128;
+    for(;;) {
+        int count=0;CBaseEntity *oldest=NULL;
+        const char *classes[]={"dismemberment_arm_prop","dismemberment_part_prop"};
+        for(int kind=0;kind<2;++kind) {
+            CBaseEntity *piece=NULL;
+            while((piece=UTIL_FindEntityByClassname(piece,classes[kind]))!=NULL) {
+                if(piece==newPiece || (piece->pev->flags & FL_KILLME)) continue;
+                ++count;
+                if(!oldest || piece->pev->fuser4<oldest->pev->fuser4 ||
+                    (piece->pev->fuser4==oldest->pev->fuser4 && piece->entindex()<oldest->entindex())) oldest=piece;
+            }
+        }
+        if(count<limit || !oldest) return;
+        UTIL_Remove(oldest);
+    }
+}
 class CDetachedCopArm : public CBaseEntity {
 public:
     int ObjectCaps() { return CBaseEntity::ObjectCaps() | FCAP_DONT_SAVE; }
@@ -161,7 +180,7 @@ public:
         pev->solid=SOLID_NOT;pev->movetype=MOVETYPE_NONE;
         pev->deadflag=DEAD_DEAD;
         pev->iuser4=19781;pev->iuser3=1;pev->fuser4=gpGlobals->time;
-        SetThink(&CBaseEntity::SUB_Remove);pev->nextthink=gpGlobals->time+60;
+        LimitDetachedParts(this);pev->nextthink=0;
     }
     void TraceAttack(entvars_t *,float damage,Vector direction,TraceResult *hit,int) {
         if(damage<=0) return;
@@ -298,7 +317,7 @@ public:
         pev->classname=MAKE_STRING("dismemberment_part_prop");
         pev->solid=SOLID_NOT;pev->movetype=MOVETYPE_NONE;pev->deadflag=DEAD_DEAD;
         pev->iuser4=19781;pev->iuser3=1;pev->fuser4=gpGlobals->time;
-        SetThink(&CBaseEntity::SUB_Remove);pev->nextthink=gpGlobals->time+60;
+        LimitDetachedParts(this);pev->nextthink=0;
     }
     void TraceAttack(entvars_t *,float damage,Vector direction,TraceResult *hit,int) {
         if(damage<=0) return;
