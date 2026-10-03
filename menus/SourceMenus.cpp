@@ -589,7 +589,8 @@ public:
 	void Draw() override;
 private:
 	void _Init() override;
-	CSourceCheckBox m_crosshair, m_hitMarkers, m_physicalBullets, m_ignoreCorpseFade, m_ragdolls, m_outlines;
+	void RagdollsChanged();
+	CSourceCheckBox m_crosshair, m_hitMarkers, m_physicalBullets, m_ignoreCorpseFade, m_ragdolls, m_dismemberment, m_outlines;
 	CSourceSlider m_outlineSliders[6];
 };
 
@@ -599,6 +600,7 @@ void CSourceModSettingsWindow::Draw()
 	// the controls synchronized while visible so loading or unloading a game
 	// cannot leave the title window showing a stale construction-time value.
 	Reload();
+	m_ragdolls.SetChecked( EngFuncs::GetCvarFloat("sv_ragdolls") != 0 && EngFuncs::GetCvarFloat("cl_ragdolls") != 0 );
 	CSourceWindow::Draw();
 	struct Section { const char *name; int x, y; };
 	const Section sections[] = {
@@ -617,24 +619,31 @@ void CSourceModSettingsWindow::Draw()
 		Q_max( 1, (int)uiStatic.scaleX ), 550 * uiStatic.scaleY, SourceUIColor( 80, 80, 76, 150 ) );
 }
 
+void CSourceModSettingsWindow::RagdollsChanged()
+{
+	EngFuncs::CvarSetValue("cl_ragdolls", m_ragdolls.IsChecked() ? 1 : 0);
+}
+
 void CSourceModSettingsWindow::_Init()
 {
 	Configure( "MOD SETTINGS", 1080, 690 );
 	AddChrome();
-	CSourceCheckBox *checks[] = { &m_crosshair, &m_hitMarkers, &m_physicalBullets, &m_ignoreCorpseFade, &m_ragdolls, &m_outlines };
-	const char *names[] = { "CROSSHAIR", "HIT MARKERS", "PHYSICAL BULLETS (EXPERIMENTAL)", "IGNORE CORPSE FADE", "ENEMY RAGDOLLS", "ENABLE OUTLINES" };
-	const char *cvars[] = { "crosshair", "hit_markers", "sv_physical_bullets", "sv_ignore_monster_fade_corpse", "sv_ragdolls", "rt_interact_outline_enabled" };
-	const int x[] = { 38, 38, 38, 38, 38, 565 };
-	const int y[] = { 125, 180, 309, 364, 419, 125 };
-	for( int i = 0; i < 6; ++i )
+	CSourceCheckBox *checks[] = { &m_crosshair, &m_hitMarkers, &m_physicalBullets, &m_ignoreCorpseFade, &m_ragdolls, &m_dismemberment, &m_outlines };
+	const char *names[] = { "CROSSHAIR", "HIT MARKERS", "PHYSICAL BULLETS (EXPERIMENTAL)", "IGNORE CORPSE FADE", "ENEMY RAGDOLLS", "DISMEMBERMENT", "ENABLE OUTLINES" };
+	const char *cvars[] = { "crosshair", "hit_markers", "sv_physical_bullets", "sv_ignore_monster_fade_corpse", "sv_ragdolls", "sv_dismemberment", "rt_interact_outline_enabled" };
+	const int x[] = { 38, 38, 38, 38, 38, 38, 565 };
+	const int y[] = { 125, 180, 309, 364, 419, 474, 125 };
+	for( int i = 0; i < 7; ++i )
 	{
 		checks[i]->SetNameAndStatus( names[i], i == 2 ? "Experimental projectile simulation; hitscan is the default" :
 			i == 3 ? "Keep monster corpses that maps normally fade out" :
-			i == 4 ? "Enable physics for new enemy deaths; existing corpses keep their behavior" : "" );
+			i == 4 ? "Enable physics for new enemy deaths; existing corpses keep their behavior" :
+			i == 5 ? "Enable limb cuts and skeleton breakup" : "" );
 		checks[i]->LinkCvar( cvars[i] );
 		checks[i]->SetCoord( x[i], y[i] );
 		AddItem( *checks[i] );
 	}
+	m_ragdolls.onChanged = VoidCb( &CSourceModSettingsWindow::RagdollsChanged );
 	// Everyday outline adjustments; advanced colors and core/halo tuning
 	// remain in the developer editor.
 	struct OutlineSetting {
