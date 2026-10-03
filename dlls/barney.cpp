@@ -578,6 +578,7 @@ static BOOL IsFacing( entvars_t *pevTest, const Vector &reference )
 
 int CBarney::TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, float flDamage, int bitsDamageType )
 {
+    m_fPartsTrace=m_fPartsTrace && DismembermentDamageAllowed(pevAttacker,bitsDamageType);
 	// make sure friends talk about it if player hurts talkmonsters...
 	int ret = CTalkMonster::TakeDamage( pevInflictor, pevAttacker, flDamage, bitsDamageType );
     m_fPartsTrace=FALSE;
@@ -682,9 +683,9 @@ void CBarney::TraceAttack( entvars_t *pevAttacker, float flDamage, Vector vecDir
 	}
 
     if(FBitSet(pev->spawnflags,SF_MONSTER_ZOMBIECOP) && DismembermentHasParts(pev) && !g_pGameRules->IsMultiplayer()) {
-        if(m_fRagdoll && flDamage>0 && (bitsDamageType & (DMG_BULLET|DMG_SLASH|DMG_CLUB))) DismembermentDetach(this,ptr->iHitgroup,vecDir);
+        if(m_fRagdoll && flDamage>0 && DismembermentDamageAllowed(pevAttacker,bitsDamageType)) DismembermentDetach(this,ptr->iHitgroup,vecDir);
         if(DismembermentMissing(this,ptr->iHitgroup)) ptr->iHitgroup=HITGROUP_GENERIC;
-        if(IsAlive()) {m_fPartsTrace=TRUE;m_vecPartsDirection=vecDir;}
+        if(IsAlive()) {m_fPartsTrace=DismembermentDamageAllowed(pevAttacker,bitsDamageType);m_vecPartsDirection=vecDir;}
     }
     CTalkMonster::TraceAttack( pevAttacker, flDamage, vecDir, ptr, bitsDamageType );
 }
@@ -714,7 +715,7 @@ void CBarney::Killed( entvars_t *pevAttacker, int iGib )
 	}
 
     if(parts) {
-        if(firstDeath && m_fPartsTrace) DismembermentDetach(this,m_LastHitGroup,m_vecPartsDirection);
+        if(firstDeath && m_fPartsTrace) DismembermentKill(this,pevAttacker,m_LastHitGroup,m_vecPartsDirection);
         if(firstDeath && m_fPartsTrace && headshotZombieCop) UTIL_KillEffect(CBaseEntity::Instance(pevAttacker));
         SetUse(NULL);CTalkMonster::Killed(pevAttacker,GIB_NEVER);return;
     }

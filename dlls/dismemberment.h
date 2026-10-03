@@ -2,6 +2,17 @@
 #define DISMEMBERMENT_H
 // Shared authored-model handling for melee zombies and pistol zombie cops.
 BOOL DismembermentHasParts(const entvars_t *pev);
+BOOL DismembermentEnabled();
+int DismembermentDamageWeapon(entvars_t *attacker);
+BOOL DismembermentDamageAllowed(entvars_t *attacker,int damageType);
+void DismembermentKill(CBaseMonster *actor,entvars_t *attacker,int hitgroup,const Vector &direction);
+// Deferred bullets retain the weapon at firing time through damage callbacks.
+class DismembermentDamageScope {
+    int m_previous;
+public:
+    explicit DismembermentDamageScope(int weapon);
+    ~DismembermentDamageScope();
+};
 void DismembermentPrecache(const char *model);
 void DismembermentInitialize(CBaseAnimating *actor);
 BOOL DismembermentMissing(CBaseAnimating *actor,int hitgroup);

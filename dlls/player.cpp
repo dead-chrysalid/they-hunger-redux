@@ -3757,7 +3757,7 @@ void CBasePlayer::Spawn( void )
 	m_flNextAttack = UTIL_WeaponTimeBase();
 	StartSneaking();
 
-	m_iFlashBattery = 99;
+	m_iFlashBattery = 100;
 	m_flFlashLightTime = 1; // force first message
 
 	// dont let uninitialized value here hurt the player
@@ -4316,6 +4316,7 @@ BOOL CBasePlayer::FlashlightIsOn( void )
 
 void CBasePlayer::FlashlightTurnOn( void )
 {
+	m_iFlashBattery = 100;
 	if( !g_pGameRules->FAllowFlashlight() )
 	{
 		return;
@@ -4330,12 +4331,13 @@ void CBasePlayer::FlashlightTurnOn( void )
 			WRITE_BYTE( m_iFlashBattery );
 		MESSAGE_END();
 
-		m_flFlashLightTime = FLASH_DRAIN_TIME + gpGlobals->time;
+		m_flFlashLightTime = 0;
 	}
 }
 
 void CBasePlayer::FlashlightTurnOff( void )
 {
+	m_iFlashBattery = 100;
 	EMIT_SOUND_DYN( ENT( pev ), CHAN_ITEM, SOUND_FLASHLIGHT_OFF, 1.0, ATTN_NORM, 0, PITCH_NORM );
 	ClearBits( pev->effects, EF_DIMLIGHT );
 	MESSAGE_BEGIN( MSG_ONE, gmsgFlashlight, NULL, pev );
@@ -4343,7 +4345,7 @@ void CBasePlayer::FlashlightTurnOff( void )
 		WRITE_BYTE( m_iFlashBattery );
 	MESSAGE_END();
 
-	m_flFlashLightTime = FLASH_CHARGE_TIME + gpGlobals->time;
+	m_flFlashLightTime = 0;
 }
 
 /*
@@ -5067,33 +5069,13 @@ void CBasePlayer::UpdateClientData( void )
 		m_bitsDamageType &= DMG_TIMEBASED;
 	}
 
-	// Update Flashlight
-	if( ( m_flFlashLightTime ) && ( m_flFlashLightTime <= gpGlobals->time ) )
+	// Repair restored batteries and send the initial update; light never drains.
+	if( m_iFlashBattery != 100 || m_flFlashLightTime != 0 )
 	{
-		if( FlashlightIsOn() )
-		{
-			if( m_iFlashBattery )
-			{
-				m_flFlashLightTime = FLASH_DRAIN_TIME + gpGlobals->time;
-				m_iFlashBattery--;
-
-				if( !m_iFlashBattery )
-					FlashlightTurnOff();
-			}
-		}
-		else
-		{
-			if( m_iFlashBattery < 100 )
-			{
-				m_flFlashLightTime = FLASH_CHARGE_TIME + gpGlobals->time;
-				m_iFlashBattery++;
-			}
-			else
-				m_flFlashLightTime = 0;
-		}
-
+		m_iFlashBattery = 100;
+		m_flFlashLightTime = 0;
 		MESSAGE_BEGIN( MSG_ONE, gmsgFlashBattery, NULL, pev );
-			WRITE_BYTE( m_iFlashBattery );
+			WRITE_BYTE( 100 );
 		MESSAGE_END();
 	}
 

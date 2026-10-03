@@ -785,6 +785,7 @@ void W_Precache( void )
     UTIL_PrecacheOther("monster_dismemberment_zombie3");
     UTIL_PrecacheOther("monster_dismemberment_nurse");
     UTIL_PrecacheOther("monster_dismemberment_nursezombie");
+    UTIL_PrecacheOther("monster_alien_slave");
 
 	memset( CBasePlayerItem::ItemInfoArray, 0, sizeof(CBasePlayerItem::ItemInfoArray) );
 	memset( CBasePlayerItem::AmmoInfoArray, 0, sizeof(CBasePlayerItem::AmmoInfoArray) );

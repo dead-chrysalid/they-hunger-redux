@@ -1,0 +1,14 @@
+#ifndef DISMEMBERMENT_POLICY_H
+#define DISMEMBERMENT_POLICY_H
+// Stable SDK weapon IDs. The server asserts these against weapons.h.
+inline bool SH_DismembermentWeapon(int weapon) {
+    switch(weapon) {
+    case 3: case 5: case 6: case 7: case 18: case 19: case 22: case 24:return true;
+    default:return false;
+    }
+}
+inline int SH_DismembermentKillParts(bool enabled,int weapon,int available) {
+    if(!enabled || !SH_DismembermentWeapon(weapon) || available<=0)return 0;
+    return weapon==24 ? (available<3 ? available : 3) : 1;
+}
+#endif

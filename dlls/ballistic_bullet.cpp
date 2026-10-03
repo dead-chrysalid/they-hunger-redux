@@ -12,6 +12,7 @@
 #include "decals.h"
 #include "game.h"
 #include "ballistic_bullet.h"
+#include "dismemberment.h"
 #include "../game_shared/ballistic_bullet_shared.h"
 
 #define BALLISTIC_THINK_INTERVAL 0.01f
@@ -44,6 +45,7 @@ private:
 	void Impact( CBaseEntity *pOther, TraceResult *pTrace );
 	void FinishFlight( void );
 
+	int m_iDamageWeapon;
 	EHANDLE m_hShooter;
 	EHANDLE m_hAttacker;
 	Vector m_vecVelocity;
@@ -75,6 +77,7 @@ public:
 		int iEffects );
 
 private:
+	int m_iDamageWeapon;
 	EHANDLE m_hShooter;
 	EHANDLE m_hAttacker;
 	EHANDLE m_hTarget;
@@ -148,6 +151,7 @@ CDelayedHitscanImpact *CDelayedHitscanImpact::Create(
 	CDelayedHitscanImpact *pImpact = GetClassPtr( (CDelayedHitscanImpact *)NULL );
 	pImpact->pev->classname = MAKE_STRING( "delayed_hitscan_impact" );
 	pImpact->m_hShooter = pShooter;
+	pImpact->m_iDamageWeapon = DismembermentDamageWeapon(pevAttacker ? pevAttacker : (pShooter ? pShooter->pev : NULL));
 	pImpact->m_hAttacker = CBaseEntity::Instance( pevAttacker );
 	pImpact->m_hTarget = pTarget;
 	pImpact->m_vecSrc = vecSrc;
@@ -176,6 +180,7 @@ CDelayedHitscanImpact *CDelayedHitscanImpact::Create(
 
 void CDelayedHitscanImpact::ImpactThink( void )
 {
+	DismembermentDamageScope damageWeapon(m_iDamageWeapon);
 	CBaseEntity *pTarget = m_hTarget;
 	CBaseEntity *pShooter = m_hShooter;
 	CBaseEntity *pAttacker = m_hAttacker;
@@ -405,6 +410,7 @@ CBallisticBullet *CBallisticBullet::Create(
 	CBallisticBullet *pBullet = GetClassPtr( (CBallisticBullet *)NULL );
 	pBullet->pev->classname = MAKE_STRING( "ballistic_bullet" );
 	pBullet->m_hShooter = pShooter;
+	pBullet->m_iDamageWeapon = DismembermentDamageWeapon(pevAttacker ? pevAttacker : (pShooter ? pShooter->pev : NULL));
 	pBullet->m_hAttacker = CBaseEntity::Instance( pevAttacker );
 	pBullet->m_vecVelocity = vecDir * flSpeed;
 	pBullet->m_flDamage = flDamage;
@@ -521,6 +527,7 @@ bool CBallisticBullet::AdvanceFlight( float flDeltaTime )
 
 void CBallisticBullet::Impact( CBaseEntity *pOther, TraceResult *pTrace )
 {
+	DismembermentDamageScope damageWeapon(m_iDamageWeapon);
 	CBaseEntity *pShooter = m_hShooter;
 	CBaseEntity *pAttacker = m_hAttacker;
 

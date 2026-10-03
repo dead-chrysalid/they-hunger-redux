@@ -32,7 +32,28 @@
 #include "zombie3_cut_points.h"
 #include "nurse_cut_points.h"
 #include "nursezombie_cut_points.h"
+#include "islave_cut_points.h"
 #include "dismemberment.h"
+#include "player.h"
+#include "weapons.h"
+#include "game.h"
+#include "../game_shared/dismemberment_policy.h"
+
+static_assert(WEAPON_DEAGLE==3 && WEAPON_KNIFE==5 && WEAPON_SCOUT==6 && WEAPON_MOSSBERG==7 && WEAPON_VALVEBAT==18 && WEAPON_AWP==19 && WEAPON_M60==22 && WEAPON_CHAINSAW==24,"Dismemberment weapon IDs must match the roster");
+static int g_damageWeapon=-1;
+DismembermentDamageScope::DismembermentDamageScope(int weapon):m_previous(g_damageWeapon) {g_damageWeapon=weapon;}
+DismembermentDamageScope::~DismembermentDamageScope() {g_damageWeapon=m_previous;}
+BOOL DismembermentEnabled() {return sv_dismemberment->value!=0 && !g_pGameRules->IsMultiplayer();}
+int DismembermentDamageWeapon(entvars_t *attacker) {
+    if(g_damageWeapon>=0)return g_damageWeapon;
+    CBaseEntity *entity=attacker?CBaseEntity::Instance(attacker):NULL;
+    if(!entity || !entity->IsPlayer())return WEAPON_NONE;
+    CBasePlayer *player=(CBasePlayer *)entity;
+    return player->m_pActiveItem?player->m_pActiveItem->m_iId:WEAPON_NONE;
+}
+BOOL DismembermentDamageAllowed(entvars_t *attacker,int type) {
+    return DismembermentEnabled() && (type & (DMG_BULLET|DMG_SLASH|DMG_CLUB)) && SH_DismembermentWeapon(DismembermentDamageWeapon(attacker));
+}
 
 static const char *COP_PILOT_MODEL="models/characters/enemies/dismemberment_cop_pilot.mdl";
 static const char *ZOMBIE_PARTS_MODEL="models/characters/enemies/zombie_parts.mdl";
@@ -49,7 +70,8 @@ static const DismembermentFamily g_partFamilies[]={
     {"models/characters/enemies/zombie2.mdl","models/characters/enemies/zombie2_parts.mdl",6,1,0,g_zombie2Cut,-1,-1},
     {"models/characters/enemies/zombie3.mdl","models/characters/enemies/zombie3_parts.mdl",5,1,0,g_zombie3Cut,-1,-1},
     {"models/characters/enemies/nurse.mdl","models/characters/enemies/nurse_parts.mdl",2,2,0,g_nurseCut,0,1},
-    {"models/characters/enemies/nursezombie.mdl","models/characters/enemies/nursezombie_parts.mdl",2,1,0,g_nursezombieCut,-1,-1}
+    {"models/characters/enemies/nursezombie.mdl","models/characters/enemies/nursezombie_parts.mdl",2,1,0,g_nursezombieCut,-1,-1},
+    {"models/characters/enemies/islave.mdl","models/characters/enemies/islave_parts.mdl",1,1,0,g_skeletonCut,-1,-1}
 };
 static const DismembermentFamily *PartsFamily(const entvars_t *pev) {
     if(!pev->model) return NULL;
@@ -316,7 +338,7 @@ public:
 };
 
 void CZombie::DetachPilotArm(const Vector &direction) {
-    if(!IsPilotCop(pev) || pev->body!=0 || g_pGameRules->IsMultiplayer()) return;
+    if(!IsPilotCop(pev) || pev->body!=0 || !DismembermentEnabled()) return;
     Vector position,angles,outward;
     if(!PilotPointTransform(this,"Bip01 L Arm1",Vector(8.322648f,-4.758066f,49.893234f),Vector(1,0,0),position,angles,outward)) return;
     CDetachedCopArm *arm=GetClassPtr((CDetachedCopArm *)NULL);
@@ -375,7 +397,7 @@ int CZombie::Restore(CRestore &restore) {
 }
 BOOL DismembermentDetach(CBaseMonster *actor,int group,const Vector &direction) {
     const DismembermentFamily *family=PartsFamily(actor->pev);const int part=ZombiePartIndex(group);
-    if(part<0 || !family || g_pGameRules->IsMultiplayer() || DismembermentMissing(actor,group)) return FALSE;
+    if(part<0 || !family || !DismembermentEnabled() || DismembermentMissing(actor,group)) return FALSE;
     const int variant=actor->GetBodygroup(0);
     if(variant<0 || variant>=family->count) return FALSE;
     const Vector normal=part==0?Vector(0,0,1):(part<3?Vector(part==1?1:-1,0,0):Vector(0,0,-1));
@@ -391,13 +413,27 @@ BOOL DismembermentDetach(CBaseMonster *actor,int group,const Vector &direction) 
     // Hide Barney's right-hand gun group or the nurse's left-hand needle.
     if(family->auxBlank>=0 && part==family->auxPart) actor->SetBodygroup(1,family->auxBlank);
     UTIL_BloodDrips(position,direction.Normalize(),actor->m_bloodColor,80);
-    CStumpBleed::Start(actor,FALSE,g_stumpBones[part],family->cuts[variant][part],normal);
-    CStumpBleed::Start(piece,TRUE,"dismemberment_root",g_vecZero,-normal);
+    if(actor->m_bloodColor!=DONT_BLEED) {
+        CStumpBleed::Start(actor,FALSE,g_stumpBones[part],family->cuts[variant][part],normal);
+        CStumpBleed::Start(piece,TRUE,"dismemberment_root",g_vecZero,-normal);
+    }
     if(actor->m_fRagdoll) { char command[80];snprintf(command,sizeof(command),"ragdoll_remove_part %d %d\n",actor->entindex(),group);SERVER_COMMAND(command); }
     ALERT(at_console,"Dismemberment %d: group %d detached (%s)\n",actor->entindex(),group,actor->m_fRagdoll?"corpse hit":"lethal hit");
     return TRUE;
 }
 void CZombie::DetachPart(int group,const Vector &direction) {DismembermentDetach(this,group,direction);}
+void DismembermentKill(CBaseMonster *actor,entvars_t *attacker,int group,const Vector &direction) {
+    const int weapon=DismembermentDamageWeapon(attacker);
+    int available=0;for(int i=0;i<5;++i)if(!DismembermentMissing(actor,g_partGroups[i]))++available;
+    const int count=SH_DismembermentKillParts(DismembermentEnabled()!=FALSE,weapon,available);
+    if(!count)return;
+    int detached=DismembermentDetach(actor,group,direction)?1:0;
+    if(weapon!=WEAPON_CHAINSAW)return;
+    // Prefer the struck part, then guarantee at least three available pieces.
+    int choices[5]={0,1,2,3,4};
+    for(int i=4;i>0;--i) {int j=RANDOM_LONG(0,i);int swap=choices[i];choices[i]=choices[j];choices[j]=swap;}
+    for(int i=0;i<5 && detached<count;++i)if(DismembermentDetach(actor,g_partGroups[choices[i]],direction))++detached;
+}
 
 class CFreshZombie : public CZombie
 {
@@ -496,6 +532,7 @@ int CZombie::TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, float 
 	// HACK HACK -- until we fix this.
 	if( IsAlive() )
 		PainSound();
+    m_fPilotTrace=m_fPilotTrace && DismembermentDamageAllowed(pevAttacker,bitsDamageType);
     const int result=CBaseMonster::TakeDamage( pevInflictor, pevAttacker, flDamage, bitsDamageType );
     m_fPilotTrace=FALSE;
     return result;
@@ -544,15 +581,15 @@ void CZombie::TraceAttack( entvars_t *pevAttacker, float flDamage, Vector vecDir
 {
     if(HasZombieParts(pev) && !g_pGameRules->IsMultiplayer()) {
         const int part=ZombiePartIndex(ptr->iHitgroup);
-        if(part>=0 && m_fRagdoll && flDamage>0 && (bitsDamageType & (DMG_BULLET|DMG_SLASH|DMG_CLUB))) DetachPart(ptr->iHitgroup,vecDir);
+        if(part>=0 && m_fRagdoll && flDamage>0 && DismembermentDamageAllowed(pevAttacker,bitsDamageType)) DetachPart(ptr->iHitgroup,vecDir);
         if(part>=0 && DismembermentMissing(this,ptr->iHitgroup)) ptr->iHitgroup=HITGROUP_GENERIC;
-        if(IsAlive()) {m_fPilotTrace=TRUE;m_vecPilotDirection=vecDir;}
+        if(IsAlive()) {m_fPilotTrace=DismembermentDamageAllowed(pevAttacker,bitsDamageType);m_vecPilotDirection=vecDir;}
     }
     if(IsPilotCop(pev)) {
         if(m_fRagdoll && ptr->iHitgroup==HITGROUP_LEFTARM && flDamage>0 &&
-            (bitsDamageType & (DMG_BULLET|DMG_SLASH|DMG_CLUB))) DetachPilotArm(vecDir);
+            DismembermentDamageAllowed(pevAttacker,bitsDamageType)) DetachPilotArm(vecDir);
         if(pev->body==1 && ptr->iHitgroup==HITGROUP_LEFTARM) ptr->iHitgroup=HITGROUP_GENERIC;
-        if(IsAlive()) { m_fPilotTrace=TRUE;m_vecPilotDirection=vecDir; }
+        if(IsAlive()) { m_fPilotTrace=DismembermentDamageAllowed(pevAttacker,bitsDamageType);m_vecPilotDirection=vecDir; }
     }
 	if( ptr->iHitgroup == HITGROUP_HEAD && ZombieIsHeadless( pev ) )
 		ptr->iHitgroup = HITGROUP_GENERIC;
@@ -583,7 +620,7 @@ void CZombie::Killed( entvars_t *pevAttacker, int iGib )
         if(g_pGameRules->IsMultiplayer()) {CBaseMonster::Killed(pevAttacker,iGib);return;}
         const BOOL firstDeath=!HasMemory(bits_MEMORY_KILLED);
         const BOOL headshot=firstDeath && m_fPilotTrace && m_LastHitGroup==HITGROUP_HEAD && !ZombieIsHeadless(pev);
-        if(firstDeath && m_fPilotTrace) DetachPart(m_LastHitGroup,m_vecPilotDirection);
+        if(firstDeath && m_fPilotTrace) DismembermentKill(this,pevAttacker,m_LastHitGroup,m_vecPilotDirection);
         if(headshot && pevAttacker && (pevAttacker->flags & FL_CLIENT)) UTIL_KillEffect(CBaseEntity::Instance(pevAttacker));
         CBaseMonster::Killed(pevAttacker,GIB_NEVER);return;
     }
@@ -593,7 +630,8 @@ void CZombie::Killed( entvars_t *pevAttacker, int iGib )
         // Keep the proof-of-concept corpse available for subsequent limb hits.
         iGib=GIB_NEVER;
     }
-	const BOOL headshotByPlayer = !HasMemory( bits_MEMORY_KILLED ) && !ZombieIsHeadless( pev ) &&
+	const BOOL headshotByPlayer = DismembermentEnabled() && SH_DismembermentWeapon(DismembermentDamageWeapon(pevAttacker)) &&
+        !HasMemory( bits_MEMORY_KILLED ) && !ZombieIsHeadless( pev ) &&
 		m_LastHitGroup == HITGROUP_HEAD &&
 		pevAttacker && ( pevAttacker->flags & FL_CLIENT );
     const BOOL usesDefaultModel = pev->model && FStrEq( STRING( pev->model ), "models/characters/enemies/zombie.mdl" );

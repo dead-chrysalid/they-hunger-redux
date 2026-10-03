@@ -17,6 +17,25 @@ player. Targets have 20 health. Test lethal hits and cuts on intact dead bodies.
 | `dismemberment_zombie3` | 0–4 |
 | `dismemberment_nurse` | 0–1 |
 | `dismemberment_nursezombie` | 0–1 |
+| `dismemberment_skeleton` | 0 |
+
+Mod Settings includes **Enemy Ragdolls** (server and client together) and
+**Dismemberment** (`sv_dismemberment`, default on). Cuts require Valvebat,
+Knife, Chainsaw, Deagle, Shotgun, AWP, Scout or M60. Physical bullets and delayed
+hitscan retain the firing weapon, including when the player switches before
+impact. Chainsaw kills detach at least three available parts, including the
+struck part when applicable. Other zombie damage preserves the body.
+
+Skeletons use `islave.mdl` and one `islave_parts.mdl` bank. With dismemberment
+enabled, every death detaches the head, both arms and both legs without blood.
+The remaining torso retains its ragdoll. Skeleton breakup applies to any cause
+of death. Normal nurse skirt panels formerly bound to thighs now follow the
+pelvis to prevent stretching when ragdoll legs separate. Friendly nurse model
+overrides also support lethal and corpse cuts.
+
+The flashlight remains at 100, including restored saves. The omitted
+`elev1_trim` texture reference in `they30a` is restored from its original WAD;
+27 BSP faces match the affected scene primitive. Scene geometry is unchanged.
 
 The four new families add 75 closed parts in four shared banks. Zombie2 head
 accessories follow the head; zombie3 tools follow the right arm. Granny's dress
@@ -31,6 +50,8 @@ animation poses. The source hand weights remain: moving only palm interiors to
 the unused hand pivots stretched the wrist in legacy animations. Specific
 remaining visual hand issues need an appearance and pose from manual review.
 
-The feature stays experimental pending gameplay review. `lpzombie` remains
+The feature stays experimental pending review of these latest changes. The
+user accepted zombie2, zombie3 and nurses, except the normal nurse skirt issue.
+`lpzombie` remains
 unconverted. Persistent parts retain the existing oldest-first 128-piece limit;
 the corpse solver has a separate 64-corpse budget.

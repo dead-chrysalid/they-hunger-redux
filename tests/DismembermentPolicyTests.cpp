@@ -1,0 +1,20 @@
+#include "dismemberment_policy.h"
+#include <cassert>
+
+int main()
+{
+    const int allowed[]={3,5,6,7,18,19,22,24};
+    for(int weapon=0;weapon<32;++weapon) {
+        bool expected=false;
+        for(int id:allowed) if(id==weapon) expected=true;
+        assert(SH_DismembermentWeapon(weapon)==expected);
+        for(int available=0;available<=5;++available) {
+            assert(SH_DismembermentKillParts(false,weapon,available)==0);
+            int count=!expected || !available ? 0 : weapon==24 ? (available<3?available:3) : 1;
+            assert(SH_DismembermentKillParts(true,weapon,available)==count);
+        }
+    }
+    assert(!SH_DismembermentWeapon(-1));
+    assert(!SH_DismembermentWeapon(99));
+    return 0;
+}
