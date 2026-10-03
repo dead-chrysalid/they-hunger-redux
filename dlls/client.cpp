@@ -521,7 +521,7 @@ void ClientCommand( edict_t *pEntity )
 	{
 		GetClassPtr( (CBasePlayer *)pev )->ForceClientDllUpdate(); 
 	}
-    else if(FStrEq(pcmd,"dismemberment_cop"))
+    else if(FStrEq(pcmd,"dismemberment_cop") || FStrEq(pcmd,"dismemberment_zombie"))
     {
         if(g_enable_cheats->value!=0 && !g_pGameRules->IsMultiplayer()) {
             Vector forward,right,up;UTIL_MakeVectorsPrivate(pev->v_angle,forward,right,up);
@@ -534,8 +534,17 @@ void ClientCommand( edict_t *pEntity )
             const Vector center=foot+Vector(0,0,36);
             UTIL_TraceHull(center,center,dont_ignore_monsters,human_hull,ENT(pev),&space);
             if(floor.flFraction<1 && floor.vecPlaneNormal.z>0.7f && !space.fStartSolid && !space.fAllSolid)
-                CBaseEntity::Create("monster_dismemberment_cop",foot,Vector(0,pev->v_angle.y+180,0),NULL);
-            else ClientPrint(pev,HUD_PRINTCONSOLE,"Aim at clear floor nearby to spawn the dismemberment cop.\n");
+            {
+                const BOOL cop=FStrEq(pcmd,"dismemberment_cop");
+                const int variant=cop?4:(CMD_ARGC()>1?atoi(CMD_ARGV(1)):0);
+                if(variant<0 || variant>10) {ClientPrint(pev,HUD_PRINTCONSOLE,"Zombie appearance must be 0 through 10.\n");return;}
+                CBaseAnimating *target=(CBaseAnimating *)CBaseEntity::Create(cop?"monster_dismemberment_cop":"monster_dismemberment_zombie",foot,Vector(0,pev->v_angle.y+180,0),NULL);
+                if(target) {
+                    target->SetBodygroup(0,variant);
+                    for(int part=0;part<5;++part) target->SetBodygroup(part+1,variant*2+(part==0 && (variant==1 || variant==3)));
+                }
+            }
+            else ClientPrint(pev,HUD_PRINTCONSOLE,"Aim at clear floor nearby to spawn the dismemberment zombie.\n");
         }
     }
 	else if( FStrEq(pcmd, "give" ) )
