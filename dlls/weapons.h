@@ -48,6 +48,11 @@ public:
 	void EXPORT Detonate( void );
 	void EXPORT DetonateUse( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE useType, float value );
 	void EXPORT TumbleThink( void );
+    BOOL SyncRigidPhysics();
+    int Save(CSave &save);
+    int Restore(CRestore &restore);
+    static TYPEDESCRIPTION m_RigidSaveData[];
+    BOOL m_fRigidGrenade=FALSE;
 
 	virtual void BounceSound( void );
 	virtual int	BloodColor( void ) { return DONT_BLEED; }

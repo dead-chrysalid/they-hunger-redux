@@ -1326,7 +1326,7 @@ int AddToFullPack( struct entity_state_s *state, int e, edict_t *ent, edict_t *h
 	CBaseEntity *ragdollEntity = CBaseEntity::Instance( ent );
 	CBaseMonster *ragdollMonster = ragdollEntity ? ragdollEntity->MyMonsterPointer() : NULL;
 	const BOOL ragdollCorpse = ragdollMonster && ragdollMonster->m_fRagdoll;
-    const BOOL physicsProp = ent->v.iuser4==19781 && !g_pGameRules->IsMultiplayer();
+    const BOOL physicsProp = (ent->v.iuser4==19781 || ent->v.iuser4==19782) && !g_pGameRules->IsMultiplayer();
 
 	// don't send if flagged for NODRAW and it's not the host getting the message
 	if( ( ent->v.effects & EF_NODRAW ) && ( ent != host ) && !ragdollCorpse )
@@ -1422,7 +1422,7 @@ int AddToFullPack( struct entity_state_s *state, int e, edict_t *ent, edict_t *h
 
 	state->modelindex = ent->v.modelindex;
     if(physicsProp) {
-        state->iuser4=19781;state->iuser3=1;state->fuser4=ent->v.fuser4;
+        state->iuser4=ent->v.iuser4;state->iuser3=1;state->fuser4=ent->v.fuser4;
         memcpy(state->vuser4,ent->v.vuser4,3*sizeof(float));
         memcpy(state->vuser3,ent->v.vuser3,3*sizeof(float));
     }

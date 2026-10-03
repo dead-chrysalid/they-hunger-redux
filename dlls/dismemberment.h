@@ -5,7 +5,7 @@ BOOL DismembermentHasParts(const entvars_t *pev);
 BOOL DismembermentEnabled();
 int DismembermentDamageWeapon(entvars_t *attacker);
 BOOL DismembermentDamageAllowed(entvars_t *attacker,int damageType);
-void DismembermentKill(CBaseMonster *actor,entvars_t *attacker,int hitgroup,const Vector &direction);
+void DismembermentKill(CBaseMonster *actor,entvars_t *attacker,int hitgroup,const Vector &direction,bool blast=false);
 // Deferred bullets retain the weapon at firing time through damage callbacks.
 class DismembermentDamageScope {
     int m_previous;

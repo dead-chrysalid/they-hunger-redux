@@ -18,6 +18,8 @@ int main()
             assert(SH_DismembermentKillParts(false,weapon,available)==0);
             int count=!expected || !available ? 0 : weapon==24 ? (available<3?available:3) : 1;
             assert(SH_DismembermentKillParts(true,weapon,available)==count);
+            assert(SH_DismembermentKillParts(false,weapon,available,true)==0);
+            assert(SH_DismembermentKillParts(true,weapon,available,true)==(available<3?available:3));
         }
     }
     assert(!SH_DismembermentWeapon(-1));

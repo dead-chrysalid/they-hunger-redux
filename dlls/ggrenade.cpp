@@ -27,6 +27,7 @@
 #include "soundent.h"
 #include "decals.h"
 #include "game.h"
+#include "gamerules.h"
 
 //===================grenade
 
@@ -50,6 +51,8 @@ void CGrenade::Explode( Vector vecSrc, Vector vecAim )
 // UNDONE: temporary scorching for PreAlpha - find a less sleazy permenant solution.
 void CGrenade::Explode( TraceResult *pTrace, int bitsDamageType )
 {
+    SyncRigidPhysics();
+    pev->iuser4=0;pev->iuser3=0;
 	// float flRndSound;// sound randomizer
 
 	pev->model = iStringNull;//invisible
@@ -177,6 +180,7 @@ void CGrenade::PreDetonate( void )
 
 void CGrenade::Detonate( void )
 {
+    SyncRigidPhysics();
 	TraceResult tr;
 	Vector vecSpot;// trace starts here!
 
@@ -323,16 +327,51 @@ void CGrenade::BounceSound( void )
 	}
 }
 
+BOOL CGrenade::SyncRigidPhysics() {
+    if(pev->iuser4!=19782) return FALSE;
+    if(!sv_ragdolls->value || !CVAR_GET_FLOAT("cl_ragdolls")) {
+        pev->iuser4=pev->iuser3=0;pev->movetype=MOVETYPE_BOUNCE;pev->solid=SOLID_BBOX;
+        pev->avelocity=pev->vuser3;SetTouch(&CGrenade::BounceTouch);return FALSE;
+    }
+    Vector position,angles;GET_BONE_POSITION(edict(),0,position,angles);
+    const float dt=gpGlobals->time-pev->fuser1;
+    if(dt>0.0001f) {
+        const Vector velocity=(position-pev->origin)/dt;
+        if(pev->velocity.Length()>80 && (velocity-pev->velocity).Length()>100 &&
+            DotProduct(velocity,pev->velocity)<0.6f*velocity.Length()*pev->velocity.Length() && m_flNextAttack<gpGlobals->time) {
+            BounceSound();m_flNextAttack=gpGlobals->time+0.12f;
+        }
+        pev->velocity=velocity;
+    }
+    pev->fuser1=gpGlobals->time;pev->angles=angles;UTIL_SetOrigin(pev,position);
+    return TRUE;
+}
+TYPEDESCRIPTION CGrenade::m_RigidSaveData[]={DEFINE_FIELD(CGrenade,m_fRigidGrenade,FIELD_BOOLEAN)};
+int CGrenade::Save(CSave &save) {
+    SyncRigidPhysics();m_fRigidGrenade=pev->iuser4==19782;
+    if(!CBaseMonster::Save(save))return 0;
+    return save.WriteFields("GRENADERIGID",this,m_RigidSaveData,ARRAYSIZE(m_RigidSaveData));
+}
+int CGrenade::Restore(CRestore &restore) {
+    const int result=CBaseMonster::Restore(restore);
+    m_fRigidGrenade=FALSE;restore.ReadFields("GRENADERIGID",this,m_RigidSaveData,ARRAYSIZE(m_RigidSaveData));
+    if(m_fRigidGrenade) {
+        pev->iuser4=19782;pev->iuser3=1;pev->fuser1=gpGlobals->time;pev->fuser4=gpGlobals->time;
+        pev->vuser4=pev->velocity;pev->vuser3=Vector(180,120,240);
+    }
+    return result;
+}
 void CGrenade::TumbleThink( void )
 {
+    const BOOL rigid=SyncRigidPhysics();
 	if( !IsInWorld() )
 	{
 		UTIL_Remove( this );
 		return;
 	}
 
-	StudioFrameAdvance();
-	pev->nextthink = gpGlobals->time + 0.1f;
+	if(!rigid) StudioFrameAdvance();
+	pev->nextthink = gpGlobals->time + (rigid?0.02f:0.1f);
 
 	if( pev->dmgtime - 1 < gpGlobals->time )
 	{
@@ -343,7 +382,7 @@ void CGrenade::TumbleThink( void )
 	{
 		SetThink( &CGrenade::Detonate );
 	}
-	if( pev->waterlevel != 0 )
+	if( !rigid && pev->waterlevel != 0 )
 	{
 		pev->velocity = pev->velocity * 0.5f;
 		pev->framerate = 0.2f;
@@ -426,6 +465,16 @@ CGrenade *CGrenade::ShootTimed( entvars_t *pevOwner, Vector vecStart, Vector vec
 	pGrenade->pev->friction = 0.8f;
 
 	pGrenade->pev->dmg = gSkillData.plrDmgHandGrenade;
+
+    if(!g_pGameRules->IsMultiplayer() && sv_ragdolls->value && CVAR_GET_FLOAT("cl_ragdolls")) {
+        pGrenade->pev->movetype=MOVETYPE_NONE;pGrenade->pev->solid=SOLID_NOT;
+        pGrenade->SetTouch(NULL);pGrenade->pev->sequence=0;pGrenade->pev->frame=0;pGrenade->pev->framerate=0;
+        pGrenade->pev->iuser4=19782;pGrenade->pev->iuser3=1;pGrenade->pev->fuser4=gpGlobals->time;
+        pGrenade->pev->fuser1=gpGlobals->time;
+        pGrenade->pev->vuser4=pGrenade->pev->velocity;
+        pGrenade->pev->vuser3=Vector(180,120,240);
+        pGrenade->pev->nextthink=gpGlobals->time+(time<0.02f?0.0f:0.02f);
+    }
 
 	return pGrenade;
 }
