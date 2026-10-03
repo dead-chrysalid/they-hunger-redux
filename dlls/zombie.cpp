@@ -406,6 +406,7 @@ static BOOL PartPhysicsEnabled() {
     return sv_ragdolls->value!=0 && CVAR_GET_FLOAT("cl_ragdolls")!=0 && !g_pGameRules->IsMultiplayer();
 }
 static BOOL BodyPickupEligible(CBaseEntity *body) {
+    if(body && body->pev->iuser4==19782 && !(body->pev->effects & EF_NODRAW) && body->pev->dmgtime>gpGlobals->time)return TRUE;
     if(!body || body->pev->deadflag==DEAD_NO)return FALSE;
     if(body->pev->iuser4==19781)return TRUE;
     CBaseMonster *monster=body->MyMonsterPointer();
@@ -466,8 +467,15 @@ static void ReleaseHeldPart(CBasePlayer *player,BOOL throwing) {
         Vector forward,right,up;UTIL_MakeVectorsPrivate(player->pev->v_angle,forward,right,up);
         const Vector velocity=throwing?forward*500+Vector(0,0,70)+player->pev->velocity:g_vecZero;
         char command[192];snprintf(command,sizeof(command),"ragdoll_throw %d %.9g %g %g %g\n",part->entindex(),BodyPhysicsToken(part),velocity.x,velocity.y,velocity.z);
-        SERVER_COMMAND(command);part->pev->owner=NULL;
-        if(throwing) {CThrownBodyHit::Start(part,player);player->m_fBodyPartAttackBlocked=TRUE;}
+        SERVER_COMMAND(command);
+        if(part->pev->iuser4==19782) {
+            part->pev->euser1=NULL;
+            if(throwing)part->pev->owner=player->edict(); // Credit the rethrower; keep the original fuse.
+        } else part->pev->owner=NULL;
+        if(throwing) {
+            if(part->pev->iuser4!=19782)CThrownBodyHit::Start(part,player);
+            player->m_fBodyPartAttackBlocked=TRUE;
+        }
     }
     player->m_hHeldBodyPart=NULL;
     SendCarryState(player,FALSE);
@@ -484,10 +492,11 @@ BOOL DismembermentUsePart(CBasePlayer *player) {
         TraceResult trace;
         UTIL_TraceLine(eye,eye+forward*128+right*(x*8)+up*(y*8),dont_ignore_monsters,player->edict(),&trace);
         CBaseEntity *hit=CBaseEntity::Instance(trace.pHit);
-        if(BodyPickupEligible(hit) && !hit->pev->owner && !(hit->pev->flags & FL_KILLME))part=hit;
+        if(BodyPickupEligible(hit) && !(hit->pev->iuser4==19782?hit->pev->euser1:hit->pev->owner) && !(hit->pev->flags & FL_KILLME))part=hit;
     }
     if(!part)return FALSE;
-    player->m_hHeldBodyPart=part;part->pev->owner=player->edict();
+    player->m_hHeldBodyPart=part;
+    if(part->pev->iuser4==19782)part->pev->euser1=player->edict();else part->pev->owner=player->edict();
     SendCarryState(player,TRUE);
     DismembermentUpdateHeldPart(player);
     return TRUE;

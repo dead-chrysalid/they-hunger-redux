@@ -52,7 +52,7 @@ void CGrenade::Explode( Vector vecSrc, Vector vecAim )
 void CGrenade::Explode( TraceResult *pTrace, int bitsDamageType )
 {
     SyncRigidPhysics();
-    pev->iuser4=0;pev->iuser3=0;
+    pev->iuser4=0;pev->iuser3=0;pev->euser1=NULL;
 	// float flRndSound;// sound randomizer
 
 	pev->model = iStringNull;//invisible
@@ -356,6 +356,7 @@ int CGrenade::Restore(CRestore &restore) {
     const int result=CBaseMonster::Restore(restore);
     m_fRigidGrenade=FALSE;restore.ReadFields("GRENADERIGID",this,m_RigidSaveData,ARRAYSIZE(m_RigidSaveData));
     if(m_fRigidGrenade) {
+        pev->euser1=NULL;
         pev->iuser4=19782;pev->iuser3=1;pev->fuser1=gpGlobals->time;pev->fuser4=gpGlobals->time;
         pev->vuser4=pev->velocity;pev->vuser3=Vector(180,120,240);
     }

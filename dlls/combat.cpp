@@ -1193,7 +1193,7 @@ void RadiusDamage( Vector vecSrc, entvars_t *pevInflictor, entvars_t *pevAttacke
 {
     if((bitsDamageType & DMG_BLAST) && flDamage>0 && flRadius>0 && !g_pGameRules->IsMultiplayer()) {
         char command[192];
-        snprintf(command,sizeof(command),"ragdoll_blast %g %g %g %g %g\n",vecSrc.x,vecSrc.y,vecSrc.z+1,flRadius,Q_min(600.0f,flDamage*3));
+        snprintf(command,sizeof(command),"ragdoll_blast %g %g %g %g %g\n",vecSrc.x,vecSrc.y,vecSrc.z+1,flRadius,Q_min(1800.0f,flDamage*12));
         SERVER_COMMAND(command);
     }
 	CBaseEntity *pEntity = NULL;
