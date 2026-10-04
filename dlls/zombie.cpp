@@ -33,6 +33,8 @@
 #include "nurse_cut_points.h"
 #include "nursezombie_cut_points.h"
 #include "islave_cut_points.h"
+#include "hgrunt_cut_points.h"
+#include "zgrunt_cut_points.h"
 #include "dismemberment.h"
 #include "player.h"
 #include "weapons.h"
@@ -65,16 +67,19 @@ struct DismembermentFamily {
     int count,firstPart,headlessMask;
     const Vector (*cuts)[5];
     int auxBlank, auxPart;
+    int appearanceGroup;
 };
 static const DismembermentFamily g_partFamilies[]={
-    {"models/characters/enemies/zombie.mdl","models/characters/enemies/zombie_parts.mdl",11,1,(1<<1)|(1<<3),g_zombieCut,-1,-1},
-    {"models/characters/enemies/zombie_fresh.mdl","models/characters/enemies/zombie_fresh_parts.mdl",11,1,1<<1,g_freshCut,-1,-1},
-    {"models/characters/allies/barney.mdl","models/characters/allies/barney_parts.mdl",1,2,0,g_copCut,3,2},
-    {"models/characters/enemies/zombie2.mdl","models/characters/enemies/zombie2_parts.mdl",6,1,0,g_zombie2Cut,-1,-1},
-    {"models/characters/enemies/zombie3.mdl","models/characters/enemies/zombie3_parts.mdl",5,1,0,g_zombie3Cut,-1,-1},
-    {"models/characters/enemies/nurse.mdl","models/characters/enemies/nurse_parts.mdl",2,2,0,g_nurseCut,0,1},
-    {"models/characters/enemies/nursezombie.mdl","models/characters/enemies/nursezombie_parts.mdl",2,1,0,g_nursezombieCut,-1,-1},
-    {"models/characters/enemies/islave.mdl","models/characters/enemies/islave_parts.mdl",1,1,0,g_skeletonCut,-1,-1}
+    {"models/characters/enemies/zombie.mdl","models/characters/enemies/zombie_parts.mdl",11,1,(1<<1)|(1<<3),g_zombieCut,-1,-1,0},
+    {"models/characters/enemies/zombie_fresh.mdl","models/characters/enemies/zombie_fresh_parts.mdl",11,1,1<<1,g_freshCut,-1,-1,0},
+    {"models/characters/allies/barney.mdl","models/characters/allies/barney_parts.mdl",1,2,0,g_copCut,3,2,0},
+    {"models/characters/enemies/zombie2.mdl","models/characters/enemies/zombie2_parts.mdl",6,1,0,g_zombie2Cut,-1,-1,0},
+    {"models/characters/enemies/zombie3.mdl","models/characters/enemies/zombie3_parts.mdl",5,1,0,g_zombie3Cut,-1,-1,0},
+    {"models/characters/enemies/nurse.mdl","models/characters/enemies/nurse_parts.mdl",2,2,0,g_nurseCut,0,1,0},
+    {"models/characters/enemies/nursezombie.mdl","models/characters/enemies/nursezombie_parts.mdl",2,1,0,g_nursezombieCut,-1,-1,0},
+    {"models/characters/enemies/islave.mdl","models/characters/enemies/islave_parts.mdl",1,1,0,g_skeletonCut,-1,-1,0},
+    {"models/characters/enemies/hgrunt.mdl","models/characters/enemies/hgrunt_parts.mdl",4,4,0,g_hgruntCut,-1,-1,1},
+    {"models/characters/enemies/zgrunt.mdl","models/characters/enemies/zgrunt_parts.mdl",4,4,1,g_zgruntCut,-1,-1,1}
 };
 static const DismembermentFamily *PartsFamily(const entvars_t *pev) {
     if(!pev->model) return NULL;
@@ -524,7 +529,7 @@ void DismembermentInitialize(CBaseAnimating *actor) {
     const mstudiobodyparts_t *parts=(const mstudiobodyparts_t *)((byte *)header+header->bodypartindex);
     const int prefix=parts[family->firstPart].base;
     if(actor->pev->body>=prefix) return;
-    const int variant=Q_max(0,actor->GetBodygroup(0));
+    const int variant=Q_max(0,actor->GetBodygroup(family->appearanceGroup));
     for(int part=0;part<5;++part) actor->SetBodygroup(family->firstPart+part,variant*2+(part==0 && (family->headlessMask & (1<<variant))!=0));
 }
 BOOL DismembermentMissing(CBaseAnimating *actor,int group) {
@@ -541,7 +546,7 @@ int CZombie::Restore(CRestore &restore) {
 BOOL DismembermentDetach(CBaseMonster *actor,int group,const Vector &direction) {
     const DismembermentFamily *family=PartsFamily(actor->pev);const int part=ZombiePartIndex(group);
     if(part<0 || !family || !DismembermentEnabled() || DismembermentMissing(actor,group)) return FALSE;
-    const int variant=actor->GetBodygroup(0);
+    const int variant=actor->GetBodygroup(family->appearanceGroup);
     if(variant<0 || variant>=family->count) return FALSE;
     const Vector normal=part==0?Vector(0,0,1):(part<3?Vector(part==1?1:-1,0,0):Vector(0,0,-1));
     Vector position,angles,outward;

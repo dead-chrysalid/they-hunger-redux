@@ -521,7 +521,7 @@ void ClientCommand( edict_t *pEntity )
 	{
 		GetClassPtr( (CBasePlayer *)pev )->ForceClientDllUpdate(); 
 	}
-    else if(FStrEq(pcmd,"dismemberment_cop") || FStrEq(pcmd,"dismemberment_zombie") || FStrEq(pcmd,"dismemberment_fresh") || FStrEq(pcmd,"dismemberment_zombiecop") || FStrEq(pcmd,"dismemberment_zombie2") || FStrEq(pcmd,"dismemberment_zombie3") || FStrEq(pcmd,"dismemberment_nurse") || FStrEq(pcmd,"dismemberment_nursezombie") || FStrEq(pcmd,"dismemberment_skeleton"))
+    else if(FStrEq(pcmd,"dismemberment_cop") || FStrEq(pcmd,"dismemberment_zombie") || FStrEq(pcmd,"dismemberment_fresh") || FStrEq(pcmd,"dismemberment_zombiecop") || FStrEq(pcmd,"dismemberment_zombie2") || FStrEq(pcmd,"dismemberment_zombie3") || FStrEq(pcmd,"dismemberment_nurse") || FStrEq(pcmd,"dismemberment_nursezombie") || FStrEq(pcmd,"dismemberment_skeleton") || FStrEq(pcmd,"dismemberment_soldier") || FStrEq(pcmd,"dismemberment_zsoldier"))
     {
         if(g_enable_cheats->value!=0 && !g_pGameRules->IsMultiplayer()) {
             Vector forward,right,up;UTIL_MakeVectorsPrivate(pev->v_angle,forward,right,up);
@@ -540,19 +540,20 @@ void ClientCommand( edict_t *pEntity )
                 const BOOL zombie2=FStrEq(pcmd,"dismemberment_zombie2"),zombie3=FStrEq(pcmd,"dismemberment_zombie3");
                 const BOOL nurse=FStrEq(pcmd,"dismemberment_nurse"),nursezombie=FStrEq(pcmd,"dismemberment_nursezombie");
                 const BOOL skeleton=FStrEq(pcmd,"dismemberment_skeleton");
-                const BOOL other=zombie2 || zombie3 || nurse || nursezombie || skeleton;
-                const int appearances=skeleton?1:zombie2?6:zombie3?5:(nurse || nursezombie)?2:11;
+                const BOOL soldier=FStrEq(pcmd,"dismemberment_soldier"),zsoldier=FStrEq(pcmd,"dismemberment_zsoldier");
+                const BOOL other=soldier || zsoldier || zombie2 || zombie3 || nurse || nursezombie || skeleton;
+                const int appearances=(soldier || zsoldier)?4:skeleton?1:zombie2?6:zombie3?5:(nurse || nursezombie)?2:11;
                 const int choice=CMD_ARGC()>1?atoi(CMD_ARGV(1)):(pistol?1:0);
                 const int variant=pistol?0:(cop?4:choice);
                 if(pistol && choice!=1 && choice!=2 && choice!=4) {ClientPrint(pev,HUD_PRINTCONSOLE,"Zombie cop skin must be 1, 2 or 4.\n");return;}
                 if(variant<0 || variant>=appearances) {ClientPrint(pev,HUD_PRINTCONSOLE,"Appearance is outside this model family's range.\n");return;}
-                const char *actor=skeleton?"monster_alien_slave":pistol?"monster_dismemberment_zombiecop":fresh?"monster_dismemberment_fresh":cop?"monster_dismemberment_cop":zombie2?"monster_dismemberment_zombie2":zombie3?"monster_dismemberment_zombie3":nurse?"monster_dismemberment_nurse":nursezombie?"monster_dismemberment_nursezombie":"monster_dismemberment_zombie";
+                const char *actor=soldier?"monster_dismemberment_soldier":zsoldier?"monster_dismemberment_zsoldier":skeleton?"monster_alien_slave":pistol?"monster_dismemberment_zombiecop":fresh?"monster_dismemberment_fresh":cop?"monster_dismemberment_cop":zombie2?"monster_dismemberment_zombie2":zombie3?"monster_dismemberment_zombie3":nurse?"monster_dismemberment_nurse":nursezombie?"monster_dismemberment_nursezombie":"monster_dismemberment_zombie";
                 CBaseAnimating *target=(CBaseAnimating *)CBaseEntity::Create(actor,foot,Vector(0,pev->v_angle.y+180,0),NULL);
                 if(target) {
-                    target->SetBodygroup(0,variant);
+                    target->SetBodygroup((soldier || zsoldier)?1:0,variant);
                     if(skeleton) target->pev->health=20;
                     if(pistol) target->pev->skin=choice;
-                    for(int part=0;part<5;++part) target->SetBodygroup(part+((pistol || nurse)?2:1),variant*2+(part==0 && !other && (variant==1 || (!fresh && variant==3))));
+                    for(int part=0;part<5;++part) target->SetBodygroup(part+((soldier || zsoldier)?4:(pistol || nurse)?2:1),variant*2+(part==0 && ((zsoldier && variant==0) || (!other && (variant==1 || (!fresh && variant==3))))));
                 }
             }
             else ClientPrint(pev,HUD_PRINTCONSOLE,"Aim at clear floor nearby to spawn the dismemberment zombie.\n");
