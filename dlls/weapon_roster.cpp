@@ -66,6 +66,28 @@ struct RosterWeaponDef
 	int silencerOffAnim;
 };
 
+float RosterDamage( const RosterWeaponDef &def )
+{
+	switch( def.id )
+	{
+	case WEAPON_UMBRELLA: return gSkillData.plrDmgUmbrella;
+	case WEAPON_VALVEBAT: return gSkillData.plrDmgValvebat;
+	case WEAPON_KNIFE: return gSkillData.plrDmgKnife;
+	case WEAPON_BERETTA: return gSkillData.plrDmgBeretta;
+	case WEAPON_DEAGLE: return gSkillData.plrDmgDeagle;
+	case WEAPON_UZI: return gSkillData.plrDmgUzi;
+	case WEAPON_FIVESEVEN: return gSkillData.plrDmgFiveseven;
+	case WEAPON_M4A1: return gSkillData.plrDmgM4A1;
+	case WEAPON_MOSSBERG: return gSkillData.plrDmgMossberg;
+	case WEAPON_G3SG1: return gSkillData.plrDmgG3SG1;
+	case WEAPON_SCOUT: return gSkillData.plrDmgScout;
+	case WEAPON_TESLA: return gSkillData.plrDmgTesla;
+	case WEAPON_M60: return gSkillData.plrDmgM60;
+	case WEAPON_AWP: return gSkillData.plrDmgAWP;
+	default: return def.damage;
+	}
+}
+
 static const RosterWeaponDef g_Roster[] =
 {
 	{ "weapon_umbrella", WEAPON_UMBRELLA, 0, 0, ROSTER_MELEE, NULL, -1, WEAPON_NOCLIP, 0, 5,
@@ -1010,13 +1032,13 @@ void CWeaponRoster::FireGun( const RosterWeaponDef& def )
 	m_pPlayer->m_iWeaponFlash = NORMAL_GUN_FLASH;
 
 	if( def.id == WEAPON_SCOUT )
-		CRosterBolt::CreateBolt( m_pPlayer, src - gpGlobals->v_up * 2.0f, direction, def.damage );
+		CRosterBolt::CreateBolt( m_pPlayer, src - gpGlobals->v_up * 2.0f, direction, RosterDamage( def ) );
 	else
 	{
 		const float spread = GetCurrentSpread();
 		m_pPlayer->FireBulletsPlayer( def.pellets, src, direction,
 			Vector( spread, spread, spread ), 8192, def.bulletType,
-			def.id == WEAPON_AWP ? gSkillData.plrDmgAWP : def.damage, m_pPlayer->pev, m_pPlayer->random_seed,
+			RosterDamage( def ), m_pPlayer->pev, m_pPlayer->random_seed,
 			def.kind == ROSTER_TESLA ? 2 : 1 );
 	}
 
@@ -1067,12 +1089,12 @@ void CWeaponRoster::MeleeAttack( const RosterWeaponDef& def, BOOL wasSneaking, B
 		CBaseEntity *hit = CBaseEntity::Instance( tr.pHit );
 		if( hit )
 		{
-			float damage = def.damage;
-			if( def.id == WEAPON_VALVEBAT && IsBreakableEntity( hit ) ) damage = 80.0f;
+			float damage = RosterDamage( def );
+			if( def.id == WEAPON_VALVEBAT && IsBreakableEntity( hit ) ) damage = gSkillData.plrDmgValvebatBreakable;
 			if( def.id == WEAPON_KNIFE )
 			{
-				if( IsBreakableEntity( hit ) ) damage = 2.0f;
-				else if( IsZombieEntity( hit ) ) damage = 24.0f;
+				if( IsBreakableEntity( hit ) ) damage = gSkillData.plrDmgKnifeBreakable;
+				else if( IsZombieEntity( hit ) ) damage = gSkillData.plrDmgKnifeZombie;
 				if( wasSneaking && IsAttackFromBehind( m_pPlayer, hit ) ) damage *= 5.0f;
 			}
 			if( stab ) damage *= 1.5f;

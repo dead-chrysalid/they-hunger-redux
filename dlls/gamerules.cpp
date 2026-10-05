@@ -256,6 +256,23 @@ void CGameRules::RefreshSkillData ( void )
 	// Hand Grendade
 	gSkillData.plrDmgHandGrenade = GetSkillCvar( "sk_plr_hand_grenade" );
 	gSkillData.plrDmgAWP = GetSkillCvar( "sk_plr_awp" );
+	gSkillData.plrDmgUmbrella = GetSkillCvar( "sk_plr_umbrella" );
+	gSkillData.plrDmgValvebat = GetSkillCvar( "sk_plr_valvebat" );
+	gSkillData.plrDmgKnife = GetSkillCvar( "sk_plr_knife" );
+	gSkillData.plrDmgBeretta = GetSkillCvar( "sk_plr_beretta" );
+	gSkillData.plrDmgDeagle = GetSkillCvar( "sk_plr_deagle" );
+	gSkillData.plrDmgUzi = GetSkillCvar( "sk_plr_uzi" );
+	gSkillData.plrDmgFiveseven = GetSkillCvar( "sk_plr_fiveseven" );
+	gSkillData.plrDmgM4A1 = GetSkillCvar( "sk_plr_m4a1" );
+	gSkillData.plrDmgMossberg = GetSkillCvar( "sk_plr_mossberg" );
+	gSkillData.plrDmgG3SG1 = GetSkillCvar( "sk_plr_g3sg1" );
+	gSkillData.plrDmgScout = GetSkillCvar( "sk_plr_scout" );
+	gSkillData.plrDmgTesla = GetSkillCvar( "sk_plr_tesla" );
+	gSkillData.plrDmgM60 = GetSkillCvar( "sk_plr_m60" );
+	gSkillData.plrDmgChainsaw = GetSkillCvar( "sk_plr_chainsaw" );
+	gSkillData.plrDmgKnifeZombie = GetSkillCvar( "sk_plr_knife_zombie" );
+	gSkillData.plrDmgKnifeBreakable = GetSkillCvar( "sk_plr_knife_breakable" );
+	gSkillData.plrDmgValvebatBreakable = GetSkillCvar( "sk_plr_valvebat_breakable" );
 	gSkillData.handGrenadeRadius = GetSkillCvar( "sk_plr_hand_grenade_radius" );
 
 	// Satchel Charge
