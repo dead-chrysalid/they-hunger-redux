@@ -446,6 +446,9 @@ cvar_t sk_plr_hand_grenade_radius3 = {"sk_plr_hand_grenade_radius3","250"};
 cvar_t sk_plr_rat_dmg_bite1 = {"sk_plr_rat_dmg_bite1","40"};
 cvar_t sk_plr_rat_dmg_bite2 = {"sk_plr_rat_dmg_bite2","50"};
 cvar_t sk_plr_rat_dmg_bite3 = {"sk_plr_rat_dmg_bite3","60"};
+cvar_t sk_plr_awp1 = {"sk_plr_awp1","60"};
+cvar_t sk_plr_awp2 = {"sk_plr_awp2","60"};
+cvar_t sk_plr_awp3 = {"sk_plr_awp3","60"};
 
 
 // Satchel Charge
@@ -981,6 +984,9 @@ void GameDLLInit( void )
 	CVAR_REGISTER( &sk_plr_rat_dmg_bite1 );
 	CVAR_REGISTER( &sk_plr_rat_dmg_bite2 );
 	CVAR_REGISTER( &sk_plr_rat_dmg_bite3 );
+	CVAR_REGISTER( &sk_plr_awp1 );
+	CVAR_REGISTER( &sk_plr_awp2 );
+	CVAR_REGISTER( &sk_plr_awp3 );
 
 	// Satchel Charge
 	CVAR_REGISTER( &sk_plr_satchel1 );// {"sk_plr_satchel1","0"};

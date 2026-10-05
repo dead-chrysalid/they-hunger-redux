@@ -106,6 +106,7 @@ struct skilldata_t
 	float plrDmgGauss;
 	float plrDmgHornet;
 	float plrDmgHandGrenade;
+	float plrDmgAWP;
 	float handGrenadeRadius;
 	float plrDmgSatchel;
 	float plrDmgTripmine;

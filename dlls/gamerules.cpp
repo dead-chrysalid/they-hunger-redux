@@ -255,6 +255,7 @@ void CGameRules::RefreshSkillData ( void )
 
 	// Hand Grendade
 	gSkillData.plrDmgHandGrenade = GetSkillCvar( "sk_plr_hand_grenade" );
+	gSkillData.plrDmgAWP = GetSkillCvar( "sk_plr_awp" );
 	gSkillData.handGrenadeRadius = GetSkillCvar( "sk_plr_hand_grenade_radius" );
 
 	// Satchel Charge

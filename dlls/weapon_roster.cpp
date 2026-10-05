@@ -1016,7 +1016,7 @@ void CWeaponRoster::FireGun( const RosterWeaponDef& def )
 		const float spread = GetCurrentSpread();
 		m_pPlayer->FireBulletsPlayer( def.pellets, src, direction,
 			Vector( spread, spread, spread ), 8192, def.bulletType,
-			def.damage, m_pPlayer->pev, m_pPlayer->random_seed,
+			def.id == WEAPON_AWP ? gSkillData.plrDmgAWP : def.damage, m_pPlayer->pev, m_pPlayer->random_seed,
 			def.kind == ROSTER_TESLA ? 2 : 1 );
 	}
 
