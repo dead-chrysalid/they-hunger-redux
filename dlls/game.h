@@ -84,6 +84,7 @@ extern cvar_t sv_interact_debug;
 extern cvar_t pushablemode;
 extern cvar_t forcerespawn;
 extern cvar_t flashlight;
+extern cvar_t *sv_dismemberment;
 extern cvar_t aimcrosshair;
 extern cvar_t decalfrequency;
 extern cvar_t teamlist;

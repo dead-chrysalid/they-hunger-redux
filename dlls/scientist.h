@@ -32,6 +32,7 @@ public:
 	void StartTask( Task_t *pTask );
 	int	ObjectCaps( void ) { return CTalkMonster :: ObjectCaps() | FCAP_IMPULSE_USE; }
 	int TakeDamage( entvars_t* pevInflictor, entvars_t* pevAttacker, float flDamage, int bitsDamageType);
+    void TraceAttack(entvars_t *attacker,float damage,Vector direction,TraceResult *trace,int damageType);
 	virtual int FriendNumber( int arrayNumber );
 	void SetActivity ( Activity newActivity );
 	Activity GetStoppedActivity( void );
@@ -64,6 +65,8 @@ public:
 	CUSTOM_SCHEDULES;
 
 private:	
+    BOOL m_fPartsTrace=FALSE;
+    Vector m_vecPartsDirection;
 	const char *GetScientistModel( void );
 	float m_painTime;
 	float m_healTime;

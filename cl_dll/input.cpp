@@ -26,6 +26,14 @@ extern "C"
 #include "in_defs.h"
 #include "rt_live_editor.h"
 #include "movement_speed_shared.h"
+#include "../pm_shared/pm_shared.h"
+extern int g_iPlayerMoveFlags;
+static bool bodyCarryActive=false;
+void IN_ResetBodyCarry() {bodyCarryActive=false;}
+static int BodyCarryMessage(const char *,int size,void *data) {
+    bodyCarryActive=size==1 && data && *(unsigned char *)data!=0;
+    return 1;
+}
 //#include "view.h"
 #include <string.h>
 #include <ctype.h>
@@ -863,7 +871,19 @@ void DLLEXPORT CL_CreateMove( float frametime, struct usercmd_s *cmd, int active
 		}
 
 		// Allow mice and other controllers to add their inputs
+        vec3_t spinBefore,spinAfter;
+        gEngfuncs.GetViewAngles(spinBefore);
 		IN_Move( frametime, cmd );
+        if(bodyCarryActive && (in_attack2.state & 1)) {
+            gEngfuncs.GetViewAngles(spinAfter);
+            float pitch=spinAfter[0]-spinBefore[0],yaw=spinAfter[1]-spinBefore[1];
+            while(yaw>180)yaw-=360;while(yaw<-180)yaw+=360;
+            if(pitch!=0 || yaw!=0) {
+                char rotation[96];snprintf(rotation,sizeof(rotation),"ragdoll_rotate %g %g\n",pitch,yaw);
+                gEngfuncs.pfnClientCmd(rotation);
+            }
+            gEngfuncs.SetViewAngles(spinBefore);
+        }
 	}
 
 	cmd->impulse = in_impulse;
@@ -1110,6 +1130,7 @@ void InitInput( void )
 	gEngfuncs.pfnAddCommand( "-sprint", IN_SpeedUp );
 	gEngfuncs.pfnAddCommand( "+attack", IN_AttackDown );
 	gEngfuncs.pfnAddCommand( "-attack", IN_AttackUp );
+    gEngfuncs.pfnHookUserMsg("BodyCarry",BodyCarryMessage);
 	gEngfuncs.pfnAddCommand( "+attack2", IN_Attack2Down );
 	gEngfuncs.pfnAddCommand( "-attack2", IN_Attack2Up );
 	gEngfuncs.pfnAddCommand( "+use", IN_UseDown );

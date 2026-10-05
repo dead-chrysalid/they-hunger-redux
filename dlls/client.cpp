@@ -521,6 +521,44 @@ void ClientCommand( edict_t *pEntity )
 	{
 		GetClassPtr( (CBasePlayer *)pev )->ForceClientDllUpdate(); 
 	}
+    else if(FStrEq(pcmd,"dismemberment_cop") || FStrEq(pcmd,"dismemberment_zombie") || FStrEq(pcmd,"dismemberment_fresh") || FStrEq(pcmd,"dismemberment_zombiecop") || FStrEq(pcmd,"dismemberment_zombie2") || FStrEq(pcmd,"dismemberment_zombie3") || FStrEq(pcmd,"dismemberment_nurse") || FStrEq(pcmd,"dismemberment_nursezombie") || FStrEq(pcmd,"dismemberment_skeleton") || FStrEq(pcmd,"dismemberment_soldier") || FStrEq(pcmd,"dismemberment_zsoldier"))
+    {
+        if(g_enable_cheats->value!=0 && !g_pGameRules->IsMultiplayer()) {
+            Vector forward,right,up;UTIL_MakeVectorsPrivate(pev->v_angle,forward,right,up);
+            TraceResult floor,space,sight;
+            const Vector eye=pev->origin+pev->view_ofs;
+            UTIL_TraceLine(eye,eye+forward*128,ignore_monsters,ENT(pev),&sight);
+            const Vector target=sight.vecEndPos;
+            UTIL_TraceLine(target+Vector(0,0,32),target-Vector(0,0,256),dont_ignore_monsters,ENT(pev),&floor);
+            const Vector foot=floor.vecEndPos+Vector(0,0,1);
+            const Vector center=foot+Vector(0,0,36);
+            UTIL_TraceHull(center,center,dont_ignore_monsters,human_hull,ENT(pev),&space);
+            if(floor.flFraction<1 && floor.vecPlaneNormal.z>0.7f && !space.fStartSolid && !space.fAllSolid)
+            {
+                const BOOL cop=FStrEq(pcmd,"dismemberment_cop");
+                const BOOL fresh=FStrEq(pcmd,"dismemberment_fresh"),pistol=FStrEq(pcmd,"dismemberment_zombiecop");
+                const BOOL zombie2=FStrEq(pcmd,"dismemberment_zombie2"),zombie3=FStrEq(pcmd,"dismemberment_zombie3");
+                const BOOL nurse=FStrEq(pcmd,"dismemberment_nurse"),nursezombie=FStrEq(pcmd,"dismemberment_nursezombie");
+                const BOOL skeleton=FStrEq(pcmd,"dismemberment_skeleton");
+                const BOOL soldier=FStrEq(pcmd,"dismemberment_soldier"),zsoldier=FStrEq(pcmd,"dismemberment_zsoldier");
+                const BOOL other=soldier || zsoldier || zombie2 || zombie3 || nurse || nursezombie || skeleton;
+                const int appearances=(soldier || zsoldier)?4:skeleton?1:zombie2?6:zombie3?5:(nurse || nursezombie)?2:11;
+                const int choice=CMD_ARGC()>1?atoi(CMD_ARGV(1)):(pistol?1:0);
+                const int variant=pistol?0:(cop?4:choice);
+                if(pistol && choice!=1 && choice!=2 && choice!=4) {ClientPrint(pev,HUD_PRINTCONSOLE,"Zombie cop skin must be 1, 2 or 4.\n");return;}
+                if(variant<0 || variant>=appearances) {ClientPrint(pev,HUD_PRINTCONSOLE,"Appearance is outside this model family's range.\n");return;}
+                const char *actor=soldier?"monster_dismemberment_soldier":zsoldier?"monster_dismemberment_zsoldier":skeleton?"monster_alien_slave":pistol?"monster_dismemberment_zombiecop":fresh?"monster_dismemberment_fresh":cop?"monster_dismemberment_cop":zombie2?"monster_dismemberment_zombie2":zombie3?"monster_dismemberment_zombie3":nurse?"monster_dismemberment_nurse":nursezombie?"monster_dismemberment_nursezombie":"monster_dismemberment_zombie";
+                CBaseAnimating *target=(CBaseAnimating *)CBaseEntity::Create(actor,foot,Vector(0,pev->v_angle.y+180,0),NULL);
+                if(target) {
+                    target->SetBodygroup((soldier || zsoldier)?1:0,variant);
+                    if(skeleton) target->pev->health=20;
+                    if(pistol) target->pev->skin=choice;
+                    for(int part=0;part<5;++part) target->SetBodygroup(part+((soldier || zsoldier)?4:(pistol || nurse)?2:1),variant*2+(part==0 && ((zsoldier && variant==0) || (!other && (variant==1 || (!fresh && variant==3))))));
+                }
+            }
+            else ClientPrint(pev,HUD_PRINTCONSOLE,"Aim at clear floor nearby to spawn the dismemberment zombie.\n");
+        }
+    }
 	else if( FStrEq(pcmd, "give" ) )
 	{
 		if( g_enable_cheats->value != 0 )
@@ -1289,6 +1327,7 @@ int AddToFullPack( struct entity_state_s *state, int e, edict_t *ent, edict_t *h
 	CBaseEntity *ragdollEntity = CBaseEntity::Instance( ent );
 	CBaseMonster *ragdollMonster = ragdollEntity ? ragdollEntity->MyMonsterPointer() : NULL;
 	const BOOL ragdollCorpse = ragdollMonster && ragdollMonster->m_fRagdoll;
+    const BOOL physicsProp = (ent->v.iuser4==19781 || ent->v.iuser4==19782) && !g_pGameRules->IsMultiplayer();
 
 	// don't send if flagged for NODRAW and it's not the host getting the message
 	if( ( ent->v.effects & EF_NODRAW ) && ( ent != host ) && !ragdollCorpse )
@@ -1306,7 +1345,7 @@ int AddToFullPack( struct entity_state_s *state, int e, edict_t *ent, edict_t *h
 
 	// Ignore if not the host and not touching a PVS/PAS leaf
 	// If pSet is NULL, then the test will always succeed and the entity will be added to the update
-	if( ent != host && !ragdollCorpse )
+	if( ent != host && !ragdollCorpse && !physicsProp )
 	{
 		if( !ENGINE_CHECK_VISIBILITY( (const struct edict_s *)ent, pSet ) )
 		{
@@ -1383,6 +1422,11 @@ int AddToFullPack( struct entity_state_s *state, int e, edict_t *ent, edict_t *h
 	state->starttime = ent->v.starttime;
 
 	state->modelindex = ent->v.modelindex;
+    if(physicsProp) {
+        state->iuser4=ent->v.iuser4;state->iuser3=1;state->fuser4=ent->v.fuser4;
+        memcpy(state->vuser4,ent->v.vuser4,3*sizeof(float));
+        memcpy(state->vuser3,ent->v.vuser3,3*sizeof(float));
+    }
 
 	// Local single-player death metadata, using existing API-10 fields. Corpse
 	// snapshots remain visible across PVS boundaries because physics can move
@@ -1901,7 +1945,7 @@ void UpdateClientData( const struct edict_s *ent, int sendweapons, struct client
 	cd->flags		= pev->flags;
 	cd->health		= pev->health;
 
-	cd->viewmodel		= MODEL_INDEX( STRING( pev->viewmodel ) );
+	cd->viewmodel = pl->m_hHeldBodyPart ? 0 : MODEL_INDEX( STRING( pev->viewmodel ) );
 
 	cd->waterlevel		= pev->waterlevel;
 	cd->watertype		= pev->watertype;
@@ -1945,6 +1989,10 @@ void UpdateClientData( const struct edict_s *ent, int sendweapons, struct client
 		if( pl && pl->m_pActiveItem && pl->m_pActiveItem->IsReloading() )
 			cd->iuser4 |= PM_PLAYER_WEAPON_RELOADING;
 		else cd->iuser4 &= ~PM_PLAYER_WEAPON_RELOADING;
+        if(pl && pl->m_hHeldBodyPart)cd->iuser4|=PM_PLAYER_CARRYING_BODY;
+        else cd->iuser4&=~PM_PLAYER_CARRYING_BODY;
+        if(pl && pl->m_fBodyPartAttackBlocked)cd->iuser4|=PM_PLAYER_THROW_ATTACK_BLOCKED;
+        else cd->iuser4&=~PM_PLAYER_THROW_ATTACK_BLOCKED;
 	}
 #if CLIENT_WEAPONS
 	if( sendweapons )

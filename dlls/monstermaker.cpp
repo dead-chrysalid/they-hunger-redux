@@ -22,6 +22,7 @@
 #include "cbase.h"
 #include "monsters.h"
 #include "saverestore.h"
+#include "game.h"
 
 // Monstermaker spawnflags
 #define	SF_MONSTERMAKER_START_ON	1 // start active ( if has targetname )
@@ -340,7 +341,7 @@ void CMonsterMaker::DeathNotice( entvars_t *pevChild )
 	// ok, we've gotten the deathnotice from our child, now clear out its owner if we don't want it to fade.
 	m_cLiveChildren--;
 
-	if( !m_fFadeChildren )
+	if( !m_fFadeChildren || sv_ignore_monster_fade_corpse.value != 0 )
 	{
 		pevChild->owner = NULL;
 	}

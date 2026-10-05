@@ -27,6 +27,7 @@
 #include	"animation.h"
 #include	"soundent.h"
 #include	"scientist.h"
+#include "dismemberment.h"
 
 #define NUM_SCIENTIST_HEADS		4 // four heads available for scientist model
 
@@ -594,12 +595,14 @@ void CScientist::HandleAnimEvent( MonsterEvent_t *pEvent )
 		break;
 	case SCIENTIST_AE_NEEDLEON:
 		{
+			if( DismembermentHasParts(pev) && FStrEq(STRING(pev->model),"models/characters/enemies/nurse.mdl") ) { SetBodygroup(1,1); break; }
 			int oldBody = pev->body;
 			pev->body = ( oldBody % NUM_SCIENTIST_HEADS ) + NUM_SCIENTIST_HEADS * 1;
 		}
 		break;
 	case SCIENTIST_AE_NEEDLEOFF:
 		{
+			if( DismembermentHasParts(pev) && FStrEq(STRING(pev->model),"models/characters/enemies/nurse.mdl") ) { SetBodygroup(1,0); break; }
 			int oldBody = pev->body;
 			pev->body = ( oldBody % NUM_SCIENTIST_HEADS ) + NUM_SCIENTIST_HEADS * 0;
 		}
@@ -643,6 +646,7 @@ void CScientist::Spawn( void )
 	if( pev->skin == SKIN_GLASSES && pev->body == HEAD_LUTHER )
 		pev->skin = SKIN_DOCTOR;
 
+	DismembermentInitialize(this);
 	MonsterInit();
 	SetUse( &CTalkMonster::FollowerUse );
 }
@@ -716,6 +720,7 @@ void CScientist::TalkInit()
 
 int CScientist::TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, float flDamage, int bitsDamageType )
 {
+    m_fPartsTrace=m_fPartsTrace && DismembermentDamageAllowed(pevAttacker,bitsDamageType);
 	if( pevInflictor && pevInflictor->flags & FL_CLIENT )
 	{
 		Remember( bits_MEMORY_PROVOKED );
@@ -723,7 +728,20 @@ int CScientist::TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, flo
 	}
 
 	// make sure friends talk about it if player hurts scientist...
-	return CTalkMonster::TakeDamage( pevInflictor, pevAttacker, flDamage, bitsDamageType );
+    int result=CTalkMonster::TakeDamage(pevInflictor,pevAttacker,flDamage,bitsDamageType);
+    m_fPartsTrace=FALSE;
+    return result;
+}
+
+void CScientist::TraceAttack(entvars_t *attacker,float damage,Vector direction,TraceResult *trace,int damageType)
+{
+    if(DismembermentHasParts(pev)) {
+        if(m_fRagdoll && damage>0 && DismembermentDamageAllowed(attacker,damageType))
+            DismembermentDetach(this,trace->iHitgroup,direction);
+        if(DismembermentMissing(this,trace->iHitgroup)) trace->iHitgroup=HITGROUP_GENERIC;
+        if(IsAlive()) {m_fPartsTrace=DismembermentDamageAllowed(attacker,damageType);m_vecPartsDirection=direction;}
+    }
+    CTalkMonster::TraceAttack(attacker,damage,direction,trace,damageType);
 }
 
 //=========================================================
@@ -782,6 +800,11 @@ void CScientist::DeathSound( void )
 
 void CScientist::Killed( entvars_t *pevAttacker, int iGib )
 {
+    if(DismembermentHasParts(pev)) {
+        if(!HasMemory(bits_MEMORY_KILLED) && m_fPartsTrace)
+            DismembermentKill(this,pevAttacker,m_LastHitGroup,m_vecPartsDirection);
+        iGib=GIB_NEVER;
+    }
 	SetUse( NULL );	
 	CTalkMonster::Killed( pevAttacker, iGib );
 }
@@ -1113,6 +1136,7 @@ void CDeadScientist::Spawn()
 	}
 
 	//	pev->skin += 2; // use bloody skin -- UNDONE: Turn this back on when we have a bloody skin again!
+	DismembermentInitialize(this);
 	MonsterInitDead();
 }
 

@@ -27,12 +27,14 @@
 
 extern float g_lastFOV;			// Vit_amiN
 extern float g_smoothedWeaponFOV;
+extern void IN_ResetBodyCarry();
 
 /// USER-DEFINED SERVER MESSAGE HANDLERS
 
 int CHud::MsgFunc_ResetHUD( const char *pszName, int iSize, void *pbuf )
 {
 	ASSERT( iSize == 0 );
+    IN_ResetBodyCarry();
 
 	// clear all hud data
 	HUDLIST *pList = m_pHudList;

@@ -39,6 +39,7 @@
 #include "hltv.h"
 #include "boss_health_shared.h"
 #include "movement_speed_shared.h"
+#include "dismemberment.h"
 
 // #define DUCKFIX
 
@@ -206,6 +207,7 @@ int gmsgScreenOverlay = 0;
 int gmsgKillEffect = 0;
 int gmsgStamina = 0;
 int gmsgInteraction = 0;
+int gmsgBodyCarry = 0;
 int gmsgBossHealth = 0;
 int gmsgItemSlot = 0;
 int gmsgGrenadeCook = 0;
@@ -423,6 +425,7 @@ void LinkUserMessages( void )
 	gmsgKillEffect = REG_USER_MSG( "KillEffect", 1 );
 	gmsgStamina = REG_USER_MSG( "Stamina", 5 );
 	gmsgInteraction = REG_USER_MSG( "Interaction", -1 );
+    gmsgBodyCarry = REG_USER_MSG("BodyCarry",1);
 	gmsgBossHealth = REG_USER_MSG( "BossHealth", BOSS_HEALTH_MESSAGE_SIZE );
 	gmsgItemSlot = REG_USER_MSG( "ItemSlot", QUICK_ITEM_COUNT + 1 );
 	gmsgGrenadeCook = REG_USER_MSG( "GrenadeCook", 2 );
@@ -2344,6 +2347,7 @@ void CBasePlayer::PlayerUse( void )
 	}
 
 	CBaseEntity *pObject = NULL;
+	if((m_afButtonPressed & IN_USE) && DismembermentUsePart(this)) return;
 	int interactionKind = INTERACTION_NONE;
 	if( sv_interact_enabled.value > 0.0f )
 	{
@@ -3414,6 +3418,7 @@ void CBasePlayer::UpdatePlayerSound( void )
 
 void CBasePlayer::PostThink()
 {
+    DismembermentUpdateHeldPart(this);
 	if( g_fGameOver )
 		goto pt_end;	// intermission or finale
 
@@ -3757,7 +3762,7 @@ void CBasePlayer::Spawn( void )
 	m_flNextAttack = UTIL_WeaponTimeBase();
 	StartSneaking();
 
-	m_iFlashBattery = 99;
+	m_iFlashBattery = 100;
 	m_flFlashLightTime = 1; // force first message
 
 	// dont let uninitialized value here hurt the player
@@ -4316,6 +4321,7 @@ BOOL CBasePlayer::FlashlightIsOn( void )
 
 void CBasePlayer::FlashlightTurnOn( void )
 {
+	m_iFlashBattery = 100;
 	if( !g_pGameRules->FAllowFlashlight() )
 	{
 		return;
@@ -4330,12 +4336,13 @@ void CBasePlayer::FlashlightTurnOn( void )
 			WRITE_BYTE( m_iFlashBattery );
 		MESSAGE_END();
 
-		m_flFlashLightTime = FLASH_DRAIN_TIME + gpGlobals->time;
+		m_flFlashLightTime = 0;
 	}
 }
 
 void CBasePlayer::FlashlightTurnOff( void )
 {
+	m_iFlashBattery = 100;
 	EMIT_SOUND_DYN( ENT( pev ), CHAN_ITEM, SOUND_FLASHLIGHT_OFF, 1.0, ATTN_NORM, 0, PITCH_NORM );
 	ClearBits( pev->effects, EF_DIMLIGHT );
 	MESSAGE_BEGIN( MSG_ONE, gmsgFlashlight, NULL, pev );
@@ -4343,7 +4350,7 @@ void CBasePlayer::FlashlightTurnOff( void )
 		WRITE_BYTE( m_iFlashBattery );
 	MESSAGE_END();
 
-	m_flFlashLightTime = FLASH_CHARGE_TIME + gpGlobals->time;
+	m_flFlashLightTime = 0;
 }
 
 /*
@@ -4814,6 +4821,7 @@ Called every frame by the player PostThink
 */
 void CBasePlayer::ItemPostFrame()
 {
+    const BOOL wasHoldingPart=m_hHeldBodyPart!=NULL;
 	//static int fInSelect = FALSE;
 
 	// Interaction input is independent of the active weapon state. Processing it
@@ -4830,6 +4838,15 @@ void CBasePlayer::ItemPostFrame()
 	}
 
 	// check if the player is using a tank
+    if(wasHoldingPart || m_hHeldBodyPart) {
+        if(m_hHeldBodyPart && !m_fBodyPartAttackBlocked && (m_afButtonPressed & IN_ATTACK)) DismembermentThrowPart(this);
+        if(!(pev->button & IN_ATTACK))m_fBodyPartAttackBlocked=FALSE;
+        return; // A drop/throw must not also fire the active weapon this frame.
+    }
+    if(m_fBodyPartAttackBlocked) {
+        if(pev->button & IN_ATTACK)return;
+        m_fBodyPartAttackBlocked=FALSE;
+    }
 	if( m_pTank != 0 )
 		return;
 
@@ -4943,6 +4960,8 @@ void CBasePlayer::UpdateClientData( void )
 		MESSAGE_BEGIN( MSG_ONE, gmsgResetHUD, NULL, pev );
 			WRITE_BYTE( 0 );
 		MESSAGE_END();
+        m_fBodyCarryMessageSent=m_hHeldBodyPart!=NULL;
+        MESSAGE_BEGIN(MSG_ONE,gmsgBodyCarry,NULL,pev);WRITE_BYTE(m_fBodyCarryMessageSent?1:0);MESSAGE_END();
 
 		if( !m_fGameHUDInitialized )
 		{
@@ -5067,33 +5086,13 @@ void CBasePlayer::UpdateClientData( void )
 		m_bitsDamageType &= DMG_TIMEBASED;
 	}
 
-	// Update Flashlight
-	if( ( m_flFlashLightTime ) && ( m_flFlashLightTime <= gpGlobals->time ) )
+	// Repair restored batteries and send the initial update; light never drains.
+	if( m_iFlashBattery != 100 || m_flFlashLightTime != 0 )
 	{
-		if( FlashlightIsOn() )
-		{
-			if( m_iFlashBattery )
-			{
-				m_flFlashLightTime = FLASH_DRAIN_TIME + gpGlobals->time;
-				m_iFlashBattery--;
-
-				if( !m_iFlashBattery )
-					FlashlightTurnOff();
-			}
-		}
-		else
-		{
-			if( m_iFlashBattery < 100 )
-			{
-				m_flFlashLightTime = FLASH_CHARGE_TIME + gpGlobals->time;
-				m_iFlashBattery++;
-			}
-			else
-				m_flFlashLightTime = 0;
-		}
-
+		m_iFlashBattery = 100;
+		m_flFlashLightTime = 0;
 		MESSAGE_BEGIN( MSG_ONE, gmsgFlashBattery, NULL, pev );
-			WRITE_BYTE( m_iFlashBattery );
+			WRITE_BYTE( 100 );
 		MESSAGE_END();
 	}
 

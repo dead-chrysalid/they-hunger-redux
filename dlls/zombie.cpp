@@ -23,6 +23,99 @@
 #include	"cbase.h"
 #include	"monsters.h"
 #include	"schedule.h"
+#include "studio.h"
+#include "gamerules.h"
+#include "zombie_cut_points.h"
+#include "zombie_fresh_cut_points.h"
+#include "barney_cut_points.h"
+#include "zombie2_cut_points.h"
+#include "zombie3_cut_points.h"
+#include "nurse_cut_points.h"
+#include "nursezombie_cut_points.h"
+#include "islave_cut_points.h"
+#include "hgrunt_cut_points.h"
+#include "zgrunt_cut_points.h"
+#include "dismemberment.h"
+#include "player.h"
+#include "weapons.h"
+#include "game.h"
+#include "../game_shared/dismemberment_policy.h"
+
+static_assert(WEAPON_DEAGLE==3 && WEAPON_KNIFE==5 && WEAPON_SCOUT==6 && WEAPON_MOSSBERG==7 && WEAPON_VALVEBAT==18 && WEAPON_AWP==19 && WEAPON_M60==22 && WEAPON_CHAINSAW==24,"Dismemberment weapon IDs must match the roster");
+static int g_damageWeapon=-1;
+DismembermentDamageScope::DismembermentDamageScope(int weapon):m_previous(g_damageWeapon) {g_damageWeapon=weapon;}
+DismembermentDamageScope::~DismembermentDamageScope() {g_damageWeapon=m_previous;}
+BOOL DismembermentEnabled() {
+    return SH_DismembermentEnabled(sv_dismemberment->value!=0,sv_ragdolls->value!=0,
+        CVAR_GET_FLOAT("cl_ragdolls")!=0,g_pGameRules->IsMultiplayer()!=FALSE);
+}
+int DismembermentDamageWeapon(entvars_t *attacker) {
+    if(g_damageWeapon>=0)return g_damageWeapon;
+    CBaseEntity *entity=attacker?CBaseEntity::Instance(attacker):NULL;
+    if(!entity || !entity->IsPlayer())return WEAPON_NONE;
+    CBasePlayer *player=(CBasePlayer *)entity;
+    return player->m_pActiveItem?player->m_pActiveItem->m_iId:WEAPON_NONE;
+}
+BOOL DismembermentDamageAllowed(entvars_t *attacker,int type) {
+    return DismembermentEnabled() && (type & (DMG_BULLET|DMG_SLASH|DMG_CLUB)) && SH_DismembermentWeapon(DismembermentDamageWeapon(attacker));
+}
+
+static const char *COP_PILOT_MODEL="models/characters/enemies/dismemberment_cop_pilot.mdl";
+static const char *ZOMBIE_PARTS_MODEL="models/characters/enemies/zombie_parts.mdl";
+struct DismembermentFamily {
+    const char *model,*bank;
+    int count,firstPart,headlessMask;
+    const Vector (*cuts)[5];
+    int auxBlank, auxPart;
+    int appearanceGroup;
+};
+static const DismembermentFamily g_partFamilies[]={
+    {"models/characters/enemies/zombie.mdl","models/characters/enemies/zombie_parts.mdl",11,1,(1<<1)|(1<<3),g_zombieCut,-1,-1,0},
+    {"models/characters/enemies/zombie_fresh.mdl","models/characters/enemies/zombie_fresh_parts.mdl",11,1,1<<1,g_freshCut,-1,-1,0},
+    {"models/characters/allies/barney.mdl","models/characters/allies/barney_parts.mdl",1,2,0,g_copCut,3,2,0},
+    {"models/characters/enemies/zombie2.mdl","models/characters/enemies/zombie2_parts.mdl",6,1,0,g_zombie2Cut,-1,-1,0},
+    {"models/characters/enemies/zombie3.mdl","models/characters/enemies/zombie3_parts.mdl",5,1,0,g_zombie3Cut,-1,-1,0},
+    {"models/characters/enemies/nurse.mdl","models/characters/enemies/nurse_parts.mdl",2,2,0,g_nurseCut,0,1,0},
+    {"models/characters/enemies/nursezombie.mdl","models/characters/enemies/nursezombie_parts.mdl",2,1,0,g_nursezombieCut,-1,-1,0},
+    {"models/characters/enemies/islave.mdl","models/characters/enemies/islave_parts.mdl",1,1,0,g_skeletonCut,-1,-1,0},
+    {"models/characters/enemies/hgrunt.mdl","models/characters/enemies/hgrunt_parts.mdl",4,4,0,g_hgruntCut,-1,-1,1},
+    {"models/characters/enemies/zgrunt.mdl","models/characters/enemies/zgrunt_parts.mdl",4,4,1,g_zgruntCut,-1,-1,1}
+};
+static const DismembermentFamily *PartsFamily(const entvars_t *pev) {
+    if(!pev->model) return NULL;
+    for(int i=0;i<ARRAYSIZE(g_partFamilies);++i) if(FStrEq(STRING(pev->model),g_partFamilies[i].model)) {
+        studiohdr_t *h=(studiohdr_t *)GET_MODEL_PTR(ENT(pev));
+        if(!h || h->numbodyparts!=g_partFamilies[i].firstPart+5) return NULL;
+        mstudiobodyparts_t *parts=(mstudiobodyparts_t *)((byte *)h+h->bodypartindex);
+        return FStrEq(parts[g_partFamilies[i].firstPart].name,"dm_head")?&g_partFamilies[i]:NULL;
+    }
+    return NULL;
+}
+BOOL DismembermentHasParts(const entvars_t *pev) {return PartsFamily(pev)!=NULL;}
+static BOOL HasZombieParts(const entvars_t *pev) {return DismembermentHasParts(pev);}
+static const char *g_cutSounds[]={
+    "debris/dismemberment/flesh1.wav","debris/dismemberment/flesh2.wav",
+    "debris/dismemberment/flesh3.wav","debris/dismemberment/flesh5.wav",
+    "debris/dismemberment/flesh6.wav","debris/dismemberment/flesh7.wav"
+};
+static void PrecacheCutSounds() {
+    for(int i=0;i<ARRAYSIZE(g_cutSounds);++i) PRECACHE_SOUND(g_cutSounds[i]);
+}
+static void PlayCutSound(CBaseEntity *piece) {
+    EMIT_SOUND(piece->edict(),CHAN_BODY,g_cutSounds[RANDOM_LONG(0,ARRAYSIZE(g_cutSounds)-1)],1.0f,0.35f);
+}
+void DismembermentPrecache(const char *model) {
+    for(int i=0;i<ARRAYSIZE(g_partFamilies);++i) if(FStrEq(model,g_partFamilies[i].model)) {
+        PRECACHE_MODEL(g_partFamilies[i].bank);
+        if(!FStrEq(model,"models/characters/enemies/islave.mdl")) PrecacheCutSounds();
+        return;
+    }
+}
+static const int g_partGroups[]={HITGROUP_HEAD,HITGROUP_LEFTARM,HITGROUP_RIGHTARM,HITGROUP_LEFTLEG,HITGROUP_RIGHTLEG};
+static const char *g_partBones[]={"Bip01 Head","Bip01 L Arm1","Bip01 R Arm1","Bip01 L Leg","Bip01 R Leg"};
+static const char *g_stumpBones[]={"Bip01 Neck","Bip01 L Arm","Bip01 R Arm","Bip01 L Leg","Bip01 R Leg"};
+static int ZombiePartIndex(int group) { for(int i=0;i<5;++i) if(g_partGroups[i]==group) return i;return -1; }
+static const char *COP_ARM_MODEL="models/characters/enemies/dismemberment_cop_left_arm.mdl";
 
 //
 // Spawn Flags
@@ -75,11 +168,421 @@ public:
 	void TraceAttack( entvars_t *pevAttacker, float flDamage, Vector vecDir, TraceResult *ptr, int bitsDamageType );
 	int TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, float flDamage, int bitsDamageType );
 	void Killed( entvars_t *pevAttacker, int iGib );
+	void DetachPilotArm( const Vector &direction );
+    void DetachPart(int group,const Vector &direction);
+    void InitializeParts();
+    int Restore(CRestore &restore);
+	BOOL m_fPilotTrace = FALSE;
+	Vector m_vecPilotDirection;
 
 	void RunAI();
 };
 
 LINK_ENTITY_TO_CLASS( monster_zombie, CZombie )
+
+// Simple named actor for manual proof-of-concept testing on an ordinary map.
+class CDismembermentCop : public CZombie
+{
+public:
+    void Spawn() {
+        pev->model=MAKE_STRING("models/characters/enemies/zombie.mdl"); pev->body=4;
+        if(!pev->health) pev->health=20;
+        CZombie::Spawn();
+    }
+    void Precache() {
+        pev->model=MAKE_STRING("models/characters/enemies/zombie.mdl");
+        CZombie::Precache();
+    }
+};
+LINK_ENTITY_TO_CLASS( monster_dismemberment_cop, CDismembermentCop )
+
+class CDismembermentZombie : public CZombie {
+public:
+    void Spawn() {pev->model=MAKE_STRING("models/characters/enemies/zombie.mdl");if(!pev->health) pev->health=20;CZombie::Spawn();}
+};
+LINK_ENTITY_TO_CLASS(monster_dismemberment_zombie,CDismembermentZombie)
+class CDismembermentOther : public CZombie {
+    const char *ModelName() {
+        if(FClassnameIs(pev,"monster_dismemberment_zombie2")) return "models/characters/enemies/zombie2.mdl";
+        if(FClassnameIs(pev,"monster_dismemberment_zombie3")) return "models/characters/enemies/zombie3.mdl";
+        if(FClassnameIs(pev,"monster_dismemberment_nurse")) return "models/characters/enemies/nurse.mdl";
+        return "models/characters/enemies/nursezombie.mdl";
+    }
+public:
+    void Spawn() {pev->model=MAKE_STRING(ModelName());pev->health=20;CZombie::Spawn();}
+    void Precache() {pev->model=MAKE_STRING(ModelName());CZombie::Precache();}
+};
+LINK_ENTITY_TO_CLASS(monster_dismemberment_zombie2,CDismembermentOther)
+LINK_ENTITY_TO_CLASS(monster_dismemberment_zombie3,CDismembermentOther)
+LINK_ENTITY_TO_CLASS(monster_dismemberment_nurse,CDismembermentOther)
+LINK_ENTITY_TO_CLASS(monster_dismemberment_nursezombie,CDismembermentOther)
+
+static BOOL IsPilotCop(const entvars_t *pev) {
+    return pev->model && FStrEq(STRING(pev->model),COP_PILOT_MODEL);
+}
+
+// Keep pieces for this map's lifetime, bounded by oldest-first eviction.
+static void LimitDetachedParts(CBaseEntity *newPiece) {
+    const int limit=128;
+    for(;;) {
+        int count=0;CBaseEntity *oldest=NULL;
+        const char *classes[]={"dismemberment_arm_prop","dismemberment_part_prop"};
+        for(int kind=0;kind<2;++kind) {
+            CBaseEntity *piece=NULL;
+            while((piece=UTIL_FindEntityByClassname(piece,classes[kind]))!=NULL) {
+                if(piece==newPiece || (piece->pev->flags & FL_KILLME)) continue;
+                ++count;
+                if(piece->pev->owner) continue; // Never evict a carried part.
+                if(!oldest || piece->pev->fuser4<oldest->pev->fuser4 ||
+                    (piece->pev->fuser4==oldest->pev->fuser4 && piece->entindex()<oldest->entindex())) oldest=piece;
+            }
+        }
+        if(count<limit || !oldest) return;
+        UTIL_Remove(oldest);
+    }
+}
+class CDetachedCopArm : public CBaseEntity {
+public:
+    int ObjectCaps() { return CBaseEntity::ObjectCaps() | FCAP_DONT_SAVE; }
+    void Spawn() {
+        SET_MODEL(ENT(pev),COP_ARM_MODEL);
+        pev->classname=MAKE_STRING("dismemberment_arm_prop");
+        pev->solid=SOLID_NOT;pev->movetype=MOVETYPE_NONE;
+        pev->deadflag=DEAD_DEAD;
+        pev->iuser4=19781;pev->iuser3=1;pev->fuser4=gpGlobals->time;
+        LimitDetachedParts(this);pev->nextthink=0;
+    }
+    void TraceAttack(entvars_t *,float damage,Vector direction,TraceResult *hit,int) {
+        if(damage<=0) return;
+        const Vector kick=direction.Normalize()*Q_min(180.0f,damage*8);
+        char command[192];
+        snprintf(command,sizeof(command),"ragdoll_impulse %d %g %g %g %g %g %g\n",
+            entindex(),hit->vecEndPos.x,hit->vecEndPos.y,hit->vecEndPos.z,kick.x,kick.y,kick.z);
+        SERVER_COMMAND(command);
+    }
+};
+
+// Map an authored cut point/normal through its bone's actual pose. Corpse and
+// prop bones come from local renderer physics rather than their old origins.
+static BOOL PilotPointTransform(CBaseEntity *cop,const char *boneName,const Vector &point,const Vector &normal,
+    Vector &position,Vector &angles,Vector &worldNormal) {
+    studiohdr_t *h=(studiohdr_t *)GET_MODEL_PTR(cop->edict());
+    if(!h || h->numbones<1 || h->numbones>MAXSTUDIOBONES) return FALSE;
+    mstudiobone_t *bones=(mstudiobone_t *)((byte *)h+h->boneindex);
+    float rest[MAXSTUDIOBONES][3][4]; int arm=-1;
+    for(int i=0;i<h->numbones;++i) {
+        const float *a=bones[i].value;
+        const float sx=sin(a[3]),cx=cos(a[3]),sy=sin(a[4]),cy=cos(a[4]),sz=sin(a[5]),cz=cos(a[5]);
+        float local[3][4]={{cz*cy,cz*sy*sx-sz*cx,cz*sy*cx+sz*sx,a[0]},
+            {sz*cy,sz*sy*sx+cz*cx,sz*sy*cx-cz*sx,a[1]},{-sy,cy*sx,cy*cx,a[2]}};
+        if(bones[i].parent>=i || bones[i].parent < -1) return FALSE;
+        for(int r=0;r<3;++r) for(int c=0;c<4;++c) {
+            rest[i][r][c]=local[r][c];
+            if(bones[i].parent>=0) {
+                rest[i][r][c]=c==3?rest[bones[i].parent][r][3]:0;
+                for(int k=0;k<3;++k) rest[i][r][c]+=rest[bones[i].parent][r][k]*local[k][c];
+            }
+        }
+        if(FStrEq(bones[i].name,boneName) ||
+            (!strncmp(bones[i].name,"Bip",3) && !strncmp(boneName,"Bip",3) &&
+             strlen(bones[i].name)>5 && strlen(boneName)>5 && FStrEq(bones[i].name+5,boneName+5))) arm=i;
+    }
+    if(arm<0) return FALSE;
+    Vector liveOrigin,liveAngles,f,r,u;
+    GET_BONE_POSITION(cop->edict(),arm,liveOrigin,liveAngles);
+    UTIL_MakeVectorsPrivate(liveAngles,f,r,u);
+    float world[3][3],rotation[3][3];
+    for(int row=0;row<3;++row) { world[row][0]=f[row];world[row][1]=-r[row];world[row][2]=u[row]; }
+    for(int row=0;row<3;++row) for(int c=0;c<3;++c) {
+        rotation[row][c]=0;
+        for(int k=0;k<3;++k) rotation[row][c]+=world[row][k]*rest[arm][c][k];
+    }
+    const Vector offset=point-Vector(rest[arm][0][3],rest[arm][1][3],rest[arm][2][3]);
+    position=liveOrigin;
+    worldNormal=g_vecZero;
+    for(int row=0;row<3;++row) for(int k=0;k<3;++k) position[row]+=rotation[row][k]*offset[k];
+    for(int row=0;row<3;++row) for(int k=0;k<3;++k) worldNormal[row]+=rotation[row][k]*normal[k];
+    worldNormal=worldNormal.Normalize();
+    const float degrees=180.0f/3.14159265358979323846f;
+    const float horizontal=sqrt(rotation[0][0]*rotation[0][0]+rotation[1][0]*rotation[1][0]);
+    angles.x=-atan2(-rotation[2][0],horizontal)*degrees;
+    angles.y=atan2(rotation[1][0],rotation[0][0])*degrees;
+    angles.z=atan2(rotation[2][1],rotation[2][2])*degrees;
+    return TRUE;
+}
+
+// Short paired arterial pulses, attached to the actual corpse/prop pose.
+// These temporary effects have no collision, damage or save-game lifetime.
+class CStumpBleed : public CBaseEntity {
+public:
+    EHANDLE m_target;
+    BOOL m_detached;
+    string_t m_expectedModel;
+    char m_bone[32];
+    Vector m_point,m_normal;
+    int m_pulse;
+    int ObjectCaps() { return CBaseEntity::ObjectCaps() | FCAP_DONT_SAVE; }
+    static void Start(CBaseEntity *target,BOOL detached,const char *bone=NULL,const Vector &point=g_vecZero,const Vector &normal=g_vecZero) {
+        CStumpBleed *bleed=GetClassPtr((CStumpBleed *)NULL);
+        bleed->pev->classname=MAKE_STRING("dismemberment_stump_bleed");
+        bleed->m_target=target;bleed->m_detached=detached;bleed->m_pulse=0;
+        bleed->m_expectedModel=target->pev->model;
+        strncpy(bleed->m_bone,bone?bone:(detached?"Bip01 L Arm1":"Bip01 L Arm"),sizeof(bleed->m_bone)-1);bleed->m_bone[31]=0;
+        bleed->m_point=bone?point:(detached?g_vecZero:Vector(7.520768f,-5.137817f,48.245164f));
+        bleed->m_normal=bone?normal:(detached?Vector(-0.246f,-0.415f,0.876f).Normalize():Vector(1,0,0));
+        bleed->pev->solid=SOLID_NOT;bleed->pev->movetype=MOVETYPE_NONE;
+        bleed->SetThink(&CStumpBleed::Pulse);bleed->pev->nextthink=gpGlobals->time+0.08f;
+    }
+    void EXPORT Pulse() {
+        CBaseEntity *target=m_target;
+        if(!target || (target->pev->effects & EF_NODRAW) || m_pulse>=5 ||
+            !target->pev->model || !FStrEq(STRING(target->pev->model),STRING(m_expectedModel))) {
+            UTIL_Remove(this);return;
+        }
+        Vector position,angles,outward;
+        if(PilotPointTransform(target,m_bone,m_point,m_normal,position,angles,outward)) {
+            position=position+outward*0.4f+Vector(0,0,1);
+            if(UTIL_PointContents(position)==CONTENTS_SOLID) {
+                TraceResult floor;
+                UTIL_TraceLine(position+Vector(0,0,8),position,ignore_monsters,NULL,&floor);
+                if(!floor.fStartSolid && floor.flFraction<1 && floor.vecPlaneNormal.z>0.5f)
+                    position=floor.vecEndPos+Vector(0,0,1);
+            }
+            if(UTIL_PointContents(position)!=CONTENTS_SOLID) {
+                // Keep a little cut-direction bias, but fountain above a prone
+                // corpse instead of sending the stream straight into its floor.
+                const Vector jet=Vector(outward.x*0.65f,outward.y*0.65f,1.1f+Q_max(0.0f,outward.z)*0.25f).Normalize();
+                // Same textured spray and gravity-driven drops as heavy hits.
+                // The built-in sprite effect launches upward even on a prone body.
+                static const int amount[]={65,50,40,25,15};
+                UTIL_BloodDrips(position,jet,BLOOD_COLOR_RED,amount[m_pulse]);
+            }
+        }
+        static const float interval[]={0.4f,0.55f,0.7f,0.9f,0.1f};
+        pev->nextthink=gpGlobals->time+interval[m_pulse++];
+    }
+};
+
+void CZombie::DetachPilotArm(const Vector &direction) {
+    if(!IsPilotCop(pev) || pev->body!=0 || !DismembermentEnabled()) return;
+    Vector position,angles,outward;
+    if(!PilotPointTransform(this,"Bip01 L Arm1",Vector(8.322648f,-4.758066f,49.893234f),Vector(1,0,0),position,angles,outward)) return;
+    CDetachedCopArm *arm=GetClassPtr((CDetachedCopArm *)NULL);
+    arm->Spawn();
+    UTIL_SetOrigin(arm->pev,position); arm->pev->angles=angles;
+    // Launch metadata only; Bullet owns translation, rotation and world contact.
+    arm->pev->vuser4=pev->velocity+direction.Normalize()*100+Vector(0,0,70);
+    arm->pev->vuser3=Vector(RANDOM_FLOAT(-120,120),RANDOM_FLOAT(-120,120),RANDOM_FLOAT(-120,120));
+    SetBodygroup(1,1);
+    UTIL_BloodDrips(position,direction.Normalize(),m_bloodColor,80);
+    PlayCutSound(arm);
+    CStumpBleed::Start(this,FALSE);
+    CStumpBleed::Start(arm,TRUE);
+    if(m_fRagdoll) {
+        char command[64];snprintf(command,sizeof(command),"ragdoll_remove_arm %d\n",entindex());SERVER_COMMAND(command);
+    }
+    ALERT(at_console,"Dismemberment cop %d: left arm detached (%s)\n",entindex(),m_fRagdoll?"corpse hit":"lethal hit");
+}
+
+class CDetachedZombiePart : public CBaseEntity {
+public:
+    int ObjectCaps() { return CBaseEntity::ObjectCaps() | FCAP_DONT_SAVE; }
+    void Spawn() {
+        SET_MODEL(ENT(pev),pev->model?STRING(pev->model):ZOMBIE_PARTS_MODEL);
+        pev->classname=MAKE_STRING("dismemberment_part_prop");
+        pev->solid=SOLID_NOT;pev->movetype=MOVETYPE_NONE;pev->deadflag=DEAD_DEAD;
+        pev->iuser4=19781;pev->iuser3=1;pev->fuser4=gpGlobals->time;
+        LimitDetachedParts(this);pev->nextthink=0;
+    }
+    void TraceAttack(entvars_t *,float damage,Vector direction,TraceResult *hit,int) {
+        if(damage<=0) return;
+        const Vector kick=direction.Normalize()*Q_min(180.0f,damage*8);
+        char command[192];snprintf(command,sizeof(command),"ragdoll_impulse %d %g %g %g %g %g %g\n",entindex(),hit->vecEndPos.x,hit->vecEndPos.y,hit->vecEndPos.z,kick.x,kick.y,kick.z);SERVER_COMMAND(command);
+    }
+};
+
+// Explicit use-ray handling keeps body parts out of interaction outlines.
+extern int gmsgBodyCarry;
+static void SendCarryState(CBasePlayer *player,BOOL held) {
+    player->m_fBodyCarryMessageSent=held;
+    MESSAGE_BEGIN(MSG_ONE,gmsgBodyCarry,NULL,player->pev);WRITE_BYTE(held?1:0);MESSAGE_END();
+}
+static BOOL PartPhysicsEnabled() {
+    return sv_ragdolls->value!=0 && CVAR_GET_FLOAT("cl_ragdolls")!=0 && !g_pGameRules->IsMultiplayer();
+}
+static BOOL BodyPickupEligible(CBaseEntity *body) {
+    if(body && body->pev->iuser4==19782 && !(body->pev->effects & EF_NODRAW) && body->pev->dmgtime>gpGlobals->time)return TRUE;
+    if(!body || body->pev->deadflag==DEAD_NO)return FALSE;
+    if(body->pev->iuser4==19781)return TRUE;
+    CBaseMonster *monster=body->MyMonsterPointer();
+    if(!monster || !monster->m_fRagdoll)return FALSE;
+    const BOOL headcrab=FClassnameIs(body->pev,"monster_headcrab") || FClassnameIs(body->pev,"monster_babycrab");
+    const BOOL skeleton=FStrEq(STRING(body->pev->model),"models/characters/enemies/islave.mdl");
+    BOOL allMissing=DismembermentHasParts(body->pev);
+    for(int i=0;i<5 && allMissing;++i)allMissing=DismembermentMissing(monster,g_partGroups[i]);
+    return SH_BodyPickupEligible(TRUE,FALSE,headcrab!=FALSE,skeleton!=FALSE,allMissing!=FALSE);
+}
+static float BodyPhysicsToken(CBaseEntity *body) {
+    CBaseMonster *monster=body->MyMonsterPointer();
+    return monster && monster->m_fRagdoll?monster->m_flRagdollTime:body->pev->fuser4;
+}
+// Track the renderer's actual moving pose, rather than the obsolete server origin.
+// This entity has no solid hull and only lives briefly after an authorized throw.
+class CThrownBodyHit : public CBaseEntity {
+    EHANDLE m_body,m_thrower;
+    Vector m_previous;
+    float m_token,m_until;
+public:
+    int ObjectCaps() {return CBaseEntity::ObjectCaps() | FCAP_DONT_SAVE;}
+    static void Start(CBaseEntity *body,CBasePlayer *thrower) {
+        CBaseEntity *previous=NULL;
+        while((previous=UTIL_FindEntityByClassname(previous,"thrown_body_hit"))!=NULL) {
+            CThrownBodyHit *old=(CThrownBodyHit *)previous;
+            if((CBaseEntity *)old->m_body==body)UTIL_Remove(old);
+        }
+        CThrownBodyHit *hit=GetClassPtr((CThrownBodyHit *)NULL);
+        hit->pev->classname=MAKE_STRING("thrown_body_hit");
+        hit->m_body=body;hit->m_thrower=thrower;hit->m_token=BodyPhysicsToken(body);
+        Vector angles;GET_BONE_POSITION(body->edict(),0,hit->m_previous,angles);
+        hit->m_until=gpGlobals->time+2.0f;
+        hit->SetThink(&CThrownBodyHit::CheckHit);hit->pev->nextthink=gpGlobals->time+0.02f;
+    }
+    void CheckHit() {
+        CBaseEntity *body=m_body,*thrower=m_thrower;
+        if(!body || !thrower || body->pev->owner || BodyPhysicsToken(body)!=m_token ||
+            gpGlobals->time>m_until || !PartPhysicsEnabled()) {UTIL_Remove(this);return;}
+        Vector point,angles;GET_BONE_POSITION(body->edict(),0,point,angles);
+        const Vector motion=point-m_previous;
+        if(motion.Length()>1.5f && motion.Length()<128) {
+            TraceResult trace;UTIL_TraceHull(m_previous,point,dont_ignore_monsters,head_hull,thrower->edict(),&trace);
+            CBaseEntity *entity=CBaseEntity::Instance(trace.pHit);
+            CBaseMonster *enemy=entity?entity->MyMonsterPointer():NULL;
+            if(enemy && enemy->IsAlive() && enemy->IRelationship(thrower)>=R_DL) {
+                DismembermentDamageScope noWeapon(WEAPON_NONE);
+                enemy->TakeDamage(body->pev,thrower->pev,10,DMG_CLUB);
+                UTIL_Remove(this);return;
+            }
+        }
+        m_previous=point;pev->nextthink=gpGlobals->time+0.02f;
+    }
+};
+static void ReleaseHeldPart(CBasePlayer *player,BOOL throwing) {
+    CBaseEntity *part=player->m_hHeldBodyPart;
+    if(part) {
+        Vector forward,right,up;UTIL_MakeVectorsPrivate(player->pev->v_angle,forward,right,up);
+        const Vector velocity=throwing?forward*500+Vector(0,0,70)+player->pev->velocity:g_vecZero;
+        char command[192];snprintf(command,sizeof(command),"ragdoll_throw %d %.9g %g %g %g\n",part->entindex(),BodyPhysicsToken(part),velocity.x,velocity.y,velocity.z);
+        SERVER_COMMAND(command);
+        if(part->pev->iuser4==19782) {
+            part->pev->euser1=NULL;
+            if(throwing)part->pev->owner=player->edict(); // Credit the rethrower; keep the original fuse.
+        } else part->pev->owner=NULL;
+        if(throwing) {
+            if(part->pev->iuser4!=19782)CThrownBodyHit::Start(part,player);
+            player->m_fBodyPartAttackBlocked=TRUE;
+        }
+    }
+    player->m_hHeldBodyPart=NULL;
+    SendCarryState(player,FALSE);
+}
+BOOL DismembermentUsePart(CBasePlayer *player) {
+    if(player->m_hHeldBodyPart) {ReleaseHeldPart(player,FALSE);return TRUE;}
+    if(!PartPhysicsEnabled() || !player->IsAlive() || player->m_flQuickItemEnd>0.0f) return FALSE;
+    Vector forward,right,up;UTIL_MakeVectorsPrivate(player->pev->v_angle,forward,right,up);
+    const Vector eye=player->EyePosition();CBaseEntity *part=NULL;
+    // Floor props need standing-eye reach and some aim tolerance. All samples
+    // start at the eye, so world geometry still blocks every pickup ray.
+    for(int ring=0;ring<=2 && !part;++ring) for(int x=-ring;x<=ring && !part;++x) for(int y=-ring;y<=ring && !part;++y) {
+        if(ring && abs(x)!=ring && abs(y)!=ring)continue;
+        TraceResult trace;
+        UTIL_TraceLine(eye,eye+forward*128+right*(x*8)+up*(y*8),dont_ignore_monsters,player->edict(),&trace);
+        CBaseEntity *hit=CBaseEntity::Instance(trace.pHit);
+        if(BodyPickupEligible(hit) && !(hit->pev->iuser4==19782?hit->pev->euser1:hit->pev->owner) && !(hit->pev->flags & FL_KILLME))part=hit;
+    }
+    if(!part)return FALSE;
+    player->m_hHeldBodyPart=part;
+    if(part->pev->iuser4==19782)part->pev->euser1=player->edict();else part->pev->owner=player->edict();
+    SendCarryState(player,TRUE);
+    DismembermentUpdateHeldPart(player);
+    return TRUE;
+}
+void DismembermentThrowPart(CBasePlayer *player) {
+    if(player->m_hHeldBodyPart) ReleaseHeldPart(player,PartPhysicsEnabled());
+}
+void DismembermentUpdateHeldPart(CBasePlayer *player) {
+    CBaseEntity *part=player->m_hHeldBodyPart;
+    if(!part) {if(player->m_fBodyCarryMessageSent)SendCarryState(player,FALSE);return;}
+    if(!PartPhysicsEnabled() || !player->IsAlive() || player->IsObserver() ||
+        (part->pev->flags & FL_KILLME) || !BodyPickupEligible(part)) {ReleaseHeldPart(player,FALSE);return;}
+    Vector forward,right,up;UTIL_MakeVectorsPrivate(player->pev->v_angle,forward,right,up);
+    const Vector eye=player->EyePosition(),wanted=eye+forward*64;
+    TraceResult wall;UTIL_TraceLine(eye,wanted,ignore_monsters,player->edict(),&wall);
+    const Vector target=wall.flFraction<1?wall.vecEndPos-forward*6:wanted;
+    char command[192];snprintf(command,sizeof(command),"ragdoll_hold %d %.9g %g %g %g\n",part->entindex(),BodyPhysicsToken(part),target.x,target.y,target.z);
+    SERVER_COMMAND(command);
+}
+void DismembermentInitialize(CBaseAnimating *actor) {
+    const DismembermentFamily *family=PartsFamily(actor->pev);
+    if(!family) return;
+    // Legacy raw appearance/gun values have no new anatomical selectors yet.
+    studiohdr_t *header=(studiohdr_t *)GET_MODEL_PTR(actor->edict());
+    const mstudiobodyparts_t *parts=(const mstudiobodyparts_t *)((byte *)header+header->bodypartindex);
+    const int prefix=parts[family->firstPart].base;
+    if(actor->pev->body>=prefix) return;
+    const int variant=Q_max(0,actor->GetBodygroup(family->appearanceGroup));
+    for(int part=0;part<5;++part) actor->SetBodygroup(family->firstPart+part,variant*2+(part==0 && (family->headlessMask & (1<<variant))!=0));
+}
+BOOL DismembermentMissing(CBaseAnimating *actor,int group) {
+    const DismembermentFamily *family=PartsFamily(actor->pev);const int part=ZombiePartIndex(group);
+    return family && part>=0 && actor->GetBodygroup(family->firstPart+part)%2;
+}
+void CZombie::InitializeParts() {DismembermentInitialize(this);}
+
+int CZombie::Restore(CRestore &restore) {
+    const int result=CBaseMonster::Restore(restore);
+    if(result) InitializeParts();
+    m_fPilotTrace=FALSE;return result;
+}
+BOOL DismembermentDetach(CBaseMonster *actor,int group,const Vector &direction) {
+    const DismembermentFamily *family=PartsFamily(actor->pev);const int part=ZombiePartIndex(group);
+    if(part<0 || !family || !DismembermentEnabled() || DismembermentMissing(actor,group)) return FALSE;
+    const int variant=actor->GetBodygroup(family->appearanceGroup);
+    if(variant<0 || variant>=family->count) return FALSE;
+    const Vector normal=part==0?Vector(0,0,1):(part<3?Vector(part==1?1:-1,0,0):Vector(0,0,-1));
+    Vector position,angles,outward;
+    if(!PilotPointTransform(actor,g_partBones[part],family->cuts[variant][part],normal,position,angles,outward)) return FALSE;
+    CDetachedZombiePart *piece=GetClassPtr((CDetachedZombiePart *)NULL);piece->pev->model=MAKE_STRING(family->bank);piece->Spawn();
+    int base=1;for(int i=0;i<part;++i) base*=family->count+1;
+    piece->pev->body=(variant+1)*base;piece->pev->skin=actor->pev->skin;
+    UTIL_SetOrigin(piece->pev,position);piece->pev->angles=angles;
+    piece->pev->vuser4=actor->pev->velocity+direction.Normalize()*100+Vector(0,0,70);
+    piece->pev->vuser3=Vector(RANDOM_FLOAT(-120,120),RANDOM_FLOAT(-120,120),RANDOM_FLOAT(-120,120));
+    actor->SetBodygroup(family->firstPart+part,variant*2+1);
+    // Hide Barney's right-hand gun group or the nurse's left-hand needle.
+    if(family->auxBlank>=0 && part==family->auxPart) actor->SetBodygroup(1,family->auxBlank);
+    UTIL_BloodDrips(position,direction.Normalize(),actor->m_bloodColor,80);
+    if(actor->m_bloodColor!=DONT_BLEED) {
+        PlayCutSound(piece);
+        CStumpBleed::Start(actor,FALSE,g_stumpBones[part],family->cuts[variant][part],normal);
+        CStumpBleed::Start(piece,TRUE,"dismemberment_root",g_vecZero,-normal);
+    }
+    if(actor->m_fRagdoll) { char command[80];snprintf(command,sizeof(command),"ragdoll_remove_part %d %d\n",actor->entindex(),group);SERVER_COMMAND(command); }
+    ALERT(at_console,"Dismemberment %d: group %d detached (%s)\n",actor->entindex(),group,actor->m_fRagdoll?"corpse hit":"lethal hit");
+    return TRUE;
+}
+void CZombie::DetachPart(int group,const Vector &direction) {DismembermentDetach(this,group,direction);}
+void DismembermentKill(CBaseMonster *actor,entvars_t *attacker,int group,const Vector &direction,bool blast) {
+    const int weapon=DismembermentDamageWeapon(attacker);
+    int available=0;for(int i=0;i<5;++i)if(!DismembermentMissing(actor,g_partGroups[i]))++available;
+    const int count=SH_DismembermentKillParts(DismembermentEnabled()!=FALSE,weapon,available,blast);
+    if(!count)return;
+    int detached=DismembermentDetach(actor,group,direction)?1:0;
+    if(!blast && weapon!=WEAPON_CHAINSAW)return;
+    // Prefer the struck part, then guarantee at least three available pieces.
+    int choices[5]={0,1,2,3,4};
+    for(int i=4;i>0;--i) {int j=RANDOM_LONG(0,i);int swap=choices[i];choices[i]=choices[j];choices[j]=swap;}
+    for(int i=0;i<5 && detached<count;++i)if(DismembermentDetach(actor,g_partGroups[choices[i]],direction))++detached;
+}
 
 class CFreshZombie : public CZombie
 {
@@ -89,6 +592,13 @@ public:
 };
 
 LINK_ENTITY_TO_CLASS( monster_zombie_fresh, CFreshZombie )
+class CDismembermentFresh : public CFreshZombie {
+public:
+    void Spawn() {pev->health=20;pev->model=MAKE_STRING("models/characters/enemies/zombie_fresh.mdl");CFreshZombie::Spawn();}
+    void Precache() {pev->model=MAKE_STRING("models/characters/enemies/zombie_fresh.mdl");CZombie::Precache();}
+};
+LINK_ENTITY_TO_CLASS(monster_dismemberment_fresh,CDismembermentFresh)
+
 
 const char *CZombie::pAttackHitSounds[] =
 {
@@ -171,7 +681,10 @@ int CZombie::TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, float 
 	// HACK HACK -- until we fix this.
 	if( IsAlive() )
 		PainSound();
-	return CBaseMonster::TakeDamage( pevInflictor, pevAttacker, flDamage, bitsDamageType );
+    m_fPilotTrace=m_fPilotTrace && DismembermentDamageAllowed(pevAttacker,bitsDamageType);
+    const int result=CBaseMonster::TakeDamage( pevInflictor, pevAttacker, flDamage, bitsDamageType );
+    m_fPilotTrace=FALSE;
+    return result;
 }
 
 static BOOL ZombieIsHeadless( const entvars_t *pev )
@@ -179,6 +692,12 @@ static BOOL ZombieIsHeadless( const entvars_t *pev )
 	if( !pev->model )
 		return FALSE;
 
+    if(HasZombieParts(pev)) {
+        studiohdr_t *h=(studiohdr_t *)GET_MODEL_PTR(ENT(pev));
+        mstudiobodyparts_t *parts=(mstudiobodyparts_t *)((byte *)h+h->bodypartindex);
+        const int head=PartsFamily(pev)->firstPart;
+        return ((pev->body/parts[head].base)%parts[head].nummodels)%2;
+    }
     const char *modelName = STRING( pev->model );
     if( FStrEq( modelName, "models/characters/enemies/nursezombie_headless.mdl" ) )
         return TRUE;
@@ -198,9 +717,10 @@ static BOOL ZombieIsHeadless( const entvars_t *pev )
 		!FStrEq( modelName, "models/characters/enemies/zombie_fresh.mdl" ) )
 		return FALSE;
 
-	// Body 3 is the pope/priest variant.  It used to be mislabeled
-	// "headless2", but it has a head and must retain its head hitgroup.
-	if( pev->body == 1 )
+	// The original zombie family contains two authored stump-headed bodies.
+	if( pev->body == 1 || (pev->body == 3 &&
+        (FStrEq(modelName,"models/characters/enemies/zombie.mdl") ||
+         FStrEq(modelName,"models/characters/enemies/zombie_headless.mdl"))))
 		return TRUE;
 
 	return FStrEq( modelName, "models/characters/enemies/zombie_headless.mdl" ) && pev->body >= 11 && pev->body <= 17;
@@ -208,6 +728,18 @@ static BOOL ZombieIsHeadless( const entvars_t *pev )
 
 void CZombie::TraceAttack( entvars_t *pevAttacker, float flDamage, Vector vecDir, TraceResult *ptr, int bitsDamageType )
 {
+    if(HasZombieParts(pev) && !g_pGameRules->IsMultiplayer()) {
+        const int part=ZombiePartIndex(ptr->iHitgroup);
+        if(part>=0 && m_fRagdoll && flDamage>0 && DismembermentDamageAllowed(pevAttacker,bitsDamageType)) DetachPart(ptr->iHitgroup,vecDir);
+        if(part>=0 && DismembermentMissing(this,ptr->iHitgroup)) ptr->iHitgroup=HITGROUP_GENERIC;
+        if(IsAlive()) {m_fPilotTrace=DismembermentDamageAllowed(pevAttacker,bitsDamageType);m_vecPilotDirection=vecDir;}
+    }
+    if(IsPilotCop(pev)) {
+        if(m_fRagdoll && ptr->iHitgroup==HITGROUP_LEFTARM && flDamage>0 &&
+            DismembermentDamageAllowed(pevAttacker,bitsDamageType)) DetachPilotArm(vecDir);
+        if(pev->body==1 && ptr->iHitgroup==HITGROUP_LEFTARM) ptr->iHitgroup=HITGROUP_GENERIC;
+        if(IsAlive()) { m_fPilotTrace=DismembermentDamageAllowed(pevAttacker,bitsDamageType);m_vecPilotDirection=vecDir; }
+    }
 	if( ptr->iHitgroup == HITGROUP_HEAD && ZombieIsHeadless( pev ) )
 		ptr->iHitgroup = HITGROUP_GENERIC;
 
@@ -233,7 +765,22 @@ static int ZombieHeadlessBody( int body )
 
 void CZombie::Killed( entvars_t *pevAttacker, int iGib )
 {
-	const BOOL headshotByPlayer = !HasMemory( bits_MEMORY_KILLED ) && !ZombieIsHeadless( pev ) &&
+    if(HasZombieParts(pev)) {
+        if(g_pGameRules->IsMultiplayer()) {CBaseMonster::Killed(pevAttacker,iGib);return;}
+        const BOOL firstDeath=!HasMemory(bits_MEMORY_KILLED);
+        const BOOL headshot=firstDeath && m_fPilotTrace && m_LastHitGroup==HITGROUP_HEAD && !ZombieIsHeadless(pev);
+        if(firstDeath && m_fPilotTrace) DismembermentKill(this,pevAttacker,m_LastHitGroup,m_vecPilotDirection);
+        if(headshot && pevAttacker && (pevAttacker->flags & FL_CLIENT)) UTIL_KillEffect(CBaseEntity::Instance(pevAttacker));
+        CBaseMonster::Killed(pevAttacker,GIB_NEVER);return;
+    }
+    if(IsPilotCop(pev) && !g_pGameRules->IsMultiplayer()) {
+        if(!HasMemory(bits_MEMORY_KILLED) && m_fPilotTrace && m_LastHitGroup==HITGROUP_LEFTARM)
+            DetachPilotArm(m_vecPilotDirection);
+        // Keep the proof-of-concept corpse available for subsequent limb hits.
+        iGib=GIB_NEVER;
+    }
+	const BOOL headshotByPlayer = DismembermentEnabled() && SH_DismembermentWeapon(DismembermentDamageWeapon(pevAttacker)) &&
+        !HasMemory( bits_MEMORY_KILLED ) && !ZombieIsHeadless( pev ) &&
 		m_LastHitGroup == HITGROUP_HEAD &&
 		pevAttacker && ( pevAttacker->flags & FL_CLIENT );
     const BOOL usesDefaultModel = pev->model && FStrEq( STRING( pev->model ), "models/characters/enemies/zombie.mdl" );
@@ -465,6 +1012,7 @@ void CZombie::Spawn()
 	}
 
 	SET_MODEL( ENT( pev ), STRING( pev->model ) );
+    InitializeParts();
 	UTIL_SetSize( pev, VEC_HUMAN_HULL_MIN, VEC_HUMAN_HULL_MAX );
 
 	pev->solid		= SOLID_SLIDEBOX;
@@ -507,9 +1055,13 @@ void CZombie::Precache()
 
 	// Mapper can customize zombie's models and sounds
 	PRECACHE_MODEL( modelName );
-	if( FStrEq( modelName, "models/characters/enemies/zombie.mdl" ) )
-		PRECACHE_MODEL( "models/characters/enemies/zombie_headless.mdl" );
-    else if( FStrEq( modelName, "models/characters/enemies/nursezombie.mdl" ) )
+    DismembermentPrecache(modelName);
+    if(FStrEq(modelName,"models/characters/enemies/zombie.mdl") || FStrEq(modelName,COP_PILOT_MODEL)) {
+        PRECACHE_MODEL(COP_PILOT_MODEL);PRECACHE_MODEL(COP_ARM_MODEL);
+        PrecacheCutSounds();
+        PRECACHE_MODEL(ZOMBIE_PARTS_MODEL);
+    }
+    if( FStrEq( modelName, "models/characters/enemies/nursezombie.mdl" ) )
         PRECACHE_MODEL( "models/characters/enemies/nursezombie_headless.mdl" );
     else if( FStrEq( modelName, "models/characters/enemies/zombie3.mdl" ) )
         PRECACHE_MODEL( "models/characters/enemies/zombie3_headless.mdl" );
@@ -520,7 +1072,7 @@ void CZombie::Precache()
 	else if( FStrEq( modelName, "models/characters/enemies/lpzombie.mdl" ) )
         PRECACHE_MODEL( "models/characters/enemies/lpzombie_headless.mdl" );
 	else if( FStrEq( modelName, "models/characters/enemies/zombie_fresh.mdl" ) )
-		PRECACHE_MODEL( "models/characters/enemies/zombie_fresh_headless.mdl" );
+        DismembermentPrecache(modelName);
 
 	PRECACHE_SOUND_ARRAY( pAttackHitSounds );
         PRECACHE_SOUND_ARRAY( pAttackMissSounds );

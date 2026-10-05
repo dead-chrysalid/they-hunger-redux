@@ -3402,8 +3402,10 @@ BOOL CBaseMonster::ShouldFadeOnDeath( void )
 {
 	const BOOL shouldHonorFadeCorpseFlag = sv_ignore_monster_fade_corpse.value == 0;
 
-	// if flagged to fade out or I have an owner (I came from a monster spawner)
-	if( ( ( pev->spawnflags & SF_MONSTER_FADECORPSE ) && shouldHonorFadeCorpseFlag ) || !FNullEnt( pev->owner ) )
+	// Spawner ownership is another fade request. Honor the keep-corpses
+	// setting for it too; DeathNotice has already updated the spawner count.
+	if( shouldHonorFadeCorpseFlag &&
+		( ( pev->spawnflags & SF_MONSTER_FADECORPSE ) || !FNullEnt( pev->owner ) ) )
 		return TRUE;
 
 	return FALSE;

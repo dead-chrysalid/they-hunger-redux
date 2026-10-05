@@ -27,6 +27,8 @@
 #include	"scripted.h"
 #include	"weapons.h"
 #include	"soundent.h"
+#include "dismemberment.h"
+#include "gamerules.h"
 
 //
 // Barney skins
@@ -84,6 +86,8 @@ public:
 
 	void TraceAttack(entvars_t *pevAttacker, float flDamage, Vector vecDir, TraceResult *ptr, int bitsDamageType);
 	void Killed(entvars_t *pevAttacker, int iGib);
+    BOOL m_fPartsTrace=FALSE;
+    Vector m_vecPartsDirection;
 
 	virtual int		Save(CSave &save);
 	virtual int		Restore(CRestore &restore);
@@ -101,6 +105,11 @@ public:
 };
 
 LINK_ENTITY_TO_CLASS( monster_barney, CBarney )
+class CDismembermentZombieCop : public CBarney {
+public:
+    void Spawn() {pev->spawnflags|=SF_MONSTER_ZOMBIECOP;pev->health=20;pev->model=MAKE_STRING("models/characters/allies/barney.mdl");CBarney::Spawn();}
+};
+LINK_ENTITY_TO_CLASS(monster_dismemberment_zombiecop,CDismembermentZombieCop)
 
 TYPEDESCRIPTION	CBarney::m_SaveData[] =
 {
@@ -404,12 +413,12 @@ void CBarney::HandleAnimEvent( MonsterEvent_t *pEvent )
 		break;
 	case BARNEY_AE_DRAW:
 		// barney's bodygroup switches here so he can pull gun from holster
-		pev->body = BARNEY_BODY_GUNDRAWN;
+		if(DismembermentHasParts(pev)) SetBodygroup(1,BARNEY_BODY_GUNDRAWN);else pev->body=BARNEY_BODY_GUNDRAWN;
 		m_fGunDrawn = TRUE;
 		break;
 	case BARNEY_AE_HOLSTER:
 		// change bodygroup to replace gun in holster
-		pev->body = BARNEY_BODY_GUNHOLSTERED;
+		if(DismembermentHasParts(pev)) SetBodygroup(1,BARNEY_BODY_GUNHOLSTERED);else pev->body=BARNEY_BODY_GUNHOLSTERED;
 		m_fGunDrawn = FALSE;
 		break;
 	default:
@@ -439,6 +448,7 @@ void CBarney::Spawn()
 	m_MonsterState = MONSTERSTATE_NONE;
 
 	pev->body = 0; // gun in holster
+    DismembermentInitialize(this);
 	m_fGunDrawn = FALSE;
 
 	m_afCapability = bits_CAP_HEAR | bits_CAP_TURN_HEAD | bits_CAP_DOORS_GROUP;
@@ -495,6 +505,7 @@ void CBarney::Precache()
 	// Monster makers precache a prototype before assigning the child's zombie
 	// flag. Reserve the death model now, not when that child first spawns/dies.
 	PRECACHE_MODEL( "models/characters/allies/barney_headless.mdl" );
+    DismembermentPrecache(pev->model?STRING(pev->model):"models/characters/allies/barney.mdl");
 
 	PRECACHE_SOUND( "barney/ba_attack1.wav" );
 	PRECACHE_SOUND( "barney/ba_attack2.wav" );
@@ -567,8 +578,10 @@ static BOOL IsFacing( entvars_t *pevTest, const Vector &reference )
 
 int CBarney::TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, float flDamage, int bitsDamageType )
 {
+    m_fPartsTrace=m_fPartsTrace && DismembermentDamageAllowed(pevAttacker,bitsDamageType);
 	// make sure friends talk about it if player hurts talkmonsters...
 	int ret = CTalkMonster::TakeDamage( pevInflictor, pevAttacker, flDamage, bitsDamageType );
+    m_fPartsTrace=FALSE;
 	if( !IsAlive() || pev->deadflag == DEAD_DYING )
 		return ret;
 
@@ -669,22 +682,29 @@ void CBarney::TraceAttack( entvars_t *pevAttacker, float flDamage, Vector vecDir
 		break;
 	}
 
-	CTalkMonster::TraceAttack( pevAttacker, flDamage, vecDir, ptr, bitsDamageType );
+    if(FBitSet(pev->spawnflags,SF_MONSTER_ZOMBIECOP) && DismembermentHasParts(pev) && !g_pGameRules->IsMultiplayer()) {
+        if(m_fRagdoll && flDamage>0 && DismembermentDamageAllowed(pevAttacker,bitsDamageType)) DismembermentDetach(this,ptr->iHitgroup,vecDir);
+        if(DismembermentMissing(this,ptr->iHitgroup)) ptr->iHitgroup=HITGROUP_GENERIC;
+        if(IsAlive()) {m_fPartsTrace=DismembermentDamageAllowed(pevAttacker,bitsDamageType);m_vecPartsDirection=vecDir;}
+    }
+    CTalkMonster::TraceAttack( pevAttacker, flDamage, vecDir, ptr, bitsDamageType );
 }
 
 void CBarney::Killed( entvars_t *pevAttacker, int iGib )
 {
-	const BOOL headshotZombieCop = FBitSet( pev->spawnflags, SF_MONSTER_ZOMBIECOP ) &&
+	const BOOL parts=FBitSet(pev->spawnflags,SF_MONSTER_ZOMBIECOP) && DismembermentHasParts(pev) && !g_pGameRules->IsMultiplayer();
+    const BOOL firstDeath=!HasMemory(bits_MEMORY_KILLED);
+    const BOOL headshotZombieCop = FBitSet( pev->spawnflags, SF_MONSTER_ZOMBIECOP ) &&
 		m_LastHitGroup == HITGROUP_HEAD && pevAttacker && ( pevAttacker->flags & FL_CLIENT );
 	const BOOL usesDefaultModel = pev->model && FStrEq( STRING( pev->model ), "models/characters/allies/barney.mdl" );
 
-	if( pev->body < BARNEY_BODY_GUNGONE )
+	if( (DismembermentHasParts(pev)?GetBodygroup(1):pev->body) < BARNEY_BODY_GUNGONE )
 	{
 		// drop the gun!
 		Vector vecGunPos;
 		Vector vecGunAngles;
 
-		pev->body = BARNEY_BODY_GUNGONE;
+		if(DismembermentHasParts(pev)) SetBodygroup(1,BARNEY_BODY_GUNGONE);else pev->body=BARNEY_BODY_GUNGONE;
 
 		GetAttachment( 0, vecGunPos, vecGunAngles );
 
@@ -694,6 +714,11 @@ void CBarney::Killed( entvars_t *pevAttacker, int iGib )
 			pDroppedPistol->m_iDefaultAmmo = 4;
 	}
 
+    if(parts) {
+        if(firstDeath && m_fPartsTrace) DismembermentKill(this,pevAttacker,m_LastHitGroup,m_vecPartsDirection);
+        if(firstDeath && m_fPartsTrace && headshotZombieCop) UTIL_KillEffect(CBaseEntity::Instance(pevAttacker));
+        SetUse(NULL);CTalkMonster::Killed(pevAttacker,GIB_NEVER);return;
+    }
 	if( headshotZombieCop )
 	{
 		if( usesDefaultModel )
@@ -701,7 +726,7 @@ void CBarney::Killed( entvars_t *pevAttacker, int iGib )
 			const int zombieCopSkin = pev->skin;
 			SET_MODEL( ENT( pev ), "models/characters/allies/barney_headless.mdl" );
 			pev->skin = zombieCopSkin;
-			pev->body = BARNEY_BODY_GUNGONE;
+			if(DismembermentHasParts(pev)) SetBodygroup(1,BARNEY_BODY_GUNGONE);else pev->body=BARNEY_BODY_GUNGONE;
 		}
 
 		if( CVAR_GET_FLOAT( "killfx_human_head_gibs" ) != 0.0f )

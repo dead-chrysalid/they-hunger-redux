@@ -40,6 +40,8 @@
 #include	"soundent.h"
 #include	"effects.h"
 #include	"customentity.h"
+#include "gamerules.h"
+#include "dismemberment.h"
 
 //
 // Spawn flags
@@ -185,6 +187,9 @@ public:
 	BOOL	m_fFirstEncounter;// only put on the handsign show in the squad's first encounter.
 	int		m_cClipSize;
 
+	BOOL m_fPartsTrace = FALSE;
+    Vector m_vecPartsDirection;
+
 	int m_voicePitch;
 
 	int		m_iBrassShell;
@@ -196,6 +201,20 @@ public:
 };
 
 LINK_ENTITY_TO_CLASS( monster_human_grunt, CHGrunt )
+class CDismembermentSoldier : public CHGrunt {
+public:
+    void Spawn() {
+        if(FClassnameIs(pev,"monster_dismemberment_zsoldier")) pev->spawnflags|=SF_HGRUNT_ZSOLDIER;
+        CHGrunt::Spawn();pev->health=20;
+    }
+    void Precache() {
+        if(FClassnameIs(pev,"monster_dismemberment_zsoldier")) pev->spawnflags|=SF_HGRUNT_ZSOLDIER;
+        CHGrunt::Precache();
+    }
+};
+LINK_ENTITY_TO_CLASS(monster_dismemberment_soldier,CDismembermentSoldier)
+LINK_ENTITY_TO_CLASS(monster_dismemberment_zsoldier,CDismembermentSoldier)
+
 
 TYPEDESCRIPTION	CHGrunt::m_SaveData[] =
 {
@@ -213,7 +232,16 @@ TYPEDESCRIPTION	CHGrunt::m_SaveData[] =
 	DEFINE_FIELD( CHGrunt, m_iSentence, FIELD_INTEGER ),
 };
 
-IMPLEMENT_SAVERESTORE( CHGrunt, CSquadMonster )
+int CHGrunt::Save(CSave &save) {
+    if(!CSquadMonster::Save(save)) return 0;
+    return save.WriteFields("CHGrunt",this,m_SaveData,ARRAYSIZE(m_SaveData));
+}
+int CHGrunt::Restore(CRestore &restore) {
+    if(!CSquadMonster::Restore(restore)) return 0;
+    const int result=restore.ReadFields("CHGrunt",this,m_SaveData,ARRAYSIZE(m_SaveData));
+    if(result) DismembermentInitialize(this);
+    m_fPartsTrace=FALSE;return result;
+}
 
 const char *CHGrunt::pGruntSentences[] =
 {
@@ -635,6 +663,11 @@ void CHGrunt::TraceAttack( entvars_t *pevAttacker, float flDamage, Vector vecDir
 	{
 		ptr->iHitgroup = HITGROUP_HEAD;
 	}
+    if(DismembermentHasParts(pev) && !g_pGameRules->IsMultiplayer()) {
+        if(m_fRagdoll && flDamage>0 && DismembermentDamageAllowed(pevAttacker,bitsDamageType)) DismembermentDetach(this,ptr->iHitgroup,vecDir);
+        if(DismembermentMissing(this,ptr->iHitgroup)) ptr->iHitgroup=HITGROUP_GENERIC;
+        if(IsAlive()) {m_fPartsTrace=DismembermentDamageAllowed(pevAttacker,bitsDamageType);m_vecPartsDirection=vecDir;}
+    }
 	CSquadMonster::TraceAttack( pevAttacker, flDamage, vecDir, ptr, bitsDamageType );
 }
 
@@ -647,7 +680,9 @@ int CHGrunt::TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, float 
 {
 	Forget( bits_MEMORY_INCOVER );
 
-	return CSquadMonster::TakeDamage( pevInflictor, pevAttacker, flDamage, bitsDamageType );
+    m_fPartsTrace=m_fPartsTrace && DismembermentDamageAllowed(pevAttacker,bitsDamageType);
+    const int result=CSquadMonster::TakeDamage(pevInflictor,pevAttacker,flDamage,bitsDamageType);
+    m_fPartsTrace=FALSE;return result;
 }
 
 void CHGrunt::Killed( entvars_t *pevAttacker, int iGib )
@@ -670,6 +705,17 @@ void CHGrunt::Killed( entvars_t *pevAttacker, int iGib )
 	{
 		SetBodygroup( PARACHUTE_GROUP, PARACHUTE_OFF );
 	}
+
+    if(DismembermentHasParts(pev) && !g_pGameRules->IsMultiplayer()) {
+        if(!HasMemory(bits_MEMORY_KILLED)) {
+            // Drop before cutting: an arm hit or blast may remove its collider,
+            // and the normal death animation's drop event must not duplicate it.
+            MonsterEvent_t event={};event.event=HGRUNT_AE_DROP_GUN;HandleAnimEvent(&event);
+            if(m_fPartsTrace) DismembermentKill(this,pevAttacker,m_LastHitGroup,m_vecPartsDirection);
+            if(m_fPartsTrace && headshotSoldier) UTIL_KillEffect(CBaseEntity::Instance(pevAttacker));
+        }
+        CSquadMonster::Killed(pevAttacker,GIB_NEVER);return;
+    }
 
     if( headshotSoldier )
     {
@@ -1122,6 +1168,7 @@ void CHGrunt::Spawn()
 
 	CTalkMonster::g_talkWaitTime = 0;
 
+	DismembermentInitialize(this);
 	MonsterInit();
 }
 
@@ -1143,6 +1190,7 @@ void CHGrunt::Precache()
 		}
     }
     PRECACHE_MODEL( STRING( pev->model ) );
+    DismembermentPrecache(STRING(pev->model));
     if( FStrEq( STRING( pev->model ), "models/characters/enemies/hgrunt.mdl" ) )
         PRECACHE_MODEL( "models/characters/enemies/hgrunt_headless.mdl" );
     else if( FStrEq( STRING( pev->model ), "models/characters/enemies/zgrunt.mdl" ) )
@@ -2595,6 +2643,7 @@ void CDeadHGrunt::Spawn( void )
 	}
 	// Set new model.
 	PRECACHE_MODEL( STRING( pev->model ) );
+    DismembermentPrecache(STRING(pev->model));
 	SET_MODEL( ENT( pev ), STRING( pev->model ) );
 
 	pev->effects		= 0;
@@ -2645,5 +2694,6 @@ void CDeadHGrunt::Spawn( void )
 		break;
 	}
 
+	DismembermentInitialize(this);
 	MonsterInitDead();
 }

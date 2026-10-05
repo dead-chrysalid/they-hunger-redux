@@ -42,6 +42,8 @@ cvar_t monsteryawspeedfix	= { "monsteryawspeedfix", "1", FCVAR_SERVER };
 cvar_t corpsephysics = { "corpsephysics", "0", FCVAR_SERVER };
 static cvar_t sv_ragdolls_storage = { "sv_ragdolls", "1", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t *sv_ragdolls = &sv_ragdolls_storage;
+static cvar_t sv_dismemberment_storage = { "sv_dismemberment", "1", FCVAR_SERVER | FCVAR_ARCHIVE };
+cvar_t *sv_dismemberment = &sv_dismemberment_storage;
 cvar_t sv_ignore_monster_fade_corpse = { "sv_ignore_monster_fade_corpse", "0", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t killfx_human_head_gibs = { "killfx_human_head_gibs", "0", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_zork_heart_expose_fraction = { "sv_zork_heart_expose_fraction", "0.90", FCVAR_SERVER | FCVAR_ARCHIVE };
@@ -584,6 +586,8 @@ void GameDLLInit( void )
 		CVAR_REGISTER( &sv_ragdolls_storage );
 	CVAR_REGISTER( &sv_ignore_monster_fade_corpse );
 	CVAR_REGISTER( &killfx_human_head_gibs );
+	if( cvar_t *existing = CVAR_GET_POINTER(sv_dismemberment_storage.name) ) sv_dismemberment=existing;
+	else CVAR_REGISTER(&sv_dismemberment_storage);
 	CVAR_REGISTER( &sv_zork_heart_expose_fraction );
 	CVAR_REGISTER( &sv_zork_heart_damage_scale );
 	CVAR_REGISTER( &sv_zork_heart_hit_radius );

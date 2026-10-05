@@ -20,6 +20,7 @@
 #include	"util.h"
 #include	"cbase.h"
 #include	"monsters.h"
+#include "dismemberment.h"
 #include	"squadmonster.h"
 #include	"schedule.h"
 #include	"effects.h"
@@ -205,6 +206,17 @@ int CISlave::ISoundMask( void )
 
 void CISlave::Killed( entvars_t *pevAttacker, int iGib )
 {
+    if(DismembermentHasParts(pev)) {
+        // Skeleton breakup is intrinsic to death, independent of the zombie
+        // weapon filter. The mod toggle still disables the entire system.
+        if(!HasMemory(bits_MEMORY_KILLED) && DismembermentEnabled()) {
+            const int groups[]={HITGROUP_HEAD,HITGROUP_LEFTARM,HITGROUP_RIGHTARM,HITGROUP_LEFTLEG,HITGROUP_RIGHTLEG};
+            for(int i=0;i<ARRAYSIZE(groups);++i) DismembermentDetach(this,groups[i],-g_vecAttackDir);
+        }
+        ClearBeams();
+        CSquadMonster::Killed(pevAttacker,GIB_NEVER);
+        return;
+    }
 	const BOOL usesDefaultModel = pev->model && FStrEq( STRING( pev->model ), "models/characters/enemies/islave.mdl" );
 	const BOOL headshotByPlayer = !HasMemory( bits_MEMORY_KILLED ) && usesDefaultModel &&
 		m_LastHitGroup == HITGROUP_HEAD && pevAttacker && ( pevAttacker->flags & FL_CLIENT );
@@ -485,6 +497,7 @@ void CISlave::Spawn()
 	Precache();
 
 	SET_MODEL( ENT( pev ), pev->model ? STRING( pev->model ) : "models/characters/enemies/islave.mdl" );
+    DismembermentInitialize(this);
 	UTIL_SetSize( pev, VEC_HUMAN_HULL_MIN, VEC_HUMAN_HULL_MAX );
 
 	pev->solid		= SOLID_SLIDEBOX;
@@ -509,6 +522,7 @@ void CISlave::Precache()
 {
 	const char *modelName = pev->model ? STRING( pev->model ) : "models/characters/enemies/islave.mdl";
 	PRECACHE_MODEL( modelName );
+    DismembermentPrecache(modelName);
 	if( FStrEq( modelName, "models/characters/enemies/islave.mdl" ) )
 	{
 		PRECACHE_MODEL( "models/characters/enemies/skeleton_headless.mdl" );

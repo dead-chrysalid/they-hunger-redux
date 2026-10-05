@@ -301,6 +301,7 @@ void CBasePlayer::CycleQuickItem( void )
 
 void CBasePlayer::UseSelectedQuickItem( void )
 {
+	if( m_hHeldBodyPart != NULL ) return;
 	if( IsChainsawMassacreRunning() ) return;
 	if( !IsAlive() || m_flQuickItemEnd > 0.0f || m_iSelectedQuickItem < 0 ||
 		m_iSelectedQuickItem >= QUICK_ITEM_COUNT || m_rgQuickItems[m_iSelectedQuickItem] <= 0 ||

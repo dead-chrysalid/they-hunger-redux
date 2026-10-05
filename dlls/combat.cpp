@@ -34,6 +34,7 @@
 #include "gamerules.h"
 #include "ballistic_bullet.h"
 #include "guide_progress.h"
+#include "dismemberment.h"
 
 extern DLL_GLOBAL Vector		g_vecAttackDir;
 extern DLL_GLOBAL int			g_iSkillLevel;
@@ -1063,6 +1064,10 @@ int CBaseMonster::TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, f
 
 		g_pevLastInflictor = pevInflictor;
 
+        // Use this lethal hit's damage type, not accumulated historical damage.
+        if((bitsDamageType & DMG_BLAST) && !HasMemory(bits_MEMORY_KILLED) && DismembermentHasParts(pev))
+            DismembermentKill(this,pevAttacker,HITGROUP_GENERIC,-vecDir,true);
+
 		if( bitsDamageType & DMG_ALWAYSGIB )
 		{
 			Killed( pevAttacker, GIB_ALWAYS );
@@ -1126,6 +1131,7 @@ int CBaseMonster::TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, f
 //=========================================================
 int CBaseMonster::DeadTakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, float flDamage, int bitsDamageType )
 {
+    if(m_fRagdoll && (bitsDamageType & DMG_BLAST))return 1;
 	Vector vecDir;
 
 	// grab the vector of the incoming attack. ( pretend that the inflictor is a little lower than it really is, so the body will tend to fly upward a bit).
@@ -1185,6 +1191,11 @@ float CBaseMonster::DamageForce( float damage )
 // only damage ents that can clearly be seen by the explosion!
 void RadiusDamage( Vector vecSrc, entvars_t *pevInflictor, entvars_t *pevAttacker, float flDamage, float flRadius, int iClassIgnore, int bitsDamageType )
 {
+    if((bitsDamageType & DMG_BLAST) && flDamage>0 && flRadius>0 && !g_pGameRules->IsMultiplayer()) {
+        char command[192];
+        snprintf(command,sizeof(command),"ragdoll_blast %g %g %g %g %g\n",vecSrc.x,vecSrc.y,vecSrc.z+1,flRadius,Q_min(1800.0f,flDamage*12));
+        SERVER_COMMAND(command);
+    }
 	CBaseEntity *pEntity = NULL;
 	TraceResult	tr;
 	float		flAdjustedDamage, falloff;
@@ -1205,6 +1216,8 @@ void RadiusDamage( Vector vecSrc, entvars_t *pevInflictor, entvars_t *pevAttacke
 	// iterate on all entities in the vicinity.
 	while( ( pEntity = UTIL_FindEntityInSphere( pEntity, vecSrc, flRadius ) ) != NULL )
 	{
+        CBaseMonster *corpse=pEntity->MyMonsterPointer();
+        if((bitsDamageType & DMG_BLAST) && corpse && corpse->m_fRagdoll)continue;
 		if( pEntity->pev->takedamage != DAMAGE_NO )
 		{
 			// UNDONE: this should check a damage mask, not an ignore

@@ -25,6 +25,7 @@
 #include "entity_state.h"
 #include "demo_api.h"
 #include "pm_defs.h"
+#include "../../pm_shared/pm_shared.h"
 #include "event_api.h"
 #include "r_efx.h"
 
@@ -766,7 +767,8 @@ void HUD_WeaponsPostThink( local_state_s *from, local_state_s *to, usercmd_t *cm
 	// Don't go firing anything if we have died.
 	// Or if we don't have a weapon model deployed
 	if( ( player.pev->deadflag != ( DEAD_DISCARDBODY + 1 ) ) && 
-		 !CL_IsDead() && player.pev->viewmodel && !g_iUser1 )
+		 !CL_IsDead() && player.pev->viewmodel && !g_iUser1 &&
+         !(from->client.iuser4 & (PM_PLAYER_CARRYING_BODY|PM_PLAYER_THROW_ATTACK_BLOCKED)) )
 	{
 		if( player.m_flNextAttack <= 0 )
 		{
@@ -807,6 +809,9 @@ void HUD_WeaponsPostThink( local_state_s *from, local_state_s *to, usercmd_t *cm
 
 	// Copy in results of prediction code
 	to->client.viewmodel = player.pev->viewmodel;
+    // Preserve authoritative hiding while carrying a physics part, including
+    // predicted weapon switches. The server restores its selected model on release.
+    if(!from->client.viewmodel)to->client.viewmodel=0;
 	to->client.fov = player.pev->fov;
 	to->client.weaponanim = player.pev->weaponanim;
 	to->client.m_flNextAttack = player.m_flNextAttack;
