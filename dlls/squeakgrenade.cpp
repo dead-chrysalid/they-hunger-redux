@@ -383,7 +383,7 @@ void CSqueakGrenade::SuperBounceTouch( CBaseEntity *pOther )
 				// ALERT( at_console, "hit enemy\n" );
 				ClearMultiDamage();
 				const BOOL playerRat = m_hOwner && m_hOwner->IsPlayer();
-				pOther->TraceAttack( pev, gSkillData.snarkDmgBite * ( playerRat ? 2.0f : 1.0f ), gpGlobals->v_forward, &tr, DMG_SLASH );
+				pOther->TraceAttack( pev, playerRat ? gSkillData.plrRatDmgBite : gSkillData.snarkDmgBite, gpGlobals->v_forward, &tr, DMG_SLASH );
 				if( playerRat )
 					pev->velocity = pev->velocity * 0.25f;
 				if( m_hOwner != 0 )

@@ -52,6 +52,7 @@ void CGrenade::Explode( Vector vecSrc, Vector vecAim )
 void CGrenade::Explode( TraceResult *pTrace, int bitsDamageType )
 {
     SyncRigidPhysics();
+    const float effectDamage = m_flBlastRadius > 0.0f ? 100.0f : pev->dmg;
     pev->iuser4=0;pev->iuser3=0;pev->euser1=NULL;
 	// float flRndSound;// sound randomizer
 
@@ -66,7 +67,7 @@ void CGrenade::Explode( TraceResult *pTrace, int bitsDamageType )
 		if (explosionfix.value)
 			pev->origin = pTrace->vecEndPos + ( pTrace->vecPlaneNormal * 0.6f );
 		else
-			pev->origin = pTrace->vecEndPos + ( pTrace->vecPlaneNormal * ( pev->dmg - 24 ) * 0.6f );
+			pev->origin = pTrace->vecEndPos + ( pTrace->vecPlaneNormal * ( effectDamage - 24 ) * 0.6f );
 	}
 
 	int iContents = UTIL_PointContents( pev->origin );
@@ -84,7 +85,7 @@ void CGrenade::Explode( TraceResult *pTrace, int bitsDamageType )
 		{
 			WRITE_SHORT( g_sModelIndexWExplosion );
 		}
-		WRITE_BYTE( ( pev->dmg - 50 ) * 0.6f ); // scale * 10
+		WRITE_BYTE( ( effectDamage - 50 ) * 0.6f ); // scale * 10
 		WRITE_BYTE( 15 ); // framerate
 		WRITE_BYTE( TE_EXPLFLAG_NONE );
 	MESSAGE_END();
@@ -98,7 +99,10 @@ void CGrenade::Explode( TraceResult *pTrace, int bitsDamageType )
 
 	pev->owner = NULL; // can't traceline attack owner if this is set
 
-	RadiusDamage( pev, pevOwner, pev->dmg, CLASS_NONE, bitsDamageType );
+	if( m_flBlastRadius > 0.0f )
+		::RadiusDamage( pev->origin, pev, pevOwner, pev->dmg, m_flBlastRadius, CLASS_NONE, bitsDamageType );
+	else
+		RadiusDamage( pev, pevOwner, pev->dmg, CLASS_NONE, bitsDamageType );
 
 	if( RANDOM_FLOAT( 0, 1 ) < 0.5f )
 	{
@@ -151,7 +155,7 @@ void CGrenade::Smoke( void )
 			WRITE_COORD( pev->origin.y );
 			WRITE_COORD( pev->origin.z );
 			WRITE_SHORT( g_sModelIndexSmoke );
-			WRITE_BYTE( (int)( ( pev->dmg - 50 ) * 0.8f ) ); // scale * 10
+			WRITE_BYTE( (int)( ( ( m_flBlastRadius > 0.0f ? 100.0f : pev->dmg ) - 50 ) * 0.8f ) ); // scale * 10
 			WRITE_BYTE( 12 ); // framerate
 		MESSAGE_END();
 	}
@@ -346,7 +350,10 @@ BOOL CGrenade::SyncRigidPhysics() {
     pev->fuser1=gpGlobals->time;pev->angles=angles;UTIL_SetOrigin(pev,position);
     return TRUE;
 }
-TYPEDESCRIPTION CGrenade::m_RigidSaveData[]={DEFINE_FIELD(CGrenade,m_fRigidGrenade,FIELD_BOOLEAN)};
+TYPEDESCRIPTION CGrenade::m_RigidSaveData[]={
+    DEFINE_FIELD(CGrenade,m_fRigidGrenade,FIELD_BOOLEAN),
+    DEFINE_FIELD(CGrenade,m_flBlastRadius,FIELD_FLOAT)
+};
 int CGrenade::Save(CSave &save) {
     SyncRigidPhysics();m_fRigidGrenade=pev->iuser4==19782;
     if(!CBaseMonster::Save(save))return 0;
@@ -354,7 +361,8 @@ int CGrenade::Save(CSave &save) {
 }
 int CGrenade::Restore(CRestore &restore) {
     const int result=CBaseMonster::Restore(restore);
-    m_fRigidGrenade=FALSE;restore.ReadFields("GRENADERIGID",this,m_RigidSaveData,ARRAYSIZE(m_RigidSaveData));
+    m_fRigidGrenade=FALSE;m_flBlastRadius=0.0f;
+    restore.ReadFields("GRENADERIGID",this,m_RigidSaveData,ARRAYSIZE(m_RigidSaveData));
     if(m_fRigidGrenade) {
         pev->euser1=NULL;
         pev->iuser4=19782;pev->iuser3=1;pev->fuser1=gpGlobals->time;pev->fuser4=gpGlobals->time;
@@ -466,6 +474,7 @@ CGrenade *CGrenade::ShootTimed( entvars_t *pevOwner, Vector vecStart, Vector vec
 	pGrenade->pev->friction = 0.8f;
 
 	pGrenade->pev->dmg = gSkillData.plrDmgHandGrenade;
+	pGrenade->m_flBlastRadius = Q_max( 1.0f, gSkillData.handGrenadeRadius );
 
     if(!g_pGameRules->IsMultiplayer() && sv_ragdolls->value && CVAR_GET_FLOAT("cl_ragdolls")) {
         pGrenade->pev->movetype=MOVETYPE_NONE;pGrenade->pev->solid=SOLID_NOT;

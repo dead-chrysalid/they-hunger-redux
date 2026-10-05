@@ -53,6 +53,8 @@ public:
     int Restore(CRestore &restore);
     static TYPEDESCRIPTION m_RigidSaveData[];
     BOOL m_fRigidGrenade=FALSE;
+    // Zero retains the legacy radius/effects for rockets, contact grenades and satchels.
+    float m_flBlastRadius=0.0f;
 
 	virtual void BounceSound( void );
 	virtual int	BloodColor( void ) { return DONT_BLEED; }

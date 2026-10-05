@@ -82,6 +82,7 @@ struct skilldata_t
 
 	float snarkHealth;
 	float snarkDmgBite;
+	float plrRatDmgBite;
 	float snarkDmgPop;
 
 	float zombieHealth;
@@ -105,6 +106,7 @@ struct skilldata_t
 	float plrDmgGauss;
 	float plrDmgHornet;
 	float plrDmgHandGrenade;
+	float handGrenadeRadius;
 	float plrDmgSatchel;
 	float plrDmgTripmine;
 	

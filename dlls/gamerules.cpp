@@ -206,6 +206,7 @@ void CGameRules::RefreshSkillData ( void )
 	// Snark
 	gSkillData.snarkHealth = GetSkillCvar( "sk_th_zombie_rat_health" );
 	gSkillData.snarkDmgBite = GetSkillCvar( "sk_th_zombie_rat_dmg_bite" );
+	gSkillData.plrRatDmgBite = GetSkillCvar( "sk_plr_rat_dmg_bite" );
 	gSkillData.snarkDmgPop = GetSkillCvar( "sk_th_zombie_rat_dmg_pop" );
 
 	// Zombie
@@ -254,6 +255,7 @@ void CGameRules::RefreshSkillData ( void )
 
 	// Hand Grendade
 	gSkillData.plrDmgHandGrenade = GetSkillCvar( "sk_plr_hand_grenade" );
+	gSkillData.handGrenadeRadius = GetSkillCvar( "sk_plr_hand_grenade_radius" );
 
 	// Satchel Charge
 	gSkillData.plrDmgSatchel = GetSkillCvar( "sk_plr_satchel" );
