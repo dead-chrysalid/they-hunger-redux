@@ -1782,6 +1782,7 @@ This version is used by Players, uses the random seed generator to sync client a
 */
 Vector CBaseEntity::FireBulletsPlayer( ULONG cShots, Vector vecSrc, Vector vecDirShooting, Vector vecSpread, float flDistance, int iBulletType, float iDamage, entvars_t *pevAttacker, int shared_rand, int rosterTrail )
 {
+	// Roster guns provide explicit damage, including zero. Legacy callers use zero as a default sentinel.
 	TraceResult tr;
 	Vector vecRight = gpGlobals->v_right;
 	Vector vecUp = gpGlobals->v_up;
@@ -1798,7 +1799,7 @@ Vector CBaseEntity::FireBulletsPlayer( ULONG cShots, Vector vecSrc, Vector vecDi
 		if( rosterTrail == 2 )
 			bitsDamageType |= DMG_SHOCK;
 
-		if( iDamage )
+		if( iDamage || rosterTrail )
 		{
 			flDamage = iDamage;
 		}
@@ -1876,7 +1877,7 @@ Vector CBaseEntity::FireBulletsPlayer( ULONG cShots, Vector vecSrc, Vector vecDi
 			int bitsDamageType = DMG_BULLET | DMG_NEVERGIB;
 			int iEffects = DELAYED_HITSCAN_EFFECT_NONE;
 
-			if( iDamage )
+			if( iDamage || rosterTrail )
 			{
 				flDamage = iDamage;
 				iEffects = DELAYED_HITSCAN_EFFECT_TEXTURE_SOUND | DELAYED_HITSCAN_EFFECT_GUNSHOT_DECAL;

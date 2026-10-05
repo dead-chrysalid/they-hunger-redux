@@ -380,10 +380,9 @@ void CSqueakGrenade::SuperBounceTouch( CBaseEntity *pOther )
 			// and it's not another squeakgrenade
 			if( tr.pHit->v.modelindex != pev->modelindex )
 			{
-				// ALERT( at_console, "hit enemy\n" );
 				ClearMultiDamage();
 				const BOOL playerRat = m_hOwner && m_hOwner->IsPlayer();
-				pOther->TraceAttack( pev, gSkillData.snarkDmgBite * ( playerRat ? 2.0f : 1.0f ), gpGlobals->v_forward, &tr, DMG_SLASH );
+				pOther->TraceAttack( pev, playerRat ? gSkillData.plrRatDmgBite : gSkillData.snarkDmgBite, gpGlobals->v_forward, &tr, DMG_SLASH );
 				if( playerRat )
 					pev->velocity = pev->velocity * 0.25f;
 				if( m_hOwner != 0 )
@@ -392,7 +391,6 @@ void CSqueakGrenade::SuperBounceTouch( CBaseEntity *pOther )
 					ApplyMultiDamage( pev, pev );
 
 				pev->dmg += gSkillData.snarkDmgPop; // add more explosion damage
-				// m_flDie += 2.0f; // add more life
 
 				// make bite sound
 				EMIT_SOUND_DYN( ENT( pev ), CHAN_WEAPON, "squeek/sqk_deploy1.wav", 1.0f, ATTN_NORM, 0, (int)flpitch );

@@ -876,9 +876,9 @@ BOOL CChainsaw::ChainsawAttack( float flDamageScale, BOOL fPlayHitSounds )
 		ClearMultiDamage();
 
 		if( g_pGameRules->IsMultiplayer() )
-			flDmg = gSkillData.plrDmgMelee * 1.2f;
+			flDmg = gSkillData.plrDmgChainsaw * 1.2f;
 		else
-			flDmg = gSkillData.plrDmgMelee;
+			flDmg = gSkillData.plrDmgChainsaw;
 
 		flDmg *= flDamageScale * 1.5f;
 

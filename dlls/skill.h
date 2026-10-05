@@ -82,6 +82,7 @@ struct skilldata_t
 
 	float snarkHealth;
 	float snarkDmgBite;
+	float plrRatDmgBite;
 	float snarkDmgPop;
 
 	float zombieHealth;
@@ -105,6 +106,25 @@ struct skilldata_t
 	float plrDmgGauss;
 	float plrDmgHornet;
 	float plrDmgHandGrenade;
+	float plrDmgAWP;
+	float plrDmgUmbrella;
+	float plrDmgValvebat;
+	float plrDmgKnife;
+	float plrDmgBeretta;
+	float plrDmgDeagle;
+	float plrDmgUzi;
+	float plrDmgFiveseven;
+	float plrDmgM4A1;
+	float plrDmgMossberg;
+	float plrDmgG3SG1;
+	float plrDmgScout;
+	float plrDmgTesla;
+	float plrDmgM60;
+	float plrDmgChainsaw;
+	float plrDmgKnifeZombie;
+	float plrDmgKnifeBreakable;
+	float plrDmgValvebatBreakable;
+	float handGrenadeRadius;
 	float plrDmgSatchel;
 	float plrDmgTripmine;
 	
