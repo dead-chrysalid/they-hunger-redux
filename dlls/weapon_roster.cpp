@@ -39,7 +39,7 @@ struct RosterWeaponDef
 	int clip;
 	int defaultAmmo;
 	int weight;
-	float damage;
+	float skilldata_t::*damage;
 	float cycle;
 	int pellets;
 	float spread;
@@ -68,84 +68,67 @@ struct RosterWeaponDef
 
 float RosterDamage( const RosterWeaponDef &def )
 {
-	switch( def.id )
-	{
-	case WEAPON_UMBRELLA: return gSkillData.plrDmgUmbrella;
-	case WEAPON_VALVEBAT: return gSkillData.plrDmgValvebat;
-	case WEAPON_KNIFE: return gSkillData.plrDmgKnife;
-	case WEAPON_BERETTA: return gSkillData.plrDmgBeretta;
-	case WEAPON_DEAGLE: return gSkillData.plrDmgDeagle;
-	case WEAPON_UZI: return gSkillData.plrDmgUzi;
-	case WEAPON_FIVESEVEN: return gSkillData.plrDmgFiveseven;
-	case WEAPON_M4A1: return gSkillData.plrDmgM4A1;
-	case WEAPON_MOSSBERG: return gSkillData.plrDmgMossberg;
-	case WEAPON_G3SG1: return gSkillData.plrDmgG3SG1;
-	case WEAPON_SCOUT: return gSkillData.plrDmgScout;
-	case WEAPON_TESLA: return gSkillData.plrDmgTesla;
-	case WEAPON_M60: return gSkillData.plrDmgM60;
-	case WEAPON_AWP: return gSkillData.plrDmgAWP;
-	default: return def.damage;
-	}
+	return gSkillData.*def.damage;
 }
 
 static const RosterWeaponDef g_Roster[] =
 {
 	{ "weapon_umbrella", WEAPON_UMBRELLA, 0, 0, ROSTER_MELEE, NULL, -1, WEAPON_NOCLIP, 0, 5,
-		10, 0.50f, 1, 0, BULLET_NONE,
+		&skilldata_t::plrDmgUmbrella, 0.50f, 1, 0, BULLET_NONE,
 		"models/weapons/view/v_umbrella.mdl", "models/weapons/world/w_umbrella.mdl", "models/weapons/player/p_crowbar.mdl",
 		"weapons/cbar_miss1.wav", NULL, NULL, 0, 1, 2, -1, -1, 0, 3, -1, -1, -1, -1, -1, -1, -1 },
 	{ "weapon_valvebat", WEAPON_VALVEBAT, 0, 1, ROSTER_MELEE, NULL, -1, WEAPON_NOCLIP, 0, 8,
-		14, 0.65f, 1, 0, BULLET_NONE,
+		&skilldata_t::plrDmgValvebat, 0.65f, 1, 0, BULLET_NONE,
 		"models/weapons/view/v_valvebat.mdl", "models/weapons/world/w_valvebat.mdl", "models/weapons/player/p_shovel.mdl",
 		"weapons/valvebat/hzknife_slash1.wav", NULL, NULL, 0, 1, 2, -1, -1, 0, 3, -1, -1, -1, -1, -1, -1, -1 },
 	{ "weapon_knife", WEAPON_KNIFE, 0, 2, ROSTER_MELEE, NULL, -1, WEAPON_NOCLIP, 0, 10,
-		8, 0.28f, 1, 0, BULLET_NONE,
+		&skilldata_t::plrDmgKnife, 0.28f, 1, 0, BULLET_NONE,
 		"models/weapons/view/v_knife.mdl", "models/weapons/world/w_knife.mdl", "models/weapons/player/p_crowbar.mdl",
 		"weapons/knife/hzknife_slash1.wav", NULL, NULL, 0, 1, 2, -1, -1, 0, 3, -1, -1, -1, -1, -1, -1, -1 },
 	{ "weapon_beretta", WEAPON_BERETTA, 1, 0, ROSTER_GUN, "9MM", 150, 15, 15, 15,
-		7, 0.22f, 1, 0.014f, BULLET_PLAYER_9MM,
+		&skilldata_t::plrDmgBeretta, 0.22f, 1, 0.014f, BULLET_PLAYER_9MM,
 		"models/weapons/view/v_beretta.mdl", "models/weapons/world/w_beretta.mdl", "models/weapons/player/p_9mmhandgun.mdl",
 		"weapons/beretta/usp_unsil-1.wav", "weapons/beretta/usp1.wav", "weapons/beretta/magin.wav", 0, 1, 1, 13, 2, 1.75f, 3, 11, 10, 12, -1, -1, 4, 9 },
 	{ "weapon_deagle", WEAPON_DEAGLE, 1, 1, ROSTER_GUN, ".50 ACTION EXPRESS", 35, 7, 7, 18,
-		40, 0.42f, 1, 0.012f, BULLET_PLAYER_357,
+		&skilldata_t::plrDmgDeagle, 0.42f, 1, 0.012f, BULLET_PLAYER_357,
 		"models/weapons/view/v_deagle.mdl", "models/weapons/world/w_deagle.mdl", "models/weapons/player/p_taurus.mdl",
 		"weapons/deagle/deagle-1.wav", NULL, "weapons/deagle/de_clipin.wav", 0, 1, 1, 5, 3, 2.25f, 4, 7, 8, 9, 14, 2, -1, -1 },
 	{ "weapon_uzi", WEAPON_UZI, 1, 2, ROSTER_GUN, "9MM", 150, 30, 30, 16,
-		5, 0.075f, 1, 0.016f, BULLET_PLAYER_9MM,
+		&skilldata_t::plrDmgUzi, 0.075f, 1, 0.016f, BULLET_PLAYER_9MM,
 		"models/weapons/view/v_uzi.mdl", "models/weapons/world/w_uzi.mdl", "models/weapons/player/p_ap9.mdl",
 		"weapons/uzi/tmp-1.wav", NULL, "weapons/uzi/magin.wav", 0, 3, 3, 6, 1, 2.2f, 2, 8, 9, 7, -1, -1, -1, -1 },
 	{ "weapon_fiveseven", WEAPON_FIVESEVEN, 1, 3, ROSTER_GUN, "5.7 X 28MM", 100, 20, 20, 16,
-		9, 0.24f, 1, 0.018f, BULLET_PLAYER_9MM,
+		&skilldata_t::plrDmgFiveseven, 0.24f, 1, 0.018f, BULLET_PLAYER_9MM,
 		"models/weapons/view/v_fiveseven.mdl", "models/weapons/world/w_fiveseven.mdl", "models/weapons/player/p_taurus.mdl",
 		"weapons/fiveseven/fiveseven-1.wav", NULL, "weapons/fiveseven/MagIn.wav", 0, 1, 2, 4, 5, 2.1f, 6, 7, 8, 9, -1, 3, -1, -1 },
 
 	{ "weapon_m4a1", WEAPON_M4A1, 2, 0, ROSTER_GUN, "5.56 X 45MM", 180, 30, 30, 20,
-		10, 0.10f, 1, 0.014f, BULLET_PLAYER_MP5,
+		&skilldata_t::plrDmgM4A1, 0.10f, 1, 0.014f, BULLET_PLAYER_MP5,
 		"models/weapons/view/v_m4a1.mdl", "models/weapons/world/w_m4a1.mdl", "models/weapons/player/p_9mmar.mdl",
 		"weapons/m4a1/m4a1_unsil-1.wav", "weapons/m4a1/m4a1-1.wav", "weapons/m4a1/magin.wav", 0, 1, 3, 14, 4, 2.35f, 5, 15, 16, 17, -1, -1, 6, 13 },
 	{ "weapon_mossberg", WEAPON_MOSSBERG, 2, 1, ROSTER_SHOTGUN, "12GA BUCKSHOT", 64, 8, 8, 15,
-		5, 0.82f, 8, 0.014f, BULLET_PLAYER_BUCKSHOT,
+		&skilldata_t::plrDmgMossberg, 0.82f, 8, 0.014f, BULLET_PLAYER_BUCKSHOT,
 		"models/weapons/view/v_mossberg.mdl", "models/weapons/world/w_mossberg.mdl", "models/weapons/player/p_shotgun.mdl",
 		"weapons/mossberg/mossberg-1.wav", NULL, "weapons/mossberg/insertshell.wav", 0, 1, 2, 3, 11, 0.55f, 14, 5, 6, 7, -1, -1, -1, -1 },
 	{ "weapon_awp", WEAPON_AWP, 2, 2, ROSTER_GUN, ".308 WINCHESTER", 20, 5, 5, 25,
-		60, 1.55f, 1, 0.008f, BULLET_PLAYER_357,
+		&skilldata_t::plrDmgAWP, 1.55f, 1, 0.008f, BULLET_PLAYER_357,
 		"models/weapons/view/v_awp.mdl", "models/weapons/world/w_awp.mdl", "models/weapons/player/p_sniper.mdl",
 		"weapons/awp/awp-1.wav", NULL, "weapons/awp/clipin.wav", 0, 1, 3, 4, 11, 3.2f, 12, 5, 6, 7, -1, -1, -1, -1 },
 	{ "weapon_g3sg1", WEAPON_G3SG1, 2, 3, ROSTER_GUN, "5.56 X 45MM", 180, 20, 10, 22,
-		16, 0.31f, 1, 0.010f, BULLET_PLAYER_MP5,
+		&skilldata_t::plrDmgG3SG1, 0.31f, 1, 0.010f, BULLET_PLAYER_MP5,
 		"models/weapons/view/v_g3sg1.mdl", "models/weapons/world/w_g3sg1.mdl", "models/weapons/player/p_sniper.mdl",
 		"weapons/g3/G3SG1-1.wav", NULL, "weapons/g3/MagIn.wav", 0, 1, 2, 3, 10, 2.6f, 11, 4, 5, 6, -1, -1, -1, -1 },
 
 	{ "weapon_scout", WEAPON_SCOUT, 3, 0, ROSTER_GUN, "BOLT", 30, 5, 5, 18,
-		28, 1.2f, 1, 0.006f, BULLET_PLAYER_357,
+		&skilldata_t::plrDmgScout, 1.2f, 1, 0.006f, BULLET_PLAYER_357,
 		"models/weapons/view/v_scout.mdl", "models/weapons/world/w_crossbow.mdl", "models/weapons/player/p_sniper.mdl",
 		"weapons/scout/scout_fire-1.wav", NULL, "weapons/scout/xbow_clipin.wav", 0, 1, 1, 3, 18, 1.35f, 20, 5, 6, 7, 11, 2, -1, -1 },
 	{ "weapon_tesla", WEAPON_TESLA, 3, 1, ROSTER_TESLA, "BATTERY", 48, 8, 4, 23,
-		30, 0.45f, 1, 0.008f, BULLET_PLAYER_357,
+		&skilldata_t::plrDmgTesla, 0.45f, 1, 0.008f, BULLET_PLAYER_357,
 		"models/weapons/view/v_tesla.mdl", "models/weapons/world/w_tesla.mdl", "models/weapons/player/p_hkg36.mdl",
 		"weapons/tesla/tesla-shoot.wav", NULL, NULL, 0, 1, 1, -1, 2, 2.4f, 3, -1, -1, -1, -1, -1, -1, -1 },
 	{ "weapon_m60", WEAPON_M60, 3, 2, ROSTER_GUN, "5.56 X 45MM", 180, 100, 50, 26,
-		12, 0.09f, 1, 0.016f, BULLET_PLAYER_MP5,
+		&skilldata_t::plrDmgM60, 0.09f, 1, 0.016f, BULLET_PLAYER_MP5,
 		"models/weapons/view/v_m60.mdl", "models/weapons/world/w_m60.mdl", "models/weapons/player/p_9mmar.mdl",
 		"weapons/m60/m60-1.wav", NULL, "weapons/m60/m60_boxin.wav", 0, 1, 2, 3, 10, 4.8f, 11, 4, 5, 6, -1, -1, -1, -1 }
 };

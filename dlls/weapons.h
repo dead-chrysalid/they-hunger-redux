@@ -48,13 +48,14 @@ public:
 	void EXPORT Detonate( void );
 	void EXPORT DetonateUse( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE useType, float value );
 	void EXPORT TumbleThink( void );
-    BOOL SyncRigidPhysics();
-    int Save(CSave &save);
-    int Restore(CRestore &restore);
-    static TYPEDESCRIPTION m_RigidSaveData[];
-    BOOL m_fRigidGrenade=FALSE;
-    // Zero retains the legacy radius/effects for rockets, contact grenades and satchels.
-    float m_flBlastRadius=0.0f;
+	BOOL SyncRigidPhysics();
+	int Save( CSave &save );
+	int Restore( CRestore &restore );
+	float ExplosionEffectDamage() const;
+	static TYPEDESCRIPTION m_SaveData[];
+	BOOL m_fRigidGrenade = FALSE;
+	// Zero retains the legacy radius/effects for rockets, contact grenades and satchels.
+	float m_flBlastRadius = 0.0f;
 
 	virtual void BounceSound( void );
 	virtual int	BloodColor( void ) { return DONT_BLEED; }
