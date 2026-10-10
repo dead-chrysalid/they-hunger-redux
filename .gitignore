@@ -46,3 +46,9 @@ local.properties
 .project
 .classpath
 .settings
+
+# Game resources remain in the private content repository and ModDB release.
+/models/
+/sound/
+/sprites/
+/android/pak/
