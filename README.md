@@ -1,25 +1,13 @@
-<div align="center">
+# They Hunger Redux — Menu
 
-# They Hunger Redux · Menu
-
-**The Xash RT menu and mod settings used by They Hunger Redux.**
-
-[Project home](https://github.com/dead-chrysalid/they-hunger-redux) · [Build guide](https://github.com/dead-chrysalid/they-hunger-redux/blob/master/docs/BUILDING.md) · [Report an issue](https://github.com/dead-chrysalid/they-hunger-redux/issues)
-
-</div>
-
-## About
-
-This is the They Hunger Redux development of [sultim-t/xash-rt-menu](https://github.com/sultim-t/xash-rt-menu). Its upstream and mod development history retain the original contributors' attribution. 
+The They Hunger Redux menu, based on [Sultim's Xash RT menu](https://github.com/sultim-t/xash-rt-menu).
 
 ## Build
 
-Use the main project's `sources.json` and Windows source-only build workflow to obtain the matching engine, SDK, renderer, and menu revisions. Client API **10** and renderer API **4** are the coordinated interfaces.
+Build the matching components together using the main project's [Windows build guide](https://github.com/dead-chrysalid/they-hunger-redux/blob/master/docs/BUILDING.md).
 
-The mod's resource collection and playable downloads are distributed separately through ModDB. The main project will add its ModDB link when the page is published.
+## Credits
 
-## License and credits
+Sultim Tsyrendashiev and the Xash3D menu contributors. GPL-2.0-or-later; see [LICENSE](LICENSE) and [dependency notices](THIRD_PARTY_NOTICES.md).
 
-Menu source files carry GPL-2.0-or-later notices. The GPL text is in LICENSE; bundled dependencies retain their own terms.
-
-See [Third-party notices](THIRD_PARTY_NOTICES.md), the original source-file notices, and the main project's [credits](https://github.com/dead-chrysalid/they-hunger-redux/blob/master/CREDITS.md).
+[They Hunger Redux](https://github.com/dead-chrysalid/they-hunger-redux) · [Full credits](https://github.com/dead-chrysalid/they-hunger-redux/blob/master/CREDITS.md)
