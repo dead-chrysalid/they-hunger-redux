@@ -1461,6 +1461,7 @@ static void RT_BenchCapture_f( void )
 static void RT_BenchUpscaler_f( void )
 {
 	gEngfuncs.Con_Printf( "upscaler: %s\n", rg_instance ? rgUtilGetUpscalerName( rg_instance ) : "" );
+	gEngfuncs.Con_Printf( "frame generation: %s\n", rg_instance ? rgUtilGetFrameGenerationName( rg_instance ) : "" );
 }
 
 /*
@@ -2082,9 +2083,17 @@ void R_EndFrame( void )
         .transitionDurationOut = 0.1f,
     };
 
+	RgDrawFrameFrameGenerationParams framegen_params = {
+		.sType          = RG_STRUCTURE_TYPE_FRAME_GENERATION,
+		.pNext          = &lightmap_params,
+		.enable         = RT_CVAR_TO_BOOL( rt_framegen ),
+		// loading screens and disconnected menus are not interpolated
+		.skipGeneration = ENGINE_GET_PARM( PARM_CONNSTATE ) != ca_active,
+	};
+
 	RgDrawFrameInteractionOutlineParams interaction_outline_params = {
 		.sType = RG_STRUCTURE_TYPE_INTERACTION_OUTLINE,
-		.pNext = &lightmap_params,
+		.pNext = &framegen_params,
 		.coreColor = {
 			RT_CLAMP( RT_CVAR_TO_FLOAT( rt_interact_outline_core_r ) / 255.0f, 0.0f, 1.0f ),
 			RT_CLAMP( RT_CVAR_TO_FLOAT( rt_interact_outline_core_g ) / 255.0f, 0.0f, 1.0f ),
