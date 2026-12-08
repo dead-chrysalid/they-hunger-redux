@@ -1,4 +1,5 @@
 // Copyright (c) 2022 Sultim Tsyrendashiev
+// Copyright (c) 2026 They Hunger Redux contributors
 //
 // Permission is hereby granted, free of charge, to any person obtaining a copy
 // of this software and associated documentation files (the "Software"), to deal
@@ -20,26 +21,30 @@
 
 #pragma once
 
-#include <optional>
+#include <memory>
+#include <string>
 
 #include "Framebuffers.h"
-
-struct FfxFsr2Context;
 
 namespace RTGL1
 {
 class RenderResolutionHelper;
 
-class FSR2 : public IFramebuffersDependency
+// AMD FidelityFX upscaling through the FidelityFX SDK 2.x API (ffx_api).
+// The signed AMD DLLs are loaded at runtime from the renderer's directory:
+// amd_fidelityfx_loader_vk.dll (+ amd_fidelityfx_upscaler_vk.dll), so the renderer
+// works without them; the upscaler is then reported as unavailable.
+// The newest provider is selected (FSR 4 on supported GPUs, otherwise FSR 3.1).
+class FSR : public IFramebuffersDependency
 {
 public:
-    FSR2( VkDevice device, VkPhysicalDevice physDevice );
-    ~FSR2() override;
+    FSR( VkDevice device, VkPhysicalDevice physDevice );
+    ~FSR() override;
 
-    FSR2( const FSR2& other )                = delete;
-    FSR2( FSR2&& other ) noexcept            = delete;
-    FSR2& operator=( const FSR2& other )     = delete;
-    FSR2& operator=( FSR2&& other ) noexcept = delete;
+    FSR( const FSR& other )                = delete;
+    FSR( FSR&& other ) noexcept            = delete;
+    FSR& operator=( const FSR& other )     = delete;
+    FSR& operator=( FSR&& other ) noexcept = delete;
 
     void OnFramebuffersSizeChange( const ResolutionState& resolutionState ) override;
 
@@ -54,13 +59,24 @@ public:
                                  float                                  fovVerticalRad,
                                  bool                                   resetAccumulation );
 
+    // Same sequence as the SDK's jitter query (Halton 2,3 with 8*ratio^2 phases),
+    // computed locally so it is valid before a context exists.
     static RgFloat2D GetJitter( const ResolutionState& resolutionState, uint32_t frameId );
 
-   static bool IsFsr2Available();
+    bool        IsAvailable() const;
+    const char* GetProviderName() const { return providerName.c_str(); }
+
+private:
+    void DestroyContext();
+
 private:
     VkDevice         device;
     VkPhysicalDevice physDevice;
 
-    std::unique_ptr< std::optional< FfxFsr2Context > > context;
+    struct Loader;
+    std::unique_ptr< Loader > loader;
+
+    void*       context = nullptr;  // ffxContext
+    std::string providerName;
 };
 }

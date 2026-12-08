@@ -28,6 +28,7 @@
 #include "Common.h"
 
 #include "CommandBufferManager.h"
+#include "Benchmark.h"
 #include "PhysicalDevice.h"
 #include "Scene.h"
 #include "Swapchain.h"
@@ -52,7 +53,7 @@
 #include "EffectWipe.h"
 #include "EffectSimple_Instances.h"
 #include "LightGrid.h"
-#include "FSR2.h"
+#include "FSR.h"
 #include "FrameState.h"
 #include "PortalList.h"
 #include "RestirBuffers.h"
@@ -138,6 +139,11 @@ public:
     void EditorGetStatus( RgEditorStatus* status ) const;
     void EditorRetrySave();
 
+    void        BenchmarkBegin( const char* pLabel );
+    void        BenchmarkEnd( const char* pCsvPath, const char* pMapName, const char* pConfig );
+    void        RequestCapture( const char* pPngPath );
+    const char* GetUpscalerName() const;
+
 private:
     void CreateInstance( const RgInstanceCreateInfo& info );
     void CreateDevice();
@@ -205,7 +211,8 @@ private:
     std::shared_ptr< Tonemapping >               tonemapping;
     std::shared_ptr< ImageComposition >          imageComposition;
     std::shared_ptr< Bloom >                     bloom;
-    std::shared_ptr< FSR2 >                      amdFsr2;
+    std::shared_ptr< FSR >                       amdFsr;
+    std::unique_ptr< Benchmark >                 benchmark;
     std::shared_ptr< DLSS >                      nvDlss;
     std::shared_ptr< Sharpening >                sharpening;
     std::shared_ptr< EffectWipe >                effectWipe;

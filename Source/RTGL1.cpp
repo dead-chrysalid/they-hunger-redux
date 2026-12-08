@@ -290,6 +290,33 @@ RgResult rgEditorRetrySave( RgInstance instance )
     return Call( instance, &RTGL1::VulkanDevice::EditorRetrySave );
 }
 
+RgResult rgUtilBenchmarkBegin( RgInstance instance, const char* pLabel )
+{
+    return Call( instance, &RTGL1::VulkanDevice::BenchmarkBegin, pLabel );
+}
+
+RgResult rgUtilBenchmarkEnd( RgInstance  instance,
+                             const char* pCsvPath,
+                             const char* pMapName,
+                             const char* pConfig )
+{
+    return Call( instance, &RTGL1::VulkanDevice::BenchmarkEnd, pCsvPath, pMapName, pConfig );
+}
+
+RgResult rgUtilRequestCapture( RgInstance instance, const char* pPngPath )
+{
+    return Call( instance, &RTGL1::VulkanDevice::RequestCapture, pPngPath );
+}
+
+const char* rgUtilGetUpscalerName( RgInstance instance )
+{
+    if( auto d = TryGetDevice( instance ) )
+    {
+        return d->GetUpscalerName();
+    }
+    return "";
+}
+
 RgPrimitiveVertex* rgUtilScratchAllocForVertices( RgInstance instance, uint32_t vertexCount )
 {
     return Call( instance, &RTGL1::VulkanDevice::ScratchAllocForVertices, vertexCount );

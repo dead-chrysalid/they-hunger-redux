@@ -93,7 +93,8 @@ set(Sources
     "Source/DecalManager.cpp"
     "Source/EffectBase.cpp"
     "Source/LightGrid.cpp"
-    "Source/FSR2.cpp"
+    "Source/FSR.cpp"
+    "Source/Benchmark.cpp"
     "Source/Stb/stb_image.cpp"
     "Source/Stb/stb_image_write.cpp"
     "Source/ImageLoaderDev.cpp"
@@ -146,7 +147,8 @@ option(RG_WITH_SURFACE_XLIB     "Build with Xlib VkSurfaceKHR support"      OFF)
 
 option(RG_WITH_NVIDIA_DLSS      "Build RTGL1 with Nvidia DLSS"              OFF)
 option(RG_WITH_IMGUI            "Build RTGL1 with ImGui debug windows"      ON)
-option(RG_WITH_AMD_FSR2         "Build RTGL1 with AMD FSR2"                 ON)
+option(RG_WITH_AMD_FSR          "Build RTGL1 with AMD FidelityFX SDK upscaling (FSR 4 / 3.1)" ON)
+set(RG_FFX_SDK_PATH "$ENV{FFX_SDK_PATH}" CACHE PATH "Root of the AMD FidelityFX SDK v2.x")
 
 option(RG_WITH_EXAMPLES         "Build with examples executable"            ON)
 option(RG_WITH_SHADERS          "Compile shaders during build"              ON)
@@ -260,22 +262,20 @@ endif()
 target_link_libraries(RayTracedGL1 PUBLIC Vulkan)
 target_include_directories(RayTracedGL1 PUBLIC "Include")
 
-# FSR2
-if (RG_WITH_AMD_FSR2)
-    message(STATUS "RG_WITH_AMD_FSR2 enabled")
-    add_definitions(-DRG_USE_AMD_FSR2)
-    target_include_directories(RayTracedGL1 PRIVATE "Source/FSR2/include" )
-    if (WIN32)
-        if (BUILD_TYPE STREQUAL "DEBUG")
-            target_link_libraries(RayTracedGL1 PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/Source/FSR2/win32/ffx_fsr2_api_x64d.lib" )
-            target_link_libraries(RayTracedGL1 PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/Source/FSR2/win32/ffx_fsr2_api_vk_x64d.lib" )
-        else()
-            target_link_libraries(RayTracedGL1 PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/Source/FSR2/win32/ffx_fsr2_api_x64.lib" )
-            target_link_libraries(RayTracedGL1 PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/Source/FSR2/win32/ffx_fsr2_api_vk_x64.lib" )
-        endif()
-    else()
-        message(FATAL_ERROR "On non-WIN32, please, provide static libraries of FSR2 or disable FSR2")
+# AMD FidelityFX SDK (headers only; signed DLLs are loaded at runtime)
+if (RG_WITH_AMD_FSR)
+    if (NOT WIN32)
+        message(FATAL_ERROR "RG_WITH_AMD_FSR is implemented for Windows only")
     endif()
+    if (NOT EXISTS "${RG_FFX_SDK_PATH}/Kits/FidelityFX/api/include/ffx_api.h")
+        message(FATAL_ERROR "RG_FFX_SDK_PATH must point to the FidelityFX SDK v2.x root (got '${RG_FFX_SDK_PATH}')")
+    endif()
+    message(STATUS "RG_WITH_AMD_FSR enabled, SDK: ${RG_FFX_SDK_PATH}")
+    add_definitions(-DRG_USE_AMD_FSR)
+    target_include_directories(RayTracedGL1 PRIVATE
+        "${RG_FFX_SDK_PATH}/Kits/FidelityFX/api/include"
+        "${RG_FFX_SDK_PATH}/Kits/FidelityFX/upscalers/include"
+        "${RG_FFX_SDK_PATH}/Kits/FidelityFX/framegeneration/include")
 endif()
 
 # Debug windows - ImGui

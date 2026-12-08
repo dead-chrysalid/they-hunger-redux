@@ -46,6 +46,9 @@ VkCommandBuffer RTGL1::VulkanDevice::BeginFrame( const RgStartFrameInfo& info )
             device, frameFences[ frameIndex ], outOfFrameFences[ frameIndex ] );
     }
 
+    benchmark->OnFrameFenceWaited(
+        frameIndex, std::max( 0.0, currentFrameTime - previousFrameTime ) * 1000.0 );
+
     swapchain->RequestVsync( vsync );
     swapchain->AcquireImage( imageAvailableSemaphores[ frameIndex ] );
 
@@ -111,6 +114,7 @@ VkCommandBuffer RTGL1::VulkanDevice::BeginFrame( const RgStartFrameInfo& info )
     }
 
     VkCommandBuffer cmd = cmdManager->StartGraphicsCmd();
+    benchmark->BeginCmd( cmd, frameIndex );
     BeginCmdLabel( cmd, "Prepare for frame" );
 
     textureManager->TryHotReload( cmd, frameIndex );
@@ -191,8 +195,8 @@ void RTGL1::VulkanDevice::FillUniform( RTGL1::ShGlobalUniform* gu,
 
         RgFloat2D jitter = renderResolution.IsNvDlssEnabled()
                                ? HaltonSequence::GetJitter_Halton23( frameId )
-                           : renderResolution.IsAmdFsr2Enabled()
-                               ? FSR2::GetJitter( renderResolution.GetResolutionState(), frameId )
+                           : renderResolution.IsAmdFsrEnabled()
+                               ? FSR::GetJitter( renderResolution.GetResolutionState(), frameId )
                                : RgFloat2D{ 0, 0 };
 
         gu->jitterX = jitter.data[ 0 ];
@@ -630,6 +634,8 @@ void RTGL1::VulkanDevice::Render( VkCommandBuffer cmd, const RgDrawFrameInfo& dr
                                 AccessParams< RgDrawFrameTonemappingParams >( drawInfo ) );
 
 
+    benchmark->WriteMark( cmd, frameIndex, Benchmark::MARK_LIGHTING_END );
+
     bool enableBloom = AccessParams< RgDrawFrameBloomParams >( drawInfo ).bloomIntensity > 0.0f;
     if( enableBloom )
     {
@@ -653,9 +659,9 @@ void RTGL1::VulkanDevice::Render( VkCommandBuffer cmd, const RgDrawFrameInfo& dr
                                    timeDelta,
                                    params.resetUpscalerHistory );
         }
-        else if( renderResolution.IsAmdFsr2Enabled() )
+        else if( renderResolution.IsAmdFsrEnabled() )
         {
-            accum = amdFsr2->Apply( cmd,
+            accum = amdFsr->Apply( cmd,
                                     frameIndex,
                                     framebuffers,
                                     renderResolution,
@@ -670,6 +676,7 @@ void RTGL1::VulkanDevice::Render( VkCommandBuffer cmd, const RgDrawFrameInfo& dr
         accum = framebuffers->BlitForEffects(
             cmd, frameIndex, accum, renderResolution.GetBlitFilter(), params.pPixelizedRenderSize );
     }
+    benchmark->WriteMark( cmd, frameIndex, Benchmark::MARK_UPSCALE_END );
 
 
     const CommonnlyUsedEffectArguments args = { cmd,
@@ -822,6 +829,15 @@ void RTGL1::VulkanDevice::Render( VkCommandBuffer cmd, const RgDrawFrameInfo& dr
         }
     }
 
+    benchmark->WriteMark( cmd, frameIndex, Benchmark::MARK_POST_END );
+    if( !drawInfo.presentPrevFrame )
+    {
+        framebuffers->BarrierOne( cmd, frameIndex, accum );
+        auto [ img, view, fmt, sz ] =
+            framebuffers->GetImageHandles( accum, frameIndex, renderResolution.GetResolutionState() );
+        benchmark->TryCapture( cmd, frameIndex, img, fmt, sz.width, sz.height );
+    }
+
     // blit result image to present on a surface
     framebuffers->PresentToSwapchain(
         cmd, frameIndex, swapchain, accum, VK_FILTER_NEAREST, drawInfo.presentPrevFrame );
@@ -887,6 +903,36 @@ void RTGL1::VulkanDevice::EditorRetrySave()
     {
         liveEditor->RetrySave();
     }
+}
+
+void RTGL1::VulkanDevice::BenchmarkBegin( const char* pLabel )
+{
+    benchmark->Begin( Utils::SafeCstr( pLabel ) );
+}
+
+void RTGL1::VulkanDevice::BenchmarkEnd( const char* pCsvPath,
+                                        const char* pMapName,
+                                        const char* pConfig )
+{
+    if( Utils::IsCstrEmpty( pCsvPath ) )
+    {
+        throw RgException( RG_RESULT_WRONG_FUNCTION_ARGUMENT, "Benchmark CSV path is empty" );
+    }
+    benchmark->End( pCsvPath, Utils::SafeCstr( pMapName ), Utils::SafeCstr( pConfig ) );
+}
+
+void RTGL1::VulkanDevice::RequestCapture( const char* pPngPath )
+{
+    if( Utils::IsCstrEmpty( pPngPath ) )
+    {
+        throw RgException( RG_RESULT_WRONG_FUNCTION_ARGUMENT, "Capture path is empty" );
+    }
+    benchmark->RequestCapture( pPngPath );
+}
+
+const char* RTGL1::VulkanDevice::GetUpscalerName() const
+{
+    return amdFsr ? amdFsr->GetProviderName() : "";
 }
 
 void RTGL1::VulkanDevice::EndFrame( VkCommandBuffer cmd )
@@ -1395,7 +1441,7 @@ bool RTGL1::VulkanDevice::IsUpscaleTechniqueAvailable( RgRenderUpscaleTechnique 
         case RG_RENDER_UPSCALE_TECHNIQUE_NEAREST:
         case RG_RENDER_UPSCALE_TECHNIQUE_LINEAR: return true;
 
-        case RG_RENDER_UPSCALE_TECHNIQUE_AMD_FSR2: return amdFsr2->IsFsr2Available();
+        case RG_RENDER_UPSCALE_TECHNIQUE_AMD_FSR2: return amdFsr->IsAvailable();
 
         case RG_RENDER_UPSCALE_TECHNIQUE_NVIDIA_DLSS: return nvDlss->IsDlssAvailable();
 

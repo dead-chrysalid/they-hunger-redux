@@ -1121,6 +1121,15 @@ RGAPI RgColor4DPacked32 RGCONV  rgUtilPackColorByte4D( uint8_t r, uint8_t g, uin
 RGAPI RgColor4DPacked32 RGCONV  rgUtilPackColorFloat4D( float r, float g, float b, float a );
 RGAPI void RGCONV               rgUtilExportAsTGA( RgInstance instance, const void* pPixels, uint32_t width, uint32_t height, const char* pPath );
 
+// Benchmark harness. Begin starts collecting per-frame GPU timestamps; End appends one
+// summary row (avg/percentiles of GPU frame time and pipeline stages) to a CSV file.
+// RequestCapture writes the next fully composed frame (including HUD) as a PNG.
+RGAPI RgResult RGCONV           rgUtilBenchmarkBegin( RgInstance instance, const char* pLabel );
+RGAPI RgResult RGCONV           rgUtilBenchmarkEnd( RgInstance instance, const char* pCsvPath, const char* pMapName, const char* pConfig );
+RGAPI RgResult RGCONV           rgUtilRequestCapture( RgInstance instance, const char* pPngPath );
+// Human-readable name of the active upscaler provider, e.g. "FSR 4.1.2". Empty if none.
+RGAPI const char* RGCONV        rgUtilGetUpscalerName( RgInstance instance );
+
 #ifdef __cplusplus
 }
 #endif

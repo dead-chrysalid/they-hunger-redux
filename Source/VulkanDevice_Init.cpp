@@ -417,9 +417,11 @@ RTGL1::VulkanDevice::VulkanDevice( const RgInstanceCreateInfo* info )
         *textureManager,
         *tonemapping );
 
-    amdFsr2 = std::make_shared< FSR2 >( 
+    amdFsr = std::make_shared< FSR >( 
         device, 
         physDevice->Get() );
+
+    benchmark = std::make_unique< Benchmark >( device, physDevice );
 
     nvDlss = std::make_shared< DLSS >(
         instance, 
@@ -495,7 +497,7 @@ RTGL1::VulkanDevice::VulkanDevice( const RgInstanceCreateInfo* info )
 
     framebuffers->Subscribe( rasterizer );
     framebuffers->Subscribe( decalManager );
-    framebuffers->Subscribe( amdFsr2 );
+    framebuffers->Subscribe( amdFsr );
     framebuffers->Subscribe( restirBuffers );
 
     if( observer )
@@ -526,7 +528,8 @@ RTGL1::VulkanDevice::~VulkanDevice()
     tonemapping.reset();
     imageComposition.reset();
     bloom.reset();
-    amdFsr2.reset();
+    amdFsr.reset();
+    benchmark.reset();
     nvDlss.reset();
     sharpening.reset();
     effectWipe.reset();
