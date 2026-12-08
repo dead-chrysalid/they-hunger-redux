@@ -39,6 +39,7 @@ Assert-True ([string]$project.textureAuthoring.python -eq 'tools/.venv/Scripts/p
 Assert-True ([string]$project.textureAuthoring.dependency -eq 'compressonator') 'Texture conversion must use the pinned Compressonator dependency.'
 Assert-True ([string]$project.dependencies.compressonator.version -eq '4.5.52') 'Compressonator must remain pinned to the reviewed version.'
 Assert-True ([string]$project.dependencies.fidelityfx.version -eq '2.4.0') 'FidelityFX SDK must remain pinned to the reviewed version.'
+Assert-True ([string]$project.dependencies.nrd.version -eq '4.18.0' -and @($project.requiredArtifacts.engine) -contains 'rt_bin/NRI.dll') 'NVIDIA NRD must remain pinned and ship NRI.dll.'
 Assert-True ($null -eq $project.distribution) 'OptiScaler distribution must stay removed; FSR is native.'
 Assert-True ($project.releaseExclusions -contains 'rt_bin/dbghelp.dll') 'The OptiScaler dbghelp proxy must never ship.'
 Assert-True (Test-Path -LiteralPath (Join-Path $root 'tools\Setup-TextureTools.cmd') -PathType Leaf) 'Texture toolchain setup wrapper must exist.'

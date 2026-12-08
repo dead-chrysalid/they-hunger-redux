@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Repeatable renderer benchmark: fixed camera spots, GPU timings and screenshots.
 
@@ -26,7 +26,11 @@ param(
     [int]$LoadFrames = 400,
     [int]$SettleFrames = 240,
     [int]$MeasureFrames = 600,
-    [int]$TimeoutSeconds = 900
+    [int]$TimeoutSeconds = 900,
+    # "amplitude,period": sweep the camera yaw (degrees, frames) to measure image quality in motion.
+    # Captures land mid-sweep at full speed when (SettleFrames + MeasureFrames) is a multiple of the
+    # period, e.g. "10,80" with the defaults (0.5 degrees per frame).
+    [string]$Pan = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -45,6 +49,7 @@ if ($spotList.Count -eq 0) { throw 'No spots selected.' }
 $fwd = { param($p) $p.Replace('\', '/') }
 $csv = & $fwd (Join-Path $resultDir 'results.csv')
 $config = ($Set.GetEnumerator() | Sort-Object Name | ForEach-Object { "$($_.Name)=$($_.Value)" }) -join ';'
+if ($Pan) { $config = (@($config, "pan=$($Pan.Replace(',', 'x'))") | Where-Object { $_ }) -join ';' }
 if (-not $config) { $config = 'default' }
 
 $lines = [Collections.Generic.List[string]]::new()
@@ -52,6 +57,7 @@ $lines.Add('sv_cheats 1')
 $lines.Add('rt_vsync 0')
 # settings persist in rt.cfg: pin everything a run may toggle, -Set overrides below
 $lines.Add('rt_framegen 0')
+$lines.Add('rt_denoiser 0')
 $lines.Add('fps_max 1000')
 $lines.Add('hud_draw 0')
 $lines.Add('crosshair 0')
@@ -72,12 +78,14 @@ foreach ($spot in $spotList) {
     }
     $c = $spot.camera
     $lines.Add("rt_bench_camera $($c[0]) $($c[1]) $($c[2]) $($c[3]) $($c[4]) $($c[5])")
+    if ($Pan) { $lines.Add("rt_bench_pan $($Pan.Replace(',', ' '))") }
     $lines.Add("@wait $SettleFrames")
     $lines.Add("rt_bench_begin $($spot.name)")
     $lines.Add("@wait $MeasureFrames")
     $lines.Add("rt_bench_end `"$csv`" `"$config`"")
     $lines.Add("rt_bench_capture `"$(& $fwd (Join-Path $resultDir "$($spot.name).png"))`"")
     $lines.Add('@wait 10')
+    if ($Pan) { $lines.Add('rt_bench_pan 0 0') }
 }
 $lines.Add('rt_bench_upscaler')
 $lines.Add('rt_bench_camera off')

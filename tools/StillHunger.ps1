@@ -936,7 +936,45 @@ function Get-FidelityFXRuntimeFiles {
     [pscustomobject]@{ source = Join-Path $root ([string]$dependency.license); relative = 'licenses/AMD-FidelityFX-SDK.md' }
 }
 
-function Install-FidelityFXRuntime {
+# NVIDIA NRD (ReLAX denoiser), built from source: static NRD.lib with embedded SPIR-V, NRI as a DLL
+function Get-NrdSdk {
+    $dependency = $script:Project.dependencies.nrd
+    $root = Resolve-ProjectPath ([string]$dependency.path)
+    if (-not (Test-Path -LiteralPath (Join-Path $root 'Integration/NRDIntegration.hpp') -PathType Leaf)) {
+        throw "NVIDIA NRD $($dependency.version) is missing under $root. Run: git clone --recursive --branch v$($dependency.version) $($dependency.gitUrl) `"$root`""
+    }
+    $revision = Invoke-Git $root @('rev-parse', 'HEAD')
+    if ($revision -ne [string]$dependency.revision) {
+        throw "NVIDIA NRD at $root is at $revision, expected $($dependency.revision) (v$($dependency.version))."
+    }
+    $outputs = @($dependency.libraries) + @($dependency.runtime)
+    $missing = @($outputs | Where-Object { -not (Test-Path -LiteralPath (Join-Path $root $_) -PathType Leaf) })
+    if ($missing.Count -gt 0) {
+        # ShaderMake insists on locating fxc even when only SPIR-V is embedded
+        $fxc = Get-ChildItem -Path "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\fxc.exe" -ErrorAction SilentlyContinue |
+            Sort-Object FullName -Descending | Select-Object -First 1
+        if (-not $fxc) { throw 'fxc.exe (Windows 10/11 SDK) is required to configure NVIDIA NRD.' }
+        $logs = Join-Path $script:ProjectRoot '.state\nrd-build'
+        $build = Join-Path $root '_Build'
+        Invoke-Logged 'cmake' (@('-S', $root, '-B', $build, '-A', 'x64') + @($dependency.cmakeOptions) + @("-DSHADERMAKE_FXC_PATH=$($fxc.FullName)")) (Join-Path $logs 'configure.log')
+        Invoke-Logged 'cmake' @('--build', $build, '--config', 'Release') (Join-Path $logs 'build.log')
+        foreach ($relative in $outputs) {
+            if (-not (Test-Path -LiteralPath (Join-Path $root $relative) -PathType Leaf)) { throw "NVIDIA NRD build did not produce '$relative'." }
+        }
+    }
+    return $root
+}
+
+function Get-NrdRuntimeFiles {
+    $dependency = $script:Project.dependencies.nrd
+    $root = Get-NrdSdk
+    foreach ($relative in $dependency.runtime) {
+        [pscustomobject]@{ source = Join-Path $root $relative; relative = "rt_bin/$(Split-Path -Leaf $relative)" }
+    }
+    [pscustomobject]@{ source = Join-Path $root ([string]$dependency.license); relative = 'licenses/NVIDIA-RTX-SDK.txt' }
+}
+
+function Install-RendererRuntime {
     param([Parameter(Mandatory)][string]$Runtime)
     $rtBin = Join-Path $Runtime 'rt_bin'
     # OptiScaler (dbghelp.dll proxy) was replaced by native FSR; drop leftovers from older runtimes
@@ -948,7 +986,7 @@ function Install-FidelityFXRuntime {
             Remove-Item -LiteralPath $item.FullName -Recurse -Force
         }
     }
-    foreach ($file in Get-FidelityFXRuntimeFiles) {
+    foreach ($file in @(Get-FidelityFXRuntimeFiles) + @(Get-NrdRuntimeFiles)) {
         $target = Join-Path $Runtime ($file.relative -replace '/', '\')
         New-Item -ItemType Directory -Force -Path (Split-Path -Parent $target) | Out-Null
         Copy-Item -LiteralPath $file.source -Destination $target -Force
@@ -986,6 +1024,8 @@ function Invoke-BuildSet {
         '-DRG_WITH_SURFACE_WIN32=ON',
         '-DRG_WITH_AMD_FSR=ON',
         "-DRG_FFX_SDK_PATH=$(Get-FidelityFXSdk)",
+        '-DRG_WITH_NVIDIA_NRD=ON',
+        "-DRG_NRD_SDK_PATH=$(Get-NrdSdk)",
         '-DRG_WITH_SHADERS=ON',
         '-DRG_WITH_EDITOR_TESTS=ON',
         '-DRG_WITH_EXAMPLES=OFF',
@@ -1065,7 +1105,7 @@ function Invoke-BuildSet {
     else {
         $null
     }
-    Install-FidelityFXRuntime $Paths.runtime
+    Install-RendererRuntime $Paths.runtime
 
     $rtBin = Join-Path $Paths.runtime 'rt_bin'
     New-Item -ItemType Directory -Force -Path $rtBin | Out-Null

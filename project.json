@@ -64,6 +64,31 @@
         "Kits/FidelityFX/signedbin/amd_fidelityfx_framegeneration_vk.dll"
       ],
       "license": "docs/license.md"
+    },
+    "nrd": {
+      "version": "4.18.0",
+      "path": "dependencies/NRD-v4.18.0",
+      "gitUrl": "https://github.com/NVIDIA-RTX/NRD.git",
+      "revision": "8f12a22fc90e6a3c7f5da4c9c3103633c842963a",
+      "cmakeOptions": [
+        "-DNRD_STATIC_LIBRARY=ON",
+        "-DNRD_NRI=ON",
+        "-DNRI_STATIC_LIBRARY=OFF",
+        "-DNRD_NORMAL_ENCODING=2",
+        "-DNRD_SUPPORTS_QUAD_INTRINSICS=OFF",
+        "-DNRD_EMBEDS_SPIRV_SHADERS=ON",
+        "-DNRD_EMBEDS_DXIL_SHADERS=OFF",
+        "-DNRD_EMBEDS_DXBC_SHADERS=OFF"
+      ],
+      "libraries": [
+        "_Bin/Release/NRD.lib",
+        "_Bin/Release/NRI.lib",
+        "_Build/_deps/shadermake-build/Release/ShaderMakeBlob.lib"
+      ],
+      "runtime": [
+        "_Bin/Release/NRI.dll"
+      ],
+      "license": "LICENSE.txt"
     }
   },
   "requiredArtifacts": {
@@ -77,7 +102,8 @@
       "rt_bin/SDL2.dll",
       "rt_bin/amd_fidelityfx_loader_vk.dll",
       "rt_bin/amd_fidelityfx_upscaler_vk.dll",
-      "rt_bin/amd_fidelityfx_framegeneration_vk.dll"
+      "rt_bin/amd_fidelityfx_framegeneration_vk.dll",
+      "rt_bin/NRI.dll"
     ],
     "sdk": [
       "HungerRedux/cl_dlls/client_amd64.dll",
