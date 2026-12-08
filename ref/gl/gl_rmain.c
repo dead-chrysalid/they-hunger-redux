@@ -1389,7 +1389,32 @@ static struct
 	qboolean cameraActive;
 	vec3_t   origin;
 	vec3_t   angles;
+	float    panAmplitude; // degrees of yaw, triangle wave around 'angles'
+	int      panPeriod;    // frames per full sweep
+	int      panFrame;
 } rt_bench;
+
+static float RT_BenchPanOffset( void )
+{
+	if( rt_bench.panPeriod <= 0 || rt_bench.panAmplitude == 0.0f )
+		return 0.0f;
+	// triangle wave in [-1, 1] starting at 0, constant angular speed between turns
+	float t = (float)( rt_bench.panFrame % rt_bench.panPeriod ) / (float)rt_bench.panPeriod;
+	float tri = t < 0.25f ? t * 4.0f : ( t < 0.75f ? 2.0f - t * 4.0f : t * 4.0f - 4.0f );
+	return tri * rt_bench.panAmplitude;
+}
+
+static void RT_BenchPan_f( void )
+{
+	if( gEngfuncs.Cmd_Argc() != 3 )
+	{
+		gEngfuncs.Con_Printf( "Usage: rt_bench_pan <amplitude degrees> <period frames> (0 0 - stop)\n" );
+		return;
+	}
+	rt_bench.panAmplitude = Q_atof( gEngfuncs.Cmd_Argv( 1 ));
+	rt_bench.panPeriod    = Q_atoi( gEngfuncs.Cmd_Argv( 2 ));
+	rt_bench.panFrame     = 0;
+}
 
 static void RT_BenchCamera_f( void )
 {
@@ -1531,6 +1556,9 @@ static void RT_BenchTick( void )
 
 	const qboolean inWorld = WORLDMODEL && ENGINE_GET_PARM( PARM_CONNSTATE ) == ca_active;
 
+	if( inWorld && rt_bench.cameraActive )
+		rt_bench.panFrame++;
+
 	if( rt_bench_script.waitMap[0] )
 	{
 		if( !inWorld || Q_stricmp( RT_BenchMapName(), rt_bench_script.waitMap ))
@@ -1569,6 +1597,7 @@ void RT_BenchInit( void )
 {
 	gEngfuncs.Cmd_AddCommand( "rt_bench_run", RT_BenchRun_f, "run a benchmark script with frame-accurate waits" );
 	gEngfuncs.Cmd_AddCommand( "rt_bench_camera", RT_BenchCamera_f, "override the render camera: x y z pitch yaw roll | off" );
+	gEngfuncs.Cmd_AddCommand( "rt_bench_pan", RT_BenchPan_f, "sweep the bench camera yaw: amplitude(deg) period(frames)" );
 	gEngfuncs.Cmd_AddCommand( "rt_bench_where", RT_BenchWhere_f, "print the current view as an rt_bench_camera command" );
 	gEngfuncs.Cmd_AddCommand( "rt_bench_begin", RT_BenchBegin_f, "start collecting GPU frame timings" );
 	gEngfuncs.Cmd_AddCommand( "rt_bench_end", RT_BenchEnd_f, "append collected timings to a CSV: <path> [config]" );
@@ -1614,6 +1643,7 @@ void R_SetupRefParams( const ref_viewpass_t *rvp )
 	{
 		VectorCopy( rt_bench.origin, RI.vieworg );
 		VectorCopy( rt_bench.angles, RI.viewangles );
+		RI.viewangles[YAW] += RT_BenchPanOffset();
 		VectorCopy( rt_bench.origin, RI.pvsorigin );
 	}
 #endif
@@ -2083,9 +2113,15 @@ void R_EndFrame( void )
         .transitionDurationOut = 0.1f,
     };
 
+	RgDrawFrameDenoiserParams denoiser_params = {
+		.sType    = RG_STRUCTURE_TYPE_DENOISER,
+		.pNext    = &lightmap_params,
+		.denoiser = RT_CVAR_TO_INT32( rt_denoiser ) == 1 ? RG_DENOISER_NRD_RELAX : RG_DENOISER_SVGF,
+	};
+
 	RgDrawFrameFrameGenerationParams framegen_params = {
 		.sType          = RG_STRUCTURE_TYPE_FRAME_GENERATION,
-		.pNext          = &lightmap_params,
+		.pNext          = &denoiser_params,
 		.enable         = RT_CVAR_TO_BOOL( rt_framegen ),
 		// loading screens and disconnected menus are not interpolated
 		.skipGeneration = ENGINE_GET_PARM( PARM_CONNSTATE ) != ca_active,

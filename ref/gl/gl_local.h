@@ -827,6 +827,7 @@ typedef struct rt_cvars_t
 		rt_upscale_dlss,
 		rt_upscale_fsr2,
 		rt_framegen,
+		rt_denoiser,
 		rt_sharpen,
 
 		rt_shadowrays,
