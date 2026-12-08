@@ -65,56 +65,23 @@ The tracked dependency patch is documented in
 `patches/raytracedgl1/README.md`. The renderer interface is version 4; the
 client DLL interface remains version 10.
 
-## OptiScaler FSR4 integration
+## AMD FSR upscaling and frame generation
 
-The editor renderer must be configured with `RG_WITH_AMD_FSR2=ON`. The
-isolated runtime uses `rt_upscale_fsr2 2`, and OptiScaler consumes that native
-Vulkan FSR2 input rather than a DLSS or DirectX input. Do not configure the
-editor renderer with FSR2 disabled: the renderer will fall back to native
-resolution and OptiScaler will have no temporal-upscaler call to intercept.
+RayTracedGL1 uses AMD FidelityFX SDK 2.x natively on Vulkan (no OptiScaler or
+DX12 interop). Configure the renderer with `RG_WITH_AMD_FSR=ON` and
+`RG_FFX_SDK_PATH=<FidelityFX SDK root>`. At runtime it loads
+`amd_fidelityfx_loader_vk.dll`, `amd_fidelityfx_upscaler_vk.dll` and
+`amd_fidelityfx_framegeneration_vk.dll` from `rt_bin`; the loader picks the
+newest provider the driver supports (FSR 4 on RDNA 4, otherwise FSR 3.1 / 2.3).
+If the DLLs are missing, upscaling falls back to native resolution.
 
-OptiScaler 0.9.4 is staged only in `isolated/rt-live-editor/rt_bin`. It loads as
-`dbghelp.dll`, because `xash.dll` imports DbgHelp directly while this Vulkan
-runtime does not import DXGI or D3D12. The stock proxy successfully injects,
-but its Vulkan FSR2 path searches only the main executable for exported FSR2
-functions. RayTracedGL1 statically owns those functions, so the stock hook
-addresses remain zero and native FSR2 continues to run unchanged.
-
-The isolated runtime therefore uses the tracked OptiScaler patch in
-`patches/optiscaler`. The patched proxy exposes a narrow module-hook entry
-point, and RayTracedGL1 calls it with its own module handle before creating the
-first FSR2 context. The active `dbghelp.dll` is an unsigned local build. This
-handshake is the only local OptiScaler behavior change; its overlay,
-Vulkan-to-DX12 interop, resource conversion, and upscalers remain the normal
-v0.9.4 implementation.
-
-The module hook deliberately excludes `ffxGetDeviceVK`. In optimized
-RayTracedGL1 builds the linker folds that identity function together with
-`ffxGetCommandListVK`, giving both exports one address. Detouring it would also
-intercept command-list conversion and overwrite OptiScaler's Vulkan device
-with a command-buffer handle. The device is already available from FSR2
-context creation, so this helper hook is both unnecessary and unsafe.
-
-Keep `developerMode` enabled but set `developerWindow` to `false` in the
-isolated `RayTracedGL1.json`. Developer texture loading, hot reload, and live
-editor support remain enabled, while the legacy `RTGL1 Dev` GLFW window and its
-second Vulkan swapchain are suppressed. OptiScaler otherwise captures that
-second window's HWND and routes its overlay/input away from the Xash game
-window.
-
-Restoring native FSR2 also explains the editor build's large performance
-recovery: the earlier regression was native-resolution rendering after FSR2
-had been disabled, not a persistent cost in the live-editor overlay. The final
-route was verified from a trace log showing repeated interop dispatch and
-copy-back operations; the overlay alone would not prove that native FSR2 was
-replaced. Persistent file logging is disabled in the cleaned runtime.
-
-Native Vulkan FSR3.1 context creation succeeded but its first dispatch crashed
-inside `amd_fidelityfx_vk.dll`/the AMD Vulkan driver. The final route sets
-`VulkanUpscaler=fsr31_12`, which copies the Vulkan FSR2 inputs through
-OptiScaler's DX12 interop and dispatches the bundled FSR 4.1.1 upscaler. On the
-tested RX 9070 XT this sustained normal gameplay and editor use and shut down
-cleanly. `AutoExposure=true` avoids a runtime backend rebuild because the RTGL
-input has no exposure texture. The reproducible settings are recorded in
-`patches/optiscaler/StillHunger-settings.ini`; diagnostic file logging and the
-FSR4 watermark are disabled in the cleaned runtime.
+- `rt_upscale_fsr2` selects the FSR quality mode (name kept for config
+  compatibility): 0 off, 1 quality, 2 balanced, 3 performance, 4 ultra
+  performance, 5 native AA / `rt_renderscale`.
+- `rt_framegen 1` enables FSR frame generation. The swapchain is replaced by
+  AMD's frame generation swapchain; the HUD is kept out of interpolation by a
+  HUD-less copy taken before HUD rasterization. Generation is skipped during
+  menus (radial blur), wipes, CRT and while disconnected. It is unavailable
+  with the developer debug window.
+- `rt_bench_upscaler` prints the active upscaler and frame generation
+  providers.
