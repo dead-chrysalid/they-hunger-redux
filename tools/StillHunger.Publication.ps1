@@ -83,7 +83,7 @@ function Invoke-PublicCodeBuild {
     }
     Initialize-Submodules $paths.engine $paths.rtgl1 $logs
     $rtglBuild = Join-Path $paths.rtgl1 ([string]$script:Project.build.rtgl1Build -replace '/', '\')
-    $configure = @('-S', $paths.rtgl1, '-B', $rtglBuild, '-A', 'x64', '-DRG_WITH_SURFACE_WIN32=ON', '-DRG_WITH_AMD_FSR2=ON', '-DRG_WITH_NVIDIA_DLSS=OFF', '-DRG_WITH_SHADERS=ON', '-DRG_WITH_EDITOR_TESTS=ON', '-DRG_WITH_EXAMPLES=OFF', '-DCMAKE_POLICY_VERSION_MINIMUM=3.5')
+    $configure = @('-S', $paths.rtgl1, '-B', $rtglBuild, '-A', 'x64', '-DRG_WITH_SURFACE_WIN32=ON', '-DRG_WITH_AMD_FSR=ON', "-DRG_FFX_SDK_PATH=$(Get-FidelityFXSdk)", '-DRG_WITH_NVIDIA_DLSS=OFF', '-DRG_WITH_SHADERS=ON', '-DRG_WITH_EDITOR_TESTS=ON', '-DRG_WITH_EXAMPLES=OFF', '-DCMAKE_POLICY_VERSION_MINIMUM=3.5')
     # These exact dependency revisions are provisioned by the sources command.
     foreach ($dependency in @('fmt', 'nanorange')) {
         $source = Resolve-ProjectPath ([string]$script:Project.build.rtgl1LocalSources.$dependency)
@@ -139,6 +139,7 @@ function Get-PublicBuildPayload {
     }
     [pscustomobject]@{ source = Join-Path $renderer 'RayTracedGL1.dll'; relative = 'rt_bin/RayTracedGL1.dll' }
     [pscustomobject]@{ source = Join-Path $sdl 'lib/x64/SDL2.dll'; relative = 'rt_bin/SDL2.dll' }
+    Get-FidelityFXRuntimeFiles
     [pscustomobject]@{ source = Join-Path $sdk "cl_dll/$configuration/client_amd64.dll"; relative = "$($script:Project.gameToken)/cl_dlls/client_amd64.dll" }
     [pscustomobject]@{ source = Join-Path $sdk "dlls/$configuration/einar_amd64.dll"; relative = "$($script:Project.gameToken)/dlls/einar_amd64.dll" }
     $shaders = @(Get-ChildItem -LiteralPath (Join-Path $renderer 'shaders') -Filter '*.spv' -File)
@@ -211,6 +212,7 @@ function Invoke-PublicAssemble {
         foreach ($item in Get-ChildItem -LiteralPath $directory -Force) {
             $relative = $item.FullName.Substring($resourcesRoot.Length + 1).Replace('\', '/')
             if ((Test-Excluded $relative) -or $relative -eq 'rt/shaders' -or $relative -like 'rt/shaders/*' -or
+                $relative -eq 'rt_bin' -or $relative -like 'rt_bin/*' -or
                 $relative -eq 'StartGame.cmd' -or $relative -eq 'source-build.json') { continue }
             if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Resources contain a junction or symbolic link: $relative" }
             if ($item.PSIsContainer) { $queue.Enqueue($item.FullName) }

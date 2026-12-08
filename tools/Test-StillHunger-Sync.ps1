@@ -123,7 +123,6 @@ try {
             renderer = [ordered]@{ developerMode = $true; developerWindow = $false }
             gameCommands = @('sv_cheats 1')
         }
-        distribution = [ordered]@{ optiscaler = '' }
         releasePolicy = [ordered]@{
             campaignMaps = @()
             campaignSmokeSeconds = 1

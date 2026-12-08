@@ -32,12 +32,15 @@ foreach ($profileFile in $project.featureProfile) {
 }
 Assert-True ($project.development.launchArguments -notcontains '-dev') 'Feature launches must keep engine developer logging disabled.'
 Assert-True (-not [bool]$project.development.renderer.developerMode) 'Feature renderer developer logging must be disabled.'
-Assert-True (-not [bool]$project.development.renderer.developerWindow) 'Feature renderer developer window must default to disabled for OptiScaler compatibility.'
+Assert-True (-not [bool]$project.development.renderer.developerWindow) 'Feature renderer developer window must default to disabled.'
 Assert-True ($project.development.gameCommands -contains 'sv_cheats 1') 'Feature profiles must enable cheats for authoring.'
 Assert-True ([string]$project.textureAuthoring.script -eq 'tools/CreateKTX2.py') 'Texture conversion must use the project-level tool.'
 Assert-True ([string]$project.textureAuthoring.python -eq 'tools/.venv/Scripts/python.exe') 'Texture conversion must use the project-local Python environment.'
 Assert-True ([string]$project.textureAuthoring.dependency -eq 'compressonator') 'Texture conversion must use the pinned Compressonator dependency.'
 Assert-True ([string]$project.dependencies.compressonator.version -eq '4.5.52') 'Compressonator must remain pinned to the reviewed version.'
+Assert-True ([string]$project.dependencies.fidelityfx.version -eq '2.4.0') 'FidelityFX SDK must remain pinned to the reviewed version.'
+Assert-True ($null -eq $project.distribution) 'OptiScaler distribution must stay removed; FSR is native.'
+Assert-True ($project.releaseExclusions -contains 'rt_bin/dbghelp.dll') 'The OptiScaler dbghelp proxy must never ship.'
 Assert-True (Test-Path -LiteralPath (Join-Path $root 'tools\Setup-TextureTools.cmd') -PathType Leaf) 'Texture toolchain setup wrapper must exist.'
 
 $unsafe = Select-String -LiteralPath $tool -Pattern 'D:\\Games\\Xash3d|D:/Games/Xash3d'

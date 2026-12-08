@@ -915,18 +915,43 @@ function Invoke-TextureConversion {
     }
 }
 
-function Install-OptiScaler {
+function Get-FidelityFXSdk {
+    $dependency = $script:Project.dependencies.fidelityfx
+    $root = Resolve-ProjectPath ([string]$dependency.path)
+    foreach ($relative in @($dependency.runtime) + @([string]$dependency.license, 'Kits/FidelityFX/api/include/ffx_api.h')) {
+        if (-not (Test-Path -LiteralPath (Join-Path $root $relative) -PathType Leaf)) {
+            throw "AMD FidelityFX SDK $($dependency.version) is missing '$relative' under $root. Extract $($dependency.archiveUrl) there."
+        }
+    }
+    return $root
+}
+
+# AMD FSR upscaling / frame generation runtime, loaded by RayTracedGL1 at startup
+function Get-FidelityFXRuntimeFiles {
+    $dependency = $script:Project.dependencies.fidelityfx
+    $root = Get-FidelityFXSdk
+    foreach ($relative in $dependency.runtime) {
+        [pscustomobject]@{ source = Join-Path $root $relative; relative = "rt_bin/$(Split-Path -Leaf $relative)" }
+    }
+    [pscustomobject]@{ source = Join-Path $root ([string]$dependency.license); relative = 'licenses/AMD-FidelityFX-SDK.md' }
+}
+
+function Install-FidelityFXRuntime {
     param([Parameter(Mandatory)][string]$Runtime)
-    $distribution = Join-Path $Runtime '.workspace\distribution\optiscaler-0.9.4'
     $rtBin = Join-Path $Runtime 'rt_bin'
-    New-Item -ItemType Directory -Force -Path $rtBin | Out-Null
-    foreach ($file in Get-ChildItem -LiteralPath $distribution -Recurse -File) {
-        $relative = $file.FullName.Substring($distribution.Length + 1)
-        if ($relative.Replace('\', '/') -like 'provenance/*' -or $relative -eq 'README.md') { continue }
-        $target = Join-Path $rtBin $relative
+    # OptiScaler (dbghelp.dll proxy) was replaced by native FSR; drop leftovers from older runtimes
+    foreach ($item in @(Get-ChildItem -LiteralPath $rtBin -Force -ErrorAction SilentlyContinue)) {
+        $retired = @($script:Project.retiredRuntime | Where-Object {
+            [System.Management.Automation.WildcardPattern]::new([string]$_, [System.Management.Automation.WildcardOptions]::IgnoreCase).IsMatch("rt_bin/$($item.Name)")
+        })
+        if ($retired.Count -gt 0) {
+            Remove-Item -LiteralPath $item.FullName -Recurse -Force
+        }
+    }
+    foreach ($file in Get-FidelityFXRuntimeFiles) {
+        $target = Join-Path $Runtime ($file.relative -replace '/', '\')
         New-Item -ItemType Directory -Force -Path (Split-Path -Parent $target) | Out-Null
-        if ($relative -ieq 'OptiScaler.ini' -and (Test-Path -LiteralPath $target)) { continue }
-        Copy-Item -LiteralPath $file.FullName -Destination $target -Force
+        Copy-Item -LiteralPath $file.source -Destination $target -Force
     }
 }
 
@@ -959,7 +984,8 @@ function Invoke-BuildSet {
         '-B', $rtglBuild,
         '-A', 'x64',
         '-DRG_WITH_SURFACE_WIN32=ON',
-        '-DRG_WITH_AMD_FSR2=ON',
+        '-DRG_WITH_AMD_FSR=ON',
+        "-DRG_FFX_SDK_PATH=$(Get-FidelityFXSdk)",
         '-DRG_WITH_SHADERS=ON',
         '-DRG_WITH_EDITOR_TESTS=ON',
         '-DRG_WITH_EXAMPLES=OFF',
@@ -1039,7 +1065,7 @@ function Invoke-BuildSet {
     else {
         $null
     }
-    Install-OptiScaler $Paths.runtime
+    Install-FidelityFXRuntime $Paths.runtime
 
     $rtBin = Join-Path $Paths.runtime 'rt_bin'
     New-Item -ItemType Directory -Force -Path $rtBin | Out-Null
