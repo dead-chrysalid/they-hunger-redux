@@ -770,6 +770,16 @@ void RTGL1::VulkanDevice::Render( VkCommandBuffer cmd, const RgDrawFrameInfo& dr
         }
     }
 
+    // frame generation interpolates the scene without HUD / UI
+    if( frameGeneration->IsActive() )
+    {
+        framebuffers->BarrierOne( cmd, frameIndex, accum, RTGL1::Framebuffers::BarrierType::Storage );
+        auto [ img, view, fmt, sz ] =
+            framebuffers->GetImageHandles( accum, frameIndex, renderResolution.GetResolutionState() );
+        frameGeneration->CopyHudless( cmd, img, sz );
+    }
+    bool fgSkip = drawInfo.presentPrevFrame;
+
     // draw geometry such as HUD into an upscaled framebuf
     if( !drawInfo.disableRasterization )
     {
@@ -793,6 +803,7 @@ void RTGL1::VulkanDevice::Render( VkCommandBuffer cmd, const RgDrawFrameInfo& dr
 		const auto& postef = AccessParams< RgDrawFramePostEffectsParams >( drawInfo );
 		if( effectRadialBlur->Setup( args, postef.pRadialBlur ) )
 		{
+			fgSkip = true;
 			accum = effectRadialBlur->Apply( args, accum );
 		}
 	}
@@ -817,10 +828,12 @@ void RTGL1::VulkanDevice::Render( VkCommandBuffer cmd, const RgDrawFrameInfo& dr
 
         if( effectWipe->Setup( args, postef.pWipe, swapchain, frameId ) )
         {
+            fgSkip = true;
             accum = effectWipe->Apply( args, blueNoise, accum );
         }
         if( postef.pCRT != nullptr && postef.pCRT->isActive )
         {
+            fgSkip = true;
             effectCrtDemodulateEncode->Setup( args );
             accum = effectCrtDemodulateEncode->Apply( args, accum );
 
@@ -836,6 +849,28 @@ void RTGL1::VulkanDevice::Render( VkCommandBuffer cmd, const RgDrawFrameInfo& dr
         auto [ img, view, fmt, sz ] =
             framebuffers->GetImageHandles( accum, frameIndex, renderResolution.GetResolutionState() );
         benchmark->TryCapture( cmd, frameIndex, img, fmt, sz.width, sz.height );
+    }
+
+    if( frameGeneration->IsActive() )
+    {
+        const auto& fgParams  = AccessParams< RgDrawFrameFrameGenerationParams >( drawInfo );
+        const auto& resParams = AccessParams< RgDrawFrameRenderResolutionParams >( drawInfo );
+        const double dt       = std::max< double >( currentFrameTime - previousFrameTime, 0.0001 );
+
+        frameGeneration->Prepare( cmd,
+                                  frameIndex,
+                                  framebuffers,
+                                  renderResolution.GetResolutionState(),
+                                  FrameGeneration::PrepareInfo{
+                                      .enableGeneration = !fgSkip && !fgParams.skipGeneration,
+                                      .reset            = !!resParams.resetUpscalerHistory,
+                                      .jitter           = jitter,
+                                      .timeDeltaMs      = float( dt * 1000.0 ),
+                                      .cameraNear       = drawInfo.cameraNear,
+                                      .cameraFar        = drawInfo.cameraFar,
+                                      .fovYRadians      = drawInfo.fovYRadians,
+                                      .invView          = uniform->GetData()->invView,
+                                  } );
     }
 
     // blit result image to present on a surface
@@ -908,6 +943,8 @@ void RTGL1::VulkanDevice::EditorRetrySave()
 void RTGL1::VulkanDevice::BenchmarkBegin( const char* pLabel )
 {
     benchmark->Begin( Utils::SafeCstr( pLabel ) );
+    benchFgPresents = frameGeneration->GetPresentCount();
+    benchFrameId    = frameId;
 }
 
 void RTGL1::VulkanDevice::BenchmarkEnd( const char* pCsvPath,
@@ -919,6 +956,16 @@ void RTGL1::VulkanDevice::BenchmarkEnd( const char* pCsvPath,
         throw RgException( RG_RESULT_WRONG_FUNCTION_ARGUMENT, "Benchmark CSV path is empty" );
     }
     benchmark->End( pCsvPath, Utils::SafeCstr( pMapName ), Utils::SafeCstr( pConfig ) );
+
+    if( frameGeneration->IsActive() )
+    {
+        const uint64_t presents = frameGeneration->GetPresentCount() - benchFgPresents;
+        const uint64_t frames   = frameId - benchFrameId;
+        debug::Info( "Benchmark: frame generation presented {} frames for {} rendered ({:.2f}x)",
+                     presents,
+                     frames,
+                     frames ? double( presents ) / double( frames ) : 0.0 );
+    }
 }
 
 void RTGL1::VulkanDevice::RequestCapture( const char* pPngPath )
@@ -933,6 +980,11 @@ void RTGL1::VulkanDevice::RequestCapture( const char* pPngPath )
 const char* RTGL1::VulkanDevice::GetUpscalerName() const
 {
     return amdFsr ? amdFsr->GetProviderName() : "";
+}
+
+const char* RTGL1::VulkanDevice::GetFrameGenerationName() const
+{
+    return frameGeneration && frameGeneration->IsActive() ? frameGeneration->GetProviderName() : "";
 }
 
 void RTGL1::VulkanDevice::EndFrame( VkCommandBuffer cmd )
@@ -978,7 +1030,9 @@ void RTGL1::VulkanDevice::EndFrame( VkCommandBuffer cmd )
         .pResults           = results,
     };
 
-    VkResult r = vkQueuePresentKHR( queues->GetGraphics(), &presentInfo );
+    // the frame generation proxy is only used without debug windows, see DrawFrame
+    assert( !swapchain->IsFrameGenerationProxy() || swapchainCount == 1 );
+    VkResult r = swapchain->Present( queues->GetGraphics(), &presentInfo );
 
     swapchain->OnQueuePresent( results[ 0 ] );
     if( debugWindows )
@@ -1064,6 +1118,8 @@ void RTGL1::VulkanDevice::DrawFrame( const RgDrawFrameInfo* pOriginalInfo )
 
     // process in next frame
     vsync = info.vsync;
+    frameGeneration->SetRequested(
+        AccessParams< RgDrawFrameFrameGenerationParams >( info ).enable && !debugWindows );
 }
 
 namespace RTGL1

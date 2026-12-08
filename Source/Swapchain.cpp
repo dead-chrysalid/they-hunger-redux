@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <utility>
 
+#include "FrameGeneration.h"
 #include "RgException.h"
 #include "Utils.h"
 
@@ -178,19 +179,24 @@ void RTGL1::Swapchain::AcquireImage( VkSemaphore imageAvailableSemaphore )
     VkExtent2D requestedExtent = GetOptimalExtent();
 
     // if requested params are different
-    if( requestedExtent != surfaceExtent || requestedVsync != isVsync )
+    const bool wantProxy = frameGeneration && frameGeneration->WantsProxy();
+
+    if( requestedExtent != surfaceExtent || requestedVsync != isVsync ||
+        ( swapchain != VK_NULL_HANDLE && wantProxy != isProxy ) )
     {
-        TryRecreate( requestedExtent, requestedVsync );
+        TryRecreate( requestedExtent, requestedVsync, wantProxy != isProxy );
     }
 
     while( true )
     {
-        VkResult r = vkAcquireNextImageKHR( device,
-                                            swapchain,
-                                            UINT64_MAX,
-                                            imageAvailableSemaphore,
-                                            VK_NULL_HANDLE,
-                                            &currentSwapchainIndex );
+        VkResult r = isProxy ? frameGeneration->AcquireNextImage(
+                                   swapchain, UINT64_MAX, imageAvailableSemaphore, &currentSwapchainIndex )
+                             : vkAcquireNextImageKHR( device,
+                                                      swapchain,
+                                                      UINT64_MAX,
+                                                      imageAvailableSemaphore,
+                                                      VK_NULL_HANDLE,
+                                                      &currentSwapchainIndex );
 
         if( r == VK_SUCCESS )
         {
@@ -198,11 +204,12 @@ void RTGL1::Swapchain::AcquireImage( VkSemaphore imageAvailableSemaphore )
         }
         else if( r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_SUBOPTIMAL_KHR )
         {
-            TryRecreate( requestedExtent, requestedVsync );
+            TryRecreate( GetOptimalExtent(), requestedVsync, true );
         }
         else
         {
             assert( 0 );
+            throw RgException( RG_RESULT_GRAPHICS_API_ERROR, "Swapchain image acquire failed" );
         }
     }
 }
@@ -423,13 +430,31 @@ void RTGL1::Swapchain::OnQueuePresent( VkResult queuePresentResult )
 {
     if( queuePresentResult == VK_ERROR_OUT_OF_DATE_KHR || queuePresentResult == VK_SUBOPTIMAL_KHR )
     {
-        TryRecreate( GetOptimalExtent(), requestedVsync );
+        TryRecreate( GetOptimalExtent(), requestedVsync, true );
     }
 }
 
-bool RTGL1::Swapchain::TryRecreate( const VkExtent2D& newExtent, bool vsync )
+VkResult RTGL1::Swapchain::Present( VkQueue queue, const VkPresentInfoKHR* pInfo )
 {
-    if( surfaceExtent == newExtent && isVsync == vsync )
+    if( isProxy )
+    {
+        return frameGeneration->QueuePresent( queue, pInfo );
+    }
+    return vkQueuePresentKHR( queue, pInfo );
+}
+
+void RTGL1::Swapchain::SetFrameGeneration( std::shared_ptr< FrameGeneration > fg )
+{
+    frameGeneration = std::move( fg );
+}
+
+bool RTGL1::Swapchain::TryRecreate( const VkExtent2D& newExtent, bool vsync, bool force )
+{
+    if( !force && surfaceExtent == newExtent && isVsync == vsync )
+    {
+        return false;
+    }
+    if( IsNullExtent( newExtent ) )
     {
         return false;
     }
@@ -496,21 +521,62 @@ void RTGL1::Swapchain::Create( uint32_t       newWidth,
         .oldSwapchain     = oldSwapchain,
     };
 
-    r = vkCreateSwapchainKHR( device, &swapchainInfo, nullptr, &swapchain );
-    VK_CHECKERROR( r );
+    const bool wantProxy = frameGeneration && frameGeneration->WantsProxy();
 
-    if( oldSwapchain != VK_NULL_HANDLE )
+    if( isProxy && !wantProxy )
     {
-        vkDestroySwapchainKHR( device, oldSwapchain, nullptr );
+        // leaving frame generation: the proxy can't be used as oldSwapchain
+        frameGeneration->DestroyProxySwapchain();
+        oldSwapchain               = VK_NULL_HANDLE;
+        swapchainInfo.oldSwapchain = VK_NULL_HANDLE;
+        isProxy                    = false;
     }
 
-    r = vkGetSwapchainImagesKHR( device, swapchain, &imageCount, nullptr );
+    if( wantProxy )
+    {
+        // if already a proxy, it's recreated in place; otherwise it consumes (destroys) oldSwapchain
+        r = frameGeneration->CreateProxySwapchain( swapchainInfo, oldSwapchain, &swapchain );
+        if( r == VK_SUCCESS )
+        {
+            isProxy = true;
+        }
+        else
+        {
+            debug::Warning( "Frame generation: falling back to the regular swapchain" );
+            frameGeneration->SetRequested( false );
+            if( isProxy )
+            {
+                frameGeneration->DestroyProxySwapchain();
+                isProxy      = false;
+                oldSwapchain = VK_NULL_HANDLE;
+            }
+            swapchainInfo.oldSwapchain = oldSwapchain;
+        }
+    }
+
+    if( !isProxy )
+    {
+        r = vkCreateSwapchainKHR( device, &swapchainInfo, nullptr, &swapchain );
+        VK_CHECKERROR( r );
+
+        if( oldSwapchain != VK_NULL_HANDLE )
+        {
+            vkDestroySwapchainKHR( device, oldSwapchain, nullptr );
+        }
+    }
+
+    auto getImages = [ this ]( uint32_t* pCount, VkImage* pImages ) {
+        return isProxy ? frameGeneration->GetSwapchainImages( swapchain, pCount, pImages )
+                       : vkGetSwapchainImagesKHR( device, swapchain, pCount, pImages );
+    };
+
+    r = getImages( &imageCount, nullptr );
     VK_CHECKERROR( r );
 
     swapchainImages.resize( imageCount );
     swapchainViews.resize( imageCount );
 
-    r = vkGetSwapchainImagesKHR( device, swapchain, &imageCount, swapchainImages.data() );
+    r = getImages( &imageCount, swapchainImages.data() );
     VK_CHECKERROR( r );
 
     for( uint32_t i = 0; i < imageCount; i++ )
@@ -557,7 +623,15 @@ void RTGL1::Swapchain::Create( uint32_t       newWidth,
 void RTGL1::Swapchain::Destroy()
 {
     VkSwapchainKHR old = DestroyWithoutSwapchain();
-    vkDestroySwapchainKHR( device, old, nullptr );
+    if( isProxy )
+    {
+        frameGeneration->DestroyProxySwapchain();
+        isProxy = false;
+    }
+    else if( old != VK_NULL_HANDLE )
+    {
+        vkDestroySwapchainKHR( device, old, nullptr );
+    }
 }
 
 VkSwapchainKHR RTGL1::Swapchain::DestroyWithoutSwapchain()

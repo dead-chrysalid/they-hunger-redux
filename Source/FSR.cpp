@@ -23,21 +23,12 @@
 
 #include "RenderResolutionHelper.h"
 #include "RgException.h"
+#include "FfxApi.h"
 
 #include <cmath>
 #include <vector>
 
 #ifdef RG_USE_AMD_FSR
-
-#if !defined( _WIN32 )
-#error "FidelityFX SDK runtime loading is implemented for Windows only"
-#endif
-
-#define WIN32_LEAN_AND_MEAN
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <Windows.h>
 
 #include <ffx_api.h>
 #include <ffx_api_types.h>
@@ -50,58 +41,6 @@ namespace
 constexpr float VIEW_SPACE_TO_METERS = 0.025f;
 
 constexpr RTGL1::FramebufferImageIndex OUTPUT_IMAGE_INDEX = RTGL1::FB_IMAGE_INDEX_UPSCALED_PONG;
-
-constexpr wchar_t LOADER_DLL[] = L"amd_fidelityfx_loader_vk.dll";
-
-std::string Narrow( const wchar_t* w )
-{
-    if( !w )
-    {
-        return {};
-    }
-    int n = WideCharToMultiByte( CP_UTF8, 0, w, -1, nullptr, 0, nullptr, nullptr );
-    if( n <= 1 )
-    {
-        return {};
-    }
-    std::string s( size_t( n - 1 ), '\0' );
-    WideCharToMultiByte( CP_UTF8, 0, w, -1, s.data(), n, nullptr, nullptr );
-    return s;
-}
-
-void OnFfxMessage( uint32_t type, const wchar_t* message )
-{
-    if( type == FFX_API_MESSAGE_TYPE_ERROR )
-    {
-        RTGL1::debug::Error( "FSR: {}", Narrow( message ) );
-    }
-    else
-    {
-        RTGL1::debug::Warning( "FSR: {}", Narrow( message ) );
-    }
-}
-
-// Directory of the module containing this code (RayTracedGL1.dll)
-std::wstring ThisModuleDirectory()
-{
-    HMODULE self = nullptr;
-    if( !GetModuleHandleExW( GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
-                                 GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                             reinterpret_cast< LPCWSTR >( &ThisModuleDirectory ),
-                             &self ) )
-    {
-        return {};
-    }
-    wchar_t path[ MAX_PATH ] = {};
-    DWORD   len              = GetModuleFileNameW( self, path, MAX_PATH );
-    if( len == 0 || len >= MAX_PATH )
-    {
-        return {};
-    }
-    std::wstring dir( path, len );
-    size_t       slash = dir.find_last_of( L"\\/" );
-    return slash == std::wstring::npos ? std::wstring{} : dir.substr( 0, slash + 1 );
-}
 
 float Halton( int32_t index, int32_t base )
 {
@@ -116,78 +55,13 @@ float Halton( int32_t index, int32_t base )
 }
 }
 
-struct RTGL1::FSR::Loader
-{
-    HMODULE              module         = nullptr;
-    PfnFfxCreateContext  CreateContext  = nullptr;
-    PfnFfxDestroyContext DestroyContext = nullptr;
-    PfnFfxConfigure      Configure      = nullptr;
-    PfnFfxQuery          Query          = nullptr;
-    PfnFfxDispatch       Dispatch       = nullptr;
-
-    Loader()
-    {
-        // Load from the renderer's own directory first, so a foreign copy elsewhere
-        // on the search path (e.g. an injector) is never picked up by accident.
-        std::wstring dir = ThisModuleDirectory();
-        if( !dir.empty() )
-        {
-            module = LoadLibraryExW(
-                ( dir + LOADER_DLL ).c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH );
-        }
-        if( !module )
-        {
-            module = LoadLibraryW( LOADER_DLL );
-        }
-        if( !module )
-        {
-            debug::Warning( "FSR: {} not found, AMD FSR is unavailable", Narrow( LOADER_DLL ) );
-            return;
-        }
-
-        CreateContext  = reinterpret_cast< PfnFfxCreateContext >( GetProcAddress( module, "ffxCreateContext" ) );
-        DestroyContext = reinterpret_cast< PfnFfxDestroyContext >( GetProcAddress( module, "ffxDestroyContext" ) );
-        Configure      = reinterpret_cast< PfnFfxConfigure >( GetProcAddress( module, "ffxConfigure" ) );
-        Query          = reinterpret_cast< PfnFfxQuery >( GetProcAddress( module, "ffxQuery" ) );
-        Dispatch       = reinterpret_cast< PfnFfxDispatch >( GetProcAddress( module, "ffxDispatch" ) );
-
-        if( !Valid() )
-        {
-            debug::Warning( "FSR: {} has missing exports", Narrow( LOADER_DLL ) );
-            FreeLibrary( module );
-            module = nullptr;
-        }
-    }
-
-    ~Loader()
-    {
-        if( module )
-        {
-            FreeLibrary( module );
-        }
-    }
-
-    bool Valid() const
-    {
-        return module && CreateContext && DestroyContext && Configure && Query && Dispatch;
-    }
-};
-
 RTGL1::FSR::FSR( VkDevice _device, VkPhysicalDevice _physDevice )
-    : device( _device ), physDevice( _physDevice ), loader( std::make_unique< Loader >() )
+    : device( _device ), physDevice( _physDevice ), loader( FfxApi::Get() )
 {
     if( !loader->Valid() )
     {
         return;
     }
-
-    ffxConfigureDescGlobalDebug debugDesc = {
-        .header     = { .type = FFX_API_CONFIGURE_DESC_TYPE_GLOBALDEBUG },
-        .effectId   = 0,
-        .fpMessage  = &OnFfxMessage,
-        .debugLevel = FFX_API_CONFIGURE_GLOBALDEBUG_LEVEL_WARNINGS,
-    };
-    loader->Configure( nullptr, &debugDesc.header );
 
     // Log every upscaler version the loader / driver offers
     VkDeviceContext devCtx = {
@@ -275,7 +149,7 @@ void RTGL1::FSR::OnFramebuffersSizeChange( const ResolutionState& resolutionStat
         .flags          = 0,
         .maxRenderSize  = { resolutionState.renderWidth, resolutionState.renderHeight },
         .maxUpscaleSize = { resolutionState.upscaledWidth, resolutionState.upscaledHeight },
-        .fpMessage      = &OnFfxMessage,
+        .fpMessage      = &FfxOnMessage,
     };
 
     ffxReturnCode_t r = loader->CreateContext( &context, &createDesc.header, nullptr );
@@ -461,10 +335,6 @@ RgFloat2D RTGL1::FSR::GetJitter( const ResolutionState& resolutionState, uint32_
 }
 
 #else
-
-struct RTGL1::FSR::Loader
-{
-};
 
 RTGL1::FSR::FSR( VkDevice _device, VkPhysicalDevice _physDevice )
     : device( _device ), physDevice( _physDevice )

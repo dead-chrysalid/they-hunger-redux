@@ -94,6 +94,8 @@ set(Sources
     "Source/EffectBase.cpp"
     "Source/LightGrid.cpp"
     "Source/FSR.cpp"
+    "Source/FfxApi.cpp"
+    "Source/FrameGeneration.cpp"
     "Source/Benchmark.cpp"
     "Source/Stb/stb_image.cpp"
     "Source/Stb/stb_image_write.cpp"

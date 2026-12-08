@@ -108,6 +108,96 @@ Queues::Queues( VkPhysicalDevice physDevice, VkSurfaceKHR surface )
     {
         indexTransfer = indexGraphics;
     }
+
+    // Count queues already taken: one per distinct family above
+    familyPriorities.resize( queueFamilyProperties.size() );
+    familyPriorities[ indexGraphics ].push_back( 1.0f );
+    if( indexCompute != indexGraphics )
+    {
+        familyPriorities[ indexCompute ].push_back( 1.0f );
+    }
+    if( indexTransfer != indexGraphics && indexTransfer != indexCompute )
+    {
+        familyPriorities[ indexTransfer ].push_back( 1.0f );
+    }
+
+    auto take = [ this ]( uint32_t family, float priority ) -> DedicatedQueue {
+        auto& used = familyPriorities[ family ];
+        if( used.size() >= queueFamilyProperties[ family ].queueCount )
+        {
+            return {};
+        }
+        used.push_back( priority );
+        return DedicatedQueue{ .family = family, .index = uint32_t( used.size() - 1 ) };
+    };
+    auto hasFlags = [ this ]( uint32_t i, VkQueueFlags required, VkQueueFlags forbidden ) {
+        auto f = queueFamilyProperties[ i ].queueFlags;
+        return ( f & required ) == required && ( f & forbidden ) == 0;
+    };
+    auto canPresent = [ & ]( uint32_t i ) {
+        VkBool32 supported = VK_FALSE;
+        return vkGetPhysicalDeviceSurfaceSupportKHR( physDevice, i, surface, &supported ) ==
+                   VK_SUCCESS &&
+               supported;
+    };
+    const uint32_t familyCount = uint32_t( queueFamilyProperties.size() );
+
+    // Same preferences as AMD's reference framework (Cauldron):
+    // present: a graphics+compute family that can present, else any transfer family that can
+    for( uint32_t pass = 0; pass < 2 && fgPresent.family == UINT32_MAX; pass++ )
+    {
+        for( uint32_t i = 0; i < familyCount && fgPresent.family == UINT32_MAX; i++ )
+        {
+            bool ok = pass == 0 ? hasFlags( i, VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, 0 )
+                                : hasFlags( i, VK_QUEUE_TRANSFER_BIT, 0 );
+            if( ok && canPresent( i ) )
+            {
+                fgPresent = take( i, 1.0f );
+            }
+        }
+    }
+    // image acquire: no capability needed, prefer the least capable family
+    for( uint32_t pass = 0; pass < 3 && fgImageAcquire.family == UINT32_MAX; pass++ )
+    {
+        for( uint32_t i = 0; i < familyCount && fgImageAcquire.family == UINT32_MAX; i++ )
+        {
+            bool ok = pass == 0   ? hasFlags( i, 0, VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT | VK_QUEUE_TRANSFER_BIT )
+                      : pass == 1 ? hasFlags( i, 0, VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT )
+                                  : hasFlags( i, 0, VK_QUEUE_GRAPHICS_BIT );
+            if( ok )
+            {
+                fgImageAcquire = take( i, 0.9f );
+            }
+        }
+    }
+    // async compute: a compute-only family, else any compute family
+    for( uint32_t pass = 0; pass < 2 && fgAsyncCompute.family == UINT32_MAX; pass++ )
+    {
+        for( uint32_t i = 0; i < familyCount && fgAsyncCompute.family == UINT32_MAX; i++ )
+        {
+            bool ok = pass == 0 ? hasFlags( i, VK_QUEUE_COMPUTE_BIT, VK_QUEUE_GRAPHICS_BIT )
+                                : hasFlags( i, VK_QUEUE_COMPUTE_BIT, 0 );
+            if( ok )
+            {
+                fgAsyncCompute = take( i, 1.0f );
+            }
+        }
+    }
+
+    if( !HasFrameGenerationQueues() )
+    {
+        debug::Warning( "Frame generation: not enough device queues (present {}, acquire {}, "
+                        "async compute {}); frame generation is unavailable",
+                        fgPresent.family != UINT32_MAX,
+                        fgImageAcquire.family != UINT32_MAX,
+                        fgAsyncCompute.family != UINT32_MAX );
+    }
+}
+
+bool Queues::HasFrameGenerationQueues() const
+{
+    return fgPresent.family != UINT32_MAX && fgImageAcquire.family != UINT32_MAX &&
+           fgAsyncCompute.family != UINT32_MAX;
 }
 
 void Queues::SetDevice( VkDevice device )
@@ -115,45 +205,32 @@ void Queues::SetDevice( VkDevice device )
     vkGetDeviceQueue( device, indexGraphics, 0, &graphics );
     vkGetDeviceQueue( device, indexCompute, 0, &compute );
     vkGetDeviceQueue( device, indexTransfer, 0, &transfer );
+
+    for( DedicatedQueue* q : { &fgPresent, &fgImageAcquire, &fgAsyncCompute } )
+    {
+        if( q->family != UINT32_MAX )
+        {
+            vkGetDeviceQueue( device, q->family, q->index, &q->queue );
+        }
+    }
 }
 
 std::vector< VkDeviceQueueCreateInfo > Queues::GetDeviceQueueCreateInfos() const
 {
     std::vector< VkDeviceQueueCreateInfo > infos;
 
+    for( uint32_t family = 0; family < familyPriorities.size(); family++ )
     {
-        VkDeviceQueueCreateInfo i = {
+        if( familyPriorities[ family ].empty() )
+        {
+            continue;
+        }
+        infos.push_back( VkDeviceQueueCreateInfo{
             .sType            = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO,
-            .queueFamilyIndex = indexGraphics,
-            .queueCount       = 1,
-            .pQueuePriorities = &defaultQueuePriority,
-        };
-
-        infos.push_back( i );
-    }
-
-    if( indexCompute != indexGraphics )
-    {
-        VkDeviceQueueCreateInfo i = {
-            .sType            = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO,
-            .queueFamilyIndex = indexCompute,
-            .queueCount       = 1,
-            .pQueuePriorities = &defaultQueuePriority,
-        };
-
-        infos.push_back( i );
-    }
-
-    if( indexTransfer != indexGraphics && indexTransfer != indexCompute )
-    {
-        VkDeviceQueueCreateInfo i = {
-            .sType            = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO,
-            .queueFamilyIndex = indexTransfer,
-            .queueCount       = 1,
-            .pQueuePriorities = &defaultQueuePriority,
-        };
-
-        infos.push_back( i );
+            .queueFamilyIndex = family,
+            .queueCount       = uint32_t( familyPriorities[ family ].size() ),
+            .pQueuePriorities = familyPriorities[ family ].data(),
+        } );
     }
 
     return infos;

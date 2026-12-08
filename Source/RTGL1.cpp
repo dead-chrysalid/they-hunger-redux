@@ -317,6 +317,15 @@ const char* rgUtilGetUpscalerName( RgInstance instance )
     return "";
 }
 
+const char* rgUtilGetFrameGenerationName( RgInstance instance )
+{
+    if( auto d = TryGetDevice( instance ) )
+    {
+        return d->GetFrameGenerationName();
+    }
+    return "";
+}
+
 RgPrimitiveVertex* rgUtilScratchAllocForVertices( RgInstance instance, uint32_t vertexCount )
 {
     return Call( instance, &RTGL1::VulkanDevice::ScratchAllocForVertices, vertexCount );

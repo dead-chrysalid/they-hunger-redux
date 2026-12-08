@@ -209,6 +209,19 @@ namespace detail
     };
 
     template<>
+    struct DefaultParams< RgDrawFrameFrameGenerationParams >
+    {
+        constexpr static RgStructureType sType = RG_STRUCTURE_TYPE_FRAME_GENERATION;
+
+        constexpr static RgDrawFrameFrameGenerationParams value = {
+            .sType          = sType,
+            .pNext          = nullptr,
+            .enable         = false,
+            .skipGeneration = false,
+        };
+    };
+
+    template<>
     struct DefaultParams< RgDrawFramePostEffectsParams >
     {
         constexpr static RgStructureType sType = RG_STRUCTURE_TYPE_POSTEFFECTS;
@@ -247,6 +260,7 @@ namespace detail
         static_assert( offsetof( RgDrawFrameLightmapParams,         sType ) == sTypeOffset );
         static_assert( offsetof( RgDrawFramePostEffectsParams,      sType ) == sTypeOffset );
         static_assert( offsetof( RgDrawFrameInteractionOutlineParams, sType ) == sTypeOffset );
+        static_assert( offsetof( RgDrawFrameFrameGenerationParams,  sType ) == sTypeOffset );
         
         static_assert( sizeof( RgDrawFrameRenderResolutionParams  ::sType ) == sizeof( RgStructureType ) );
         static_assert( sizeof( RgDrawFrameIlluminationParams      ::sType ) == sizeof( RgStructureType ) );
@@ -259,6 +273,7 @@ namespace detail
         static_assert( sizeof( RgDrawFrameLightmapParams          ::sType ) == sizeof( RgStructureType ) );
         static_assert( sizeof( RgDrawFramePostEffectsParams       ::sType ) == sizeof( RgStructureType ) );
         static_assert( sizeof( RgDrawFrameInteractionOutlineParams::sType ) == sizeof( RgStructureType ) );
+        static_assert( sizeof( RgDrawFrameFrameGenerationParams   ::sType ) == sizeof( RgStructureType ) );
         // clang-format on
 
         auto ptr = static_cast< const uint8_t* >( params ) + sTypeOffset;
@@ -281,6 +296,7 @@ namespace detail
         static_assert( offsetof( RgDrawFrameLightmapParams,         pNext ) == pNextOffset );
         static_assert( offsetof( RgDrawFramePostEffectsParams,      pNext ) == pNextOffset );
         static_assert( offsetof( RgDrawFrameInteractionOutlineParams, pNext ) == pNextOffset );
+        static_assert( offsetof( RgDrawFrameFrameGenerationParams,  pNext ) == pNextOffset );
         
         static_assert( sizeof( RgDrawFrameRenderResolutionParams  ::pNext ) == sizeof( void* ) );
         static_assert( sizeof( RgDrawFrameIlluminationParams      ::pNext ) == sizeof( void* ) );
@@ -293,6 +309,7 @@ namespace detail
         static_assert( sizeof( RgDrawFrameLightmapParams          ::pNext ) == sizeof( void* ) );
         static_assert( sizeof( RgDrawFramePostEffectsParams       ::pNext ) == sizeof( void* ) );
         static_assert( sizeof( RgDrawFrameInteractionOutlineParams::pNext ) == sizeof( void* ) );
+        static_assert( sizeof( RgDrawFrameFrameGenerationParams   ::pNext ) == sizeof( void* ) );
         // clang-format on
 
         auto ptr = static_cast< uint8_t* >( params ) + pNextOffset;
@@ -321,6 +338,7 @@ namespace detail
                 case RG_STRUCTURE_TYPE_LIGHTMAP:
                 case RG_STRUCTURE_TYPE_POSTEFFECTS:
                 case RG_STRUCTURE_TYPE_INTERACTION_OUTLINE:
+                case RG_STRUCTURE_TYPE_FRAME_GENERATION:
                     // found matching sType
                     if( sType == DefaultParams< T >::sType )
                     {
@@ -385,8 +403,10 @@ struct DrawFrameInfoCopy
         storage_Lightmap         = AccessParams< RgDrawFrameLightmapParams         >( original );
         storage_PostEffects      = AccessParams< RgDrawFramePostEffectsParams      >( original );
         storage_InteractionOutline = AccessParams< RgDrawFrameInteractionOutlineParams >( original );
+        storage_FrameGeneration  = AccessParams< RgDrawFrameFrameGenerationParams  >( original );
 
-        storage_RenderResolution.pNext = nullptr;
+        storage_FrameGeneration .pNext = nullptr;
+        storage_RenderResolution.pNext = &storage_FrameGeneration;
         storage_Illumination    .pNext = &storage_RenderResolution;
         storage_Volumetric      .pNext = &storage_Illumination;
         storage_Tonemapping     .pNext = &storage_Volumetric;
@@ -420,6 +440,7 @@ private:
     RgDrawFrameLightmapParams         storage_Lightmap{};
     RgDrawFramePostEffectsParams      storage_PostEffects{};
     RgDrawFrameInteractionOutlineParams storage_InteractionOutline{};
+    RgDrawFrameFrameGenerationParams    storage_FrameGeneration{};
 };
 
 }

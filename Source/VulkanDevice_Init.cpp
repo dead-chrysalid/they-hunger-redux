@@ -240,6 +240,10 @@ RTGL1::VulkanDevice::VulkanDevice( const RgInstanceCreateInfo* info )
         surface, 
         physDevice->Get(), 
         cmdManager );
+
+    frameGeneration = std::make_shared< FrameGeneration >( device, physDevice, queues );
+    swapchain->SetFrameGeneration( frameGeneration );
+    swapchain->Subscribe( frameGeneration );
     
     if( libconfig.developerMode )
     {
@@ -521,6 +525,7 @@ RTGL1::VulkanDevice::~VulkanDevice()
     physDevice.reset();
     queues.reset();
     swapchain.reset();
+    frameGeneration.reset();
     cmdManager.reset();
     framebuffers.reset();
     restirBuffers.reset();

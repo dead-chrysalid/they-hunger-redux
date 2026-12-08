@@ -54,6 +54,7 @@
 #include "EffectSimple_Instances.h"
 #include "LightGrid.h"
 #include "FSR.h"
+#include "FrameGeneration.h"
 #include "FrameState.h"
 #include "PortalList.h"
 #include "RestirBuffers.h"
@@ -143,6 +144,7 @@ public:
     void        BenchmarkEnd( const char* pCsvPath, const char* pMapName, const char* pConfig );
     void        RequestCapture( const char* pPngPath );
     const char* GetUpscalerName() const;
+    const char* GetFrameGenerationName() const;
 
 private:
     void CreateInstance( const RgInstanceCreateInfo& info );
@@ -213,6 +215,9 @@ private:
     std::shared_ptr< Bloom >                     bloom;
     std::shared_ptr< FSR >                       amdFsr;
     std::unique_ptr< Benchmark >                 benchmark;
+    std::shared_ptr< FrameGeneration >           frameGeneration;
+    uint64_t                                     benchFgPresents = 0;
+    uint64_t                                     benchFrameId    = 0;
     std::shared_ptr< DLSS >                      nvDlss;
     std::shared_ptr< Sharpening >                sharpening;
     std::shared_ptr< EffectWipe >                effectWipe;

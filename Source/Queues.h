@@ -48,6 +48,19 @@ public:
     VkQueue                                GetCompute() const;
     VkQueue                                GetTransfer() const;
 
+    // Dedicated queues for the FidelityFX frame generation swapchain proxy.
+    // Valid only if HasFrameGenerationQueues().
+    struct DedicatedQueue
+    {
+        uint32_t family = UINT32_MAX;
+        uint32_t index  = 0;
+        VkQueue  queue  = VK_NULL_HANDLE;
+    };
+    bool                                   HasFrameGenerationQueues() const;
+    const DedicatedQueue&                  GetFgPresent() const { return fgPresent; }
+    const DedicatedQueue&                  GetFgImageAcquire() const { return fgImageAcquire; }
+    const DedicatedQueue&                  GetFgAsyncCompute() const { return fgAsyncCompute; }
+
 private:
     std::vector< VkQueueFamilyProperties > queueFamilyProperties;
     float                                  defaultQueuePriority;
@@ -59,6 +72,13 @@ private:
     VkQueue                                graphics;
     VkQueue                                compute;
     VkQueue                                transfer;
+
+    DedicatedQueue                         fgPresent;
+    DedicatedQueue                         fgImageAcquire;
+    DedicatedQueue                         fgAsyncCompute;
+
+    // queues requested per family and their priorities (pointers must stay valid)
+    std::vector< std::vector< float > >    familyPriorities;
 };
 
 }

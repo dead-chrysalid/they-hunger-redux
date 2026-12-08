@@ -617,6 +617,7 @@ typedef enum RgStructureType
     RG_STRUCTURE_TYPE_LIGHTMAP,
     RG_STRUCTURE_TYPE_POSTEFFECTS,
 	RG_STRUCTURE_TYPE_INTERACTION_OUTLINE,
+    RG_STRUCTURE_TYPE_FRAME_GENERATION,
 } RgStructureType;
 
 typedef enum RgSkyType
@@ -964,6 +965,18 @@ typedef struct RgDrawFrameInteractionOutlineParams
 	RgInteractionOutlineDiagnosticView diagnosticView;
 } RgDrawFrameInteractionOutlineParams;
 
+// AMD FSR frame generation. Requires the AMD FidelityFX runtime and dedicated
+// present / image acquire / async compute queues. Switching 'enable' recreates the swapchain.
+typedef struct RgDrawFrameFrameGenerationParams
+{
+    RgStructureType sType;
+    void*           pNext;
+    RgBool32        enable;
+    // If true, the generated frame is not produced for this frame (e.g. menus, fades,
+    // camera cuts); presentation still goes through the frame generation swapchain.
+    RgBool32        skipGeneration;
+} RgDrawFrameFrameGenerationParams;
+
 typedef enum RgDrawFrameRayCullFlagBits
 {
     RG_DRAW_FRAME_RAY_CULL_WORLD_0_BIT  = 1,    // RG_GEOMETRY_VISIBILITY_TYPE_WORLD_0
@@ -1129,6 +1142,8 @@ RGAPI RgResult RGCONV           rgUtilBenchmarkEnd( RgInstance instance, const c
 RGAPI RgResult RGCONV           rgUtilRequestCapture( RgInstance instance, const char* pPngPath );
 // Human-readable name of the active upscaler provider, e.g. "FSR 4.1.2". Empty if none.
 RGAPI const char* RGCONV        rgUtilGetUpscalerName( RgInstance instance );
+// Name of the active frame generation provider. Empty if frame generation is not active.
+RGAPI const char* RGCONV        rgUtilGetFrameGenerationName( RgInstance instance );
 
 #ifdef __cplusplus
 }

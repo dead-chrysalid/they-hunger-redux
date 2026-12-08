@@ -24,6 +24,7 @@
 #include <memory>
 #include <string>
 
+#include "FfxApi.h"
 #include "Framebuffers.h"
 
 namespace RTGL1
@@ -73,8 +74,7 @@ private:
     VkDevice         device;
     VkPhysicalDevice physDevice;
 
-    struct Loader;
-    std::unique_ptr< Loader > loader;
+    std::shared_ptr< FfxApi > loader;
 
     void*       context = nullptr;  // ffxContext
     std::string providerName;

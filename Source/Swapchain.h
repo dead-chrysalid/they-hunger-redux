@@ -30,6 +30,8 @@
 namespace RTGL1
 {
 
+class FrameGeneration;
+
 class Swapchain
 {
 public:
@@ -72,11 +74,16 @@ public:
 
     bool               IsExtentOptimal() const;
 
+    // If set, the swapchain is replaced by the frame generation proxy while it's requested
+    void               SetFrameGeneration( std::shared_ptr< FrameGeneration > fg );
+    bool               IsFrameGenerationProxy() const { return isProxy; }
+    VkResult           Present( VkQueue queue, const VkPresentInfoKHR* pInfo );
+
 private:
     VkExtent2D     GetOptimalExtent() const;
 
     // Safe to call even if swapchain wasn't created
-    bool           TryRecreate( const VkExtent2D& newExtent, bool vsync );
+    bool           TryRecreate( const VkExtent2D& newExtent, bool vsync, bool force = false );
 
     void           Create( uint32_t       newWidth,
                            uint32_t       newHeight,
@@ -111,6 +118,9 @@ private:
     uint32_t                                           currentSwapchainIndex;
 
     std::list< std::weak_ptr< ISwapchainDependency > > subscribers;
+
+    std::shared_ptr< FrameGeneration >                 frameGeneration;
+    bool                                               isProxy = false;
 };
 
 }
