@@ -1942,6 +1942,7 @@ void R_EndFrame( void )
             rt_state.flashlight_uniqueid ? &rt_state.flashlight_uniqueid : NULL,
         .lightstyleValuesCount = RT_ARRAYSIZE( lightstyles ),
         .pLightstyleValues     = lightstyles,
+        .radianceCache         = RT_CVAR_TO_BOOL( rt_sharc ),
     };
 
     RgDrawFrameTonemappingParams tnmp_params = {

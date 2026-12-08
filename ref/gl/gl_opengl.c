@@ -961,11 +961,12 @@ void GL_InitCommands( void )
 	CVAR_DEF_T( rt_upscale_dlss,			"0",	"0 - off, 1 - quality, 2 - balanced, 3 - perf, 4 - ultra perf, 5 - DLSS with rt_renderscale" )
 	CVAR_DEF_T( rt_upscale_fsr2,			"2",	"AMD FSR (4 if supported, else 3/2): 0 - off, 1 - quality, 2 - balanced, 3 - perf, 4 - ultra perf, 5 - native AA / rt_renderscale" )
 	CVAR_DEF_T( rt_framegen,				"0",	"AMD FSR frame generation (needs FSR upscaling or native AA; takes effect on the next frame)" )
-	CVAR_DEF_T( rt_denoiser,				"0",	"0 - SVGF, 1 - NVIDIA NRD ReLAX" )
+	CVAR_DEF_T( rt_denoiser,				"1",	"0 - SVGF, 1 - NVIDIA NRD ReLAX" )
 	CVAR_DEF_T( rt_sharpen,					"0",	"image sharpening" )
 
 	CVAR_DEF_T( rt_shadowrays,				"2",	"max depth of shadow ray casts" )
 	CVAR_DEF_T( rt_indir2bounces,			"1",	"2 bounces for indirect" )
+	CVAR_DEF_T( rt_sharc,				"0",	"NVIDIA SHaRC radiance cache for multi-bounce indirect light" )
 
 	CVAR_DEF_T( rt_normalmap_stren,			"1",	"normal map influence" )
 	CVAR_DEF_T( rt_normalmap_stren_water,	"1",	"normal map influence for water" )

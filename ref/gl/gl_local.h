@@ -832,6 +832,7 @@ typedef struct rt_cvars_t
 
 		rt_shadowrays,
 		rt_indir2bounces,
+		rt_sharc,
 		
 		rt_normalmap_stren,
 		rt_normalmap_stren_water,
