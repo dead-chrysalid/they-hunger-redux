@@ -79,6 +79,7 @@ namespace RTGL1
 #define SBT_INDEX_RAYGEN_GRADIENTS (5)
 #define SBT_INDEX_RAYGEN_INITIAL_RESERVOIRS (6)
 #define SBT_INDEX_RAYGEN_VOLUMETRIC (7)
+#define SBT_INDEX_RAYGEN_SHARC_UPDATE (8)
 #define SBT_INDEX_MISS_DEFAULT (0)
 #define SBT_INDEX_MISS_SHADOW (1)
 #define SBT_INDEX_HITGROUP_FULLY_OPAQUE (0)
@@ -148,6 +149,8 @@ namespace RTGL1
 #define COMPUTE_SVGF_ATROUS_GROUP_SIZE_X (16)
 #define COMPUTE_SVGF_ATROUS_ITERATION_COUNT (4)
 #define COMPUTE_ASVGF_STRATA_SIZE (3)
+#define COMPUTE_SHARC_RESOLVE_GROUP_SIZE_X (256)
+#define SHARC_UPDATE_TILE_SIZE (5)
 #define COMPUTE_ASVGF_GRADIENT_ATROUS_ITERATION_COUNT (4)
 #define COMPUTE_INDIRECT_DRAW_FLARES_GROUP_SIZE_X (256)
 #define LENS_FLARES_MAX_DRAW_CMD_COUNT (512)
@@ -296,6 +299,18 @@ struct ShGlobalUniform
     uint32_t volumeLightSourceIndex;
     float volumeFallbackSrcExists;
     float volumeLightMult;
+    uint32_t sharcEnabled;
+    uint32_t sharcCapacity;
+    float sharcSceneScale;
+    uint32_t sharcAccumulationFrameNum;
+    uint32_t sharcHashEntriesAddrLo;
+    uint32_t sharcHashEntriesAddrHi;
+    uint32_t sharcAccumulationAddrLo;
+    uint32_t sharcAccumulationAddrHi;
+    uint32_t sharcResolvedAddrLo;
+    uint32_t sharcResolvedAddrHi;
+    uint32_t sharcStaleFrameNumMax;
+    float sharcRadianceScale;
     int32_t instanceGeomInfoOffset[48];
     int32_t instanceGeomInfoOffsetPrev[48];
     int32_t instanceGeomCount[48];

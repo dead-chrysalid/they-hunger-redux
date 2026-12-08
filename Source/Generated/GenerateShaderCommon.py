@@ -310,6 +310,7 @@ CONST = {
     "SBT_INDEX_RAYGEN_GRADIENTS"            : 5,
     "SBT_INDEX_RAYGEN_INITIAL_RESERVOIRS"   : 6,
     "SBT_INDEX_RAYGEN_VOLUMETRIC"           : 7,
+    "SBT_INDEX_RAYGEN_SHARC_UPDATE"         : 8,
     "SBT_INDEX_MISS_DEFAULT"                : 0,
     "SBT_INDEX_MISS_SHADOW"                 : 1,
     "SBT_INDEX_HITGROUP_FULLY_OPAQUE"       : 0,
@@ -394,6 +395,8 @@ CONST = {
     "COMPUTE_SVGF_ATROUS_ITERATION_COUNT"   : 4,
 
     "COMPUTE_ASVGF_STRATA_SIZE"                         : 3,
+    "COMPUTE_SHARC_RESOLVE_GROUP_SIZE_X"                : 256,
+    "SHARC_UPDATE_TILE_SIZE"                            : 5,
     "COMPUTE_ASVGF_GRADIENT_ATROUS_ITERATION_COUNT"     : 4,  
 
     "COMPUTE_INDIRECT_DRAW_FLARES_GROUP_SIZE_X"         : 256,
@@ -617,6 +620,21 @@ GLOBAL_UNIFORM_STRUCT = [
     (TYPE_UINT32,       1,      "volumeLightSourceIndex",           1),
     (TYPE_FLOAT32,      1,      "volumeFallbackSrcExists",          1),
     (TYPE_FLOAT32,      1,      "volumeLightMult",                  1),
+
+    (TYPE_UINT32,       1,      "sharcEnabled",                     1),
+    (TYPE_UINT32,       1,      "sharcCapacity",                    1),
+    (TYPE_FLOAT32,      1,      "sharcSceneScale",                  1),
+    (TYPE_UINT32,       1,      "sharcAccumulationFrameNum",        1),
+
+    (TYPE_UINT32,       1,      "sharcHashEntriesAddrLo",           1),
+    (TYPE_UINT32,       1,      "sharcHashEntriesAddrHi",           1),
+    (TYPE_UINT32,       1,      "sharcAccumulationAddrLo",          1),
+    (TYPE_UINT32,       1,      "sharcAccumulationAddrHi",          1),
+
+    (TYPE_UINT32,       1,      "sharcResolvedAddrLo",              1),
+    (TYPE_UINT32,       1,      "sharcResolvedAddrHi",              1),
+    (TYPE_UINT32,       1,      "sharcStaleFrameNumMax",            1),
+    (TYPE_FLOAT32,      1,      "sharcRadianceScale",               1),
 
     #(TYPE_FLOAT32,      1,      "_pad0",                            1),
     #(TYPE_FLOAT32,      1,      "_pad1",                            1),

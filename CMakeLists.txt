@@ -97,6 +97,7 @@ set(Sources
     "Source/FfxApi.cpp"
     "Source/FrameGeneration.cpp"
     "Source/NrdDenoiser.cpp"
+    "Source/SharcCache.cpp"
     "Source/Benchmark.cpp"
     "Source/Stb/stb_image.cpp"
     "Source/Stb/stb_image_write.cpp"
@@ -154,6 +155,8 @@ option(RG_WITH_AMD_FSR          "Build RTGL1 with AMD FidelityFX SDK upscaling (
 set(RG_FFX_SDK_PATH "$ENV{FFX_SDK_PATH}" CACHE PATH "Root of the AMD FidelityFX SDK v2.x")
 option(RG_WITH_NVIDIA_NRD       "Use NVIDIA NRD (ReLAX) denoiser"           OFF)
 set(RG_NRD_SDK_PATH "$ENV{NRD_SDK_PATH}" CACHE PATH "Root of an NRD v4.x checkout built with NRD_STATIC_LIBRARY=ON, NRD_NRI=ON (NRI as DLL)")
+option(RG_WITH_NVIDIA_SHARC     "Use NVIDIA SHaRC radiance cache (shader-only SDK)" OFF)
+set(RG_SHARC_SDK_PATH "$ENV{SHARC_SDK_PATH}" CACHE PATH "Root of the NVIDIA SHaRC SDK (include/SharcCommon.h)")
 
 option(RG_WITH_EXAMPLES         "Build with examples executable"            ON)
 option(RG_WITH_SHADERS          "Compile shaders during build"              ON)
@@ -303,6 +306,17 @@ if (RG_WITH_NVIDIA_NRD)
         "${RG_NRD_SDK_PATH}/_Bin/Release/NRI.lib")
 endif()
 
+# NVIDIA SHaRC: headers are compiled into the shaders only, see GenerateShaders.py -sharc
+set(RG_SHADERS_EXTRA_ARGS "")
+if (RG_WITH_NVIDIA_SHARC)
+    if (NOT EXISTS "${RG_SHARC_SDK_PATH}/include/SharcCommon.h")
+        message(FATAL_ERROR "RG_SHARC_SDK_PATH must point to the SHaRC SDK root (got '${RG_SHARC_SDK_PATH}')")
+    endif()
+    message(STATUS "RG_WITH_NVIDIA_SHARC enabled, SDK: ${RG_SHARC_SDK_PATH}")
+    add_definitions(-DRG_USE_NVIDIA_SHARC)
+    set(RG_SHADERS_EXTRA_ARGS -sharc "${RG_SHARC_SDK_PATH}")
+endif()
+
 # Debug windows - ImGui
 if (RG_WITH_IMGUI)
     target_link_libraries(RayTracedGL1 PRIVATE ImGui)
@@ -399,7 +413,7 @@ if (RG_WITH_SHADERS)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     # Build shaders as custom target
     add_custom_target(Shaders
-                      COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/Source/Shaders/GenerateShaders.py -builddir ${CMAKE_CURRENT_BINARY_DIR}/shaders
+                      COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/Source/Shaders/GenerateShaders.py -builddir ${CMAKE_CURRENT_BINARY_DIR}/shaders ${RG_SHADERS_EXTRA_ARGS}
                       WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/Source/Shaders)
 
     add_dependencies(RayTracedGL1 Shaders)

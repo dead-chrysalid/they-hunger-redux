@@ -35,6 +35,8 @@ DEPENDENCY_EXTENSIONS       = [ ".h", ".inl" ]
 DEPENDENCY_FOLDERS          = { "", "../Generated/" }
 DEPENDENCY_FOLDERS_IGNORE   = [ CACHE_FOLDER_PATH, ".vscode/" ]
 DEPENDENCY_IGNORE           = [ "BlueNoiseFileNames.h", "ShaderCommonC.h", "ShaderCommonCFramebuf.h" ]
+# extra glslc arguments for optional SDKs (e.g. NVIDIA SHaRC), set by "-sharc <path>"
+EXTRA_COMPILE_ARGS          = []
 
 
 CACHE_FILE_DEPENDENCY_MAP_SEPARATOR_LINE = "DEPENDENCY\n"
@@ -100,6 +102,7 @@ def main():
         print("-r        : same as \"-rebuild\"")
         print("-g        : same as \"-gencomm\"")
         print("-ps       : same as \"-psout\"")
+        print("-sharc <p>: compile with NVIDIA SHaRC, <p> is the SDK root (with include/SharcCommon.h)")
         return
 
     forceRebuild = False
@@ -120,6 +123,24 @@ def main():
         TARGET_FOLDER_PATH = sys.argv[buildDirIndex + 1] + "/"
     except ValueError:
         pass
+
+    global CACHE_FILE_NAME
+    if "-sharc" in sys.argv:
+        sharcIndex = sys.argv.index("-sharc")
+        sharcPath = sys.argv[sharcIndex + 1] if sharcIndex + 1 < len(sys.argv) else ""
+        if sharcPath != "":
+            sharcInclude = os.path.join(sharcPath, "include")
+            if not os.path.exists(os.path.join(sharcInclude, "SharcCommon.h")):
+                print("SHaRC SDK not found: " + sharcInclude)
+                sys.exit(1)
+            EXTRA_COMPILE_ARGS.extend(["-I", sharcInclude, "-DRG_SHARC=1"])
+            # a different define set must not reuse the other configuration's cache
+            CACHE_FILE_NAME = "GenerateShadersCache_sharc.txt"
+
+    # .spv files are shared between configurations: drop the other configuration's cache
+    otherCache = CACHE_FOLDER_PATH + ("GenerateShadersCache.txt" if CACHE_FILE_NAME != "GenerateShadersCache.txt" else "GenerateShadersCache_sharc.txt")
+    if os.path.exists(otherCache):
+        os.remove(otherCache)
 
     #elif len(sys.argv) > 1:
     #    print("> Couldn't parse arguments")
@@ -246,7 +267,7 @@ def main():
 
             r = subprocess.run([
                 "glslc", "--target-env=vulkan1.2"
-                ] + getDependentFoldersProcArg() + [
+                ] + getDependentFoldersProcArg() + EXTRA_COMPILE_ARGS + [
                 filename, 
                 "-o", targetSpvFile], 
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)

@@ -125,6 +125,12 @@ VkCommandBuffer RTGL1::VulkanDevice::BeginFrame( const RgStartFrameInfo& info )
                                 ( devmode && devmode->ignoreExternalGeometry ) );
 
     {
+        // radiance cache entries are world-space: drop them on a map change
+        if( sharcMapName != Utils::SafeCstr( info.pMapName ) )
+        {
+            sharcMapName = Utils::SafeCstr( info.pMapName );
+            sharcCache->RequestReset();
+        }
         sceneImportExport->CheckForNewScene( Utils::SafeCstr( info.pMapName ),
                                              cmd,
                                              frameIndex,
@@ -289,6 +295,7 @@ void RTGL1::VulkanDevice::FillUniform( RTGL1::ShGlobalUniform* gu,
         gu->maxBounceShadowsLights     = params.maxBounceShadows;
         gu->polyLightSpotlightFactor   = std::max( 0.0f, params.polygonalLightSpotlightFactor );
         gu->indirSecondBounce          = !!params.enableSecondBounceForIndirect;
+        sharcCache->FillUniform( *gu, !!params.radianceCache );
         gu->lightIndexIgnoreFPVShadows = lightManager->GetLightIndexForShaders(
             currentFrameState.GetFrameIndex(), params.lightUniqueIdIgnoreFirstPersonViewerShadows );
         gu->cellWorldSize       = std::max( params.cellWorldSize, 0.001f );
@@ -596,6 +603,12 @@ void RTGL1::VulkanDevice::Render( VkCommandBuffer cmd, const RgDrawFrameInfo& dr
         lightManager->BarrierLightGrid( cmd, frameIndex );
         pathTracer->CalculateInitialReservoirs( params );
         pathTracer->TraceDirectllumination( params );
+        if( uniform->GetData()->sharcEnabled )
+        {
+            sharcCache->PrepareForUpdate( cmd );
+            pathTracer->TraceSharcUpdate( params );
+            sharcCache->Resolve( cmd, frameIndex, *uniform );
+        }
         pathTracer->TraceIndirectllumination( params );
         pathTracer->TraceVolumetric( params );
 

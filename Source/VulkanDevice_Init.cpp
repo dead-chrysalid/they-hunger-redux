@@ -445,6 +445,9 @@ RTGL1::VulkanDevice::VulkanDevice( const RgInstanceCreateInfo* info )
         *shaderManager,
         *uniform );
 
+    sharcCache = std::make_shared< SharcCache >(
+        device, memAllocator, *shaderManager, *uniform, supportsInt64BufferAtomics );
+
     nrdDenoiser = std::make_shared< NrdDenoiser >(
         NrdDenoiser::VulkanContext{
             .instance           = instance,
@@ -491,6 +494,7 @@ RTGL1::VulkanDevice::VulkanDevice( const RgInstanceCreateInfo* info )
 
     shaderManager->Subscribe( denoiser );
     shaderManager->Subscribe( nrdDenoiser );
+    shaderManager->Subscribe( sharcCache );
     shaderManager->Subscribe( imageComposition );
     shaderManager->Subscribe( rasterizer );
     shaderManager->Subscribe( volumetric );
@@ -569,6 +573,7 @@ RTGL1::VulkanDevice::~VulkanDevice()
     effectCrtDecode.reset();
     denoiser.reset();
     nrdDenoiser.reset();
+    sharcCache.reset();
     uniform.reset();
     scene.reset();
     sceneImportExport.reset();
@@ -845,11 +850,25 @@ void RTGL1::VulkanDevice::CreateDevice()
         .nullDescriptor      = true,
     };
 
+    // optional: SHaRC radiance cache inserts into its hash map with 64-bit atomics
+    {
+        VkPhysicalDeviceVulkan12Features supported12 = {
+            .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES,
+        };
+        VkPhysicalDeviceFeatures2 supported = {
+            .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2,
+            .pNext = &supported12,
+        };
+        vkGetPhysicalDeviceFeatures2( physDevice->Get(), &supported );
+        supportsInt64BufferAtomics = supported12.shaderBufferInt64Atomics;
+    }
+
     VkPhysicalDeviceVulkan12Features vulkan12Features = {
         .sType                    = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES,
         .pNext                    = &robustness,
         .samplerMirrorClampToEdge = 1,
         .drawIndirectCount        = 1,
+        .shaderBufferInt64Atomics = supportsInt64BufferAtomics,
         .shaderFloat16            = 1,
         .shaderSampledImageArrayNonUniformIndexing  = 1,
         .shaderStorageBufferArrayNonUniformIndexing = 1,

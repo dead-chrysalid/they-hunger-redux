@@ -56,6 +56,7 @@
 #include "FSR.h"
 #include "FrameGeneration.h"
 #include "NrdDenoiser.h"
+#include "SharcCache.h"
 #include "FrameState.h"
 #include "PortalList.h"
 #include "RestirBuffers.h"
@@ -213,6 +214,9 @@ private:
     std::shared_ptr< Denoiser >                  denoiser;
     std::shared_ptr< NrdDenoiser >               nrdDenoiser;
     bool                                         nrdUsedPrevFrame = false;
+    std::shared_ptr< SharcCache >                sharcCache;
+    std::string                                  sharcMapName;
+    bool                                         supportsInt64BufferAtomics = false;
     std::vector< std::string >                   enabledInstanceExtensions;
     std::vector< std::string >                   enabledDeviceExtensions;
     std::shared_ptr< Tonemapping >               tonemapping;

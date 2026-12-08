@@ -714,6 +714,10 @@ typedef struct RgDrawFrameIlluminationParams
     uint64_t*       lightUniqueIdIgnoreFirstPersonViewerShadows;
     uint32_t        lightstyleValuesCount;
     const float*    pLightstyleValues;
+    // NVIDIA SHaRC world-space radiance cache for multi-bounce indirect diffuse.
+    // Ignored if the library was built without it or the device lacks 64-bit buffer atomics.
+    // Default: false
+    RgBool32        radianceCache;
 } RgDrawFrameIlluminationParams;
 
 typedef struct RgDrawFrameVolumetricParams

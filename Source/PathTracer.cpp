@@ -242,6 +242,16 @@ void PathTracer::TraceIndirectllumination( const TraceParams& params )
     }
 }
 
+void PathTracer::TraceSharcUpdate( const TraceParams& params )
+{
+    CmdLabel label( params.cmd, "SHaRC update" );
+
+    TraceRays( params.cmd,
+               SBT_INDEX_RAYGEN_SHARC_UPDATE,
+               ( params.width + SHARC_UPDATE_TILE_SIZE - 1 ) / SHARC_UPDATE_TILE_SIZE,
+               ( params.height + SHARC_UPDATE_TILE_SIZE - 1 ) / SHARC_UPDATE_TILE_SIZE );
+}
+
 void PathTracer::TraceVolumetric( const TraceParams& params )
 {
     CmdLabel label( params.cmd, "Volumetric illumination" );

@@ -128,6 +128,7 @@ RTGL1::RayTracingPipeline::RayTracingPipeline( VkDevice                         
         ShaderStageInfo{ "RGenGradients",       std::nullopt },
         ShaderStageInfo{ "RInitialReservoirs",  std::nullopt },
         ShaderStageInfo{ "RVolumetric",         std::nullopt },
+        ShaderStageInfo{ "RGenSharcUpdate",     SpecConst{ _rgInfo.indirectIlluminationMaxAlbedoLayers, _rgInfo.lightmapTexCoordLayerIndex } },
         ShaderStageInfo{ "RMiss",               std::nullopt },
         ShaderStageInfo{ "RMissShadow",         std::nullopt },
         ShaderStageInfo{ "RClsOpaque",          std::nullopt },
@@ -162,6 +163,7 @@ RTGL1::RayTracingPipeline::RayTracingPipeline( VkDevice                         
     AddRayGenGroup( toIndex( "RGenGradients" ) );       assert( raygenShaderCount - 1 == SBT_INDEX_RAYGEN_GRADIENTS );
     AddRayGenGroup( toIndex( "RInitialReservoirs" ) );  assert( raygenShaderCount - 1 == SBT_INDEX_RAYGEN_INITIAL_RESERVOIRS );
     AddRayGenGroup( toIndex( "RVolumetric" ) );         assert( raygenShaderCount - 1 == SBT_INDEX_RAYGEN_VOLUMETRIC );
+    AddRayGenGroup( toIndex( "RGenSharcUpdate" ) );     assert( raygenShaderCount - 1 == SBT_INDEX_RAYGEN_SHARC_UPDATE );
 
     AddMissGroup( toIndex( "RMiss" ) );                 assert( missShaderCount - 1 == SBT_INDEX_MISS_DEFAULT );
     AddMissGroup( toIndex( "RMissShadow" ) );           assert( missShaderCount - 1 == SBT_INDEX_MISS_SHADOW );
@@ -331,7 +333,8 @@ void RTGL1::RayTracingPipeline::GetEntries( uint32_t                         sbt
             sbtRayGenIndex == SBT_INDEX_RAYGEN_INDIRECT_FINAL ||
             sbtRayGenIndex == SBT_INDEX_RAYGEN_GRADIENTS ||
             sbtRayGenIndex == SBT_INDEX_RAYGEN_INITIAL_RESERVOIRS ||
-            sbtRayGenIndex == SBT_INDEX_RAYGEN_VOLUMETRIC );
+            sbtRayGenIndex == SBT_INDEX_RAYGEN_VOLUMETRIC ||
+            sbtRayGenIndex == SBT_INDEX_RAYGEN_SHARC_UPDATE );
 
     VkDeviceAddress bufferAddress = shaderBindingTable->GetDeviceAddress();
 

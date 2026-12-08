@@ -38,6 +38,12 @@ layout (constant_id = 1) const uint lightmapLayerIndex = 3;
 #define LIGHT_SAMPLE_METHOD (LIGHT_SAMPLE_METHOD_INDIR)
 #include "RaygenCommon.h"
 #include "ReservoirIndirect.h"
+#if defined( RT_RAYGEN_INDIRECT_INIT )
+    #define SHARC_QUERY 1
+#elif defined( RT_RAYGEN_SHARC_UPDATE )
+    #define SHARC_UPDATE 1
+#endif
+#include "Sharc.h"
 
 
 
@@ -95,6 +101,26 @@ vec3 processSecondDiffuseBounce(const uint seed, const Surface surf, const vec3 
     {
         return getSky(bounceDir) * oneOverPdf;
     }
+
+#if RG_SHARC && SHARC_QUERY
+    if( globalUniform.sharcEnabled != 0 )
+    {
+        // cached multi-bounce radiance leaving the hit point; usable only if the
+        // path segment is longer than a voxel, otherwise the cache leaks / self-lights
+        SharcParameters sharc = rgSharcParameters();
+        if( length( hitSurf.position - surf.position ) > rgSharcVoxelSize( sharc, hitSurf.position ) )
+        {
+            vec3 cached;
+            // same orientation as the update pass: interpolated normals may face away from the ray
+            const vec3 n = dot( hitSurf.normal, bounceDir ) > 0 ? -hitSurf.normal : hitSurf.normal;
+            if( SharcGetCachedRadiance( sharc, rgSharcHitData( hitSurf.position, n ), cached, false ) )
+            {
+                // cosine-weighted sampling: Lambert BRDF * cos / pdf == 1 (albedo is applied by the caller)
+                return cached;
+            }
+        }
+    }
+#endif
 
     // calculate direct illumination in a hit position
     const vec3 diffuse = processDirectIllumination(seed, hitSurf, 2);
@@ -437,3 +463,80 @@ void main()
     }
 }
 #endif // RT_RAYGEN_INDIRECT_FINAL
+
+
+#ifdef RT_RAYGEN_SHARC_UPDATE
+#define SHARC_UPDATE_BOUNCES 4
+
+// Sparse path tracing that fills the radiance cache: one random pixel per
+// SHARC_UPDATE_TILE_SIZE^2 tile, diffuse paths starting at the primary surface.
+void main()
+{
+#if RG_SHARC
+    const ivec2 tile = ivec2( gl_LaunchIDEXT.xy );
+    const vec2  tileRnd = rnd16_2( getRandomSeed( tile, globalUniform.frameId ), 0 );
+    const ivec2 pix = tile * SHARC_UPDATE_TILE_SIZE +
+                      min( ivec2( tileRnd * SHARC_UPDATE_TILE_SIZE ), ivec2( SHARC_UPDATE_TILE_SIZE - 1 ) );
+
+    if( pix.x >= int( globalUniform.renderWidth ) || pix.y >= int( globalUniform.renderHeight ) )
+    {
+        return;
+    }
+
+    Surface surf = fetchGbufferSurface( pix );
+    if( surf.isSky )
+    {
+        return;
+    }
+    surf.position += surf.toViewerDir * RAY_ORIGIN_LEAK_BIAS;
+
+    SharcParameters sharc = rgSharcParameters();
+    SharcState            state;
+    SharcInit( state );
+
+    for( int bounce = 0; bounce < SHARC_UPDATE_BOUNCES; bounce++ )
+    {
+        const uint seed = getRandomSeed( pix, globalUniform.frameId * SHARC_UPDATE_BOUNCES + bounce + 7919 );
+
+        float     oneOverPdf;
+        const vec2 u   = rnd16_2( seed, 1 );
+        const vec3 dir = sampleLambertian( surf.normal, u.x, u.y, oneOverPdf );
+
+        // cosine-weighted: Lambert BRDF * cos / pdf == albedo
+        SharcSetThroughput( state, surf.albedo );
+
+        vec3    emis;
+        Surface hitSurf = traceBounce( surf.position + surf.normal * 0.01,
+                                             surf.roughness,
+                                             surf.instCustomIndex,
+                                             dir,
+                                             SECOND_BOUNCE_MIP_BIAS,
+                                             emis );
+        if( hitSurf.isSky )
+        {
+            SharcUpdateMiss( sharc, state, getSky( dir ) );
+            break;
+        }
+        emis *= globalUniform.emissionMapBoost;
+
+        // interpolated normals are not flipped towards the ray origin: with a back-facing
+        // normal the next bounce would start inside the geometry
+        if( dot( hitSurf.normal, dir ) > 0 )
+        {
+            hitSurf.normal = -hitSurf.normal;
+        }
+
+        // bounce index 1: shadowed light sampling, the cache must not leak light
+        const vec3 direct   = processDirectIllumination( seed, hitSurf, 1 );
+        const vec3 radiance = ( emis + direct ) * hitSurf.albedo;
+
+        if( !SharcUpdateHit( sharc, state, rgSharcHitData( hitSurf.position, hitSurf.normal ), radiance, rnd16( seed, 2 ) ) )
+        {
+            break;
+        }
+
+        surf = hitSurf;
+    }
+#endif
+}
+#endif // RT_RAYGEN_SHARC_UPDATE

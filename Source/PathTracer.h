@@ -80,6 +80,7 @@ public:
     void        CalculateGradientsSamples( const TraceParams& params );
     void        TraceIndirectllumination( const TraceParams& params );
     void        TraceVolumetric( const TraceParams& params );
+    void        TraceSharcUpdate( const TraceParams& params );
 
 private:
     void TraceRays( VkCommandBuffer cmd,

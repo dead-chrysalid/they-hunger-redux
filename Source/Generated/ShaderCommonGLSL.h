@@ -72,6 +72,7 @@
 #define SBT_INDEX_RAYGEN_GRADIENTS (5)
 #define SBT_INDEX_RAYGEN_INITIAL_RESERVOIRS (6)
 #define SBT_INDEX_RAYGEN_VOLUMETRIC (7)
+#define SBT_INDEX_RAYGEN_SHARC_UPDATE (8)
 #define SBT_INDEX_MISS_DEFAULT (0)
 #define SBT_INDEX_MISS_SHADOW (1)
 #define SBT_INDEX_HITGROUP_FULLY_OPAQUE (0)
@@ -141,6 +142,8 @@
 #define COMPUTE_SVGF_ATROUS_GROUP_SIZE_X (16)
 #define COMPUTE_SVGF_ATROUS_ITERATION_COUNT (4)
 #define COMPUTE_ASVGF_STRATA_SIZE (3)
+#define COMPUTE_SHARC_RESOLVE_GROUP_SIZE_X (256)
+#define SHARC_UPDATE_TILE_SIZE (5)
 #define COMPUTE_ASVGF_GRADIENT_ATROUS_ITERATION_COUNT (4)
 #define COMPUTE_INDIRECT_DRAW_FLARES_GROUP_SIZE_X (256)
 #define LENS_FLARES_MAX_DRAW_CMD_COUNT (512)
@@ -291,6 +294,18 @@ struct ShGlobalUniform
     uint volumeLightSourceIndex;
     float volumeFallbackSrcExists;
     float volumeLightMult;
+    uint sharcEnabled;
+    uint sharcCapacity;
+    float sharcSceneScale;
+    uint sharcAccumulationFrameNum;
+    uint sharcHashEntriesAddrLo;
+    uint sharcHashEntriesAddrHi;
+    uint sharcAccumulationAddrLo;
+    uint sharcAccumulationAddrHi;
+    uint sharcResolvedAddrLo;
+    uint sharcResolvedAddrHi;
+    uint sharcStaleFrameNumMax;
+    float sharcRadianceScale;
     ivec4 instanceGeomInfoOffset[12];
     ivec4 instanceGeomInfoOffsetPrev[12];
     ivec4 instanceGeomCount[12];
