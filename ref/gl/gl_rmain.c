@@ -1375,6 +1375,207 @@ void R_BeginFrame( qboolean clearScene )
 	gEngfuncs.CL_ExtraUpdate ();
 }
 
+#if XASH_RAYTRACING
+/*
+===============
+Benchmark harness (rt_bench_*)
+
+A renderer-side camera override plus GPU timing / capture requests forwarded
+to RayTracedGL1. Driven by tools/Bench.ps1 through console scripts.
+===============
+*/
+static struct
+{
+	qboolean cameraActive;
+	vec3_t   origin;
+	vec3_t   angles;
+} rt_bench;
+
+static void RT_BenchCamera_f( void )
+{
+	if( gEngfuncs.Cmd_Argc() == 2 && !Q_stricmp( gEngfuncs.Cmd_Argv( 1 ), "off" ))
+	{
+		rt_bench.cameraActive = false;
+		return;
+	}
+	if( gEngfuncs.Cmd_Argc() != 7 )
+	{
+		gEngfuncs.Con_Printf( "Usage: rt_bench_camera <x> <y> <z> <pitch> <yaw> <roll> | off\n" );
+		return;
+	}
+	for( int i = 0; i < 3; i++ )
+	{
+		rt_bench.origin[i] = Q_atof( gEngfuncs.Cmd_Argv( 1 + i ));
+		rt_bench.angles[i] = Q_atof( gEngfuncs.Cmd_Argv( 4 + i ));
+	}
+	rt_bench.cameraActive = true;
+}
+
+static void RT_BenchWhere_f( void )
+{
+	gEngfuncs.Con_Printf( "rt_bench_camera %.1f %.1f %.1f %.1f %.1f %.1f\n",
+		RI.vieworg[0], RI.vieworg[1], RI.vieworg[2],
+		RI.viewangles[0], RI.viewangles[1], RI.viewangles[2] );
+}
+
+static const char *RT_BenchMapName( void )
+{
+	static char name[64];
+	const char *n = WORLDMODEL ? WORLDMODEL->name : "";
+	if( !Q_strncmp( n, "maps/", 5 )) n += 5;
+	Q_strncpy( name, n, sizeof( name ));
+	char *e = Q_strstr( name, ".bsp" );
+	if( e ) *e = '\0';
+	return name;
+}
+
+static void RT_BenchBegin_f( void )
+{
+	if( rg_instance )
+		rgUtilBenchmarkBegin( rg_instance, gEngfuncs.Cmd_Argc() > 1 ? gEngfuncs.Cmd_Argv( 1 ) : "bench" );
+}
+
+static void RT_BenchEnd_f( void )
+{
+	if( gEngfuncs.Cmd_Argc() < 2 )
+	{
+		gEngfuncs.Con_Printf( "Usage: rt_bench_end <csv path> [config]\n" );
+		return;
+	}
+	if( rg_instance )
+		rgUtilBenchmarkEnd( rg_instance, gEngfuncs.Cmd_Argv( 1 ), RT_BenchMapName(),
+			gEngfuncs.Cmd_Argc() > 2 ? gEngfuncs.Cmd_Argv( 2 ) : "" );
+}
+
+static void RT_BenchCapture_f( void )
+{
+	if( gEngfuncs.Cmd_Argc() != 2 )
+	{
+		gEngfuncs.Con_Printf( "Usage: rt_bench_capture <png path>\n" );
+		return;
+	}
+	if( rg_instance )
+		rgUtilRequestCapture( rg_instance, gEngfuncs.Cmd_Argv( 1 ));
+}
+
+static void RT_BenchUpscaler_f( void )
+{
+	gEngfuncs.Con_Printf( "upscaler: %s\n", rg_instance ? rgUtilGetUpscalerName( rg_instance ) : "" );
+}
+
+/*
+	rt_bench_run <script>: plain text, one console command per line, plus directives
+	that count only frames rendered in a fully connected world:
+	  @wait <frames>     wait for N in-world frames
+	  @waitmap <name>    wait until map <name> is loaded and the client is active
+*/
+#define RT_BENCH_MAX_LINES 1024
+static struct
+{
+	char    *text;
+	char    *lines[RT_BENCH_MAX_LINES];
+	int      count;
+	int      cursor;
+	int      waitFrames;
+	char     waitMap[64];
+	qboolean running;
+} rt_bench_script;
+
+static void RT_BenchStop( void )
+{
+	if( rt_bench_script.text ) free( rt_bench_script.text );
+	memset( &rt_bench_script, 0, sizeof( rt_bench_script ));
+}
+
+static void RT_BenchRun_f( void )
+{
+	if( gEngfuncs.Cmd_Argc() != 2 )
+	{
+		gEngfuncs.Con_Printf( "Usage: rt_bench_run <script path>\n" );
+		return;
+	}
+
+	RT_BenchStop();
+
+	FILE *f = fopen( gEngfuncs.Cmd_Argv( 1 ), "rb" );
+	if( !f )
+	{
+		gEngfuncs.Con_Printf( S_ERROR "rt_bench_run: can't open %s\n", gEngfuncs.Cmd_Argv( 1 ));
+		return;
+	}
+	fseek( f, 0, SEEK_END );
+	long size = ftell( f );
+	fseek( f, 0, SEEK_SET );
+	rt_bench_script.text = malloc( size + 1 );
+	size = (long)fread( rt_bench_script.text, 1, size, f );
+	rt_bench_script.text[size] = '\0';
+	fclose( f );
+
+	for( char *p = rt_bench_script.text; *p && rt_bench_script.count < RT_BENCH_MAX_LINES; )
+	{
+		char *line = p;
+		while( *p && *p != '\n' && *p != '\r' ) p++;
+		if( *p ) *p++ = '\0';
+		while( *p == '\n' || *p == '\r' ) p++;
+		if( *line ) rt_bench_script.lines[rt_bench_script.count++] = line;
+	}
+	rt_bench_script.running = true;
+	gEngfuncs.Con_Printf( "rt_bench_run: %d lines\n", rt_bench_script.count );
+}
+
+static void RT_BenchTick( void )
+{
+	if( !rt_bench_script.running )
+		return;
+
+	const qboolean inWorld = WORLDMODEL && ENGINE_GET_PARM( PARM_CONNSTATE ) == ca_active;
+
+	if( rt_bench_script.waitMap[0] )
+	{
+		if( !inWorld || Q_stricmp( RT_BenchMapName(), rt_bench_script.waitMap ))
+			return;
+		rt_bench_script.waitMap[0] = '\0';
+	}
+	if( rt_bench_script.waitFrames > 0 )
+	{
+		if( inWorld ) rt_bench_script.waitFrames--;
+		return;
+	}
+
+	while( rt_bench_script.cursor < rt_bench_script.count )
+	{
+		const char *line = rt_bench_script.lines[rt_bench_script.cursor++];
+
+		if( !Q_strncmp( line, "@wait ", 6 ))
+		{
+			rt_bench_script.waitFrames = Q_atoi( line + 6 );
+			return;
+		}
+		if( !Q_strncmp( line, "@waitmap ", 9 ))
+		{
+			Q_strncpy( rt_bench_script.waitMap, line + 9, sizeof( rt_bench_script.waitMap ));
+			return;
+		}
+		gEngfuncs.Cbuf_AddText( line );
+		gEngfuncs.Cbuf_AddText( "\n" );
+	}
+
+	gEngfuncs.Con_Printf( "rt_bench_run: finished\n" );
+	RT_BenchStop();
+}
+
+void RT_BenchInit( void )
+{
+	gEngfuncs.Cmd_AddCommand( "rt_bench_run", RT_BenchRun_f, "run a benchmark script with frame-accurate waits" );
+	gEngfuncs.Cmd_AddCommand( "rt_bench_camera", RT_BenchCamera_f, "override the render camera: x y z pitch yaw roll | off" );
+	gEngfuncs.Cmd_AddCommand( "rt_bench_where", RT_BenchWhere_f, "print the current view as an rt_bench_camera command" );
+	gEngfuncs.Cmd_AddCommand( "rt_bench_begin", RT_BenchBegin_f, "start collecting GPU frame timings" );
+	gEngfuncs.Cmd_AddCommand( "rt_bench_end", RT_BenchEnd_f, "append collected timings to a CSV: <path> [config]" );
+	gEngfuncs.Cmd_AddCommand( "rt_bench_capture", RT_BenchCapture_f, "write the next composed frame to a PNG" );
+	gEngfuncs.Cmd_AddCommand( "rt_bench_upscaler", RT_BenchUpscaler_f, "print the active upscaler provider" );
+}
+#endif
+
 /*
 ===============
 R_SetupRefParams
@@ -1406,6 +1607,15 @@ void R_SetupRefParams( const ref_viewpass_t *rvp )
 	VectorCopy( rvp->vieworigin, RI.vieworg );
 	VectorCopy( rvp->viewangles, RI.viewangles );
 	VectorCopy( rvp->vieworigin, RI.pvsorigin );
+
+#if XASH_RAYTRACING
+	if( rt_bench.cameraActive && RI.drawWorld && !FBitSet( rvp->flags, RF_DRAW_CUBEMAP ))
+	{
+		VectorCopy( rt_bench.origin, RI.vieworg );
+		VectorCopy( rt_bench.angles, RI.viewangles );
+		VectorCopy( rt_bench.origin, RI.pvsorigin );
+	}
+#endif
 }
 
 /*
@@ -1919,6 +2129,8 @@ void R_EndFrame( void )
 
     RgResult r = rgDrawFrame( rg_instance, &info );
     RG_CHECK( r );
+
+    RT_BenchTick();
 #endif
 }
 

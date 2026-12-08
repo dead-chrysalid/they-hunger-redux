@@ -1293,6 +1293,7 @@ qboolean R_Init( void )
         }
 
         RT_EditorInit();
+        RT_BenchInit();
 
         {
             const rt_state_t nullstate = {

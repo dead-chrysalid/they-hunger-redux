@@ -802,6 +802,7 @@ extern rt_state_t rt_state;
 
 void RT_OnBeforeDrawFrame( void );
 void RT_EditorInit( void );
+void RT_BenchInit( void );
 void RT_EditorShutdown( void );
 void RT_ParseStaticLightEntities( void );
 void RT_UploadAllLights( void );
