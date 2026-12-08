@@ -1,0 +1,12 @@
+{
+  "comment": "Fixed camera positions for tools/Bench.ps1. Capture a new one in-game with rt_bench_where.",
+  "spots": [
+    { "name": "thintro_start",  "map": "thintro", "camera": [824, -2080, 160, 5, 135, 0] },
+    { "name": "they5_start",    "map": "they5",   "camera": [3136, -2672, -152, 5, 99, 0] },
+    { "name": "they12_start",   "map": "they12",  "camera": [-2580, 2996, 140, 5, 48, 0] },
+    { "name": "they23_start",   "map": "they23",  "camera": [1056, 448, 790, 5, 90, 0] },
+    { "name": "they23_car",     "map": "they23",  "camera": [724, 372, 612, 5, 45, 0] },
+    { "name": "they30a_start",  "map": "they30a", "camera": [580, -170, 1652, 5, 180, 0] },
+    { "name": "they45_start",   "map": "they45",  "camera": [800, -2688, 1628, 5, 184, 0] }
+  ]
+}
