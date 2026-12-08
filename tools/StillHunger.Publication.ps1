@@ -83,7 +83,7 @@ function Invoke-PublicCodeBuild {
     }
     Initialize-Submodules $paths.engine $paths.rtgl1 $logs
     $rtglBuild = Join-Path $paths.rtgl1 ([string]$script:Project.build.rtgl1Build -replace '/', '\')
-    $configure = @('-S', $paths.rtgl1, '-B', $rtglBuild, '-A', 'x64', '-DRG_WITH_SURFACE_WIN32=ON', '-DRG_WITH_AMD_FSR=ON', "-DRG_FFX_SDK_PATH=$(Get-FidelityFXSdk)", '-DRG_WITH_NVIDIA_NRD=ON', "-DRG_NRD_SDK_PATH=$(Get-NrdSdk)", '-DRG_WITH_NVIDIA_DLSS=OFF', '-DRG_WITH_SHADERS=ON', '-DRG_WITH_EDITOR_TESTS=ON', '-DRG_WITH_EXAMPLES=OFF', '-DCMAKE_POLICY_VERSION_MINIMUM=3.5')
+    $configure = @('-S', $paths.rtgl1, '-B', $rtglBuild, '-A', 'x64', '-DRG_WITH_SURFACE_WIN32=ON', '-DRG_WITH_AMD_FSR=ON', "-DRG_FFX_SDK_PATH=$(Get-FidelityFXSdk)", '-DRG_WITH_NVIDIA_NRD=ON', "-DRG_NRD_SDK_PATH=$(Get-NrdSdk)", '-DRG_WITH_NVIDIA_SHARC=ON', "-DRG_SHARC_SDK_PATH=$(Get-SharcSdk)", '-DRG_WITH_NVIDIA_DLSS=OFF', '-DRG_WITH_SHADERS=ON', '-DRG_WITH_EDITOR_TESTS=ON', '-DRG_WITH_EXAMPLES=OFF', '-DCMAKE_POLICY_VERSION_MINIMUM=3.5')
     # These exact dependency revisions are provisioned by the sources command.
     foreach ($dependency in @('fmt', 'nanorange')) {
         $source = Resolve-ProjectPath ([string]$script:Project.build.rtgl1LocalSources.$dependency)

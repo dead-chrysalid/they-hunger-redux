@@ -89,6 +89,13 @@
         "_Bin/Release/NRI.dll"
       ],
       "license": "LICENSE.txt"
+    },
+    "sharc": {
+      "version": "1.6.5.0",
+      "path": "dependencies/SHARC-v1.6.5.0",
+      "gitUrl": "https://github.com/NVIDIA-RTX/SHARC.git",
+      "revision": "0b9f58bbc8c41736042d4da964830a247e424a00",
+      "license": "License.md"
     }
   },
   "requiredArtifacts": {

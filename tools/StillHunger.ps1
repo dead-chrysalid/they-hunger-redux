@@ -965,6 +965,20 @@ function Get-NrdSdk {
     return $root
 }
 
+# NVIDIA SHaRC radiance cache: shader-only SDK, compiled into the renderer's shaders
+function Get-SharcSdk {
+    $dependency = $script:Project.dependencies.sharc
+    $root = Resolve-ProjectPath ([string]$dependency.path)
+    if (-not (Test-Path -LiteralPath (Join-Path $root 'include/SharcCommon.h') -PathType Leaf)) {
+        throw "NVIDIA SHaRC $($dependency.version) is missing under $root. Run: git clone --branch v$($dependency.version) $($dependency.gitUrl) `"$root`""
+    }
+    $revision = Invoke-Git $root @('rev-parse', 'HEAD')
+    if ($revision -ne [string]$dependency.revision) {
+        throw "NVIDIA SHaRC at $root is at $revision, expected $($dependency.revision) (v$($dependency.version))."
+    }
+    return $root
+}
+
 function Get-NrdRuntimeFiles {
     $dependency = $script:Project.dependencies.nrd
     $root = Get-NrdSdk
@@ -972,6 +986,8 @@ function Get-NrdRuntimeFiles {
         [pscustomobject]@{ source = Join-Path $root $relative; relative = "rt_bin/$(Split-Path -Leaf $relative)" }
     }
     [pscustomobject]@{ source = Join-Path $root ([string]$dependency.license); relative = 'licenses/NVIDIA-RTX-SDK.txt' }
+    $sharc = $script:Project.dependencies.sharc
+    [pscustomobject]@{ source = Join-Path (Get-SharcSdk) ([string]$sharc.license); relative = 'licenses/NVIDIA-SHaRC.md' }
 }
 
 function Install-RendererRuntime {
@@ -1026,6 +1042,8 @@ function Invoke-BuildSet {
         "-DRG_FFX_SDK_PATH=$(Get-FidelityFXSdk)",
         '-DRG_WITH_NVIDIA_NRD=ON',
         "-DRG_NRD_SDK_PATH=$(Get-NrdSdk)",
+        '-DRG_WITH_NVIDIA_SHARC=ON',
+        "-DRG_SHARC_SDK_PATH=$(Get-SharcSdk)",
         '-DRG_WITH_SHADERS=ON',
         '-DRG_WITH_EDITOR_TESTS=ON',
         '-DRG_WITH_EXAMPLES=OFF',
