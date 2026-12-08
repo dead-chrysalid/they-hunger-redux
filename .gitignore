@@ -9,3 +9,7 @@
 *.tmp
 *.log
 **/__pycache__/
+
+# benchmark output (large, machine-specific)
+bench/results/
+bench/sheets/

@@ -50,6 +50,8 @@ if (-not $config) { $config = 'default' }
 $lines = [Collections.Generic.List[string]]::new()
 $lines.Add('sv_cheats 1')
 $lines.Add('rt_vsync 0')
+# settings persist in rt.cfg: pin everything a run may toggle, -Set overrides below
+$lines.Add('rt_framegen 0')
 $lines.Add('fps_max 1000')
 $lines.Add('hud_draw 0')
 $lines.Add('crosshair 0')
