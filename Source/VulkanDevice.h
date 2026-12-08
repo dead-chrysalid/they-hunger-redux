@@ -55,6 +55,7 @@
 #include "LightGrid.h"
 #include "FSR.h"
 #include "FrameGeneration.h"
+#include "NrdDenoiser.h"
 #include "FrameState.h"
 #include "PortalList.h"
 #include "RestirBuffers.h"
@@ -210,6 +211,10 @@ private:
     std::shared_ptr< LightManager >              lightManager;
     std::shared_ptr< LightGrid >                 lightGrid;
     std::shared_ptr< Denoiser >                  denoiser;
+    std::shared_ptr< NrdDenoiser >               nrdDenoiser;
+    bool                                         nrdUsedPrevFrame = false;
+    std::vector< std::string >                   enabledInstanceExtensions;
+    std::vector< std::string >                   enabledDeviceExtensions;
     std::shared_ptr< Tonemapping >               tonemapping;
     std::shared_ptr< ImageComposition >          imageComposition;
     std::shared_ptr< Bloom >                     bloom;

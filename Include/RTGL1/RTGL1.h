@@ -618,6 +618,7 @@ typedef enum RgStructureType
     RG_STRUCTURE_TYPE_POSTEFFECTS,
 	RG_STRUCTURE_TYPE_INTERACTION_OUTLINE,
     RG_STRUCTURE_TYPE_FRAME_GENERATION,
+    RG_STRUCTURE_TYPE_DENOISER,
 } RgStructureType;
 
 typedef enum RgSkyType
@@ -976,6 +977,21 @@ typedef struct RgDrawFrameFrameGenerationParams
     // camera cuts); presentation still goes through the frame generation swapchain.
     RgBool32        skipGeneration;
 } RgDrawFrameFrameGenerationParams;
+
+typedef enum RgDenoiser
+{
+    // Built-in SVGF / ASVGF
+    RG_DENOISER_SVGF,
+    // NVIDIA NRD ReLAX (diffuse + specular); falls back to SVGF if unavailable
+    RG_DENOISER_NRD_RELAX,
+} RgDenoiser;
+
+typedef struct RgDrawFrameDenoiserParams
+{
+    RgStructureType sType;
+    void*           pNext;
+    RgDenoiser      denoiser;
+} RgDrawFrameDenoiserParams;
 
 typedef enum RgDrawFrameRayCullFlagBits
 {

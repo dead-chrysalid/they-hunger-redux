@@ -112,6 +112,7 @@ TYPE_UINT16     = 5
 TYPE_FLOAT16    = 6
 TYPE_PACK_11    = 128   # R11G11B10
 TYPE_PACK_E5    = 129   # shared exponent, E5B9G9R9
+TYPE_UNORM10A2  = 130   # R10G10B10A2, normalized
 
 COMPONENT_R     = 0
 COMPONENT_RG    = 1
@@ -149,6 +150,7 @@ VULKAN_IMAGE_FORMATS = {
     # but not enough devices support storage images with such format.
     # So pack/unpack is done manually.
     (TYPE_PACK_E5,  COMPONENT_RGB):    "VK_FORMAT_R32_UINT",
+    (TYPE_UNORM10A2, COMPONENT_RGBA):  "VK_FORMAT_A2B10G10R10_UNORM_PACK32",
 }
 
 GLSL_IMAGE_FORMATS = {
@@ -178,6 +180,7 @@ GLSL_IMAGE_FORMATS = {
 
     (TYPE_PACK_11,  COMPONENT_RGB):    "r11f_g11f_b10f",
     (TYPE_PACK_E5,  COMPONENT_RGB):    "r32ui",
+    (TYPE_UNORM10A2, COMPONENT_RGBA):  "rgb10_a2",
 }
 
 GLSL_IMAGE_2D_TYPE = { 
@@ -190,6 +193,7 @@ GLSL_IMAGE_2D_TYPE = {
     TYPE_FLOAT16    : "image2D",
     TYPE_PACK_11    : "image2D",
     TYPE_PACK_E5    : "uimage2D",
+    TYPE_UNORM10A2  : "image2D",
 }
 
 GLSL_SAMPLER_2D_TYPE = { 
@@ -202,6 +206,7 @@ GLSL_SAMPLER_2D_TYPE = {
     TYPE_FLOAT16    : "sampler2D",
     TYPE_PACK_11    : "sampler2D",
     TYPE_PACK_E5    : "usampler2D",
+    TYPE_UNORM10A2  : "sampler2D",
 }
 
 
@@ -875,6 +880,16 @@ FRAMEBUFFERS = {
     
     "Reservoirs"                        : (TYPE_UINT32,     COMPONENT_RGBA, FRAMEBUF_FLAGS_STORE_PREV),
     "ReservoirsInitial"                 : (TYPE_UINT32,     COMPONENT_RGBA, 0),
+
+    # NVIDIA NRD (ReLAX) inputs / outputs, in regular (not checkerboarded) pixel space
+    "IndirHitDist"                      : (TYPE_FLOAT16,    COMPONENT_R,    0),
+    "NrdViewZ"                          : (TYPE_FLOAT32,    COMPONENT_R,    0),
+    "NrdMotion"                         : (TYPE_FLOAT16,    COMPONENT_RG,   0),
+    "NrdNormalRoughness"                : (TYPE_UNORM10A2,  COMPONENT_RGBA, 0),
+    "NrdDiffIn"                         : (TYPE_FLOAT16,    COMPONENT_RGBA, 0),
+    "NrdSpecIn"                         : (TYPE_FLOAT16,    COMPONENT_RGBA, 0),
+    "NrdDiffOut"                        : (TYPE_FLOAT16,    COMPONENT_RGBA, 0),
+    "NrdSpecOut"                        : (TYPE_FLOAT16,    COMPONENT_RGBA, 0),
 }
 
 if GRADIENT_ESTIMATION_ENABLED:

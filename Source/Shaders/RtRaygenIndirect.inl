@@ -430,6 +430,10 @@ void main()
 
     {
         imageStoreUnfilteredIndir( pix, diffuse );
+        // for NRD: distance to the secondary hit (0 if no sample contributes)
+        imageStore( framebufIndirHitDist,
+                    pix,
+                    vec4( getLuminance( diffuse ) > 0.0 ? length( surfToHitPoint ) : 0.0 ) );
     }
 }
 #endif // RT_RAYGEN_INDIRECT_FINAL

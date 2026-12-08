@@ -96,6 +96,7 @@ set(Sources
     "Source/FSR.cpp"
     "Source/FfxApi.cpp"
     "Source/FrameGeneration.cpp"
+    "Source/NrdDenoiser.cpp"
     "Source/Benchmark.cpp"
     "Source/Stb/stb_image.cpp"
     "Source/Stb/stb_image_write.cpp"
@@ -151,6 +152,8 @@ option(RG_WITH_NVIDIA_DLSS      "Build RTGL1 with Nvidia DLSS"              OFF)
 option(RG_WITH_IMGUI            "Build RTGL1 with ImGui debug windows"      ON)
 option(RG_WITH_AMD_FSR          "Build RTGL1 with AMD FidelityFX SDK upscaling (FSR 4 / 3.1)" ON)
 set(RG_FFX_SDK_PATH "$ENV{FFX_SDK_PATH}" CACHE PATH "Root of the AMD FidelityFX SDK v2.x")
+option(RG_WITH_NVIDIA_NRD       "Use NVIDIA NRD (ReLAX) denoiser"           OFF)
+set(RG_NRD_SDK_PATH "$ENV{NRD_SDK_PATH}" CACHE PATH "Root of an NRD v4.x checkout built with NRD_STATIC_LIBRARY=ON, NRD_NRI=ON (NRI as DLL)")
 
 option(RG_WITH_EXAMPLES         "Build with examples executable"            ON)
 option(RG_WITH_SHADERS          "Compile shaders during build"              ON)
@@ -278,6 +281,26 @@ if (RG_WITH_AMD_FSR)
         "${RG_FFX_SDK_PATH}/Kits/FidelityFX/api/include"
         "${RG_FFX_SDK_PATH}/Kits/FidelityFX/upscalers/include"
         "${RG_FFX_SDK_PATH}/Kits/FidelityFX/framegeneration/include")
+endif()
+
+# NVIDIA NRD (static NRD with embedded SPIR-V, NRI.dll)
+if (RG_WITH_NVIDIA_NRD)
+    set(RG_NRI_PATH "${RG_NRD_SDK_PATH}/_Build/_deps/nri-src")
+    if (NOT EXISTS "${RG_NRD_SDK_PATH}/Integration/NRDIntegration.hpp" OR NOT EXISTS "${RG_NRI_PATH}/Include/NRI.h")
+        message(FATAL_ERROR "RG_NRD_SDK_PATH must point to a built NRD v4.x checkout (got '${RG_NRD_SDK_PATH}')")
+    endif()
+    message(STATUS "RG_WITH_NVIDIA_NRD enabled, SDK: ${RG_NRD_SDK_PATH}")
+    add_definitions(-DRG_USE_NVIDIA_NRD)
+    target_include_directories(RayTracedGL1 PRIVATE
+        "${RG_NRD_SDK_PATH}/Include"
+        "${RG_NRD_SDK_PATH}/Integration"
+        "${RG_NRI_PATH}/Include")
+    # NRD is static; NRI is a DLL (NRI.dll next to RayTracedGL1.dll), since it embeds its own VMA
+    target_compile_definitions(RayTracedGL1 PRIVATE NRD_STATIC_LIBRARY=1)
+    target_link_libraries(RayTracedGL1 PRIVATE
+        "${RG_NRD_SDK_PATH}/_Bin/Release/NRD.lib"
+        "${RG_NRD_SDK_PATH}/_Build/_deps/shadermake-build/Release/ShaderMakeBlob.lib"
+        "${RG_NRD_SDK_PATH}/_Bin/Release/NRI.lib")
 endif()
 
 # Debug windows - ImGui

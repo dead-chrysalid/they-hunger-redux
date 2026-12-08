@@ -600,7 +600,29 @@ void RTGL1::VulkanDevice::Render( VkCommandBuffer cmd, const RgDrawFrameInfo& dr
         pathTracer->TraceVolumetric( params );
 
         pathTracer->CalculateGradientsSamples( params );
-        denoiser->Denoise( cmd, frameIndex, uniform );
+        const bool useNrd =
+            AccessParams< RgDrawFrameDenoiserParams >( drawInfo ).denoiser == RG_DENOISER_NRD_RELAX &&
+            nrdDenoiser->IsAvailable();
+        if( useNrd )
+        {
+            nrdDenoiser->Denoise(
+                cmd,
+                frameIndex,
+                uniform,
+                renderResolution.GetResolutionState(),
+                NrdDenoiser::DenoiseInfo{
+                    // NRD history is stale if SVGF ran in between
+                    .resetHistory = !nrdUsedPrevFrame ||
+                                    !!AccessParams< RgDrawFrameRenderResolutionParams >( drawInfo )
+                                          .resetUpscalerHistory,
+                    .timeDeltaMs = float( std::max( currentFrameTime - previousFrameTime, 0.0 ) * 1000.0 ),
+                } );
+        }
+        if( !useNrd || !nrdDenoiser->IsAvailable() )
+        {
+            denoiser->Denoise( cmd, frameIndex, uniform );
+        }
+        nrdUsedPrevFrame = useNrd && nrdDenoiser->IsAvailable();
         volumetric->ProcessScattering(
             cmd, frameIndex, *uniform, *blueNoise, *framebuffers, volumetricMaxHistoryLen );
         tonemapping->CalculateExposure( cmd, frameIndex, uniform );

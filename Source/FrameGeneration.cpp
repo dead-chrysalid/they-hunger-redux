@@ -139,7 +139,7 @@ VkResult RTGL1::FrameGeneration::CreateProxySwapchain( const VkSwapchainCreateIn
     ffxReturnCode_t r = api->CreateContext( &swapchainContext, &desc.header, nullptr );
     if( r != FFX_API_RETURN_OK || !swapchainContext )
     {
-        debug::Error( "Frame generation: proxy swapchain creation failed, code={}", r );
+        debug::Warning( "Frame generation: proxy swapchain creation failed, code={}", r );
         swapchainContext = nullptr;
         return VK_ERROR_INITIALIZATION_FAILED;
     }
@@ -150,7 +150,7 @@ VkResult RTGL1::FrameGeneration::CreateProxySwapchain( const VkSwapchainCreateIn
         !fn->table.pOutAcquireNextImageKHR || !fn->table.pOutGetSwapchainImagesKHR ||
         !fn->table.pOutCreateSwapchainFFXAPI || !fn->table.pOutDestroySwapchainFFXAPI )
     {
-        debug::Error( "Frame generation: can't query swapchain replacement functions, code={}", r );
+        debug::Warning( "Frame generation: can't query swapchain replacement functions, code={}", r );
         api->DestroyContext( &swapchainContext, nullptr );
         swapchainContext = nullptr;
         return VK_ERROR_INITIALIZATION_FAILED;
@@ -253,7 +253,7 @@ void RTGL1::FrameGeneration::OnSwapchainCreate( const Swapchain* pSwapchain )
     ffxReturnCode_t r = api->CreateContext( &fgContext, &createDesc.header, nullptr );
     if( r != FFX_API_RETURN_OK || !fgContext )
     {
-        debug::Error( "Frame generation: context creation failed, code={}", r );
+        debug::Warning( "Frame generation: context creation failed, code={}", r );
         fgContext = nullptr;
         return;
     }
@@ -440,7 +440,7 @@ void RTGL1::FrameGeneration::Prepare( VkCommandBuffer                        cmd
     ffxReturnCode_t r = api->Configure( &fgContext, &cfg.header );
     if( r != FFX_API_RETURN_OK )
     {
-        debug::Error( "Frame generation: configure failed, code={}", r );
+        debug::Warning( "Frame generation: configure failed, code={}", r );
         return;
     }
 
@@ -508,7 +508,7 @@ void RTGL1::FrameGeneration::Prepare( VkCommandBuffer                        cmd
     barrier( false );
     if( r != FFX_API_RETURN_OK )
     {
-        debug::Error( "Frame generation: prepare failed, code={}", r );
+        debug::Warning( "Frame generation: prepare failed, code={}", r );
     }
 
     frameID++;

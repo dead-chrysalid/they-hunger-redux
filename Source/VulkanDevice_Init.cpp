@@ -445,6 +445,21 @@ RTGL1::VulkanDevice::VulkanDevice( const RgInstanceCreateInfo* info )
         *shaderManager,
         *uniform );
 
+    nrdDenoiser = std::make_shared< NrdDenoiser >(
+        NrdDenoiser::VulkanContext{
+            .instance           = instance,
+            .physicalDevice     = physDevice->Get(),
+            .device             = device,
+            .graphicsFamily     = queues->GetIndexGraphics(),
+            .computeFamily      = queues->GetIndexCompute(),
+            .apiMinorVersion    = 2, // see CreateInstance: VK_API_VERSION_1_2
+            .instanceExtensions = enabledInstanceExtensions,
+            .deviceExtensions   = enabledDeviceExtensions,
+        },
+        framebuffers,
+        *shaderManager,
+        *uniform );
+
     effectWipe = std::make_shared< EffectWipe >(
         device, 
         framebuffers, 
@@ -475,6 +490,7 @@ RTGL1::VulkanDevice::VulkanDevice( const RgInstanceCreateInfo* info )
 
 
     shaderManager->Subscribe( denoiser );
+    shaderManager->Subscribe( nrdDenoiser );
     shaderManager->Subscribe( imageComposition );
     shaderManager->Subscribe( rasterizer );
     shaderManager->Subscribe( volumetric );
@@ -502,6 +518,7 @@ RTGL1::VulkanDevice::VulkanDevice( const RgInstanceCreateInfo* info )
     framebuffers->Subscribe( rasterizer );
     framebuffers->Subscribe( decalManager );
     framebuffers->Subscribe( amdFsr );
+    framebuffers->Subscribe( nrdDenoiser );
     framebuffers->Subscribe( restirBuffers );
 
     if( observer )
@@ -551,6 +568,7 @@ RTGL1::VulkanDevice::~VulkanDevice()
     effectCrtDemodulateEncode.reset();
     effectCrtDecode.reset();
     denoiser.reset();
+    nrdDenoiser.reset();
     uniform.reset();
     scene.reset();
     sceneImportExport.reset();
@@ -734,6 +752,7 @@ void RTGL1::VulkanDevice::CreateInstance( const RgInstanceCreateInfo& info )
 
     VkResult r = vkCreateInstance( &instanceInfo, nullptr, &instance );
     VK_CHECKERROR( r );
+    enabledInstanceExtensions.assign( extensions.begin(), extensions.end() );
 
 
     if( libconfig.vulkanValidation )
@@ -897,6 +916,17 @@ void RTGL1::VulkanDevice::CreateDevice()
         VK_KHR_SHADER_FLOAT16_INT8_EXTENSION_NAME,
     };
 
+    // optional: NRD (through NRI) pushes its static samplers with push descriptors
+    for( const char* n : { VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME } )
+    {
+        if( std::ranges::any_of( supportedDeviceExtensions, [ n ]( const VkExtensionProperties& ext ) {
+                return std::strcmp( ext.extensionName, n ) == 0;
+            } ) )
+        {
+            deviceExtensions.push_back( n );
+        }
+    }
+
     for( const char* n : DLSS::GetDlssVulkanDeviceExtensions() )
     {
         const bool isSupported = std::any_of( supportedDeviceExtensions.cbegin(),
@@ -927,6 +957,7 @@ void RTGL1::VulkanDevice::CreateDevice()
 
     VkResult r = vkCreateDevice( physDevice->Get(), &deviceCreateInfo, nullptr, &device );
     VK_CHECKERROR( r );
+    enabledDeviceExtensions.assign( deviceExtensions.begin(), deviceExtensions.end() );
 
     InitDeviceExtensionFunctions( device );
 

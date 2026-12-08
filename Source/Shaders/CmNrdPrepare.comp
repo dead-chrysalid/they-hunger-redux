@@ -1,0 +1,135 @@
+// Copyright (c) 2026 They Hunger Redux contributors
+//
+// Permission is hereby granted, free of charge, to any person obtaining a copy
+// of this software and associated documentation files (the "Software"), to deal
+// in the Software without restriction, including without limitation the rights
+// to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+// copies of the Software, and to permit persons to whom the Software is
+// furnished to do so, subject to the following conditions:
+//
+// The above copyright notice and this permission notice shall be included in all
+// copies or substantial portions of the Software.
+//
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+// LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+// OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+// SOFTWARE.
+
+// Converts the path tracer output into NVIDIA NRD (ReLAX) inputs.
+//
+// The path tracer stores per-pixel data in a checkerboarded layout (even / odd
+// pixels in the left / right half). NRD reconstructs positions from pixel
+// coordinates, so its inputs are written in regular screen space instead.
+
+#version 460
+
+#define DESC_SET_FRAMEBUFFERS 0
+#define DESC_SET_GLOBAL_UNIFORM 1
+#include "ShaderCommonGLSLFunc.h"
+
+layout( local_size_x = COMPUTE_SVGF_TEMPORAL_GROUP_SIZE_X,
+        local_size_y = COMPUTE_SVGF_TEMPORAL_GROUP_SIZE_X,
+        local_size_z = 1 ) in;
+
+// must match CommonSettings::denoisingRange on the CPU side
+#define NRD_DENOISING_RANGE ( MAX_RAY_LENGTH )
+#define NRD_FP16_MAX        65504.0
+
+// NRD.hlsli: _NRD_EncodeNormalRoughness101010 (NormalEncoding::R10_G10_B10_A2_UNORM,
+// RoughnessEncoding::LINEAR)
+vec4 nrdPackNormalAndRoughness( vec3 n, float roughness )
+{
+    n /= abs( n.x ) + abs( n.y ) + abs( n.z );
+
+    vec3 r;
+    r.y = n.y * 0.5 + 0.5;
+    r.x = n.x * 0.5 + r.y;
+    r.y -= n.x * 0.5;
+
+    roughness = max( roughness, 1.5 / 512.0 );
+    float s   = n.z < 0 ? -roughness : roughness;
+    r.z       = s * 0.5 + 0.5;
+
+    return vec4( r, 0.0 ); // material ID = 0
+}
+
+vec4 nrdPackRadianceAndHitDist( vec3 radiance, float hitDist )
+{
+    if( any( isnan( radiance ) ) || any( isinf( radiance ) ) )
+    {
+        radiance = vec3( 0.0 );
+    }
+    if( isnan( hitDist ) || isinf( hitDist ) )
+    {
+        hitDist = 0.0;
+    }
+    return vec4( clamp( radiance, vec3( 0.0 ), vec3( NRD_FP16_MAX ) ),
+                 clamp( hitDist, 0.0, NRD_FP16_MAX ) );
+}
+
+// cosine between the camera ray through the pixel and the view axis
+float getViewAxisCos( const ivec2 regularPix )
+{
+    const vec2 uv  = ( vec2( regularPix ) + 0.5 ) /
+                    vec2( globalUniform.renderWidth, globalUniform.renderHeight );
+    const vec4 ndc = vec4( uv * 2.0 - 1.0, 1.0, 1.0 );
+
+    vec4 dir = globalUniform.invProjection * ndc;
+    return abs( normalize( dir.xyz / dir.w ).z );
+}
+
+void main()
+{
+    const ivec2 pix = ivec2( gl_GlobalInvocationID.x, gl_GlobalInvocationID.y );
+    if( pix.x >= uint( globalUniform.renderWidth ) || pix.y >= uint( globalUniform.renderHeight ) )
+    {
+        return;
+    }
+
+    // data of the surface visible in the regular pixel
+    const ivec2 chPix = getCheckerboardPix( pix );
+
+    if( isSkyPix( chPix ) )
+    {
+        // beyond the denoising range: ignored by NRD
+        imageStore( framebufNrdViewZ, pix, vec4( -NRD_DENOISING_RANGE * 2.0 ) );
+        imageStore( framebufNrdMotion, pix, vec4( texelFetch( framebufMotion_Sampler, chPix, 0 ).rg, 0, 0 ) );
+        imageStore( framebufNrdNormalRoughness, pix, nrdPackNormalAndRoughness( vec3( 0, 0, 1 ), 1.0 ) );
+        imageStore( framebufNrdDiffIn, pix, vec4( 0.0 ) );
+        imageStore( framebufNrdSpecIn, pix, vec4( 0.0 ) );
+        return;
+    }
+
+    const float pathLength = texelFetch( framebufDepthWorld_Sampler, chPix, 0 ).r;
+    const vec2  motion     = texelFetch( framebufMotion_Sampler, chPix, 0 ).rg;
+    const vec3  normal     = texelFetchNormal( chPix );
+    const float roughness  = texelFetch( framebufMetallicRoughness_Sampler, chPix, 0 ).g;
+
+    // reflections / refractions are unfolded along the camera ray, so their
+    // virtual position is at 'pathLength' along it; the view looks along -Z
+    const float viewZ = -pathLength * getViewAxisCos( pix );
+
+    const vec3  direct      = texelFetchUnfilteredDirect( chPix );
+    const vec3  indirect    = texelFetchUnfilteredIndir( chPix );
+    const vec3  specular    = texelFetchUnfilteredSpecular( chPix );
+    const float specHitDist = texelFetch( framebufViewDirection_Sampler, chPix, 0 ).w;
+    const float indHitDist  = texelFetch( framebufIndirHitDist_Sampler, chPix, 0 ).r;
+
+    // as in SVGF composition: rough specular is replaced with indirect diffuse;
+    // the blend is linear, so it's applied before denoising
+    const float toIndir = smoothstep( FAKE_ROUGH_SPECULAR_THRESHOLD,
+                                      FAKE_ROUGH_SPECULAR_THRESHOLD + FAKE_ROUGH_SPECULAR_LENGTH,
+                                      roughness );
+
+    imageStore( framebufNrdViewZ, pix, vec4( viewZ ) );
+    imageStore( framebufNrdMotion, pix, vec4( motion, 0, 0 ) );
+    imageStore( framebufNrdNormalRoughness, pix, nrdPackNormalAndRoughness( normal, roughness ) );
+    imageStore( framebufNrdDiffIn, pix, nrdPackRadianceAndHitDist( direct + indirect, indHitDist ) );
+    imageStore( framebufNrdSpecIn,
+                pix,
+                nrdPackRadianceAndHitDist( mix( specular, indirect, toIndir ),
+                                           mix( specHitDist, indHitDist, toIndir ) ) );
+}
