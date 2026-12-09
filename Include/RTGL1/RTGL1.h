@@ -327,6 +327,9 @@ typedef enum RgMeshPrimitiveFlagBits
 	// Populate a non-world raster depth target without touching its color. Used
 	// to let separately composited effects occlude against ray-traced geometry.
 	RG_MESH_PRIMITIVE_RASTER_DEPTH_ONLY              = 16777216,
+	// Non-static: compute edge bevel data for the primitive (cached by content); for hard-edged
+	// geometry such as brush entities. Static scenes always get it.
+	RG_MESH_PRIMITIVE_BEVEL_EDGES                   = 33554432,
 } RgMeshPrimitiveFlagBits;
 typedef uint32_t RgMeshPrimitiveFlags;
 

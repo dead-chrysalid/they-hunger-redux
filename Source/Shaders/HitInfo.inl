@@ -120,41 +120,45 @@ vec3 retroTexelNormal( const ShTriangle tr, const vec3 n, const vec2 uv, const v
 #if defined( HITINFO_INL_PRIM )
 // Rounded edges: within globalUniform.retroBevelRadius of a crease, the normal turns toward
 // the neighbor face, reaching the halfway normal at the edge itself.
-vec3 applyEdgeBevel( const ShTriangle tr, const vec3 n, const vec3 bary, out float cavity )
+vec3 applyEdgeBevel( const ShTriangle tr, const vec3 n, const vec3 P, out float cavity )
 {
     cavity        = 1.0;
-    const float R = globalUniform.retroBevelRadius;
+    const float R = min( globalUniform.retroBevelRadius, 12.0 );
     if( R <= 0.0 || tr.bevelFlags == 0 )
     {
         return n;
     }
-    const vec3  edges[ 3 ] = { tr.positions[ 2 ] - tr.positions[ 1 ],
-                               tr.positions[ 0 ] - tr.positions[ 2 ],
-                               tr.positions[ 1 ] - tr.positions[ 0 ] };
-    const float area2      = length( cross( edges[ 2 ], -edges[ 1 ] ) );
+    const vec3 e1 = tr.positions[ 1 ] - tr.positions[ 0 ];
+    const vec3 e2 = tr.positions[ 2 ] - tr.positions[ 0 ];
 
     vec3 result = n;
-    for( int k = 0; k < 3; k++ )
+    for( int k = 0; k < 2; k++ )
     {
         if( ( tr.bevelFlags & ( 1u << k ) ) == 0 )
         {
             continue;
         }
-        const float d = bary[ k ] * area2 / max( length( edges[ k ] ), 0.0001 );
-        const bool  isConvex = ( tr.bevelFlags & ( 1u << ( 3 + k ) ) ) != 0;
+        const vec4  sg  = tr.bevelSegments[ k ];
+        if( any( isnan( sg ) ) || any( isinf( sg ) ) )
         {
-            // cavity: twice the bevel width, smooth falloff
+            continue;
+        }
+        const vec3  A   = tr.positions[ 0 ] + sg.x * e1 + sg.y * e2;
+        const vec3  B   = tr.positions[ 0 ] + sg.z * e1 + sg.w * e2;
+        const vec3  AB  = B - A;
+        const float u   = clamp( dot( P - A, AB ) / max( dot( AB, AB ), 0.0001 ), 0.0, 1.0 );
+        const float d   = length( P - ( A + u * AB ) );
+        const bool  convex = ( tr.bevelFlags & ( 1u << ( 2 + k ) ) ) != 0;
+        {
             const float c = 1.0 - smoothstep( 0.0, 2.0 * R, d );
-            cavity *= isConvex ? ( 1.0 + 0.5 * globalUniform.retroCavity * c )
-                               : ( 1.0 - globalUniform.retroCavity * c );
+            cavity *= convex ? ( 1.0 + 0.5 * globalUniform.retroCavity * c )
+                             : ( 1.0 - globalUniform.retroCavity * c );
         }
         if( d < R )
         {
-            const float t        = 1.0 - d / R;
-            const bool  convex   = ( tr.bevelFlags & ( 1u << ( 3 + k ) ) ) != 0;
-            const vec3  halfway  = safeNormalize( n + tr.bevelNormals[ k ] );
-            // concave fillets are kept subtler than convex bevels
-            const float amount   = t * t * ( convex ? 1.0 : 0.5 );
+            const float t       = 1.0 - d / R;
+            const vec3  halfway = safeNormalize( n + tr.bevelNormals[ k ] );
+            const float amount  = t * t * ( convex ? 1.0 : 0.5 );
             result = safeNormalize( result + ( halfway - n ) * amount );
         }
     }
@@ -826,7 +830,7 @@ ShHitInfo getHitInfoBounce(
             ( detailK > 0.0 && tr.detailNormalTexture != MATERIAL_NO_TEXTURE );
 
         float      cavity;
-        const vec3 bevelNormal = applyEdgeBevel( tr, geomNormal, baryCoords, cavity );
+        const vec3 bevelNormal = applyEdgeBevel( tr, geomNormal, h.hitPosition, cavity );
         h.normal               = bevelNormal;
         h.albedo *= cavity;
 
@@ -848,6 +852,24 @@ ShHitInfo getHitInfoBounce(
         else if( ( globalUniform.retroFlags & RETRO_FLAG_ALBEDO_ONLY ) != 0 )
         {
             h.normal = retroTexelNormal( tr, bevelNormal, texCoords[ 0 ], dTdx[ 0 ], dTdy[ 0 ], h.albedo );
+        }
+        if( ( globalUniform.debugShowFlags & 2048u ) != 0 )
+        {
+            // debug: which crease slots a triangle has (with the normals view, 1024)
+            float dmin = 1000.0;
+            for( int k = 0; k < 2; k++ )
+            {
+                if( ( tr.bevelFlags & ( 1u << k ) ) == 0 ) continue;
+                const vec3 e1 = tr.positions[ 1 ] - tr.positions[ 0 ];
+                const vec3 e2 = tr.positions[ 2 ] - tr.positions[ 0 ];
+                const vec4 sg = tr.bevelSegments[ k ];
+                const vec3 A  = tr.positions[ 0 ] + sg.x * e1 + sg.y * e2;
+                const vec3 B  = tr.positions[ 0 ] + sg.z * e1 + sg.w * e2;
+                const vec3 AB = B - A;
+                const float u = clamp( dot( h.hitPosition - A, AB ) / max( dot( AB, AB ), 0.0001 ), 0.0, 1.0 );
+                dmin = min( dmin, length( h.hitPosition - ( A + u * AB ) ) );
+            }
+            h.normal = normalize( vec3( clamp( 1.0 - dmin / 32.0, 0.0, 1.0 ) * 2.0 - 1.0, tr.bevelFlags != 0 ? 1.0 : -1.0, 0.3 ) );
         }
     }
     #endif

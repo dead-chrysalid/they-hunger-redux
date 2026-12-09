@@ -483,13 +483,21 @@ void main()
     // direct and indirect diffuse; noisy per frame, denoised together with them
     if( globalUniform.aoStrength > 0.0 )
     {
-        float      aoPdf;
-        const vec2 u   = rnd16_2( getRandomSeed( pix, globalUniform.frameId ), RANDOM_SALT_RESAMPLE_INDIRECT_BASE + 97 );
-        const vec3 dir = sampleLambertian( surf.normal, u.x, u.y, aoPdf );
+        // two rays, their occlusion multiplies: an open 90 degree corner darkens by ~75% at full strength
+        float      occl  = 1.0;
         const vec3 start = surf.position + surf.normal * 0.02;
-        if( traceShadowRay( surf.instCustomIndex, start, start + dir * globalUniform.aoRadius, true ) )
+        for( uint r = 0; r < 2; r++ )
         {
-            const float occl = 1.0 - globalUniform.aoStrength;
+            float      aoPdf;
+            const vec2 u   = rnd16_2( getRandomSeed( pix, globalUniform.frameId ), RANDOM_SALT_RESAMPLE_INDIRECT_BASE + 97 + r * 2 );
+            const vec3 dir = sampleLambertian( surf.normal, u.x, u.y, aoPdf );
+            if( traceShadowRay( surf.instCustomIndex, start, start + dir * globalUniform.aoRadius, true ) )
+            {
+                occl *= 1.0 - globalUniform.aoStrength;
+            }
+        }
+        if( occl < 1.0 )
+        {
             diffuse *= occl;
             imageStoreUnfilteredDirect( pix, texelFetchUnfilteredDirect( pix ) * occl );
         }

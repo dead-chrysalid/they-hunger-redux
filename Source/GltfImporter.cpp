@@ -20,7 +20,10 @@
 
 #include "GltfImporter.h"
 
+#include <array>
 #include <unordered_map>
+#include <algorithm>
+#include <cstring>
 
 #include "Const.h"
 #include "LiveEditorLogic.h"
@@ -403,8 +406,17 @@ namespace
     // tris: world-space triangles of the whole scene; returns per corner packed data (world normals).
     // Edges are paired when they lie on the same line and overlap, found through a uniform grid,
     // so edges split by T-junctions still find their neighbor.
-    std::vector< uint32_t > ComputeBevelEdges( const std::vector< BevelTri >& tris )
+    struct Crease
     {
+        RgFloat3D a, b;   // segment, world space
+        RgFloat3D nA;     // face the segment bounds
+        RgFloat3D nB;     // neighbor face
+        bool      convex;
+    };
+
+    std::vector< Crease > FindCreases( const std::vector< BevelTri >& tris )
+    {
+        std::vector< Crease > creases;
         using namespace RTGL1::Utils;
         auto sub = []( const RgFloat3D& a, const RgFloat3D& b ) {
             return RgFloat3D{ a.data[ 0 ] - b.data[ 0 ], a.data[ 1 ] - b.data[ 1 ], a.data[ 2 ] - b.data[ 2 ] };
@@ -484,7 +496,6 @@ namespace
             }
         }
 
-        std::vector< uint32_t > result( tris.size() * 3, 0 );
         std::vector< uint32_t > stamp( edges.size(), UINT32_MAX );
         const float             cosCrease = std::cos( DegToRad( 30.0f ) );
 
@@ -569,7 +580,240 @@ namespace
                 };
                 // the neighbor bends away from this face's front side
                 const bool convex = dot( sub( center, e.a ), te.n ) < 0.0f;
-                result[ e.tri * 3 + e.corner ] = PackBevelNormal( to.n, convex );
+                creases.push_back( Crease{ e.a,
+                                           { e.a.data[ 0 ] + e.dir.data[ 0 ] * e.len,
+                                             e.a.data[ 1 ] + e.dir.data[ 1 ] * e.len,
+                                             e.a.data[ 2 ] + e.dir.data[ 2 ] * e.len },
+                                           te.n,
+                                           to.n,
+                                           convex } );
+            }
+        }
+        return creases;
+    }
+
+    uint16_t FloatToHalf( float f )
+    {
+        uint32_t x;
+        std::memcpy( &x, &f, 4 );
+        const uint32_t sign = ( x >> 16 ) & 0x8000u;
+        int32_t        e    = int32_t( ( x >> 23 ) & 0xFF ) - 127 + 15;
+        uint32_t       m    = x & 0x7FFFFFu;
+        if( e <= 0 )
+        {
+            return uint16_t( sign );
+        }
+        if( e >= 31 )
+        {
+            return uint16_t( sign | 0x7BFFu );
+        }
+        return uint16_t( sign | ( uint32_t( e ) << 10 ) | ( ( m + 0x1000u ) >> 13 ) );
+    }
+
+    // Up to BEVEL_SLOTS crease segments per triangle: those of the triangle's own face plane that
+    // come within BEVEL_MAX_RADIUS of it. Endpoints are stored in the triangle's (e1, e2) basis,
+    // so they survive any affine node transform. Per slot: packed neighbor normal (world), and
+    // two half2 endpoints.
+    constexpr int   BEVEL_SLOTS      = 2;
+    constexpr float BEVEL_MAX_RADIUS = 24.0f;
+
+    std::vector< std::array< uint32_t, 3 * BEVEL_SLOTS > > ComputeBevelSlots( const std::vector< BevelTri >& tris )
+    {
+        auto sub = []( const RgFloat3D& a, const RgFloat3D& b ) {
+            return RgFloat3D{ a.data[ 0 ] - b.data[ 0 ], a.data[ 1 ] - b.data[ 1 ], a.data[ 2 ] - b.data[ 2 ] };
+        };
+        auto dot = []( const RgFloat3D& a, const RgFloat3D& b ) {
+            return a.data[ 0 ] * b.data[ 0 ] + a.data[ 1 ] * b.data[ 1 ] + a.data[ 2 ] * b.data[ 2 ];
+        };
+        auto lerp = []( const RgFloat3D& a, const RgFloat3D& b, float t ) {
+            return RgFloat3D{ a.data[ 0 ] + ( b.data[ 0 ] - a.data[ 0 ] ) * t,
+                              a.data[ 1 ] + ( b.data[ 1 ] - a.data[ 1 ] ) * t,
+                              a.data[ 2 ] + ( b.data[ 2 ] - a.data[ 2 ] ) * t };
+        };
+        // closest distance between segments [p0,p1] and [q0,q1]
+        auto segSeg = [ & ]( const RgFloat3D& p0, const RgFloat3D& p1, const RgFloat3D& q0, const RgFloat3D& q1 ) {
+            const RgFloat3D d1 = sub( p1, p0 ), d2 = sub( q1, q0 ), r = sub( p0, q0 );
+            const float     a = dot( d1, d1 ), e = dot( d2, d2 ), f = dot( d2, r );
+            float           sc = 0, tc = 0;
+            if( a < 1e-8f && e < 1e-8f )
+            {
+                return std::sqrt( dot( r, r ) );
+            }
+            if( a < 1e-8f )
+            {
+                tc = std::clamp( f / e, 0.0f, 1.0f );
+            }
+            else
+            {
+                const float c = dot( d1, r );
+                if( e < 1e-8f )
+                {
+                    sc = std::clamp( -c / a, 0.0f, 1.0f );
+                }
+                else
+                {
+                    const float b     = dot( d1, d2 );
+                    const float denom = a * e - b * b;
+                    sc = denom > 1e-8f ? std::clamp( ( b * f - c * e ) / denom, 0.0f, 1.0f ) : 0.0f;
+                    tc = ( b * sc + f ) / e;
+                    if( tc < 0 )
+                    {
+                        tc = 0;
+                        sc = std::clamp( -c / a, 0.0f, 1.0f );
+                    }
+                    else if( tc > 1 )
+                    {
+                        tc = 1;
+                        sc = std::clamp( ( b - c ) / a, 0.0f, 1.0f );
+                    }
+                }
+            }
+            const RgFloat3D x = sub( lerp( p0, p1, sc ), lerp( q0, q1, tc ) );
+            return std::sqrt( dot( x, x ) );
+        };
+
+        const std::vector< Crease > creases = FindCreases( tris );
+
+        constexpr float cell = 32.0f;
+        auto            key  = []( int x, int y, int z ) {
+            return ( uint64_t( uint32_t( x ) & 0x1FFFFF ) << 42 ) | ( uint64_t( uint32_t( y ) & 0x1FFFFF ) << 21 ) |
+                   uint64_t( uint32_t( z ) & 0x1FFFFF );
+        };
+        std::unordered_map< uint64_t, std::vector< uint32_t > > grid;
+        for( uint32_t ci = 0; ci < creases.size(); ci++ )
+        {
+            const Crease& c = creases[ ci ];
+            int           lo[ 3 ], hi[ 3 ];
+            for( int i = 0; i < 3; i++ )
+            {
+                lo[ i ] = int( std::floor( std::min( c.a.data[ i ], c.b.data[ i ] ) / cell ) );
+                hi[ i ] = int( std::floor( std::max( c.a.data[ i ], c.b.data[ i ] ) / cell ) );
+            }
+            for( int x = lo[ 0 ]; x <= hi[ 0 ]; x++ )
+                for( int y = lo[ 1 ]; y <= hi[ 1 ]; y++ )
+                    for( int z = lo[ 2 ]; z <= hi[ 2 ]; z++ )
+                        grid[ key( x, y, z ) ].push_back( ci );
+        }
+
+        std::vector< std::array< uint32_t, 3 * BEVEL_SLOTS > > result( tris.size() );
+        std::vector< uint32_t >                                stamp( creases.size(), UINT32_MAX );
+
+        for( uint32_t t = 0; t < tris.size(); t++ )
+        {
+            result[ t ].fill( 0 );
+            const BevelTri& T = tris[ t ];
+            if( dot( T.n, T.n ) < 0.5f )
+            {
+                continue;
+            }
+            int lo[ 3 ], hi[ 3 ];
+            for( int i = 0; i < 3; i++ )
+            {
+                const float mn = std::min( { T.p[ 0 ].data[ i ], T.p[ 1 ].data[ i ], T.p[ 2 ].data[ i ] } );
+                const float mx = std::max( { T.p[ 0 ].data[ i ], T.p[ 1 ].data[ i ], T.p[ 2 ].data[ i ] } );
+                lo[ i ] = int( std::floor( ( mn - BEVEL_MAX_RADIUS ) / cell ) );
+                hi[ i ] = int( std::floor( ( mx + BEVEL_MAX_RADIUS ) / cell ) );
+            }
+
+            struct Cand
+            {
+                float    dist;
+                uint32_t ci;
+            };
+            std::vector< Cand > cands;
+            for( int x = lo[ 0 ]; x <= hi[ 0 ]; x++ )
+                for( int y = lo[ 1 ]; y <= hi[ 1 ]; y++ )
+                    for( int z = lo[ 2 ]; z <= hi[ 2 ]; z++ )
+                    {
+                        auto it = grid.find( key( x, y, z ) );
+                        if( it == grid.end() )
+                        {
+                            continue;
+                        }
+                        for( uint32_t ci : it->second )
+                        {
+                            if( stamp[ ci ] == t )
+                            {
+                                continue;
+                            }
+                            stamp[ ci ] = t;
+                            const Crease& c = creases[ ci ];
+                            // a crease of this triangle's face plane
+                            if( dot( c.nA, T.n ) < 0.999f || std::abs( dot( sub( c.a, T.p[ 0 ] ), T.n ) ) > 0.1f )
+                            {
+                                continue;
+                            }
+                            float d = FLT_MAX;
+                            for( int k = 0; k < 3; k++ )
+                            {
+                                d = std::min( d, segSeg( c.a, c.b, T.p[ k ], T.p[ ( k + 1 ) % 3 ] ) );
+                            }
+                            if( d <= BEVEL_MAX_RADIUS )
+                            {
+                                cands.push_back( { d, ci } );
+                            }
+                        }
+                    }
+
+            std::sort( cands.begin(), cands.end(), []( const Cand& x, const Cand& y ) { return x.dist < y.dist; } );
+
+            const RgFloat3D e1 = sub( T.p[ 1 ], T.p[ 0 ] ), e2 = sub( T.p[ 2 ], T.p[ 0 ] );
+            const float     g11 = dot( e1, e1 ), g12 = dot( e1, e2 ), g22 = dot( e2, e2 );
+            const float     det = g11 * g22 - g12 * g12;
+            if( std::abs( det ) < 1e-10f )
+            {
+                continue;
+            }
+            auto toST = [ & ]( const RgFloat3D& p ) {
+                const RgFloat3D d  = sub( p, T.p[ 0 ] );
+                const float     b1 = dot( d, e1 ), b2 = dot( d, e2 );
+                return std::pair{ ( b1 * g22 - b2 * g12 ) / det, ( b2 * g11 - b1 * g12 ) / det };
+            };
+
+            int slot = 0;
+            for( const Cand& cd : cands )
+            {
+                if( slot >= BEVEL_SLOTS )
+                {
+                    break;
+                }
+                const Crease& c   = creases[ cd.ci ];
+                RgFloat3D     dir = sub( c.b, c.a );
+                const float   len = std::sqrt( dot( dir, dir ) );
+                if( len < 0.01f )
+                {
+                    continue;
+                }
+                for( float& v : dir.data )
+                {
+                    v /= len;
+                }
+                // clip the segment to the part near the triangle, keeps the half floats precise
+                float tmin = FLT_MAX, tmax = -FLT_MAX;
+                for( int k = 0; k < 3; k++ )
+                {
+                    const float tp = dot( sub( T.p[ k ], c.a ), dir );
+                    tmin = std::min( tmin, tp );
+                    tmax = std::max( tmax, tp );
+                }
+                tmin = std::max( 0.0f, tmin - BEVEL_MAX_RADIUS );
+                tmax = std::min( len, tmax + BEVEL_MAX_RADIUS );
+                if( tmax <= tmin )
+                {
+                    continue;
+                }
+                const RgFloat3D a = { c.a.data[ 0 ] + dir.data[ 0 ] * tmin, c.a.data[ 1 ] + dir.data[ 1 ] * tmin, c.a.data[ 2 ] + dir.data[ 2 ] * tmin };
+                const RgFloat3D b = { c.a.data[ 0 ] + dir.data[ 0 ] * tmax, c.a.data[ 1 ] + dir.data[ 1 ] * tmax, c.a.data[ 2 ] + dir.data[ 2 ] * tmax };
+                const auto [ sa, ta ] = toST( a );
+                const auto [ sb, tb ] = toST( b );
+                if( std::max( { std::abs( sa ), std::abs( ta ), std::abs( sb ), std::abs( tb ) } ) > 60000.0f )
+                {
+                    continue;
+                }
+                result[ t ][ slot * 3 + 0 ] = PackBevelNormal( c.nB, c.convex );
+                result[ t ][ slot * 3 + 1 ] = uint32_t( FloatToHalf( sa ) ) | ( uint32_t( FloatToHalf( ta ) ) << 16 );
+                result[ t ][ slot * 3 + 2 ] = uint32_t( FloatToHalf( sb ) ) | ( uint32_t( FloatToHalf( tb ) ) << 16 );
+                slot++;
             }
         }
         return result;
@@ -1014,6 +1258,66 @@ namespace
     }
 
 }
+
+// one vertex per triangle corner, carrying the crease slots (see ComputeBevelSlots);
+// creases only between triangles of this primitive, in its local space
+void MakeBevelVertices( const RgPrimitiveVertex*          vertices,
+                        uint32_t                          vertexCount,
+                        const uint32_t*                   indices,
+                        uint32_t                          indexCount,
+                        std::vector< RgPrimitiveVertex >& outVertices,
+                        std::vector< uint32_t >&          outIndices )
+{
+    const uint32_t count = indices ? indexCount : vertexCount;
+    auto           at    = [ & ]( uint32_t c ) { return indices ? indices[ c ] : c; };
+
+    std::vector< BevelTri > tris;
+    tris.reserve( count / 3 );
+    for( uint32_t t = 0; t + 2 < count; t += 3 )
+    {
+        BevelTri b = {};
+        for( int k = 0; k < 3; k++ )
+        {
+            const auto& p = vertices[ at( t + k ) ].position;
+            b.p[ k ]      = { p[ 0 ], p[ 1 ], p[ 2 ] };
+        }
+        const RgFloat3D e1 = { b.p[ 1 ].data[ 0 ] - b.p[ 0 ].data[ 0 ], b.p[ 1 ].data[ 1 ] - b.p[ 0 ].data[ 1 ], b.p[ 1 ].data[ 2 ] - b.p[ 0 ].data[ 2 ] };
+        const RgFloat3D e2 = { b.p[ 2 ].data[ 0 ] - b.p[ 0 ].data[ 0 ], b.p[ 2 ].data[ 1 ] - b.p[ 0 ].data[ 1 ], b.p[ 2 ].data[ 2 ] - b.p[ 0 ].data[ 2 ] };
+        RgFloat3D       n  = { e1.data[ 1 ] * e2.data[ 2 ] - e1.data[ 2 ] * e2.data[ 1 ],
+                               e1.data[ 2 ] * e2.data[ 0 ] - e1.data[ 0 ] * e2.data[ 2 ],
+                               e1.data[ 0 ] * e2.data[ 1 ] - e1.data[ 1 ] * e2.data[ 0 ] };
+        const float     l  = std::sqrt( n.data[ 0 ] * n.data[ 0 ] + n.data[ 1 ] * n.data[ 1 ] + n.data[ 2 ] * n.data[ 2 ] );
+        if( l > 0 )
+        {
+            for( float& c : n.data )
+            {
+                c /= l;
+            }
+        }
+        b.n = n;
+        tris.push_back( b );
+    }
+
+    const auto slots = ComputeBevelSlots( tris );
+
+    outVertices.clear();
+    outIndices.clear();
+    outVertices.reserve( tris.size() * 3 );
+    outIndices.reserve( tris.size() * 3 );
+    for( uint32_t c = 0; c < tris.size() * 3; c++ )
+    {
+        RgPrimitiveVertex v    = vertices[ at( c ) ];
+        const auto&       slot = slots[ c / 3 ];
+        switch( c % 3 )
+        {
+            case 0: v._padding0 = slot[ 1 ]; v._padding2 = slot[ 0 ]; break;
+            case 1: v._padding0 = slot[ 2 ]; v._padding2 = slot[ 3 ]; break;
+            default: v._padding0 = slot[ 4 ]; v._padding2 = slot[ 5 ]; break;
+        }
+        outVertices.push_back( v );
+        outIndices.push_back( c );
+    }
+}
 }
 
 RTGL1::GltfImporter::GltfImporter( const std::filesystem::path& _gltfPath,
@@ -1131,7 +1435,7 @@ void RTGL1::GltfImporter::UploadToScene( VkCommandBuffer           cmd,
     // meshes
     // edge bevels: creases between faces of the whole static scene
     std::unordered_map< const cgltf_primitive*, std::pair< size_t, RgTransform > > bevelOffsets;
-    std::vector< uint32_t >                                                       bevelData;
+    std::vector< std::array< uint32_t, 3 * BEVEL_SLOTS > >                        bevelData;
     {
         std::vector< BevelTri > tris;
         for( cgltf_node* srcNode : std::span( mainNode->children, mainNode->children_count ) )
@@ -1180,7 +1484,15 @@ void RTGL1::GltfImporter::UploadToScene( VkCommandBuffer           cmd,
                 }
             }
         }
-        bevelData = ComputeBevelEdges( tris );
+        bevelData = ComputeBevelSlots( tris );
+        {
+            size_t withSlots = 0;
+            for( const auto& sl : bevelData )
+            {
+                withSlots += ( sl[ 0 ] != 0 ) ? 1 : 0;
+            }
+            debug::Info( "{}: bevels: {} triangles, {} with creases", gltfPath, tris.size(), withSlots );
+        }
         debug::Verbose( "{}: bevel edges computed for {} triangles", gltfPath, tris.size() );
     }
 
@@ -1322,8 +1634,25 @@ void RTGL1::GltfImporter::UploadToScene( VkCommandBuffer           cmd,
                 unindexed.reserve( indices.size() );
                 for( size_t c = 0; c < indices.size(); c++ )
                 {
-                    RgPrimitiveVertex v = vertices[ indices[ c ] ];
-                    v._padding2         = BevelToLocal( bevelData[ offset * 3 + c ], tr );
+                    RgPrimitiveVertex v    = vertices[ indices[ c ] ];
+                    const auto&       slot = bevelData[ offset + c / 3 ];
+                    // slot layout over the 3 corners (see VertexData.inl makeTriangle):
+                    // a: pos.w = s0.p0, pad = s0.n;  b: pos.w = s0.p1, pad = s1.n;  c: pos.w = s1.p0, pad = s1.p1
+                    switch( c % 3 )
+                    {
+                        case 0:
+                            v._padding0 = slot[ 1 ];
+                            v._padding2 = BevelToLocal( slot[ 0 ], tr );
+                            break;
+                        case 1:
+                            v._padding0 = slot[ 2 ];
+                            v._padding2 = BevelToLocal( slot[ 3 ], tr );
+                            break;
+                        default:
+                            v._padding0 = slot[ 4 ];
+                            v._padding2 = slot[ 5 ];
+                            break;
+                    }
                     unindexed.push_back( v );
                 }
                 vertices = std::move( unindexed );
@@ -1334,6 +1663,7 @@ void RTGL1::GltfImporter::UploadToScene( VkCommandBuffer           cmd,
                 dstPrim.pVertices   = vertices.data();
                 dstPrim.vertexCount = uint32_t( vertices.size() );
                 dstPrim.pIndices    = indices.data();
+                dstPrim.flags |= RG_MESH_PRIMITIVE_BEVEL_EDGES;
             }
 
             if( primitiveExtra.isGlass )

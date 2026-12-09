@@ -28,6 +28,7 @@
 
 #include "Generated/ShaderCommonC.h"
 
+#include <cstring>
 #include <numeric>
 
 RTGL1::Scene::Scene( VkDevice                                _device,
@@ -138,8 +139,84 @@ RTGL1::UploadResult RTGL1::Scene::UploadPrimitive( uint32_t                   fr
         return UploadResult::Fail;
     }
 
+    // edge bevels for dynamic hard-edged geometry: computed once per distinct content
+    RgMeshPrimitiveInfo bevelPrim;
+    const RgMeshPrimitiveInfo* toUpload = &primitive;
+    if( !isStatic && ( primitive.flags & RG_MESH_PRIMITIVE_BEVEL_EDGES ) && primitive.vertexCount > 0 &&
+        primitive.vertexCount < 65536 )
+    {
+        uint64_t h   = 1469598103934665603ull;
+        auto     mix = [ &h ]( const void* data, size_t size ) {
+            const auto* b = static_cast< const uint8_t* >( data );
+            for( size_t i = 0; i < size; i++ )
+            {
+                h = ( h ^ b[ i ] ) * 1099511628211ull;
+            }
+        };
+        for( uint32_t i = 0; i < primitive.vertexCount; i++ )
+        {
+            mix( primitive.pVertices[ i ].position, sizeof( float ) * 3 );
+        }
+        if( primitive.pIndices )
+        {
+            mix( primitive.pIndices, sizeof( uint32_t ) * primitive.indexCount );
+        }
+        mix( &primitive.vertexCount, sizeof( uint32_t ) );
+
+        auto it = bevelCache.find( h );
+        if( it == bevelCache.end() )
+        {
+            if( bevelCache.size() > 8192 )
+            {
+                bevelCache.clear();
+            }
+            BevelCached c;
+            MakeBevelVertices( primitive.pVertices,
+                               primitive.vertexCount,
+                               primitive.pIndices,
+                               primitive.indexCount,
+                               c.vertices,
+                               c.indices );
+            it = bevelCache.emplace( h, std::move( c ) ).first;
+        }
+        BevelCached& c = it->second;
+        // texture coordinates / colors may change while positions don't: refresh those
+        {
+            const uint32_t count = primitive.pIndices ? primitive.indexCount : primitive.vertexCount;
+            if( c.vertices.size() == ( count / 3 ) * 3 )
+            {
+                for( uint32_t k = 0; k < c.vertices.size(); k++ )
+                {
+                    const uint32_t src = primitive.pIndices ? primitive.pIndices[ k ] : k;
+                    const auto&    s   = primitive.pVertices[ src ];
+                    auto&          d   = c.vertices[ k ];
+                    std::memcpy( d.normal, s.normal, sizeof( d.normal ) );
+                    std::memcpy( d.tangent, s.tangent, sizeof( d.tangent ) );
+                    std::memcpy( d.texCoord, s.texCoord, sizeof( d.texCoord ) );
+                    d.color = s.color;
+                }
+            }
+        }
+        if( !c.vertices.empty() )
+        {
+            bevelPrim             = primitive;
+            bevelPrim.pVertices   = c.vertices.data();
+            bevelPrim.vertexCount = uint32_t( c.vertices.size() );
+            bevelPrim.pIndices    = c.indices.data();
+            bevelPrim.indexCount  = uint32_t( c.indices.size() );
+            toUpload              = &bevelPrim;
+        }
+    }
+    if( !isStatic && ( toUpload->flags & RG_MESH_PRIMITIVE_BEVEL_EDGES ) && toUpload == &primitive )
+    {
+        // not prepared: its spare vertex fields must be ignored
+        bevelPrim = primitive;
+        bevelPrim.flags &= ~RgMeshPrimitiveFlags( RG_MESH_PRIMITIVE_BEVEL_EDGES );
+        toUpload = &bevelPrim;
+    }
+
     if( !asManager->AddMeshPrimitive(
-            frameIndex, mesh, primitive, uniqueID, isStatic, textureManager, *geomInfoMgr ) )
+            frameIndex, mesh, *toUpload, uniqueID, isStatic, textureManager, *geomInfoMgr ) )
     {
         return UploadResult::Fail;
     }
