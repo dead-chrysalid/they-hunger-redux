@@ -384,7 +384,8 @@ def command_textures(args):
             continue
         name = material_name(texture)
         preset = preset_of(name, rules)
-        params = GENERATION.get(preset, GENERATION[""])
+        params = dict(GENERATION.get(preset, GENERATION[""]))
+        params["bump"] *= args.bump_scale
         upscale = max(1, min(args.upscale, 1024 // max(rgba.shape[:2])))
         normal, orm = generate_maps(rgba, params, upscale)
         writer.write(f"{name}_n.png", normal)
@@ -437,6 +438,7 @@ def main():
     textures.add_argument("--output", required=True, help="mat_dev folder")
     textures.add_argument("--compiled", help="mat folder: keep slots that already have a hand-made KTX2 there")
     textures.add_argument("--upscale", type=int, default=4)
+    textures.add_argument("--bump-scale", type=float, default=1.0, help="multiplies the preset's normal strength")
     textures.add_argument("--force", action="store_true", help="overwrite hand-authored files too")
     textures.add_argument("--dry-run", action="store_true")
     textures.set_defaults(func=command_textures)
