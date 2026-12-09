@@ -1392,16 +1392,42 @@ static struct
 	float    panAmplitude; // degrees of yaw, triangle wave around 'angles'
 	int      panPeriod;    // frames per full sweep
 	int      panFrame;
+	float    strafeAmplitude; // units along the camera's right vector, triangle wave
+	int      strafePeriod;
 } rt_bench;
+
+// triangle wave in [-1, 1] starting at 0, constant speed between turns
+static float RT_BenchTriangle( int period )
+{
+	float t = (float)( rt_bench.panFrame % period ) / (float)period;
+	return t < 0.25f ? t * 4.0f : ( t < 0.75f ? 2.0f - t * 4.0f : t * 4.0f - 4.0f );
+}
 
 static float RT_BenchPanOffset( void )
 {
 	if( rt_bench.panPeriod <= 0 || rt_bench.panAmplitude == 0.0f )
 		return 0.0f;
-	// triangle wave in [-1, 1] starting at 0, constant angular speed between turns
-	float t = (float)( rt_bench.panFrame % rt_bench.panPeriod ) / (float)rt_bench.panPeriod;
-	float tri = t < 0.25f ? t * 4.0f : ( t < 0.75f ? 2.0f - t * 4.0f : t * 4.0f - 4.0f );
-	return tri * rt_bench.panAmplitude;
+	return RT_BenchTriangle( rt_bench.panPeriod ) * rt_bench.panAmplitude;
+}
+
+static float RT_BenchStrafeOffset( void )
+{
+	if( rt_bench.strafePeriod <= 0 || rt_bench.strafeAmplitude == 0.0f )
+		return 0.0f;
+	return RT_BenchTriangle( rt_bench.strafePeriod ) * rt_bench.strafeAmplitude;
+}
+
+// sideways camera translation: reflections have their own parallax, unlike yaw panning
+static void RT_BenchStrafe_f( void )
+{
+	if( gEngfuncs.Cmd_Argc() != 3 )
+	{
+		gEngfuncs.Con_Printf( "Usage: rt_bench_strafe <amplitude units> <period frames> (0 0 - stop)\n" );
+		return;
+	}
+	rt_bench.strafeAmplitude = Q_atof( gEngfuncs.Cmd_Argv( 1 ));
+	rt_bench.strafePeriod    = Q_atoi( gEngfuncs.Cmd_Argv( 2 ));
+	rt_bench.panFrame        = 0;
 }
 
 static void RT_BenchPan_f( void )
@@ -1598,6 +1624,7 @@ void RT_BenchInit( void )
 	gEngfuncs.Cmd_AddCommand( "rt_bench_run", RT_BenchRun_f, "run a benchmark script with frame-accurate waits" );
 	gEngfuncs.Cmd_AddCommand( "rt_bench_camera", RT_BenchCamera_f, "override the render camera: x y z pitch yaw roll | off" );
 	gEngfuncs.Cmd_AddCommand( "rt_bench_pan", RT_BenchPan_f, "sweep the bench camera yaw: amplitude(deg) period(frames)" );
+	gEngfuncs.Cmd_AddCommand( "rt_bench_strafe", RT_BenchStrafe_f, "move the bench camera sideways: amplitude(units) period(frames)" );
 	gEngfuncs.Cmd_AddCommand( "rt_bench_where", RT_BenchWhere_f, "print the current view as an rt_bench_camera command" );
 	gEngfuncs.Cmd_AddCommand( "rt_bench_begin", RT_BenchBegin_f, "start collecting GPU frame timings" );
 	gEngfuncs.Cmd_AddCommand( "rt_bench_end", RT_BenchEnd_f, "append collected timings to a CSV: <path> [config]" );
@@ -1644,7 +1671,12 @@ void R_SetupRefParams( const ref_viewpass_t *rvp )
 		VectorCopy( rt_bench.origin, RI.vieworg );
 		VectorCopy( rt_bench.angles, RI.viewangles );
 		RI.viewangles[YAW] += RT_BenchPanOffset();
-		VectorCopy( rt_bench.origin, RI.pvsorigin );
+		{
+			vec3_t forward, right, up;
+			AngleVectors( rt_bench.angles, forward, right, up );
+			VectorMA( RI.vieworg, RT_BenchStrafeOffset(), right, RI.vieworg );
+		}
+		VectorCopy( RI.vieworg, RI.pvsorigin );
 	}
 #endif
 }
