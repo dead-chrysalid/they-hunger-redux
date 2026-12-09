@@ -834,6 +834,10 @@ typedef struct rt_cvars_t
 		rt_indir2bounces,
 		rt_sharc,
 		rt_retro,
+		rt_light_direct_mult,
+		rt_light_indirect_mult,
+		rt_debug_show,
+		rt_light_poly_spot,
 		rt_retro_texel_light,
 		rt_retro_roughness,
 		

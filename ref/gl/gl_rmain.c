@@ -1969,12 +1969,15 @@ void R_EndFrame( void )
         .directDiffuseSensitivityToChange   = 1.0f,
         .indirectDiffuseSensitivityToChange = 0.75f,
         .specularSensitivityToChange        = 1.0f,
-        .polygonalLightSpotlightFactor      = 2.0f,
+        .polygonalLightSpotlightFactor      = RT_CVAR_TO_FLOAT( rt_light_poly_spot ),
         .lightUniqueIdIgnoreFirstPersonViewerShadows =
             rt_state.flashlight_uniqueid ? &rt_state.flashlight_uniqueid : NULL,
         .lightstyleValuesCount = RT_ARRAYSIZE( lightstyles ),
         .pLightstyleValues     = lightstyles,
         .radianceCache         = RT_CVAR_TO_BOOL( rt_sharc ),
+        .directDiffuseMult     = RT_CVAR_TO_FLOAT( rt_light_direct_mult ),
+        .indirectDiffuseMult   = RT_CVAR_TO_FLOAT( rt_light_indirect_mult ),
+        .debugShowFlags        = RT_CVAR_TO_UINT32( rt_debug_show ),
     };
 
     RgDrawFrameTonemappingParams tnmp_params = {
