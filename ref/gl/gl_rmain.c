@@ -2067,11 +2067,18 @@ void R_EndFrame( void )
     RgDrawFrameTexturesParams texture_params = {
         .sType                  = RG_STRUCTURE_TYPE_TEXTURES,
         .pNext                  = &volumetric_params,
-        .dynamicSamplerFilter   = RT_CVAR_TO_BOOL( rt_texture_nearest ) ? RG_SAMPLER_FILTER_NEAREST
-                                                                        : RG_SAMPLER_FILTER_LINEAR,
+        // retro texels are sharpened in the shader, which needs linear filtering
+        .dynamicSamplerFilter   = RT_CVAR_TO_BOOL( rt_texture_nearest ) && !RT_CVAR_TO_BOOL( rt_retro )
+                                      ? RG_SAMPLER_FILTER_NEAREST
+                                      : RG_SAMPLER_FILTER_LINEAR,
         .normalMapStrength      = RT_CVAR_TO_FLOAT( rt_normalmap_stren ),
         .emissionMapBoost       = RT_CVAR_TO_FLOAT( rt_emis_mapboost ),
         .emissionMaxScreenColor = RT_CVAR_TO_FLOAT( rt_emis_maxscrcolor ),
+        .retroFlags             = RT_CVAR_TO_BOOL( rt_retro )
+                                      ? ( RG_RETRO_TEXELS | RG_RETRO_ALBEDO_ONLY |
+                                          ( RT_CVAR_TO_BOOL( rt_retro_texel_light ) ? RG_RETRO_TEXEL_LIGHTING : 0 ) )
+                                      : 0,
+        .retroRoughness         = RT_CVAR_TO_FLOAT( rt_retro_roughness ),
     };
 
     RgDrawFrameLightmapParams lightmap_params = {

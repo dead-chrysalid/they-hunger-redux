@@ -966,6 +966,9 @@ void GL_InitCommands( void )
 
 	CVAR_DEF_T( rt_shadowrays,				"2",	"max depth of shadow ray casts" )
 	CVAR_DEF_T( rt_indir2bounces,			"1",	"2 bounces for indirect" )
+	CVAR_DEF_T( rt_retro,				"0",	"path traced, albedo-only look: sharp texels, PBR maps only on glass/mirrors/water" )
+	CVAR_DEF_T( rt_retro_texel_light,	"0",	"with rt_retro: shade at texel centers (lighting in texel-sized steps)" )
+	CVAR_DEF_T( rt_retro_roughness,		"0.75",	"with rt_retro: roughness of surfaces without kept PBR maps" )
 	CVAR_DEF_T( rt_sharc,				"0",	"NVIDIA SHaRC radiance cache for multi-bounce indirect light" )
 
 	CVAR_DEF_T( rt_normalmap_stren,			"1",	"normal map influence" )
