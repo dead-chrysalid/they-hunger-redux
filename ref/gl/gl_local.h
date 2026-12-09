@@ -838,6 +838,10 @@ typedef struct rt_cvars_t
 		rt_light_indirect_mult,
 		rt_debug_show,
 		rt_light_poly_spot,
+		rt_retro_texel_normal,
+		rt_retro_bevel,
+		rt_ao,
+		rt_ao_radius,
 		rt_retro_texel_light,
 		rt_retro_roughness,
 		

@@ -1978,6 +1978,8 @@ void R_EndFrame( void )
         .directDiffuseMult     = RT_CVAR_TO_FLOAT( rt_light_direct_mult ),
         .indirectDiffuseMult   = RT_CVAR_TO_FLOAT( rt_light_indirect_mult ),
         .debugShowFlags        = RT_CVAR_TO_UINT32( rt_debug_show ),
+        .aoStrength            = RT_CVAR_TO_FLOAT( rt_ao ),
+        .aoRadius              = RT_CVAR_TO_FLOAT( rt_ao_radius ),
     };
 
     RgDrawFrameTonemappingParams tnmp_params = {
@@ -2082,6 +2084,8 @@ void R_EndFrame( void )
                                           ( RT_CVAR_TO_BOOL( rt_retro_texel_light ) ? RG_RETRO_TEXEL_LIGHTING : 0 ) )
                                       : 0,
         .retroRoughness         = RT_CVAR_TO_FLOAT( rt_retro_roughness ),
+        .retroTexelNormalStrength = RT_CVAR_TO_FLOAT( rt_retro_texel_normal ),
+        .retroBevelRadius         = RT_CVAR_TO_FLOAT( rt_retro_bevel ),
     };
 
     RgDrawFrameLightmapParams lightmap_params = {
