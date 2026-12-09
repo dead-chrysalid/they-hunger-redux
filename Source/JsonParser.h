@@ -96,6 +96,8 @@ struct TextureMetaConfig
     // static map geometry: faces sharing a vertex position within this angle (degrees)
     // get a smooth normal there; 0 - flat
     std::optional< float > smoothNormalsAngle;
+    // keep _orm / _n maps in the retro (albedo-only) look
+    std::optional< bool > retroKeepPbr;
 };
 
 struct TextureMeta
@@ -128,6 +130,7 @@ struct TextureMeta
     float detailSize     = 32.0f;
     float detailStrength = 1.0f;
     float smoothNormalsAngle = 40.0f;
+    bool  retroKeepPbr       = false;
     // true, if any applied entry (or its preset) sets the value explicitly
     bool metallicExplicit  = false;
     bool roughnessExplicit = false;

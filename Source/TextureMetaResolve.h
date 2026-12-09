@@ -30,7 +30,7 @@ inline std::string CanonicalTextureRuleName( std::string_view textureName )
     F( isMirrorIfSmooth ) F( isThinMedia ) F( metallicDefault ) F( roughnessDefault ) \
     F( emissiveMult ) F( attachedLightIntensity ) F( attachedLightColor ) \
     F( attachedLightEvenOnDynamic ) F( preset ) F( parallaxDepth ) F( detailMaterial ) \
-    F( detailSize ) F( detailStrength ) F( smoothNormalsAngle )
+    F( detailSize ) F( detailStrength ) F( smoothNormalsAngle ) F( retroKeepPbr )
 
 inline void ApplyTextureMetaPatch( TextureMeta& dst, const TextureMetaConfig& src )
 {

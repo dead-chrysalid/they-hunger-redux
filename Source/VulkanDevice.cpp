@@ -287,6 +287,8 @@ void RTGL1::VulkanDevice::FillUniform( RTGL1::ShGlobalUniform* gu,
         gu->emissionMapBoost       = std::max( params.emissionMapBoost, 0.0f );
         gu->emissionMaxScreenColor = std::max( params.emissionMaxScreenColor, 0.0f );
         gu->minRoughness           = std::clamp( params.minRoughness, 0.0f, 1.0f );
+        gu->retroFlags             = params.retroFlags;
+        gu->retroRoughness         = std::clamp( params.retroRoughness, 0.0f, 1.0f );
     }
 
     {

@@ -24,6 +24,54 @@
 
 
 
+#ifndef HITINFO_RETRO_HELPERS
+#define HITINFO_RETRO_HELPERS
+// Sharp texels: hard texel edges when magnified, an antialiased edge about one pixel wide,
+// plain filtering when minified (footprint >= 1 texel). Needs a linear sampler.
+vec2 retroSharpUv( uint textureIndex, vec2 uv, vec2 footprintUv )
+{
+    const vec2 size = vec2( textureSize( globalTextures[ nonuniformEXT( textureIndex ) ], 0 ) );
+    const vec2 t    = uv * size;
+    const vec2 seam = floor( t + 0.5 );
+    const vec2 w    = max( footprintUv * size, vec2( 0.0001 ) );
+    const vec2 d    = clamp( ( t - seam ) / w, -0.5, 0.5 );
+    return ( seam + d ) / size;
+}
+
+bool retroTexels()
+{
+    return ( globalUniform.retroFlags & RETRO_FLAG_TEXELS ) != 0;
+}
+
+// surfaces that keep their PBR maps in the retro look
+bool retroKeepsPbr( uint geomFlags, uint pbrOverrideFlags )
+{
+    const uint keep = GEOM_INST_FLAG_GLASS_IF_SMOOTH | GEOM_INST_FLAG_MIRROR_IF_SMOOTH |
+                      GEOM_INST_FLAG_MEDIA_TYPE_ACID | GEOM_INST_FLAG_THIN_MEDIA |
+                      GEOM_INST_FLAG_REFRACT | GEOM_INST_FLAG_REFLECT | GEOM_INST_FLAG_PORTAL |
+                      GEOM_INST_FLAG_MEDIA_TYPE_WATER | GEOM_INST_FLAG_MEDIA_TYPE_GLASS;
+    return ( geomFlags & keep ) != 0 || ( pbrOverrideFlags & 4 ) != 0;
+}
+
+// world-space derivatives of the position by the layer 0 texture coordinates
+bool getTriangleUvAxes( const ShTriangle tr, out vec3 dPdu, out vec3 dPdv )
+{
+    const vec3  e1  = tr.positions[ 1 ] - tr.positions[ 0 ];
+    const vec3  e2  = tr.positions[ 2 ] - tr.positions[ 0 ];
+    const vec2  t1  = tr.layerTexCoord[ 0 ][ 1 ] - tr.layerTexCoord[ 0 ][ 0 ];
+    const vec2  t2  = tr.layerTexCoord[ 0 ][ 2 ] - tr.layerTexCoord[ 0 ][ 0 ];
+    const float det = t1.x * t2.y - t2.x * t1.y;
+    if( abs( det ) < 0.0000001 )
+    {
+        return false;
+    }
+    dPdu = ( e1 * t2.y - e2 * t1.y ) / det;
+    dPdv = ( e2 * t1.x - e1 * t2.x ) / det;
+    return true;
+}
+#endif // HITINFO_RETRO_HELPERS
+
+
 #if defined( HITINFO_INL_PRIM )
 vec3 processAlbedoGrad(         
     uint geometryInstanceFlags, 
@@ -92,9 +140,15 @@ vec3 processAlbedo(
         {
             const vec4 src = unpackUintColor( layerColors[ i ] ) *
     #if defined( HITINFO_INL_PRIM )
-                getTextureSampleGrad( layerColorTextures[ i ], texCoords[ i ], dPdx[ i ], dPdy[ i ] );
+                getTextureSampleGrad( layerColorTextures[ i ],
+                                      retroTexels() ? retroSharpUv( layerColorTextures[ i ], texCoords[ i ], max( abs( dPdx[ i ] ), abs( dPdy[ i ] ) ) )
+                                                    : texCoords[ i ],
+                                      dPdx[ i ], dPdy[ i ] );
     #elif defined( HITINFO_INL_RFL )
-                getTextureSampleDerivSet( layerColorTextures[ i ], texCoords[ i ], derivSet, i );
+                getTextureSampleDerivU( layerColorTextures[ i ],
+                                        retroTexels() ? retroSharpUv( layerColorTextures[ i ], texCoords[ i ], vec2( derivSet.u[ i ] ) )
+                                                      : texCoords[ i ],
+                                        derivSet.u[ i ] );
     #elif defined( HITINFO_INL_INDIR )
                 getTextureSampleLod( layerColorTextures[ i ], texCoords[ i ], lod );
     #endif
@@ -367,7 +421,20 @@ ShHitInfo getHitInfoBounce(
     unpackInstanceIdAndCustomIndex(pl.instIdAndIndex, instanceId, instCustomIndex);
     unpackGeometryAndPrimitiveIndex(pl.geomAndPrimIndex, geomIndex, primIndex);
 
-    const ShTriangle tr = getTriangle(instanceId, instCustomIndex, geomIndex, primIndex);
+    ShTriangle tr = getTriangle(instanceId, instCustomIndex, geomIndex, primIndex);
+
+    // retro look: albedo only, except glass / mirrors / water and opted-in textures
+    if( ( globalUniform.retroFlags & RETRO_FLAG_ALBEDO_ONLY ) != 0 &&
+        !retroKeepsPbr( tr.geometryInstanceFlags, tr.pbrOverrideFlags ) )
+    {
+        tr.occlusionRougnessMetallicTexture = MATERIAL_NO_TEXTURE;
+        tr.normalTexture                    = MATERIAL_NO_TEXTURE;
+        tr.detailInvSize                    = 0.0;
+        tr.parallaxDepth                    = 0.0;
+        tr.pbrOverrideFlags                 = 0;
+        tr.roughnessDefault                 = globalUniform.retroRoughness;
+        tr.metallicDefault                  = 0.0;
+    }
 
     const vec2 inBaryCoords = pl.baryCoords;
     const vec3 baryCoords = vec3(1.0f - inBaryCoords.x - inBaryCoords.y, inBaryCoords.x, inBaryCoords.y);
@@ -569,7 +636,10 @@ ShHitInfo getHitInfoBounce(
     {
         emission =
     #if defined( HITINFO_INL_PRIM )
-            getTextureSampleGrad( tr.emissiveTexture, texCoords[ 0 ], dTdx[ 0 ], dTdy[ 0 ] ).rgb;
+            getTextureSampleGrad( tr.emissiveTexture,
+                                  retroTexels() ? retroSharpUv( tr.emissiveTexture, texCoords[ 0 ], max( abs( dTdx[ 0 ] ), abs( dTdy[ 0 ] ) ) )
+                                                : texCoords[ 0 ],
+                                  dTdx[ 0 ], dTdy[ 0 ] ).rgb;
     #elif defined( HITINFO_INL_RFL )
             getTextureSampleDerivSet( tr.emissiveTexture, texCoords[ 0 ], derivSet, 0 ).rgb;
     #elif defined( HITINFO_INL_INDIR )
@@ -689,6 +759,24 @@ ShHitInfo getHitInfoBounce(
             unpackUintColor(tr.vertexColors[1]).rgb * baryCoords[1] +
             unpackUintColor(tr.vertexColors[2]).rgb * baryCoords[2] 
         );
+    }
+#endif
+
+#if defined( HITINFO_INL_PRIM )
+    // texel-snapped lighting: shade at the texel center of the base texture (magnified texels only);
+    // depth and motion were computed from the exact position above
+    if( ( globalUniform.retroFlags & RETRO_FLAG_TEXEL_LIGHTING ) != 0 &&
+        tr.layerColorTextures[ 0 ] != MATERIAL_NO_TEXTURE )
+    {
+        const vec2 size = vec2( textureSize( globalTextures[ nonuniformEXT( tr.layerColorTextures[ 0 ] ) ], 0 ) );
+        const vec2 foot = max( abs( dTdx[ 0 ] ), abs( dTdy[ 0 ] ) ) * size;
+        vec3       dPdu, dPdv;
+        if( max( foot.x, foot.y ) < 1.0 && getTriangleUvAxes( tr, dPdu, dPdv ) )
+        {
+            const vec2 t     = texCoords[ 0 ] * size;
+            const vec2 delta = ( ( floor( t ) + 0.5 ) - t ) / size;
+            h.hitPosition += dPdu * delta.x + dPdv * delta.y;
+        }
     }
 #endif
 

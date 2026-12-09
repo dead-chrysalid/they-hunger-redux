@@ -325,7 +325,10 @@ CONST = {
     "MATERIAL_BLENDING_TYPE_BIT_COUNT"      : 2,
     "MATERIAL_BLENDING_TYPE_BIT_MASK"       : CONST_TO_EVALUATE,
 
-    "GEOM_INST_FLAG_BLENDING_LAYER_COUNT"   : 4,         
+    "GEOM_INST_FLAG_BLENDING_LAYER_COUNT"   : 4,
+    "RETRO_FLAG_TEXELS"                     : 1,
+    "RETRO_FLAG_ALBEDO_ONLY"                : 2,
+    "RETRO_FLAG_TEXEL_LIGHTING"             : 4,         
     # first 8 bits (MATERIAL_BLENDING_TYPE_BIT_COUNT * GEOM_INST_FLAG_BLENDING_LAYER_COUNT)
     # are for the blending flags per each layer, others can be used
     "GEOM_INST_FLAG_RESERVED_0"             : BIT( 8 ),
@@ -636,10 +639,10 @@ GLOBAL_UNIFORM_STRUCT = [
     (TYPE_UINT32,       1,      "sharcStaleFrameNumMax",            1),
     (TYPE_FLOAT32,      1,      "sharcRadianceScale",               1),
 
-    #(TYPE_FLOAT32,      1,      "_pad0",                            1),
-    #(TYPE_FLOAT32,      1,      "_pad1",                            1),
-    #(TYPE_FLOAT32,      1,      "_pad2",                            1),
-    #(TYPE_FLOAT32,      1,      "_pad3",                            1),
+    (TYPE_UINT32,       1,      "retroFlags",                       1),
+    (TYPE_FLOAT32,      1,      "retroRoughness",                   1),
+    (TYPE_FLOAT32,      1,      "_retroPad0",                       1),
+    (TYPE_FLOAT32,      1,      "_retroPad1",                       1),
 
     # for std140
     (TYPE_INT32,        4,      "instanceGeomInfoOffset",       align4(CONST["MAX_TOP_LEVEL_INSTANCE_COUNT"]) // 4),

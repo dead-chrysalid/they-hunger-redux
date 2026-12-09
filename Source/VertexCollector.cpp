@@ -345,7 +345,8 @@ bool RTGL1::VertexCollector::AddPrimitive( uint32_t                          fra
         geomInfo.detailStrength     = Utils::Saturate( d.detailStrength );
         // parallax only for the static world: its texture coordinates are stable
         geomInfo.parallaxDepth      = isStatic ? std::max( d.parallaxDepth, 0.0f ) : 0.0f;
-        geomInfo.pbrOverrideFlags   = ( d.roughnessOverride ? 1u : 0u ) | ( d.metallicOverride ? 2u : 0u );
+        geomInfo.pbrOverrideFlags   = ( d.roughnessOverride ? 1u : 0u ) | ( d.metallicOverride ? 2u : 0u ) |
+                                      ( d.retroKeepPbr ? 4u : 0u );
     }
 
 

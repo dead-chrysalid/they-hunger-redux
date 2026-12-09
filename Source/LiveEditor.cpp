@@ -3687,6 +3687,7 @@ void RTGL1::LiveEditor::DrawTexturePanel( TextureMetaManager& manager,
         optionalChoice( "Detail material", "detailMaterial", textureEdit.detailMaterial, details );
         optionalFloat( "Detail size (units)", "detailSize", textureEdit.detailSize, 32.0f, 1.0f, 1024.0f, 0.5f );
         optionalFloat( "Detail strength", "detailStrength", textureEdit.detailStrength, 1.0f, 0.0f, 1.0f );
+        optionalBool( "Keep PBR maps in retro look", "retroKeepPbr", textureEdit.retroKeepPbr );
         optionalFloat( "Smooth normals angle", "smoothNormalsAngle", textureEdit.smoothNormalsAngle, 40.0f, 0.0f, 89.0f, 0.5f );
     }
     if( ImGui::CollapsingHeader( "Surface classification", ImGuiTreeNodeFlags_DefaultOpen ) )

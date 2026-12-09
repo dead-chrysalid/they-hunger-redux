@@ -92,6 +92,9 @@ namespace RTGL1
 #define MATERIAL_BLENDING_TYPE_BIT_COUNT (2)
 #define MATERIAL_BLENDING_TYPE_BIT_MASK (3)
 #define GEOM_INST_FLAG_BLENDING_LAYER_COUNT (4)
+#define RETRO_FLAG_TEXELS (1)
+#define RETRO_FLAG_ALBEDO_ONLY (2)
+#define RETRO_FLAG_TEXEL_LIGHTING (4)
 #define GEOM_INST_FLAG_RESERVED_0 (1 << 8)
 #define GEOM_INST_FLAG_RESERVED_1 (1 << 9)
 #define GEOM_INST_FLAG_RESERVED_2 (1 << 10)
@@ -311,6 +314,10 @@ struct ShGlobalUniform
     uint32_t sharcResolvedAddrHi;
     uint32_t sharcStaleFrameNumMax;
     float sharcRadianceScale;
+    uint32_t retroFlags;
+    float retroRoughness;
+    float _retroPad0;
+    float _retroPad1;
     int32_t instanceGeomInfoOffset[48];
     int32_t instanceGeomInfoOffsetPrev[48];
     int32_t instanceGeomCount[48];

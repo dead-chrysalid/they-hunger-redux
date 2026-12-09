@@ -177,6 +177,8 @@ namespace detail
             .emissionMapBoost       = 100.0f,
             .emissionMaxScreenColor = 1.5f,
             .minRoughness           = 0.0f,
+            .retroFlags             = 0,
+            .retroRoughness         = 0.75f,
         };
     };
 

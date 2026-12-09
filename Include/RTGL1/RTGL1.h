@@ -392,6 +392,8 @@ typedef struct RgEditorSurfaceDetailInfo
     // RgEditorPBRInfo::metallicDefault replaces the texture's metallic.
     RgBool32                        roughnessOverride;
     RgBool32                        metallicOverride;
+    // keep material maps in the retro look (see RgRetroFlagBits)
+    RgBool32                        retroKeepPbr;
 } RgEditorSurfaceDetailInfo;
 
 typedef struct RgEditorAttachedLightInfo
@@ -699,7 +701,23 @@ typedef struct RgDrawFrameTexturesParams
     float           emissionMaxScreenColor;
     // Default: 0.0
     float           minRoughness;
+    // RgRetroFlags: a path traced, albedo-only look for low resolution textures.
+    // Default: 0
+    uint32_t        retroFlags;
+    // Uniform roughness of non-metal surfaces with RG_RETRO_ALBEDO_ONLY. Default: 0.75
+    float           retroRoughness;
 } RgDrawFrameTexturesParams;
+
+typedef enum RgRetroFlagBits
+{
+    // Sharp texels when magnified, filtered when minified (stable under jitter).
+    RG_RETRO_TEXELS          = 1,
+    // Ignore _orm / _n maps except on glass, mirror, water, acid, thin media,
+    // "if smooth" surfaces and textures marked retroKeepPbr; uniform roughness otherwise.
+    RG_RETRO_ALBEDO_ONLY     = 2,
+    // Shade at texel centers: lighting steps in texel-sized blocks.
+    RG_RETRO_TEXEL_LIGHTING  = 4,
+} RgRetroFlagBits;
 
 typedef struct RgDrawFrameIlluminationParams
 {
