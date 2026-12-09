@@ -841,6 +841,8 @@ typedef struct rt_cvars_t
 		rt_retro_texel_normal,
 		rt_retro_bevel,
 		rt_ao,
+		rt_retro_cavity,
+		rt_retro_texel_shade,
 		rt_ao_radius,
 		rt_retro_texel_light,
 		rt_retro_roughness,

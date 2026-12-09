@@ -2086,6 +2086,8 @@ void R_EndFrame( void )
         .retroRoughness         = RT_CVAR_TO_FLOAT( rt_retro_roughness ),
         .retroTexelNormalStrength = RT_CVAR_TO_FLOAT( rt_retro_texel_normal ),
         .retroBevelRadius         = RT_CVAR_TO_FLOAT( rt_retro_bevel ),
+        .retroCavity              = RT_CVAR_TO_FLOAT( rt_retro_cavity ),
+        .retroTexelShade          = RT_CVAR_TO_FLOAT( rt_retro_texel_shade ),
     };
 
     RgDrawFrameLightmapParams lightmap_params = {
