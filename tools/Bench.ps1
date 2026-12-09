@@ -30,7 +30,9 @@ param(
     # "amplitude,period": sweep the camera yaw (degrees, frames) to measure image quality in motion.
     # Captures land mid-sweep at full speed when (SettleFrames + MeasureFrames) is a multiple of the
     # period, e.g. "10,80" with the defaults (0.5 degrees per frame).
-    [string]$Pan = ''
+    [string]$Pan = '',
+    # "amplitude,period": move the camera sideways (units, frames); reflections smear with translation, not rotation.
+    [string]$Strafe = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -50,6 +52,7 @@ $fwd = { param($p) $p.Replace('\', '/') }
 $csv = & $fwd (Join-Path $resultDir 'results.csv')
 $config = ($Set.GetEnumerator() | Sort-Object Name | ForEach-Object { "$($_.Name)=$($_.Value)" }) -join ';'
 if ($Pan) { $config = (@($config, "pan=$($Pan.Replace(',', 'x'))") | Where-Object { $_ }) -join ';' }
+if ($Strafe) { $config = (@($config, "strafe=$($Strafe.Replace(',', 'x'))") | Where-Object { $_ }) -join ';' }
 if (-not $config) { $config = 'default' }
 
 $lines = [Collections.Generic.List[string]]::new()
@@ -82,6 +85,7 @@ foreach ($spot in $spotList) {
     $c = $spot.camera
     $lines.Add("rt_bench_camera $($c[0]) $($c[1]) $($c[2]) $($c[3]) $($c[4]) $($c[5])")
     if ($Pan) { $lines.Add("rt_bench_pan $($Pan.Replace(',', ' '))") }
+    if ($Strafe) { $lines.Add("rt_bench_strafe $($Strafe.Replace(',', ' '))") }
     $lines.Add("@wait $SettleFrames")
     $lines.Add("rt_bench_begin $($spot.name)")
     $lines.Add("@wait $MeasureFrames")
@@ -89,6 +93,7 @@ foreach ($spot in $spotList) {
     $lines.Add("rt_bench_capture `"$(& $fwd (Join-Path $resultDir "$($spot.name).png"))`"")
     $lines.Add('@wait 10')
     if ($Pan) { $lines.Add('rt_bench_pan 0 0') }
+    if ($Strafe) { $lines.Add('rt_bench_strafe 0 0') }
 }
 $lines.Add('rt_bench_upscaler')
 $lines.Add('rt_bench_camera off')

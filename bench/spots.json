@@ -7,6 +7,7 @@
     { "name": "they23_start",   "map": "they23",  "camera": [1056, 448, 790, 5, 90, 0] },
     { "name": "they23_car",     "map": "they23",  "camera": [724, 372, 612, 5, 45, 0] },
     { "name": "they30a_start",  "map": "they30a", "camera": [580, -170, 1652, 5, 180, 0] },
+    { "name": "they30a_gloss",  "map": "they30a", "camera": [358.9, -816.0, 1648.1, 41.1, 88.6, 0.0] },
     { "name": "they45_start",   "map": "they45",  "camera": [800, -2688, 1628, 5, 184, 0] }
   ]
 }
