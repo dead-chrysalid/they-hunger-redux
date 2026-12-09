@@ -311,8 +311,8 @@ struct ShGlobalUniform
     float sharcRadianceScale;
     uint retroFlags;
     float retroRoughness;
-    float _retroPad0;
-    float _retroPad1;
+    float lightDirectMult;
+    float lightIndirectMult;
     ivec4 instanceGeomInfoOffset[12];
     ivec4 instanceGeomInfoOffsetPrev[12];
     ivec4 instanceGeomCount[12];

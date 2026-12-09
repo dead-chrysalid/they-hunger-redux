@@ -641,8 +641,8 @@ GLOBAL_UNIFORM_STRUCT = [
 
     (TYPE_UINT32,       1,      "retroFlags",                       1),
     (TYPE_FLOAT32,      1,      "retroRoughness",                   1),
-    (TYPE_FLOAT32,      1,      "_retroPad0",                       1),
-    (TYPE_FLOAT32,      1,      "_retroPad1",                       1),
+    (TYPE_FLOAT32,      1,      "lightDirectMult",                  1),
+    (TYPE_FLOAT32,      1,      "lightIndirectMult",                1),
 
     # for std140
     (TYPE_INT32,        4,      "instanceGeomInfoOffset",       align4(CONST["MAX_TOP_LEVEL_INSTANCE_COUNT"]) // 4),

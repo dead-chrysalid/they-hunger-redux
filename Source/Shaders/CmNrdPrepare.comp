@@ -112,8 +112,16 @@ void main()
     // virtual position is at 'pathLength' along it; the view looks along -Z
     const float viewZ = -pathLength * getViewAxisCos( pix );
 
-    const vec3  direct      = texelFetchUnfilteredDirect( chPix );
-    const vec3  indirect    = texelFetchUnfilteredIndir( chPix );
+    vec3        direct      = texelFetchUnfilteredDirect( chPix ) * globalUniform.lightDirectMult;
+    vec3        indirect    = texelFetchUnfilteredIndir( chPix ) * globalUniform.lightIndirectMult;
+    if( ( globalUniform.debugShowFlags & DEBUG_SHOW_FLAG_ONLY_DIRECT_DIFFUSE ) != 0 )
+    {
+        indirect = vec3( 0.0 );
+    }
+    if( ( globalUniform.debugShowFlags & DEBUG_SHOW_FLAG_ONLY_INDIRECT_DIFFUSE ) != 0 )
+    {
+        direct = vec3( 0.0 );
+    }
     const vec3  specular    = texelFetchUnfilteredSpecular( chPix );
     const float specHitDist = texelFetch( framebufViewDirection_Sampler, chPix, 0 ).w;
     const float indHitDist  = texelFetch( framebufIndirHitDist_Sampler, chPix, 0 ).r;

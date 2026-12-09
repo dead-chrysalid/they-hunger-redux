@@ -298,6 +298,9 @@ void RTGL1::VulkanDevice::FillUniform( RTGL1::ShGlobalUniform* gu,
         gu->polyLightSpotlightFactor   = std::max( 0.0f, params.polygonalLightSpotlightFactor );
         gu->indirSecondBounce          = !!params.enableSecondBounceForIndirect;
         sharcCache->FillUniform( *gu, !!params.radianceCache );
+        gu->lightDirectMult   = std::max( params.directDiffuseMult, 0.0f );
+        gu->lightIndirectMult = std::max( params.indirectDiffuseMult, 0.0f );
+        gu->debugShowFlags |= params.debugShowFlags;
         gu->lightIndexIgnoreFPVShadows = lightManager->GetLightIndexForShaders(
             currentFrameState.GetFrameIndex(), params.lightUniqueIdIgnoreFirstPersonViewerShadows );
         gu->cellWorldSize       = std::max( params.cellWorldSize, 0.001f );

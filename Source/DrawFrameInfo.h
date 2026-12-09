@@ -66,6 +66,9 @@ namespace detail
             .lightstyleValuesCount                       = 0,
             .pLightstyleValues                           = nullptr,
             .radianceCache                               = false,
+            .directDiffuseMult                           = 1.0f,
+            .indirectDiffuseMult                         = 1.0f,
+            .debugShowFlags                              = 0,
         };
     };
 

@@ -757,6 +757,14 @@ typedef struct RgDrawFrameIlluminationParams
     // Ignored if the library was built without it or the device lacks 64-bit buffer atomics.
     // Default: false
     RgBool32        radianceCache;
+    // Look development: multipliers for direct / indirect diffuse before denoising.
+    // Default: 1.0
+    float           directDiffuseMult;
+    // Default: 1.0
+    float           indirectDiffuseMult;
+    // DEBUG_SHOW_FLAG_* bits (see GenerateShaderCommon.py), OR'ed with the dev menu ones.
+    // Default: 0
+    uint32_t        debugShowFlags;
 } RgDrawFrameIlluminationParams;
 
 typedef struct RgDrawFrameVolumetricParams
