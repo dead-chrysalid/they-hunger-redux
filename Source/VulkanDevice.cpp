@@ -291,6 +291,8 @@ void RTGL1::VulkanDevice::FillUniform( RTGL1::ShGlobalUniform* gu,
         gu->retroRoughness         = std::clamp( params.retroRoughness, 0.0f, 1.0f );
         gu->retroTexelNormalStrength = std::max( params.retroTexelNormalStrength, 0.0f );
         gu->retroBevelRadius         = std::max( params.retroBevelRadius, 0.0f );
+        gu->retroCavity              = std::clamp( params.retroCavity, 0.0f, 1.0f );
+        gu->retroTexelShade          = std::clamp( params.retroTexelShade, 0.0f, 1.0f );
     }
 
     {

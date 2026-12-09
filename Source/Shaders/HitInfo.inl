@@ -73,7 +73,7 @@ bool getTriangleUvAxes( const ShTriangle tr, out vec3 dPdu, out vec3 dPdv )
 #if defined( HITINFO_INL_PRIM )
 // Pixel relief: albedo luminance as height, each texel a raised / sunken tile whose border
 // slopes toward its neighbors. Only for magnified texels (fades out at 1 texel per pixel).
-vec3 retroTexelNormal( const ShTriangle tr, const vec3 n, const vec2 uv, const vec2 dx, const vec2 dy )
+vec3 retroTexelNormal( const ShTriangle tr, const vec3 n, const vec2 uv, const vec2 dx, const vec2 dy, inout vec3 albedo )
 {
     const uint tex = tr.layerColorTextures[ 0 ];
     if( tex == MATERIAL_NO_TEXTURE || globalUniform.retroTexelNormalStrength <= 0.0 )
@@ -108,7 +108,11 @@ vec3 retroTexelNormal( const ShTriangle tr, const vec3 n, const vec2 uv, const v
 
     const vec3 bitangent = cross( n, tr.tangent.xyz ) * tr.tangent.w;
     const float k = globalUniform.retroTexelNormalStrength * fade;
-    return safeNormalize( n - k * ( dhdu * tr.tangent.xyz + dhdv * bitangent ) );
+    const vec3 result = safeNormalize( n - k * ( dhdu * tr.tangent.xyz + dhdv * bitangent ) );
+
+    // noise-free part: sloped texel borders are darker, independent of the lighting
+    albedo *= 1.0 - globalUniform.retroTexelShade * fade * clamp( 1.0 - dot( result, n ), 0.0, 1.0 ) * 4.0;
+    return result;
 }
 #endif
 
@@ -116,8 +120,9 @@ vec3 retroTexelNormal( const ShTriangle tr, const vec3 n, const vec2 uv, const v
 #if defined( HITINFO_INL_PRIM )
 // Rounded edges: within globalUniform.retroBevelRadius of a crease, the normal turns toward
 // the neighbor face, reaching the halfway normal at the edge itself.
-vec3 applyEdgeBevel( const ShTriangle tr, const vec3 n, const vec3 bary )
+vec3 applyEdgeBevel( const ShTriangle tr, const vec3 n, const vec3 bary, out float cavity )
 {
+    cavity        = 1.0;
     const float R = globalUniform.retroBevelRadius;
     if( R <= 0.0 || tr.bevelFlags == 0 )
     {
@@ -136,6 +141,13 @@ vec3 applyEdgeBevel( const ShTriangle tr, const vec3 n, const vec3 bary )
             continue;
         }
         const float d = bary[ k ] * area2 / max( length( edges[ k ] ), 0.0001 );
+        const bool  isConvex = ( tr.bevelFlags & ( 1u << ( 3 + k ) ) ) != 0;
+        {
+            // cavity: twice the bevel width, smooth falloff
+            const float c = 1.0 - smoothstep( 0.0, 2.0 * R, d );
+            cavity *= isConvex ? ( 1.0 + 0.5 * globalUniform.retroCavity * c )
+                               : ( 1.0 - globalUniform.retroCavity * c );
+        }
         if( d < R )
         {
             const float t        = 1.0 - d / R;
@@ -813,8 +825,10 @@ ShHitInfo getHitInfoBounce(
             tr.normalTexture != MATERIAL_NO_TEXTURE ||
             ( detailK > 0.0 && tr.detailNormalTexture != MATERIAL_NO_TEXTURE );
 
-        const vec3 bevelNormal = applyEdgeBevel( tr, geomNormal, baryCoords );
+        float      cavity;
+        const vec3 bevelNormal = applyEdgeBevel( tr, geomNormal, baryCoords, cavity );
         h.normal               = bevelNormal;
+        h.albedo *= cavity;
 
         if( anyNormalMap )
         {
@@ -833,7 +847,7 @@ ShHitInfo getHitInfoBounce(
         }
         else if( ( globalUniform.retroFlags & RETRO_FLAG_ALBEDO_ONLY ) != 0 )
         {
-            h.normal = retroTexelNormal( tr, bevelNormal, texCoords[ 0 ], dTdx[ 0 ], dTdy[ 0 ] );
+            h.normal = retroTexelNormal( tr, bevelNormal, texCoords[ 0 ], dTdx[ 0 ], dTdy[ 0 ], h.albedo );
         }
     }
     #endif

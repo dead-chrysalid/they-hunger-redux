@@ -649,6 +649,11 @@ GLOBAL_UNIFORM_STRUCT = [
     (TYPE_FLOAT32,      1,      "aoStrength",                       1),
     (TYPE_FLOAT32,      1,      "aoRadius",                         1),
 
+    (TYPE_FLOAT32,      1,      "retroCavity",                      1),
+    (TYPE_FLOAT32,      1,      "retroTexelShade",                  1),
+    (TYPE_FLOAT32,      1,      "_retroPad2",                       1),
+    (TYPE_FLOAT32,      1,      "_retroPad3",                       1),
+
     # for std140
     (TYPE_INT32,        4,      "instanceGeomInfoOffset",       align4(CONST["MAX_TOP_LEVEL_INSTANCE_COUNT"]) // 4),
     (TYPE_INT32,        4,      "instanceGeomInfoOffsetPrev",   align4(CONST["MAX_TOP_LEVEL_INSTANCE_COUNT"]) // 4),

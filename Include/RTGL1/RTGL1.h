@@ -711,6 +711,11 @@ typedef struct RgDrawFrameTexturesParams
     float           retroTexelNormalStrength;
     // Rounded edges of static geometry, in world units, 0 disables. Default: 0
     float           retroBevelRadius;
+    // Noise-free edge shading from the bevel data: inside edges darker, outside edges lighter.
+    // Uses 2x retroBevelRadius as its width. Default: 0
+    float           retroCavity;
+    // Noise-free part of the pixel relief: texel borders darkened in the albedo. Default: 0
+    float           retroTexelShade;
 } RgDrawFrameTexturesParams;
 
 typedef enum RgRetroFlagBits

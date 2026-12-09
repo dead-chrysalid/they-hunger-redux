@@ -400,26 +400,51 @@ namespace
         RgFloat3D n;
     };
 
-    // tris: world-space triangles of the whole scene; returns per corner packed data (world normals)
+    // tris: world-space triangles of the whole scene; returns per corner packed data (world normals).
+    // Edges are paired when they lie on the same line and overlap, found through a uniform grid,
+    // so edges split by T-junctions still find their neighbor.
     std::vector< uint32_t > ComputeBevelEdges( const std::vector< BevelTri >& tris )
     {
         using namespace RTGL1::Utils;
-        struct Entry
-        {
-            uint32_t tri, corner;
-            float    t0, t1;
-        };
-        std::unordered_map< uint64_t, std::vector< Entry > > lines;
-
         auto sub = []( const RgFloat3D& a, const RgFloat3D& b ) {
             return RgFloat3D{ a.data[ 0 ] - b.data[ 0 ], a.data[ 1 ] - b.data[ 1 ], a.data[ 2 ] - b.data[ 2 ] };
         };
         auto dot = []( const RgFloat3D& a, const RgFloat3D& b ) {
             return a.data[ 0 ] * b.data[ 0 ] + a.data[ 1 ] * b.data[ 1 ] + a.data[ 2 ] * b.data[ 2 ];
         };
+        auto cross = []( const RgFloat3D& a, const RgFloat3D& b ) {
+            return RgFloat3D{ a.data[ 1 ] * b.data[ 2 ] - a.data[ 2 ] * b.data[ 1 ],
+                              a.data[ 2 ] * b.data[ 0 ] - a.data[ 0 ] * b.data[ 2 ],
+                              a.data[ 0 ] * b.data[ 1 ] - a.data[ 1 ] * b.data[ 0 ] };
+        };
+
+        struct Edge
+        {
+            RgFloat3D a, dir;
+            float     len;
+            uint32_t  tri, corner;
+        };
+        std::vector< Edge > edges;
+        edges.reserve( tris.size() * 3 );
+
+        constexpr float cell = 32.0f;
+        auto            key  = [ & ]( const RgFloat3D& p ) {
+            uint64_t h = 0;
+            for( float v : p.data )
+            {
+                h = h * 2654435761ull + uint64_t( int64_t( std::floor( v / cell ) ) & 0x1FFFFF );
+            }
+            return h;
+        };
+        std::unordered_map< uint64_t, std::vector< uint32_t > > grid;
 
         for( uint32_t t = 0; t < tris.size(); t++ )
         {
+            // degenerate triangles (T-junction fillers) have no plane: never a neighbor
+            if( dot( tris[ t ].n, tris[ t ].n ) < 0.5f )
+            {
+                continue;
+            }
             for( uint32_t k = 0; k < 3; k++ )
             {
                 const RgFloat3D& a   = tris[ t ].p[ ( k + 1 ) % 3 ];
@@ -434,89 +459,117 @@ namespace
                 {
                     v /= len;
                 }
-                // canonical direction sign
-                int major = 0;
-                for( int i = 1; i < 3; i++ )
+                const uint32_t id = uint32_t( edges.size() );
+                edges.push_back( Edge{ a, dir, len, t, k } );
+
+                uint64_t last  = ~0ull;
+                const int steps = int( std::ceil( len / ( cell * 0.5f ) ) );
+                for( int i = 0; i <= steps; i++ )
                 {
-                    if( std::abs( dir.data[ i ] ) > std::abs( dir.data[ major ] ) )
+                    const float     f = std::min( len, float( i ) * cell * 0.5f );
+                    const RgFloat3D p = { a.data[ 0 ] + dir.data[ 0 ] * f,
+                                          a.data[ 1 ] + dir.data[ 1 ] * f,
+                                          a.data[ 2 ] + dir.data[ 2 ] * f };
+                    const uint64_t  h = key( p );
+                    if( h != last )
                     {
-                        major = i;
+                        auto& list = grid[ h ];
+                        if( list.empty() || list.back() != id )
+                        {
+                            list.push_back( id );
+                        }
+                        last = h;
                     }
                 }
-                if( dir.data[ major ] < 0 )
-                {
-                    for( float& v : dir.data )
-                    {
-                        v = -v;
-                    }
-                }
-                const float ta = dot( a, dir ), tb = dot( b, dir );
-                RgFloat3D   closest = {
-                    a.data[ 0 ] - dir.data[ 0 ] * ta,
-                    a.data[ 1 ] - dir.data[ 1 ] * ta,
-                    a.data[ 2 ] - dir.data[ 2 ] * ta,
-                };
-                uint64_t h = 1469598103934665603ull;
-                auto     mix = [ &h ]( int64_t v ) { h = ( h ^ uint64_t( v ) ) * 1099511628211ull; };
-                for( float v : dir.data )
-                {
-                    mix( std::llround( v * 512.0f ) );
-                }
-                for( float v : closest.data )
-                {
-                    mix( std::llround( v * 2.0f ) );
-                }
-                lines[ h ].push_back( Entry{ t, k, std::min( ta, tb ), std::max( ta, tb ) } );
             }
         }
 
         std::vector< uint32_t > result( tris.size() * 3, 0 );
+        std::vector< uint32_t > stamp( edges.size(), UINT32_MAX );
         const float             cosCrease = std::cos( DegToRad( 30.0f ) );
 
-        for( auto& [ key, entries ] : lines )
+        for( uint32_t ei = 0; ei < edges.size(); ei++ )
         {
-            for( const Entry& e : entries )
+            const Edge&     e            = edges[ ei ];
+            const BevelTri& te           = tris[ e.tri ];
+            float           bestCrease   = 0.0f;
+            float           bestCoplanar = 0.0f;
+            int64_t         creaseTri    = -1;
+
+            auto test = [ & ]( uint32_t oi ) {
+                if( stamp[ oi ] == ei )
+                {
+                    return;
+                }
+                stamp[ oi ] = ei;
+                const Edge& o = edges[ oi ];
+                if( o.tri == e.tri || std::abs( dot( e.dir, o.dir ) ) < 0.9995f )
+                {
+                    return;
+                }
+                // both endpoints of 'o' on the line of 'e'
+                const RgFloat3D ob = { o.a.data[ 0 ] + o.dir.data[ 0 ] * o.len,
+                                       o.a.data[ 1 ] + o.dir.data[ 1 ] * o.len,
+                                       o.a.data[ 2 ] + o.dir.data[ 2 ] * o.len };
+                const RgFloat3D d0 = cross( sub( o.a, e.a ), e.dir );
+                const RgFloat3D d1 = cross( sub( ob, e.a ), e.dir );
+                if( dot( d0, d0 ) > 0.01f || dot( d1, d1 ) > 0.01f )
+                {
+                    return;
+                }
+                const float t0 = dot( sub( o.a, e.a ), e.dir );
+                const float t1 = dot( sub( ob, e.a ), e.dir );
+                const float overlap = std::min( e.len, std::max( t0, t1 ) ) - std::max( 0.0f, std::min( t0, t1 ) );
+                if( overlap < 0.25f )
+                {
+                    return;
+                }
+                const float c = dot( te.n, tris[ o.tri ].n );
+                if( c > cosCrease )
+                {
+                    bestCoplanar = std::max( bestCoplanar, overlap );
+                }
+                else if( c > -0.95f && overlap > bestCrease )
+                {
+                    bestCrease = overlap;
+                    creaseTri  = o.tri;
+                }
+            };
+
+            uint64_t   last  = ~0ull;
+            const int  steps = int( std::ceil( e.len / ( cell * 0.5f ) ) );
+            for( int i = 0; i <= steps; i++ )
             {
-                const BevelTri& te           = tris[ e.tri ];
-                float           bestCrease   = 0.0f;
-                float           bestCoplanar = 0.0f;
-                const Entry*    crease       = nullptr;
-
-                for( const Entry& o : entries )
+                const float     f = std::min( e.len, float( i ) * cell * 0.5f );
+                const RgFloat3D p = { e.a.data[ 0 ] + e.dir.data[ 0 ] * f,
+                                      e.a.data[ 1 ] + e.dir.data[ 1 ] * f,
+                                      e.a.data[ 2 ] + e.dir.data[ 2 ] * f };
+                const uint64_t  h = key( p );
+                if( h == last )
                 {
-                    if( o.tri == e.tri )
+                    continue;
+                }
+                last = h;
+                if( auto it = grid.find( h ); it != grid.end() )
+                {
+                    for( uint32_t oi : it->second )
                     {
-                        continue;
-                    }
-                    const float overlap = std::min( e.t1, o.t1 ) - std::max( e.t0, o.t0 );
-                    if( overlap < 0.25f )
-                    {
-                        continue;
-                    }
-                    const float c = dot( te.n, tris[ o.tri ].n );
-                    if( c > cosCrease )
-                    {
-                        bestCoplanar = std::max( bestCoplanar, overlap );
-                    }
-                    else if( c > -0.95f && overlap > bestCrease )
-                    {
-                        bestCrease = overlap;
-                        crease     = &o;
+                        test( oi );
                     }
                 }
+            }
 
-                if( crease && bestCrease >= bestCoplanar )
-                {
-                    const BevelTri& to = tris[ crease->tri ];
-                    // the neighbor bends away from this face's front side
-                    const RgFloat3D center = {
-                        ( to.p[ 0 ].data[ 0 ] + to.p[ 1 ].data[ 0 ] + to.p[ 2 ].data[ 0 ] ) / 3.0f,
-                        ( to.p[ 0 ].data[ 1 ] + to.p[ 1 ].data[ 1 ] + to.p[ 2 ].data[ 1 ] ) / 3.0f,
-                        ( to.p[ 0 ].data[ 2 ] + to.p[ 1 ].data[ 2 ] + to.p[ 2 ].data[ 2 ] ) / 3.0f,
-                    };
-                    const bool convex = dot( sub( center, te.p[ ( e.corner + 1 ) % 3 ] ), te.n ) < 0.0f;
-                    result[ e.tri * 3 + e.corner ] = PackBevelNormal( to.n, convex );
-                }
+            if( creaseTri >= 0 && bestCrease >= bestCoplanar )
+            {
+                const BevelTri& to     = tris[ creaseTri ];
+                const RgFloat3D center = {
+                    ( to.p[ 0 ].data[ 0 ] + to.p[ 1 ].data[ 0 ] + to.p[ 2 ].data[ 0 ] ) / 3.0f,
+                    ( to.p[ 0 ].data[ 1 ] + to.p[ 1 ].data[ 1 ] + to.p[ 2 ].data[ 1 ] ) / 3.0f,
+                    ( to.p[ 0 ].data[ 2 ] + to.p[ 1 ].data[ 2 ] + to.p[ 2 ].data[ 2 ] ) / 3.0f,
+                };
+                // the neighbor bends away from this face's front side
+                const bool convex = dot( sub( center, e.a ), te.n ) < 0.0f;
+                result[ e.tri * 3 + e.corner ] = PackBevelNormal( to.n, convex );
             }
         }
         return result;
@@ -538,12 +591,26 @@ namespace
             n.data[ 0 ] = ( 1.0f - std::abs( oy ) ) * ( ox >= 0 ? 1.0f : -1.0f );
             n.data[ 1 ] = ( 1.0f - std::abs( ox ) ) * ( oy >= 0 ? 1.0f : -1.0f );
         }
-        // transpose of the rotation part
-        RgFloat3D l = {
-            tr.matrix[ 0 ][ 0 ] * n.data[ 0 ] + tr.matrix[ 1 ][ 0 ] * n.data[ 1 ] + tr.matrix[ 2 ][ 0 ] * n.data[ 2 ],
-            tr.matrix[ 0 ][ 1 ] * n.data[ 0 ] + tr.matrix[ 1 ][ 1 ] * n.data[ 1 ] + tr.matrix[ 2 ][ 1 ] * n.data[ 2 ],
-            tr.matrix[ 0 ][ 2 ] * n.data[ 0 ] + tr.matrix[ 1 ][ 2 ] * n.data[ 1 ] + tr.matrix[ 2 ][ 2 ] * n.data[ 2 ],
+        // the shader maps local -> world with the upper 3x3 of the transform (M * n),
+        // so the local normal is M^-1 * n (nodes may have non-uniform scale)
+        const auto& m   = tr.matrix;
+        const float det = m[ 0 ][ 0 ] * ( m[ 1 ][ 1 ] * m[ 2 ][ 2 ] - m[ 1 ][ 2 ] * m[ 2 ][ 1 ] ) -
+                          m[ 0 ][ 1 ] * ( m[ 1 ][ 0 ] * m[ 2 ][ 2 ] - m[ 1 ][ 2 ] * m[ 2 ][ 0 ] ) +
+                          m[ 0 ][ 2 ] * ( m[ 1 ][ 0 ] * m[ 2 ][ 1 ] - m[ 1 ][ 1 ] * m[ 2 ][ 0 ] );
+        if( std::abs( det ) < 1e-12f )
+        {
+            return 0;
+        }
+        float inv[ 3 ][ 3 ] = {
+            { m[ 1 ][ 1 ] * m[ 2 ][ 2 ] - m[ 1 ][ 2 ] * m[ 2 ][ 1 ], m[ 0 ][ 2 ] * m[ 2 ][ 1 ] - m[ 0 ][ 1 ] * m[ 2 ][ 2 ], m[ 0 ][ 1 ] * m[ 1 ][ 2 ] - m[ 0 ][ 2 ] * m[ 1 ][ 1 ] },
+            { m[ 1 ][ 2 ] * m[ 2 ][ 0 ] - m[ 1 ][ 0 ] * m[ 2 ][ 2 ], m[ 0 ][ 0 ] * m[ 2 ][ 2 ] - m[ 0 ][ 2 ] * m[ 2 ][ 0 ], m[ 0 ][ 2 ] * m[ 1 ][ 0 ] - m[ 0 ][ 0 ] * m[ 1 ][ 2 ] },
+            { m[ 1 ][ 0 ] * m[ 2 ][ 1 ] - m[ 1 ][ 1 ] * m[ 2 ][ 0 ], m[ 0 ][ 1 ] * m[ 2 ][ 0 ] - m[ 0 ][ 0 ] * m[ 2 ][ 1 ], m[ 0 ][ 0 ] * m[ 1 ][ 1 ] - m[ 0 ][ 1 ] * m[ 1 ][ 0 ] },
         };
+        RgFloat3D l;
+        for( int i = 0; i < 3; i++ )
+        {
+            l.data[ i ] = ( inv[ i ][ 0 ] * n.data[ 0 ] + inv[ i ][ 1 ] * n.data[ 1 ] + inv[ i ][ 2 ] * n.data[ 2 ] ) / det;
+        }
         return PackBevelNormal( l, ( packed & BEVEL_CONVEX ) != 0 );
     }
 
