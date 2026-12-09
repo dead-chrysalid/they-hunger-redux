@@ -849,10 +849,27 @@ void RTGL1::GltfImporter::UploadToScene( VkCommandBuffer           cmd,
 
             textureMeta.Modify( dstPrim, editorInfo, true );
             {
-                // pbr info from gltf has higher priority
+                // glTF material factors, unless textures.json (global, per-map or a live
+                // editor override) sets the value explicitly: exported maps carry only
+                // default factors, so otherwise world materials could never be tuned
+                const auto cfgScene  = textureMeta.AccessConfig( matinfo.pTextureName, true );
+                const auto cfgGlobal = textureMeta.AccessConfig( matinfo.pTextureName, false );
+                const auto meta      = textureMeta.Access( matinfo.pTextureName.c_str() );
+
+                auto isSet = [ & ]( std::optional< float > TextureMetaConfig::*field ) {
+                    return meta && ( ( cfgScene && ( ( *cfgScene ).*field ).has_value() ) ||
+                                     ( cfgGlobal && ( ( *cfgGlobal ).*field ).has_value() ) );
+                };
+
                 editorInfo.pbrInfoExists = true;
-                editorInfo.pbrInfo       = { .metallicDefault  = matinfo.metallicFactor,
-                                             .roughnessDefault = matinfo.roughnessFactor };
+                editorInfo.pbrInfo       = {
+                          .metallicDefault  = isSet( &TextureMetaConfig::metallicDefault )
+                                                  ? Utils::Saturate( meta->metallicDefault )
+                                                  : matinfo.metallicFactor,
+                          .roughnessDefault = isSet( &TextureMetaConfig::roughnessDefault )
+                                                  ? Utils::Saturate( meta->roughnessDefault )
+                                                  : matinfo.roughnessFactor,
+                };
             }
 
             if( primitiveExtra.isGlass )
