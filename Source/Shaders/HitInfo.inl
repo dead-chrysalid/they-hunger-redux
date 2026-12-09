@@ -131,6 +131,13 @@ vec3 processAlbedo(
 
 
 
+#undef HITINFO_IS_PRIM
+#if defined( HITINFO_INL_PRIM )
+    #define HITINFO_IS_PRIM true
+#else
+    #define HITINFO_IS_PRIM false
+#endif
+
 #ifndef HITINFO_SURFACE_DETAIL_HELPERS
 #define HITINFO_SURFACE_DETAIL_HELPERS
 
@@ -218,6 +225,43 @@ vec2 applyParallaxOcclusion( uint heightTexture,
 }
 
 #endif // HITINFO_SURFACE_DETAIL_HELPERS
+
+#if defined( HITINFO_INL_PRIM ) && !defined( HITINFO_PERTURB_NORMAL_DEFINED )
+#define HITINFO_PERTURB_NORMAL_DEFINED
+// base normal map + detail normal map at uv, for primary rays
+vec3 perturbNormalGrad( const ShTriangle tr,
+                        const vec3       n,
+                        const vec2       uv,
+                        const vec2       dx,
+                        const vec2       dy,
+                        float            detailK )
+{
+    const vec3 bitangent = cross( n, tr.tangent.xyz ) * tr.tangent.w;
+    vec3       result    = n;
+
+    if( tr.normalTexture != MATERIAL_NO_TEXTURE )
+    {
+        // slightly less details in normal maps for better denoising
+        const float suppressDetails = 1.5;
+
+        vec2 nrm = getTextureSampleGrad( tr.normalTexture, uv, dx * suppressDetails, dy * suppressDetails ).xy;
+        nrm      = nrm * 2.0 - vec2( 1.0 );
+        // two-channel normal map: reconstruct z
+        const float nrmZ = sqrt( clamp( 1.0 - dot( nrm, nrm ), 0.0, 1.0 ) );
+
+        const vec3 newNormal = safeNormalize( tr.tangent.xyz * nrm.x + bitangent * nrm.y + n * nrmZ );
+        result = safeNormalize( mix( n, newNormal, globalUniform.normalMapStrength ) );
+    }
+
+    if( detailK > 0.0 && tr.detailNormalTexture != MATERIAL_NO_TEXTURE )
+    {
+        const vec2 dn = getTextureSampleGrad( tr.detailNormalTexture, uv * detailK, dx * detailK, dy * detailK ).xy * 2.0 - vec2( 1.0 );
+        result = safeNormalize( result + ( tr.tangent.xyz * dn.x + bitangent * dn.y ) * tr.detailStrength );
+    }
+
+    return result;
+}
+#endif
 
 #if defined( HITINFO_INL_INDIR )
 vec3 getHitInfoAlbedoOnly( ShPayload pl )
@@ -541,7 +585,10 @@ ShHitInfo getHitInfoBounce(
 #if defined(HITINFO_INL_INDIR)
     // ignore precise normals for indirect
 #else
-    if (tr.normalTexture != MATERIAL_NO_TEXTURE)
+    const vec3 geomNormal = h.normal;
+
+    // primary rays: see perturbNormalGrad below
+    if (tr.normalTexture != MATERIAL_NO_TEXTURE && !HITINFO_IS_PRIM)
     {
         // slightly less details in normal maps for better denoising
         const float suppressDetails = 1.5;
@@ -595,7 +642,7 @@ ShHitInfo getHitInfoBounce(
                                  1.0 );
         }
 
-        if( tr.detailNormalTexture != MATERIAL_NO_TEXTURE )
+        if( tr.detailNormalTexture != MATERIAL_NO_TEXTURE && !HITINFO_IS_PRIM )
         {
             const vec2 dn        = DETAIL_SAMPLE( tr.detailNormalTexture ).xy * 2.0 - vec2( 1.0 );
             const vec3 bitangent = cross( h.normal, tr.tangent.xyz ) * tr.tangent.w;
@@ -605,6 +652,33 @@ ShHitInfo getHitInfoBounce(
         #undef DETAIL_SAMPLE
         #undef DETAIL_AVERAGE
     }
+
+    #if defined( HITINFO_INL_PRIM )
+    {
+        const float detailK = ( tr.detailInvSize > 0.0 && tr.detailStrength > 0.0 )
+                                  ? tr.detailInvSize / max( getUvPerWorldUnit( tr ), 0.000001 )
+                                  : 0.0;
+        const bool anyNormalMap =
+            tr.normalTexture != MATERIAL_NO_TEXTURE ||
+            ( detailK > 0.0 && tr.detailNormalTexture != MATERIAL_NO_TEXTURE );
+
+        if( anyNormalMap )
+        {
+            const vec2 uv = texCoords[ 0 ];
+            h.normal = perturbNormalGrad( tr, geomNormal, uv, dTdx[ 0 ], dTdy[ 0 ], detailK );
+
+            // specular anti-aliasing (Kaplanyan et al. 2016): normal variation within
+            // the pixel footprint widens the lobe instead of becoming per-pixel noise
+            const vec3  nx = perturbNormalGrad( tr, geomNormal, uv + dTdx[ 0 ], dTdx[ 0 ], dTdy[ 0 ], detailK );
+            const vec3  ny = perturbNormalGrad( tr, geomNormal, uv + dTdy[ 0 ], dTdx[ 0 ], dTdy[ 0 ], detailK );
+            const vec3  dndx     = nx - h.normal;
+            const vec3  dndy     = ny - h.normal;
+            const float variance = 0.25 * ( dot( dndx, dndx ) + dot( dndy, dndy ) );
+            const float kernel   = min( 2.0 * variance, 0.18 );
+            h.roughness = sqrt( clamp( h.roughness * h.roughness + kernel, 0.0, 1.0 ) );
+        }
+    }
+    #endif
 #endif // HITINFO_INL_INDIR
 
 #if defined( HITINFO_INL_CLASSIC_SHADING )

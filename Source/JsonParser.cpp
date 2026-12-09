@@ -263,6 +263,7 @@ JSON_TYPE( RTGL1::TextureMetaConfig )
     , "detailMaterial", &T::detailMaterial
     , "detailSize", &T::detailSize
     , "detailStrength", &T::detailStrength
+    , "smoothNormalsAngle", &T::smoothNormalsAngle
 JSON_TYPE_END;
 JSON_TYPE( RTGL1::TextureMetaArray )
     "array", &T::array

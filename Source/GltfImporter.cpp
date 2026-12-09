@@ -20,6 +20,8 @@
 
 #include "GltfImporter.h"
 
+#include <unordered_map>
+
 #include "Const.h"
 #include "LiveEditorLogic.h"
 #include "Matrix.h"
@@ -363,6 +365,124 @@ namespace
         }
 
         return primVertices;
+    }
+
+    // Per vertex: average the distinct face planes that meet at its position within
+    // the angle of the vertex's own face. Planes are counted once, so a face split into
+    // several triangles doesn't outweigh its neighbours.
+    void SmoothNormals( std::vector< RgPrimitiveVertex >& vertices,
+                        const std::vector< uint32_t >&    indices,
+                        float                             cosThreshold )
+    {
+        const size_t triCount = indices.size() / 3;
+        if( triCount == 0 )
+        {
+            return;
+        }
+
+        auto toVec = []( const float* f ) { return RgFloat3D{ f[ 0 ], f[ 1 ], f[ 2 ] }; };
+        auto sub   = []( const RgFloat3D& a, const RgFloat3D& b ) {
+            return RgFloat3D{ a.data[ 0 ] - b.data[ 0 ], a.data[ 1 ] - b.data[ 1 ], a.data[ 2 ] - b.data[ 2 ] };
+        };
+        auto dot = []( const RgFloat3D& a, const RgFloat3D& b ) {
+            return a.data[ 0 ] * b.data[ 0 ] + a.data[ 1 ] * b.data[ 1 ] + a.data[ 2 ] * b.data[ 2 ];
+        };
+
+        std::vector< RgFloat3D > faceNormals( triCount );
+        std::vector< bool >      faceValid( triCount );
+        for( size_t t = 0; t < triCount; t++ )
+        {
+            const RgFloat3D p0 = toVec( vertices[ indices[ t * 3 + 0 ] ].position );
+            const RgFloat3D p1 = toVec( vertices[ indices[ t * 3 + 1 ] ].position );
+            const RgFloat3D p2 = toVec( vertices[ indices[ t * 3 + 2 ] ].position );
+            const RgFloat3D e1 = sub( p1, p0 ), e2 = sub( p2, p0 );
+            RgFloat3D       n  = {
+                e1.data[ 1 ] * e2.data[ 2 ] - e1.data[ 2 ] * e2.data[ 1 ],
+                e1.data[ 2 ] * e2.data[ 0 ] - e1.data[ 0 ] * e2.data[ 2 ],
+                e1.data[ 0 ] * e2.data[ 1 ] - e1.data[ 1 ] * e2.data[ 0 ],
+            };
+            const float len = std::sqrt( dot( n, n ) );
+            faceValid[ t ]  = len > 1e-8f;
+            if( faceValid[ t ] )
+            {
+                n.data[ 0 ] /= len, n.data[ 1 ] /= len, n.data[ 2 ] /= len;
+            }
+            faceNormals[ t ] = n;
+        }
+
+        struct Key
+        {
+            int64_t x, y, z;
+            bool    operator==( const Key& o ) const { return x == o.x && y == o.y && z == o.z; }
+        };
+        struct KeyHash
+        {
+            size_t operator()( const Key& k ) const
+            {
+                return std::hash< int64_t >{}( k.x * 73856093 ^ k.y * 19349663 ^ k.z * 83492791 );
+            }
+        };
+        auto keyOf = []( const float* p ) {
+            constexpr float q = 64.0f;
+            return Key{ int64_t( std::llround( p[ 0 ] * q ) ),
+                        int64_t( std::llround( p[ 1 ] * q ) ),
+                        int64_t( std::llround( p[ 2 ] * q ) ) };
+        };
+
+        std::unordered_map< Key, std::vector< uint32_t >, KeyHash > trisAtPosition;
+        std::vector< int64_t >                                      ownFace( vertices.size(), -1 );
+        for( size_t t = 0; t < triCount; t++ )
+        {
+            if( !faceValid[ t ] )
+            {
+                continue;
+            }
+            for( int c = 0; c < 3; c++ )
+            {
+                const uint32_t vi = indices[ t * 3 + c ];
+                trisAtPosition[ keyOf( vertices[ vi ].position ) ].push_back( uint32_t( t ) );
+                if( ownFace[ vi ] < 0 )
+                {
+                    ownFace[ vi ] = int64_t( t );
+                }
+            }
+        }
+
+        std::vector< RgFloat3D > planes;
+        for( size_t vi = 0; vi < vertices.size(); vi++ )
+        {
+            if( ownFace[ vi ] < 0 )
+            {
+                continue;
+            }
+            const RgFloat3D& own = faceNormals[ ownFace[ vi ] ];
+
+            planes.clear();
+            for( uint32_t t : trisAtPosition[ keyOf( vertices[ vi ].position ) ] )
+            {
+                const RgFloat3D& n = faceNormals[ t ];
+                if( dot( n, own ) < cosThreshold )
+                {
+                    continue;
+                }
+                if( std::ranges::none_of( planes, [ & ]( const RgFloat3D& p ) { return dot( p, n ) > 0.9999f; } ) )
+                {
+                    planes.push_back( n );
+                }
+            }
+
+            RgFloat3D sum = { 0, 0, 0 };
+            for( const auto& p : planes )
+            {
+                sum.data[ 0 ] += p.data[ 0 ], sum.data[ 1 ] += p.data[ 1 ], sum.data[ 2 ] += p.data[ 2 ];
+            }
+            const float len = std::sqrt( dot( sum, sum ) );
+            const RgFloat3D n = len > 1e-6f ? RgFloat3D{ sum.data[ 0 ] / len, sum.data[ 1 ] / len, sum.data[ 2 ] / len } : own;
+
+            vertices[ vi ].normal[ 0 ] = n.data[ 0 ];
+            vertices[ vi ].normal[ 1 ] = n.data[ 1 ];
+            vertices[ vi ].normal[ 2 ] = n.data[ 2 ];
+        }
     }
 
     std::vector< uint32_t > GatherIndices( const cgltf_primitive& prim,
@@ -864,6 +984,21 @@ void RTGL1::GltfImporter::UploadToScene( VkCommandBuffer           cmd,
                                                   ? Utils::Saturate( meta->roughnessDefault )
                                                   : matinfo.roughnessFactor,
                 };
+            }
+
+            // smooth normals across faces of curved brushes (e.g. cylinders)
+            {
+                const auto  meta  = textureMeta.Access( matinfo.pTextureName.c_str() );
+                const float angle = meta ? meta->smoothNormalsAngle : TextureMeta{}.smoothNormalsAngle;
+                const bool  forced =
+                    meta && ( meta->forceGenerateNormals || meta->forceExactNormals );
+
+                if( angle > 0.0f && !forced &&
+                    !( dstPrim.flags & RG_MESH_PRIMITIVE_FORCE_EXACT_NORMALS ) )
+                {
+                    SmoothNormals( vertices, indices, std::cos( Utils::DegToRad( angle ) ) );
+                    dstPrim.flags |= RG_MESH_PRIMITIVE_DONT_GENERATE_NORMALS;
+                }
             }
 
             if( primitiveExtra.isGlass )

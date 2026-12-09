@@ -93,6 +93,9 @@ struct TextureMetaConfig
     // world units per detail tile
     std::optional< float > detailSize;
     std::optional< float > detailStrength;
+    // static map geometry: faces sharing a vertex position within this angle (degrees)
+    // get a smooth normal there; 0 - flat
+    std::optional< float > smoothNormalsAngle;
 };
 
 struct TextureMeta
@@ -124,6 +127,7 @@ struct TextureMeta
     std::string detailMaterial;
     float detailSize     = 32.0f;
     float detailStrength = 1.0f;
+    float smoothNormalsAngle = 40.0f;
     // true, if any applied entry (or its preset) sets the value explicitly
     bool metallicExplicit  = false;
     bool roughnessExplicit = false;
