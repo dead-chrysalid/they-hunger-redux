@@ -68,6 +68,8 @@ namespace detail
             .radianceCache                               = false,
             .directDiffuseMult                           = 1.0f,
             .indirectDiffuseMult                         = 1.0f,
+            .aoStrength                                  = 0.0f,
+            .aoRadius                                    = 1.0f,
             .debugShowFlags                              = 0,
         };
     };
@@ -182,6 +184,8 @@ namespace detail
             .minRoughness           = 0.0f,
             .retroFlags             = 0,
             .retroRoughness         = 0.75f,
+            .retroTexelNormalStrength = 0.0f,
+            .retroBevelRadius         = 0.0f,
         };
     };
 

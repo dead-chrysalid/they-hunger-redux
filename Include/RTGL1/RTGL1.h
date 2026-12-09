@@ -706,6 +706,11 @@ typedef struct RgDrawFrameTexturesParams
     uint32_t        retroFlags;
     // Uniform roughness of non-metal surfaces with RG_RETRO_ALBEDO_ONLY. Default: 0.75
     float           retroRoughness;
+    // With RG_RETRO_ALBEDO_ONLY: per-texel relief from albedo luminance (pixel bevels), 0 disables.
+    // Default: 0
+    float           retroTexelNormalStrength;
+    // Rounded edges of static geometry, in world units, 0 disables. Default: 0
+    float           retroBevelRadius;
 } RgDrawFrameTexturesParams;
 
 typedef enum RgRetroFlagBits
@@ -762,6 +767,11 @@ typedef struct RgDrawFrameIlluminationParams
     float           directDiffuseMult;
     // Default: 1.0
     float           indirectDiffuseMult;
+    // Stylized contact occlusion of diffuse light: one short ray per pixel, denoised with it.
+    // 0 disables. Default: 0
+    float           aoStrength;
+    // Default: 1.0
+    float           aoRadius;
     // DEBUG_SHOW_FLAG_* bits (see GenerateShaderCommon.py), OR'ed with the dev menu ones.
     // Default: 0
     uint32_t        debugShowFlags;

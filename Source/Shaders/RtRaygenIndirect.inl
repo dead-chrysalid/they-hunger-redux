@@ -479,6 +479,22 @@ void main()
     vec3 diffuse, specular;
     shade( surf, combined.selected, calcSelectedSampleWeightIndirect( combined ), diffuse, specular );
 
+    // stylized contact occlusion: a short cosine-distributed visibility ray darkens
+    // direct and indirect diffuse; noisy per frame, denoised together with them
+    if( globalUniform.aoStrength > 0.0 )
+    {
+        float      aoPdf;
+        const vec2 u   = rnd16_2( getRandomSeed( pix, globalUniform.frameId ), RANDOM_SALT_RESAMPLE_INDIRECT_BASE + 97 );
+        const vec3 dir = sampleLambertian( surf.normal, u.x, u.y, aoPdf );
+        const vec3 start = surf.position + surf.normal * 0.02;
+        if( traceShadowRay( surf.instCustomIndex, start, start + dir * globalUniform.aoRadius, true ) )
+        {
+            const float occl = 1.0 - globalUniform.aoStrength;
+            diffuse *= occl;
+            imageStoreUnfilteredDirect( pix, texelFetchUnfilteredDirect( pix ) * occl );
+        }
+    }
+
     const vec3 surfToHitPoint = combined.selected.position - surf.position;
 
     {

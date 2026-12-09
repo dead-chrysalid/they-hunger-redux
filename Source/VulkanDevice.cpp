@@ -289,6 +289,8 @@ void RTGL1::VulkanDevice::FillUniform( RTGL1::ShGlobalUniform* gu,
         gu->minRoughness           = std::clamp( params.minRoughness, 0.0f, 1.0f );
         gu->retroFlags             = params.retroFlags;
         gu->retroRoughness         = std::clamp( params.retroRoughness, 0.0f, 1.0f );
+        gu->retroTexelNormalStrength = std::max( params.retroTexelNormalStrength, 0.0f );
+        gu->retroBevelRadius         = std::max( params.retroBevelRadius, 0.0f );
     }
 
     {
@@ -300,6 +302,8 @@ void RTGL1::VulkanDevice::FillUniform( RTGL1::ShGlobalUniform* gu,
         sharcCache->FillUniform( *gu, !!params.radianceCache );
         gu->lightDirectMult   = std::max( params.directDiffuseMult, 0.0f );
         gu->lightIndirectMult = std::max( params.indirectDiffuseMult, 0.0f );
+        gu->aoStrength        = std::clamp( params.aoStrength, 0.0f, 1.0f );
+        gu->aoRadius          = std::max( params.aoRadius, 0.001f );
         gu->debugShowFlags |= params.debugShowFlags;
         gu->lightIndexIgnoreFPVShadows = lightManager->GetLightIndexForShaders(
             currentFrameState.GetFrameIndex(), params.lightUniqueIdIgnoreFirstPersonViewerShadows );

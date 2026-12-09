@@ -54,6 +54,9 @@ struct ShTriangle
     float   detailStrength;
     float   parallaxDepth;                      // world units, 0 if no parallax
     uint    pbrOverrideFlags;                   // 1 - roughnessDefault sets the _orm mean, 2 - metallicDefault replaces _orm
+
+    mat3    bevelNormals;                       // per edge (opposite to corner k): normal of the neighbor face
+    uint    bevelFlags;                         // bit k - edge k is a crease, bit 3+k - convex
 };
 
 struct ShPayload

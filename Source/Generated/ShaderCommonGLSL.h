@@ -313,6 +313,10 @@ struct ShGlobalUniform
     float retroRoughness;
     float lightDirectMult;
     float lightIndirectMult;
+    float retroTexelNormalStrength;
+    float retroBevelRadius;
+    float aoStrength;
+    float aoRadius;
     ivec4 instanceGeomInfoOffset[12];
     ivec4 instanceGeomInfoOffsetPrev[12];
     ivec4 instanceGeomCount[12];

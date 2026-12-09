@@ -69,6 +69,87 @@ bool getTriangleUvAxes( const ShTriangle tr, out vec3 dPdu, out vec3 dPdv )
     dPdv = ( e2 * t1.x - e1 * t2.x ) / det;
     return true;
 }
+
+#if defined( HITINFO_INL_PRIM )
+// Pixel relief: albedo luminance as height, each texel a raised / sunken tile whose border
+// slopes toward its neighbors. Only for magnified texels (fades out at 1 texel per pixel).
+vec3 retroTexelNormal( const ShTriangle tr, const vec3 n, const vec2 uv, const vec2 dx, const vec2 dy )
+{
+    const uint tex = tr.layerColorTextures[ 0 ];
+    if( tex == MATERIAL_NO_TEXTURE || globalUniform.retroTexelNormalStrength <= 0.0 )
+    {
+        return n;
+    }
+    const ivec2 size = textureSize( globalTextures[ nonuniformEXT( tex ) ], 0 );
+    const vec2  t    = uv * vec2( size );
+    const vec2  foot = max( abs( dx ), abs( dy ) ) * vec2( size );
+    const float fade = 1.0 - smoothstep( 0.5, 1.5, max( foot.x, foot.y ) );
+    if( fade <= 0.0 )
+    {
+        return n;
+    }
+
+    const ivec2 c = ivec2( floor( t ) );
+    #define RETRO_H( ox, oy ) \
+        getLuminance( texelFetch( globalTextures[ nonuniformEXT( tex ) ], \
+                                  ( c + ivec2( ox, oy ) ) - size * ivec2( floor( vec2( c + ivec2( ox, oy ) ) / vec2( size ) ) ), 0 ).rgb )
+    const float hc = RETRO_H( 0, 0 );
+    const float hl = RETRO_H( -1, 0 );
+    const float hr = RETRO_H( 1, 0 );
+    const float hd = RETRO_H( 0, -1 );
+    const float hu = RETRO_H( 0, 1 );
+    #undef RETRO_H
+
+    // slope within 'w' of a border, toward the neighbor's height
+    const float w = 0.3;
+    const vec2  f = fract( t );
+    float dhdu = ( hc - hl ) * max( 0.0, 1.0 - f.x / w ) + ( hr - hc ) * max( 0.0, 1.0 - ( 1.0 - f.x ) / w );
+    float dhdv = ( hc - hd ) * max( 0.0, 1.0 - f.y / w ) + ( hu - hc ) * max( 0.0, 1.0 - ( 1.0 - f.y ) / w );
+
+    const vec3 bitangent = cross( n, tr.tangent.xyz ) * tr.tangent.w;
+    const float k = globalUniform.retroTexelNormalStrength * fade;
+    return safeNormalize( n - k * ( dhdu * tr.tangent.xyz + dhdv * bitangent ) );
+}
+#endif
+
+
+#if defined( HITINFO_INL_PRIM )
+// Rounded edges: within globalUniform.retroBevelRadius of a crease, the normal turns toward
+// the neighbor face, reaching the halfway normal at the edge itself.
+vec3 applyEdgeBevel( const ShTriangle tr, const vec3 n, const vec3 bary )
+{
+    const float R = globalUniform.retroBevelRadius;
+    if( R <= 0.0 || tr.bevelFlags == 0 )
+    {
+        return n;
+    }
+    const vec3  edges[ 3 ] = { tr.positions[ 2 ] - tr.positions[ 1 ],
+                               tr.positions[ 0 ] - tr.positions[ 2 ],
+                               tr.positions[ 1 ] - tr.positions[ 0 ] };
+    const float area2      = length( cross( edges[ 2 ], -edges[ 1 ] ) );
+
+    vec3 result = n;
+    for( int k = 0; k < 3; k++ )
+    {
+        if( ( tr.bevelFlags & ( 1u << k ) ) == 0 )
+        {
+            continue;
+        }
+        const float d = bary[ k ] * area2 / max( length( edges[ k ] ), 0.0001 );
+        if( d < R )
+        {
+            const float t        = 1.0 - d / R;
+            const bool  convex   = ( tr.bevelFlags & ( 1u << ( 3 + k ) ) ) != 0;
+            const vec3  halfway  = safeNormalize( n + tr.bevelNormals[ k ] );
+            // concave fillets are kept subtler than convex bevels
+            const float amount   = t * t * ( convex ? 1.0 : 0.5 );
+            result = safeNormalize( result + ( halfway - n ) * amount );
+        }
+    }
+    return result;
+}
+#endif
+
 #endif // HITINFO_RETRO_HELPERS
 
 
@@ -732,20 +813,27 @@ ShHitInfo getHitInfoBounce(
             tr.normalTexture != MATERIAL_NO_TEXTURE ||
             ( detailK > 0.0 && tr.detailNormalTexture != MATERIAL_NO_TEXTURE );
 
+        const vec3 bevelNormal = applyEdgeBevel( tr, geomNormal, baryCoords );
+        h.normal               = bevelNormal;
+
         if( anyNormalMap )
         {
             const vec2 uv = texCoords[ 0 ];
-            h.normal = perturbNormalGrad( tr, geomNormal, uv, dTdx[ 0 ], dTdy[ 0 ], detailK );
+            h.normal = perturbNormalGrad( tr, bevelNormal, uv, dTdx[ 0 ], dTdy[ 0 ], detailK );
 
             // specular anti-aliasing (Kaplanyan et al. 2016): normal variation within
             // the pixel footprint widens the lobe instead of becoming per-pixel noise
-            const vec3  nx = perturbNormalGrad( tr, geomNormal, uv + dTdx[ 0 ], dTdx[ 0 ], dTdy[ 0 ], detailK );
-            const vec3  ny = perturbNormalGrad( tr, geomNormal, uv + dTdy[ 0 ], dTdx[ 0 ], dTdy[ 0 ], detailK );
+            const vec3  nx = perturbNormalGrad( tr, bevelNormal, uv + dTdx[ 0 ], dTdx[ 0 ], dTdy[ 0 ], detailK );
+            const vec3  ny = perturbNormalGrad( tr, bevelNormal, uv + dTdy[ 0 ], dTdx[ 0 ], dTdy[ 0 ], detailK );
             const vec3  dndx     = nx - h.normal;
             const vec3  dndy     = ny - h.normal;
             const float variance = 0.25 * ( dot( dndx, dndx ) + dot( dndy, dndy ) );
             const float kernel   = min( 2.0 * variance, 0.18 );
             h.roughness = sqrt( clamp( h.roughness * h.roughness + kernel, 0.0, 1.0 ) );
+        }
+        else if( ( globalUniform.retroFlags & RETRO_FLAG_ALBEDO_ONLY ) != 0 )
+        {
+            h.normal = retroTexelNormal( tr, bevelNormal, texCoords[ 0 ], dTdx[ 0 ], dTdy[ 0 ] );
         }
     }
     #endif

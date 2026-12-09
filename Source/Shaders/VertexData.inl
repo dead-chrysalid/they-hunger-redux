@@ -288,6 +288,23 @@ ShTriangle makeTriangle(const ShVertex a, const ShVertex b, const ShVertex c)
     tr.vertexColors[1] = b.color;
     tr.vertexColors[2] = c.color;
 
+    {
+        // edge bevel data (see GltfImporter: PackBevelNormal)
+        const uint bev[ 3 ] = { a._padding, b._padding, c._padding };
+        tr.bevelFlags = 0;
+        for( int k = 0; k < 3; k++ )
+        {
+            vec2 f = vec2( float( bev[ k ] & 32767u ), float( ( bev[ k ] >> 15 ) & 32767u ) ) / 32767.0 * 2.0 - 1.0;
+            vec3 n = vec3( f.x, f.y, 1.0 - abs( f.x ) - abs( f.y ) );
+            const float t = clamp( -n.z, 0.0, 1.0 );
+            n.x += n.x >= 0.0 ? -t : t;
+            n.y += n.y >= 0.0 ? -t : t;
+            tr.bevelNormals[ k ] = safeNormalize( n );
+            tr.bevelFlags |= ( ( bev[ k ] >> 30 ) & 1u ) << k;
+            tr.bevelFlags |= ( ( bev[ k ] >> 31 ) & 1u ) << ( 3 + k );
+        }
+    }
+
     // get very coarse normal for triangle to determine bitangent's handedness
     tr.tangent = getTangent(tr.positions, safeNormalize(tr.normals[0] + tr.normals[1] + tr.normals[2]), tr.layerTexCoord[0]);
 
@@ -499,6 +516,9 @@ ShTriangle getTriangle(int instanceID, int instanceCustomIndex, int localGeometr
         tr.normals[1] = model3 * tr.normals[1];
         tr.normals[2] = model3 * tr.normals[2];
         tr.tangent.xyz = model3 * tr.tangent.xyz;
+        tr.bevelNormals[0] = model3 * tr.bevelNormals[0];
+        tr.bevelNormals[1] = model3 * tr.bevelNormals[1];
+        tr.bevelNormals[2] = model3 * tr.bevelNormals[2];
     }
 
     tr.geometryInstanceFlags = inst.flags;

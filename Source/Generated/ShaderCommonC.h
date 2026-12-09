@@ -318,6 +318,10 @@ struct ShGlobalUniform
     float retroRoughness;
     float lightDirectMult;
     float lightIndirectMult;
+    float retroTexelNormalStrength;
+    float retroBevelRadius;
+    float aoStrength;
+    float aoRadius;
     int32_t instanceGeomInfoOffset[48];
     int32_t instanceGeomInfoOffsetPrev[48];
     int32_t instanceGeomCount[48];
