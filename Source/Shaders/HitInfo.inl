@@ -151,15 +151,17 @@ vec3 applyEdgeBevel( const ShTriangle tr, const vec3 n, const vec3 P, out float 
         const bool  convex = ( tr.bevelFlags & ( 1u << ( 2 + k ) ) ) != 0;
         {
             const float c = 1.0 - smoothstep( 0.0, 2.0 * R, d );
-            cavity *= convex ? ( 1.0 + 0.5 * globalUniform.retroCavity * c )
+            cavity *= convex ? ( 1.0 + 0.8 * globalUniform.retroCavity * c * c )
                              : ( 1.0 - globalUniform.retroCavity * c );
         }
         if( d < R )
         {
+            // round profile: the normal turns linearly from the face normal (d = R)
+            // to the halfway normal at the edge itself
             const float t       = 1.0 - d / R;
             const vec3  halfway = safeNormalize( n + tr.bevelNormals[ k ] );
-            const float amount  = t * t * ( convex ? 1.0 : 0.5 );
-            result = safeNormalize( result + ( halfway - n ) * amount );
+            const float amount  = t * ( convex ? 1.0 : 0.7 );
+            result = safeNormalize( mix( result, halfway, amount ) );
         }
     }
     return result;
