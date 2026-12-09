@@ -380,6 +380,9 @@ void RTGL1::NrdDenoiser::Denoise( VkCommandBuffer                               
 
         nrd::RelaxSettings relax = {};
         relax.enableAntiFirefly  = true;
+        // glossy reflections lag behind under camera translation with the default 30 frames
+        relax.specularMaxAccumulatedFrameNum     = 12;
+        relax.specularMaxFastAccumulatedFrameNum = 3;
         nrdi.SetDenoiserSettings( RELAX_ID, &relax );
 
         nrd::ResourceSnapshot snapshot = {};

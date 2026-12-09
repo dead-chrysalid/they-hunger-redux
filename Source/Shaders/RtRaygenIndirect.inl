@@ -210,6 +210,31 @@ float targetPdfForIndirectSample(const SampleIndirect s)
     return getLuminance(s.radiance);
 }
 
+float getDiffuseWeight( float roughness );
+
+// Target function at a specific surface: on glossy surfaces it includes the specular lobe
+// for the current view, so samples outside the reflection lobe (e.g. reused from previous
+// frames with a different view) lose their weight instead of dragging the reflection along.
+// Rough surfaces keep the plain radiance target.
+float targetPdfForIndirectSample( const SampleIndirect s, const Surface surf )
+{
+    const float w = getDiffuseWeight( surf.roughness );
+    if( w >= 1.0 )
+    {
+        return getLuminance( s.radiance );
+    }
+
+    const vec3  l  = safeNormalize( s.position - surf.position );
+    const float nl = dot( surf.normal, l );
+    if( nl <= 0 )
+    {
+        return 0.0;
+    }
+
+    const float lobe = nl * getLuminance( evalBRDFSmithGGX( surf.normal, surf.toViewerDir, l, surf.roughness, vec3( 1.0 ) ) );
+    return getLuminance( s.radiance ) * mix( lobe, 1.0, w );
+}
+
 bool testSurfaceForReuseIndirect(
     const ivec3 curChRenderArea, const ivec2 otherPix,
     float curDepth, float otherDepth,
@@ -269,11 +294,24 @@ void main()
 
 
 #ifdef RT_RAYGEN_INDIRECT_FINAL
+// a single-sample reservoir: any target is valid for the neighbours,
+// as reusing it renormalizes the weight with the target at the current surface
 ReservoirIndirect loadInitialSampleAsReservoir( const ivec2 pix )
 {
     float          oneOverSourcePdf;
     SampleIndirect s         = restirIndirect_LoadInitialSample( pix, oneOverSourcePdf );
     float          targetPdf = targetPdfForIndirectSample( s );
+
+    ReservoirIndirect r = emptyReservoirIndirect();
+    updateReservoirIndirect( r, s, targetPdf, oneOverSourcePdf, 0.5 );
+    return r;
+}
+
+ReservoirIndirect loadInitialSampleAsReservoir( const ivec2 pix, const Surface surf )
+{
+    float          oneOverSourcePdf;
+    SampleIndirect s         = restirIndirect_LoadInitialSample( pix, oneOverSourcePdf );
+    float          targetPdf = targetPdfForIndirectSample( s, surf );
 
     ReservoirIndirect r = emptyReservoirIndirect();
     updateReservoirIndirect( r, s, targetPdf, oneOverSourcePdf, 0.5 );
@@ -295,7 +333,7 @@ void main()
     }
 
 
-    ReservoirIndirect combined = loadInitialSampleAsReservoir( pix );
+    ReservoirIndirect combined = loadInitialSampleAsReservoir( pix, surf );
 
 
     // assuming that pix is checkerboarded
@@ -347,11 +385,15 @@ void main()
         }
 
         ReservoirIndirect temporal = restirIndirect_LoadReservoir_Prev( pp );
-        // renormalize to prevent precision problems
-        normalizeReservoirIndirect( temporal, 20 );
+        // renormalize to prevent precision problems; glossy surfaces keep a shorter
+        // history, as their reflection changes with the view
+        normalizeReservoirIndirect( temporal, uint( mix( 4.0, 20.0, getDiffuseWeight( surf.roughness ) ) ) );
 
+        // re-evaluate the sample for the current surface and view (same surface point,
+        // so the jacobian is ~1)
         float rnd = rnd16( seed, salt++ );
-        updateCombinedReservoirIndirect( combined, temporal, rnd );
+        updateCombinedReservoirIndirect_newSurf(
+            combined, temporal, targetPdfForIndirectSample( temporal.selected, surf ), rnd );
     }
 
 
@@ -414,7 +456,7 @@ void main()
 #endif
             {
                 targetPdf_curSurf =
-                    targetPdfForIndirectSample( reservoir_q.selected ) * oneOverJacobian;
+                    targetPdfForIndirectSample( reservoir_q.selected, surf ) * oneOverJacobian;
             }
 
             float rnd = rnd16( seed, salt++ );
