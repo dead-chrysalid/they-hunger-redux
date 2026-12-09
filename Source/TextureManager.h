@@ -76,6 +76,10 @@ public:
                             const RgOriginalTextureInfo& info,
                             const std::filesystem::path& ovrdFolder );
 
+    // Materials in "<mat>/detail/" are never provided by the game:
+    // create them from override files, so textures.json can reference them as detail materials
+    void LoadDetailMaterials( const std::filesystem::path& ovrdFolder );
+
     bool TryCreateImportedMaterial( VkCommandBuffer                     cmd,
                                     uint32_t                            frameIndex,
                                     const std::string&                  materialName,

@@ -258,6 +258,11 @@ JSON_TYPE( RTGL1::TextureMetaConfig )
     , "lightIntensity", &T::attachedLightIntensity
     , "lightColor", &T::attachedLightColor
     , "lightEvenOnDynamic", &T::attachedLightEvenOnDynamic
+    , "preset", &T::preset
+    , "parallaxDepth", &T::parallaxDepth
+    , "detailMaterial", &T::detailMaterial
+    , "detailSize", &T::detailSize
+    , "detailStrength", &T::detailStrength
 JSON_TYPE_END;
 JSON_TYPE( RTGL1::TextureMetaArray )
     "array", &T::array

@@ -295,6 +295,8 @@ RTGL1::VulkanDevice::VulkanDevice( const RgInstanceCreateInfo* info )
         !!info->textureSamplerForceNormalMapFilterLinear,
         libconfig );
 
+    textureManager->LoadDetailMaterials( ovrdFolder );
+
     textureMetaManager = std::make_shared< TextureMetaManager >(
         ovrdFolder / DATABASE_FOLDER );
 

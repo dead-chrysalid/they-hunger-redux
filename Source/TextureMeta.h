@@ -26,6 +26,7 @@
 #include "JsonParser.h"
 
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 namespace RTGL1
@@ -71,6 +72,13 @@ private:
     rgl::unordered_map< std::string, TextureMetaConfig > dataScene;
     rgl::unordered_map< std::string, TextureMetaConfig > liveGlobal;
     rgl::unordered_map< std::string, TextureMetaConfig > liveScene;
+
+    // stable c-strings for RgEditorInfo fields
+    const char* InternName( const std::string& name ) const
+    {
+        return internedNames.insert( name ).first->c_str();
+    }
+    mutable std::unordered_set< std::string > internedNames;
 };
 
 }

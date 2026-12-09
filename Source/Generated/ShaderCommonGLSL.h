@@ -341,13 +341,13 @@ struct ShGeometryInstance
     uint firstVertex_Layer1;
     uint firstVertex_Layer2;
     uint firstVertex_Layer3;
-    uint _unused3;
-    uint _unused4;
-    uint _unused5;
-    uint _unused6;
-    uint _unused7;
-    uint _unused8;
-    uint _unused9;
+    uint texture_detail;
+    uint texture_detail_ORM;
+    uint texture_detail_N;
+    float detailInvSize;
+    float detailStrength;
+    float parallaxDepth;
+    uint pbrOverrideFlags;
     uint _unused10;
 };
 

@@ -66,6 +66,7 @@ public:
                        uint64_t                          uniqueID,
                        std::span< MaterialTextures, 4 >  layerTextures,
                        std::span< RgColor4DPacked32, 4 > layerColors,
+                       const MaterialTextures&           detailTextures,
                        GeomInfoManager&                  geomInfoManager );
 
 

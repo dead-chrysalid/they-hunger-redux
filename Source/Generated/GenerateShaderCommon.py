@@ -682,14 +682,14 @@ GEOM_INSTANCE_STRUCT = [
     (TYPE_UINT32,       1,      "firstVertex_Layer2",   1),
     (TYPE_UINT32,       1,      "firstVertex_Layer3",   1),
 
-    (TYPE_UINT32,       1,      "_unused3",             1),
-    (TYPE_UINT32,       1,      "_unused4",             1),
-    (TYPE_UINT32,       1,      "_unused5",             1),
-    (TYPE_UINT32,       1,      "_unused6",             1),
+    (TYPE_UINT32,       1,      "texture_detail",       1),
+    (TYPE_UINT32,       1,      "texture_detail_ORM",   1),
+    (TYPE_UINT32,       1,      "texture_detail_N",     1),
+    (TYPE_FLOAT32,      1,      "detailInvSize",        1),
 
-    (TYPE_UINT32,       1,      "_unused7",             1),
-    (TYPE_UINT32,       1,      "_unused8",             1),
-    (TYPE_UINT32,       1,      "_unused9",             1),
+    (TYPE_FLOAT32,      1,      "detailStrength",       1),
+    (TYPE_FLOAT32,      1,      "parallaxDepth",        1),
+    (TYPE_UINT32,       1,      "pbrOverrideFlags",     1),
     (TYPE_UINT32,       1,      "_unused10",            1),
 ]
 

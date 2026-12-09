@@ -83,6 +83,16 @@ struct TextureMetaConfig
     std::optional< float >                    attachedLightIntensity;
     std::optional< std::array< uint8_t, 3 > > attachedLightColor;
     std::optional< bool >                     attachedLightEvenOnDynamic;
+
+    // "@name" entry whose fields apply before this entry's own
+    std::optional< std::string > preset;
+    // world units; height is in the alpha channel of the _orm texture (1 - top, 0 - deepest)
+    std::optional< float > parallaxDepth;
+    // material (e.g. "detail/concrete") whose albedo / _orm / _n are tiled over the surface
+    std::optional< std::string > detailMaterial;
+    // world units per detail tile
+    std::optional< float > detailSize;
+    std::optional< float > detailStrength;
 };
 
 struct TextureMeta
@@ -109,6 +119,14 @@ struct TextureMeta
     float attachedLightIntensity = 0.0f;
     std::array< uint8_t, 3 > attachedLightColor{ { 255, 255, 255 } };
     bool attachedLightEvenOnDynamic = false;
+    std::string preset;
+    float parallaxDepth  = 0.0f;
+    std::string detailMaterial;
+    float detailSize     = 32.0f;
+    float detailStrength = 1.0f;
+    // true, if any applied entry (or its preset) sets the value explicitly
+    bool metallicExplicit  = false;
+    bool roughnessExplicit = false;
 };
 
 struct TextureMetaArray

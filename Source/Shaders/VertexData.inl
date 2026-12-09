@@ -483,6 +483,14 @@ ShTriangle getTriangle(int instanceID, int instanceCustomIndex, int localGeometr
     tr.emissiveMult = inst.emissiveMult;
     tr.emissiveTexture = inst.texture_base_E;
 
+    tr.detailTexture       = inst.texture_detail;
+    tr.detailOrmTexture    = inst.texture_detail_ORM;
+    tr.detailNormalTexture = inst.texture_detail_N;
+    tr.detailInvSize       = inst.detailInvSize;
+    tr.detailStrength      = inst.detailStrength;
+    tr.parallaxDepth       = inst.parallaxDepth;
+    tr.pbrOverrideFlags    = inst.pbrOverrideFlags;
+
     {
         const mat3 model3 = mat3(inst.model);
 

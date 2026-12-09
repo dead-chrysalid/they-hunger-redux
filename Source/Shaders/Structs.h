@@ -46,6 +46,14 @@ struct ShTriangle
     uint    emissiveTexture;                    // layerTexCoord[ 0 ]
     
     uint    portalIndex;
+
+    uint    detailTexture;                      // layerTexCoord[ 0 ] * detail scale
+    uint    detailOrmTexture;
+    uint    detailNormalTexture;
+    float   detailInvSize;                      // 1 / world units per tile, 0 if no detail
+    float   detailStrength;
+    float   parallaxDepth;                      // world units, 0 if no parallax
+    uint    pbrOverrideFlags;                   // 1 - roughnessDefault sets the _orm mean, 2 - metallicDefault replaces _orm
 };
 
 struct ShPayload

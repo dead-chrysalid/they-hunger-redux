@@ -30,6 +30,7 @@
 #include "Generated/ShaderCommonC.h"
 
 #include <numeric>
+#include <set>
 
 using namespace RTGL1;
 
@@ -727,6 +728,67 @@ void TextureManager::AddToBeDestroyed( uint32_t frameIndex, Texture& texture )
 
     // nullify the slot
     texture = {};
+}
+
+void TextureManager::LoadDetailMaterials( const std::filesystem::path& ovrdFolder )
+{
+    std::set< std::string > names;
+    for( const auto folder : { TEXTURES_FOLDER, TEXTURES_FOLDER_DEV } )
+    {
+        const auto dir = ovrdFolder / folder / "detail";
+        std::error_code ec;
+        if( !std::filesystem::is_directory( dir, ec ) )
+        {
+            continue;
+        }
+        for( const auto& entry : std::filesystem::directory_iterator( dir, ec ) )
+        {
+            if( !entry.is_regular_file() )
+            {
+                continue;
+            }
+            std::string stem = entry.path().stem().string();
+            for( const char* postfix : { TEXTURE_OCCLUSION_ROUGHNESS_METALLIC_POSTFIX,
+                                         TEXTURE_NORMAL_POSTFIX,
+                                         TEXTURE_EMISSIVE_POSTFIX } )
+            {
+                const std::string_view p = postfix;
+                if( stem.size() > p.size() && stem.ends_with( p ) )
+                {
+                    stem.resize( stem.size() - p.size() );
+                    break;
+                }
+            }
+            names.insert( "detail/" + stem );
+        }
+    }
+
+    if( names.empty() )
+    {
+        return;
+    }
+
+    // neutral albedo, flat normal: missing maps keep the surface as is
+    constexpr uint32_t neutral[] = { Utils::PackColor( 255, 255, 255, 255 ) };
+
+    VkCommandBuffer cmd = cmdManager->StartGraphicsCmd();
+    for( const auto& name : names )
+    {
+        const RgOriginalTextureInfo info = {
+            .pTextureName = name.c_str(),
+            .pPixels      = neutral,
+            .size         = { 1, 1 },
+            .filter       = RG_SAMPLER_FILTER_LINEAR,
+            .addressModeU = RG_SAMPLER_ADDRESS_MODE_REPEAT,
+            .addressModeV = RG_SAMPLER_ADDRESS_MODE_REPEAT,
+        };
+        if( TryCreateMaterial( cmd, 0, info, ovrdFolder ) )
+        {
+            debug::Info( "Detail material: {}", name );
+        }
+    }
+    cmdManager->Submit( cmd );
+    cmdManager->WaitGraphicsIdle();
 }
 
 MaterialTextures TextureManager::GetMaterialTextures( const char* materialName ) const

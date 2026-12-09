@@ -29,13 +29,16 @@ inline std::string CanonicalTextureRuleName( std::string_view textureName )
     F( isGlass ) F( isGlassIfTranslucent ) F( isAcid ) F( isGlassIfSmooth ) \
     F( isMirrorIfSmooth ) F( isThinMedia ) F( metallicDefault ) F( roughnessDefault ) \
     F( emissiveMult ) F( attachedLightIntensity ) F( attachedLightColor ) \
-    F( attachedLightEvenOnDynamic )
+    F( attachedLightEvenOnDynamic ) F( preset ) F( parallaxDepth ) F( detailMaterial ) \
+    F( detailSize ) F( detailStrength )
 
 inline void ApplyTextureMetaPatch( TextureMeta& dst, const TextureMetaConfig& src )
 {
 #define APPLY_FIELD( name ) if( src.name ) dst.name = *src.name;
     RT_TEXTURE_META_OPTIONAL_FIELDS( APPLY_FIELD )
 #undef APPLY_FIELD
+    if( src.metallicDefault ) dst.metallicExplicit = true;
+    if( src.roughnessDefault ) dst.roughnessExplicit = true;
 }
 
 inline void MergeTextureMetaPatch( TextureMetaConfig& dst, const TextureMetaConfig& src )

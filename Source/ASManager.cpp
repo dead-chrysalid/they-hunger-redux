@@ -788,11 +788,22 @@ bool RTGL1::ASManager::AddMeshPrimitive( uint32_t                   frameIndex,
 {
     auto textures = textureManager.GetTexturesForLayers( primitive );
     auto colors   = textureManager.GetColorForLayers( primitive );
+    auto detail   = textureManager.GetMaterialTextures(
+        primitive.pEditorInfo && primitive.pEditorInfo->surfaceDetailExists
+            ? primitive.pEditorInfo->surfaceDetail.pDetailMaterialName
+            : nullptr );
 
     auto& collector = isStatic ? collectorStatic : collectorDynamic[ frameIndex ];
 
-    return collector->AddPrimitive(
-        frameIndex, isStatic, mesh, primitive, uniqueID, textures, colors, geomInfoManager );
+    return collector->AddPrimitive( frameIndex,
+                                    isStatic,
+                                    mesh,
+                                    primitive,
+                                    uniqueID,
+                                    textures,
+                                    colors,
+                                    detail,
+                                    geomInfoManager );
 }
 
 void RTGL1::ASManager::SubmitDynamicGeometry( DynamicGeometryToken& token,

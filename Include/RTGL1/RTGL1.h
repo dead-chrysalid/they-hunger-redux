@@ -375,6 +375,25 @@ typedef struct RgEditorPBRInfo
     float                           roughnessDefault;
 } RgEditorPBRInfo;
 
+typedef struct RgEditorSurfaceDetailInfo
+{
+    // Material whose albedo (normalized by its average), _orm and _n are tiled over the surface.
+    // Null, if none.
+    const char*                     pDetailMaterialName;
+    // World units per detail tile.
+    float                           detailSize;
+    // [0, 1]
+    float                           detailStrength;
+    // Parallax occlusion mapping depth in world units, height is the alpha of the _orm texture.
+    // 0, if disabled.
+    float                           parallaxDepth;
+    // If set and the primitive has an _orm texture: RgEditorPBRInfo::roughnessDefault
+    // becomes the texture's average roughness (the texture is scaled),
+    // RgEditorPBRInfo::metallicDefault replaces the texture's metallic.
+    RgBool32                        roughnessOverride;
+    RgBool32                        metallicOverride;
+} RgEditorSurfaceDetailInfo;
+
 typedef struct RgEditorAttachedLightInfo
 {
     float                           intensity;
@@ -397,6 +416,8 @@ typedef struct RgEditorInfo
     RgBool32                        attachedLightExists;
     RgBool32                        attachedLightEvenOnDynamic;
     RgEditorAttachedLightInfo       attachedLight;
+    RgBool32                        surfaceDetailExists;
+    RgEditorSurfaceDetailInfo       surfaceDetail;
 } RgEditorInfo;
 
 // Primitive is an indexed or non-indexed geometry with a material.

@@ -130,6 +130,95 @@ vec3 processAlbedo(
 }
 
 
+
+#ifndef HITINFO_SURFACE_DETAIL_HELPERS
+#define HITINFO_SURFACE_DETAIL_HELPERS
+
+// texture coordinates (layer 0) per world unit, assuming uniform mapping scale
+float getUvPerWorldUnit( const ShTriangle tr )
+{
+    const vec3 e1 = tr.positions[ 1 ] - tr.positions[ 0 ];
+    const vec3 e2 = tr.positions[ 2 ] - tr.positions[ 0 ];
+    const vec2 t1 = tr.layerTexCoord[ 0 ][ 1 ] - tr.layerTexCoord[ 0 ][ 0 ];
+    const vec2 t2 = tr.layerTexCoord[ 0 ][ 2 ] - tr.layerTexCoord[ 0 ][ 0 ];
+
+    const float worldArea = length( cross( e1, e2 ) );
+    const float uvArea    = abs( t1.x * t2.y - t2.x * t1.y );
+
+    return sqrt( uvArea / max( worldArea, 0.000001 ) );
+}
+
+// d(uv) / d(depth into the surface along the view ray), depth in world units;
+// exact for the triangle's mapping, so it doesn't depend on the tangent convention
+vec2 getParallaxUvPerDepth( const ShTriangle tr, const vec3 toViewer, out float cosView )
+{
+    const vec3 e1 = tr.positions[ 1 ] - tr.positions[ 0 ];
+    const vec3 e2 = tr.positions[ 2 ] - tr.positions[ 0 ];
+    const vec2 t1 = tr.layerTexCoord[ 0 ][ 1 ] - tr.layerTexCoord[ 0 ][ 0 ];
+    const vec2 t2 = tr.layerTexCoord[ 0 ][ 2 ] - tr.layerTexCoord[ 0 ][ 0 ];
+
+    vec3 n = safeNormalize( cross( e1, e2 ) );
+    if( dot( n, toViewer ) < 0 )
+    {
+        n = -n;
+    }
+
+    const float det = t1.x * t2.y - t2.x * t1.y;
+    if( abs( det ) < 0.0000001 )
+    {
+        cosView = 1.0;
+        return vec2( 0 );
+    }
+    // world-space derivatives of the position by u and v
+    const vec3 dPdu = ( e1 * t2.y - e2 * t1.y ) / det;
+    const vec3 dPdv = ( e2 * t1.x - e1 * t2.x ) / det;
+
+    // gradients of u and v in the triangle's plane
+    const vec3 gu = cross( dPdv, n ) / dot( dPdu, cross( dPdv, n ) );
+    const vec3 gv = cross( n, dPdu ) / dot( dPdv, cross( n, dPdu ) );
+
+    // clamp grazing angles to limit the offset
+    cosView = max( dot( toViewer, n ), 0.2 );
+
+    // moving 1 unit deeper along the view ray: in-plane shift is -(V - n*cos) / cos
+    const vec3 inPlane = -( toViewer - n * dot( toViewer, n ) ) / cosView;
+    return vec2( dot( inPlane, gu ), dot( inPlane, gv ) );
+}
+
+// Parallax occlusion mapping: height in the alpha channel (1 - top, 0 - deepest)
+vec2 applyParallaxOcclusion( uint heightTexture,
+                             vec2 uv,
+                             const vec2 dTdx,
+                             const vec2 dTdy,
+                             const vec2 uvPerDepth,
+                             float depth,
+                             float cosView )
+{
+    const vec2  maxOffset  = uvPerDepth * depth;
+    const int   stepCount  = int( mix( 32.0, 8.0, cosView ) );
+    const float layerDepth = 1.0 / float( stepCount );
+
+    float curDepth   = 0.0;
+    float prevDiff   = 0.0;
+    float curSurface = 1.0 - getTextureSampleGrad( heightTexture, uv, dTdx, dTdy ).a;
+
+    for( int i = 0; i < 32 && i < stepCount && curDepth < curSurface; i++ )
+    {
+        prevDiff = curSurface - curDepth;
+        curDepth += layerDepth;
+        curSurface = 1.0 - getTextureSampleGrad( heightTexture, uv + maxOffset * curDepth, dTdx, dTdy ).a;
+    }
+
+    // linear interpolation between the last two layers
+    const float afterDiff = curDepth - curSurface;
+    const float t         = afterDiff / max( afterDiff + prevDiff, 0.00001 );
+    const float hitDepth  = clamp( curDepth - t * layerDepth, 0.0, 1.0 );
+
+    return uv + maxOffset * hitDepth;
+}
+
+#endif // HITINFO_SURFACE_DETAIL_HELPERS
+
 #if defined( HITINFO_INL_INDIR )
 vec3 getHitInfoAlbedoOnly( ShPayload pl )
 {
@@ -239,7 +328,7 @@ ShHitInfo getHitInfoBounce(
     const vec2 inBaryCoords = pl.baryCoords;
     const vec3 baryCoords = vec3(1.0f - inBaryCoords.x - inBaryCoords.y, inBaryCoords.x, inBaryCoords.y);
 
-    const vec2 texCoords[] = {
+    vec2 texCoords[] = {
         tr.layerTexCoord[ 0 ] * baryCoords,
         tr.layerTexCoord[ 1 ] * baryCoords,
         tr.layerTexCoord[ 2 ] * baryCoords,
@@ -355,6 +444,21 @@ ShHitInfo getHitInfoBounce(
         ( tr.layerTexCoord[ 3 ] * baryCoordsAY - texCoords[ 3 ] ),
     };
 
+    if( tr.parallaxDepth > 0.0 && tr.occlusionRougnessMetallicTexture != MATERIAL_NO_TEXTURE )
+    {
+        float      cosView;
+        const vec2 uvPerDepth =
+            getParallaxUvPerDepth( tr, safeNormalize( rayOrigin - h.hitPosition ), cosView );
+
+        texCoords[ 0 ] = applyParallaxOcclusion( tr.occlusionRougnessMetallicTexture,
+                                                 texCoords[ 0 ],
+                                                 dTdx[ 0 ],
+                                                 dTdy[ 0 ],
+                                                 uvPerDepth,
+                                                 tr.parallaxDepth,
+                                                 cosView );
+    }
+
     h.albedo = processAlbedoGrad( tr.geometryInstanceFlags, 
                                   texCoords,
                                   tr.layerColorTextures, 
@@ -397,6 +501,17 @@ ShHitInfo getHitInfoBounce(
 
         h.roughness = orm[ 1 ];
         h.metallic  = orm[ 2 ];
+
+        // explicit material values: scale the texture so its average is the given value
+        if( ( tr.pbrOverrideFlags & 1 ) != 0 )
+        {
+            const float avg = getTextureSampleLod( tr.occlusionRougnessMetallicTexture, vec2( 0.5 ), 20.0 ).g;
+            h.roughness     = clamp( tr.roughnessDefault * orm[ 1 ] / max( avg, 0.01 ), 0.0, 1.0 );
+        }
+        if( ( tr.pbrOverrideFlags & 2 ) != 0 )
+        {
+            h.metallic = tr.metallicDefault;
+        }
     }
     else
     {
@@ -428,8 +543,8 @@ ShHitInfo getHitInfoBounce(
 #else
     if (tr.normalTexture != MATERIAL_NO_TEXTURE)
     {
-        // less details in normal maps for better denoising
-        const float suppressDetails = 5.0;
+        // slightly less details in normal maps for better denoising
+        const float suppressDetails = 1.5;
 
         vec2 nrm =
     #if defined( HITINFO_INL_PRIM )
@@ -439,11 +554,56 @@ ShHitInfo getHitInfoBounce(
     #endif
             .xy;
         nrm.xy = nrm.xy * 2.0 - vec2( 1.0 );
+        // two-channel normal map: reconstruct z
+        const float nrmZ = sqrt( clamp( 1.0 - dot( nrm, nrm ), 0.0, 1.0 ) );
 
         const vec3 bitangent = cross(h.normal, tr.tangent.xyz) * tr.tangent.w;
-        const vec3 newNormal = safeNormalize(tr.tangent.xyz * nrm.x + bitangent * nrm.y + h.normal);
+        const vec3 newNormal = safeNormalize(tr.tangent.xyz * nrm.x + bitangent * nrm.y + h.normal * nrmZ);
 
         h.normal = safeNormalize(mix(h.normal, newNormal, globalUniform.normalMapStrength));
+    }
+
+    // detail material: tiled in world units over the base texture coordinates
+    if( tr.detailInvSize > 0.0 && tr.detailStrength > 0.0 )
+    {
+        const float k        = tr.detailInvSize / max( getUvPerWorldUnit( tr ), 0.000001 );
+        const vec2  detailUv = texCoords[ 0 ] * k;
+
+    #if defined( HITINFO_INL_PRIM )
+        #define DETAIL_SAMPLE( tex ) getTextureSampleGrad( tex, detailUv, dTdx[ 0 ] * k, dTdy[ 0 ] * k )
+    #elif defined( HITINFO_INL_RFL )
+        #define DETAIL_SAMPLE( tex ) getTextureSampleDerivU( tex, detailUv, derivSet.u[ 0 ] * k )
+    #endif
+        // the last mip is the average: any detail texture becomes neutral on average
+        #define DETAIL_AVERAGE( tex ) getTextureSampleLod( tex, vec2( 0.5 ), 20.0 )
+
+        const float s = tr.detailStrength;
+
+        if( tr.detailTexture != MATERIAL_NO_TEXTURE )
+        {
+            const vec3 d   = DETAIL_SAMPLE( tr.detailTexture ).rgb;
+            const vec3 avg = max( DETAIL_AVERAGE( tr.detailTexture ).rgb, vec3( 0.01 ) );
+            h.albedo       = clamp( h.albedo * mix( vec3( 1.0 ), d / avg, s ), vec3( 0 ), vec3( 1 ) );
+        }
+
+        if( tr.detailOrmTexture != MATERIAL_NO_TEXTURE )
+        {
+            const float r   = DETAIL_SAMPLE( tr.detailOrmTexture ).g;
+            const float avg = DETAIL_AVERAGE( tr.detailOrmTexture ).g;
+            h.roughness     = clamp( h.roughness + ( r - avg ) * s,
+                                 max( globalUniform.minRoughness, MIN_GGX_ROUGHNESS ),
+                                 1.0 );
+        }
+
+        if( tr.detailNormalTexture != MATERIAL_NO_TEXTURE )
+        {
+            const vec2 dn        = DETAIL_SAMPLE( tr.detailNormalTexture ).xy * 2.0 - vec2( 1.0 );
+            const vec3 bitangent = cross( h.normal, tr.tangent.xyz ) * tr.tangent.w;
+            h.normal = safeNormalize( h.normal + ( tr.tangent.xyz * dn.x + bitangent * dn.y ) * s );
+        }
+
+        #undef DETAIL_SAMPLE
+        #undef DETAIL_AVERAGE
     }
 #endif // HITINFO_INL_INDIR
 

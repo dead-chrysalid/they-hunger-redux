@@ -76,18 +76,29 @@ auto RTGL1::TextureMetaManager::Access( const char* pTextureName ) const
     const std::string name = CanonicalTextureRuleName( pTextureName );
     TextureMeta result{};
     bool foundAny = false;
-    auto apply = [ & ]( const auto& source ) {
-        if( auto found = source.find( name ); found != source.end() )
+    auto applyAll = [ & ]( const std::string& key ) {
+        bool any = false;
+        for( const auto* source : { &dataGlobal, &liveGlobal, &dataScene, &liveScene } )
         {
-            ApplyTextureMetaPatch( result, found->second );
-            foundAny = true;
+            if( auto found = source->find( key ); found != source->end() )
+            {
+                ApplyTextureMetaPatch( result, found->second );
+                any = true;
+            }
         }
+        return any;
     };
     // Field-level inheritance, from renderer defaults through global and map layers.
-    apply( dataGlobal );
-    apply( liveGlobal );
-    apply( dataScene );
-    apply( liveScene );
+    foundAny = applyAll( name );
+    // a preset ("@name" entry) is applied first, the texture's own fields override it
+    if( foundAny && !result.preset.empty() && result.preset != name )
+    {
+        const std::string preset = CanonicalTextureRuleName( result.preset );
+        result = TextureMeta{};
+        applyAll( preset );
+        applyAll( name );
+        result.preset = preset;
+    }
     return foundAny ? std::optional< TextureMeta >( result ) : std::nullopt;
 }
 
@@ -301,6 +312,22 @@ bool RTGL1::TextureMetaManager::Modify( RgMeshPrimitiveInfo& prim,
         {
             editor.pbrInfo.metallicDefault  = Utils::Saturate( meta->metallicDefault );
             editor.pbrInfo.roughnessDefault = Utils::Saturate( meta->roughnessDefault );
+        }
+
+        if( !meta->detailMaterial.empty() || meta->parallaxDepth > 0.0f ||
+            meta->roughnessExplicit || meta->metallicExplicit )
+        {
+            editor.surfaceDetailExists = true;
+            editor.surfaceDetail       = RgEditorSurfaceDetailInfo{
+                      .pDetailMaterialName = meta->detailMaterial.empty()
+                                                 ? nullptr
+                                                 : InternName( meta->detailMaterial ),
+                      .detailSize          = std::max( meta->detailSize, 0.01f ),
+                      .detailStrength      = Utils::Saturate( meta->detailStrength ),
+                      .parallaxDepth       = std::max( meta->parallaxDepth, 0.0f ),
+                      .roughnessOverride   = meta->roughnessExplicit,
+                      .metallicOverride    = meta->metallicExplicit,
+            };
         }
 
         if( meta->forceIgnore )

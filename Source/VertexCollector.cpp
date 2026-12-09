@@ -134,6 +134,7 @@ bool RTGL1::VertexCollector::AddPrimitive( uint32_t                          fra
                                            uint64_t                          uniqueID,
                                            std::span< MaterialTextures, 4 >  layerTextures,
                                            std::span< RgColor4DPacked32, 4 > layerColors,
+                                           const MaterialTextures&           detailTextures,
                                            GeomInfoManager&                  geomInfoManager )
 {
     using FT = VertexCollectorFilterTypeFlagBits;
@@ -332,6 +333,20 @@ bool RTGL1::VertexCollector::AddPrimitive( uint32_t                          fra
         .firstVertex_Layer2 = texcIndex_2,
         .firstVertex_Layer3 = texcIndex_3,
     };
+
+    if( info.pEditorInfo && info.pEditorInfo->surfaceDetailExists )
+    {
+        const RgEditorSurfaceDetailInfo& d = info.pEditorInfo->surfaceDetail;
+
+        geomInfo.texture_detail     = detailTextures.indices[ TEXTURE_ALBEDO_ALPHA_INDEX ];
+        geomInfo.texture_detail_ORM = detailTextures.indices[ TEXTURE_OCCLUSION_ROUGHNESS_METALLIC_INDEX ];
+        geomInfo.texture_detail_N   = detailTextures.indices[ TEXTURE_NORMAL_INDEX ];
+        geomInfo.detailInvSize      = 1.0f / std::max( d.detailSize, 0.01f );
+        geomInfo.detailStrength     = Utils::Saturate( d.detailStrength );
+        // parallax only for the static world: its texture coordinates are stable
+        geomInfo.parallaxDepth      = isStatic ? std::max( d.parallaxDepth, 0.0f ) : 0.0f;
+        geomInfo.pbrOverrideFlags   = ( d.roughnessOverride ? 1u : 0u ) | ( d.metallicOverride ? 2u : 0u );
+    }
 
 
     // global geometry index -- for indexing in geom infos buffer

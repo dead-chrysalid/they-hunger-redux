@@ -3618,6 +3618,39 @@ void RTGL1::LiveEditor::DrawTexturePanel( TextureMetaManager& manager,
         ImGui::PopID();
     };
 
+    auto optionalChoice = [ & ]( const char*                       label,
+                                 const char*                       field,
+                                 std::optional< std::string >&     value,
+                                 const std::vector< std::string >& options ) {
+        ImGui::PushID( field );
+        const std::string preview = value ? *value : std::string( "Unused (inherit)" );
+        if( ImGui::BeginCombo( label, preview.c_str() ) )
+        {
+            if( ImGui::Selectable( "Unused (inherit)", !value ) )
+            {
+                value = std::nullopt;
+                saveLive( field, std::nullopt );
+            }
+            for( const std::string& option : options )
+            {
+                if( ImGui::Selectable( option.c_str(), value && *value == option ) )
+                {
+                    value = option;
+                    std::string json = "\"";
+                    for( char c : option )
+                    {
+                        if( c == '"' || c == '\\' ) json += '\\';
+                        json += c;
+                    }
+                    json += '"';
+                    saveLive( field, json );
+                }
+            }
+            ImGui::EndCombo();
+        }
+        ImGui::PopID();
+    };
+
     if( ImGui::CollapsingHeader( "Visibility and alpha", ImGuiTreeNodeFlags_DefaultOpen ) )
     {
         optionalBool( "Ignore", "forceIgnore", textureEdit.forceIgnore );
@@ -3633,6 +3666,27 @@ void RTGL1::LiveEditor::DrawTexturePanel( TextureMetaManager& manager,
         optionalFloat( "Metallic", "metallicDefault", textureEdit.metallicDefault, 0.0f, 0.0f, 1.0f );
         optionalFloat( "Roughness", "roughnessDefault", textureEdit.roughnessDefault, 1.0f, 0.0f, 1.0f );
         optionalFloat( "Emissive", "emissiveMult", textureEdit.emissiveMult, 0.0f, 0.0f, 1.0f );
+    }
+    if( ImGui::CollapsingHeader( "Preset, parallax and detail", ImGuiTreeNodeFlags_DefaultOpen ) )
+    {
+        std::vector< std::string > presets, details;
+        for( const std::string& name : manager.GetConfiguredTextureNames() )
+        {
+            if( name.starts_with( '@' ) ) presets.push_back( name );
+        }
+        for( const std::string& name : textures.GetMaterialNames() )
+        {
+            if( name.starts_with( "detail/" ) ) details.push_back( name );
+        }
+        std::ranges::sort( details );
+        ImGui::TextWrapped( "Presets are textures.json entries named \"@name\"; their fields apply first. "
+                            "Parallax height is the alpha of the _orm texture. "
+                            "Detail materials are files in rt/mat/detail (restart to pick up new ones)." );
+        optionalChoice( "Preset", "preset", textureEdit.preset, presets );
+        optionalFloat( "Parallax depth (units)", "parallaxDepth", textureEdit.parallaxDepth, 2.0f, 0.0f, 32.0f, 0.05f );
+        optionalChoice( "Detail material", "detailMaterial", textureEdit.detailMaterial, details );
+        optionalFloat( "Detail size (units)", "detailSize", textureEdit.detailSize, 32.0f, 1.0f, 1024.0f, 0.5f );
+        optionalFloat( "Detail strength", "detailStrength", textureEdit.detailStrength, 1.0f, 0.0f, 1.0f );
     }
     if( ImGui::CollapsingHeader( "Surface classification", ImGuiTreeNodeFlags_DefaultOpen ) )
     {
