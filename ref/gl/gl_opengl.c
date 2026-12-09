@@ -976,7 +976,7 @@ void GL_InitCommands( void )
 	CVAR_DEF_T( rt_retro_cavity,		"0.5",	"edge shading from bevels: inside edges darker, outside lighter" )
 	CVAR_DEF_T( rt_retro_texel_shade,	"0.3",	"with rt_retro: darken sloped texel borders in the albedo (noise-free relief)" )
 	CVAR_DEF_T( rt_ao,					"0.6",	"stylized contact occlusion strength, 0 disables" )
-	CVAR_DEF_T( rt_ao_radius,			"24",	"contact occlusion distance (units)" )
+	CVAR_DEF_T( rt_ao_radius,			"32",	"contact occlusion distance (units)" )
 	CVAR_DEF_T( rt_light_poly_spot,		"2",	"how much polygonal (texture) lights act like spotlights" )
 	CVAR_DEF_T( rt_debug_show,			"0",	"debug view bits: 32 direct only, 128 indirect only, 512 white albedo, 1024 normals" )
 	CVAR_DEF_T( rt_sharc,				"0",	"NVIDIA SHaRC radiance cache for multi-bounce indirect light" )
@@ -3097,7 +3097,10 @@ static void TryBeginBatch( RgUtilImScratchTopology glbegin_topology )
             .primitiveIndexInMesh = rt_state.curBrushSurface,
             .flags                = ( rt_alphatest ? RG_MESH_PRIMITIVE_ALPHA_TESTED : 0 ) |
                      ( rt_raster_blend ? RG_MESH_PRIMITIVE_TRANSLUCENT : 0 ) |
-                     ( rt_state.curBrushSurfaceIsWater ? RG_MESH_PRIMITIVE_WATER : 0 ),
+                     ( rt_state.curBrushSurfaceIsWater ? RG_MESH_PRIMITIVE_WATER : 0 ) |
+                     ( !rt_raster_blend && !rt_state.curBrushSurfaceIsWater && RT_CVAR_TO_FLOAT( rt_retro_bevel ) > 0.0f
+                           ? RG_MESH_PRIMITIVE_BEVEL_EDGES
+                           : 0 ),
             .pTextureName = rt_state.curTexture2DName,
             .textureFrame = 0,
             .color        = rgUtilPackColorByte4D( 255, 255, 255, 255 ),
