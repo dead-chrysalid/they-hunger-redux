@@ -385,6 +385,23 @@ CLASSES = {
               ["sign", "poster", "hosp_0"], set()),
 }
 
+# detail layers add surface feel and must not bring a layout of their own (bricks, tiles, planks);
+# per class: pattern-free categories that can serve as its detail
+DETAIL_SURFACES = {
+    "plaster": {"Plaster", "Painted Plaster", "Concrete", "Paint", "Surface Imperfections"},
+    "ceiling": {"Plaster", "Painted Plaster", "Styrofoam", "Acoustic Foam", "Concrete"},
+    "concrete": {"Concrete", "Plaster", "Asphalt", "Surface Imperfections"},
+    "floor_tiles": {"Ceramic", "Porcelain", "Marble", "Terrazzo", "Plastic", "Surface Imperfections"},
+    "painted_metal": {"Painted Metal", "Metal", "Rust", "Paint", "Surface Imperfections", "Scratches"},
+    "metal": {"Metal", "Rust", "Scratches", "Surface Imperfections", "Painted Metal"},
+    "wood": {"Wood", "Painted Wood", "Chipboard"},
+    "fabric": {"Fabric", "Carpet", "Leather", "Textiles & Leather"},
+    "rock": {"Rock", "Stone", "Concrete"},
+    "ground": {"Ground", "Ground & Terrain", "Gravel"},
+    "brick": {"Clay", "Concrete", "Plaster"},
+    "decal": set(),
+}
+
 # uniform surfaces: the scan replaces the texture; structured art keeps itself and gets detail
 REPLACE_CLASSES = {"plaster", "concrete", "rock", "ground", "fabric"}
 
@@ -428,6 +445,13 @@ def command_match(args):
             t = model.encode_text(tokenizer(prompts))
             class_text[c] = torch.nn.functional.normalize(t, dim=-1).numpy()
     categories = np.array([catalog[i]["category"] for i in ids])
+    pattern_words = ("brick", "tile", "plank", "pattern", "siding", "gate", "fence", "plate", "paving",
+                     "panel", "grid", "parquet", "herringbone", "stripe", "checker", "block", "slat", "board",
+                     "cobble", "pavement", "floor", "wall", "masonry", "mosaic")
+    patterned = np.array([
+        any(w in (catalog[i]["name"] + " " + " ".join(catalog[i]["tags"])).lower() for w in pattern_words)
+        for i in ids
+    ])
 
     review_dir = lib / "review" / "game"
     review_dir.mkdir(parents=True, exist_ok=True)
@@ -444,6 +468,9 @@ def command_match(args):
         score = score + 0.6 * fit
         score = np.where(keep, score, -9)
         order = np.argsort(-score)[: args.top]
+        surface = np.isin(categories, list(DETAIL_SURFACES.get(cls, set()))) & ~patterned
+        detail_order = [i for i in np.argsort(-np.where(surface & keep, score, -9))[: args.top] if surface[i]]
+        image_sim = emb["image"] @ g
         game_png = review_dir / f"{n}.png"
         Image.fromarray(textures[n][..., :3]).save(game_png)
         matches[AutoPbr.material_name(n)] = {
@@ -451,15 +478,27 @@ def command_match(args):
             "size": list(textures[n].shape[1::-1]),
             "meanColor": rgb.round(4).tolist(),
             "class": cls,
+            "classConfidence": round(float(probs[cls]), 3),
             "structure": round(large_scale_structure(textures[n]), 3),
             "candidates": [
                 {
                     "id": ids[i],
                     "score": round(float(score[i]), 4),
+                    "similarity": round(float(image_sim[i]), 4),
                     "name": catalog[ids[i]]["name"],
                     "category": catalog[ids[i]]["category"],
                 }
                 for i in order
+            ],
+            "detailCandidates": [
+                {
+                    "id": ids[i],
+                    "score": round(float(score[i]), 4),
+                    "similarity": round(float(image_sim[i]), 4),
+                    "name": catalog[ids[i]]["name"],
+                    "category": catalog[ids[i]]["category"],
+                }
+                for i in detail_order
             ],
         }
     (lib / "matches.json").write_text(json.dumps(matches, indent=1), encoding="utf-8")
@@ -467,6 +506,10 @@ def command_match(args):
     picks_path = lib / "picks.json"
     picks = json.loads(picks_path.read_text(encoding="utf-8")) if picks_path.exists() else {}
     added = 0
+    for texture in args.reset:
+        name = AutoPbr.material_name(texture)
+        if name in picks:
+            picks[name]["auto"] = True
     for name, m in matches.items():
         if name not in picks or picks[name].get("auto"):
             if m["class"] == "decal":
@@ -474,7 +517,11 @@ def command_match(args):
             else:
                 uniform = m.get("structure", 1.0) < 0.3
                 mode = "replace" if m["class"] in REPLACE_CLASSES and uniform else "detail"
-                picks[name] = {"material": m["candidates"][0]["id"], "mode": mode, "auto": True}
+                if mode == "replace" and m["candidates"][0].get("similarity", 0) < 0.65:
+                    mode = "detail"  # no close look-alike: keep the original art
+                pool = m["candidates"] if mode == "replace" else m["detailCandidates"]
+                confident = m.get("classConfidence", 0) >= 0.6
+                picks[name] = {"material": pool[0]["id"] if pool and confident else None, "mode": mode, "auto": True}
             added += 1
     picks_path.write_text(json.dumps(picks, indent=1), encoding="utf-8")
     print(f"> {len(matches)} textures matched, {added} automatic picks added")
@@ -508,16 +555,21 @@ async function load(){
    <div class="mode"><label><input type="radio" name="m_${name}" value="detail" ${p.mode!=='replace'?'checked':''}> detail</label>
    <label><input type="radio" name="m_${name}" value="replace" ${p.mode==='replace'?'checked':''}> replace</label></div>
    <div class="${p.auto?'auto':''}">${p.auto?'auto pick':''}</div></div>`;
-  for(const c of m.candidates){
+  const wrap=document.createElement('div');wrap.style.display='contents';row.appendChild(wrap);
+  const fill=()=>{wrap.innerHTML='';
+  const list=modeOf(name)==='replace'?m.candidates:(m.detailCandidates||m.candidates);
+  for(const c of list){
    const d=document.createElement('div');d.className='cand'+(p.material===c.id?' sel':'');
    d.innerHTML=`<img src="previews/${c.id}.png"><div>${c.name}<br>${c.category}</div>`;
    d.onclick=()=>{const cur=picks[name]||{};const sel=cur.material===c.id?null:c.id;
-     picks[name]={material:sel,mode:modeOf(name)};row.querySelectorAll('.cand').forEach(e=>e.classList.remove('sel'));
+     picks[name]={material:sel,mode:modeOf(name)};wrap.querySelectorAll('.cand').forEach(e=>e.classList.remove('sel'));
      if(sel)d.classList.add('sel');row.querySelector('.auto').textContent='';status('unsaved');};
-   row.appendChild(d);
-  }
-  row.querySelectorAll('input[type=radio]').forEach(r=>r.onchange=()=>{picks[name]=Object.assign(picks[name]||{material:null},{mode:modeOf(name),auto:false});status('unsaved');});
+   d.className='cand'+((picks[name]||{}).material===c.id?' sel':'');
+   wrap.appendChild(d);
+  }};
   root.appendChild(row);
+  fill();
+  row.querySelectorAll('input[type=radio]').forEach(r=>r.onchange=()=>{picks[name]=Object.assign(picks[name]||{material:null},{mode:modeOf(name),auto:false});fill();status('unsaved');});
  }
 }
 function modeOf(name){return document.querySelector(`input[name="m_${CSS.escape(name)}"]:checked`).value}
@@ -697,7 +749,7 @@ def command_import(args):
                 used_details.add(detail)
             meta = json.loads((material_dir(lib, asset_id) / "material.json").read_text(encoding="utf-8"))
             size_units = (meta["sizeCm"] or 100.0) * UNITS_PER_CM
-            entries[name] = {"detailMaterial": detail, "detailSize": round(size_units, 1), "detailStrength": 0.8}
+            entries[name] = {"detailMaterial": detail, "detailSize": round(size_units, 1), "detailStrength": 0.6}
         sources.append({"texture": name, "material": asset_id, "mode": mode, "url": meta.get("url"), "license": "CC0 1.0"})
         print(f"> {name}: {mode} {asset_id}")
     writer.save()
@@ -734,6 +786,7 @@ def main():
     p.add_argument("--bsp", nargs="*")
     p.add_argument("--scene", nargs="*")
     p.add_argument("--top", type=int, default=8)
+    p.add_argument("--reset", nargs="*", default=[], help="texture names whose manual picks become automatic again")
     p.set_defaults(func=command_match)
 
     p = sub.add_parser("review")
