@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     Repeatable renderer benchmark: fixed camera spots, GPU timings and screenshots.
 
@@ -64,7 +64,7 @@ $lines.Add('rt_denoiser 1')
 $lines.Add('rt_sharc 0')
 $lines.Add('rt_retro 0')
 $lines.Add('rt_retro_texel_light 0')
-$lines.Add('rt_retro_roughness 0.75')
+$lines.Add('rt_retro_roughness 0.68')
 $lines.Add('rt_light_direct_mult 1')
 $lines.Add('rt_light_indirect_mult 1')
 $lines.Add('rt_debug_show 0')
@@ -73,9 +73,11 @@ $lines.Add('rt_retro_texel_normal 0')
 $lines.Add('rt_retro_bevel 0')
 $lines.Add('rt_ao 0')
 $lines.Add('rt_ao_radius 24')
+$lines.Add('rt_retro_cavity 0')
+$lines.Add('rt_retro_texel_shade 0')
 $lines.Add('rt_light_radius 0.02')
 $lines.Add('rt_light_s 1000')
-$lines.Add('rt_tnmp_ev100_min 2.0')
+$lines.Add('rt_tnmp_ev100_min 0')
 $lines.Add('rt_tnmp_ev100_max 7.7')
 $lines.Add('fps_max 1000')
 $lines.Add('hud_draw 0')
@@ -122,6 +124,9 @@ $logFile = Join-Path $Runtime 'engine.log'
 if (Test-Path -LiteralPath $logFile) { Remove-Item -LiteralPath $logFile }
 
 $arguments = @('-game', 'HungerRedux', '-windowed', '-width', $Width, '-height', $Height, '-console', '-log', '+exec', $cfgName)
+# the engine saves cvars to rt.cfg on quit: restore the user's settings afterwards
+$rtCfg = Join-Path $Runtime 'HungerRedux\rt.cfg'
+$rtCfgBackup = if (Test-Path -LiteralPath $rtCfg) { [IO.File]::ReadAllBytes($rtCfg) } else { $null }
 $process = Start-Process -FilePath $exe -WorkingDirectory $Runtime -ArgumentList $arguments -PassThru
 try {
     if (-not $process.WaitForExit($TimeoutSeconds * 1000)) {
@@ -130,6 +135,7 @@ try {
     }
 }
 finally {
+    if ($null -ne $rtCfgBackup) { $process.WaitForExit(10000) | Out-Null; [IO.File]::WriteAllBytes($rtCfg, $rtCfgBackup) }
     if (Test-Path -LiteralPath $logFile) { Copy-Item -LiteralPath $logFile -Destination (Join-Path $resultDir 'engine.log') }
 }
 
