@@ -290,7 +290,7 @@ LightSample sampleSpotLight(const SpotLight l, const vec3 surfPosition, const ve
 
 float getLightWeight(const ShLightEncoded encoded, const vec3 cellCenter, float cellRadius)
 {
-    switch (encoded.lightType)
+    switch (encoded.lightType & LIGHT_TYPE_MASK)
     {
         case LIGHT_TYPE_DIRECTIONAL:    return getDirectionalLightWeight(decodeAsDirectionalLight   (encoded), cellCenter, cellRadius);
         case LIGHT_TYPE_SPHERE:         return getSphereLightWeight     (decodeAsSphereLight        (encoded), cellCenter, cellRadius);
@@ -302,7 +302,7 @@ float getLightWeight(const ShLightEncoded encoded, const vec3 cellCenter, float 
 
 LightSample sampleLight(const ShLightEncoded encoded, const vec3 surfPosition, const vec2 pointRnd)
 {
-    switch (encoded.lightType)
+    switch (encoded.lightType & LIGHT_TYPE_MASK)
     {
         case LIGHT_TYPE_DIRECTIONAL:    return sampleDirectionalLight   (decodeAsDirectionalLight   (encoded), surfPosition, pointRnd);
         case LIGHT_TYPE_SPHERE:         return sampleSphereLight        (decodeAsSphereLight        (encoded), surfPosition, pointRnd);

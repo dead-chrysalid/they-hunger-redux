@@ -295,7 +295,7 @@ void RTGL1::LightManager::Reset()
 
 RTGL1::LightArrayIndex RTGL1::LightManager::GetIndex( const ShLightEncoded& encodedLight ) const
 {
-    switch( encodedLight.lightType )
+    switch( encodedLight.lightType & LIGHT_TYPE_MASK )
     {
         case LIGHT_TYPE_DIRECTIONAL:
             return LightArrayIndex{ LIGHT_ARRAY_DIRECTIONAL_LIGHT_OFFSET + dirLightCount };
@@ -309,7 +309,7 @@ RTGL1::LightArrayIndex RTGL1::LightManager::GetIndex( const ShLightEncoded& enco
 
 void RTGL1::LightManager::IncrementCount( const ShLightEncoded& encodedLight )
 {
-    switch( encodedLight.lightType )
+    switch( encodedLight.lightType & LIGHT_TYPE_MASK )
     {
         case LIGHT_TYPE_DIRECTIONAL: dirLightCount++; break;
         case LIGHT_TYPE_SPHERE:
@@ -364,11 +364,22 @@ bool IsLightColorTooDim( const T& l )
 }
 
 template< typename T >
+RTGL1::ShLightEncoded WithLightFlags( const T& l, RTGL1::ShLightEncoded lt )
+{
+    if( l.extra.exists && l.extra.noScattering )
+    {
+        lt.lightType |= LIGHT_FLAG_NO_SCATTERING;
+    }
+    return lt;
+}
+
+template< typename T >
 float CalculateLightStyle( const T& l, std::span< const float > lightstyles )
 {
     const RgLightExtraInfo& extra = l.extra;
 
-    if( extra.exists )
+    // a negative lightstyle means no style (extra info used for other flags)
+    if( extra.exists && extra.lightstyle >= 0 )
     {
         if( extra.lightstyle >= 0 && size_t( extra.lightstyle ) < lightstyles.size() )
         {
@@ -393,7 +404,7 @@ void RTGL1::LightManager::Add( uint32_t frameIndex, const RgSphericalLightUpload
 
     AddInternal( frameIndex,
                  info.uniqueID,
-                 EncodeAsSphereLight( info, CalculateLightStyle( info, lightstyles ) ) );
+                 WithLightFlags( info, EncodeAsSphereLight( info, CalculateLightStyle( info, lightstyles ) ) ) );
 }
 
 void RTGL1::LightManager::Add( uint32_t frameIndex, const RgPolygonalLightUploadInfo& info )
@@ -411,8 +422,8 @@ void RTGL1::LightManager::Add( uint32_t frameIndex, const RgPolygonalLightUpload
 
     AddInternal( frameIndex,
                  info.uniqueID,
-                 EncodeAsTriangleLight(
-                     info, unnormalizedNormal, CalculateLightStyle( info, lightstyles ) ) );
+                 WithLightFlags( info, EncodeAsTriangleLight(
+                     info, unnormalizedNormal, CalculateLightStyle( info, lightstyles ) ) ) );
 }
 
 void RTGL1::LightManager::Add( uint32_t frameIndex, const RgSpotLightUploadInfo& info )
@@ -424,7 +435,7 @@ void RTGL1::LightManager::Add( uint32_t frameIndex, const RgSpotLightUploadInfo&
 
     AddInternal( frameIndex,
                  info.uniqueID,
-                 EncodeAsSpotLight( info, CalculateLightStyle( info, lightstyles ) ) );
+                 WithLightFlags( info, EncodeAsSpotLight( info, CalculateLightStyle( info, lightstyles ) ) ) );
 }
 
 void RTGL1::LightManager::Add( uint32_t frameIndex, const RgDirectionalLightUploadInfo& info )

@@ -34,6 +34,8 @@
 #define DESC_SET_RENDER_CUBEMAP 8
 #define DESC_SET_VOLUMETRIC     11
 #define LIGHT_SAMPLE_METHOD     ( LIGHT_SAMPLE_METHOD_VOLUME )
+// flashes and the flashlight light surfaces only
+#define LIGHT_SKIP_NO_SCATTERING
 #include "RaygenCommon.h"
 #include "Volumetric.h"
 

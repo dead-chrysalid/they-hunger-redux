@@ -443,6 +443,12 @@ Reservoir calcInitialReservoir(uint seed, uint salt, const Surface surf, const v
 
             LightSample lightSample = sampleLight(lightSources[xi], surf.position, pointRnd);
             float targetPdf_xi = targetPdfForLightSample(lightSample, surf);
+        #ifdef LIGHT_SKIP_NO_SCATTERING
+            if ((lightSources[xi].lightType & LIGHT_FLAG_NO_SCATTERING) != 0)
+            {
+                targetPdf_xi = 0;
+            }
+        #endif
 
             float rndRis = rnd16(seed, salt++);
             updateReservoir(regularReservoir, xi, targetPdf_xi, oneOverSourcePdf_xi, rndRis);
@@ -459,6 +465,12 @@ Reservoir calcInitialReservoir(uint seed, uint salt, const Surface surf, const v
 
             LightSample lightSample = sampleLight(lightSources[xi], surf.position, pointRnd);
             float targetPdf_xi = targetPdfForLightSample(lightSample, surf);
+        #ifdef LIGHT_SKIP_NO_SCATTERING
+            if ((lightSources[xi].lightType & LIGHT_FLAG_NO_SCATTERING) != 0)
+            {
+                targetPdf_xi = 0;
+            }
+        #endif
 
             float rndRis = rnd16(seed, salt++);
             updateReservoir(regularReservoir, xi, targetPdf_xi, oneOverSourcePdf_xi, rndRis);

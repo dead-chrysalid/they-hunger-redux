@@ -506,6 +506,9 @@ typedef struct RgLightExtraInfo
     // Only one per scene is allowed.
     // If GLTF is used, this can be overwritten by a GLTF's sun.
     RgBool32            isVolumetric;
+    // Exclude the light from scattering from all lights
+    // (RgDrawFrameVolumetricParams::lightSamples > 0), e.g. short flashes.
+    RgBool32            noScattering;
 } RgLightExtraInfo;
 
 typedef struct RgDirectionalLightUploadInfo
