@@ -412,6 +412,16 @@ static inline void FxCross( const float *a, const float *b, float *out )
 float g_flWeaponAimBlend = 0.0f;   // 0 hip .. 1 aimed (eased), read by the crosshair
 static float g_flWeaponAimLinear = 0.0f;
 static float g_flWeaponSprintLinear = 0.0f;
+// sprint weight follows a damped spring, so entering and leaving the run
+// overshoots slightly like an authored transition
+static float g_flWeaponSprintWeight = 0.0f;
+static float g_flWeaponSprintVelocity = 0.0f;
+static float g_flWeaponSprintPhase = 0.0f;
+static cvar_t *cl_sprintbob[6];
+static cvar_t *cl_sprintbob_stride;
+static cvar_t *cl_sprintpose_damping;
+static cvar_t *cl_aimpose_pivot_frac;
+static cvar_t *cl_sprintpose_freeze;
 
 static cvar_t *cl_aimpose[6];      // x (forward) y (right) z (up) pitch yaw roll
 static cvar_t *cl_aimpose_pivot[3];
@@ -450,7 +460,7 @@ static void V_RegisterWeaponPoseCvars( void )
 	static const char *axes[6] = { "x", "y", "z", "pitch", "yaw", "roll" };
 	// tuned against the converted pack models (see tools/viewmodels)
 	static const char *aimDefaults[6] = { "-1", "-0.6", "-0.8", "3", "1.5", "-6" };
-	static const char *sprintDefaults[6] = { "-2", "1", "-3", "-22", "28", "-12" };
+	static const char *sprintDefaults[6] = { "-1.5", "0.5", "-2.5", "-12", "10", "-20" };
 	static char names[6 + 3 + 6 + POSE_WEAPON_COUNT * 3][48];
 	int n = 0;
 	for( int i = 0; i < 6; ++i, ++n )
@@ -458,7 +468,10 @@ static void V_RegisterWeaponPoseCvars( void )
 		snprintf( names[n], sizeof( names[n] ), "cl_aimpose_%s", axes[i] );
 		cl_aimpose[i] = gEngfuncs.pfnRegisterVariable( names[n], (char *)aimDefaults[i], FCVAR_ARCHIVE );
 	}
-	static const char *pivotDefaults[3] = { "10", "3", "-4" };
+	// pivot: cl_aimpose_pivot_frac of the way from the viewmodel origin to the muzzle,
+	// moved by cl_aimpose_pivot_x/y/z
+	static const char *pivotDefaults[3] = { "0", "0", "0" };
+	cl_aimpose_pivot_frac = gEngfuncs.pfnRegisterVariable( "cl_aimpose_pivot_frac", "0.6", FCVAR_ARCHIVE );
 	for( int i = 0; i < 3; ++i, ++n )
 	{
 		snprintf( names[n], sizeof( names[n] ), "cl_aimpose_pivot_%s", axes[i] );
@@ -478,7 +491,17 @@ static void V_RegisterWeaponPoseCvars( void )
 		}
 	}
 	cl_aimpose_speed = gEngfuncs.pfnRegisterVariable( "cl_aimpose_speed", "9", FCVAR_ARCHIVE );
-	cl_sprintpose_speed = gEngfuncs.pfnRegisterVariable( "cl_sprintpose_speed", "7", FCVAR_ARCHIVE );
+	cl_sprintpose_speed = gEngfuncs.pfnRegisterVariable( "cl_sprintpose_speed", "11", FCVAR_ARCHIVE );
+	cl_sprintpose_damping = gEngfuncs.pfnRegisterVariable( "cl_sprintpose_damping", "0.6", FCVAR_ARCHIVE );
+	// tuning aid: hold the sprint pose standing still (the cycle runs on a fixed pace)
+	cl_sprintpose_freeze = gEngfuncs.pfnRegisterVariable( "cl_sprintpose_freeze", "0", 0 );
+	// running cycle on top of the sprint pose, same axes as the pose
+	static const char *sprintBobNames[6] = { "cl_sprintbob_x", "cl_sprintbob_y", "cl_sprintbob_z",
+		"cl_sprintbob_pitch", "cl_sprintbob_yaw", "cl_sprintbob_roll" };
+	static const char *sprintBobDefaults[6] = { "0.4", "1.1", "0.7", "2.5", "3.5", "5" };
+	for( int i = 0; i < 6; ++i )
+		cl_sprintbob[i] = gEngfuncs.pfnRegisterVariable( sprintBobNames[i], (char *)sprintBobDefaults[i], FCVAR_ARCHIVE );
+	cl_sprintbob_stride = gEngfuncs.pfnRegisterVariable( "cl_sprintbob_stride", "220", FCVAR_ARCHIVE );
 	// tuning aids: hold the aim pose and zoom; keep the weapon visible in developer mode
 	cl_aimpose_freeze = gEngfuncs.pfnRegisterVariable( "cl_aimpose_freeze", "0", 0 );
 	gEngfuncs.pfnRegisterVariable( "cl_devmode_viewmodel", "0", FCVAR_ARCHIVE );
@@ -502,6 +525,11 @@ static float V_Smooth01( float t )
 // Move the blends toward the server aim flag and the client sprint state.
 static void V_UpdateWeaponPoseBlend( struct ref_params_s *pparams, cl_entity_t *view )
 {
+	// the refdef can be computed more than once per client frame; step once
+	static float lastTime = -1.0f;
+	if( pparams->time == lastTime )
+		return;
+	lastTime = pparams->time;
 	const bool hasPose = V_PoseWeaponIndex( view ) >= 0 && pparams->health > 0 && !CL_IsThirdPerson();
 	const bool aiming = hasPose && (( g_iPlayerMoveFlags & PM_PLAYER_AIMING ) || cl_aimpose_freeze->value > 0.0f );
 	cl_entity_t *player = gEngfuncs.GetLocalPlayer();
@@ -513,14 +541,39 @@ static void V_UpdateWeaponPoseBlend( struct ref_params_s *pparams, cl_entity_t *
 	const float aimStep = dt * Q_max( 0.1f, cl_aimpose_speed->value );
 	const float sprintStep = dt * Q_max( 0.1f, cl_sprintpose_speed->value );
 	g_flWeaponAimLinear = V_ClampFloat( g_flWeaponAimLinear + ( aiming ? aimStep : -aimStep ), 0.0f, 1.0f );
-	g_flWeaponSprintLinear = V_ClampFloat( g_flWeaponSprintLinear + ( sprinting ? sprintStep : -sprintStep ), 0.0f, 1.0f );
+	(void)sprintStep;
+	const bool sprintFrozen = hasPose && !aiming && cl_sprintpose_freeze->value > 0.0f;
+	g_flWeaponSprintLinear = ( sprinting || sprintFrozen ) ? 1.0f : 0.0f;
+	{
+		// damped spring toward the target; underdamped for a small settle
+		const float omega = Q_max( 0.5f, cl_sprintpose_speed->value );
+		const float zeta = V_ClampFloat( cl_sprintpose_damping->value, 0.05f, 2.0f );
+		const int steps = 4;
+		const float h = dt / steps;
+		for( int k = 0; k < steps; ++k )
+		{
+			const float accel = omega * omega * ( g_flWeaponSprintLinear - g_flWeaponSprintWeight ) -
+				2.0f * zeta * omega * g_flWeaponSprintVelocity;
+			g_flWeaponSprintVelocity += accel * h;
+			g_flWeaponSprintWeight += g_flWeaponSprintVelocity * h;
+		}
+		g_flWeaponSprintWeight = V_ClampFloat( g_flWeaponSprintWeight, -0.2f, 1.25f );
+		// one full cycle is two steps; advance by distance so the cycle matches the feet
+		const float stride = Q_max( 20.0f, cl_sprintbob_stride->value );
+		const float paceSpeed = sprintFrozen ? 300.0f : speed;
+		g_flWeaponSprintPhase = fmodf( g_flWeaponSprintPhase + dt * paceSpeed / stride * 2.0f * M_PI_F, 2.0f * M_PI_F );
+	}
 	if( !hasPose )
+	{
 		g_flWeaponAimLinear = g_flWeaponSprintLinear = 0.0f;
+		g_flWeaponSprintWeight = g_flWeaponSprintVelocity = 0.0f;
+	}
 	g_flWeaponAimBlend = V_Smooth01( g_flWeaponAimLinear );
 }
 
 // rotate v about the unit axis k by degrees
-static void V_RotateAbout( vec3_t v, const vec3_t k, float degrees )
+// float pointers: vec3_t is the Vector class here, and by value it would rotate a copy
+static void V_RotateAbout( float *v, const float *k, float degrees )
 {
 	const float a = degrees * ( M_PI_F / 180.0f );
 	const float c = cosf( a ), s = sinf( a );
@@ -567,20 +620,85 @@ static void V_ApplyPose( cl_entity_t *view, const float pose[6], const vec3_t pi
 	view->angles[ROLL] = atan2f( -r[2], u[2] ) * ( 180.0f / M_PI_F );
 }
 
-static void V_ApplyWeaponPoses( cl_entity_t *view )
+// Muzzle in the gun's own frame (x forward, y right, z up from the viewmodel origin),
+// recovered from last frame's rendered attachment and the pose that produced it.
+// The poses pivot partway along it, so every gun turns about its grip area.
+static float g_vecMuzzleLocal[3];
+static bool g_bMuzzleLocalValid;
+static const struct model_s *g_pMuzzleLocalModel;
+static float g_vecPrevPoseRel[3], g_vecPrevPoseAngles[3];
+static bool g_bPrevPoseValid;
+
+static void V_UpdateMuzzleLocal( struct ref_params_s *pparams, cl_entity_t *view )
+{
+	if( view->model != g_pMuzzleLocalModel )
+	{
+		g_pMuzzleLocalModel = view->model;
+		g_bMuzzleLocalValid = false;
+	}
+	if( !g_bPrevPoseValid )
+		return;
+	const float scale = gEngfuncs.pfnGetCvarFloat( "r_viewmodel_scale" );
+	if( scale <= 0.01f )
+		return;
+	vec3_t rel;
+	for( int i = 0; i < 3; ++i )
+		rel[i] = ( view->attachment[0][i] - v_origin[i] ) / scale - g_vecPrevPoseRel[i];
+	if( DotProduct( rel, rel ) < 1.0f || DotProduct( rel, rel ) > 120.0f * 120.0f )
+		return;
+	vec3_t f, r, u;
+	const vec3_t studioAngles = { -g_vecPrevPoseAngles[PITCH], g_vecPrevPoseAngles[YAW], g_vecPrevPoseAngles[ROLL] };
+	AngleVectors( studioAngles, f, r, u );
+	const float local[3] = { DotProduct( rel, f ), DotProduct( rel, r ), DotProduct( rel, u ) };
+	// slow follow: firing and reload animations must not drag the pivot around
+	const float a = g_bMuzzleLocalValid ? 1.0f - expf( -3.0f * V_ClampFloat( pparams->frametime, 0.0f, 0.1f )) : 1.0f;
+	for( int i = 0; i < 3; ++i )
+		g_vecMuzzleLocal[i] += ( local[i] - g_vecMuzzleLocal[i] ) * a;
+	g_bMuzzleLocalValid = true;
+}
+
+static void V_ApplyWeaponPoses( struct ref_params_s *pparams, cl_entity_t *view )
 {
 	const int w = V_PoseWeaponIndex( view );
 	if( w < 0 )
+	{
+		g_bPrevPoseValid = false;
 		return;
-	const vec3_t pivot = { cl_aimpose_pivot[0]->value, cl_aimpose_pivot[1]->value, cl_aimpose_pivot[2]->value };
+	}
+	V_UpdateMuzzleLocal( pparams, view );
+	// pivot partway to the muzzle, plus the tuning offset
+	const float frac = g_bMuzzleLocalValid ? V_ClampFloat( cl_aimpose_pivot_frac->value, 0.0f, 1.5f ) : 0.0f;
+	const vec3_t pivot = {
+		g_vecMuzzleLocal[0] * frac + cl_aimpose_pivot[0]->value,
+		g_vecMuzzleLocal[1] * frac + cl_aimpose_pivot[1]->value,
+		g_vecMuzzleLocal[2] * frac + cl_aimpose_pivot[2]->value };
 	float aim[6], sprint[6];
 	for( int i = 0; i < 6; ++i )
 	{
 		aim[i] = cl_aimpose[i]->value + ( i < 3 ? cl_aimpose_weapon[w][i]->value : 0.0f );
 		sprint[i] = cl_sprintpose[i]->value;
 	}
-	V_ApplyPose( view, sprint, pivot, V_Smooth01( g_flWeaponSprintLinear ));
+	// running cycle: sideways sway and roll once per stride, a dip and pitch nod per step
+	const float ph = g_flWeaponSprintPhase;
+	const float wave[6] = {
+		cosf( 2.0f * ph ),                 // push forward on each footfall
+		sinf( ph ),                        // weight shifts side to side
+		-fabsf( sinf( ph )) * 2.0f + 1.0f, // dips at each footfall
+		sinf( 2.0f * ph + 0.7f ),          // pitch nod trails the dip
+		sinf( ph + 0.5f ),                 // yaw trails the sideways shift
+		sinf( ph ) };                      // roll leans into the step
+	const float bobWeight = V_ClampFloat( g_flWeaponSprintWeight, 0.0f, 1.0f );
+	for( int i = 0; i < 6; ++i )
+		sprint[i] += cl_sprintbob[i]->value * wave[i] * bobWeight;
+	V_ApplyPose( view, sprint, pivot, g_flWeaponSprintWeight );
 	V_ApplyPose( view, aim, pivot, g_flWeaponAimBlend );
+
+	for( int i = 0; i < 3; ++i )
+	{
+		g_vecPrevPoseRel[i] = view->origin[i] - pparams->vieworg[i];
+		g_vecPrevPoseAngles[i] = view->angles[i];
+	}
+	g_bPrevPoseValid = true;
 }
 
 static float V_MaxFloat( float a, float b )
@@ -874,8 +992,9 @@ static void V_AddViewModelStepSway( struct ref_params_s *pparams, cl_entity_t *v
 	const float flLateralWave = sinf( flLateralPhase ) * 0.88f + sinf( flLateralPhase * 3.0f ) * 0.12f;
 	const float flForwardWave = cosf( flVerticalPhase );
 
+	// the sprint cycle replaces the walk bob while running
 	const float flAmplitude = smoothedSpeed * ( cl_bob ? cl_bob->value : 0.01f ) *
-		cl_viewmodel_bob->value;
+		cl_viewmodel_bob->value * ( 1.0f - V_ClampFloat( g_flWeaponSprintWeight, 0.0f, 1.0f ));
 	const float flVerticalBob = flAmplitude * flVerticalWave;
 	const float flLateralBob = flAmplitude * flLateralWave;
 	const float flForwardBob = flAmplitude * flForwardWave;
@@ -1403,7 +1522,7 @@ void V_CalcNormalRefdef( struct ref_params_s *pparams )
 	for( i = 0; i < 3; ++i )
 		view->origin[i] += pparams->up[i] * flViewModelUpOffset;
 
-	V_ApplyWeaponPoses( view );
+	V_ApplyWeaponPoses( pparams, view );
 
 	// Add in the punchangle, if any
 	VectorAdd( pparams->viewangles, pparams->punchangle, pparams->viewangles );

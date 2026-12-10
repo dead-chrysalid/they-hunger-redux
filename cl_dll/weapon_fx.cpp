@@ -65,13 +65,13 @@ const int MAX_PENDING = 16;
 FxParticle g_Fx[MAX_FX];
 PendingTracer g_Pending[MAX_PENDING];
 
-enum FxTexture { TEX_STAR0, TEX_STAR1, TEX_SIDE0, TEX_SIDE1, TEX_SMOKE0, TEX_SMOKE1, TEX_TRACER, TEX_COUNT };
+enum FxTexture { TEX_STAR0, TEX_STAR1, TEX_SIDE0, TEX_SIDE1, TEX_SMOKE0, TEX_SMOKE1, TEX_TRACER, TEX_GLOW, TEX_COUNT };
 const char *const g_TexturePaths[TEX_COUNT] =
 {
 	"sprites/fx/flash_star0.png", "sprites/fx/flash_star1.png",
 	"sprites/fx/flash_side0.png", "sprites/fx/flash_side1.png",
 	"sprites/fx/smoke0.png", "sprites/fx/smoke1.png",
-	"sprites/fx/tracer.png"
+	"sprites/fx/tracer.png", "sprites/fx/glow.png"
 };
 HSPRITE g_Textures[TEX_COUNT];
 
@@ -82,6 +82,7 @@ cvar_t *cl_fx_flash_brightness;
 cvar_t *cl_fx_smoke_amount;
 cvar_t *cl_fx_smoke_alpha;
 cvar_t *cl_fx_wisp_amount;
+cvar_t *cl_fx_wisp_alpha;       // barrel smoke opacity at full heat
 cvar_t *cl_fx_smoke_glow;       // faint self-lit layer so smoke reads pale in dark rooms
 cvar_t *cl_fx_tracer_speed;
 cvar_t *cl_fx_tracer_length;
@@ -158,7 +159,8 @@ void SpawnTracer( const float *start, const float *end )
 	VectorCopy( end, p->end );
 	VectorCopy( dir, p->dir );
 	p->length = Q_max( 8.0f, cl_fx_tracer_length->value );
-	p->size0 = Q_max( 0.05f, cl_fx_tracer_width->value );
+	p->size0 = Q_max( 0.05f, cl_fx_tracer_width->value ) * FxRandom( 0.85f, 1.15f );
+	p->rot = FxRandom( 0.0f, 360.0f );
 	p->alpha = 1.0f;
 }
 
@@ -266,7 +268,7 @@ void UpdateWisps( float now, float dt )
 	p->size1 = FxRandom( 2.0f, 3.5f );
 	p->rot = FxRandom( 0.0f, 360.0f );
 	p->rotVel = FxRandom( -60.0f, 60.0f );
-	p->alpha = 0.6f * g_flBarrelHeat;
+	p->alpha = Q_max( 0.0f, cl_fx_wisp_alpha->value ) * g_flBarrelHeat;
 	p->drag = 0.6f;
 	p->rise = 4.0f;
 }
@@ -351,6 +353,11 @@ void AxialCard( int texture, const vec3_t from, const vec3_t axis, float length,
 
 // outputs are float pointers: vec3_t is the Vector class here, and passing it by value
 // would fill a copy
+float V_Clamp01( float x )
+{
+	return x < 0.0f ? 0.0f : ( x > 1.0f ? 1.0f : x );
+}
+
 void BillboardAxes( float halfSize, float rotDeg, float *u, float *v )
 {
 	vec3_t f, r, up;
@@ -386,6 +393,7 @@ void WeaponFx_Init( void )
 	cl_fx_smoke_amount = CVAR_CREATE( "cl_fx_smoke_amount", "1", FCVAR_ARCHIVE );
 	cl_fx_smoke_alpha = CVAR_CREATE( "cl_fx_smoke_alpha", "0.55", FCVAR_ARCHIVE );
 	cl_fx_wisp_amount = CVAR_CREATE( "cl_fx_wisp_amount", "1", FCVAR_ARCHIVE );
+	cl_fx_wisp_alpha = CVAR_CREATE( "cl_fx_wisp_alpha", "0.3", FCVAR_ARCHIVE );
 	cl_fx_smoke_glow = CVAR_CREATE( "cl_fx_smoke_glow", "0.06", FCVAR_ARCHIVE );
 	cl_fx_tracer_speed = CVAR_CREATE( "cl_fx_tracer_speed", "7000", FCVAR_ARCHIVE );
 	cl_fx_tracer_length = CVAR_CREATE( "cl_fx_tracer_length", "220", FCVAR_ARCHIVE );
@@ -548,10 +556,27 @@ void WeaponFx_Draw( void )
 			const float tail = Q_max( Q_max( 0.0f, cl_fx_tracer_skip->value ), head - p->length );
 			if( head <= tail + 1.0f )
 				break;
-			vec3_t from;
+			vec3_t from, headPos, toHead;
 			VectorMA( p->org, tail, p->dir, from );
-			AxialCard( p->texture, from, p->dir, head - tail, p->size0, 0.0f,
-				1.0f, 0.82f, 0.6f, Q_min( 1.0f, tracerBright ), kRenderTransAdd );
+			VectorMA( p->org, head, p->dir, headPos );
+			// close to the eye a card reads as a plane: fade it out there
+			VectorSubtract( headPos, v_origin, toHead );
+			const float nearFade = V_Clamp01(( Length( toHead ) - 24.0f ) / 48.0f );
+			// impact reached: the streak drains into the hit point
+			const float drain = head >= distance ? V_Clamp01( 1.0f - ( age - distance / p->speed ) / 0.05f ) : 1.0f;
+			const float bright = tracerBright * nearFade * drain;
+			if( bright <= 0.01f )
+				break;
+			// a wide dim halo around a thin hot core
+			AxialCard( p->texture, from, p->dir, head - tail, p->size0 * 2.6f, 0.0f,
+				1.0f, 0.55f, 0.25f, Q_min( 1.0f, 0.3f * bright ), kRenderTransAdd );
+			for( float a = bright; a > 0.01f; a -= 1.0f )
+				AxialCard( p->texture, from, p->dir, head - tail, p->size0, 0.0f,
+					1.0f, 0.85f, 0.65f, Q_min( 1.0f, a ), kRenderTransAdd );
+			// a round hot point at the head carries the shape when seen end-on
+			vec3_t gu, gv;
+			BillboardAxes( p->size0 * 3.2f, p->rot, gu, gv );
+			Card( TEX_GLOW, headPos, gu, gv, 1.0f, 0.8f, 0.55f, Q_min( 1.0f, 0.8f * bright ), kRenderTransAdd );
 			break;
 		}
 		}
