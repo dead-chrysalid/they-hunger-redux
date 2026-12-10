@@ -128,6 +128,7 @@ static cvar_t			*cl_righthand = NULL;
 static cvar_t			*r_viewmodel_arms = NULL; // first-person arms model merged onto view models
 #if XASH_RAYTRACING
 static cvar_t			*rt_viewmodel_reach = NULL;
+static cvar_t			*r_viewmodel_scale = NULL; // published for client effects at the true muzzle
 #endif
 #if !XASH_RAYTRACING
 static cvar_t* r_studio_drawelements;
@@ -3960,7 +3961,16 @@ static int R_StudioDrawModel( int flags )
 		R_StudioRenderModel();
 
 		if( RI.currententity == gEngfuncs.GetViewModel( ))
+		{
 			R_StudioDrawViewmodelArms( &lighting );
+#if XASH_RAYTRACING
+			{
+				const float scale = R_StudioViewmodelScale();
+				if( r_viewmodel_scale && r_viewmodel_scale->value != scale )
+					gEngfuncs.Cvar_SetValue( "r_viewmodel_scale", scale );
+			}
+#endif
+		}
 	}
 
 	return 1;
@@ -4397,6 +4407,8 @@ void CL_InitStudioAPI( void )
 #if XASH_RAYTRACING
 	rt_viewmodel_reach = gEngfuncs.Cvar_Get( "rt_viewmodel_reach", "0.5", FCVAR_ARCHIVE,
 		"roster viewmodel animated forward reach in metres (0 disables, 0.05-2; never enlarges)" );
+	r_viewmodel_scale = gEngfuncs.Cvar_Get( "r_viewmodel_scale", "1", 0,
+		"read-only: current viewmodel scale about the eye (effects divide it out)" );
 #endif
 
 	r_viewmodel_arms = gEngfuncs.Cvar_Get( "r_viewmodel_arms", "models/weapons/view/v_arms.mdl", 0,

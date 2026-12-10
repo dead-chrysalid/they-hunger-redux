@@ -8,11 +8,19 @@ static float SH_ViewmodelScaleForReach( const char *name, float metres )
 {
 	static const struct { const char *name; float reach; } models[] =
 	{
-		{ "models/weapons/view/v_umbrella.mdl", 30.0f },
+		// They Hunger Redux arsenal (uniform arms rig), measured over all sequences
+		{ "models/weapons/view/v_umbrella.mdl", 33.0f },
+		{ "models/weapons/view/v_chainsaw.mdl", 57.0f },
+		{ "models/weapons/view/v_colt1902.mdl", 25.0f },
+		{ "models/weapons/view/v_luger.mdl", 50.0f },
+		{ "models/weapons/view/v_webley.mdl", 26.0f },
+		{ "models/weapons/view/v_tommy.mdl", 33.0f },
+		{ "models/weapons/view/v_winchester.mdl", 27.0f },
+		{ "models/weapons/view/v_k43.mdl", 46.0f },
+		// previous roster
 		{ "models/weapons/view/v_valvebat.mdl", 32.0f },
 		{ "models/weapons/view/v_knife.mdl", 20.0f },
 		{ "models/weapons/view/v_knife_glass.mdl", 20.0f },
-		{ "models/weapons/view/v_chainsaw.mdl", 42.0f },
 		{ "models/weapons/view/v_beretta.mdl", 50.0f },
 		{ "models/weapons/view/v_deagle.mdl", 35.0f },
 		{ "models/weapons/view/v_uzi.mdl", 49.0f },

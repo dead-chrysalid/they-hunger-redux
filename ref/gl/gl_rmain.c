@@ -966,7 +966,14 @@ void R_DrawEntitiesOnList( void )
 	if( RI.drawWorld )
 	{
 		pglTexEnvi( GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE );
+#if XASH_RAYTRACING
+		// client effects (weapon fx) are camera-facing cards: rasterize them
+		rt_state.curIsRasterized = true;
+#endif
 		gEngfuncs.pfnDrawTransparentTriangles ();
+#if XASH_RAYTRACING
+		rt_state.curIsRasterized = false;
+#endif
 	}
 
 	GL_CheckForErrors();
