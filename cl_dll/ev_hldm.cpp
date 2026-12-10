@@ -14,6 +14,7 @@
 ****/
 
 #include "hud.h"
+#include "weapon_fx.h"
 #include "cl_util.h"
 #include "const.h"
 #include "entity_state.h"
@@ -489,7 +490,8 @@ void EV_HLDM_CreateTracer( int idx, float *vecSrc, float *end, float *forward, f
 		VectorCopy( vecSrc, vecTracerSrc );
 	}
 
-	EV_CreateTracer( vecTracerSrc, end );
+	// the local player's tracer waits for the first-person muzzle flash (weapon_fx)
+	WeaponFx_Tracer( idx, vecTracerSrc, end );
 }
 
 int EV_RosterTrail( const char *name, int size, void *buffer )

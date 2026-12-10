@@ -16,6 +16,7 @@
 #include "entity_state.h"
 #include "cl_entity.h"
 #include "triangleapi.h"
+#include "weapon_fx.h"
 
 extern "C"
 {
@@ -116,6 +117,7 @@ Render any triangles with transparent rendermode needs here
 */
 void DLLEXPORT HUD_DrawTransparentTriangles( void )
 {
+	WeaponFx_Draw();
 #if TEST_IT
 //	Draw_Triangles();
 #endif

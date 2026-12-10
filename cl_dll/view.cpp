@@ -396,6 +396,178 @@ static float V_ClampFloat( float value, float minValue, float maxValue )
 	return value;
 }
 
+// --- weapon poses -----------------------------------------------------------------
+// The arsenal's firearms share one procedural aim pose (zoom comes from the server
+// FOV) and one sprint pose; both are rotations about a pivot near the grip plus an
+// offset, in view space, blended on top of every authored animation.
+
+extern int g_iPlayerMoveFlags;
+int CL_ButtonBits( int );
+static inline void FxCross( const float *a, const float *b, float *out )
+{
+	out[0] = a[1] * b[2] - a[2] * b[1];
+	out[1] = a[2] * b[0] - a[0] * b[2];
+	out[2] = a[0] * b[1] - a[1] * b[0];
+}
+float g_flWeaponAimBlend = 0.0f;   // 0 hip .. 1 aimed (eased), read by the crosshair
+static float g_flWeaponAimLinear = 0.0f;
+static float g_flWeaponSprintLinear = 0.0f;
+
+static cvar_t *cl_aimpose[6];      // x (forward) y (right) z (up) pitch yaw roll
+static cvar_t *cl_aimpose_pivot[3];
+static cvar_t *cl_aimpose_speed;
+static cvar_t *cl_sprintpose[6];
+static cvar_t *cl_sprintpose_speed;
+
+static const char *const g_PoseWeapons[] = { "colt1902", "luger", "webley", "tommy", "winchester", "k43" };
+#define POSE_WEAPON_COUNT ( sizeof( g_PoseWeapons ) / sizeof( g_PoseWeapons[0] ))
+static cvar_t *cl_aimpose_weapon[POSE_WEAPON_COUNT][3];
+
+// index into g_PoseWeapons for "models/weapons/view/v_<name>.mdl", or -1
+static int V_PoseWeaponIndex( const cl_entity_t *view )
+{
+	if( !view || !view->model )
+		return -1;
+	const char *name = strrchr( view->model->name, '/' );
+	name = name ? name + 1 : view->model->name;
+	if( strnicmp( name, "v_", 2 ))
+		return -1;
+	name += 2;
+	for( int i = 0; i < (int)POSE_WEAPON_COUNT; ++i )
+	{
+		const size_t len = strlen( g_PoseWeapons[i] );
+		if( !strnicmp( name, g_PoseWeapons[i], len ) && !stricmp( name + len, ".mdl" ))
+			return i;
+	}
+	return -1;
+}
+
+static void V_RegisterWeaponPoseCvars( void )
+{
+	static const char *axes[6] = { "x", "y", "z", "pitch", "yaw", "roll" };
+	// tuned against the converted pack models (see tools/viewmodels)
+	static const char *aimDefaults[6] = { "-1", "-0.6", "-0.8", "3", "1.5", "-6" };
+	static const char *sprintDefaults[6] = { "-2", "1", "-3", "-22", "28", "-12" };
+	static char names[6 + 3 + 6 + POSE_WEAPON_COUNT * 3][48];
+	int n = 0;
+	for( int i = 0; i < 6; ++i, ++n )
+	{
+		snprintf( names[n], sizeof( names[n] ), "cl_aimpose_%s", axes[i] );
+		cl_aimpose[i] = gEngfuncs.pfnRegisterVariable( names[n], (char *)aimDefaults[i], FCVAR_ARCHIVE );
+	}
+	static const char *pivotDefaults[3] = { "10", "3", "-4" };
+	for( int i = 0; i < 3; ++i, ++n )
+	{
+		snprintf( names[n], sizeof( names[n] ), "cl_aimpose_pivot_%s", axes[i] );
+		cl_aimpose_pivot[i] = gEngfuncs.pfnRegisterVariable( names[n], (char *)pivotDefaults[i], FCVAR_ARCHIVE );
+	}
+	for( int i = 0; i < 6; ++i, ++n )
+	{
+		snprintf( names[n], sizeof( names[n] ), "cl_sprintpose_%s", axes[i] );
+		cl_sprintpose[i] = gEngfuncs.pfnRegisterVariable( names[n], (char *)sprintDefaults[i], FCVAR_ARCHIVE );
+	}
+	for( int w = 0; w < (int)POSE_WEAPON_COUNT; ++w )
+	{
+		for( int i = 0; i < 3; ++i, ++n )
+		{
+			snprintf( names[n], sizeof( names[n] ), "cl_aimpose_%s_%s", g_PoseWeapons[w], axes[i] );
+			cl_aimpose_weapon[w][i] = gEngfuncs.pfnRegisterVariable( names[n], "0", FCVAR_ARCHIVE );
+		}
+	}
+	cl_aimpose_speed = gEngfuncs.pfnRegisterVariable( "cl_aimpose_speed", "9", FCVAR_ARCHIVE );
+	cl_sprintpose_speed = gEngfuncs.pfnRegisterVariable( "cl_sprintpose_speed", "7", FCVAR_ARCHIVE );
+}
+
+static float V_Smooth01( float t )
+{
+	t = V_ClampFloat( t, 0.0f, 1.0f );
+	return t * t * ( 3.0f - 2.0f * t );
+}
+
+// Move the blends toward the server aim flag and the client sprint state.
+static void V_UpdateWeaponPoseBlend( struct ref_params_s *pparams, cl_entity_t *view )
+{
+	const bool hasPose = V_PoseWeaponIndex( view ) >= 0 && pparams->health > 0 && !CL_IsThirdPerson();
+	const bool aiming = hasPose && ( g_iPlayerMoveFlags & PM_PLAYER_AIMING );
+	cl_entity_t *player = gEngfuncs.GetLocalPlayer();
+	const float speed = sqrtf( pparams->simvel[0] * pparams->simvel[0] + pparams->simvel[1] * pparams->simvel[1] );
+	const bool sprinting = hasPose && !aiming && player && player->curstate.onground != -1 &&
+		( CL_ButtonBits( 0 ) & IN_RUN ) && ( CL_ButtonBits( 0 ) & IN_FORWARD ) &&
+		!( g_iPlayerMoveFlags & PM_PLAYER_SPRINT_DISABLED ) && speed > 160.0f;
+	const float dt = V_ClampFloat( pparams->frametime, 0.0f, 0.1f );
+	const float aimStep = dt * Q_max( 0.1f, cl_aimpose_speed->value );
+	const float sprintStep = dt * Q_max( 0.1f, cl_sprintpose_speed->value );
+	g_flWeaponAimLinear = V_ClampFloat( g_flWeaponAimLinear + ( aiming ? aimStep : -aimStep ), 0.0f, 1.0f );
+	g_flWeaponSprintLinear = V_ClampFloat( g_flWeaponSprintLinear + ( sprinting ? sprintStep : -sprintStep ), 0.0f, 1.0f );
+	if( !hasPose )
+		g_flWeaponAimLinear = g_flWeaponSprintLinear = 0.0f;
+	g_flWeaponAimBlend = V_Smooth01( g_flWeaponAimLinear );
+}
+
+// rotate v about the unit axis k by degrees
+static void V_RotateAbout( vec3_t v, const vec3_t k, float degrees )
+{
+	const float a = degrees * ( M_PI_F / 180.0f );
+	const float c = cosf( a ), s = sinf( a );
+	vec3_t cross;
+	FxCross( k, v, cross );
+	const float d = DotProduct( k, v ) * ( 1.0f - c );
+	for( int i = 0; i < 3; ++i )
+		v[i] = v[i] * c + cross[i] * s + k[i] * d;
+}
+
+// Pose (x forward, y right, z up, pitch up, yaw left, roll clockwise) about the
+// pivot, applied to the viewmodel in its own frame.
+static void V_ApplyPose( cl_entity_t *view, const float pose[6], const vec3_t pivot, float weight )
+{
+	if( weight <= 0.0f )
+		return;
+	vec3_t f, r, u;
+	const vec3_t studioAngles = { -view->angles[PITCH], view->angles[YAW], view->angles[ROLL] };
+	AngleVectors( studioAngles, f, r, u );
+	const vec3_t f0 = { f[0], f[1], f[2] }, r0 = { r[0], r[1], r[2] }, u0 = { u[0], u[1], u[2] };
+
+	// pivot in world-relative space, then rotate the basis about the local axes
+	vec3_t p;
+	for( int i = 0; i < 3; ++i )
+		p[i] = f0[i] * pivot[0] + r0[i] * pivot[1] + u0[i] * pivot[2];
+	vec3_t pRot = { p[0], p[1], p[2] };
+	const float pitch = pose[3] * weight, yaw = pose[4] * weight, roll = pose[5] * weight;
+	vec3_t axis;
+	VectorCopy( r0, axis );
+	V_RotateAbout( f, axis, pitch ); V_RotateAbout( u, axis, pitch ); V_RotateAbout( pRot, axis, pitch );
+	VectorCopy( u, axis );
+	V_RotateAbout( f, axis, yaw ); V_RotateAbout( r, axis, yaw ); V_RotateAbout( pRot, axis, yaw );
+	VectorCopy( f, axis );
+	V_RotateAbout( r, axis, roll ); V_RotateAbout( u, axis, roll ); V_RotateAbout( pRot, axis, roll );
+	FxCross( f, u, r ); // keep the basis orthonormal
+
+	for( int i = 0; i < 3; ++i )
+		view->origin[i] += ( p[i] - pRot[i] ) + weight * ( f0[i] * pose[0] + r0[i] * pose[1] + u0[i] * pose[2] );
+
+	// back to studio angles (AngleVectors convention; viewmodel pitch is negated)
+	const float studioPitch = asinf( V_ClampFloat( -f[2], -1.0f, 1.0f )) * ( 180.0f / M_PI_F );
+	view->angles[PITCH] = -studioPitch;
+	view->angles[YAW] = atan2f( f[1], f[0] ) * ( 180.0f / M_PI_F );
+	view->angles[ROLL] = atan2f( -r[2], u[2] ) * ( 180.0f / M_PI_F );
+}
+
+static void V_ApplyWeaponPoses( cl_entity_t *view )
+{
+	const int w = V_PoseWeaponIndex( view );
+	if( w < 0 )
+		return;
+	const vec3_t pivot = { cl_aimpose_pivot[0]->value, cl_aimpose_pivot[1]->value, cl_aimpose_pivot[2]->value };
+	float aim[6], sprint[6];
+	for( int i = 0; i < 6; ++i )
+	{
+		aim[i] = cl_aimpose[i]->value + ( i < 3 ? cl_aimpose_weapon[w][i]->value : 0.0f );
+		sprint[i] = cl_sprintpose[i]->value;
+	}
+	V_ApplyPose( view, sprint, pivot, V_Smooth01( g_flWeaponSprintLinear ));
+	V_ApplyPose( view, aim, pivot, g_flWeaponAimBlend );
+}
+
 static float V_MaxFloat( float a, float b )
 {
 	return ( a > b ) ? a : b;
@@ -1130,14 +1302,16 @@ void V_CalcNormalRefdef( struct ref_params_s *pparams )
 	// motion is added later as a dedicated multi-axis step sway.
 	view->origin[2] += bob;
 
-	// FOV zoom and blackout start together. The overlay waits for ADS-in to end.
+	// The K43 scope: the shared aim pose blends in, the view darkens over its
+	// second half, and the scope overlay takes over once the pose has settled.
+	V_UpdateWeaponPoseBlend( pparams, view );
 	const char *pViewmodelName = ( view->model && view->model->name ) ? view->model->name : "";
-	const bool awp = !stricmp( pViewmodelName, "models/weapons/view/v_awp.mdl" );
-	const bool g3 = !stricmp( pViewmodelName, "models/weapons/view/v_g3sg1.mdl" );
+	const bool k43 = !stricmp( pViewmodelName, "models/weapons/view/v_k43.mdl" );
 	const bool wasScopeActive = g_flSniperAdsBlend > 0.0f;
-	const RosterScopePresentation scope = RosterScopeView( awp ? 1 : (g3 ? 2 : 0),
-		view->curstate.sequence, pparams->time - view->curstate.animtime,
-		HUD_GetFOV(), pparams->health > 0 && !CL_IsThirdPerson(), wasScopeActive );
+	const bool aimingK43 = k43 && ( g_iPlayerMoveFlags & PM_PLAYER_AIMING ) && pparams->health > 0 && !CL_IsThirdPerson();
+	RosterScopePresentation scope;
+	scope.active = aimingK43 && g_flWeaponAimLinear >= 0.98f;
+	scope.entryFade = aimingK43 ? V_Smooth01(( g_flWeaponAimLinear - 0.55f ) / 0.43f ) : 0.0f;
 	g_flSniperAdsBlend = scope.active ? 1.0f : 0.0f;
 	if( scope.active )
 	{
@@ -1213,6 +1387,8 @@ void V_CalcNormalRefdef( struct ref_params_s *pparams )
 	}
 	for( i = 0; i < 3; ++i )
 		view->origin[i] += pparams->up[i] * flViewModelUpOffset;
+
+	V_ApplyWeaponPoses( view );
 
 	// Add in the punchangle, if any
 	VectorAdd( pparams->viewangles, pparams->punchangle, pparams->viewangles );
@@ -2195,6 +2371,7 @@ V_Init
 */
 void V_Init( void )
 {
+	V_RegisterWeaponPoseCvars();
 	scr_ofsx = gEngfuncs.pfnRegisterVariable( "scr_ofsx","0", 0 );
 	scr_ofsy = gEngfuncs.pfnRegisterVariable( "scr_ofsy","0", 0 );
 	scr_ofsz = gEngfuncs.pfnRegisterVariable( "scr_ofsz","0", 0 );

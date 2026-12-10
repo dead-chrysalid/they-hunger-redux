@@ -2903,6 +2903,9 @@ void PM_CheckParamters( void )
 		pmove->maxspeed *= PLAYER_SPRINT_SPEED_SCALE;
 	}
 
+	if( pmove->iuser4 & PM_PLAYER_AIMING )
+		pmove->maxspeed *= PLAYER_AIM_SPEED_SCALE;
+
 	if( pmove->iuser4 & PM_PLAYER_MASSACRE_CHARGING )
 	{
 		pmove->maxspeed *= PLAYER_MASSACRE_SPEED_SCALE;

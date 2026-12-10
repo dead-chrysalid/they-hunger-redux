@@ -23,6 +23,7 @@
 //
 
 #include "hud.h"
+#include "weapon_fx.h"
 #include "hud_asset_manifest.h"
 #include "hud_v6_cvars.h"
 #include "guide_progress.h"
@@ -427,6 +428,7 @@ int __MsgFunc_AllowSpec( const char *pszName, int iSize, void *pbuf )
 // This is called every time the DLL is loaded
 void CHud::Init( void )
 {
+	WeaponFx_Init();
 	HOOK_MESSAGE( Logo );
 	HOOK_MESSAGE( ResetHUD );
 	HOOK_MESSAGE( GameMode );
@@ -617,6 +619,7 @@ int CHud::GetSpriteIndex( const char *SpriteName )
 
 void CHud::VidInit( void )
 {
+	WeaponFx_VidInit();
 	m_scrinfo.iSize = sizeof(m_scrinfo);
 	GetScreenInfo( &m_scrinfo );
 

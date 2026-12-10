@@ -64,6 +64,7 @@ endif()
 
 set (CLDLL_SOURCES
 	ev_hldm.cpp
+	weapon_fx.cpp
 	hl/hl_baseentity.cpp
 	hl/hl_events.cpp
 	hl/hl_objects.cpp

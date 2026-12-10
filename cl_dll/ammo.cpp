@@ -1871,9 +1871,10 @@ void CHudAmmo::DrawCrosshairOverlay( void )
 		return;
 	}
 
-	// The crosshair setting controls only the hip-fire spread indicator.
-	// Scoped weapon overlays remain visible while aiming down sights.
-	if( CVAR_GET_FLOAT( "crosshair" ) <= 0.0f )
+	// Aiming (hold +attack2) always shows the spread crosshair; the crosshair
+	// setting only decides whether hip fire shows it too.
+	extern float g_flWeaponAimBlend;
+	if( g_flWeaponAimBlend < 0.5f && CVAR_GET_FLOAT( "crosshair" ) <= 0.0f )
 		return;
 
 	if( CrosshairWeaponUsesDynamicSpread( m_pWeapon->iId ) )

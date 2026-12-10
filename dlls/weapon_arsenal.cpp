@@ -17,6 +17,7 @@
 #include "gamerules.h"
 #include "game.h"
 #include "melee_impact_shared.h"
+#include "pm_shared.h"
 
 #include <string.h>
 
@@ -85,6 +86,7 @@ struct ArsenalWeaponDef
 	const float *durations; // per sequence: (frames - 1) / fps of the view model
 	int durationCount;
 	const ArsenalSilencer *silencer; // toggled with +weaponability (IN_ALT1)
+	int aimFov; // FOV while aiming with +attack2; 0: cannot aim. The K43 adds its scope on top.
 };
 
 // Sequence durations of the shipped view models; regenerate with
@@ -123,7 +125,7 @@ const ArsenalWeaponDef g_Arsenal[] =
 		&skilldata_t::plrDmgBeretta, 0.20f, 1, BULLET_PLAYER_9MM, 0.0f,
 		"models/weapons/view/v_colt1902.mdl", "models/weapons/world/w_beretta.mdl", "models/weapons/player/p_9mmhandgun.mdl",
 		"onehanded", "weapons/p228-1.wav", "weapons/dryfire_pistol.wav",
-		{ 0, { 1, 2, 3 }, 3, 4, 5, NO_EXTRA, 6, NO_MELEE, NO_SPRINT }, DURATIONS( g_Colt1902Durations ) },
+		{ 0, { 1, 2, 3 }, 3, 4, 5, NO_EXTRA, 6, NO_MELEE, NO_SPRINT }, DURATIONS( g_Colt1902Durations ), NULL, 70 },
 
 	// Chapter 3 upgrade over the Colt, same 9mm ammo (unsuppressed sequences of the model).
 	{ "weapon_luger", WEAPON_LUGER, 1, 1, ARSENAL_SEMI, "9MM", 150, 8, 8, 16,
@@ -131,34 +133,34 @@ const ArsenalWeaponDef g_Arsenal[] =
 		"models/weapons/view/v_luger.mdl", "models/weapons/world/w_deagle.mdl", "models/weapons/player/p_9mmhandgun.mdl",
 		"onehanded", "weapons/usp_unsil-1.wav", "weapons/dryfire_pistol.wav",
 		{ 8, { 9, 10, 11 }, 3, 12, 13, NO_EXTRA, 14, NO_MELEE, NO_SPRINT }, DURATIONS( g_LugerDurations ),
-		&g_LugerSilencer },
+		&g_LugerSilencer, 70 },
 
 	// Magnum: Webley revolver.
 	{ "weapon_webley", WEAPON_WEBLEY, 1, 2, ARSENAL_SEMI, ".455 WEBLEY", 36, 6, 6, 18,
 		&skilldata_t::plrDmgDeagle, 0.45f, 1, BULLET_PLAYER_357, 0.0f,
 		"models/weapons/view/v_webley.mdl", "models/weapons/world/w_fiveseven.mdl", "models/weapons/player/p_taurus.mdl",
 		"python", "weapons/fiveseven-1.wav", "weapons/dryfire_pistol.wav",
-		{ 0, { 1, 2 }, 2, 3, 4, NO_EXTRA, 5, NO_MELEE, NO_SPRINT }, DURATIONS( g_WebleyDurations ) },
+		{ 0, { 1, 2 }, 2, 3, 4, NO_EXTRA, 5, NO_MELEE, NO_SPRINT }, DURATIONS( g_WebleyDurations ), NULL, 70 },
 
 	{ "weapon_tommy", WEAPON_TOMMY, 2, 0, ARSENAL_AUTO, ".45 ACP", 200, 50, 50, 20,
 		&skilldata_t::plrDmgM4A1, 0.086f, 1, BULLET_PLAYER_MP5, 0.0f,
 		"models/weapons/view/v_tommy.mdl", "models/weapons/world/w_m4a1.mdl", "models/weapons/player/p_9mmar.mdl",
 		"mp5", "weapons/ump45-1.wav", "weapons/dryfire_rifle.wav",
-		{ 0, { 3, 4, 5 }, 3, -1, 1, NO_EXTRA, 2, NO_MELEE, NO_SPRINT }, DURATIONS( g_TommyDurations ) },
+		{ 0, { 3, 4, 5 }, 3, -1, 1, NO_EXTRA, 2, NO_MELEE, NO_SPRINT }, DURATIONS( g_TommyDurations ), NULL, 65 },
 
 	// Pump shotgun: the fire sequences include the pump.
 	{ "weapon_winchester", WEAPON_WINCHESTER, 2, 1, ARSENAL_PUMP, "12GA BUCKSHOT", 48, 6, 6, 15,
 		&skilldata_t::plrDmgMossberg, 0.95f, 8, BULLET_PLAYER_BUCKSHOT, 0.0f,
 		"models/weapons/view/v_winchester.mdl", "models/weapons/world/w_mossberg.mdl", "models/weapons/player/p_shotgun.mdl",
 		"shotgun", "weapons/m3-1.wav", "weapons/dryfire_rifle.wav",
-		{ 0, { 1, 2 }, 2, -1, -1, 5, 3, 4, 6, NO_MELEE, NO_SPRINT }, DURATIONS( g_WinchesterDurations ) },
+		{ 0, { 1, 2 }, 2, -1, -1, 5, 3, 4, 6, NO_MELEE, NO_SPRINT }, DURATIONS( g_WinchesterDurations ), NULL, 70 },
 
 	// Sniper: semi-automatic Gewehr 43 (K43), iron sights only.
 	{ "weapon_k43", WEAPON_K43, 2, 2, ARSENAL_SEMI, "7.92 MAUSER", 50, 10, 10, 22,
 		&skilldata_t::plrDmgAWP, 0.35f, 1, BULLET_PLAYER_357, 0.0f,
 		"models/weapons/view/v_k43.mdl", "models/weapons/world/w_awp.mdl", "models/weapons/player/p_sniper.mdl",
 		"mp5", "weapons/sg550-1.wav", "weapons/dryfire_rifle.wav",
-		{ 0, { 1, 2 }, 2, -1, 3, NO_EXTRA, 4, NO_MELEE, NO_SPRINT }, DURATIONS( g_K43Durations ) },
+		{ 0, { 1, 2 }, 2, -1, 3, NO_EXTRA, 4, NO_MELEE, NO_SPRINT }, DURATIONS( g_K43Durations ), NULL, 55 },
 };
 
 struct ArsenalAlias
@@ -274,6 +276,10 @@ private:
 	void EndPumpReload( const ArsenalWeaponDef &def );
 	void BeginSprint( const ArsenalWeaponDef &def );
 	void EndSprint( const ArsenalWeaponDef &def );
+	BOOL CanAim( const ArsenalWeaponDef &def ) const;
+	void SetAiming( const ArsenalWeaponDef *def, BOOL aiming );
+
+	float m_flAimLockUntil; // draw and suppressor sequences keep the weapon out of aim
 };
 
 LINK_ENTITY_TO_CLASS( weapon_umbrella, CArsenalWeapon )
@@ -326,6 +332,7 @@ void CArsenalWeapon::Spawn( void )
 	pev->classname = MAKE_STRING( def->classname );
 	m_iId = def->id;
 	pev->iuser1 = 0;
+	m_flAimLockUntil = 0.0f;
 	Precache();
 	SET_MODEL( ENT( pev ), def->worldModel );
 	m_iDefaultAmmo = def->defaultAmmo;
@@ -448,6 +455,7 @@ BOOL CArsenalWeapon::Deploy( void )
 		const float drawLock = Q_min( duration, 0.35f );
 		m_pPlayer->m_flNextAttack = UTIL_WeaponTimeBase() + drawLock;
 		m_flNextPrimaryAttack = m_flNextSecondaryAttack = UTIL_WeaponTimeBase() + drawLock;
+		m_flAimLockUntil = UTIL_WeaponTimeBase() + drawLock;
 		m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + duration;
 	}
 	return deployed;
@@ -455,6 +463,7 @@ BOOL CArsenalWeapon::Deploy( void )
 
 void CArsenalWeapon::Holster( int skiplocal )
 {
+	SetAiming( Definition(), FALSE );
 	pev->iuser1 &= ROSTER_STATE_SILENCED;
 	m_fInReload = FALSE;
 	m_fInSpecialReload = 0;
@@ -468,6 +477,7 @@ void CArsenalWeapon::Holster( int skiplocal )
 void CArsenalWeapon::PrepareQuickItemUse( void )
 {
 	const ArsenalWeaponDef *def = Definition();
+	SetAiming( def, FALSE );
 	if( def && Anims( *def ).idle >= 0 )
 		SendWeaponAnim( Anims( *def ).idle );
 }
@@ -679,6 +689,9 @@ void CArsenalWeapon::ItemPostFrame( void )
 	if( !def || !m_pPlayer )
 		return;
 
+	// aiming: hold +attack2; anything but walking and shooting drops it
+	SetAiming( def, ( m_pPlayer->pev->button & IN_ATTACK2 ) && CanAim( *def ));
+
 	const BOOL sprinting = m_pPlayer->m_fWasSprinting && !IsReloading() && def->anims.sprintIn >= 0;
 	if( sprinting )
 	{
@@ -726,12 +739,47 @@ void CArsenalWeapon::ItemPostFrame( void )
 		m_pPlayer->pev->button |= IN_ATTACK;
 }
 
+BOOL CArsenalWeapon::CanAim( const ArsenalWeaponDef &def ) const
+{
+	if( def.aimFov <= 0 || !m_pPlayer || !m_pPlayer->IsAlive() )
+		return FALSE;
+	const entvars_t *pl = m_pPlayer->pev;
+	if( !( pl->flags & FL_ONGROUND ) || pl->waterlevel >= 2 || pl->movetype == MOVETYPE_FLY )
+		return FALSE; // jumping, falling, swimming, ladders
+	if( IsReloading() || m_pPlayer->m_fWasSprinting || ( pl->button & ( IN_USE | IN_RELOAD | IN_ALT1 )))
+		return FALSE;
+	return UTIL_WeaponTimeBase() >= m_flAimLockUntil;
+}
+
+void CArsenalWeapon::SetAiming( const ArsenalWeaponDef *def, BOOL aiming )
+{
+	if( !m_pPlayer )
+		return;
+	if( aiming && def )
+	{
+		SetState( ROSTER_STATE_ADS, TRUE );
+		m_pPlayer->m_iFOV = def->aimFov;
+		m_pPlayer->pev->fov = def->aimFov;
+		m_pPlayer->pev->iuser4 |= PM_PLAYER_AIMING;
+		return;
+	}
+	m_pPlayer->pev->iuser4 &= ~PM_PLAYER_AIMING;
+	if( IsStateSet( ROSTER_STATE_ADS ))
+	{
+		SetState( ROSTER_STATE_ADS, FALSE );
+		m_pPlayer->m_iFOV = 0;
+		m_pPlayer->pev->fov = 0;
+	}
+}
+
 void CArsenalWeapon::ToggleSilencer( const ArsenalWeaponDef &def )
 {
 	const BOOL fitting = !IsSilenced( def );
 	const int animation = fitting ? def.silencer->attach : def.silencer->detach;
+	SetAiming( &def, FALSE );
 	SetState( ROSTER_STATE_SILENCED, fitting );
 	SetState( ROSTER_STATE_TRIGGER_HELD, FALSE );
+	m_flAimLockUntil = UTIL_WeaponTimeBase() + AnimDuration( def, animation );
 	// the sequence's own events play the screw-on / screw-off sounds
 	PlayAnim( def, animation, AnimDuration( def, animation ));
 	m_pPlayer->SendWeaponAbilityUpdate();

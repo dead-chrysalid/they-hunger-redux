@@ -42,6 +42,8 @@ extern "C"
 	struct cl_entity_s DLLEXPORT *HUD_GetUserEntity( int index );
 }
 
+#include "weapon_fx.h"
+
 static bool IsChainsawSoundEvent( const char *pszSound )
 {
 	static const char szChainsawSoundPath[] = "weapons/chainsaw/";
@@ -570,17 +572,16 @@ void DLLEXPORT HUD_StudioEvent( const struct mstudioevent_s *event, const struct
 	switch( event->event )
 	{
 	case 5001:
-		gEngfuncs.pEfxAPI->R_MuzzleFlash( (float *)&entity->attachment[0], atoi( event->options ) );
-		break;
 	case 5011:
-		gEngfuncs.pEfxAPI->R_MuzzleFlash( (float *)&entity->attachment[1], atoi( event->options ) );
-		break;
 	case 5021:
-		gEngfuncs.pEfxAPI->R_MuzzleFlash( (float *)&entity->attachment[2], atoi( event->options ) );
-		break;
 	case 5031:
-		gEngfuncs.pEfxAPI->R_MuzzleFlash( (float *)&entity->attachment[3], atoi( event->options ) );
+	{
+		const int attachment = ( event->event - 5001 ) / 10;
+		// layered flash, smoke and tracer origin (weapon_fx); classic sprite if disabled
+		if( !WeaponFx_MuzzleEvent( entity, attachment, atoi( event->options )))
+			gEngfuncs.pEfxAPI->R_MuzzleFlash( (float *)&entity->attachment[attachment], atoi( event->options ) );
 		break;
+	}
 	case 5002:
 		gEngfuncs.pEfxAPI->R_SparkEffect( (float *)&entity->attachment[0], atoi( event->options ), -100, 100 );
 		break;
