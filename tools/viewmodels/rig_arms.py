@@ -8,7 +8,7 @@ its bones merged by name from the weapon, so hands change in one place.
 
 Offsets come from anatomical frames built from joint positions in each rig's
 bind pose: length axis along the bone, palm normal for roll. Mirrored hands
-(the thumb on the other side) take the opposite canonical hand. Weapons are
+(opposite handedness, see thumb_side) take the opposite canonical hand. Weapons are
 scaled to the canonical hand size; a view model scaled about the eye renders
 the same, and the arms then fit without stretching.
 """
@@ -132,9 +132,15 @@ def anatomy(model: g.StudioModel, rig: HandRig, world) -> tuple[dict, float]:
 
 
 def thumb_side(rig: HandRig, world, frames) -> float:
-    """+1/-1: which side of the anatomical frame the thumb is on (mirroring test)."""
-    t = world[rig.bones["thumb1"]][:3, 3] - world[rig.bones["hand"]][:3, 3]
-    return float(np.sign(np.dot(t, frames["hand"][:, 2])))
+    """+1/-1: handedness of the hand's joints (left vs right hand shape).
+
+    Sign of (hand direction x index-to-pinky span) . thumb tip. All three are
+    plain vectors, so a mirrored hand flips the sign; the anatomical frames use
+    a cross-product palm normal and cannot tell a hand from its mirror image.
+    """
+    p = lambda role: world[rig.bones[role]][:3, 3]
+    span = np.cross(p("middle1") - p("hand"), p("index1") - p("pinky1"))
+    return float(np.sign(np.dot(span, p("thumb3") - p("hand"))))
 
 
 # --- canonical arms -----------------------------------------------------------
@@ -241,8 +247,12 @@ class ConvertReport:
 
 
 def convert_weapon(c: Canonical, src: str, outdir: str, modelname: str, studiomdl: str,
-                   hand_words=DEFAULT_HAND_TEXTURE_WORDS, scale: float | None = None) -> ConvertReport:
+                   hand_words=DEFAULT_HAND_TEXTURE_WORDS, scale: float | None = None,
+                   mirror: bool = False) -> ConvertReport:
     m = g.read_mdl(src)
+    if mirror:
+        # left-handed sources: the mirrored hands then take the opposite canonical hand
+        m = g.mirror_model(m)
     world = m.world_transforms(m.bind_pose())
     rigs, frames, sizes = {}, {}, []
     for side in "LR":

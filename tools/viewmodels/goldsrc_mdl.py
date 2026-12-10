@@ -108,6 +108,44 @@ def split_transform(m: np.ndarray):
     return tuple(m[:3, 3]), matrix_to_euler(m[:3, :3])
 
 
+def mirror_pose(v):
+    """Bone value (px py pz rx ry rz) mirrored across the XZ plane (left/right)."""
+    return (v[0], -v[1], v[2], -v[3], v[4], -v[5])
+
+
+def mirror_model(m: "StudioModel") -> "StudioModel":
+    """Left/right mirror of a model in its own space (Y negated).
+
+    Every bone transform L becomes M L M with M = diag(1, -1, 1), which keeps
+    rotations proper; geometry in bone space is mirrored and triangle winding
+    reversed so faces still point outwards.
+    """
+    flip = lambda t: (t[0], -t[1], t[2])
+    bones = [Bone(b.name, b.parent, b.flags, list(b.controllers), list(mirror_pose(b.value)), list(b.scale))
+             for b in m.bones]
+    sequences = []
+    for q in m.sequences:
+        frames = [[[mirror_pose(v) for v in pose] for pose in blend] for blend in q.frames]
+        sequences.append(Sequence(q.name, q.fps, q.flags, q.activity, q.actweight, q.events, q.numframes,
+                                  q.motiontype, q.motionbone, flip(q.linearmovement), q.numblends, frames))
+    bodyparts = []
+    for bp in m.bodyparts:
+        models = []
+        for sm in bp.models:
+            meshes = []
+            for me in sm.meshes:
+                tris = [tuple(Vertex(v.bone, flip(v.pos), v.normal_bone, flip(v.normal), v.s, v.t)
+                              for v in reversed(t)) for t in me.triangles]
+                meshes.append(Mesh(me.skinref, tris))
+            models.append(SubModel(sm.name, meshes))
+        bodyparts.append(BodyPart(bp.name, bp.base, models))
+    hitboxes = [Hitbox(h.bone, h.group, (h.bbmin[0], -h.bbmax[1], h.bbmin[2]), (h.bbmax[0], -h.bbmin[1], h.bbmax[2]))
+                for h in m.hitboxes]
+    return StudioModel(m.name, flip(m.eyeposition), m.flags, bones, m.controllers, hitboxes, sequences,
+                       m.textures, m.skinfamilies, bodyparts,
+                       [Attachment(a.name, a.type, a.bone, flip(a.org)) for a in m.attachments])
+
+
 # --- data model ---------------------------------------------------------------
 
 @dataclass

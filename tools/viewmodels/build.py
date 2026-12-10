@@ -8,8 +8,10 @@ roster.json (paths relative to its own folder):
   "canonical": "source/v_p228.mdl",          // hands and arms_* rig come from here
   "output": "../../HungerRedux/models/weapons/view",
   "arms": "v_arms.mdl",
-  "weapons": [ { "source": "source/v_p228.mdl", "output": "v_colt1902.mdl" }, ... ]
+  "weapons": [ { "source": "source/v_p228.mdl", "output": "v_colt1902.mdl", "mirror": true }, ... ]
 }
+
+"mirror" flips a left-handed source to right-handed (the arms keep their own handedness).
 
 Each weapon gets the arms_* bones and loses its own hands; the arms model is
 merged on at runtime by the renderer (r_viewmodel_arms). Intermediate SMD/QC
@@ -55,7 +57,7 @@ def main() -> int:
             continue
         work = os.path.join(build_dir, os.path.splitext(w["output"])[0])
         r = rig_arms.convert_weapon(canon, rel(w["source"]), work, w["output"], studiomdl,
-                                    scale=w.get("scale"))
+                                    scale=w.get("scale"), mirror=w.get("mirror", False))
         shutil.copy2(os.path.join(work, w["output"]), os.path.join(out_dir, w["output"]))
         print(f"{w['output']}: from {r.name}, scale {r.scale:.3f}, {r.bones} bones, "
               f"hands removed {r.removed_textures}"
