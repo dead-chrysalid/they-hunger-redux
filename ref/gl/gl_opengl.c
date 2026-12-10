@@ -966,17 +966,15 @@ void GL_InitCommands( void )
 
 	CVAR_DEF_T( rt_shadowrays,				"2",	"max depth of shadow ray casts" )
 	CVAR_DEF_T( rt_indir2bounces,			"1",	"2 bounces for indirect" )
-	CVAR_DEF_T( rt_retro,				"0",	"path traced, albedo-only look: sharp texels, PBR maps only on glass/mirrors/water" )
+	CVAR_DEF_T( rt_retro,				"1",	"path traced, albedo-only look: sharp texels, PBR maps only on glass/mirrors/water" )
 	CVAR_DEF_T( rt_retro_texel_light,	"0",	"with rt_retro: shade at texel centers (lighting in texel-sized steps)" )
 	CVAR_DEF_T( rt_retro_roughness,		"0.68",	"with rt_retro: roughness of surfaces without kept PBR maps" )
 	CVAR_DEF_T( rt_light_direct_mult,	"1",	"look dev: direct diffuse multiplier (NRD path)" )
 	CVAR_DEF_T( rt_light_indirect_mult,	"1",	"look dev: indirect diffuse multiplier (NRD path)" )
 	CVAR_DEF_T( rt_retro_texel_normal,	"4",	"with rt_retro: pixel relief strength from texture brightness, 0 disables" )
-	CVAR_DEF_T( rt_retro_bevel,			"6",	"rounded edges radius for world geometry (units), 0 disables" )
-	CVAR_DEF_T( rt_retro_cavity,		"0.5",	"edge shading from bevels: inside edges darker, outside lighter" )
 	CVAR_DEF_T( rt_retro_texel_shade,	"0.3",	"with rt_retro: darken sloped texel borders in the albedo (noise-free relief)" )
-	CVAR_DEF_T( rt_ao,					"0.6",	"stylized contact occlusion strength, 0 disables" )
-	CVAR_DEF_T( rt_ao_radius,			"32",	"contact occlusion distance (units)" )
+	CVAR_DEF_T( rt_ao,					"1",	"stylized contact occlusion strength, 0 disables" )
+	CVAR_DEF_T( rt_ao_radius,			"10",	"contact occlusion distance (units)" )
 	CVAR_DEF_T( rt_light_poly_spot,		"2",	"how much polygonal (texture) lights act like spotlights" )
 	CVAR_DEF_T( rt_debug_show,			"0",	"debug view bits: 32 direct only, 128 indirect only, 512 white albedo, 1024 normals" )
 	CVAR_DEF_T( rt_sharc,				"0",	"NVIDIA SHaRC radiance cache for multi-bounce indirect light" )
@@ -3097,10 +3095,7 @@ static void TryBeginBatch( RgUtilImScratchTopology glbegin_topology )
             .primitiveIndexInMesh = rt_state.curBrushSurface,
             .flags                = ( rt_alphatest ? RG_MESH_PRIMITIVE_ALPHA_TESTED : 0 ) |
                      ( rt_raster_blend ? RG_MESH_PRIMITIVE_TRANSLUCENT : 0 ) |
-                     ( rt_state.curBrushSurfaceIsWater ? RG_MESH_PRIMITIVE_WATER : 0 ) |
-                     ( !rt_raster_blend && !rt_state.curBrushSurfaceIsWater && RT_CVAR_TO_FLOAT( rt_retro_bevel ) > 0.0f
-                           ? RG_MESH_PRIMITIVE_BEVEL_EDGES
-                           : 0 ),
+                     ( rt_state.curBrushSurfaceIsWater ? RG_MESH_PRIMITIVE_WATER : 0 ),
             .pTextureName = rt_state.curTexture2DName,
             .textureFrame = 0,
             .color        = rgUtilPackColorByte4D( 255, 255, 255, 255 ),
