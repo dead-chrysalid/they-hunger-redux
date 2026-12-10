@@ -49,6 +49,7 @@
 #define CHAINSAW_SPRINT_IN_INTERVAL		0.320f
 #define CHAINSAW_SPRINT_RUN_INTERVAL		0.593f
 #define CHAINSAW_SPRINT_OUT_INTERVAL		0.320f
+#define CHAINSAW_SPRINT_RECOVER			0.3f
 
 #define CHAINSAW_SOUND_CHANNEL			CHAN_WEAPON
 
@@ -381,7 +382,7 @@ void CChainsaw::BeginMassacre( void )
 	pev->nextthink = 0;
 	m_fInAttack = CHAINSAW_ATTACK_OFF;
 	m_fSecondaryTickPending = m_fDeploySoundPending = m_fInSprint = FALSE;
-	m_pPlayer->m_fWasSprinting = FALSE;
+	m_pPlayer->m_fWasSprinting = FALSE; m_pPlayer->pev->iuser4 &= ~PM_PLAYER_SPRINTING;
 	m_pPlayer->pev->iuser4 |= PM_PLAYER_MASSACRE_LOCKED;
 	m_pPlayer->pev->iuser4 &= ~PM_PLAYER_MASSACRE_CHARGING;
 	SendWeaponAnim( CHAINSAW_RELOAD );
@@ -508,26 +509,23 @@ void CChainsaw::ItemPostFrame( void )
 				pev->nextthink = 0;
 				m_fSecondaryTickPending = FALSE;
 			}
+			// the client blends a procedural sprint pose over the idle
 			m_fInSprint = TRUE;
-			SendWeaponAnim( CHAINSAW_SPRINT_IN );
-			m_flNextPrimaryAttack = m_flNextSecondaryAttack = flNow + CHAINSAW_SPRINT_IN_INTERVAL;
-			m_flTimeWeaponIdle = flNow + CHAINSAW_SPRINT_IN_INTERVAL;
+			m_flTimeWeaponIdle = flNow;
 		}
-		else if( m_flTimeWeaponIdle <= flNow )
+		if( m_flTimeWeaponIdle <= flNow )
 		{
-			SendWeaponAnim( CHAINSAW_SPRINT_RUN );
-			m_flTimeWeaponIdle = flNow + CHAINSAW_SPRINT_RUN_INTERVAL;
+			SendWeaponAnim( HasAmmo() ? CHAINSAW_IDLE1 : CHAINSAW_EMPTY );
+			m_flTimeWeaponIdle = flNow + CHAINSAW_IDLE_INTERVAL;
 		}
+		m_flNextPrimaryAttack = m_flNextSecondaryAttack = flNow + CHAINSAW_SPRINT_RECOVER;
 		return;
 	}
 
 	if( m_fInSprint )
 	{
+		// attacks stay locked (set while sprinting) until the pose has blended out
 		m_fInSprint = FALSE;
-		SendWeaponAnim( CHAINSAW_SPRINT_OUT );
-		// Return-to-ready is cosmetic: attacks can interrupt it like roster weapons.
-		m_flNextPrimaryAttack = m_flNextSecondaryAttack = flNow;
-		m_flTimeWeaponIdle = flNow + CHAINSAW_SPRINT_OUT_INTERVAL;
 	}
 
 	if( fSecondaryDown && m_flNextSecondaryAttack <= flNow )

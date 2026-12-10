@@ -421,6 +421,7 @@ static cvar_t *cl_sprintbob[6];
 static cvar_t *cl_sprintbob_stride;
 static cvar_t *cl_sprintpose_damping;
 static cvar_t *cl_aimpose_pivot_frac;
+static cvar_t *cl_aimpose_pivot_reach;
 static cvar_t *cl_sprintpose_freeze;
 
 static cvar_t *cl_aimpose[6];      // x (forward) y (right) z (up) pitch yaw roll
@@ -437,6 +438,18 @@ static cvar_t *cl_aimpose_freeze;
 static cvar_t *cl_aimpose_weapon[POSE_WEAPON_COUNT][3];
 
 // index into g_PoseWeapons for "models/weapons/view/v_<name>.mdl", or -1
+// melee weapons get the sprint pose (own settings, fixed pivot) but no aim pose;
+// V_PoseWeaponIndex returns POSE_WEAPON_COUNT + their index
+static const char *const g_PoseMelee[] = { "umbrella", "chainsaw", "knife", "knife_glass", "valvebat" };
+#define POSE_MELEE_COUNT ( sizeof( g_PoseMelee ) / sizeof( g_PoseMelee[0] ))
+static cvar_t *cl_sprintpose_melee[6];
+static cvar_t *cl_sprintpose_melee_pivot[3];
+
+static bool V_IsMeleePose( int w )
+{
+	return w >= (int)POSE_WEAPON_COUNT;
+}
+
 static int V_PoseWeaponIndex( const cl_entity_t *view )
 {
 	if( !view || !view->model )
@@ -451,6 +464,12 @@ static int V_PoseWeaponIndex( const cl_entity_t *view )
 		const size_t len = strlen( g_PoseWeapons[i] );
 		if( !strnicmp( name, g_PoseWeapons[i], len ) && !stricmp( name + len, ".mdl" ))
 			return i;
+	}
+	for( int i = 0; i < (int)POSE_MELEE_COUNT; ++i )
+	{
+		const size_t len = strlen( g_PoseMelee[i] );
+		if( !strnicmp( name, g_PoseMelee[i], len ) && !stricmp( name + len, ".mdl" ))
+			return (int)POSE_WEAPON_COUNT + i;
 	}
 	return -1;
 }
@@ -472,6 +491,7 @@ static void V_RegisterWeaponPoseCvars( void )
 	// moved by cl_aimpose_pivot_x/y/z
 	static const char *pivotDefaults[3] = { "0", "0", "0" };
 	cl_aimpose_pivot_frac = gEngfuncs.pfnRegisterVariable( "cl_aimpose_pivot_frac", "0.6", FCVAR_ARCHIVE );
+	cl_aimpose_pivot_reach = gEngfuncs.pfnRegisterVariable( "cl_aimpose_pivot_reach", "25", FCVAR_ARCHIVE );
 	for( int i = 0; i < 3; ++i, ++n )
 	{
 		snprintf( names[n], sizeof( names[n] ), "cl_aimpose_pivot_%s", axes[i] );
@@ -493,6 +513,16 @@ static void V_RegisterWeaponPoseCvars( void )
 	cl_aimpose_speed = gEngfuncs.pfnRegisterVariable( "cl_aimpose_speed", "9", FCVAR_ARCHIVE );
 	cl_sprintpose_speed = gEngfuncs.pfnRegisterVariable( "cl_sprintpose_speed", "11", FCVAR_ARCHIVE );
 	cl_sprintpose_damping = gEngfuncs.pfnRegisterVariable( "cl_sprintpose_damping", "0.6", FCVAR_ARCHIVE );
+	// melee hold differently from the guns: their own sprint pose and pivot
+	static const char *meleeNames[6] = { "cl_sprintpose_melee_x", "cl_sprintpose_melee_y", "cl_sprintpose_melee_z",
+		"cl_sprintpose_melee_pitch", "cl_sprintpose_melee_yaw", "cl_sprintpose_melee_roll" };
+	static const char *meleeDefaults[6] = { "-1", "1", "-2", "-10", "8", "-15" };
+	for( int i = 0; i < 6; ++i )
+		cl_sprintpose_melee[i] = gEngfuncs.pfnRegisterVariable( meleeNames[i], (char *)meleeDefaults[i], FCVAR_ARCHIVE );
+	static const char *meleePivotNames[3] = { "cl_sprintpose_melee_pivot_x", "cl_sprintpose_melee_pivot_y", "cl_sprintpose_melee_pivot_z" };
+	static const char *meleePivotDefaults[3] = { "14", "4", "-6" };
+	for( int i = 0; i < 3; ++i )
+		cl_sprintpose_melee_pivot[i] = gEngfuncs.pfnRegisterVariable( meleePivotNames[i], (char *)meleePivotDefaults[i], FCVAR_ARCHIVE );
 	// tuning aid: hold the sprint pose standing still (the cycle runs on a fixed pace)
 	cl_sprintpose_freeze = gEngfuncs.pfnRegisterVariable( "cl_sprintpose_freeze", "0", 0 );
 	// running cycle on top of the sprint pose, same axes as the pose
@@ -513,7 +543,7 @@ int V_WeaponPoseFreezeFov( void )
 	if( !cl_aimpose_freeze || cl_aimpose_freeze->value <= 0.0f )
 		return 0;
 	const int w = V_PoseWeaponIndex( gEngfuncs.GetViewModel() );
-	return w >= 0 ? g_PoseAimFov[w] : 0;
+	return w >= 0 && !V_IsMeleePose( w ) ? g_PoseAimFov[w] : 0;
 }
 
 static float V_Smooth01( float t )
@@ -530,13 +560,13 @@ static void V_UpdateWeaponPoseBlend( struct ref_params_s *pparams, cl_entity_t *
 	if( pparams->time == lastTime )
 		return;
 	lastTime = pparams->time;
-	const bool hasPose = V_PoseWeaponIndex( view ) >= 0 && pparams->health > 0 && !CL_IsThirdPerson();
-	const bool aiming = hasPose && (( g_iPlayerMoveFlags & PM_PLAYER_AIMING ) || cl_aimpose_freeze->value > 0.0f );
-	cl_entity_t *player = gEngfuncs.GetLocalPlayer();
+	const int poseIndex = V_PoseWeaponIndex( view );
+	const bool hasPose = poseIndex >= 0 && pparams->health > 0 && !CL_IsThirdPerson();
+	const bool aiming = hasPose && !V_IsMeleePose( poseIndex ) &&
+		(( g_iPlayerMoveFlags & PM_PLAYER_AIMING ) || cl_aimpose_freeze->value > 0.0f );
 	const float speed = sqrtf( pparams->simvel[0] * pparams->simvel[0] + pparams->simvel[1] * pparams->simvel[1] );
-	const bool sprinting = hasPose && !aiming && player && player->curstate.onground != -1 &&
-		( CL_ButtonBits( 0 ) & IN_RUN ) && ( CL_ButtonBits( 0 ) & IN_FORWARD ) &&
-		!( g_iPlayerMoveFlags & PM_PLAYER_SPRINT_DISABLED ) && speed > 160.0f;
+	// the server decides (stamina, speed threshold) and blocks attacks to match
+	const bool sprinting = hasPose && !aiming && ( g_iPlayerMoveFlags & PM_PLAYER_SPRINTING );
 	const float dt = V_ClampFloat( pparams->frametime, 0.0f, 0.1f );
 	const float aimStep = dt * Q_max( 0.1f, cl_aimpose_speed->value );
 	const float sprintStep = dt * Q_max( 0.1f, cl_sprintpose_speed->value );
@@ -665,18 +695,21 @@ static void V_ApplyWeaponPoses( struct ref_params_s *pparams, cl_entity_t *view 
 		g_bPrevPoseValid = false;
 		return;
 	}
+	const bool melee = V_IsMeleePose( w );
 	V_UpdateMuzzleLocal( pparams, view );
-	// pivot partway to the muzzle, plus the tuning offset
-	const float frac = g_bMuzzleLocalValid ? V_ClampFloat( cl_aimpose_pivot_frac->value, 0.0f, 1.5f ) : 0.0f;
-	const vec3_t pivot = {
-		g_vecMuzzleLocal[0] * frac + cl_aimpose_pivot[0]->value,
-		g_vecMuzzleLocal[1] * frac + cl_aimpose_pivot[1]->value,
-		g_vecMuzzleLocal[2] * frac + cl_aimpose_pivot[2]->value };
+	// guns: pivot partway to the muzzle, plus the tuning offset; melee: a fixed pivot
+	const float frac = g_bMuzzleLocalValid && !melee ? V_ClampFloat( cl_aimpose_pivot_frac->value, 0.0f, 1.5f ) : 0.0f;
+	// long barrels (K43) would push the pivot past the hands: cap the reach it is measured on
+	const float reach = Q_max( 1.0f, cl_aimpose_pivot_reach->value );
+	const float reachScale = g_vecMuzzleLocal[0] > reach ? reach / g_vecMuzzleLocal[0] : 1.0f;
+	vec3_t pivot;
+	for( int i = 0; i < 3; ++i )
+		pivot[i] = g_vecMuzzleLocal[i] * reachScale * frac + ( melee ? cl_sprintpose_melee_pivot[i] : cl_aimpose_pivot[i] )->value;
 	float aim[6], sprint[6];
 	for( int i = 0; i < 6; ++i )
 	{
-		aim[i] = cl_aimpose[i]->value + ( i < 3 ? cl_aimpose_weapon[w][i]->value : 0.0f );
-		sprint[i] = cl_sprintpose[i]->value;
+		aim[i] = melee ? 0.0f : cl_aimpose[i]->value + ( i < 3 ? cl_aimpose_weapon[w][i]->value : 0.0f );
+		sprint[i] = ( melee ? cl_sprintpose_melee[i] : cl_sprintpose[i] )->value;
 	}
 	// running cycle: sideways sway and roll once per stride, a dip and pitch nod per step
 	const float ph = g_flWeaponSprintPhase;

@@ -432,7 +432,7 @@ void CBasePlayer::ResetStamina( void )
 	m_flTeslaWaterDamageTime = 0.0f;
 	m_fStaminaSprintLocked = FALSE;
 	m_flSprintCooldownEnd = 0.0f;
-	m_fWasSprinting = FALSE;
+	m_fWasSprinting = FALSE; pev->iuser4 &= ~PM_PLAYER_SPRINTING;
 	m_iStaminaSaveVersion = STAMINA_SAVE_VERSION;
 	m_iClientStamina = -1;
 	m_iClientStaminaMax = -1;
@@ -520,7 +520,7 @@ void CBasePlayer::UpdateStamina( void )
 		m_flStamina = flMaximum;
 		m_fStaminaSprintLocked = FALSE;
 		m_flSprintCooldownEnd = 0.0f;
-		m_fWasSprinting = FALSE;
+		m_fWasSprinting = FALSE; pev->iuser4 &= ~PM_PLAYER_SPRINTING;
 		pev->iuser4 &= ~( PM_PLAYER_STAMINA_SPRINT_LOCKED | PM_PLAYER_STAMINA_JUMP_LOCKED |
 			PM_PLAYER_SPRINT_COOLDOWN );
 		return;
@@ -528,7 +528,7 @@ void CBasePlayer::UpdateStamina( void )
 
 	if( !IsAlive() || IsObserver() )
 	{
-		m_fWasSprinting = FALSE;
+		m_fWasSprinting = FALSE; pev->iuser4 &= ~PM_PLAYER_SPRINTING;
 		return;
 	}
 
@@ -589,6 +589,10 @@ void CBasePlayer::UpdateStamina( void )
 		pev->iuser4 |= PM_PLAYER_SPRINT_COOLDOWN;
 	}
 	m_fWasSprinting = fSprinting;
+	if( fSprinting )
+		pev->iuser4 |= PM_PLAYER_SPRINTING;
+	else
+		pev->iuser4 &= ~PM_PLAYER_SPRINTING;
 
 	if( m_fStaminaSprintLocked && m_flStamina > 0.0f && m_flStamina + 0.001f >= flResumeAmount )
 		m_fStaminaSprintLocked = FALSE;
@@ -3878,7 +3882,7 @@ int CBasePlayer::Restore( CRestore &restore )
 		m_iClientStaminaMax = -1;
 		m_iClientStaminaMode = -1;
 		m_flNextStaminaClientUpdate = 0.0f;
-		m_fWasSprinting = FALSE;
+		m_fWasSprinting = FALSE; pev->iuser4 &= ~PM_PLAYER_SPRINTING;
 		if( m_fStaminaSprintLocked || m_flStamina <= 0.0f )
 			pev->iuser4 |= PM_PLAYER_STAMINA_SPRINT_LOCKED;
 		else

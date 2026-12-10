@@ -101,6 +101,8 @@ const float g_WinchesterDurations[] = { 0.833f, 1.000f, 1.000f, 0.491f, 0.900f, 
 const float g_K43Durations[] = { 9.688f, 1.286f, 1.286f, 3.786f, 1.000f };
 
 #define DURATIONS( a ) a, ARRAYSIZE( a )
+// seconds after sprinting before attacking again: the viewmodel leaves the sprint pose
+#define ARSENAL_SPRINT_RECOVER 0.3f
 
 const ArsenalSilencer g_LugerSilencer =
 {
@@ -118,7 +120,7 @@ const ArsenalWeaponDef g_Arsenal[] =
 		&skilldata_t::plrDmgUmbrella, 0.50f, 1, BULLET_NONE, 200.0f,
 		"models/weapons/view/v_umbrella.mdl", "models/weapons/world/w_umbrella.mdl", "models/weapons/player/p_crowbar.mdl",
 		"crowbar", "weapons/cbar_miss1.wav", NULL,
-		{ 0, { 1, 2, 6, 7 }, 4, -1, -1, NO_EXTRA, 3, 4, 5, 8, 9, 10 }, DURATIONS( g_UmbrellaDurations ) },
+		{ 0, { 1, 2, 6, 7 }, 4, -1, -1, NO_EXTRA, 3, 4, 5, NO_SPRINT }, DURATIONS( g_UmbrellaDurations ) },
 
 	// 9mm pistol: Colt 1902. Damage, spread and recoil tune as the former beretta slot.
 	{ "weapon_colt1902", WEAPON_COLT1902, 1, 0, ARSENAL_SEMI, "9MM", 150, 8, 8, 15,
@@ -280,6 +282,7 @@ private:
 	void SetAiming( const ArsenalWeaponDef *def, BOOL aiming );
 
 	float m_flAimLockUntil; // draw and suppressor sequences keep the weapon out of aim
+	float m_flSprintRecoverUntil; // the viewmodel is still leaving the sprint pose
 };
 
 LINK_ENTITY_TO_CLASS( weapon_umbrella, CArsenalWeapon )
@@ -333,6 +336,7 @@ void CArsenalWeapon::Spawn( void )
 	m_iId = def->id;
 	pev->iuser1 = 0;
 	m_flAimLockUntil = 0.0f;
+	m_flSprintRecoverUntil = 0.0f;
 	Precache();
 	SET_MODEL( ENT( pev ), def->worldModel );
 	m_iDefaultAmmo = def->defaultAmmo;
@@ -695,9 +699,14 @@ void CArsenalWeapon::ItemPostFrame( void )
 	// aiming: hold +attack2; anything but walking and shooting drops it
 	SetAiming( def, ( m_pPlayer->pev->button & IN_ATTACK2 ) && CanAim( *def ));
 
-	const BOOL sprinting = m_pPlayer->m_fWasSprinting && !IsReloading() && def->anims.sprintIn >= 0;
+	// sprinting: no attacks, and none until the viewmodel has left the sprint pose
+	// (the client blends it procedurally; authored sprint animations play if present)
+	const BOOL sprinting = m_pPlayer->m_fWasSprinting && !IsReloading();
 	if( sprinting )
 	{
+		m_flSprintRecoverUntil = UTIL_WeaponTimeBase() + ARSENAL_SPRINT_RECOVER;
+		if( def->anims.sprintIn < 0 )
+			return;
 		if( !IsStateSet( ROSTER_STATE_SPRINT ))
 			BeginSprint( *def );
 		else if( m_flTimeWeaponIdle <= UTIL_WeaponTimeBase() && def->anims.sprintRun >= 0 )
@@ -708,6 +717,8 @@ void CArsenalWeapon::ItemPostFrame( void )
 		return;
 	}
 	EndSprint( *def );
+	if( UTIL_WeaponTimeBase() < m_flSprintRecoverUntil )
+		return;
 
 	if( def->silencer && ( m_pPlayer->m_afButtonPressed & IN_ALT1 ) && !IsReloading() &&
 		m_flNextPrimaryAttack <= UTIL_WeaponTimeBase() )
