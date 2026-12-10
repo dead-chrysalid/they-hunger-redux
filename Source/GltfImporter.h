@@ -36,14 +36,6 @@ class TextureManager;
 class TextureMetaManager;
 class LightManager;
 
-// Unindexed copy of a primitive with edge bevel crease data in the spare vertex fields
-void MakeBevelVertices( const RgPrimitiveVertex*          vertices,
-                        uint32_t                          vertexCount,
-                        const uint32_t*                   indices,
-                        uint32_t                          indexCount,
-                        std::vector< RgPrimitiveVertex >& outVertices,
-                        std::vector< uint32_t >&          outIndices );
-
 class GltfImporter
 {
 public:

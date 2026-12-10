@@ -117,57 +117,6 @@ vec3 retroTexelNormal( const ShTriangle tr, const vec3 n, const vec2 uv, const v
 #endif
 
 
-#if defined( HITINFO_INL_PRIM )
-// Rounded edges: within globalUniform.retroBevelRadius of a crease, the normal turns toward
-// the neighbor face, reaching the halfway normal at the edge itself.
-vec3 applyEdgeBevel( const ShTriangle tr, const vec3 n, const vec3 P, out float cavity )
-{
-    cavity        = 1.0;
-    const float R = min( globalUniform.retroBevelRadius, 12.0 );
-    if( R <= 0.0 || tr.bevelFlags == 0 )
-    {
-        return n;
-    }
-    const vec3 e1 = tr.positions[ 1 ] - tr.positions[ 0 ];
-    const vec3 e2 = tr.positions[ 2 ] - tr.positions[ 0 ];
-
-    vec3 result = n;
-    for( int k = 0; k < 2; k++ )
-    {
-        if( ( tr.bevelFlags & ( 1u << k ) ) == 0 )
-        {
-            continue;
-        }
-        const vec4  sg  = tr.bevelSegments[ k ];
-        if( any( isnan( sg ) ) || any( isinf( sg ) ) )
-        {
-            continue;
-        }
-        const vec3  A   = tr.positions[ 0 ] + sg.x * e1 + sg.y * e2;
-        const vec3  B   = tr.positions[ 0 ] + sg.z * e1 + sg.w * e2;
-        const vec3  AB  = B - A;
-        const float u   = clamp( dot( P - A, AB ) / max( dot( AB, AB ), 0.0001 ), 0.0, 1.0 );
-        const float d   = length( P - ( A + u * AB ) );
-        const bool  convex = ( tr.bevelFlags & ( 1u << ( 2 + k ) ) ) != 0;
-        {
-            const float c = 1.0 - smoothstep( 0.0, 2.0 * R, d );
-            cavity *= convex ? ( 1.0 + 0.8 * globalUniform.retroCavity * c * c )
-                             : ( 1.0 - globalUniform.retroCavity * c );
-        }
-        if( d < R )
-        {
-            // round profile: the normal turns linearly from the face normal (d = R)
-            // to the halfway normal at the edge itself
-            const float t       = 1.0 - d / R;
-            const vec3  halfway = safeNormalize( n + tr.bevelNormals[ k ] );
-            const float amount  = t * ( convex ? 1.0 : 0.7 );
-            result = safeNormalize( mix( result, halfway, amount ) );
-        }
-    }
-    return result;
-}
-#endif
-
 #endif // HITINFO_RETRO_HELPERS
 
 
@@ -831,20 +780,18 @@ ShHitInfo getHitInfoBounce(
             tr.normalTexture != MATERIAL_NO_TEXTURE ||
             ( detailK > 0.0 && tr.detailNormalTexture != MATERIAL_NO_TEXTURE );
 
-        float      cavity;
-        const vec3 bevelNormal = applyEdgeBevel( tr, geomNormal, h.hitPosition, cavity );
-        h.normal               = bevelNormal;
-        h.albedo *= cavity;
+        const vec3 baseNormal  = geomNormal;
+        h.normal               = geomNormal;
 
         if( anyNormalMap )
         {
             const vec2 uv = texCoords[ 0 ];
-            h.normal = perturbNormalGrad( tr, bevelNormal, uv, dTdx[ 0 ], dTdy[ 0 ], detailK );
+            h.normal = perturbNormalGrad( tr, baseNormal, uv, dTdx[ 0 ], dTdy[ 0 ], detailK );
 
             // specular anti-aliasing (Kaplanyan et al. 2016): normal variation within
             // the pixel footprint widens the lobe instead of becoming per-pixel noise
-            const vec3  nx = perturbNormalGrad( tr, bevelNormal, uv + dTdx[ 0 ], dTdx[ 0 ], dTdy[ 0 ], detailK );
-            const vec3  ny = perturbNormalGrad( tr, bevelNormal, uv + dTdy[ 0 ], dTdx[ 0 ], dTdy[ 0 ], detailK );
+            const vec3  nx = perturbNormalGrad( tr, baseNormal, uv + dTdx[ 0 ], dTdx[ 0 ], dTdy[ 0 ], detailK );
+            const vec3  ny = perturbNormalGrad( tr, baseNormal, uv + dTdy[ 0 ], dTdx[ 0 ], dTdy[ 0 ], detailK );
             const vec3  dndx     = nx - h.normal;
             const vec3  dndy     = ny - h.normal;
             const float variance = 0.25 * ( dot( dndx, dndx ) + dot( dndy, dndy ) );
@@ -853,25 +800,7 @@ ShHitInfo getHitInfoBounce(
         }
         else if( ( globalUniform.retroFlags & RETRO_FLAG_ALBEDO_ONLY ) != 0 )
         {
-            h.normal = retroTexelNormal( tr, bevelNormal, texCoords[ 0 ], dTdx[ 0 ], dTdy[ 0 ], h.albedo );
-        }
-        if( ( globalUniform.debugShowFlags & 2048u ) != 0 )
-        {
-            // debug: which crease slots a triangle has (with the normals view, 1024)
-            float dmin = 1000.0;
-            for( int k = 0; k < 2; k++ )
-            {
-                if( ( tr.bevelFlags & ( 1u << k ) ) == 0 ) continue;
-                const vec3 e1 = tr.positions[ 1 ] - tr.positions[ 0 ];
-                const vec3 e2 = tr.positions[ 2 ] - tr.positions[ 0 ];
-                const vec4 sg = tr.bevelSegments[ k ];
-                const vec3 A  = tr.positions[ 0 ] + sg.x * e1 + sg.y * e2;
-                const vec3 B  = tr.positions[ 0 ] + sg.z * e1 + sg.w * e2;
-                const vec3 AB = B - A;
-                const float u = clamp( dot( h.hitPosition - A, AB ) / max( dot( AB, AB ), 0.0001 ), 0.0, 1.0 );
-                dmin = min( dmin, length( h.hitPosition - ( A + u * AB ) ) );
-            }
-            h.normal = normalize( vec3( clamp( 1.0 - dmin / 32.0, 0.0, 1.0 ) * 2.0 - 1.0, tr.bevelFlags != 0 ? 1.0 : -1.0, 0.3 ) );
+            h.normal = retroTexelNormal( tr, baseNormal, texCoords[ 0 ], dTdx[ 0 ], dTdy[ 0 ], h.albedo );
         }
     }
     #endif

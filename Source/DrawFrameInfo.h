@@ -185,8 +185,6 @@ namespace detail
             .retroFlags             = 0,
             .retroRoughness         = 0.75f,
             .retroTexelNormalStrength = 0.0f,
-            .retroBevelRadius         = 0.0f,
-            .retroCavity              = 0.0f,
             .retroTexelShade          = 0.0f,
         };
     };

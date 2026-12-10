@@ -375,17 +375,6 @@ void RTGL1::VertexCollector::CopyVertexDataToStaging( const RgMeshPrimitiveInfo&
     static_assert( offsetof( ShVertex, color ) == offsetof( RgPrimitiveVertex, color ) );
 
     memcpy( pDst, info.pVertices, info.vertexCount * sizeof( ShVertex ) );
-
-    // the spare fields carry edge bevel data only for primitives prepared for it;
-    // others may have garbage there (applications don't initialize padding)
-    if( !( info.flags & RG_MESH_PRIMITIVE_BEVEL_EDGES ) )
-    {
-        for( uint32_t i = 0; i < info.vertexCount; i++ )
-        {
-            pDst[ i ].position[ 3 ] = 0.0f;
-            pDst[ i ]._padding      = 0;
-        }
-    }
 }
 
 void RTGL1::VertexCollector::CopyTexCoordsToStaging( uint32_t                   layerIndex,

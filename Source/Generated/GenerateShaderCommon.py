@@ -645,11 +645,11 @@ GLOBAL_UNIFORM_STRUCT = [
     (TYPE_FLOAT32,      1,      "lightIndirectMult",                1),
 
     (TYPE_FLOAT32,      1,      "retroTexelNormalStrength",         1),
-    (TYPE_FLOAT32,      1,      "retroBevelRadius",                 1),
+    (TYPE_FLOAT32,      1,      "_retroPad0",                       1),
     (TYPE_FLOAT32,      1,      "aoStrength",                       1),
     (TYPE_FLOAT32,      1,      "aoRadius",                         1),
 
-    (TYPE_FLOAT32,      1,      "retroCavity",                      1),
+    (TYPE_FLOAT32,      1,      "_retroPad1",                       1),
     (TYPE_FLOAT32,      1,      "retroTexelShade",                  1),
     (TYPE_FLOAT32,      1,      "_retroPad2",                       1),
     (TYPE_FLOAT32,      1,      "_retroPad3",                       1),

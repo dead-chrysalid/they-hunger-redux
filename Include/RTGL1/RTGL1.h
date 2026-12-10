@@ -327,9 +327,6 @@ typedef enum RgMeshPrimitiveFlagBits
 	// Populate a non-world raster depth target without touching its color. Used
 	// to let separately composited effects occlude against ray-traced geometry.
 	RG_MESH_PRIMITIVE_RASTER_DEPTH_ONLY              = 16777216,
-	// Non-static: compute edge bevel data for the primitive (cached by content); for hard-edged
-	// geometry such as brush entities. Static scenes always get it.
-	RG_MESH_PRIMITIVE_BEVEL_EDGES                   = 33554432,
 } RgMeshPrimitiveFlagBits;
 typedef uint32_t RgMeshPrimitiveFlags;
 
@@ -712,11 +709,6 @@ typedef struct RgDrawFrameTexturesParams
     // With RG_RETRO_ALBEDO_ONLY: per-texel relief from albedo luminance (pixel bevels), 0 disables.
     // Default: 0
     float           retroTexelNormalStrength;
-    // Rounded edges of static geometry, in world units, 0 disables. Default: 0
-    float           retroBevelRadius;
-    // Noise-free edge shading from the bevel data: inside edges darker, outside edges lighter.
-    // Uses 2x retroBevelRadius as its width. Default: 0
-    float           retroCavity;
     // Noise-free part of the pixel relief: texel borders darkened in the albedo. Default: 0
     float           retroTexelShade;
 } RgDrawFrameTexturesParams;

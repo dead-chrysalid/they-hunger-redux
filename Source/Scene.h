@@ -135,16 +135,6 @@ private:
     std::shared_ptr< GeomInfoManager >     geomInfoMgr;
     std::shared_ptr< VertexPreprocessing > vertPreproc;
 
-    // edge bevel data of dynamic primitives with RG_MESH_PRIMITIVE_BEVEL_EDGES, by content hash
-    struct BevelCached
-    {
-        std::vector< RgPrimitiveVertex > vertices;
-        std::vector< uint32_t >          indices;
-        uint32_t                         lastFrame;
-    };
-    rgl::unordered_map< uint64_t, BevelCached > bevelCache;
-    uint32_t                                    bevelFrameCounter{ 0 };
-
     // Dynamic indices are cleared every frame
     rgl::unordered_set< uint64_t >    dynamicUniqueIDs;
     rgl::unordered_set< uint64_t >    staticUniqueIDs;
