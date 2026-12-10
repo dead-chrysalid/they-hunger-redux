@@ -1982,6 +1982,12 @@ void R_EndFrame( void )
         .aoRadius              = RT_CVAR_TO_FLOAT( rt_ao_radius ),
     };
 
+    RgFloat3D look_wb = { 0, 0, 0 }, look_sh = { 0, 0, 0 }, look_hi = { 0, 0, 0 }, look_hal = { 1, 1, 1 };
+    sscanf( RT_CVAR_TO_STR( rt_look_wb ), "%f %f %f", &look_wb.data[ 0 ], &look_wb.data[ 1 ], &look_wb.data[ 2 ] );
+    sscanf( RT_CVAR_TO_STR( rt_look_shadows ), "%f %f %f", &look_sh.data[ 0 ], &look_sh.data[ 1 ], &look_sh.data[ 2 ] );
+    sscanf( RT_CVAR_TO_STR( rt_look_highlights ), "%f %f %f", &look_hi.data[ 0 ], &look_hi.data[ 1 ], &look_hi.data[ 2 ] );
+    sscanf( RT_CVAR_TO_STR( rt_look_halation ), "%f %f %f", &look_hal.data[ 0 ], &look_hal.data[ 1 ], &look_hal.data[ 2 ] );
+
     RgDrawFrameTonemappingParams tnmp_params = {
         .sType                = RG_STRUCTURE_TYPE_TONEMAPPING,
         .pNext                = &illum_params,
@@ -1995,6 +2001,31 @@ void R_EndFrame( void )
         .crosstalk            = { RT_CVAR_TO_FLOAT( rt_tnmp_crosstalk_r ),
                                   RT_CVAR_TO_FLOAT( rt_tnmp_crosstalk_g ),
                                   RT_CVAR_TO_FLOAT( rt_tnmp_crosstalk_b ) },
+        .look = {
+            .enable        = RT_CVAR_TO_BOOL( rt_look ),
+            .tonemapper    = RT_CVAR_TO_UINT32( rt_look_tonemapper ),
+            .contrast      = RT_CVAR_TO_FLOAT( rt_look_contrast ),
+            .hdrMax        = RT_CVAR_TO_FLOAT( rt_look_hdrmax ),
+            .midGreyOut    = RT_CVAR_TO_FLOAT( rt_look_midgrey ),
+            .inset         = RT_CVAR_TO_FLOAT( rt_look_inset ),
+            .outset        = RT_CVAR_TO_FLOAT( rt_look_outset ),
+            .saturation    = RT_CVAR_TO_FLOAT( rt_look_saturation ),
+            .whiteBalance  = look_wb,
+            .shadowTint    = look_sh,
+            .highlightTint = look_hi,
+            .blackLift     = RT_CVAR_TO_FLOAT( rt_look_lift ),
+            .whiteClip     = RT_CVAR_TO_FLOAT( rt_look_clip ),
+            .fade          = RT_CVAR_TO_FLOAT( rt_look_fade ),
+            .vignette      = RT_CVAR_TO_FLOAT( rt_look_vignette ),
+            .posterize     = RT_CVAR_TO_FLOAT( rt_look_posterize ),
+            .dither        = RT_CVAR_TO_FLOAT( rt_look_dither ),
+            .grain         = RT_CVAR_TO_FLOAT( rt_look_grain ),
+            .grainSize     = RT_CVAR_TO_FLOAT( rt_look_grain_size ),
+            .grainShadows  = RT_CVAR_TO_FLOAT( rt_look_grain_shadows ),
+            .weave         = RT_CVAR_TO_FLOAT( rt_look_weave ),
+            .flicker       = RT_CVAR_TO_FLOAT( rt_look_flicker ),
+            .bloomTint     = look_hal,
+        },
     };
 
     RgDrawFrameBloomParams bloom_params = {
