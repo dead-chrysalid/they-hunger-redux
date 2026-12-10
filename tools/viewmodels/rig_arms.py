@@ -248,7 +248,7 @@ class ConvertReport:
 
 def convert_weapon(c: Canonical, src: str, outdir: str, modelname: str, studiomdl: str,
                    hand_words=DEFAULT_HAND_TEXTURE_WORDS, scale: float | None = None,
-                   mirror: bool = False) -> ConvertReport:
+                   mirror: bool = False, muzzle_shift: dict | None = None) -> ConvertReport:
     m = g.read_mdl(src)
     if mirror:
         # left-handed sources: the mirrored hands then take the opposite canonical hand
@@ -339,9 +339,27 @@ def convert_weapon(c: Canonical, src: str, outdir: str, modelname: str, studiomd
                         [g.Hitbox(h.bone, h.group, tuple(np.array(h.bbmin) * s), tuple(np.array(h.bbmax) * s))
                          for h in hitboxes],
                         sequences, m.textures, m.skinfamilies, bodyparts,
-                        [g.Attachment(a.name, a.type, a.bone, tuple(np.array(a.org) * s)) for a in m.attachments])
+                        _attachments(m, s, muzzle_shift or {}))
     _write_and_compile(out, outdir, modelname, studiomdl, skip_textures=hand_tex)
     return ConvertReport(os.path.basename(src), s, mirrored, removed, len(new_bones))
+
+
+def _attachments(m: g.StudioModel, s: float, muzzle_shift: dict) -> list:
+    """Scaled attachments; muzzle_shift moves one forward (+X at the idle pose, in output units).
+
+    Some pack models put the muzzle attachment inside the barrel, so the flash
+    and the tracer start in the gun.
+    """
+    idle = next((q for q in m.sequences if q.name.startswith("idle")), m.sequences[0])
+    world = m.world_transforms(idle.frames[0][0])
+    out = []
+    for i, a in enumerate(m.attachments):
+        org = np.array(a.org) * s
+        shift = float(muzzle_shift.get(str(i), 0.0))
+        if shift:
+            org = org + world[a.bone][:3, :3].T @ np.array([shift, 0.0, 0.0])
+        out.append(g.Attachment(a.name, a.type, a.bone, tuple(org)))
+    return out
 
 
 def _write_and_compile(model: g.StudioModel, outdir: str, modelname: str, studiomdl: str, skip_textures=()):

@@ -12,6 +12,7 @@ roster.json (paths relative to its own folder):
 }
 
 "mirror" flips a left-handed source to right-handed (the arms keep their own handedness).
+"muzzle_shift": {"0": 3.4} moves attachment 0 forward to the barrel end.
 
 Each weapon gets the arms_* bones and loses its own hands; the arms model is
 merged on at runtime by the renderer (r_viewmodel_arms). Intermediate SMD/QC
@@ -57,7 +58,8 @@ def main() -> int:
             continue
         work = os.path.join(build_dir, os.path.splitext(w["output"])[0])
         r = rig_arms.convert_weapon(canon, rel(w["source"]), work, w["output"], studiomdl,
-                                    scale=w.get("scale"), mirror=w.get("mirror", False))
+                                    scale=w.get("scale"), mirror=w.get("mirror", False),
+                                    muzzle_shift=w.get("muzzle_shift"))
         shutil.copy2(os.path.join(work, w["output"]), os.path.join(out_dir, w["output"]))
         print(f"{w['output']}: from {r.name}, scale {r.scale:.3f}, {r.bones} bones, "
               f"hands removed {r.removed_textures}"
