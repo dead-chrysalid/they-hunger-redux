@@ -706,9 +706,9 @@ static const char *rt_editor_render_defaults[] =
 #undef RT_EDITOR_UI_DEFAULT
 
 #define RT_EDITOR_MAX_CVARS 1024
-#define RT_EDITOR_SPREAD_WEAPONS 11
+#define RT_EDITOR_SPREAD_WEAPONS 6
 #define RT_EDITOR_SPREAD_FIELDS 10
-#define RT_EDITOR_RECOIL_WEAPONS 11
+#define RT_EDITOR_RECOIL_WEAPONS 6
 #define RT_EDITOR_RECOIL_FIELDS 7
 static RgEditorCvarDescriptor rt_editor_cvars[RT_EDITOR_MAX_CVARS];
 static char rt_editor_spread_names[RT_EDITOR_SPREAD_WEAPONS][RT_EDITOR_SPREAD_FIELDS][64];
@@ -829,11 +829,9 @@ static void RGCONV RT_EditorCvarCommit( void *userdata )
 static void RT_EditorBuildCvarList( void )
 {
 	static const char *weaponNames[RT_EDITOR_SPREAD_WEAPONS] =
-		{ "beretta", "deagle", "uzi", "fiveseven", "m4a1", "mossberg",
-		  "awp", "g3sg1", "scout", "tesla", "m60" };
+		{ "colt1902", "luger", "webley", "tommy", "winchester", "k43" };
 	static const char *weaponLabels[RT_EDITOR_SPREAD_WEAPONS] =
-		{ "Beretta", "Deagle", "Uzi", "Fiveseven", "M4A1", "Mossberg",
-		  "AWP", "G3SG1", "Scout", "Tesla", "M60" };
+		{ "Colt 1902", "Luger", "Webley", "Tommy gun", "Winchester", "K43" };
 	static const char *suffixes[RT_EDITOR_SPREAD_FIELDS] =
 		{ "min", "max", "focus", "shot_add", "sprint_max_add_frac",
 		  "ads_min_add", "ads_max_add", "ads_focus_add", "ads_shot_add", "enabled" };
@@ -844,23 +842,16 @@ static void RT_EditorBuildCvarList( void )
 	static const float spreadDefaults[RT_EDITOR_SPREAD_WEAPONS][RT_EDITOR_SPREAD_FIELDS] =
 	{
 		{ .010f, .010f, .0f, .0f, .0f,  .0f,   .0f,  .0f, .0f, 1.0f },
-		{ .010f, .010f, .0f, .0f, .0f, -.010f, -.010f, 1.0f, .0f, 1.0f },
-		{ .010f, .010f, .0f, .0f, .0f, -.010f, -.010f, 1.0f, .0f, 1.0f },
+		{ .010f, .010f, .0f, .0f, .0f,  .0f,   .0f,  .0f, .0f, 1.0f },
 		{ .010f, .010f, .0f, .0f, .0f, -.010f, -.010f, 1.0f, .0f, 1.0f },
 		{ .010f, .010f, .0f, .0f, .0f, -.010f, -.010f, 1.0f, .0f, 1.0f },
 		{ .014f, .014f, .0f, .0f, .0f,  .0f,   .0f,  .0f, .0f, 1.0f },
 		{ .010f, .010f, .0f, .0f, .0f, -.010f, -.010f, 1.0f, .0f, 1.0f },
-		{ .010f, .010f, .0f, .0f, .0f, -.010f, -.010f, 1.0f, .0f, 1.0f },
-		{ .0f,   .0f,   .0f, .0f, .0f,  .0f,   .0f,  .0f, .0f, 1.0f },
-		{ .0f,   .0f,   .0f, .0f, .0f,  .0f,   .0f,  .0f, .0f, 1.0f },
-		{ .010f, .010f, .0f, .0f, .0f, -.010f, -.010f, 1.0f, .0f, 1.0f },
 	};
 	static const char *recoilWeaponNames[RT_EDITOR_RECOIL_WEAPONS] =
-		{ "beretta", "deagle", "uzi", "fiveseven", "m4a1", "mossberg",
-		  "awp", "g3sg1", "scout", "tesla", "m60" };
+		{ "colt1902", "luger", "webley", "tommy", "winchester", "k43" };
 	static const char *recoilWeaponLabels[RT_EDITOR_RECOIL_WEAPONS] =
-		{ "Beretta", "Deagle", "Uzi", "Fiveseven", "M4A1", "Mossberg",
-		  "AWP", "G3SG1", "Scout", "Tesla", "M60" };
+		{ "Colt 1902", "Luger", "Webley", "Tommy gun", "Winchester", "K43" };
 	static const char *recoilSuffixes[RT_EDITOR_RECOIL_FIELDS] =
 		{ "pitch", "pitch_rand", "yaw_min", "yaw_max", "attack", "return", "max" };
 	static const char *recoilLabels[RT_EDITOR_RECOIL_FIELDS] =
@@ -870,16 +861,11 @@ static void RT_EditorBuildCvarList( void )
 	static const float recoilDefaults[RT_EDITOR_RECOIL_WEAPONS][RT_EDITOR_RECOIL_FIELDS] =
 	{
 		{ 0.60f, .10f, -.12f, .12f, .050f, 5.2f, 2.0f },
+		{ 0.55f, .10f, -.10f, .10f, .045f, 5.4f, 2.0f },
 		{ 4.00f, .15f, -.18f, .18f, .075f, 5.0f, 4.0f },
-		{ 0.50f, .10f, -.16f, .16f, .040f, 5.5f, 6.0f },
-		{ 0.80f, .20f, -.20f, .20f, .075f, 5.6f, 7.0f },
 		{ 0.65f, .15f, -.16f, .16f, .075f, 5.4f, 4.0f },
 		{ 3.00f, .20f, -.22f, .22f, .100f, 5.0f, 6.0f },
-		{ 4.00f, .10f, -.08f, .08f, .105f, 4.8f, 4.0f },
-		{ 1.00f, .10f, -.08f, .08f, .065f, 4.8f, 4.0f },
-		{ 1.50f, .10f, -.08f, .08f, .090f, 5.0f, 4.0f },
-		{ 1.00f, .10f, -.10f, .10f, .090f, 5.4f, 3.5f },
-		{ 0.80f, .04f, -.18f, .20f, .080f, 6.0f, 4.0f },
+		{ 2.50f, .10f, -.08f, .08f, .090f, 4.8f, 4.0f },
 	};
 	uint32_t i;
 	rt_editor_cvar_count = 0;
