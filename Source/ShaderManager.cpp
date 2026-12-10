@@ -96,6 +96,7 @@ static ShaderModuleDefinition G_SHADERS[] =
     { "EffectChromaticAberration",  "EfChromaticAberration.comp.spv"        },
     { "EffectDepthOfField",         "EfDepthOfField.comp.spv"               },
     { "EffectFilmLook",             "EfFilmLook.comp.spv"                   },
+    { "EffectRetroLook",            "EfRetroLook.comp.spv"                  },
     { "EffectInverseBW",            "EfInverseBW.comp.spv"                  },
     { "EffectDistortedSides",       "EfDistortedSides.comp.spv"             },
     { "EffectWaves",                "EfWaves.comp.spv"                      },

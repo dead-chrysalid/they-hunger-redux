@@ -67,7 +67,8 @@ void main()
 
 
     vec3 bloom =
-        globalUniform.bloomIntensity * textureLod( framebufBloom_Result_Sampler, uv, 0 ).rgb;
+        globalUniform.bloomIntensity * textureLod( framebufBloom_Result_Sampler, uv, 0 ).rgb *
+        vec3( globalUniform.lookBloomTintR, globalUniform.lookBloomTintG, globalUniform.lookBloomTintB );
 
     bloom += globalUniform.lensDirtIntensity * sampleDirtTexture( uv ) *
              textureLod( framebufBloom_Mip8_Sampler, uv, 0 ).rgb;

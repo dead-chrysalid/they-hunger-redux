@@ -219,6 +219,40 @@ void RTGL1::VulkanDevice::FillUniform( RTGL1::ShGlobalUniform* gu,
         gu->minLogLuminance     = std::log2( luminanceMin );
         gu->maxLogLuminance     = std::log2( luminanceMax );
         gu->luminanceWhitePoint = params.luminanceWhitePoint;
+
+        const auto& lk  = params.look;
+        const bool  on  = lk.enable;
+        gu->lookEnable     = on;
+        gu->lookTonemapper = on ? std::min( lk.tonemapper, 1u ) : 0u;
+        gu->lookContrast   = std::clamp( lk.contrast, 0.5f, 3.0f );
+        gu->lookHdrMax     = std::max( lk.hdrMax, 1.0f );
+        gu->lookMidOut     = std::clamp( lk.midGreyOut, 0.02f, 0.6f );
+        gu->lookInset      = std::clamp( lk.inset, 0.0f, 0.95f );
+        gu->lookOutset     = std::clamp( lk.outset, 0.0f, gu->lookInset );
+        gu->lookSaturation = on ? std::max( lk.saturation, 0.0f ) : 1.0f;
+        gu->lookWbR        = on ? lk.whiteBalance.data[ 0 ] : 0.0f;
+        gu->lookWbG        = on ? lk.whiteBalance.data[ 1 ] : 0.0f;
+        gu->lookWbB        = on ? lk.whiteBalance.data[ 2 ] : 0.0f;
+        gu->lookShadowR    = on ? lk.shadowTint.data[ 0 ] : 0.0f;
+        gu->lookShadowG    = on ? lk.shadowTint.data[ 1 ] : 0.0f;
+        gu->lookShadowB    = on ? lk.shadowTint.data[ 2 ] : 0.0f;
+        gu->lookHighR      = on ? lk.highlightTint.data[ 0 ] : 0.0f;
+        gu->lookHighG      = on ? lk.highlightTint.data[ 1 ] : 0.0f;
+        gu->lookHighB      = on ? lk.highlightTint.data[ 2 ] : 0.0f;
+        gu->lookBlackLift  = std::clamp( lk.blackLift, 0.0f, 0.5f );
+        gu->lookWhiteClip  = std::clamp( lk.whiteClip, 0.5f, 1.0f );
+        gu->lookFade       = std::clamp( lk.fade, 0.0f, 1.0f );
+        gu->lookVignette   = std::clamp( lk.vignette, 0.0f, 1.0f );
+        gu->lookPosterize  = std::clamp( lk.posterize, 0.0f, 256.0f );
+        gu->lookDither     = std::clamp( lk.dither, 0.0f, 1.0f );
+        gu->lookGrain      = std::clamp( lk.grain, 0.0f, 1.0f );
+        gu->lookGrainSize  = std::clamp( lk.grainSize, 0.5f, 8.0f );
+        gu->lookGrainShadows = std::clamp( lk.grainShadows, 0.0f, 1.0f );
+        gu->lookWeave      = std::clamp( lk.weave, 0.0f, 8.0f );
+        gu->lookFlicker    = std::clamp( lk.flicker, 0.0f, 1.0f );
+        gu->lookBloomTintR = on ? std::max( lk.bloomTint.data[ 0 ], 0.0f ) : 1.0f;
+        gu->lookBloomTintG = on ? std::max( lk.bloomTint.data[ 1 ], 0.0f ) : 1.0f;
+        gu->lookBloomTintB = on ? std::max( lk.bloomTint.data[ 2 ], 0.0f ) : 1.0f;
     }
 
     {
@@ -815,9 +849,14 @@ void RTGL1::VulkanDevice::Render( VkCommandBuffer cmd, const RgDrawFrameInfo& dr
         {
             accum = effectWaves->Apply( args, accum );
         }
-		if( effectFilmLook->Setup( args, scenePost ) )
+        const auto& look = AccessParams< RgDrawFrameTonemappingParams >( drawInfo ).look;
+        if( !look.enable && effectFilmLook->Setup( args, scenePost ) )
         {
             accum = effectFilmLook->Apply( args, accum );
+        }
+        if( effectRetroLook->Setup( args, look ) )
+        {
+            accum = effectRetroLook->Apply( args, accum );
         }
     }
 

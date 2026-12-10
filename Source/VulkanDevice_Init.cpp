@@ -483,6 +483,7 @@ RTGL1::VulkanDevice::VulkanDevice( const RgInstanceCreateInfo* info )
     effectChromaticAberration = CONSTRUCT_SIMPLE_EFFECT( EffectChromaticAberration );
     effectDepthOfField        = CONSTRUCT_SIMPLE_EFFECT( EffectDepthOfField );
     effectFilmLook            = CONSTRUCT_SIMPLE_EFFECT( EffectFilmLook );
+    effectRetroLook           = CONSTRUCT_SIMPLE_EFFECT( EffectRetroLook );
     effectInverseBW           = CONSTRUCT_SIMPLE_EFFECT( EffectInverseBW );
     effectHueShift            = CONSTRUCT_SIMPLE_EFFECT( EffectHueShift );
     effectDistortedSides      = CONSTRUCT_SIMPLE_EFFECT( EffectDistortedSides );
@@ -512,6 +513,7 @@ RTGL1::VulkanDevice::VulkanDevice( const RgInstanceCreateInfo* info )
     shaderManager->Subscribe( effectChromaticAberration );
     shaderManager->Subscribe( effectDepthOfField );
     shaderManager->Subscribe( effectFilmLook );
+    shaderManager->Subscribe( effectRetroLook );
     shaderManager->Subscribe( effectInverseBW );
     shaderManager->Subscribe( effectHueShift );
     shaderManager->Subscribe( effectDistortedSides );
@@ -565,6 +567,7 @@ RTGL1::VulkanDevice::~VulkanDevice()
     effectChromaticAberration.reset();
     effectDepthOfField.reset();
     effectFilmLook.reset();
+    effectRetroLook.reset();
     effectInverseBW.reset();
     effectHueShift.reset();
     effectDistortedSides.reset();

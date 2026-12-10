@@ -196,6 +196,32 @@ struct EffectFilmLook final : public EffectSimple< EffectFilmLook_PushConst >
 // ------------------ //
 
 
+// Display-space part of the film look: params are in the global uniform (look*).
+struct EffectRetroLook_PushConst
+{
+    uint32_t unused;
+};
+
+struct EffectRetroLook final : public EffectSimple< EffectRetroLook_PushConst >
+{
+    RTGL1_EFFECT_SIMPLE_INHERIT_CONSTRUCTOR( EffectRetroLook, "EffectRetroLook" )
+
+    bool Setup( const CommonnlyUsedEffectArguments& args,
+                const RgDrawFrameTonemappingParams::RgLookParams& look )
+    {
+        const bool any = look.enable &&
+                         ( look.blackLift > 0 || look.whiteClip < 1 || look.fade > 0 ||
+                           look.vignette > 0 || look.posterize > 0 || look.grain > 0 ||
+                           look.weave > 0 || look.flicker > 0 );
+        if( !any ) return SetupNull();
+        return EffectSimple::Setup( args, true, 0.0f, 0.0f );
+    }
+};
+
+
+// ------------------ //
+
+
 struct EffectInverseBW_PushConst
 {
     uint32_t preserveRed;

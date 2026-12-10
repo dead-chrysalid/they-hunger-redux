@@ -655,6 +655,46 @@ GLOBAL_UNIFORM_STRUCT = [
     (TYPE_FLOAT32,      1,      "volumeNoiseScale",                 1),
     (TYPE_FLOAT32,      1,      "volumeNoiseSpeed",                 1),
 
+    (TYPE_UINT32,     1,      "lookEnable",                        1),
+    (TYPE_UINT32,     1,      "lookTonemapper",                    1),
+    (TYPE_FLOAT32,    1,      "lookContrast",                      1),
+    (TYPE_FLOAT32,    1,      "lookHdrMax",                        1),
+
+    (TYPE_FLOAT32,    1,      "lookMidOut",                        1),
+    (TYPE_FLOAT32,    1,      "lookInset",                         1),
+    (TYPE_FLOAT32,    1,      "lookOutset",                        1),
+    (TYPE_FLOAT32,    1,      "lookSaturation",                    1),
+
+    (TYPE_FLOAT32,    1,      "lookWbR",                           1),
+    (TYPE_FLOAT32,    1,      "lookWbG",                           1),
+    (TYPE_FLOAT32,    1,      "lookWbB",                           1),
+    (TYPE_FLOAT32,    1,      "lookBlackLift",                     1),
+
+    (TYPE_FLOAT32,    1,      "lookShadowR",                       1),
+    (TYPE_FLOAT32,    1,      "lookShadowG",                       1),
+    (TYPE_FLOAT32,    1,      "lookShadowB",                       1),
+    (TYPE_FLOAT32,    1,      "lookWhiteClip",                     1),
+
+    (TYPE_FLOAT32,    1,      "lookHighR",                         1),
+    (TYPE_FLOAT32,    1,      "lookHighG",                         1),
+    (TYPE_FLOAT32,    1,      "lookHighB",                         1),
+    (TYPE_FLOAT32,    1,      "lookPosterize",                     1),
+
+    (TYPE_FLOAT32,    1,      "lookBloomTintR",                    1),
+    (TYPE_FLOAT32,    1,      "lookBloomTintG",                    1),
+    (TYPE_FLOAT32,    1,      "lookBloomTintB",                    1),
+    (TYPE_FLOAT32,    1,      "lookDither",                        1),
+
+    (TYPE_FLOAT32,    1,      "lookGrain",                         1),
+    (TYPE_FLOAT32,    1,      "lookGrainSize",                     1),
+    (TYPE_FLOAT32,    1,      "lookGrainShadows",                  1),
+    (TYPE_FLOAT32,    1,      "lookWeave",                         1),
+
+    (TYPE_FLOAT32,    1,      "lookFlicker",                       1),
+    (TYPE_FLOAT32,    1,      "lookVignette",                      1),
+    (TYPE_FLOAT32,    1,      "lookFade",                          1),
+    (TYPE_FLOAT32,    1,      "_lookPad0",                         1),
+
     # for std140
     (TYPE_INT32,        4,      "instanceGeomInfoOffset",       align4(CONST["MAX_TOP_LEVEL_INSTANCE_COUNT"]) // 4),
     (TYPE_INT32,        4,      "instanceGeomInfoOffsetPrev",   align4(CONST["MAX_TOP_LEVEL_INSTANCE_COUNT"]) // 4),

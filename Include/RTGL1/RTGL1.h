@@ -665,6 +665,55 @@ typedef struct RgDrawFrameTonemappingParams
     // One channel must be 1.0, the rest can be <= 1.0 but not zero.
     // Default: 1.0 1.0 1.0
     RgFloat3D       crosstalk;
+    // Film look: grading, display curve and film/print artifacts. Ignored if look.enable is false.
+    struct RgLookParams
+    {
+        // If true, the scene's color grade / film grain (scene meta) are not applied.
+        RgBool32  enable;
+        // 0 - LPM (saturation, crosstalk above), 1 - filmic curve below
+        uint32_t  tonemapper;
+        // Filmic curve: slope in log space (1 - linear), Default: 1.35
+        float     contrast;
+        // Filmic curve: scene value that maps to white. Default: 16
+        float     hdrMax;
+        // Filmic curve: display-linear output for 0.18 input. Default: 0.18
+        float     midGreyOut;
+        // [0..1] Desaturation of primaries before the curve, so bright colors roll to white. Default: 0.15
+        float     inset;
+        // [0..1] Part of the inset restored after the curve. Default: 0.1
+        float     outset;
+        // Scene-linear saturation multiplier. Default: 1
+        float     saturation;
+        // White balance, EV per channel. Default: 0 0 0
+        RgFloat3D whiteBalance;
+        // Split toning, EV per channel added below / above mid grey. Default: 0 0 0
+        RgFloat3D shadowTint;
+        RgFloat3D highlightTint;
+        // [0..1] Display black level (faded print blacks). Default: 0
+        float     blackLift;
+        // [0..1] Display white level. Default: 1
+        float     whiteClip;
+        // [0..1] Mix toward luminance in display space after everything (bleach / faded stock). Default: 0
+        float     fade;
+        // [0..1] Darkened corners. Default: 0
+        float     vignette;
+        // Levels per channel in display space, 0 disables. Default: 0
+        float     posterize;
+        // [0..1] Ordered dither strength for posterize. Default: 1
+        float     dither;
+        // [0..1] Film grain strength. Default: 0
+        float     grain;
+        // Grain size in output pixels. Default: 1.5
+        float     grainSize;
+        // [0..1] 0 - grain strongest in midtones (negative film), 1 - in shadows (video noise)
+        float     grainShadows;
+        // Gate weave amplitude, in output pixels. Default: 0
+        float     weave;
+        // [0..1] Projector brightness flicker. Default: 0
+        float     flicker;
+        // Bloom color multiplier; red-orange gives film halation. Default: 1 1 1
+        RgFloat3D bloomTint;
+    } look;
 } RgDrawFrameTonemappingParams;
 
 typedef struct RgDrawFrameSkyParams
