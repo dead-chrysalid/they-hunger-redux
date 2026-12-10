@@ -294,7 +294,6 @@ public:
 	BOOL IsChainsawMassacreActive( void ) const;
 	void UpdateTeslaWaterDamage( void );
 	void UpdateBossHealth( BOOL fForce );
-	void SendWeaponAbilityUpdate( BOOL fForce = FALSE );
 	void ResetStamina( void );
 	void SendStaminaUpdate( BOOL fForce = FALSE );
 	void UpdateInteractionCandidates( BOOL fForce = FALSE );
@@ -407,7 +406,6 @@ extern int gmsgPickupFx;
 extern int gmsgBossHealth;
 extern int gmsgItemSlot;
 extern int gmsgRosterRecoil;
-extern int gmsgWeaponAbility;
 extern int gmsgGuideUnlock;
 
 void SendPickupFx( CBasePlayer *pPlayer, PickupFxCategory category );

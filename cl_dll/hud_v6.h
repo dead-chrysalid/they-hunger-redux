@@ -120,34 +120,14 @@ inline void HudV6WeaponName( const char *classname, char *out, size_t outSize )
 	};
 	static const Alias aliases[] =
 	{
-		{ "weapon_crowbar", "UMBRELLA" },
 		{ "weapon_umbrella", "UMBRELLA" },
-		{ "weapon_th_shovel", "VALVE BAT" },
-		{ "weapon_valvebat", "VALVE BAT" },
-		{ "weapon_knife", "KNIFE" },
 		{ "weapon_chainsaw", "CHAINSAW" },
-		{ "weapon_9mmhandgun", "BERETTA" },
-		{ "weapon_beretta", "BERETTA" },
-		{ "weapon_357", "DEAGLE" },
-		{ "weapon_deagle", "DEAGLE" },
-		{ "weapon_th_taurus", "FIVE-SEVEN" },
-		{ "weapon_fiveseven", "FIVE-SEVEN" },
-		{ "weapon_th_ap9", "UZI" },
-		{ "weapon_uzi", "UZI" },
-		{ "weapon_9mmAR", "M4A1" },
-		{ "weapon_m4a1", "M4A1" },
-		{ "weapon_shotgun", "MOSSBERG" },
-		{ "weapon_mossberg", "MOSSBERG" },
-		{ "weapon_crossbow", "SCOUT" },
-		{ "weapon_scout", "SCOUT" },
-		{ "weapon_einar1", "G3SG1" },
-		{ "weapon_g3sg1", "G3SG1" },
-		{ "weapon_th_sniper", "AWP" },
-		{ "weapon_awp", "AWP" },
-		{ "weapon_gauss", "TESLA" },
-		{ "weapon_tesla", "TESLA" },
-		{ "weapon_th_chaingun", "M60" },
-		{ "weapon_m60", "M60" }
+		{ "weapon_colt1902", "COLT 1902" },
+		{ "weapon_luger", "LUGER" },
+		{ "weapon_webley", "WEBLEY" },
+		{ "weapon_tommy", "TOMMY GUN" },
+		{ "weapon_winchester", "WINCHESTER" },
+		{ "weapon_k43", "K43" }
 	};
 
 	for( int i = 0; i < (int)( sizeof( aliases ) / sizeof( aliases[0] )); ++i )

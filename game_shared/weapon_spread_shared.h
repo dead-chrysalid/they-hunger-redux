@@ -104,27 +104,17 @@ inline const char *WeaponSpreadGetShortName( int iWeaponId )
 	switch( iWeaponId )
 	{
 	case WEAPON_GLOCK:
-		return "beretta";
+		return "colt1902";
 	case WEAPON_PYTHON:
-		return "deagle";
-	case WEAPON_MP5:
-		return "m4a1";
-	case WEAPON_CROSSBOW:
-		return "scout";
-	case WEAPON_SHOTGUN:
-		return "mossberg";
-	case WEAPON_GAUSS:
-		return "tesla";
-	case WEAPON_AP9:
-		return "uzi";
-	case WEAPON_SNIPER:
-		return "awp";
-	case WEAPON_TFCSNIPER:
-		return "g3sg1";
+		return "luger";
 	case WEAPON_TAURUS:
-		return "fiveseven";
-	case WEAPON_CHAINGUN:
-		return "m60";
+		return "webley";
+	case WEAPON_MP5:
+		return "tommy";
+	case WEAPON_SHOTGUN:
+		return "winchester";
+	case WEAPON_SNIPER:
+		return "k43";
 	default:
 		return "";
 	}
@@ -138,23 +128,16 @@ inline WeaponSpreadTuning WeaponSpreadGetTuning( int iWeaponId )
 	switch( iWeaponId )
 	{
 	case WEAPON_GLOCK:
+	case WEAPON_PYTHON:
 		return WeaponSpreadMakeTuning( 0.010f, 0.010f, 0.0f, 0.0f, 0.0f, noModifier, WEAPON_SPREAD_DYNAMIC_CROSSHAIR );
 
-	case WEAPON_PYTHON:
-	case WEAPON_MP5:
-	case WEAPON_AP9:
-	case WEAPON_SNIPER:
-	case WEAPON_TFCSNIPER:
 	case WEAPON_TAURUS:
-	case WEAPON_CHAINGUN:
+	case WEAPON_MP5:
+	case WEAPON_SNIPER:
 		return WeaponSpreadMakeTuning( 0.010f, 0.010f, 0.0f, 0.0f, 0.0f, accurateAds, WEAPON_SPREAD_DYNAMIC_CROSSHAIR );
 
 	case WEAPON_SHOTGUN:
 		return WeaponSpreadMakeTuning( 0.014f, 0.014f, 0.0f, 0.0f, 0.0f, noModifier, WEAPON_SPREAD_DYNAMIC_CROSSHAIR );
-
-	case WEAPON_CROSSBOW:
-	case WEAPON_GAUSS:
-		return WeaponSpreadMakeTuning( 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, noModifier, WEAPON_SPREAD_DYNAMIC_CROSSHAIR );
 
 	default:
 		return WeaponSpreadMakeTuning( 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, noModifier, 0 );

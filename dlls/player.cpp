@@ -214,7 +214,6 @@ int gmsgGrenadeCook = 0;
 int gmsgRosterTrail = 0;
 int gmsgTeslaShot = 0;
 int gmsgRosterRecoil = 0;
-int gmsgWeaponAbility = 0;
 int gmsgGuideUnlock = 0;
 
 void SendPickupFx( CBasePlayer *pPlayer, PickupFxCategory category )
@@ -325,55 +324,6 @@ void CBasePlayer::UpdateBossHealth( BOOL fForce )
 	m_iClientBossHealthValue = healthValue;
 }
 
-void CBasePlayer::SendWeaponAbilityUpdate( BOOL fForce )
-{
-	if( !gmsgWeaponAbility )
-		return;
-
-	int kind = WEAPON_ABILITY_NONE;
-	int active = FALSE;
-	CBasePlayerWeapon *weapon = IsAlive() && m_pActiveItem
-		? dynamic_cast<CBasePlayerWeapon *>( m_pActiveItem ) : NULL;
-	if( weapon )
-	{
-		switch( weapon->m_iId )
-		{
-		case WEAPON_BERETTA:
-		case WEAPON_M4A1:
-			kind = WEAPON_ABILITY_SILENCER;
-			active = ( weapon->pev->iuser1 & ROSTER_STATE_SILENCED ) != 0;
-			break;
-		case WEAPON_FIVESEVEN:
-			kind = WEAPON_ABILITY_LASER;
-			active = ( weapon->pev->iuser1 & ROSTER_STATE_LASER ) != 0;
-			break;
-		case WEAPON_KNIFE:
-			kind = WEAPON_ABILITY_STEALTH;
-			active = ( weapon->pev->iuser1 & ROSTER_STATE_SNEAK ) != 0;
-			break;
-        case WEAPON_CHAINSAW:
-            kind = WEAPON_ABILITY_MASSACRE;
-            active = IsChainsawMassacreActive();
-            break;
-		case WEAPON_SCOUT:
-			kind = WEAPON_ABILITY_SIGHT;
-			active = ( weapon->pev->iuser1 & ROSTER_STATE_SIGHT ) != 0;
-			break;
-		}
-	}
-
-	if( !fForce && kind == m_iClientWeaponAbilityKind &&
-		active == m_iClientWeaponAbilityActive )
-		return;
-
-	MESSAGE_BEGIN( MSG_ONE, gmsgWeaponAbility, NULL, pev );
-		WRITE_BYTE( kind );
-		WRITE_BYTE( active ? 1 : 0 );
-	MESSAGE_END();
-	m_iClientWeaponAbilityKind = kind;
-	m_iClientWeaponAbilityActive = active;
-}
-
 int gmsgStatusText = 0;
 int gmsgStatusValue = 0;
 
@@ -432,7 +382,6 @@ void LinkUserMessages( void )
 	gmsgRosterTrail = REG_USER_MSG( "RosterTrail", 13 ); // shooter + six coordinates
 	gmsgTeslaShot = REG_USER_MSG( "TeslaShot", 13 );
 	gmsgRosterRecoil = REG_USER_MSG( "RosterRecoil", 5 ); // weapon id + shared random seed
-	gmsgWeaponAbility = REG_USER_MSG( "WpnAbility", 2 ); // ability kind + active state
 	gmsgGuideUnlock = REG_USER_MSG( "GuideUnlock", 2 ); // guide kind + entry index
 
 	gmsgStatusText = REG_USER_MSG( "StatusText", -1 );
@@ -578,15 +527,6 @@ void CBasePlayer::UpdateStamina( void )
 	else
 		pev->iuser4 &= ~PM_PLAYER_STAMINA_SPRINT_LOCKED;
 
-	const BOOL fScoutSight = m_pActiveItem && m_pActiveItem->m_iId == WEAPON_SCOUT &&
-		( m_pActiveItem->pev->iuser1 & ROSTER_STATE_SIGHT );
-	if( fScoutSight )
-	{
-		const float flSightDrain = sv_scout_sight_drain_rate
-			? Q_max( 0.0f, sv_scout_sight_drain_rate->value ) : 0.0f;
-		ConsumeStamina( flSightDrain * Q_max( 0.0f, gpGlobals->frametime ), FALSE );
-	}
-
 	BOOL fSprinting = FALSE;
 	if( pev->waterlevel == 3 )
 	{
@@ -608,7 +548,7 @@ void CBasePlayer::UpdateStamina( void )
 			if( m_flStamina <= 0.0f )
 				fSprinting = FALSE;
 		}
-		else if( !fScoutSight && !IsChainsawMassacreRunning() && m_flStamina < flMaximum && gpGlobals->time >= m_flStaminaRegenStart )
+		else if( !IsChainsawMassacreRunning() && m_flStamina < flMaximum && gpGlobals->time >= m_flStaminaRegenStart )
 		{
 			m_flStamina = Q_min( flMaximum,
 				m_flStamina + Q_max( 0.0f, sv_stamina_regen_rate.value ) *
@@ -666,12 +606,8 @@ void CBasePlayer::SendStaminaUpdate( BOOL fForce )
     const float displayedStamina = massacre && pev->waterlevel != 3 ? GetMaxStamina() *
         static_cast<CChainsaw *>( m_pActiveItem )->MassacreRemaining() : m_flStamina;
     const int iCurrent = Q_max( 0, Q_min( iMaximum, (int)( displayedStamina + 0.5f ) ) );
-	const BOOL stealth = (pev->flags & FL_NOTARGET) &&
-		FStrEq( STRING( pev->viewmodel ), "models/weapons/view/v_knife_glass.mdl" );
-	const BOOL sight = m_pActiveItem && m_pActiveItem->m_iId == WEAPON_SCOUT &&
-		( m_pActiveItem->pev->iuser1 & ROSTER_STATE_SIGHT );
-	// Oxygen takes priority underwater; weapon abilities otherwise reuse the bar.
-	const int iMode = pev->waterlevel == 3 ? 1 : (massacre ? 4 : (stealth ? 2 : (sight ? 3 : 0)));
+	// Oxygen takes priority underwater; the chainsaw massacre otherwise reuses the bar.
+	const int iMode = pev->waterlevel == 3 ? 1 : (massacre ? 4 : 0);
 	const BOOL fCriticalChange =
 		m_iClientStaminaMax != iMaximum ||
 		m_iClientStaminaMode != iMode ||
@@ -4500,28 +4436,18 @@ void CBasePlayer::CheatImpulseCommands( int iImpulse )
 		GiveNamedItem( "item_suit" );
 		GiveNamedItem( "item_battery" );
 		GiveNamedItem( "weapon_umbrella" );
-		GiveNamedItem( "weapon_valvebat" );
-		GiveNamedItem( "weapon_knife" );
 		GiveNamedItem( "weapon_chainsaw" );
-		GiveNamedItem( "weapon_beretta" );
-		GiveNamedItem( "weapon_deagle" );
-		GiveNamedItem( "weapon_uzi" );
-		GiveNamedItem( "weapon_fiveseven" );
-		GiveNamedItem( "weapon_m4a1" );
-		GiveNamedItem( "weapon_mossberg" );
-		GiveNamedItem( "weapon_awp" );
-		GiveNamedItem( "weapon_g3sg1" );
-		GiveNamedItem( "weapon_scout" );
-		GiveNamedItem( "weapon_tesla" );
-		GiveNamedItem( "weapon_m60" );
+		GiveNamedItem( "weapon_colt1902" );
+		GiveNamedItem( "weapon_luger" );
+		GiveNamedItem( "weapon_webley" );
+		GiveNamedItem( "weapon_tommy" );
+		GiveNamedItem( "weapon_winchester" );
+		GiveNamedItem( "weapon_k43" );
 		GiveAmmo( 150, "9MM", 150 );
-		GiveAmmo( 35, ".50 ACTION EXPRESS", 35 );
-		GiveAmmo( 100, "5.7 X 28MM", 100 );
-		GiveAmmo( 180, "5.56 X 45MM", 180 );
-		GiveAmmo( 64, "12GA BUCKSHOT", 64 );
-		GiveAmmo( 20, ".308 WINCHESTER", 20 );
-		GiveAmmo( 30, "BOLT", 30 );
-		GiveAmmo( 48, "BATTERY", 48 );
+		GiveAmmo( 36, ".455 WEBLEY", 36 );
+		GiveAmmo( 200, ".45 ACP", 200 );
+		GiveAmmo( 48, "12GA BUCKSHOT", 48 );
+		GiveAmmo( 50, "7.92 MAUSER", 50 );
 		GiveAmmo( 100, "FUEL", 100 );
 		GiveQuickItem( QUICK_ITEM_ADRENALINE, 5 );
 		GiveQuickItem( QUICK_ITEM_GRENADE, 5 );
@@ -4998,7 +4924,6 @@ void CBasePlayer::UpdateClientData( void )
 	SendStaminaUpdate( fForceStamina );
 	UpdateBossHealth( fForceBossHealth );
 	SendQuickItemUpdate( fForceQuickItems );
-	SendWeaponAbilityUpdate( fForceWeaponAbility );
 
 	if( m_iHideHUD != m_iClientHideHUD )
 	{

@@ -140,7 +140,7 @@ set (SVDLL_SOURCES
 	util.cpp
 	vehicle.cpp
 	weapons.cpp
-	weapon_roster.cpp
+	weapon_arsenal.cpp
 	chainsaw.cpp
 	item_system.cpp
 	world.cpp

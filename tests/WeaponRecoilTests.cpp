@@ -7,14 +7,12 @@ int main()
 {
 	static const int weaponIds[] =
 	{
-		WEAPON_GLOCK, WEAPON_PYTHON, WEAPON_AP9, WEAPON_TAURUS,
-		WEAPON_MP5, WEAPON_SHOTGUN, WEAPON_SNIPER, WEAPON_TFCSNIPER,
-		WEAPON_CROSSBOW, WEAPON_GAUSS, WEAPON_CHAINGUN
+		WEAPON_GLOCK, WEAPON_PYTHON, WEAPON_TAURUS,
+		WEAPON_MP5, WEAPON_SHOTGUN, WEAPON_SNIPER
 	};
 	static const char *weaponNames[] =
 	{
-		"beretta", "deagle", "uzi", "fiveseven", "m4a1", "mossberg",
-		"awp", "g3sg1", "scout", "tesla", "m60"
+		"colt1902", "luger", "webley", "tommy", "winchester", "k43"
 	};
 
 	static_assert( sizeof( weaponIds ) / sizeof( weaponIds[0] ) ==

@@ -1510,13 +1510,7 @@ void CBaseMonster::TraceAttack( entvars_t *pevAttacker, float flDamage, Vector v
 				attackingWeapon = (CBasePlayerWeapon *)attackingPlayer->m_pActiveItem;
 		}
 		int hitGroup = ptr->iHitgroup;
-		const BOOL stealthKnifeCrit = attackingWeapon &&
-			attackingWeapon->m_iId == WEAPON_KNIFE &&
-			( attackingWeapon->pev->iuser1 & ROSTER_STATE_STEALTH_CRIT );
-		if( stealthKnifeCrit )
-			hitGroup = HITGROUP_HEAD;
-		else if( attackingWeapon && hitGroup == HITGROUP_HEAD &&
-			( attackingWeapon->m_iId == WEAPON_UMBRELLA || attackingWeapon->m_iId == WEAPON_KNIFE ) )
+		if( attackingWeapon && hitGroup == HITGROUP_HEAD && attackingWeapon->m_iId == WEAPON_UMBRELLA )
 			hitGroup = HITGROUP_GENERIC;
 		m_LastHitGroup = hitGroup;
 
@@ -1545,12 +1539,6 @@ void CBaseMonster::TraceAttack( entvars_t *pevAttacker, float flDamage, Vector v
 			break;
 		}
 
-		// A fitted suppressor trades body damage for precise head damage.
-		if( attackingWeapon && ( attackingWeapon->m_iId == WEAPON_BERETTA ||
-			attackingWeapon->m_iId == WEAPON_M4A1 ) && ( attackingWeapon->pev->iuser1 & ( 1 << 1 ) ) )
-			flDamage *= hitGroup == HITGROUP_HEAD ? 1.5f : 0.7f;
-		if( attackingWeapon && attackingWeapon->m_iId == WEAPON_TESLA )
-			bitsDamageType |= DMG_SHOCK;
 
 		SpawnBlood( ptr->vecEndPos, BloodColor(), flDamage );// a little surface blood.
 		TraceBleed( flDamage, vecDir, ptr, bitsDamageType );

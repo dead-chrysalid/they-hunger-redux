@@ -121,6 +121,16 @@ public:
 
 #define WEAPON_SUIT				31	// ?????
 
+// They Hunger Redux arsenal (weapon_arsenal.cpp) on the historic ID numbers,
+// so saves, HUD bitfields and per-ID spread/recoil tuning stay valid
+#define WEAPON_COLT1902			WEAPON_BERETTA
+#define WEAPON_LUGER			WEAPON_DEAGLE
+#define WEAPON_WEBLEY			WEAPON_FIVESEVEN
+#define WEAPON_TOMMY			WEAPON_M4A1
+#define WEAPON_WINCHESTER		WEAPON_MOSSBERG
+#define WEAPON_K43				WEAPON_AWP
+#define WEAPON_AXE				WEAPON_VALVEBAT	// reserved
+
 enum RosterWeaponState
 {
 	ROSTER_STATE_ADS = 1 << 0,

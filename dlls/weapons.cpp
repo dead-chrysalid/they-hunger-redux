@@ -61,11 +61,11 @@ MULTIDAMAGE gMultiDamage;
 #define WEAPON_SPREAD_RUNTIME_PLAYERS 33
 #define WEAPON_SPREAD_CVAR_NAME_LENGTH 64
 #define WEAPON_SPREAD_CVAR_VALUE_LENGTH 16
-#define WEAPON_SPREAD_CVAR_COUNT 11
+#define WEAPON_SPREAD_CVAR_COUNT 6
 #define WEAPON_RECOIL_RUNTIME_PLAYERS 33
 #define WEAPON_RECOIL_CVAR_NAME_LENGTH 64
 #define WEAPON_RECOIL_CVAR_VALUE_LENGTH 16
-#define WEAPON_RECOIL_CVAR_COUNT 11
+#define WEAPON_RECOIL_CVAR_COUNT 6
 
 struct WeaponSpreadRuntimeState
 {
@@ -246,15 +246,10 @@ void WeaponSpreadRegisterServerCvars( void )
 	{
 		WEAPON_GLOCK,
 		WEAPON_PYTHON,
-		WEAPON_AP9,
 		WEAPON_TAURUS,
 		WEAPON_MP5,
 		WEAPON_SHOTGUN,
-		WEAPON_SNIPER,
-		WEAPON_TFCSNIPER,
-		WEAPON_CROSSBOW,
-		WEAPON_GAUSS,
-		WEAPON_CHAINGUN
+		WEAPON_SNIPER
 	};
 
 	for( int i = 0; i < WEAPON_SPREAD_CVAR_COUNT; ++i )
@@ -386,15 +381,10 @@ void WeaponRecoilRegisterServerCvars( void )
 	{
 		WEAPON_GLOCK,
 		WEAPON_PYTHON,
-		WEAPON_AP9,
 		WEAPON_TAURUS,
 		WEAPON_MP5,
 		WEAPON_SHOTGUN,
-		WEAPON_SNIPER,
-		WEAPON_TFCSNIPER,
-		WEAPON_CROSSBOW,
-		WEAPON_GAUSS,
-		WEAPON_CHAINGUN
+		WEAPON_SNIPER
 	};
 
 	if( cvar_t *existing = CVAR_GET_POINTER( weapon_recoil_enabled_storage.name ))
@@ -805,20 +795,13 @@ void W_Precache( void )
 	// Complete weapon roster. Legacy map names resolve to these classes, but the
 	// registered ItemInfo/HUD names remain canonical.
 	UTIL_PrecacheOtherWeapon( "weapon_umbrella" );
-	UTIL_PrecacheOtherWeapon( "weapon_valvebat" );
-	UTIL_PrecacheOtherWeapon( "weapon_knife" );
 	UTIL_PrecacheOtherWeapon( "weapon_chainsaw" );
-	UTIL_PrecacheOtherWeapon( "weapon_beretta" );
-	UTIL_PrecacheOtherWeapon( "weapon_deagle" );
-	UTIL_PrecacheOtherWeapon( "weapon_uzi" );
-	UTIL_PrecacheOtherWeapon( "weapon_fiveseven" );
-	UTIL_PrecacheOtherWeapon( "weapon_m4a1" );
-	UTIL_PrecacheOtherWeapon( "weapon_mossberg" );
-	UTIL_PrecacheOtherWeapon( "weapon_awp" );
-	UTIL_PrecacheOtherWeapon( "weapon_g3sg1" );
-	UTIL_PrecacheOtherWeapon( "weapon_scout" );
-	UTIL_PrecacheOtherWeapon( "weapon_tesla" );
-	UTIL_PrecacheOtherWeapon( "weapon_m60" );
+	UTIL_PrecacheOtherWeapon( "weapon_colt1902" );
+	UTIL_PrecacheOtherWeapon( "weapon_luger" );
+	UTIL_PrecacheOtherWeapon( "weapon_webley" );
+	UTIL_PrecacheOtherWeapon( "weapon_tommy" );
+	UTIL_PrecacheOtherWeapon( "weapon_winchester" );
+	UTIL_PrecacheOtherWeapon( "weapon_k43" );
 
 	// Item-slot inventory and the existing map pickup classes that feed it.
 	UTIL_PrecacheOther( "item_adrenaline" );
@@ -827,16 +810,11 @@ void W_Precache( void )
 
 	// Canonical ammo pickups for the shared pools.
 	UTIL_PrecacheOther( "ammo_9mm" );
-	UTIL_PrecacheOther( "ammo_9mm_uzi" );
 	UTIL_PrecacheOther( "ammo_9mm_box" );
-	UTIL_PrecacheOther( "ammo_50ae" );
-	UTIL_PrecacheOther( "ammo_57x28mm" );
-	UTIL_PrecacheOther( "ammo_556x45mm" );
-	UTIL_PrecacheOther( "ammo_556x45mm_marksman" );
+	UTIL_PrecacheOther( "ammo_455" );
+	UTIL_PrecacheOther( "ammo_45acp" );
 	UTIL_PrecacheOther( "ammo_12ga" );
-	UTIL_PrecacheOther( "ammo_308win" );
-	UTIL_PrecacheOther( "ammo_bolt" );
-	UTIL_PrecacheOther( "ammo_battery" );
+	UTIL_PrecacheOther( "ammo_792mm" );
 	UTIL_PrecacheOther( "ammo_fuel" );
 
 #if !OEM_BUILD && !HLDEMO_BUILD

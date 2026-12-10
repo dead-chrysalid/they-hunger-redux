@@ -159,7 +159,7 @@ cvar_t	*cl_melee_shovel_secondary_shake_duration;
 
 #define WEAPON_RECOIL_CVAR_NAME_LENGTH 64
 #define WEAPON_RECOIL_CVAR_VALUE_LENGTH 16
-#define WEAPON_RECOIL_CVAR_COUNT 11
+#define WEAPON_RECOIL_CVAR_COUNT 6
 
 struct WeaponRecoilCvarSet
 {
@@ -461,15 +461,10 @@ static void V_RegisterWeaponRecoilCvars( void )
 	{
 		WEAPON_GLOCK,
 		WEAPON_PYTHON,
-		WEAPON_AP9,
 		WEAPON_TAURUS,
 		WEAPON_MP5,
 		WEAPON_SHOTGUN,
-		WEAPON_SNIPER,
-		WEAPON_TFCSNIPER,
-		WEAPON_CROSSBOW,
-		WEAPON_GAUSS,
-		WEAPON_CHAINGUN
+		WEAPON_SNIPER
 	};
 
 	for( int i = 0; i < WEAPON_RECOIL_CVAR_COUNT; ++i )
@@ -1922,15 +1917,12 @@ int V_FindViewModelByWeaponModel( int weaponindex )
 	{
 		{ "models/weapons/player/p_crowbar.mdl",	"models/weapons/view/v_umbrella.mdl" },
 		{ "models/weapons/world/w_chainsaw.mdl",	"models/weapons/view/v_chainsaw.mdl" },
-		{ "models/weapons/player/p_9mmhandgun.mdl",	"models/weapons/view/v_beretta.mdl" },
+		{ "models/weapons/player/p_9mmhandgun.mdl",	"models/weapons/view/v_colt1902.mdl" },
 		{ "models/p_grenade.mdl",	"models/weapons/view/v_grenade.mdl" },
-		{ "models/weapons/player/p_9mmar.mdl",		"models/weapons/view/v_m4a1.mdl" },
-		{ "models/weapons/player/p_shotgun.mdl",	"models/weapons/view/v_mossberg.mdl" },
-		{ "models/weapons/player/p_ap9.mdl",		"models/weapons/view/v_uzi.mdl" },
-		{ "models/weapons/player/p_hkg36.mdl",		"models/weapons/view/v_tesla.mdl" },
-		{ "models/weapons/player/p_shovel.mdl",	"models/weapons/view/v_valvebat.mdl" },
-		{ "models/weapons/player/p_sniper.mdl",	"models/weapons/view/v_awp.mdl" },
-		{ "models/weapons/player/p_taurus.mdl",	"models/weapons/view/v_fiveseven.mdl" },
+		{ "models/weapons/player/p_9mmar.mdl",		"models/weapons/view/v_tommy.mdl" },
+		{ "models/weapons/player/p_shotgun.mdl",	"models/weapons/view/v_winchester.mdl" },
+		{ "models/weapons/player/p_sniper.mdl",	"models/weapons/view/v_k43.mdl" },
+		{ "models/weapons/player/p_taurus.mdl",	"models/weapons/view/v_webley.mdl" },
 		{ NULL, NULL }
 	};
 

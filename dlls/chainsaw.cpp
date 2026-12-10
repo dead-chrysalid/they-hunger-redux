@@ -419,7 +419,6 @@ void CChainsaw::UpdateMassacre( void )
 		UTIL_ScreenOverlay( m_pPlayer, HUD_SCREEN_OVERLAY_MASSACRE, 220,
 			fadeIn, Q_max( 0.0f, remaining - fadeIn - fadeOut ), fadeOut );
 		EMIT_SOUND( m_pPlayer->edict(), CHAN_STREAM, SH_MASSACRE_SOUND, 1.0f, ATTN_NONE );
-		m_pPlayer->SendWeaponAbilityUpdate( TRUE );
 	}
 }
 
@@ -439,7 +438,6 @@ void CChainsaw::EndMassacre( void )
 		m_pPlayer->pev->iuser4 &= ~( PM_PLAYER_MASSACRE_LOCKED | PM_PLAYER_MASSACRE_CHARGING );
 		STOP_SOUND( m_pPlayer->edict(), CHAN_STREAM, SH_MASSACRE_SOUND );
 		UTIL_ScreenOverlay( m_pPlayer, HUD_SCREEN_OVERLAY_MASSACRE, 0, 0, 0, 0 );
-		m_pPlayer->SendWeaponAbilityUpdate( TRUE );
 		m_pPlayer->SendStaminaUpdate( TRUE );
 	}
 }
@@ -447,11 +445,8 @@ void CChainsaw::EndMassacre( void )
 void CChainsaw::ItemPostFrame( void )
 {
 	UpdateSpreadRecovery();
-
 	const float flNow = UTIL_WeaponTimeBase();
-	if( ( m_pPlayer->m_afButtonPressed & IN_ALT1 ) &&
-		m_flNextPrimaryAttack <= flNow && m_flNextSecondaryAttack <= flNow )
-		BeginMassacre();
+
 	const BOOL massacre = IsMassacreRunning();
 	// Let the reload play exactly once even though the rage starts at frame 30.
 	if( massacre && gpGlobals->time < m_flMassacreStart + SH_MASSACRE_RELOAD_DURATION ) return;
