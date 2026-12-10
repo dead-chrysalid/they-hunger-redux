@@ -214,6 +214,7 @@ int gmsgGrenadeCook = 0;
 int gmsgRosterTrail = 0;
 int gmsgTeslaShot = 0;
 int gmsgRosterRecoil = 0;
+int gmsgWeaponAbility = 0;
 int gmsgGuideUnlock = 0;
 
 void SendPickupFx( CBasePlayer *pPlayer, PickupFxCategory category )
@@ -324,6 +325,31 @@ void CBasePlayer::UpdateBossHealth( BOOL fForce )
 	m_iClientBossHealthValue = healthValue;
 }
 
+// The ability HUD icon; the Luger's silencer is the only weapon ability.
+void CBasePlayer::SendWeaponAbilityUpdate( BOOL fForce )
+{
+	if( !gmsgWeaponAbility )
+		return;
+
+	int kind = WEAPON_ABILITY_NONE;
+	int active = FALSE;
+	if( IsAlive() && m_pActiveItem && m_pActiveItem->m_iId == WEAPON_LUGER )
+	{
+		kind = WEAPON_ABILITY_SILENCER;
+		active = ( m_pActiveItem->pev->iuser1 & ROSTER_STATE_SILENCED ) != 0;
+	}
+
+	if( !fForce && kind == m_iClientWeaponAbilityKind && active == m_iClientWeaponAbilityActive )
+		return;
+
+	MESSAGE_BEGIN( MSG_ONE, gmsgWeaponAbility, NULL, pev );
+		WRITE_BYTE( kind );
+		WRITE_BYTE( active ? 1 : 0 );
+	MESSAGE_END();
+	m_iClientWeaponAbilityKind = kind;
+	m_iClientWeaponAbilityActive = active;
+}
+
 int gmsgStatusText = 0;
 int gmsgStatusValue = 0;
 
@@ -382,6 +408,7 @@ void LinkUserMessages( void )
 	gmsgRosterTrail = REG_USER_MSG( "RosterTrail", 13 ); // shooter + six coordinates
 	gmsgTeslaShot = REG_USER_MSG( "TeslaShot", 13 );
 	gmsgRosterRecoil = REG_USER_MSG( "RosterRecoil", 5 ); // weapon id + shared random seed
+	gmsgWeaponAbility = REG_USER_MSG( "WpnAbility", 2 ); // ability kind + active state
 	gmsgGuideUnlock = REG_USER_MSG( "GuideUnlock", 2 ); // guide kind + entry index
 
 	gmsgStatusText = REG_USER_MSG( "StatusText", -1 );
@@ -4924,6 +4951,7 @@ void CBasePlayer::UpdateClientData( void )
 	SendStaminaUpdate( fForceStamina );
 	UpdateBossHealth( fForceBossHealth );
 	SendQuickItemUpdate( fForceQuickItems );
+	SendWeaponAbilityUpdate( m_fInitHUD || m_iClientWeaponAbilityKind < 0 );
 
 	if( m_iHideHUD != m_iClientHideHUD )
 	{

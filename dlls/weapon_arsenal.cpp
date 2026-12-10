@@ -49,6 +49,15 @@ struct ArsenalAnims
 	int sprintOut;
 };
 
+// A detachable suppressor: its own animation set and fire sound while fitted.
+struct ArsenalSilencer
+{
+	ArsenalAnims anims;
+	const char *fireSound;
+	int attach;
+	int detach;
+};
+
 struct ArsenalWeaponDef
 {
 	const char *classname;
@@ -75,6 +84,7 @@ struct ArsenalWeaponDef
 	ArsenalAnims anims;
 	const float *durations; // per sequence: (frames - 1) / fps of the view model
 	int durationCount;
+	const ArsenalSilencer *silencer; // toggled with +weaponability (IN_ALT1)
 };
 
 // Sequence durations of the shipped view models; regenerate with
@@ -89,6 +99,12 @@ const float g_WinchesterDurations[] = { 0.833f, 1.000f, 1.000f, 0.491f, 0.900f, 
 const float g_K43Durations[] = { 9.688f, 1.286f, 1.286f, 3.786f, 1.000f };
 
 #define DURATIONS( a ) a, ARRAYSIZE( a )
+
+const ArsenalSilencer g_LugerSilencer =
+{
+	{ 0, { 1, 2, 3 }, 3, 4, 5, -1, -1, -1, 6, -1, -1, -1, -1, -1 },
+	"weapons/usp1.wav", 7, 15
+};
 //                     idle  fire            n  last reload st  ins end  draw heavy miss sprint
 #define NO_EXTRA                                       -1, -1, -1
 #define NO_MELEE                                                       -1, -1
@@ -114,7 +130,8 @@ const ArsenalWeaponDef g_Arsenal[] =
 		&skilldata_t::plrDmgFiveseven, 0.17f, 1, BULLET_PLAYER_9MM, 0.0f,
 		"models/weapons/view/v_luger.mdl", "models/weapons/world/w_deagle.mdl", "models/weapons/player/p_9mmhandgun.mdl",
 		"onehanded", "weapons/usp_unsil-1.wav", "weapons/dryfire_pistol.wav",
-		{ 8, { 9, 10, 11 }, 3, 12, 13, NO_EXTRA, 14, NO_MELEE, NO_SPRINT }, DURATIONS( g_LugerDurations ) },
+		{ 8, { 9, 10, 11 }, 3, 12, 13, NO_EXTRA, 14, NO_MELEE, NO_SPRINT }, DURATIONS( g_LugerDurations ),
+		&g_LugerSilencer },
 
 	// Magnum: Webley revolver.
 	{ "weapon_webley", WEAPON_WEBLEY, 1, 2, ARSENAL_SEMI, ".455 WEBLEY", 36, 6, 6, 18,
@@ -246,6 +263,9 @@ public:
 private:
 	const ArsenalWeaponDef *Definition( void ) const { return FindArsenalWeaponById( m_iId ); }
 	BOOL IsStateSet( int bit ) const { return ( pev->iuser1 & bit ) != 0; }
+	BOOL IsSilenced( const ArsenalWeaponDef &def ) const { return def.silencer && IsStateSet( ROSTER_STATE_SILENCED ); }
+	const ArsenalAnims &Anims( const ArsenalWeaponDef &def ) const { return IsSilenced( def ) ? def.silencer->anims : def.anims; }
+	void ToggleSilencer( const ArsenalWeaponDef &def );
 	void SetState( int bit, BOOL enabled );
 	BOOL IsEmpty( const ArsenalWeaponDef &def ) const;
 	void PlayAnim( const ArsenalWeaponDef &def, int animation, float lockAttacks );
@@ -331,6 +351,7 @@ void CArsenalWeapon::Precache( void )
 	PRECACHE_MODEL( "models/weapons/view/v_arms.mdl" );
 	if( def->fireSound ) PRECACHE_SOUND( (char *)def->fireSound );
 	if( def->emptySound ) PRECACHE_SOUND( (char *)def->emptySound );
+	if( def->silencer ) PRECACHE_SOUND( (char *)def->silencer->fireSound );
 
 	if( def->kind == ARSENAL_MELEE )
 	{
@@ -417,12 +438,13 @@ BOOL CArsenalWeapon::Deploy( void )
 	const ArsenalWeaponDef *def = Definition();
 	if( !def )
 		return FALSE;
-	pev->iuser1 = 0;
+	pev->iuser1 &= ROSTER_STATE_SILENCED; // the suppressor stays fitted while holstered
 	m_fInSpecialReload = 0;
-	const BOOL deployed = DefaultDeploy( def->viewModel, def->playerModel, def->anims.draw, def->playerAnim );
+	const int draw = Anims( *def ).draw;
+	const BOOL deployed = DefaultDeploy( def->viewModel, def->playerModel, draw, def->playerAnim );
 	if( deployed )
 	{
-		const float duration = AnimDuration( *def, def->anims.draw );
+		const float duration = AnimDuration( *def, draw );
 		const float drawLock = Q_min( duration, 0.35f );
 		m_pPlayer->m_flNextAttack = UTIL_WeaponTimeBase() + drawLock;
 		m_flNextPrimaryAttack = m_flNextSecondaryAttack = UTIL_WeaponTimeBase() + drawLock;
@@ -433,7 +455,7 @@ BOOL CArsenalWeapon::Deploy( void )
 
 void CArsenalWeapon::Holster( int skiplocal )
 {
-	pev->iuser1 = 0;
+	pev->iuser1 &= ROSTER_STATE_SILENCED;
 	m_fInReload = FALSE;
 	m_fInSpecialReload = 0;
 	if( m_pPlayer )
@@ -446,8 +468,8 @@ void CArsenalWeapon::Holster( int skiplocal )
 void CArsenalWeapon::PrepareQuickItemUse( void )
 {
 	const ArsenalWeaponDef *def = Definition();
-	if( def && def->anims.idle >= 0 )
-		SendWeaponAnim( def->anims.idle );
+	if( def && Anims( *def ).idle >= 0 )
+		SendWeaponAnim( Anims( *def ).idle );
 }
 
 void CArsenalWeapon::BeginSprint( const ArsenalWeaponDef &def )
@@ -517,10 +539,14 @@ void CArsenalWeapon::FireGun( const ArsenalWeaponDef &def )
 	UTIL_MakeVectors( m_pPlayer->pev->v_angle + m_pPlayer->pev->punchangle );
 	const Vector src = m_pPlayer->GetGunPosition();
 	const Vector direction = GetRecoilAdjustedAimVector( gpGlobals->v_forward );
-	m_pPlayer->pev->effects |= EF_MUZZLEFLASH;
+	const BOOL silenced = IsSilenced( def );
+	const ArsenalAnims &anims = Anims( def );
+	if( !silenced )
+		m_pPlayer->pev->effects |= EF_MUZZLEFLASH;
 	m_pPlayer->SetAnimation( PLAYER_ATTACK1 );
-	m_pPlayer->m_iWeaponVolume = NORMAL_GUN_VOLUME;
-	m_pPlayer->m_iWeaponFlash = NORMAL_GUN_FLASH;
+	// a suppressed shot barely alerts monsters
+	m_pPlayer->m_iWeaponVolume = silenced ? QUIET_GUN_VOLUME : NORMAL_GUN_VOLUME;
+	m_pPlayer->m_iWeaponFlash = silenced ? DIM_GUN_FLASH : NORMAL_GUN_FLASH;
 
 	const float spread = GetCurrentSpread();
 	m_pPlayer->FireBulletsPlayer( def.pellets, src, direction, Vector( spread, spread, spread ), 8192,
@@ -533,14 +559,16 @@ void CArsenalWeapon::FireGun( const ArsenalWeaponDef &def )
 		WRITE_LONG( m_pPlayer->random_seed );
 	MESSAGE_END();
 
-	if( def.fireSound )
-		EMIT_SOUND_DYN( m_pPlayer->edict(), CHAN_WEAPON, def.fireSound, 1.0f, ATTN_NORM, 0, 96 + RANDOM_LONG( 0, 8 ));
+	const char *fireSound = silenced ? def.silencer->fireSound : def.fireSound;
+	if( fireSound )
+		EMIT_SOUND_DYN( m_pPlayer->edict(), CHAN_WEAPON, fireSound, silenced ? 0.6f : 1.0f,
+			silenced ? ATTN_STATIC : ATTN_NORM, 0, 96 + RANDOM_LONG( 0, 8 ));
 
 	int animation;
-	if( m_iClip == 0 && def.anims.fireLast >= 0 )
-		animation = def.anims.fireLast;
+	if( m_iClip == 0 && anims.fireLast >= 0 )
+		animation = anims.fireLast;
 	else
-		animation = def.anims.fire[RANDOM_LONG( 0, Q_max( 1, def.anims.fireCount ) - 1 )];
+		animation = anims.fire[RANDOM_LONG( 0, Q_max( 1, anims.fireCount ) - 1 )];
 	SendWeaponAnim( animation );
 	// a new shot may cut the recovery of the fire sequence; idle waits for all of it
 	m_flNextPrimaryAttack = m_flNextSecondaryAttack = UTIL_WeaponTimeBase() + def.cycle;
@@ -639,7 +667,7 @@ void CArsenalWeapon::Reload( void )
 		return;
 	}
 
-	const int animation = def->anims.reload;
+	const int animation = Anims( *def ).reload;
 	const float duration = AnimDuration( *def, animation );
 	if( DefaultReload( def->clip, animation, duration ))
 		m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + duration;
@@ -664,6 +692,13 @@ void CArsenalWeapon::ItemPostFrame( void )
 		return;
 	}
 	EndSprint( *def );
+
+	if( def->silencer && ( m_pPlayer->m_afButtonPressed & IN_ALT1 ) && !IsReloading() &&
+		m_flNextPrimaryAttack <= UTIL_WeaponTimeBase() )
+	{
+		ToggleSilencer( *def );
+		return;
+	}
 
 	// one shot per trigger pull for everything but automatics
 	BOOL restoreHeldAttack = FALSE;
@@ -691,6 +726,17 @@ void CArsenalWeapon::ItemPostFrame( void )
 		m_pPlayer->pev->button |= IN_ATTACK;
 }
 
+void CArsenalWeapon::ToggleSilencer( const ArsenalWeaponDef &def )
+{
+	const BOOL fitting = !IsSilenced( def );
+	const int animation = fitting ? def.silencer->attach : def.silencer->detach;
+	SetState( ROSTER_STATE_SILENCED, fitting );
+	SetState( ROSTER_STATE_TRIGGER_HELD, FALSE );
+	// the sequence's own events play the screw-on / screw-off sounds
+	PlayAnim( def, animation, AnimDuration( def, animation ));
+	m_pPlayer->SendWeaponAbilityUpdate();
+}
+
 void CArsenalWeapon::WeaponIdle( void )
 {
 	ResetEmptySound();
@@ -702,7 +748,7 @@ void CArsenalWeapon::WeaponIdle( void )
 		Reload();
 		return;
 	}
-	const int anim = def->anims.idle;
+	const int anim = Anims( *def ).idle;
 	if( anim >= 0 )
 		SendWeaponAnim( anim );
 	const float duration = anim >= 0 ? AnimDuration( *def, anim ) : 0.0f;

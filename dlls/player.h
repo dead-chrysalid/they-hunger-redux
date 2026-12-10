@@ -137,6 +137,7 @@ public:
 	int					m_iClientBossHealthValue;
 	int					m_iClientWeaponAbilityKind;
 	int					m_iClientWeaponAbilityActive;
+	void SendWeaponAbilityUpdate( BOOL fForce = FALSE );
 	int					m_rgQuickItems[QUICK_ITEM_COUNT];
 	int					m_iSelectedQuickItem;
 	int					m_rgClientQuickItems[QUICK_ITEM_COUNT];
