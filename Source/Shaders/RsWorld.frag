@@ -79,7 +79,8 @@ void main()
 
             vec3 sp = volume_toSamplePosition_T(
                 worldpos.xyz, globalUniform.volumeViewProj, globalUniform.cameraPosition.xyz );
-            vec3 illum = textureLod( g_illuminationVolume_Sampler, sp, 0.0 ).rgb;
+            // the volume holds phase-weighted in-scattering; scale to the old grid's brightness
+            vec3 illum = textureLod( g_illuminationVolume_Sampler, sp, 0.0 ).rgb * ( 16.0 * M_PI );
 
             outColor.rgb *= illum;
         }

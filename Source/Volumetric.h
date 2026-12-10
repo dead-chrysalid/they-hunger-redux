@@ -55,7 +55,7 @@ public:
                             const BlueNoise&     rnd,
                             const Framebuffers&  framebuffers,
                             float                maxHistoryLength );
-    void BarrierToReadIllumination( VkCommandBuffer cmd );
+    void BarrierToReadIllumination( VkCommandBuffer cmd, uint32_t frameIndex );
 
     void OnShaderReload( const ShaderManager* shaderManager ) override;
 
@@ -83,7 +83,7 @@ private:
     };
 
     VolumeDef scattering[ MAX_FRAMES_IN_FLIGHT ]{};
-    VolumeDef illumination{};
+    VolumeDef illumination[ MAX_FRAMES_IN_FLIGHT ]{};
 
     VkSampler volumeSampler{ VK_NULL_HANDLE };
 

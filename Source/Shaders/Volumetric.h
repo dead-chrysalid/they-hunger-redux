@@ -28,11 +28,19 @@
 
 #define VOLUMETRIC_DISTANCE_POW 1
 
+vec3 volume_getPositionT( const vec3 local, const mat4 viewprojInv, const vec3 origin );
+
 vec3 volume_getCenter_T( const ivec3 cell, const mat4 viewprojInv, const vec3 origin )
 {
-    vec3 local =
-        ( vec3( cell ) + 0.5 ) / vec3( VOLUMETRIC_SIZE_X, VOLUMETRIC_SIZE_Y, VOLUMETRIC_SIZE_Z );
+    return volume_getPositionT(
+        ( vec3( cell ) + 0.5 ) / vec3( VOLUMETRIC_SIZE_X, VOLUMETRIC_SIZE_Y, VOLUMETRIC_SIZE_Z ),
+        viewprojInv,
+        origin );
+}
 
+// local: [0..1]^3 position inside the volume
+vec3 volume_getPositionT( const vec3 local, const mat4 viewprojInv, const vec3 origin )
+{
     vec4 ndc = {
         local.x * 2.0 - 1.0,
         local.y * 2.0 - 1.0,

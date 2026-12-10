@@ -231,11 +231,14 @@ uniform sampler3D g_volumetric_Sampler;
 layout(set = DESC_SET_VOLUMETRIC, binding = BINDING_VOLUMETRIC_SAMPLER_PREV) 
 uniform sampler3D g_volumetric_Sampler_Prev;
 
-layout(set = DESC_SET_VOLUMETRIC, binding = BINDING_VOLUMETRIC_ILLUMINATION, r11f_g11f_b10f) 
+layout(set = DESC_SET_VOLUMETRIC, binding = BINDING_VOLUMETRIC_ILLUMINATION, rgba16f) 
 uniform image3D g_illuminationVolume;
 
 layout(set = DESC_SET_VOLUMETRIC, binding = BINDING_VOLUMETRIC_ILLUMINATION_SAMPLER) 
 uniform sampler3D g_illuminationVolume_Sampler;
+
+layout(set = DESC_SET_VOLUMETRIC, binding = BINDING_VOLUMETRIC_ILLUMINATION_SAMPLER_PREV) 
+uniform sampler3D g_illuminationVolume_Sampler_Prev;
 #endif
 
 

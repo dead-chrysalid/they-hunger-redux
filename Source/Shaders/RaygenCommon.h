@@ -379,8 +379,30 @@ void shade(const Surface surf, const LightSample light, float oneOverPdf, out ve
     specular *= oneOverPdf;
 }
 
+#if LIGHT_SAMPLE_METHOD == LIGHT_SAMPLE_METHOD_VOLUME
+// Approximation of Henyey-Greenstein's phase function
+float phaseFunction_Schlick( const vec3 tolight, const vec3 toviewer, float assymetry )
+{
+    float costheta = dot( tolight, toviewer );
+    float k = 1.55 * assymetry - 0.55 * assymetry * assymetry * assymetry;
+
+#if SHIPPING_HACK
+    k = min( k, 1.0 );
+#endif
+
+    return ( 1 - square( k ) ) / ( 4 * M_PI * square( 1 + k * costheta ) );
+}
+#endif
+
 float targetPdfForLightSample(const LightSample light, const Surface surf)
 {
+#if LIGHT_SAMPLE_METHOD == LIGHT_SAMPLE_METHOD_VOLUME
+    // participating media: no surface normal, weight by the phase function instead
+    return getLuminance( light.color ) * light.dw *
+           phaseFunction_Schlick( safeNormalize( light.position - surf.position ),
+                                  surf.toViewerDir,
+                                  globalUniform.volumeAsymmetry );
+#endif
     vec3 d, s;
     shade(surf, light, 1.0, d, s);
 

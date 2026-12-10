@@ -809,6 +809,16 @@ typedef struct RgDrawFrameVolumetricParams
     float           lightMultiplier;
     RgBool32        allowTintUnderwater;
     RgFloat3D       underwaterColor;
+    // 0: scattering only from one light (RgLightExtraInfo::isVolumetric, or the sun / fallback).
+    // N > 0: N light samples per froxel per frame from all lights, accumulated over time
+    // in froxel space. Default: 0
+    uint32_t        lightSamples;
+    // [0..1] Density variation from drifting 3D noise. Default: 0
+    float           noiseAmount;
+    // Noise frequency, in 1/world units. Default: 0.01
+    float           noiseScale;
+    // Noise drift speed, in noise periods per second. Default: 0.05
+    float           noiseSpeed;
 } RgDrawFrameVolumetricParams;
 
 typedef struct RgDrawFrameBloomParams

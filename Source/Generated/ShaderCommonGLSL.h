@@ -50,6 +50,7 @@
 #define BINDING_VOLUMETRIC_SAMPLER_PREV (2)
 #define BINDING_VOLUMETRIC_ILLUMINATION (3)
 #define BINDING_VOLUMETRIC_ILLUMINATION_SAMPLER (4)
+#define BINDING_VOLUMETRIC_ILLUMINATION_SAMPLER_PREV (5)
 #define INSTANCE_CUSTOM_INDEX_FLAG_DYNAMIC (1 << 0)
 #define INSTANCE_CUSTOM_INDEX_FLAG_FIRST_PERSON (1 << 1)
 #define INSTANCE_CUSTOM_INDEX_FLAG_FIRST_PERSON_VIEWER (1 << 2)
@@ -314,13 +315,13 @@ struct ShGlobalUniform
     float lightDirectMult;
     float lightIndirectMult;
     float retroTexelNormalStrength;
-    float retroBevelRadius;
+    float volumeLightSamples;
     float aoStrength;
     float aoRadius;
-    float retroCavity;
+    float volumeNoiseAmount;
     float retroTexelShade;
-    float _retroPad2;
-    float _retroPad3;
+    float volumeNoiseScale;
+    float volumeNoiseSpeed;
     ivec4 instanceGeomInfoOffset[12];
     ivec4 instanceGeomInfoOffsetPrev[12];
     ivec4 instanceGeomCount[12];

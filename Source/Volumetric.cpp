@@ -29,7 +29,7 @@ namespace
 {
 // must be in sync with declaration in shaders
 constexpr VkFormat SCATTERING_VOLUME_FORMAT   = VK_FORMAT_R16G16B16A16_SFLOAT;
-constexpr VkFormat ILLUMINATION_VOLUME_FORMAT = VK_FORMAT_B10G11R11_UFLOAT_PACK32;
+constexpr VkFormat ILLUMINATION_VOLUME_FORMAT = VK_FORMAT_R16G16B16A16_SFLOAT;
 }
 
 RTGL1::Volumetric::Volumetric( VkDevice              _device,
@@ -60,9 +60,12 @@ RTGL1::Volumetric::~Volumetric()
         vkDestroyImageView( device, i.view, nullptr );
         MemoryAllocator::FreeDedicated( device, i.memory );
     }
-    vkDestroyImage( device, illumination.image, nullptr );
-    vkDestroyImageView( device, illumination.view, nullptr );
-    MemoryAllocator::FreeDedicated( device, illumination.memory );
+    for( auto i : illumination )
+    {
+        vkDestroyImage( device, i.image, nullptr );
+        vkDestroyImageView( device, i.view, nullptr );
+        MemoryAllocator::FreeDedicated( device, i.memory );
+    }
     vkDestroyPipelineLayout( device, processPipelineLayout, nullptr );
     vkDestroyPipelineLayout( device, accumPipelineLayout, nullptr );
     DestroyPipelines();
@@ -195,21 +198,22 @@ void RTGL1::Volumetric::ProcessScattering( VkCommandBuffer      cmd,
     }
 }
 
-void RTGL1::Volumetric::BarrierToReadIllumination( VkCommandBuffer cmd )
+void RTGL1::Volumetric::BarrierToReadIllumination( VkCommandBuffer cmd, uint32_t frameIndex )
 {
     VkImageMemoryBarrier2 b = {
         .sType         = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
         .pNext         = nullptr,
         .srcStageMask  = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT_KHR,
         .srcAccessMask = VK_ACCESS_2_SHADER_WRITE_BIT,
-        .dstStageMask =
-            VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT_KHR | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+        .dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT_KHR |
+                        VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT |
+                        VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR,
         .dstAccessMask       = VK_ACCESS_2_SHADER_READ_BIT_KHR,
         .oldLayout           = VK_IMAGE_LAYOUT_GENERAL,
         .newLayout           = VK_IMAGE_LAYOUT_GENERAL,
         .srcQueueFamilyIndex = 0,
         .dstQueueFamilyIndex = 0,
-        .image               = illumination.image,
+        .image               = illumination[ frameIndex ].image,
         .subresourceRange    = { .aspectMask     = VK_IMAGE_ASPECT_COLOR_BIT,
                                  .baseMipLevel   = 0,
                                  .levelCount     = 1,
@@ -263,7 +267,8 @@ void RTGL1::Volumetric::CreateImages( CommandBufferManager& cmdManager, MemoryAl
     std::tuple< VolumeDef*, VkFormat, const char* > all[] = {
         { &scattering[ 0 ], SCATTERING_VOLUME_FORMAT, "Scattering Volume" },
         { &scattering[ 1 ], SCATTERING_VOLUME_FORMAT, "Scattering Volume" },
-        { &illumination, ILLUMINATION_VOLUME_FORMAT, "Illumination Volume" },
+        { &illumination[ 0 ], ILLUMINATION_VOLUME_FORMAT, "Illumination Volume" },
+        { &illumination[ 1 ], ILLUMINATION_VOLUME_FORMAT, "Illumination Volume" },
     };
 
     for( auto& [ dst, format, debugName ] : all )
@@ -371,6 +376,13 @@ void RTGL1::Volumetric::CreateDescriptors()
             .stageFlags      = VK_SHADER_STAGE_RAYGEN_BIT_KHR | VK_SHADER_STAGE_COMPUTE_BIT |
                           VK_SHADER_STAGE_FRAGMENT_BIT,
         },
+        {
+            .binding         = BINDING_VOLUMETRIC_ILLUMINATION_SAMPLER_PREV,
+            .descriptorType  = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+            .descriptorCount = 1,
+            .stageFlags      = VK_SHADER_STAGE_RAYGEN_BIT_KHR | VK_SHADER_STAGE_COMPUTE_BIT |
+                          VK_SHADER_STAGE_FRAGMENT_BIT,
+        },
     };
 
     VkDescriptorSetLayoutCreateInfo layoutInfo = {
@@ -458,12 +470,18 @@ void RTGL1::Volumetric::UpdateDescriptors()
             },
             {
                 .sampler     = VK_NULL_HANDLE,
-                .imageView   = illumination.view,
+                .imageView   = illumination[ i ].view,
                 .imageLayout = VK_IMAGE_LAYOUT_GENERAL,
             },
             {
                 .sampler     = volumeSampler,
-                .imageView   = illumination.view,
+                .imageView   = illumination[ i ].view,
+                .imageLayout = VK_IMAGE_LAYOUT_GENERAL,
+            },
+            {
+                .sampler = volumeSampler,
+                .imageView =
+                    illumination[ Utils::GetPreviousByModulo( i, MAX_FRAMES_IN_FLIGHT ) ].view,
                 .imageLayout = VK_IMAGE_LAYOUT_GENERAL,
             },
         };
@@ -513,6 +531,15 @@ void RTGL1::Volumetric::UpdateDescriptors()
                 .descriptorCount = 1,
                 .descriptorType  = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
                 .pImageInfo      = &imgs[ 4 ],
+            },
+            {
+                .sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+                .dstSet          = descSets[ i ],
+                .dstBinding      = BINDING_VOLUMETRIC_ILLUMINATION_SAMPLER_PREV,
+                .dstArrayElement = 0,
+                .descriptorCount = 1,
+                .descriptorType  = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                .pImageInfo      = &imgs[ 5 ],
             },
         };
 

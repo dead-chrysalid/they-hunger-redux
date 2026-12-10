@@ -92,6 +92,10 @@ namespace detail
             .fallbackSourceColor     = { 0, 0, 0 },
             .fallbackSourceDirection = { 0, -1, 0 },
             .lightMultiplier         = 1.0f,
+            .lightSamples            = 0,
+            .noiseAmount             = 0.0f,
+            .noiseScale              = 0.01f,
+            .noiseSpeed              = 0.05f,
         };
     };
 

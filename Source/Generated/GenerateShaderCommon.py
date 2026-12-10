@@ -284,6 +284,7 @@ CONST = {
     "BINDING_VOLUMETRIC_SAMPLER_PREV"           : 2,
     "BINDING_VOLUMETRIC_ILLUMINATION"           : 3,
     "BINDING_VOLUMETRIC_ILLUMINATION_SAMPLER"   : 4,
+    "BINDING_VOLUMETRIC_ILLUMINATION_SAMPLER_PREV" : 5,
     
     "INSTANCE_CUSTOM_INDEX_FLAG_DYNAMIC"                : BIT( 0 ),
     "INSTANCE_CUSTOM_INDEX_FLAG_FIRST_PERSON"           : BIT( 1 ),
@@ -645,14 +646,14 @@ GLOBAL_UNIFORM_STRUCT = [
     (TYPE_FLOAT32,      1,      "lightIndirectMult",                1),
 
     (TYPE_FLOAT32,      1,      "retroTexelNormalStrength",         1),
-    (TYPE_FLOAT32,      1,      "_retroPad0",                       1),
+    (TYPE_FLOAT32,      1,      "volumeLightSamples",               1),
     (TYPE_FLOAT32,      1,      "aoStrength",                       1),
     (TYPE_FLOAT32,      1,      "aoRadius",                         1),
 
-    (TYPE_FLOAT32,      1,      "_retroPad1",                       1),
+    (TYPE_FLOAT32,      1,      "volumeNoiseAmount",                1),
     (TYPE_FLOAT32,      1,      "retroTexelShade",                  1),
-    (TYPE_FLOAT32,      1,      "_retroPad2",                       1),
-    (TYPE_FLOAT32,      1,      "_retroPad3",                       1),
+    (TYPE_FLOAT32,      1,      "volumeNoiseScale",                 1),
+    (TYPE_FLOAT32,      1,      "volumeNoiseSpeed",                 1),
 
     # for std140
     (TYPE_INT32,        4,      "instanceGeomInfoOffset",       align4(CONST["MAX_TOP_LEVEL_INSTANCE_COUNT"]) // 4),

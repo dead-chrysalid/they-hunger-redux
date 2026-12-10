@@ -476,6 +476,13 @@ void RTGL1::VulkanDevice::FillUniform( RTGL1::ShGlobalUniform* gu,
 
             gu->volumeLightMult = std::max( 0.0f, params.lightMultiplier );
 
+            // the old illumination grid is the multi-light path with one sample
+            gu->volumeLightSamples =
+                float( std::min( std::max( params.lightSamples, params.useIlluminationVolume ? 1u : 0u ), 8u ) );
+            gu->volumeNoiseAmount = std::clamp( params.noiseAmount, 0.0f, 1.0f );
+            gu->volumeNoiseScale  = std::max( params.noiseScale, 0.0f );
+            gu->volumeNoiseSpeed  = params.noiseSpeed;
+
             gu->volumeAllowTintUnderwater = params.allowTintUnderwater;
             RG_SET_VEC3_A( gu->volumeUnderwaterColor, params.underwaterColor.data );
             RG_MAX_VEC3( gu->volumeUnderwaterColor, 0.0f );
@@ -651,7 +658,7 @@ void RTGL1::VulkanDevice::Render( VkCommandBuffer cmd, const RgDrawFrameInfo& dr
     }
 
     imageComposition->PrepareForRaster( cmd, frameIndex, uniform.get() );
-    volumetric->BarrierToReadIllumination( cmd );
+    volumetric->BarrierToReadIllumination( cmd, frameIndex );
 
     if( !drawInfo.disableRasterization )
     {
