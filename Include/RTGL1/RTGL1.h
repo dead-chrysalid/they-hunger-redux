@@ -1204,6 +1204,8 @@ typedef enum RgEditorCvarType
     RG_EDITOR_CVAR_BOOL = 0,
     RG_EDITOR_CVAR_INT,
     RG_EDITOR_CVAR_FLOAT,
+    // three floats stored as an "x y z" string; needs pfnGetString / pfnSetString
+    RG_EDITOR_CVAR_VEC3,
 } RgEditorCvarType;
 
 typedef struct RgEditorCvarDescriptor
@@ -1227,6 +1229,13 @@ typedef struct RgEditorCvarHost
     RgBool32( RGCONV* pfnGetValue )( void* pUserData, const char* pName, float* pValue );
     RgBool32( RGCONV* pfnSetValue )( void* pUserData, const char* pName, float value );
     void( RGCONV* pfnCommit )( void* pUserData );
+    // Optional: string access (for RG_EDITOR_CVAR_VEC3).
+    RgBool32( RGCONV* pfnGetString )( void* pUserData, const char* pName, char* pBuffer, uint32_t bufferSize );
+    RgBool32( RGCONV* pfnSetString )( void* pUserData, const char* pName, const char* pValue );
+    // Optional: run a console command.
+    void( RGCONV* pfnCommand )( void* pUserData, const char* pCommand );
+    // Optional: newline-separated names of look presets (applied with "exec looks/<name>.cfg").
+    uint32_t( RGCONV* pfnListLookPresets )( void* pUserData, char* pBuffer, uint32_t bufferSize );
 } RgEditorCvarHost;
 
 RGAPI RgResult RGCONV rgEditorSetEnabled( RgInstance instance, RgBool32 enabled );

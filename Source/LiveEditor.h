@@ -11,6 +11,7 @@
 
 #include <array>
 #include <deque>
+#include <functional>
 #include <memory>
 
 struct ImGuiContext;
@@ -39,6 +40,10 @@ public:
     bool SubmitInput( const RgEditorInputEvent& event, Scene& scene );
     void GetStatus( RgEditorStatus& status ) const;
     void RetrySave();
+
+    // Developer mode: renderer internals (devmode tabs) and shader reload, drawn by the device.
+    void SetRendererHooks( std::function< void() > drawInternals,
+                           std::function< void() > reloadShaders );
 
     void Draw( const RgDrawFrameInfo& drawInfo,
                uint32_t displayWidth,
@@ -99,13 +104,37 @@ private:
                                     SceneMetaManager& sceneMeta,
                                     TextureMetaManager& textureMeta );
 
-    void DrawWorkspace( const RgDrawFrameInfo& drawInfo,
-                        Scene& scene,
-                        SceneImportExport& sceneImportExport,
-                        SceneMetaManager& sceneMeta,
-                        TextureMetaManager& textureMeta,
-                        TextureManager& textureManager );
-    void DrawCvarWorkspace();
+    // Developer mode windows, toggled from the main menu bar
+    struct DevWindows
+    {
+        bool lights{ true };
+        bool atmosphere{};
+        bool look{};
+        bool rendering{};
+        bool materials{};
+        bool surface{};
+        bool tuning{};
+        bool debug{};
+        bool internals{};
+        bool help{};
+    };
+    void DrawDevMode( const RgDrawFrameInfo& drawInfo,
+                      Scene& scene,
+                      SceneImportExport& sceneImportExport,
+                      SceneMetaManager& sceneMeta,
+                      TextureMetaManager& textureMeta,
+                      TextureManager& textureManager );
+    void DrawMainMenuBar( SceneImportExport& sceneImportExport,
+                          SceneMetaManager& sceneMeta,
+                          TextureMetaManager& textureMeta );
+    // categories: "Rendering", "Look", "Volumetrics", or nullptr for everything else
+    void DrawCvarGroup( const char* topCategory, char* search, size_t searchSize );
+    bool DrawCvarControl( const RgEditorCvarDescriptor& descriptor );
+    void DrawLookPresets();
+    void DrawDebugPanel();
+    void DrawHelpPanel();
+    void LoadWindowState();
+    void SaveWindowState() const;
     void CommitCvars();
     void DrawLightPanel( const RgDrawFrameInfo& drawInfo, Scene& scene );
     void DrawAtmospherePanel( SceneMetaManager& manager );
@@ -185,6 +214,19 @@ private:
     RgEditorCvarHost cvarHost{};
     cvar_editor_logic::CommitLatch cvarCommit;
     char cvarSearch[ 128 ]{};
+    char renderSearch[ 128 ]{};
+    char lookSearch[ 128 ]{};
+    DevWindows windows;
+    bool windowsLoaded{};
+    bool defaultLayoutBuilt{};
+    bool focusTuning{};
+    // free part of the screen between docked windows: x0 y0 x1 y1
+    std::array< float, 4 > sceneRect{ 0.0f, 0.0f, 1e6f, 1e6f };
+    std::string imguiIniPath;
+    std::function< void() > drawInternals;
+    std::function< void() > reloadShaders;
+    std::vector< std::string > lookPresets;
+    std::string activeLookPreset;
     live_editor_logic::ModeState mode;
     WorkspaceTab requestedTab{ WorkspaceTab::None };
     WorkspaceTab activeTab{ WorkspaceTab::Lights };

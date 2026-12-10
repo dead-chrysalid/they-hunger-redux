@@ -99,7 +99,25 @@ void RTGL1::VulkanDevice::Dev_Draw() const
     {
         return;
     }
+    Dev_DrawTabItems();
+}
 
+void RTGL1::VulkanDevice::Dev_DrawInDeveloperMode() const
+{
+    if( !devmode )
+    {
+        ImGui::TextDisabled( "Renderer developer mode is off (RgInstanceCreateInfo::pDeveloperMode)." );
+        return;
+    }
+    if( ImGui::BeginTabBar( "##RendererInternals", ImGuiTabBarFlags_Reorderable ) )
+    {
+        Dev_DrawTabItems();
+        ImGui::EndTabBar();
+    }
+}
+
+void RTGL1::VulkanDevice::Dev_DrawTabItems() const
+{
     if( ImGui::BeginTabItem( "General" ) )
     {
         ImGui::PushStyleColor( ImGuiCol_Button, ImVec4( 0.59f, 0.98f, 0.26f, 0.40f ) );
@@ -301,8 +319,11 @@ void RTGL1::VulkanDevice::Dev_Draw() const
         ImGui::Separator();
         ImGui::Dummy( ImVec2( 0, 4 ) );
 
-        ImGui::Checkbox( "Always on top", &devmode->debugWindowOnTop );
-        debugWindows->SetAlwaysOnTop( devmode->debugWindowOnTop );
+        if( debugWindows )
+        {
+            ImGui::Checkbox( "Always on top", &devmode->debugWindowOnTop );
+            debugWindows->SetAlwaysOnTop( devmode->debugWindowOnTop );
+        }
 
         ImGui::Text( "%.3f ms/frame (%.1f FPS)",
                      1000.0f / ImGui::GetIO().Framerate,
@@ -913,7 +934,8 @@ void RTGL1::VulkanDevice::Dev_Draw() const
 
 void RTGL1::VulkanDevice::Dev_Override( DrawFrameInfoCopy& copy ) const
 {
-    if( !debugWindows || !devmode )
+    // overrides are edited in the debug window or the developer mode overlay
+    if( !devmode )
     {
         return;
     }

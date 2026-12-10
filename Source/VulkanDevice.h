@@ -166,6 +166,8 @@ private:
 
 private:
     void Dev_Draw() const;
+    void Dev_DrawInDeveloperMode() const;
+    void Dev_DrawTabItems() const;
     void Dev_Override( DrawFrameInfoCopy& copy ) const;
     void Dev_TryBreak( const char* pTextureName, bool isImageUpload );
 

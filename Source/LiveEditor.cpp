@@ -13,8 +13,10 @@
 #include "TextureMeta.h"
 #include "TextureMetaResolve.h"
 #include "Utils.h"
+#include "Generated/ShaderCommonC.h"
 
 #include <imgui.h>
+#include <imgui_internal.h>
 #include "ImGuizmo/ImGuizmo.h"
 
 #include "cgltf/cgltf.h"
@@ -26,6 +28,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstring>
+#include <fstream>
 #include <limits>
 #include <sstream>
 #include <vector>
@@ -679,7 +682,10 @@ RTGL1::LiveEditor::LiveEditor( std::filesystem::path _overrideFolder )
     imguiContext = ImGui::CreateContext();
     ImGui::SetCurrentContext( imguiContext );
     ImGuiIO& io = ImGui::GetIO();
-    io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+    io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard | ImGuiConfigFlags_DockingEnable;
+    // developer mode window layout, loaded by the first NewFrame
+    imguiIniPath   = ( overrideFolder / "devmode_layout.ini" ).string();
+    io.IniFilename = imguiIniPath.c_str();
     io.BackendPlatformName = "xash-rt-live-editor";
     // This context has no ImGui platform/renderer backend to build the atlas
     // during its NewFrame call. Build it eagerly; EnsureFontTexture uploads the
@@ -688,6 +694,15 @@ RTGL1::LiveEditor::LiveEditor( std::filesystem::path _overrideFolder )
     int fontWidth{}, fontHeight{};
     io.Fonts->GetTexDataAsRGBA32( &fontPixels, &fontWidth, &fontHeight );
     ImGui::StyleColorsDark();
+    {
+        ImGuiStyle& style                     = ImGui::GetStyle();
+        style.Colors[ ImGuiCol_WindowBg ].w   = 1.0f;
+        style.Colors[ ImGuiCol_ChildBg ].w    = 1.0f;
+        style.Colors[ ImGuiCol_PopupBg ].w    = 1.0f;
+        style.Colors[ ImGuiCol_MenuBarBg ].w  = 1.0f;
+        style.WindowRounding                  = 2.0f;
+        style.FrameRounding                   = 2.0f;
+    }
 #endif
 }
 
@@ -715,7 +730,7 @@ void RTGL1::LiveEditor::SetEnabled( bool value,
     {
         EndLightAction( SerializeLights( lights ) != SerializeLights( lightActionStart ), scene );
     }
-    if( !value && editorMode == RG_EDITOR_MODE_CVARS )
+    if( !value )
     {
         CommitCvars();
     }
@@ -765,6 +780,19 @@ void RTGL1::LiveEditor::SetMode( RgEditorMode value,
     if( value != RG_EDITOR_MODE_MAP && value != RG_EDITOR_MODE_CVARS )
     {
         return;
+    }
+    // one developer mode: the cvar editor is its Game tuning window
+    if( value == RG_EDITOR_MODE_CVARS )
+    {
+        if( !windowsLoaded && imguiContext )
+        {
+            ImGuiContextScope scope( imguiContext );
+            LoadWindowState();
+        }
+        windows.tuning = true;
+        focusTuning    = true;
+        SaveWindowState();
+        value = RG_EDITOR_MODE_MAP;
     }
     if( editorMode == value )
     {
@@ -957,9 +985,7 @@ void RTGL1::LiveEditor::GetStatus( RgEditorStatus& status ) const
     status.workspaceOpen = workspaceOpen;
     status.wantsInput = workspaceOpen;
     status.wantsCursor = workspaceOpen;
-    status.hasUnsavedChanges = editorMode == RG_EDITOR_MODE_CVARS
-                                   ? cvarCommit.IsDirty()
-                                   : hasUnsavedChanges;
+    status.hasUnsavedChanges = hasUnsavedChanges || cvarCommit.IsDirty();
     status.mapSerial = mapSerial;
     std::snprintf( status.mapName, std::size( status.mapName ), "%s", currentMap.c_str() );
     std::snprintf( status.message, std::size( status.message ), "%s", statusMessage.c_str() );
@@ -1441,19 +1467,22 @@ void RTGL1::LiveEditor::Draw( const RgDrawFrameInfo& drawInfo,
 
     if( workspaceOpen )
     {
-        if( editorMode == RG_EDITOR_MODE_CVARS )
+        DrawDevMode( drawInfo, scene, sceneImportExport, sceneMeta, textureMeta, textureManager );
+    }
+    else
+    {
+        ImGui::SetNextWindowPos( ImVec2( io.DisplaySize.x * 0.5f, 12.0f ),
+                                 ImGuiCond_Always,
+                                 ImVec2( 0.5f, 0.0f ) );
+        ImGui::SetNextWindowBgAlpha( 0.45f );
+        if( ImGui::Begin( "##flying",
+                          nullptr,
+                          ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
+                              ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoSavedSettings ) )
         {
-            DrawCvarWorkspace();
+            ImGui::TextUnformatted( "Developer mode: flying   Tab: cursor   F10: exit" );
         }
-        else
-        {
-            DrawWorkspace( drawInfo,
-                           scene,
-                           sceneImportExport,
-                           sceneMeta,
-                           textureMeta,
-                           textureManager );
-        }
+        ImGui::End();
     }
     if( editorMode == RG_EDITOR_MODE_MAP && requestPick )
     {
@@ -1468,7 +1497,19 @@ void RTGL1::LiveEditor::Draw( const RgDrawFrameInfo& drawInfo,
     }
     if( editorMode == RG_EDITOR_MODE_MAP )
     {
+        // keep glyphs inside the free (undocked) part of the screen
+        ImDrawList* foreground = ImGui::GetForegroundDrawList();
+        if( workspaceOpen )
+        {
+            foreground->PushClipRect( ImVec2( sceneRect[ 0 ], sceneRect[ 1 ] ),
+                                      ImVec2( sceneRect[ 2 ], sceneRect[ 3 ] ),
+                                      false );
+        }
         DrawReticleAndGlyphs( drawInfo );
+        if( workspaceOpen )
+        {
+            foreground->PopClipRect();
+        }
     }
 
     ImGui::Render();
@@ -1481,39 +1522,136 @@ void RTGL1::LiveEditor::Draw( const RgDrawFrameInfo& drawInfo,
 #endif
 }
 
-void RTGL1::LiveEditor::DrawWorkspace( const RgDrawFrameInfo& drawInfo,
-                                       Scene& scene,
-                                       SceneImportExport& sceneImportExport,
-                                       SceneMetaManager& sceneMeta,
-                                       TextureMetaManager& textureMeta,
-                                       TextureManager& textureManager )
+void RTGL1::LiveEditor::SetRendererHooks( std::function< void() > _drawInternals,
+                                          std::function< void() > _reloadShaders )
 {
-    ImGui::SetNextWindowSize( ImVec2( 520, 720 ), ImGuiCond_FirstUseEver );
-    ImGui::SetNextWindowPos( ImVec2( 16, 16 ), ImGuiCond_FirstUseEver );
-    if( !ImGui::Begin( "RT Live Editor", nullptr, ImGuiWindowFlags_MenuBar ) )
+    drawInternals = std::move( _drawInternals );
+    reloadShaders = std::move( _reloadShaders );
+}
+
+namespace
+{
+constexpr const char* DEVMODE_WINDOWS_FILE = "devmode_windows.txt";
+
+struct DevWindowEntry
+{
+    const char* key;
+    const char* title;
+    const char* shortcut;
+    bool RTGL1::LiveEditor::DevWindows::*flag;
+};
+
+bool CategoryInTop( const char* category, const char* top )
+{
+    const size_t n = std::strlen( top );
+    return std::strncmp( category, top, n ) == 0 &&
+           ( category[ n ] == '\0' || category[ n ] == ' ' );
+}
+
+bool IsDevCategory( const char* category )
+{
+    return CategoryInTop( category, "Rendering" ) || CategoryInTop( category, "Look" ) ||
+           CategoryInTop( category, "Volumetrics" );
+}
+} // namespace
+
+void RTGL1::LiveEditor::LoadWindowState()
+{
+    windowsLoaded = true;
+
+    std::ifstream file( overrideFolder / DEVMODE_WINDOWS_FILE );
+    std::string   key;
+    int           value;
+    while( file >> key >> value )
     {
-        ImGui::End();
+        const bool v = value != 0;
+        if( key == "lights" ) windows.lights = v;
+        else if( key == "atmosphere" ) windows.atmosphere = v;
+        else if( key == "look" ) windows.look = v;
+        else if( key == "rendering" ) windows.rendering = v;
+        else if( key == "materials" ) windows.materials = v;
+        else if( key == "surface" ) windows.surface = v;
+        else if( key == "tuning" ) windows.tuning = v;
+        else if( key == "debug" ) windows.debug = v;
+        else if( key == "internals" ) windows.internals = v;
+        else if( key == "help" ) windows.help = v;
+    }
+}
+
+void RTGL1::LiveEditor::SaveWindowState() const
+{
+    std::ofstream file( overrideFolder / DEVMODE_WINDOWS_FILE, std::ios::trunc );
+    file << "lights " << windows.lights << "\n"
+         << "atmosphere " << windows.atmosphere << "\n"
+         << "look " << windows.look << "\n"
+         << "rendering " << windows.rendering << "\n"
+         << "materials " << windows.materials << "\n"
+         << "surface " << windows.surface << "\n"
+         << "tuning " << windows.tuning << "\n"
+         << "debug " << windows.debug << "\n"
+         << "internals " << windows.internals << "\n"
+         << "help " << windows.help << "\n";
+}
+
+void RTGL1::LiveEditor::DrawMainMenuBar( SceneImportExport& sceneImportExport,
+                                         SceneMetaManager&  sceneMeta,
+                                         TextureMetaManager& textureMeta )
+{
+    if( !ImGui::BeginMainMenuBar() )
+    {
         return;
     }
-    if( ImGui::BeginMenuBar() )
+
+    if( ImGui::BeginMenu( "Windows" ) )
     {
-        ImGui::TextUnformatted( currentMap.c_str() );
+        bool changed = false;
+        changed |= ImGui::MenuItem( "Lights", "1", &windows.lights );
+        changed |= ImGui::MenuItem( "Atmosphere and fog", "2", &windows.atmosphere );
+        changed |= ImGui::MenuItem( "Look and post", "3", &windows.look );
+        changed |= ImGui::MenuItem( "Rendering", "4", &windows.rendering );
+        changed |= ImGui::MenuItem( "Materials", "5", &windows.materials );
+        changed |= ImGui::MenuItem( "Selected surface", "6", &windows.surface );
+        changed |= ImGui::MenuItem( "Game tuning", "7", &windows.tuning );
         ImGui::Separator();
-        if( hasUnsavedChanges )
+        changed |= ImGui::MenuItem( "Debug views", "8", &windows.debug );
+        changed |= ImGui::MenuItem(
+            "Renderer internals", "9", &windows.internals, static_cast< bool >( drawInternals ) );
+        ImGui::Separator();
+        changed |= ImGui::MenuItem( "Help", "F1", &windows.help );
+        if( ImGui::MenuItem( "Close all" ) )
         {
-            ImGui::TextColored( ImVec4( 1, 0.45f, 0.2f, 1 ), "Unsaved" );
+            windows = DevWindows{};
+            windows.lights = false;
+            changed        = true;
         }
-        else
+        if( changed )
         {
-            ImGui::TextColored( ImVec4( 0.45f, 1, 0.45f, 1 ), "Saved" );
+            SaveWindowState();
         }
-        ImGui::EndMenuBar();
+        ImGui::EndMenu();
     }
-    if( !statusMessage.empty() )
+    if( ImGui::BeginMenu( "Look preset" ) )
     {
-        ImGui::TextWrapped( "%s", statusMessage.c_str() );
+        DrawLookPresets();
+        ImGui::EndMenu();
     }
 
+    ImGui::Separator();
+    ImGui::TextUnformatted( currentMap.empty() ? "(no map)" : currentMap.c_str() );
+    ImGui::Separator();
+    const bool unsaved = hasUnsavedChanges || cvarCommit.IsDirty();
+    ImGui::TextColored( unsaved ? ImVec4( 1, 0.55f, 0.2f, 1 ) : ImVec4( 0.45f, 1, 0.45f, 1 ),
+                        unsaved ? "Unsaved" : "Saved" );
+    ImGui::Separator();
+    ImGui::TextDisabled( "Tab: fly   F10: exit   F1: help" );
+    if( !statusMessage.empty() )
+    {
+        ImGui::Separator();
+        ImGui::TextDisabled( "%s", statusMessage.c_str() );
+    }
+    ImGui::EndMainMenuBar();
+
+    // a file changed on disk during an editor action
     const bool externalConflict =
         ( scenesDocument && scenesDocument->HasExternalConflict() ) ||
         ( globalTexturesDocument && globalTexturesDocument->HasExternalConflict() ) ||
@@ -1521,320 +1659,628 @@ void RTGL1::LiveEditor::DrawWorkspace( const RgDrawFrameInfo& drawInfo,
         ( gltfDocument && gltfDocument->HasExternalConflict() );
     if( externalConflict )
     {
-        ImGui::PushStyleColor( ImGuiCol_Text, ImVec4( 1.0f, 0.35f, 0.2f, 1.0f ) );
-        ImGui::TextWrapped( "A file changed externally during an editor action. Saving is blocked so the external edit cannot be overwritten." );
-        ImGui::PopStyleColor();
-        if( ImGui::Button( "Discard editor action and reload external files" ) )
-            DiscardConflictsAndReload( sceneImportExport, sceneMeta, textureMeta );
+        ImGui::SetNextWindowPos( ImVec2( ImGui::GetIO().DisplaySize.x * 0.5f, 60 ),
+                                 ImGuiCond_Always,
+                                 ImVec2( 0.5f, 0.0f ) );
+        if( ImGui::Begin( "File conflict",
+                          nullptr,
+                          ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse ) )
+        {
+            ImGui::PushStyleColor( ImGuiCol_Text, ImVec4( 1.0f, 0.35f, 0.2f, 1.0f ) );
+            ImGui::TextUnformatted( "A file changed externally during an editor action.\n"
+                                    "Saving is blocked so the external edit is not overwritten." );
+            ImGui::PopStyleColor();
+            if( ImGui::Button( "Discard editor action and reload external files" ) )
+            {
+                DiscardConflictsAndReload( sceneImportExport, sceneMeta, textureMeta );
+            }
+        }
+        ImGui::End();
     }
-
-    if( ImGui::BeginTabBar( "Workspace" ) )
-    {
-        if( ImGui::BeginTabItem( "Lights",
-                                 nullptr,
-                                 requestedTab == WorkspaceTab::Lights
-                                     ? ImGuiTabItemFlags_SetSelected
-                                     : ImGuiTabItemFlags_None ) )
-        {
-            activeTab = WorkspaceTab::Lights;
-            live_editor_logic::ConsumeDeferredTab(
-                requestedTab, WorkspaceTab::Lights, WorkspaceTab::None );
-            DrawLightPanel( drawInfo, scene );
-            ImGui::EndTabItem();
-        }
-        if( ImGui::BeginTabItem( "Atmosphere",
-                                 nullptr,
-                                 requestedTab == WorkspaceTab::Atmosphere
-                                     ? ImGuiTabItemFlags_SetSelected
-                                     : ImGuiTabItemFlags_None ) )
-        {
-            activeTab = WorkspaceTab::Atmosphere;
-            live_editor_logic::ConsumeDeferredTab(
-                requestedTab, WorkspaceTab::Atmosphere, WorkspaceTab::None );
-            DrawAtmospherePanel( sceneMeta );
-            ImGui::EndTabItem();
-        }
-        if( ImGui::BeginTabItem( "Tone mapping",
-                                 nullptr,
-                                 requestedTab == WorkspaceTab::Tonemapping
-                                     ? ImGuiTabItemFlags_SetSelected
-                                     : ImGuiTabItemFlags_None ) )
-        {
-            activeTab = WorkspaceTab::Tonemapping;
-            live_editor_logic::ConsumeDeferredTab(
-                requestedTab, WorkspaceTab::Tonemapping, WorkspaceTab::None );
-            DrawTonemappingPanel( drawInfo, sceneMeta );
-            ImGui::EndTabItem();
-        }
-        if( ImGui::BeginTabItem( "Textures",
-                                 nullptr,
-                                 requestedTab == WorkspaceTab::Textures
-                                     ? ImGuiTabItemFlags_SetSelected
-                                     : ImGuiTabItemFlags_None ) )
-        {
-            activeTab = WorkspaceTab::Textures;
-            live_editor_logic::ConsumeDeferredTab(
-                requestedTab, WorkspaceTab::Textures, WorkspaceTab::None );
-            DrawTexturePanel( textureMeta, textureManager, sceneImportExport, scene );
-            ImGui::EndTabItem();
-        }
-        if( ImGui::BeginTabItem( "Selected surface",
-                                 nullptr,
-                                 requestedTab == WorkspaceTab::Surface
-                                     ? ImGuiTabItemFlags_SetSelected
-                                     : ImGuiTabItemFlags_None ) )
-        {
-            activeTab = WorkspaceTab::Surface;
-            live_editor_logic::ConsumeDeferredTab(
-                requestedTab, WorkspaceTab::Surface, WorkspaceTab::None );
-            DrawMeshPanel();
-            ImGui::EndTabItem();
-        }
-        ImGui::EndTabBar();
-    }
-    HandleHotkeys( scene, sceneImportExport, sceneMeta, textureMeta );
-    ImGui::Separator();
-    ImGui::TextDisabled( "Tab: flight/edit   Hold Shift: temporary flight   F10: exit" );
-    ImGui::TextDisabled( "R: move/rotate   Del: delete   Ctrl+C/V/D: copy/paste/duplicate   Ctrl+Z/Y: undo/redo" );
-    ImGui::End();
 }
 
-void RTGL1::LiveEditor::DrawCvarWorkspace()
+void RTGL1::LiveEditor::DrawLookPresets()
 {
-    ImGui::SetNextWindowSize( ImVec2( 560, 720 ), ImGuiCond_FirstUseEver );
-    ImGui::SetNextWindowPos( ImVec2( 16, 16 ), ImGuiCond_FirstUseEver );
-    bool open = true;
-    if( !ImGui::Begin( "Cvar Editor", &open, ImGuiWindowFlags_MenuBar ) )
+    if( !cvarHost.pfnListLookPresets || !cvarHost.pfnCommand )
     {
-        ImGui::End();
-        if( !open )
-        {
-            CommitCvars();
-            enabled = false;
-            workspaceOpen = false;
-            keyDown.fill( false );
-            statusMessage = "Cvar Editor disabled";
-        }
+        ImGui::TextDisabled( "No presets available from the host" );
         return;
     }
-
-    if( ImGui::BeginMenuBar() )
+    if( ImGui::IsWindowAppearing() || lookPresets.empty() )
     {
-        ImGui::TextUnformatted( currentMap.c_str() );
-        ImGui::Separator();
-        ImGui::TextColored( cvarCommit.IsDirty() ? ImVec4( 1, 0.65f, 0.2f, 1 )
-                                      : ImVec4( 0.45f, 1, 0.45f, 1 ),
-                            cvarCommit.IsDirty() ? "Editing" : "Saved" );
-        ImGui::EndMenuBar();
+        std::array< char, 4096 > buffer{};
+        cvarHost.pfnListLookPresets( cvarHost.pUserData, buffer.data(), uint32_t( buffer.size() ) );
+        lookPresets.clear();
+        std::string_view all( buffer.data() );
+        while( !all.empty() )
+        {
+            const size_t end = all.find( '\n' );
+            if( end != 0 )
+            {
+                lookPresets.emplace_back( all.substr( 0, end ) );
+            }
+            if( end == std::string_view::npos )
+            {
+                break;
+            }
+            all.remove_prefix( end + 1 );
+        }
+        std::ranges::sort( lookPresets );
+    }
+    if( lookPresets.empty() )
+    {
+        ImGui::TextDisabled( "No presets in looks/*.cfg" );
+        return;
+    }
+    for( const std::string& name : lookPresets )
+    {
+        if( ImGui::MenuItem( name.c_str(), nullptr, name == activeLookPreset ) )
+        {
+            activeLookPreset = name;
+            cvarHost.pfnCommand( cvarHost.pUserData, ( "exec looks/" + name + ".cfg" ).c_str() );
+            // the preset changes cvars that the editor exports
+            cvarCommit.MarkDirty();
+            statusMessage = "Applied look preset " + name + " (saved as release defaults on exit)";
+        }
+    }
+}
+
+bool RTGL1::LiveEditor::DrawCvarControl( const RgEditorCvarDescriptor& descriptor )
+{
+    bool changed      = false;
+    bool editFinished = false;
+
+    ImGui::PushID( descriptor.pName );
+
+    if( descriptor.type == RG_EDITOR_CVAR_VEC3 )
+    {
+        std::array< char, 128 > text{};
+        float                   v[ 3 ]    = {};
+        const bool              available = cvarHost.pfnGetString && cvarHost.pfnSetString &&
+                                cvarHost.pfnGetString( cvarHost.pUserData,
+                                                       descriptor.pName,
+                                                       text.data(),
+                                                       uint32_t( text.size() ) );
+        if( available )
+        {
+            std::sscanf( text.data(), "%f %f %f", &v[ 0 ], &v[ 1 ], &v[ 2 ] );
+        }
+        ImGui::BeginDisabled( !available );
+        ImGui::SetNextItemWidth( 260.0f );
+        changed = ImGui::DragFloat3( descriptor.pLabel,
+                                     v,
+                                     descriptor.step,
+                                     descriptor.minimum,
+                                     descriptor.maximum,
+                                     descriptor.pFormat ? descriptor.pFormat : "%.3f" );
+        editFinished = ImGui::IsItemDeactivatedAfterEdit();
+        if( ImGui::IsItemHovered() )
+        {
+            ImGui::SetTooltip( "%s", descriptor.pName );
+        }
+        ImGui::SameLine();
+        const bool reset = ImGui::SmallButton( "Reset" );
+        ImGui::EndDisabled();
+        if( available && changed )
+        {
+            char value[ 128 ];
+            std::snprintf( value, sizeof( value ), "%g %g %g", v[ 0 ], v[ 1 ], v[ 2 ] );
+            if( cvarHost.pfnSetString( cvarHost.pUserData, descriptor.pName, value ) )
+            {
+                cvarCommit.MarkDirty();
+            }
+        }
+        if( available && reset &&
+            cvarHost.pfnSetString( cvarHost.pUserData, descriptor.pName, nullptr ) )
+        {
+            cvarCommit.MarkDirty();
+            editFinished = true;
+        }
+        ImGui::PopID();
+        return editFinished;
     }
 
-    ImGui::SetNextItemWidth( -FLT_MIN );
-    ImGui::InputTextWithHint(
-        "##cvar-filter", "Filter by label, category, or cvar name",
-        cvarSearch, std::size( cvarSearch ) );
-    ImGui::Separator();
+    float      value     = 0.0f;
+    const bool available =
+        cvarHost.pfnGetValue( cvarHost.pUserData, descriptor.pName, &value ) != 0;
 
-    if( !cvarHost.pDescriptors || cvarHost.descriptorCount == 0 ||
-        !cvarHost.pfnGetValue || !cvarHost.pfnSetValue )
+    ImGui::BeginDisabled( !available );
+    ImGui::SetNextItemWidth( 260.0f );
+    if( descriptor.type == RG_EDITOR_CVAR_BOOL )
     {
-        ImGui::TextWrapped( "No cvar controls are available from the active host." );
+        bool enabledValue = value > 0.5f;
+        changed           = ImGui::Checkbox( descriptor.pLabel, &enabledValue );
+        value             = enabledValue ? 1.0f : 0.0f;
+        editFinished      = changed;
+    }
+    else if( cvar_editor_logic::IsFontSizeDescriptor( descriptor ) )
+    {
+        int integerValue = cvar_editor_logic::NormalizeFontSize(
+            static_cast< int >( std::lround( value ) ) );
+        int selectedIndex = 0;
+        for( int option = 0; option < cvar_editor_logic::FontSizeOptionCount(); option++ )
+        {
+            if( cvar_editor_logic::FontSizeOptionAt( option ) == integerValue )
+            {
+                selectedIndex = option;
+                break;
+            }
+        }
+        if( ImGui::BeginCombo( descriptor.pLabel,
+                               cvar_editor_logic::FontSizeOptionLabelAt( selectedIndex ) ) )
+        {
+            for( int option = 0; option < cvar_editor_logic::FontSizeOptionCount(); option++ )
+            {
+                const bool selected = option == selectedIndex;
+                if( ImGui::Selectable( cvar_editor_logic::FontSizeOptionLabelAt( option ),
+                                       selected ) )
+                {
+                    integerValue = cvar_editor_logic::FontSizeOptionAt( option );
+                    changed      = true;
+                }
+                if( selected )
+                {
+                    ImGui::SetItemDefaultFocus();
+                }
+            }
+            ImGui::EndCombo();
+        }
+        value        = static_cast< float >( integerValue );
+        editFinished = changed;
+    }
+    else if( descriptor.type == RG_EDITOR_CVAR_INT )
+    {
+        int integerValue = static_cast< int >( std::lround( value ) );
+        changed          = ImGui::DragInt( descriptor.pLabel,
+                                  &integerValue,
+                                  std::max( descriptor.step, 0.05f ),
+                                  static_cast< int >( std::lround( descriptor.minimum ) ),
+                                  static_cast< int >( std::lround( descriptor.maximum ) ),
+                                  descriptor.pFormat ? descriptor.pFormat : "%d" );
+        value        = static_cast< float >( integerValue );
+        editFinished = ImGui::IsItemDeactivatedAfterEdit();
     }
     else
     {
-        std::vector<const char*> visibleCategories;
-        for( uint32_t i = 0; i < cvarHost.descriptorCount; i++ )
+        changed      = ImGui::DragFloat( descriptor.pLabel,
+                                    &value,
+                                    descriptor.step,
+                                    descriptor.minimum,
+                                    descriptor.maximum,
+                                    descriptor.pFormat ? descriptor.pFormat : "%.3f" );
+        editFinished = ImGui::IsItemDeactivatedAfterEdit();
+    }
+    if( ImGui::IsItemHovered() )
+    {
+        ImGui::SetTooltip( "%s", descriptor.pName );
+    }
+    ImGui::SameLine();
+    const bool reset = ImGui::SmallButton( "Reset" );
+    ImGui::EndDisabled();
+
+    if( !available )
+    {
+        ImGui::SameLine();
+        ImGui::TextDisabled( "Unavailable" );
+    }
+    else if( changed )
+    {
+        value = cvar_editor_logic::NormalizeValue( descriptor, value );
+        if( cvarHost.pfnSetValue( cvarHost.pUserData, descriptor.pName, value ) )
         {
-            const RgEditorCvarDescriptor& descriptor = cvarHost.pDescriptors[ i ];
-            if( !cvar_editor_logic::IsValidDescriptor( descriptor ) )
-            {
-                continue;
-            }
-            const bool matches =
-                TextContainsInsensitive( descriptor.pName, cvarSearch ) ||
-                TextContainsInsensitive( descriptor.pLabel, cvarSearch ) ||
-                TextContainsInsensitive( descriptor.pCategory, cvarSearch );
-            if( !matches )
-            {
-                continue;
-            }
-
-            bool categorySeen = false;
-            for( const char* category : visibleCategories )
-            {
-                if( std::strcmp( category, descriptor.pCategory ) == 0 )
-                {
-                    categorySeen = true;
-                    break;
-                }
-            }
-            if( !categorySeen )
-            {
-                visibleCategories.push_back( descriptor.pCategory );
-            }
+            cvarCommit.MarkDirty();
         }
-
-        for( const char* category : visibleCategories )
+    }
+    if( available && reset )
+    {
+        if( cvarHost.pfnSetValue( cvarHost.pUserData,
+                                  descriptor.pName,
+                                  cvar_editor_logic::ResetValue( descriptor ) ) )
         {
-            const bool categoryOpen = ImGui::CollapsingHeader(
-                category,
-                cvarSearch[ 0 ] ? ImGuiTreeNodeFlags_DefaultOpen : ImGuiTreeNodeFlags_None );
-            if( !categoryOpen )
+            cvarCommit.MarkDirty();
+            editFinished = true;
+        }
+    }
+    ImGui::PopID();
+    return editFinished;
+}
+
+void RTGL1::LiveEditor::DrawCvarGroup( const char* topCategory, char* search, size_t searchSize )
+{
+    if( !cvarHost.pDescriptors || cvarHost.descriptorCount == 0 || !cvarHost.pfnGetValue ||
+        !cvarHost.pfnSetValue )
+    {
+        ImGui::TextWrapped( "No cvar controls are available from the active host." );
+        return;
+    }
+
+    ImGui::PushID( topCategory ? topCategory : "other" );
+    ImGui::SetNextItemWidth( -FLT_MIN );
+    ImGui::InputTextWithHint(
+        "##filter", "Filter by label, category, or cvar name", search, searchSize );
+
+    auto belongs = [ & ]( const RgEditorCvarDescriptor& d ) {
+        if( !cvar_editor_logic::IsValidDescriptor( d ) )
+        {
+            return false;
+        }
+        if( topCategory ? !CategoryInTop( d.pCategory, topCategory ) : IsDevCategory( d.pCategory ) )
+        {
+            return false;
+        }
+        return TextContainsInsensitive( d.pName, search ) ||
+               TextContainsInsensitive( d.pLabel, search ) ||
+               TextContainsInsensitive( d.pCategory, search );
+    };
+
+    // group "A / B / C" categories by their first part, then show the rest as headers
+    std::vector< std::string >  tops;
+    std::vector< const char* >  categories;
+    for( uint32_t i = 0; i < cvarHost.descriptorCount; i++ )
+    {
+        const RgEditorCvarDescriptor& d = cvarHost.pDescriptors[ i ];
+        if( !belongs( d ) )
+        {
+            continue;
+        }
+        if( std::ranges::none_of( categories,
+                                  [ & ]( const char* c ) { return std::strcmp( c, d.pCategory ) == 0; } ) )
+        {
+            categories.push_back( d.pCategory );
+        }
+        std::string_view cat( d.pCategory );
+        std::string      top( cat.substr( 0, cat.find( " / " ) ) );
+        if( std::ranges::find( tops, top ) == tops.end() )
+        {
+            tops.push_back( top );
+        }
+    }
+
+    bool commit = false;
+    for( const std::string& top : tops )
+    {
+        // with a single top group (Rendering, Look...), skip the extra level
+        const bool nested = tops.size() > 1;
+        if( nested && !ImGui::TreeNodeEx( top.c_str(),
+                                          search[ 0 ] ? ImGuiTreeNodeFlags_DefaultOpen
+                                                      : ImGuiTreeNodeFlags_None ) )
+        {
+            continue;
+        }
+        for( const char* category : categories )
+        {
+            std::string_view cat( category );
+            if( cat.substr( 0, cat.find( " / " ) ) != top )
             {
                 continue;
             }
-
-            for( uint32_t i = 0; i < cvarHost.descriptorCount; i++ )
+            const size_t     sep   = cat.find( " / " );
+            const std::string label = sep == std::string_view::npos
+                                          ? std::string( cat )
+                                          : std::string( cat.substr( sep + 3 ) );
+            ImGui::PushID( category );
+            const bool open = ImGui::CollapsingHeader(
+                label.c_str(),
+                ( search[ 0 ] || !nested ) ? ImGuiTreeNodeFlags_DefaultOpen
+                                           : ImGuiTreeNodeFlags_None );
+            if( open )
             {
-                const RgEditorCvarDescriptor& descriptor = cvarHost.pDescriptors[ i ];
-                if( !cvar_editor_logic::IsValidDescriptor( descriptor ) ||
-                    std::strcmp( category, descriptor.pCategory ) != 0 )
+                for( uint32_t i = 0; i < cvarHost.descriptorCount; i++ )
                 {
-                    continue;
-                }
-                const bool matches =
-                    TextContainsInsensitive( descriptor.pName, cvarSearch ) ||
-                    TextContainsInsensitive( descriptor.pLabel, cvarSearch ) ||
-                    TextContainsInsensitive( descriptor.pCategory, cvarSearch );
-                if( !matches )
-                {
-                    continue;
-                }
-
-                float value = 0.0f;
-                const bool available =
-                    cvarHost.pfnGetValue(
-                        cvarHost.pUserData, descriptor.pName, &value ) != 0;
-                bool changed = false;
-                bool editFinished = false;
-
-                ImGui::PushID( descriptor.pName );
-                ImGui::BeginDisabled( !available );
-                ImGui::SetNextItemWidth( 260.0f );
-                if( descriptor.type == RG_EDITOR_CVAR_BOOL )
-                {
-                    bool enabledValue = value > 0.5f;
-                    changed = ImGui::Checkbox( descriptor.pLabel, &enabledValue );
-                    value = enabledValue ? 1.0f : 0.0f;
-                    editFinished = changed;
-                }
-                else if( cvar_editor_logic::IsFontSizeDescriptor( descriptor ) )
-                {
-                    int integerValue = cvar_editor_logic::NormalizeFontSize(
-                        static_cast< int >( std::lround( value ) ) );
-                    int selectedIndex = 0;
-                    for( int option = 0;
-                         option < cvar_editor_logic::FontSizeOptionCount();
-                         option++ )
+                    const RgEditorCvarDescriptor& d = cvarHost.pDescriptors[ i ];
+                    if( belongs( d ) && std::strcmp( d.pCategory, category ) == 0 )
                     {
-                        if( cvar_editor_logic::FontSizeOptionAt( option ) == integerValue )
-                        {
-                            selectedIndex = option;
-                            break;
-                        }
-                    }
-                    if( ImGui::BeginCombo( descriptor.pLabel,
-                         cvar_editor_logic::FontSizeOptionLabelAt( selectedIndex ) ) )
-                    {
-                        for( int option = 0;
-                             option < cvar_editor_logic::FontSizeOptionCount();
-                             option++ )
-                        {
-                            const bool selected = option == selectedIndex;
-                            if( ImGui::Selectable(
-                                cvar_editor_logic::FontSizeOptionLabelAt( option ), selected ) )
-                            {
-                                integerValue = cvar_editor_logic::FontSizeOptionAt( option );
-                                changed = true;
-                            }
-                            if( selected )
-                            {
-                                ImGui::SetItemDefaultFocus();
-                            }
-                        }
-                        ImGui::EndCombo();
-                    }
-                    value = static_cast< float >( integerValue );
-                    editFinished = changed;
-                }
-                else if( descriptor.type == RG_EDITOR_CVAR_INT )
-                {
-                    int integerValue = static_cast< int >( std::lround( value ) );
-                    changed = ImGui::DragInt(
-                        descriptor.pLabel,
-                        &integerValue,
-                        descriptor.step,
-                        static_cast< int >( std::lround( descriptor.minimum ) ),
-                        static_cast< int >( std::lround( descriptor.maximum ) ),
-                        descriptor.pFormat ? descriptor.pFormat : "%d" );
-                    value = static_cast< float >( integerValue );
-                    editFinished = ImGui::IsItemDeactivatedAfterEdit();
-                }
-                else
-                {
-                    changed = ImGui::DragFloat(
-                        descriptor.pLabel,
-                        &value,
-                        descriptor.step,
-                        descriptor.minimum,
-                        descriptor.maximum,
-                        descriptor.pFormat ? descriptor.pFormat : "%.3f" );
-                    editFinished = ImGui::IsItemDeactivatedAfterEdit();
-                }
-                if( ImGui::IsItemHovered() )
-                {
-                    ImGui::SetTooltip( "%s", descriptor.pName );
-                }
-                ImGui::SameLine();
-                const bool reset = ImGui::SmallButton( "Reset" );
-                ImGui::EndDisabled();
-
-                if( !available )
-                {
-                    ImGui::SameLine();
-                    ImGui::TextDisabled( "Unavailable" );
-                }
-                else if( changed )
-                {
-                    value = cvar_editor_logic::NormalizeValue( descriptor, value );
-                    if( cvarHost.pfnSetValue(
-                            cvarHost.pUserData, descriptor.pName, value ) )
-                    {
-                        cvarCommit.MarkDirty();
+                        commit |= DrawCvarControl( d );
                     }
                 }
-
-                if( available && reset )
-                {
-                    const float resetValue = cvar_editor_logic::ResetValue( descriptor );
-                    if( cvarHost.pfnSetValue(
-                            cvarHost.pUserData, descriptor.pName, resetValue ) )
-                    {
-                        cvarCommit.MarkDirty();
-                        editFinished = true;
-                    }
-                }
-                if( editFinished )
-                {
-                    CommitCvars();
-                }
-                ImGui::PopID();
             }
+            ImGui::PopID();
         }
+        if( nested )
+        {
+            ImGui::TreePop();
+        }
+    }
+    if( tops.empty() )
+    {
+        ImGui::TextDisabled( "Nothing matches the filter" );
+    }
+    if( commit )
+    {
+        CommitCvars();
+    }
+    ImGui::PopID();
+}
+
+void RTGL1::LiveEditor::DrawDebugPanel()
+{
+    if( reloadShaders && ImGui::Button( "Reload shaders", ImVec2( -FLT_MIN, 0 ) ) )
+    {
+        reloadShaders();
+        statusMessage = "Shaders reloaded";
     }
 
     ImGui::Separator();
-    ImGui::TextDisabled(
-        "Drag to tune live. Font sizes use pickers. F9 or Escape closes." );
-    ImGui::End();
-
-    if( !open )
+    ImGui::TextUnformatted( "Debug views (rt_debug_show)" );
+    float      raw       = 0;
+    const bool available = cvarHost.pfnGetValue &&
+                           cvarHost.pfnGetValue( cvarHost.pUserData, "rt_debug_show", &raw );
+    if( !available )
     {
-        CommitCvars();
-        enabled = false;
-        workspaceOpen = false;
-        keyDown.fill( false );
-        statusMessage = "Cvar Editor disabled";
+        ImGui::TextDisabled( "rt_debug_show is not available" );
+        return;
     }
+    uint32_t flags = static_cast< uint32_t >( std::max( raw, 0.0f ) + 0.5f );
+
+    struct Flag
+    {
+        uint32_t    bit;
+        const char* name;
+    };
+    constexpr Flag lightingFlags[] = {
+        { DEBUG_SHOW_FLAG_ONLY_DIRECT_DIFFUSE, "Direct diffuse only" },
+        { DEBUG_SHOW_FLAG_ONLY_INDIRECT_DIFFUSE, "Indirect diffuse only" },
+        { DEBUG_SHOW_FLAG_ONLY_SPECULAR, "Specular only" },
+        { DEBUG_SHOW_FLAG_ALBEDO_WHITE, "White albedo" },
+    };
+    constexpr Flag bufferFlags[] = {
+        { DEBUG_SHOW_FLAG_NORMALS, "Normals" },
+        { DEBUG_SHOW_FLAG_MOTION_VECTORS, "Motion vectors" },
+        { DEBUG_SHOW_FLAG_UNFILTERED_DIFFUSE, "Unfiltered direct" },
+        { DEBUG_SHOW_FLAG_UNFILTERED_INDIRECT, "Unfiltered indirect" },
+        { DEBUG_SHOW_FLAG_UNFILTERED_SPECULAR, "Unfiltered specular" },
+        { DEBUG_SHOW_FLAG_LIGHT_GRID, "Light grid cells" },
+    };
+
+    bool changed = false;
+    ImGui::TextDisabled( "Lighting" );
+    for( const Flag& f : lightingFlags )
+    {
+        changed |= ImGui::CheckboxFlags( f.name, &flags, f.bit );
+    }
+    ImGui::TextDisabled( "Buffers" );
+    for( const Flag& f : bufferFlags )
+    {
+        changed |= ImGui::CheckboxFlags( f.name, &flags, f.bit );
+    }
+    if( ImGui::Button( "Clear" ) )
+    {
+        flags   = 0;
+        changed = true;
+    }
+    if( changed )
+    {
+        // a debug view, not a release default: no commit
+        cvarHost.pfnSetValue( cvarHost.pUserData, "rt_debug_show", float( flags ) );
+    }
+}
+
+void RTGL1::LiveEditor::DrawHelpPanel()
+{
+    ImGui::TextUnformatted( "Developer mode" );
+    ImGui::Separator();
+    ImGui::BulletText( "F10 opens and closes developer mode; F9 opens it on Game tuning." );
+    ImGui::BulletText( "Tab switches between the cursor (edit) and flying; hold Shift to fly briefly." );
+    ImGui::BulletText( "Windows menu or keys 1-9 open and close windows; layout is remembered." );
+    ImGui::Separator();
+    ImGui::TextUnformatted( "Where edits are saved" );
+    ImGui::BulletText( "Lights: the map's glTF scene." );
+    ImGui::BulletText( "Atmosphere / per-map look: rt/data/scenes.json (this map or defaults)." );
+    ImGui::BulletText( "Materials: rt/data/textures.json (global or this map)." );
+    ImGui::BulletText( "Cvars (Rendering, Look, fog, Game tuning): exported as release defaults\n"
+                       "to cvar_editor.cfg, which runs after the user's config." );
+    ImGui::BulletText( "Debug views are not saved." );
+    ImGui::Separator();
+    ImGui::TextUnformatted( "Editing lights" );
+    ImGui::BulletText( "Click a light glyph or a surface to select it." );
+    ImGui::BulletText( "R: move/rotate gizmo   Del: delete" );
+    ImGui::BulletText( "Ctrl+C / V / D: copy / paste / duplicate   Ctrl+Z / Y: undo / redo" );
+}
+
+void RTGL1::LiveEditor::DrawDevMode( const RgDrawFrameInfo& drawInfo,
+                                     Scene&                 scene,
+                                     SceneImportExport&     sceneImportExport,
+                                     SceneMetaManager&      sceneMeta,
+                                     TextureMetaManager&    textureMeta,
+                                     TextureManager&        textureManager )
+{
+    if( !windowsLoaded )
+    {
+        LoadWindowState();
+    }
+
+    DrawMainMenuBar( sceneImportExport, sceneMeta, textureMeta );
+
+    // windows dock around a see-through centre that keeps flying and picking
+    const ImGuiID dockspace =
+        ImGui::DockSpaceOverViewport( nullptr, ImGuiDockNodeFlags_PassthruCentralNode );
+    if( ImGuiDockNode* node = ImGui::DockBuilderGetNode( dockspace );
+        node && node->IsLeafNode() && !node->IsSplitNode() && node->Windows.Size == 0 &&
+        !std::filesystem::exists( imguiIniPath ) && !defaultLayoutBuilt )
+    {
+        defaultLayoutBuilt = true;
+        const ImGuiViewport* viewport = ImGui::GetMainViewport();
+        ImGui::DockBuilderRemoveNode( dockspace );
+        ImGui::DockBuilderAddNode( dockspace,
+                                   ImGuiDockNodeFlags_DockSpace |
+                                       ImGuiDockNodeFlags_PassthruCentralNode );
+        ImGui::DockBuilderSetNodeSize( dockspace, viewport->WorkSize );
+        ImGuiID center = dockspace;
+        const ImGuiID left =
+            ImGui::DockBuilderSplitNode( center, ImGuiDir_Left, 0.25f, nullptr, &center );
+        const ImGuiID right =
+            ImGui::DockBuilderSplitNode( center, ImGuiDir_Right, 0.33f, nullptr, &center );
+        for( const char* name : { "Lights", "Atmosphere and fog", "Materials", "Selected surface" } )
+        {
+            ImGui::DockBuilderDockWindow( name, left );
+        }
+        for( const char* name : { "Look and post", "Rendering", "Game tuning", "Debug views" } )
+        {
+            ImGui::DockBuilderDockWindow( name, right );
+        }
+        ImGui::DockBuilderFinish( dockspace );
+    }
+    sceneRect = { 0.0f, 0.0f, ImGui::GetIO().DisplaySize.x, ImGui::GetIO().DisplaySize.y };
+    if( const ImGuiDockNode* central = ImGui::DockBuilderGetCentralNode( dockspace ) )
+    {
+        sceneRect = { central->Pos.x,
+                      central->Pos.y,
+                      central->Pos.x + central->Size.x,
+                      central->Pos.y + central->Size.y };
+    }
+
+    // number keys toggle windows when no text field has focus
+    if( !ImGui::GetIO().WantTextInput && !ImGui::IsAnyItemActive() )
+    {
+        bool* const byKey[] = { &windows.lights,    &windows.atmosphere, &windows.look,
+                                &windows.rendering, &windows.materials,  &windows.surface,
+                                &windows.tuning,    &windows.debug,      &windows.internals };
+        for( int i = 0; i < int( std::size( byKey ) ); i++ )
+        {
+            if( ImGui::IsKeyPressed( static_cast< ImGuiKey >( ImGuiKey_1 + i ), false ) &&
+                !ImGui::GetIO().KeyCtrl )
+            {
+                *byKey[ i ] = !*byKey[ i ];
+                SaveWindowState();
+            }
+        }
+        if( ImGui::IsKeyPressed( ImGuiKey_F1, false ) )
+        {
+            windows.help = !windows.help;
+            SaveWindowState();
+        }
+    }
+
+    const float top = ImGui::GetFrameHeight() + 8.0f;
+    const float W   = ImGui::GetIO().DisplaySize.x;
+
+    auto window = [ & ]( const char* title,
+                         bool&       open,
+                         WorkspaceTab tab,
+                         ImVec2      pos,
+                         ImVec2      size,
+                         auto&&      body ) {
+        if( &open == &windows.tuning && focusTuning )
+        {
+            focusTuning = false;
+            ImGui::SetNextWindowFocus();
+        }
+        if( tab != WorkspaceTab::None && requestedTab == tab )
+        {
+            open = true;
+            ImGui::SetNextWindowFocus();
+            requestedTab = WorkspaceTab::None;
+        }
+        if( !open )
+        {
+            return;
+        }
+        ImGui::SetNextWindowPos( pos, ImGuiCond_FirstUseEver );
+        ImGui::SetNextWindowSize( size, ImGuiCond_FirstUseEver );
+        const bool wasOpen = open;
+        if( ImGui::Begin( title, &open ) )
+        {
+            if( tab != WorkspaceTab::None &&
+                ImGui::IsWindowFocused( ImGuiFocusedFlags_RootAndChildWindows ) )
+            {
+                activeTab = tab;
+            }
+            body();
+        }
+        ImGui::End();
+        if( wasOpen != open )
+        {
+            SaveWindowState();
+        }
+    };
+
+    window( "Lights", windows.lights, WorkspaceTab::Lights, { 16, top }, { 480, 680 }, [ & ] {
+        DrawLightPanel( drawInfo, scene );
+    } );
+    window( "Atmosphere and fog",
+            windows.atmosphere,
+            WorkspaceTab::Atmosphere,
+            { 510, top },
+            { 480, 680 },
+            [ & ] {
+                if( ImGui::CollapsingHeader( "This map (scenes.json)",
+                                             ImGuiTreeNodeFlags_DefaultOpen ) )
+                {
+                    DrawAtmospherePanel( sceneMeta );
+                }
+                if( ImGui::CollapsingHeader( "Global fog settings (cvars)",
+                                             ImGuiTreeNodeFlags_DefaultOpen ) )
+                {
+                    ImGui::TextDisabled( "Per-map values above override density, ambient,\n"
+                                         "light intensity, asymmetry and distance." );
+                    DrawCvarGroup( "Volumetrics", renderSearch, std::size( renderSearch ) );
+                }
+            } );
+    window( "Look and post",
+            windows.look,
+            WorkspaceTab::Tonemapping,
+            { W - 500, top },
+            { 480, 760 },
+            [ & ] {
+                if( ImGui::BeginCombo( "Preset",
+                                       activeLookPreset.empty() ? "(apply a preset)"
+                                                                : activeLookPreset.c_str() ) )
+                {
+                    DrawLookPresets();
+                    ImGui::EndCombo();
+                }
+                DrawCvarGroup( "Look", lookSearch, std::size( lookSearch ) );
+                if( ImGui::CollapsingHeader( "Per-map tone mapping, grade and grain (scenes.json)" ) )
+                {
+                    ImGui::TextDisabled( "The scenes.json grade and grain apply only while the\n"
+                                         "film look (rt_look) is off." );
+                    DrawTonemappingPanel( drawInfo, sceneMeta );
+                }
+            } );
+    window( "Rendering",
+            windows.rendering,
+            WorkspaceTab::None,
+            { W - 500, top + 40 },
+            { 480, 700 },
+            [ & ] { DrawCvarGroup( "Rendering", renderSearch, std::size( renderSearch ) ); } );
+    window( "Materials",
+            windows.materials,
+            WorkspaceTab::Textures,
+            { 510, top + 40 },
+            { 520, 720 },
+            [ & ] { DrawTexturePanel( textureMeta, textureManager, sceneImportExport, scene ); } );
+    window( "Selected surface",
+            windows.surface,
+            WorkspaceTab::Surface,
+            { 16, top + 40 },
+            { 420, 360 },
+            [ & ] { DrawMeshPanel(); } );
+    window( "Game tuning",
+            windows.tuning,
+            WorkspaceTab::None,
+            { 16, top + 80 },
+            { 560, 720 },
+            [ & ] { DrawCvarGroup( nullptr, cvarSearch, std::size( cvarSearch ) ); } );
+    window( "Debug views",
+            windows.debug,
+            WorkspaceTab::None,
+            { W - 340, top + 80 },
+            { 320, 420 },
+            [ & ] { DrawDebugPanel(); } );
+    if( drawInternals )
+    {
+        window( "Renderer internals",
+                windows.internals,
+                WorkspaceTab::None,
+                { 60, top + 60 },
+                { 900, 700 },
+                [ & ] { drawInternals(); } );
+    }
+    window( "Help", windows.help, WorkspaceTab::None, { W * 0.5f - 260, top + 60 }, { 520, 420 }, [ & ] {
+        DrawHelpPanel();
+    } );
+
+    HandleHotkeys( scene, sceneImportExport, sceneMeta, textureMeta );
 }
 
 void RTGL1::LiveEditor::BeginLightAction()

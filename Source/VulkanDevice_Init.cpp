@@ -304,6 +304,11 @@ RTGL1::VulkanDevice::VulkanDevice( const RgInstanceCreateInfo* info )
         ovrdFolder / DATABASE_FOLDER / "scenes.json" );
 
     liveEditor = std::make_unique< LiveEditor >( ovrdFolder );
+    liveEditor->SetRendererHooks(
+        devmode ? std::function< void() >( [ this ] { Dev_DrawInDeveloperMode(); } )
+                : std::function< void() >{},
+        devmode ? std::function< void() >( [ this ] { devmode->reloadShaders = true; } )
+                : std::function< void() >{} );
 
     cubemapManager = std::make_shared< CubemapManager >(
         device, 

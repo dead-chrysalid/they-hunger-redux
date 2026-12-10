@@ -65,7 +65,8 @@ inline bool IsValidDescriptor( const RgEditorCvarDescriptor& descriptor )
     const bool validType =
         descriptor.type == RG_EDITOR_CVAR_BOOL ||
         descriptor.type == RG_EDITOR_CVAR_INT ||
-        descriptor.type == RG_EDITOR_CVAR_FLOAT;
+        descriptor.type == RG_EDITOR_CVAR_FLOAT ||
+        descriptor.type == RG_EDITOR_CVAR_VEC3;
     return descriptor.pName && descriptor.pName[ 0 ] &&
            descriptor.pLabel && descriptor.pLabel[ 0 ] &&
            descriptor.pCategory && descriptor.pCategory[ 0 ] &&
