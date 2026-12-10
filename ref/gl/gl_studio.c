@@ -125,6 +125,7 @@ typedef struct
 // studio-related cvars
 static cvar_t			*r_studio_sort_textures;
 static cvar_t			*cl_righthand = NULL;
+static cvar_t			*r_viewmodel_arms = NULL; // first-person arms model merged onto view models
 #if XASH_RAYTRACING
 static cvar_t			*rt_viewmodel_reach = NULL;
 #endif
@@ -3801,6 +3802,71 @@ static int R_StudioDrawPlayer( int flags, entity_state_t *pplayer )
 
 /*
 ===============
+R_StudioDrawViewmodelArms
+
+Weapons converted to the uniform arms rig (tools/viewmodels in the
+orchestration repo) carry arms_* bones and no hands of their own. The arms
+model is drawn with those bones copied from the weapon, the same way
+R_StudioDrawPlayer attaches p_ weapon models. A second model on the entity
+gets its own RT primitive IDs (see hashStudioPrimitive).
+===============
+*/
+static void R_StudioDrawViewmodelArms( alight_t *lighting )
+{
+	static model_t	*arms;
+	static char	armsPath[MAX_QPATH];
+	cl_entity_t	saveent;
+	model_t		*savemodel;
+	studiohdr_t	*saveheader, *armsheader;
+	int		i;
+
+	if( !r_viewmodel_arms || !r_viewmodel_arms->string[0] )
+		return;
+
+	for( i = 0; i < g_studio.cached_numbones; i++ )
+	{
+		if( !Q_stricmp( g_studio.cached_bonenames[i], "arms_R_hand" ))
+			break;
+	}
+	if( i >= g_studio.cached_numbones )
+		return; // not a rigged weapon
+
+	if( !arms || Q_strcmp( armsPath, r_viewmodel_arms->string ))
+	{
+		Q_strncpy( armsPath, r_viewmodel_arms->string, sizeof( armsPath ));
+		arms = gEngfuncs.Mod_ForName( armsPath, false, false );
+		if( arms && arms->type != mod_studio )
+			arms = NULL;
+		if( !arms )
+			gEngfuncs.Con_Printf( S_WARN "r_viewmodel_arms: can't load %s\n", armsPath );
+	}
+	if( !arms )
+		return;
+
+	armsheader = (studiohdr_t *)gEngfuncs.Mod_Extradata( mod_studio, arms );
+	if( !armsheader )
+		return;
+
+	saveent = *RI.currententity;
+	savemodel = RI.currentmodel;
+	saveheader = m_pStudioHeader;
+
+	RI.currentmodel = arms;
+	m_pStudioHeader = armsheader;
+	RI.currententity->curstate.body = 0;
+	RI.currententity->curstate.skin = 0;
+
+	R_StudioMergeBones( RI.currententity, arms );
+	R_StudioSetupLighting( lighting );
+	R_StudioRenderModel( );
+
+	*RI.currententity = saveent;
+	RI.currentmodel = savemodel;
+	m_pStudioHeader = saveheader;
+}
+
+/*
+===============
 R_StudioDrawModel
 
 ===============
@@ -3892,6 +3958,9 @@ static int R_StudioDrawModel( int flags )
 		R_StudioSetRemapColors( g_nTopColor, g_nBottomColor );
 
 		R_StudioRenderModel();
+
+		if( RI.currententity == gEngfuncs.GetViewModel( ))
+			R_StudioDrawViewmodelArms( &lighting );
 	}
 
 	return 1;
@@ -4329,6 +4398,9 @@ void CL_InitStudioAPI( void )
 	rt_viewmodel_reach = gEngfuncs.Cvar_Get( "rt_viewmodel_reach", "0.5", FCVAR_ARCHIVE,
 		"roster viewmodel animated forward reach in metres (0 disables, 0.05-2; never enlarges)" );
 #endif
+
+	r_viewmodel_arms = gEngfuncs.Cvar_Get( "r_viewmodel_arms", "models/weapons/view/v_arms.mdl", 0,
+		"arms model drawn on view models that carry the arms_* rig (empty disables)" );
 
 	// trying to grab them from client.dll
 	cl_righthand = gEngfuncs.pfnGetCvarPointer( "cl_righthand", 0 );

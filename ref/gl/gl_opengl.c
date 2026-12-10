@@ -2872,7 +2872,10 @@ static void TryBeginBatch( RgUtilImScratchTopology glbegin_topology )
             .primitiveIndexInMesh = hashStudioPrimitive( rt_state.curStudioBodyPart,
                                                          rt_state.curStudioSubmodel,
                                                          rt_state.curStudioMesh,
-                                                         rt_state.curStudioWeaponModel,
+                                                         // a second model drawn on the entity (p_ weapon,
+                                                         // first-person arms) needs its own primitive IDs
+                                                         rt_state.curStudioWeaponModel ||
+                                                             ( RI.currentmodel != RI.currententity->model ),
                                                          rt_state.curStudioGlend ),
             .flags =
                 ( hasinvis ? RG_MESH_PRIMITIVE_GLASS | RG_MESH_PRIMITIVE_IGNORE_REFRACT_AFTER
