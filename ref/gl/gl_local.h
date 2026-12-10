@@ -844,6 +844,10 @@ typedef struct rt_cvars_t
 		rt_ao_radius,
 		rt_retro_texel_light,
 		rt_retro_roughness,
+		rt_volume_lights,
+		rt_volume_noise,
+		rt_volume_noise_scale,
+		rt_volume_noise_speed,
 		
 		rt_normalmap_stren,
 		rt_normalmap_stren_water,

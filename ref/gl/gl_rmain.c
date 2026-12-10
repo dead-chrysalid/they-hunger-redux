@@ -2067,6 +2067,10 @@ void R_EndFrame( void )
         .fallbackSourceColor     = { 0, 0, 0 },
         .fallbackSourceDirection = { 0, -1, 0 },
         .lightMultiplier         = RT_CVAR_TO_FLOAT( rt_volume_lintensity ),
+        .lightSamples            = RT_CVAR_TO_UINT32( rt_volume_lights ),
+        .noiseAmount             = RT_CVAR_TO_FLOAT( rt_volume_noise ),
+        .noiseScale              = RT_CVAR_TO_FLOAT( rt_volume_noise_scale ),
+        .noiseSpeed              = RT_CVAR_TO_FLOAT( rt_volume_noise_speed ),
     };
 
     RgDrawFrameTexturesParams texture_params = {
