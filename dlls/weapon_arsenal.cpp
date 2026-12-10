@@ -647,6 +647,9 @@ void CArsenalWeapon::Reload( void )
 		return;
 	if( m_pPlayer->m_rgAmmo[m_iPrimaryAmmoType] <= 0 || m_iClip >= def->clip )
 		return;
+	// the player skips ItemPostFrame while m_flNextAttack locks a reload, so
+	// aiming must end here (also covers the automatic reload of an empty gun)
+	SetAiming( def, FALSE );
 
 	if( def->kind == ARSENAL_PUMP )
 	{

@@ -387,7 +387,9 @@ void CHud::Think( void )
 	float flDt = (float)m_flTimeDelta;
 	newfov = HUD_GetFOV();
 	const int defaultFov = Q_max( (int)default_fov->value, 90 );
-	const int targetFov = g_flSniperAdsBlend > 0.0f ? 25 : (( newfov == 0 ) ? defaultFov : newfov);
+	extern int V_WeaponPoseFreezeFov( void );
+	const int frozenFov = V_WeaponPoseFreezeFov();
+	const int targetFov = g_flSniperAdsBlend > 0.0f ? 25 : frozenFov > 0 ? frozenFov : (( newfov == 0 ) ? defaultFov : newfov);
 
 	// Keep camera FOV transitions smooth globally for any weapon zoom state change.
 	if( g_smoothedWeaponFOV <= 0.0f )

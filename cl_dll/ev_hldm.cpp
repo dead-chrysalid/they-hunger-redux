@@ -432,7 +432,10 @@ static void EV_HLDM_CreateImpactFlash( const vec3_t pos )
 
 	const float flRadius = Q_max( 1.0f, Q_min( CVAR_GET_FLOAT( "r_bullet_impact_flash_radius" ), 512.0f ));
 	const float flLifetime = Q_max( 0.005f, Q_min( CVAR_GET_FLOAT( "r_bullet_impact_flash_lifetime" ), 1.0f ));
-	dlight_t *dl = gEngfuncs.pEfxAPI->CL_AllocDlight( 0 );
+	// a rotating flash key keeps the flash out of volumetric scattering
+	static int s_iFlashKey;
+	s_iFlashKey = ( s_iFlashKey + 1 ) % DLIGHT_KEY_FLASH_COUNT;
+	dlight_t *dl = gEngfuncs.pEfxAPI->CL_AllocDlight( DLIGHT_KEY_FLASH_BASE + s_iFlashKey );
 	if( !dl )
 		return;
 

@@ -82,6 +82,7 @@ cvar_t *cl_fx_flash_brightness;
 cvar_t *cl_fx_smoke_amount;
 cvar_t *cl_fx_smoke_alpha;
 cvar_t *cl_fx_wisp_amount;
+cvar_t *cl_fx_smoke_glow;       // faint self-lit layer so smoke reads pale in dark rooms
 cvar_t *cl_fx_tracer_speed;
 cvar_t *cl_fx_tracer_length;
 cvar_t *cl_fx_tracer_width;
@@ -175,7 +176,8 @@ void SpawnMuzzle( const float *muzzleRendered, const float *dir, bool firstPerso
 	p->life = life;
 	VectorCopy( muzzleRendered, p->org );
 	VectorCopy( dir, p->dir );
-	p->size0 = size * scale * FxRandom( 0.85f, 1.15f );
+	// the star is a small hot core; the tongues carry the shape
+	p->size0 = size * scale * 0.45f * FxRandom( 0.85f, 1.15f );
 	p->size1 = p->size0 * 1.25f;
 	p->rot = FxRandom( 0.0f, 360.0f );
 	p->alpha = 1.0f;
@@ -202,28 +204,32 @@ void SpawnMuzzle( const float *muzzleRendered, const float *dir, bool firstPerso
 		TrueFromRendered( muzzleRendered, org );
 	else
 		VectorCopy( muzzleRendered, org );
-	const int puffs = (int)(( large ? 5 : 3 ) * Q_max( 0.0f, cl_fx_smoke_amount->value ) + 0.5f );
+	// sustained fire thins each shot's burst so the cloud does not wall off the view
+	const float sinceLast = firstPerson ? now - g_flLastShotTime : 1.0f;
+	const float rapid = sinceLast < 0.3f ? 0.45f : 1.0f;
+	const int puffs = (int)(( large ? 4 : 3 ) * rapid * Q_max( 0.0f, cl_fx_smoke_amount->value ) + 0.5f );
 	for( int i = 0; i < puffs; ++i )
 	{
 		p = Alloc( FX_SMOKE );
 		p->texture = TEX_SMOKE0 + gEngfuncs.pfnRandomLong( 0, 1 );
 		p->born = now;
 		p->life = FxRandom( 0.8f, 1.6f );
-		const float along = FxRandom( 1.0f, 7.0f );
-		const float speed = FxRandom( 25.0f, 70.0f );
+		// a cone pushed out of the barrel: the leading puffs fly farther
+		const float along = FxRandom( 1.0f, 9.0f );
+		const float speed = FxRandom( 30.0f, 110.0f );
 		for( int a = 0; a < 3; ++a )
 		{
 			p->org[a] = org[a] + dir[a] * along;
 			p->vel[a] = dir[a] * speed + FxRandom( -12.0f, 12.0f );
 		}
 		p->vel[2] += FxRandom( 4.0f, 12.0f );
-		p->size0 = FxRandom( 1.6f, 2.6f ) * ( large ? 1.3f : 1.0f );
-		p->size1 = p->size0 * FxRandom( 6.0f, 9.0f );
+		p->size0 = FxRandom( 1.2f, 2.0f ) * ( large ? 1.3f : 1.0f );
+		p->size1 = p->size0 * FxRandom( 3.0f, 5.0f );
 		p->rot = FxRandom( 0.0f, 360.0f );
 		p->rotVel = FxRandom( -40.0f, 40.0f );
-		p->alpha = Q_max( 0.0f, cl_fx_smoke_alpha->value ) * FxRandom( 0.7f, 1.0f );
-		p->drag = 2.6f;
-		p->rise = 10.0f;
+		p->alpha = Q_max( 0.0f, cl_fx_smoke_alpha->value ) * FxRandom( 0.7f, 1.0f ) * ( rapid < 1.0f ? 0.6f : 1.0f );
+		p->drag = 3.2f;
+		p->rise = 7.0f;
 	}
 
 	if( firstPerson )
@@ -249,16 +255,18 @@ void UpdateWisps( float now, float dt )
 	FxParticle *p = Alloc( FX_WISP );
 	p->texture = TEX_SMOKE0 + gEngfuncs.pfnRandomLong( 0, 1 );
 	p->born = now;
-	p->life = FxRandom( 1.0f, 1.8f );
+	p->life = FxRandom( 1.4f, 2.4f );
 	VectorCopy( org, p->org );
-	p->vel[0] = FxRandom( -3.0f, 3.0f );
-	p->vel[1] = FxRandom( -3.0f, 3.0f );
-	p->vel[2] = FxRandom( 9.0f, 16.0f );
-	p->size0 = 0.6f;
-	p->size1 = FxRandom( 2.5f, 4.0f );
+	// slow sideways curl that drifts with time, so successive wisps form a ribbon
+	const float curl = now * 1.7f;
+	p->vel[0] = cosf( curl ) * 3.0f + FxRandom( -1.5f, 1.5f );
+	p->vel[1] = sinf( curl * 1.3f ) * 3.0f + FxRandom( -1.5f, 1.5f );
+	p->vel[2] = FxRandom( 10.0f, 18.0f );
+	p->size0 = 0.5f;
+	p->size1 = FxRandom( 2.0f, 3.5f );
 	p->rot = FxRandom( 0.0f, 360.0f );
 	p->rotVel = FxRandom( -60.0f, 60.0f );
-	p->alpha = 0.45f * g_flBarrelHeat;
+	p->alpha = 0.6f * g_flBarrelHeat;
 	p->drag = 0.6f;
 	p->rise = 4.0f;
 }
@@ -341,7 +349,9 @@ void AxialCard( int texture, const vec3_t from, const vec3_t axis, float length,
 	Card( texture, c, u, v, r, g, b, a, mode );
 }
 
-void BillboardAxes( float halfSize, float rotDeg, vec3_t u, vec3_t v )
+// outputs are float pointers: vec3_t is the Vector class here, and passing it by value
+// would fill a copy
+void BillboardAxes( float halfSize, float rotDeg, float *u, float *v )
 {
 	vec3_t f, r, up;
 	AngleVectors( v_angles, f, r, up );
@@ -372,10 +382,11 @@ void WeaponFx_Init( void )
 	cl_fx_enable = CVAR_CREATE( "cl_fx_enable", "1", FCVAR_ARCHIVE );
 	cl_fx_flash_scale = CVAR_CREATE( "cl_fx_flash_scale", "1", FCVAR_ARCHIVE );
 	cl_fx_flash_life = CVAR_CREATE( "cl_fx_flash_life", "0.06", FCVAR_ARCHIVE );
-	cl_fx_flash_brightness = CVAR_CREATE( "cl_fx_flash_brightness", "2.2", FCVAR_ARCHIVE );
+	cl_fx_flash_brightness = CVAR_CREATE( "cl_fx_flash_brightness", "1.5", FCVAR_ARCHIVE );
 	cl_fx_smoke_amount = CVAR_CREATE( "cl_fx_smoke_amount", "1", FCVAR_ARCHIVE );
-	cl_fx_smoke_alpha = CVAR_CREATE( "cl_fx_smoke_alpha", "0.7", FCVAR_ARCHIVE );
+	cl_fx_smoke_alpha = CVAR_CREATE( "cl_fx_smoke_alpha", "0.55", FCVAR_ARCHIVE );
 	cl_fx_wisp_amount = CVAR_CREATE( "cl_fx_wisp_amount", "1", FCVAR_ARCHIVE );
+	cl_fx_smoke_glow = CVAR_CREATE( "cl_fx_smoke_glow", "0.06", FCVAR_ARCHIVE );
 	cl_fx_tracer_speed = CVAR_CREATE( "cl_fx_tracer_speed", "7000", FCVAR_ARCHIVE );
 	cl_fx_tracer_length = CVAR_CREATE( "cl_fx_tracer_length", "220", FCVAR_ARCHIVE );
 	cl_fx_tracer_width = CVAR_CREATE( "cl_fx_tracer_width", "0.9", FCVAR_ARCHIVE );
@@ -555,9 +566,19 @@ void WeaponFx_Draw( void )
 		const float grow = 1.0f - ( 1.0f - t ) * ( 1.0f - t );
 		vec3_t u, v;
 		BillboardAxes( p->size0 + ( p->size1 - p->size0 ) * grow, p->rot, u, v );
-		// quick fade in, long fade out
-		const float a = p->alpha * Q_min( 1.0f, t * 8.0f ) * ( 1.0f - t ) * ( 1.0f - t );
-		Card( p->texture, p->org, u, v, 0.78f, 0.77f, 0.75f, a, kRenderTransAlpha );
+		// quick fade in, hold, long fade out
+		// aiming looks through the smoke: keep it thinner in the sight line
+		extern float g_flWeaponAimBlend;
+		const float a = p->alpha * Q_min( 1.0f, t * 10.0f ) * powf( 1.0f - t, 1.5f ) * ( 1.0f - 0.5f * g_flWeaponAimBlend );
+		Card( p->texture, p->org, u, v, 0.95f, 0.94f, 0.92f, a, kRenderTransAlpha );
+		// the young burst is lit by the flame, then a faint pale scatter layer
+		const float age = now - p->born;
+		const float flameLit = p->kind == FX_SMOKE ? Q_max( 0.0f, 1.0f - age / 0.12f ) : 0.0f;
+		if( flameLit > 0.0f )
+			Card( p->texture, p->org, u, v, 1.0f, 0.62f, 0.3f, Q_min( 1.0f, 0.6f * flameLit * p->alpha ), kRenderTransAdd );
+		const float glow = Q_max( 0.0f, cl_fx_smoke_glow->value ) * a;
+		if( glow > 0.003f )
+			Card( p->texture, p->org, u, v, 0.85f, 0.85f, 0.85f, Q_min( 1.0f, glow ), kRenderTransAdd );
 	}
 	gEngfuncs.pTriAPI->RenderMode( kRenderNormal );
 	gEngfuncs.pTriAPI->CullFace( TRI_FRONT );

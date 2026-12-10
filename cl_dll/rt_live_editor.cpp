@@ -196,7 +196,8 @@ void RTEditor_OverrideView( ref_params_s *params )
 		AngleVectors( params->viewangles, params->forward, params->right, params->up );
 		gEngfuncs.SetViewAngles( g_editorCamera.angles );
 	}
-	if( RTEditor_IsMapModeActive() )
+	// cl_devmode_viewmodel keeps the weapon visible, e.g. to tune the aim pose
+	if( RTEditor_IsMapModeActive() && EditorCvar( "cl_devmode_viewmodel" ) <= 0.0f )
 		HideViewModel();
 	else
 		RestoreViewModel();

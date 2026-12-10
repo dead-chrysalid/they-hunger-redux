@@ -420,6 +420,9 @@ static cvar_t *cl_sprintpose[6];
 static cvar_t *cl_sprintpose_speed;
 
 static const char *const g_PoseWeapons[] = { "colt1902", "luger", "webley", "tommy", "winchester", "k43" };
+// server aim FOV per weapon (weapon_arsenal.cpp), used when the pose is frozen
+static const int g_PoseAimFov[] = { 70, 70, 70, 65, 70, 55 };
+static cvar_t *cl_aimpose_freeze;
 #define POSE_WEAPON_COUNT ( sizeof( g_PoseWeapons ) / sizeof( g_PoseWeapons[0] ))
 static cvar_t *cl_aimpose_weapon[POSE_WEAPON_COUNT][3];
 
@@ -476,6 +479,18 @@ static void V_RegisterWeaponPoseCvars( void )
 	}
 	cl_aimpose_speed = gEngfuncs.pfnRegisterVariable( "cl_aimpose_speed", "9", FCVAR_ARCHIVE );
 	cl_sprintpose_speed = gEngfuncs.pfnRegisterVariable( "cl_sprintpose_speed", "7", FCVAR_ARCHIVE );
+	// tuning aids: hold the aim pose and zoom; keep the weapon visible in developer mode
+	cl_aimpose_freeze = gEngfuncs.pfnRegisterVariable( "cl_aimpose_freeze", "0", 0 );
+	gEngfuncs.pfnRegisterVariable( "cl_devmode_viewmodel", "0", FCVAR_ARCHIVE );
+}
+
+// FOV to hold while cl_aimpose_freeze is set (0: not frozen)
+int V_WeaponPoseFreezeFov( void )
+{
+	if( !cl_aimpose_freeze || cl_aimpose_freeze->value <= 0.0f )
+		return 0;
+	const int w = V_PoseWeaponIndex( gEngfuncs.GetViewModel() );
+	return w >= 0 ? g_PoseAimFov[w] : 0;
 }
 
 static float V_Smooth01( float t )
@@ -488,7 +503,7 @@ static float V_Smooth01( float t )
 static void V_UpdateWeaponPoseBlend( struct ref_params_s *pparams, cl_entity_t *view )
 {
 	const bool hasPose = V_PoseWeaponIndex( view ) >= 0 && pparams->health > 0 && !CL_IsThirdPerson();
-	const bool aiming = hasPose && ( g_iPlayerMoveFlags & PM_PLAYER_AIMING );
+	const bool aiming = hasPose && (( g_iPlayerMoveFlags & PM_PLAYER_AIMING ) || cl_aimpose_freeze->value > 0.0f );
 	cl_entity_t *player = gEngfuncs.GetLocalPlayer();
 	const float speed = sqrtf( pparams->simvel[0] * pparams->simvel[0] + pparams->simvel[1] * pparams->simvel[1] );
 	const bool sprinting = hasPose && !aiming && player && player->curstate.onground != -1 &&
@@ -1344,7 +1359,7 @@ void V_CalcNormalRefdef( struct ref_params_s *pparams )
 	// Limit the combined walking and turning sway after smoothing, so residual
 	// hip-fire motion cannot exceed the ADS cap. Authored animations and recoil
 	// are independent of this procedural offset.
-	if( HUD_GetFOV() > 0.0f )
+	if( HUD_GetFOV() > 0.0f || V_WeaponPoseFreezeFov() > 0 )
 	{
 		const float scale = V_ClampFloat( cl_viewmodel_sway_ads->value, 0.0f, 1.0f );
 		const float posLimit = Q_max( 0.0f, cl_viewmodel_sway_ads_limit->value );
