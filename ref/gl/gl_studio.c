@@ -3027,7 +3027,12 @@ static void R_StudioClientEvents( void )
         RT_CVAR_TO_FLOAT( rt_mzlflash ) > 0.0f )
 #endif
 	{
-		dlight_t	*el = gEngfuncs.CL_AllocElight( 0 );
+		// a rotating flash key keeps the flash out of volumetric scattering
+		static int flashKey;
+		dlight_t	*el;
+
+		flashKey = ( flashKey + 1 ) % DLIGHT_KEY_FLASH_COUNT;
+		el = gEngfuncs.CL_AllocElight( DLIGHT_KEY_FLASH_BASE + flashKey );
 
 		ClearBits( e->curstate.effects, EF_MUZZLEFLASH );
 #if !XASH_RAYTRACING

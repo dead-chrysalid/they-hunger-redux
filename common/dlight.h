@@ -29,4 +29,10 @@ typedef struct dlight_s
 	float		intensity;	// ray-traced intensity multiplier
 } dlight_t;
 
+// Short flashes (muzzle, bullet impact) allocate their lights with a key from this
+// range; the ray-traced renderer leaves them out of volumetric scattering.
+#define DLIGHT_KEY_FLASH_BASE	0x7FFF0000
+#define DLIGHT_KEY_FLASH_COUNT	16
+#define DLIGHT_IS_FLASH_KEY( k )	( (k) >= DLIGHT_KEY_FLASH_BASE && (k) < DLIGHT_KEY_FLASH_BASE + DLIGHT_KEY_FLASH_COUNT )
+
 #endif//DLIGHT_H

@@ -126,6 +126,7 @@
 	RT_CVAR_UI( rt_volume_lintensity, "1", "intensity of lights for scattering", "Volumetrics", "Light intensity", FLOAT, 0.0f, 10.0f, 0.01f, "%.2f" ) \
 	RT_CVAR_UI( rt_volume_lassymetry, "0.75", "scaterring phase function assymetry", "Volumetrics", "Phase asymmetry", FLOAT, -1.0f, 1.0f, 0.005f, "%.3f" ) \
 	RT_CVAR_UI( rt_volume_illumgrid, "0", "light rasterized particles from the scattering light volume (needs rt_volume_lights > 0)", "Volumetrics", "Light particles from the volume", BOOL, 0.0f, 1.0f, 1.0f, NULL ) \
+	RT_CVAR_UI( rt_volume_flashes, "0", "muzzle and impact flashes and the flashlight scatter in the volume (with rt_volume_lights > 0)", "Volumetrics", "Flashes and flashlight scatter", BOOL, 0.0f, 1.0f, 1.0f, NULL ) \
 	RT_CVAR_UI( rt_volume_lights, "2", "scattering light samples per froxel per frame from all lights, 0 - only one volumetric light", "Volumetrics", "Light samples per froxel (0 = one light)", INT, 0.0f, 8.0f, 0.05f, NULL ) \
 	RT_CVAR_UI( rt_volume_noise, "0.5", "[0..1] drifting density variation of the media", "Volumetrics", "Density noise", FLOAT, 0.0f, 1.0f, 0.005f, "%.3f" ) \
 	RT_CVAR_UI( rt_volume_noise_scale, "0.01", "density noise frequency (1/units)", "Volumetrics", "Noise frequency", FLOAT, 0.0005f, 0.1f, 0.0002f, "%.4f" ) \

@@ -897,6 +897,17 @@ void RT_ParseStaticLightEntities()
 }
 
 
+// flashes and the flashlight stay out of volumetric scattering unless rt_volume_flashes
+static RgLightExtraInfo FlashLightExtra( void )
+{
+    RgLightExtraInfo extra = {
+        .exists       = true,
+        .lightstyle   = -1,
+        .noScattering = !RT_CVAR_TO_BOOL( rt_volume_flashes ),
+    };
+    return extra;
+}
+
 static qboolean IsPlayerFlashlight( const dlight_t* l )
 {
     int flashlight_key = RT_CVAR_TO_INT32( _rt_flsh_key );
@@ -1091,6 +1102,7 @@ void RT_UploadAllLights()
                     .radius       = METRIC_TO_QUAKEUNIT( RT_CVAR_TO_FLOAT( rt_flsh_radius ) ),
                     .angleOuter   = DEG2RAD( angleOuter ),
                     .angleInner   = DEG2RAD( angleInner ),
+                    .extra        = FlashLightExtra(),
                 };
 
                 RgResult r = rgUploadSpotLight( rg_instance, &info );
@@ -1115,6 +1127,8 @@ void RT_UploadAllLights()
                     .position  = RT_VEC3( l->origin ),
                     .radius    = METRIC_TO_QUAKEUNIT( RT_CVAR_TO_FLOAT( rt_light_radius ) ),
                 };
+                if( DLIGHT_IS_FLASH_KEY( l->key ) )
+                    info.extra = FlashLightExtra();
 
                 RgResult r = rgUploadSphericalLight( rg_instance, &info );
                 RG_CHECK( r );
