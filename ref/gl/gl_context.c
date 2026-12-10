@@ -525,12 +525,6 @@ static const RgEditorCvarDescriptor rt_editor_base_cvars[] =
 	CVAR_FLOAT( "sv_hitscan_impact_delay_min", "Minimum impact delay", "Gameplay / Deferred Hitscan", 0.02f, 0.0f, 0.25f, 0.001f, "%.3f s" ),
 	CVAR_FLOAT( "sv_hitscan_impact_delay_max", "Maximum impact delay", "Gameplay / Deferred Hitscan", 0.06f, 0.0f, 0.25f, 0.001f, "%.3f s" ),
 
-	CVAR_FLOAT( "rt_flsh", "Intensity", "Lighting / Flashlight", 800.0f, 0.0f, 5000.0f, 10.0f, "%.0f" ),
-	CVAR_FLOAT( "rt_flsh_radius", "Emitter radius", "Lighting / Flashlight", 0.02f, 0.0f, 0.50f, 0.005f, "%.3f m" ),
-	CVAR_FLOAT( "rt_flsh_angle", "Outer cone", "Lighting / Flashlight", 20.0f, 1.0f, 89.0f, 0.25f, "%.2f deg" ),
-	CVAR_FLOAT( "rt_flsh_angle_inner", "Inner cone", "Lighting / Flashlight", 0.0f, 0.0f, 89.0f, 0.25f, "%.2f deg" ),
-	CVAR_FLOAT( "rt_flsh_r", "Right offset", "Lighting / Flashlight", -0.2f, -2.0f, 2.0f, 0.01f, "%.2f m" ),
-	CVAR_FLOAT( "rt_flsh_u", "Up offset", "Lighting / Flashlight", -0.3f, -2.0f, 2.0f, 0.01f, "%.2f m" ),
 
 	CVAR_BOOL( "sv_interact_enabled", "Enabled", "Gameplay / Interaction", 1.0f ),
 	CVAR_BOOL( "sv_interact_pickups_require_use", "Pickups require interact", "Gameplay / Interaction", 1.0f ),
@@ -695,7 +689,23 @@ static const RgEditorCvarDescriptor rt_editor_base_cvars[] =
 	CVAR_BOOL( "killfx_distortion", "Distortion enabled", "Kill Effects", 1.0f ),
 };
 
-#define RT_EDITOR_MAX_CVARS 512
+// renderer cvars with editor metadata (gl_rt_cvars.h)
+#define RT_EDITOR_UI_SKIP( name, default_value, description )
+#define RT_EDITOR_UI_DESC( name, default_value, description, category, label, type, minv, maxv, step, format ) 	{ #name, label, category, RG_EDITOR_CVAR_##type, 0.0f, minv, maxv, step, format },
+#define RT_EDITOR_UI_DEFAULT( name, default_value, ... ) default_value,
+static const RgEditorCvarDescriptor rt_editor_render_cvars[] =
+{
+	RT_CVAR_LIST( RT_EDITOR_UI_SKIP, RT_EDITOR_UI_DESC )
+};
+static const char *rt_editor_render_defaults[] =
+{
+	RT_CVAR_LIST( RT_EDITOR_UI_SKIP, RT_EDITOR_UI_DEFAULT )
+};
+#undef RT_EDITOR_UI_SKIP
+#undef RT_EDITOR_UI_DESC
+#undef RT_EDITOR_UI_DEFAULT
+
+#define RT_EDITOR_MAX_CVARS 1024
 #define RT_EDITOR_SPREAD_WEAPONS 11
 #define RT_EDITOR_SPREAD_FIELDS 10
 #define RT_EDITOR_RECOIL_WEAPONS 11
@@ -720,6 +730,72 @@ static RgBool32 RGCONV RT_EditorCvarGet( void *userdata, const char *name, float
 	return 1;
 }
 
+static const char *RT_EditorRenderDefault( const char *name )
+{
+	uint32_t i;
+	for( i = 0; i < ARRAYSIZE( rt_editor_render_cvars ); i++ )
+		if( !Q_strcmp( rt_editor_render_cvars[i].pName, name ))
+			return rt_editor_render_defaults[i];
+	return NULL;
+}
+
+static RgBool32 RGCONV RT_EditorCvarGetString( void *userdata, const char *name, char *buffer, uint32_t size )
+{
+	cvar_t *cvar;
+	(void)userdata;
+	if( !name || !buffer || !size ) return 0;
+	cvar = gEngfuncs.pfnGetCvarPointer( name, 0 );
+	if( !cvar ) return 0;
+	Q_strncpy( buffer, cvar->string, size );
+	return 1;
+}
+
+// value NULL: reset to the default
+static RgBool32 RGCONV RT_EditorCvarSetString( void *userdata, const char *name, const char *value )
+{
+	(void)userdata;
+	if( !name || !gEngfuncs.pfnGetCvarPointer( name, 0 )) return 0;
+	if( !value ) value = RT_EditorRenderDefault( name );
+	if( !value ) return 0;
+	gEngfuncs.Cvar_Set( name, value );
+	return 1;
+}
+
+static void RGCONV RT_EditorCommand( void *userdata, const char *command )
+{
+	(void)userdata;
+	if( !command ) return;
+	gEngfuncs.Cbuf_AddText( command );
+	gEngfuncs.Cbuf_AddText( "\n" );
+}
+
+static uint32_t RGCONV RT_EditorListLookPresets( void *userdata, char *buffer, uint32_t size )
+{
+	search_t *t;
+	uint32_t used = 0;
+	int i;
+	(void)userdata;
+	if( !buffer || !size ) return 0;
+	buffer[0] = 0;
+	t = gEngfuncs.fsapi->Search( "looks/*.cfg", true, true );
+	if( !t ) return 0;
+	for( i = 0; i < t->numfilenames; i++ )
+	{
+		const char *base = Q_strrchr( t->filenames[i], '/' );
+		size_t len;
+		base = base ? base + 1 : t->filenames[i];
+		len = Q_strlen( base );
+		if( len > 4 ) len -= 4; // ".cfg"
+		if( used + len + 2 > size ) break;
+		memcpy( buffer + used, base, len );
+		used += len;
+		buffer[used++] = '\n';
+		buffer[used] = 0;
+	}
+	Mem_Free( t );
+	return used;
+}
+
 static RgBool32 RGCONV RT_EditorCvarSet( void *userdata, const char *name, float value )
 {
 	(void)userdata;
@@ -736,7 +812,15 @@ static void RGCONV RT_EditorCvarCommit( void *userdata )
 	for( i = 0; i < rt_editor_cvar_count; i++ )
 	{
 		const char *name = rt_editor_cvars[i].pName;
-		if( !name || !gEngfuncs.pfnGetCvarPointer( name, 0 )) continue;
+		cvar_t *cvar = name ? gEngfuncs.pfnGetCvarPointer( name, 0 ) : NULL;
+		if( !cvar ) continue;
+		// renderer cvars come first; export only the ones tuned away from their default
+		if( i < ARRAYSIZE( rt_editor_render_cvars ))
+		{
+			const char *def = rt_editor_render_defaults[i];
+			if( !Q_strcmp( cvar->string, def )) continue;
+			if( rt_editor_render_cvars[i].type != RG_EDITOR_CVAR_VEC3 && Q_atof( cvar->string ) == Q_atof( def )) continue;
+		}
 		gEngfuncs.Cbuf_AddText( va( "_cvar_editor_track \"%s\"\n", name ));
 	}
 	gEngfuncs.Cbuf_AddText( "_cvar_editor_commit\n" );
@@ -798,8 +882,15 @@ static void RT_EditorBuildCvarList( void )
 		{ 0.80f, .04f, -.18f, .20f, .080f, 6.0f, 4.0f },
 	};
 	uint32_t i;
-	rt_editor_cvar_count = ARRAYSIZE( rt_editor_base_cvars );
-	memcpy( rt_editor_cvars, rt_editor_base_cvars, sizeof( rt_editor_base_cvars ));
+	rt_editor_cvar_count = 0;
+	for( i = 0; i < ARRAYSIZE( rt_editor_render_cvars ); i++ )
+	{
+		rt_editor_cvars[rt_editor_cvar_count] = rt_editor_render_cvars[i];
+		rt_editor_cvars[rt_editor_cvar_count].defaultValue = Q_atof( rt_editor_render_defaults[i] );
+		rt_editor_cvar_count++;
+	}
+	memcpy( rt_editor_cvars + rt_editor_cvar_count, rt_editor_base_cvars, sizeof( rt_editor_base_cvars ));
+	rt_editor_cvar_count += ARRAYSIZE( rt_editor_base_cvars );
 
 	for( i = 0; i < RT_EDITOR_SPREAD_WEAPONS; i++ )
 	{
@@ -940,12 +1031,10 @@ static qboolean RT_EditorHandleInputImpl( const ref_editor_event_t *event )
 
 static void RT_EditorToggleMode( RgEditorMode requestedMode )
 {
+	// one developer mode: F10 (map) and F9 (opens on Game tuning) both close it
 	ref_editor_status_t status;
-	const RgEditorMode currentMode =
-		rt_editor_mode && rt_editor_mode->value >= 1.5f
-			? RG_EDITOR_MODE_CVARS : RG_EDITOR_MODE_MAP;
 	RT_EditorGetStatusImpl( &status );
-	if( status.active && currentMode == requestedMode )
+	if( status.active )
 	{
 		RT_EditorSetEnabledImpl( false );
 		return;
@@ -988,8 +1077,8 @@ void RT_EditorInit( void )
 	rt_editor_map_serial = gEngfuncs.Cvar_Get( "rt_editor_map_serial", "0", FCVAR_SPONLY|FCVAR_UNLOGGED, "RT live editor map generation" );
 	rt_editor_mode = gEngfuncs.Cvar_Get( "rt_editor_mode", "1", FCVAR_SPONLY|FCVAR_UNLOGGED, "Active developer editor mode: 1 map, 2 cvars" );
 	gEngfuncs.Cvar_Get( "rt_editor_speed", "500", FCVAR_ARCHIVE, "RT editor noclip speed in game units per second" );
-	gEngfuncs.Cmd_AddCommand( "rt_editor_toggle", RT_EditorToggle_f, "Toggle the developer RT live editor" );
-	gEngfuncs.Cmd_AddCommand( "rt_cvar_editor_toggle", RT_CvarEditorToggle_f, "Toggle the developer Cvar Editor" );
+	gEngfuncs.Cmd_AddCommand( "rt_editor_toggle", RT_EditorToggle_f, "Toggle developer mode (F10)" );
+	gEngfuncs.Cmd_AddCommand( "rt_cvar_editor_toggle", RT_CvarEditorToggle_f, "Toggle developer mode, opening the Game tuning window (F9)" );
 	gEngfuncs.Cmd_AddCommand( "rt_cvar_editor_export", RT_CvarEditorExport_f, "Export every Cvar Editor value to release content" );
 	gEngfuncs.Cmd_AddCommand( "rt_editor_retry_save", RT_EditorRetrySave_f, "Retry pending RT editor saves" );
 
@@ -999,6 +1088,10 @@ void RT_EditorInit( void )
 	cvarHost.pfnGetValue = RT_EditorCvarGet;
 	cvarHost.pfnSetValue = RT_EditorCvarSet;
 	cvarHost.pfnCommit = RT_EditorCvarCommit;
+	cvarHost.pfnGetString = RT_EditorCvarGetString;
+	cvarHost.pfnSetString = RT_EditorCvarSetString;
+	cvarHost.pfnCommand = RT_EditorCommand;
+	cvarHost.pfnListLookPresets = RT_EditorListLookPresets;
 	if( rg_instance )
 		rgEditorSetCvarHost( rg_instance, &cvarHost );
 }
