@@ -462,6 +462,10 @@ struct ShDecalInstance
     uint32_t textureOcclusionRoughnessMetallic;
     uint32_t textureNormal;
     uint32_t textureEmissive;
+    uint32_t colorOverride;
+    uint32_t _pad0;
+    uint32_t _pad1;
+    uint32_t _pad2;
 };
 
 struct ShPortalInstance

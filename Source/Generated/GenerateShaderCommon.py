@@ -800,6 +800,10 @@ DECAL_INSTANCE_STRUCT = [
     (TYPE_UINT32,       1,      "textureOcclusionRoughnessMetallic",    1),
     (TYPE_UINT32,       1,      "textureNormal",                        1),
     (TYPE_UINT32,       1,      "textureEmissive",                      1),
+    (TYPE_UINT32,       1,      "colorOverride",                        1),
+    (TYPE_UINT32,       1,      "_pad0",                                1),
+    (TYPE_UINT32,       1,      "_pad1",                                1),
+    (TYPE_UINT32,       1,      "_pad2",                                1),
 ]
 
 PORTAL_INSTANCE_STRUCT = [

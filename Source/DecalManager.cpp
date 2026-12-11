@@ -130,6 +130,7 @@ void RTGL1::DecalManager::Upload( uint32_t                                 frame
             mat.indices[ TEXTURE_OCCLUSION_ROUGHNESS_METALLIC_INDEX ],
         .textureNormal   = mat.indices[ TEXTURE_NORMAL_INDEX ],
         .textureEmissive = mat.indices[ TEXTURE_EMISSIVE_INDEX ],
+        .colorOverride   = uploadInfo.colorOverride,
     };
     Matrix::ToMat4Transposed( instance.transform, uploadInfo.transform );
 

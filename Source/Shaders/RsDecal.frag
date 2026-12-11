@@ -54,6 +54,15 @@ void main()
 
     {
         out_albedo = getTextureSample( decal.textureAlbedoAlpha, texCoord );
+
+        // recolored decal: the target color on average, the texture's own detail on top
+        if( decal.colorOverride != 0 && decal.textureAlbedoAlpha != MATERIAL_NO_TEXTURE )
+        {
+            const vec3  lumW   = vec3( 0.2126, 0.7152, 0.0722 );
+            const vec3  avg    = getTextureSampleLod( decal.textureAlbedoAlpha, vec2( 0.5 ), 20.0 ).rgb;
+            const float detail = dot( out_albedo.rgb, lumW ) / max( dot( avg, lumW ), 0.01 );
+            out_albedo.rgb     = clamp( unpackUintColor( decal.colorOverride ).rgb * detail, vec3( 0 ), vec3( 1 ) );
+        }
     }
 
     if( decal.textureNormal != MATERIAL_NO_TEXTURE )

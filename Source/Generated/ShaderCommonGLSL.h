@@ -457,6 +457,10 @@ struct ShDecalInstance
     uint textureOcclusionRoughnessMetallic;
     uint textureNormal;
     uint textureEmissive;
+    uint colorOverride;
+    uint _pad0;
+    uint _pad1;
+    uint _pad2;
 };
 
 struct ShPortalInstance
