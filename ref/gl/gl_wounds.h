@@ -35,5 +35,7 @@ const char *R_WoundsTextureName( void );
 float R_WoundsTessEdge( void );
 qboolean R_WoundsDebug( void );
 float R_WoundsTile( void );
+float R_WoundsDepth( void );
+float R_WoundsBrightness( void );
 
 #endif

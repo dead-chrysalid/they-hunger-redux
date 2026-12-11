@@ -2449,13 +2449,60 @@ static void R_StudioWoundMid( const woundvert_t *a, const woundvert_t *b, woundv
 	out->w = R_StudioWoundAmount( out->p );
 }
 
+// how deep the surface sinks for a damage amount: nothing at the stained edge, full in the hole
+static float R_StudioWoundSink( float w )
+{
+	const float t = bound( 0.0f, ( w - 0.12f ) / 0.7f, 1.0f );
+	return t * t * ( 3.0f - 2.0f * t );
+}
+
+// the damage gradient (points to the wound centers); zero where the damage is saturated
+static void R_StudioWoundGradient( const vec3_t p, vec3_t grad )
+{
+	float sum = 0.0f;
+	int i;
+	VectorClear( grad );
+	for( i = 0; i < g_studio.numwounds; i++ )
+	{
+		const wound_sphere_t *s = &g_studio.wounds[i];
+		vec3_t d;
+		float dist;
+		VectorSubtract( s->center, p, d );
+		dist = VectorLength( d );
+		if( dist >= s->radius || dist < 1e-4f )
+			continue;
+		sum += s->strength * ( 1.0f - dist / s->radius );
+		VectorMA( grad, s->strength / ( s->radius * dist ), d, grad );
+	}
+	if( sum >= 1.0f )
+		VectorClear( grad );
+}
+
+// the wound is a real crater: the surface sinks along its normal and the normals tilt into
+// the hole, so it shades and casts shadow even where the flesh color can't be seen
 static void R_StudioWoundEmit( const woundvert_t *v, float tile )
 {
+	const float depth = R_WoundsDepth();
+	vec3_t p, n;
+	VectorCopy( v->p, p );
+	VectorCopy( v->n, n );
+	if( depth > 0.0f && v->w > 0.0f )
+	{
+		const float e = 0.02f;
+		const float sink = R_StudioWoundSink( v->w );
+		const float slope = ( R_StudioWoundSink( v->w + e ) - R_StudioWoundSink( v->w - e )) / ( 2.0f * e );
+		vec3_t grad;
+		R_StudioWoundGradient( v->p, grad );
+		VectorMA( grad, -DotProduct( grad, v->n ), v->n, grad );
+		VectorMA( p, -depth * sink, v->n, p );
+		VectorMA( n, depth * slope, grad, n );
+		VectorNormalize( n );
+	}
 	pglColor4f( v->c[0], v->c[1], v->c[2], v->w );
-	pglNormal3fv( v->n );
+	pglNormal3fv( n );
 	pglTexCoord2f( v->u, v->v );
 	RT_ImScratchTexCoordLayer1( v->u * tile, v->v * tile );
-	pglVertex3fv( v->p );
+	pglVertex3fv( p );
 }
 
 static void R_StudioWoundTriangle( const woundvert_t *a, const woundvert_t *b, const woundvert_t *c,

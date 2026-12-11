@@ -85,6 +85,8 @@ static cvar_t *r_flinch;
 static cvar_t *r_flinch_scale;
 static cvar_t *r_flinch_time;
 static cvar_t *r_wound_debug;
+static cvar_t *r_wound_depth;
+static cvar_t *r_wound_bright;
 
 static wound_record_t *R_WoundsFind( int entity )
 {
@@ -194,9 +196,9 @@ static void R_WoundsImpact_f( void )
 		p->radius *= Q_max( 0.1f, r_wound_size->value );
 	}
 
-	degrees = bound( 4.0f, damage * 0.35f, 16.0f );
+	degrees = bound( 10.0f, damage * 0.9f, 35.0f );
 	if( kind == IMPACT_CLUB || kind == IMPACT_BLAST )
-		degrees *= 1.4f;
+		degrees *= 1.3f;
 	degrees *= Q_max( 0.0f, r_flinch_scale->value );
 	if( r_flinch->value > 0.0f && degrees > 0.01f )
 	{
@@ -230,8 +232,10 @@ void R_WoundsInit( void )
 	r_wound_tile = gEngfuncs.Cvar_Get( "r_wound_tile", "3", FCVAR_ARCHIVE, "Flesh texture repeats per skin texture" );
 	r_flinch = gEngfuncs.Cvar_Get( "r_flinch", "1", FCVAR_ARCHIVE, "Hits kick the bones of monsters" );
 	r_flinch_scale = gEngfuncs.Cvar_Get( "r_flinch_scale", "1", FCVAR_ARCHIVE, "Flinch strength multiplier" );
-	r_flinch_time = gEngfuncs.Cvar_Get( "r_flinch_time", "0.07", FCVAR_ARCHIVE, "Seconds from a hit to the flinch peak" );
+	r_flinch_time = gEngfuncs.Cvar_Get( "r_flinch_time", "0.1", FCVAR_ARCHIVE, "Seconds from a hit to the flinch peak" );
 	r_wound_debug = gEngfuncs.Cvar_Get( "r_wound_debug", "0", 0, "Log impacts, placed wounds and flinches" );
+	r_wound_depth = gEngfuncs.Cvar_Get( "r_wound_depth", "1.6", FCVAR_ARCHIVE, "How deep a wound sinks into the model, units" );
+	r_wound_bright = gEngfuncs.Cvar_Get( "r_wound_bright", "1", FCVAR_ARCHIVE, "Flesh brightness" );
 	gEngfuncs.Cmd_AddCommand( "r_impact", R_WoundsImpact_f, "Hit a studio model: wound and flinch" );
 	s_registered = true;
 }
@@ -269,6 +273,16 @@ qboolean R_WoundsDebug( void )
 float R_WoundsTessEdge( void )
 {
 	return Q_max( 0.5f, r_wound_tess->value );
+}
+
+float R_WoundsDepth( void )
+{
+	return Q_max( 0.0f, r_wound_depth->value );
+}
+
+float R_WoundsBrightness( void )
+{
+	return bound( 0.0f, r_wound_bright->value, 2.0f );
 }
 
 float R_WoundsTile( void )
@@ -356,7 +370,7 @@ static int R_WoundsNearestBone( studiohdr_t *header, const matrix3x4 *pose, cons
 
 void R_WoundsFlinch( cl_entity_t *e, studiohdr_t *header, matrix3x4 *pose )
 {
-	static const float chainWeight[3] = { 1.0f, 0.55f, 0.3f };
+	static const float chainWeight[3] = { 1.0f, 0.7f, 0.45f };
 	const mstudiobone_t *bones;
 	wound_record_t *r;
 	float tau;
@@ -386,7 +400,12 @@ void R_WoundsFlinch( cl_entity_t *e, studiohdr_t *header, matrix3x4 *pose )
 			continue;
 		}
 		if( f->bone < 0 || f->bone >= header->numbones )
+		{
 			f->bone = R_WoundsNearestBone( header, pose, f->pos );
+			if( r_wound_debug->value )
+				gEngfuncs.Con_Printf( "flinch: entity %d bone %d (%s) %.0f degrees\n", e->index, f->bone,
+					f->bone >= 0 ? bones[f->bone].name : "-", f->degrees );
+		}
 		if( f->bone < 0 )
 		{
 			f->active = false;
@@ -400,6 +419,25 @@ void R_WoundsFlinch( cl_entity_t *e, studiohdr_t *header, matrix3x4 *pose )
 		// the hit bone turns about its joint, its parents follow less; the root stays
 		for( bone = f->bone; bone >= 0 && count < 3 && bones[bone].parent >= 0; bone = bones[bone].parent )
 			chain[count++] = bone;
+
+		// the whole upper body leans with every hit: the bone just below the root on the way
+		// to the hit turns too (a spine for torso and limb hits), unless it is in the chain already
+		{
+			int body = f->bone, guard = 0;
+			while( body >= 0 && bones[body].parent >= 0 && bones[bones[body].parent].parent >= 0 && guard++ < MAXSTUDIOBONES )
+				body = bones[body].parent;
+			if( body >= 0 && bones[body].parent >= 0 && ( count == 0 || chain[count - 1] != body ) &&
+				!( count > 1 && chain[count - 2] == body ))
+			{
+				vec3_t lever, axis;
+				lever[0] = f->pos[0] - pose[body][0][3];
+				lever[1] = f->pos[1] - pose[body][1][3];
+				lever[2] = f->pos[2] - pose[body][2][3];
+				CrossProduct( lever, f->dir, axis );
+				if( VectorNormalizeLength( axis ) > 0.01f )
+					R_WoundsRotateSubtree( header, pose, body, axis, amount * 0.3f );
+			}
+		}
 
 		// parents first: their turn moves the joints further down
 		for( k = count - 1; k >= 0; k-- )

@@ -2931,7 +2931,12 @@ static void TryBeginBatch( RgUtilImScratchTopology glbegin_topology )
 			wound.layer1.pTexCoord = NULL; // filled from the scratch layer 1 coordinates
 			wound.layer1.pTextureName = R_WoundsTextureName();
 			wound.layer1.blend = RG_TEXTURE_LAYER_BLEND_TYPE_ALPHA;
-			wound.layer1.color = rgUtilPackColorByte4D( 255, 255, 255, 255 );
+			{
+				// layer color multiplies the flesh: its brightness setting (above 1 is not possible here,
+				// the shader doubles it)
+				const byte b = (byte)bound( 0, (int)( R_WoundsBrightness() * 127.5f ), 255 );
+				wound.layer1.color = rgUtilPackColorByte4D( b, b, b, 255 );
+			}
 			prim.pEditorInfo = &wound;
 			prim.flags |= RG_MESH_PRIMITIVE_WOUND_LAYER1;
 		}
