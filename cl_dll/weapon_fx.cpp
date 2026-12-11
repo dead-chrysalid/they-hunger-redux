@@ -1,5 +1,6 @@
 // They Hunger Redux weapon effects, see weapon_fx.h.
 
+#include <chrono>
 #include "hud.h"
 #include "cl_util.h"
 #include "const.h"
@@ -697,7 +698,35 @@ void WeaponFx_Impact( int entity, const float *point, const float *dir, int dama
 			120.0f, 260.0f, 1.2f, 2.0f, bloodColor );
 }
 
+static void WeaponFx_DrawInner( void );
+// cl_fx_profile 1: particle CPU time and count, printed every 2 seconds
 void WeaponFx_Draw( void )
+{
+	static cvar_t *profile;
+	static double total, peak, next;
+	static int frames, live;
+	if( !profile )
+		profile = CVAR_CREATE( "cl_fx_profile", "0", 0 );
+	if( !profile->value )
+	{
+		WeaponFx_DrawInner();
+		return;
+	}
+	const auto start = std::chrono::steady_clock::now();
+	WeaponFx_DrawInner();
+	const double ms = std::chrono::duration< double, std::milli >( std::chrono::steady_clock::now() - start ).count();
+	total += ms; peak = Q_max( peak, ms ); frames++;
+	for( int i = 0; i < MAX_FX; ++i )
+		if( g_Fx[i].active ) live++;
+	const double now = gEngfuncs.GetClientTime();
+	if( now >= next && frames > 0 )
+	{
+		gEngfuncs.Con_Printf( "fx profile, %d frames: avg %.2f ms, peak %.2f ms, %d particles\n", frames, total / frames, peak, live / frames );
+		total = peak = 0.0; frames = live = 0; next = now + 2.0;
+	}
+}
+
+static void WeaponFx_DrawInner( void )
 {
 	const float now = FxTime();
 	float dt = g_flLastFrameTime < 0.0f ? 0.0f : now - g_flLastFrameTime;
