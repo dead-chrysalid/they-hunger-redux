@@ -995,6 +995,16 @@ void DrawSingleDecal( decal_t *pDecal, msurface_t *fa )
         } },
         .pTextureName = rt_state.curTexture2DName,
     };
+    // red blood decals take the color of the blood particles (weapon_fx.cpp), so wall and
+    // floor blood, hand prints and fresh droplets all read as the same blood
+    if( info.pTextureName && Q_stristr( info.pTextureName, "blood" ) && !Q_stristr( info.pTextureName, "yblood" ) )
+    {
+        static cvar_t *r_blood_decal_tint;
+        if( !r_blood_decal_tint )
+            r_blood_decal_tint = gEngfuncs.Cvar_Get( "r_blood_decal_tint", "1", FCVAR_ARCHIVE, "Recolor red blood decals to match the blood particles" );
+        if( r_blood_decal_tint->value )
+            info.colorOverride = rgUtilPackColorByte4D( 115, 8, 6, 255 );
+    }
     RgResult r = rgUploadDecal( rg_instance, &info );
     RG_CHECK( r );
 #endif

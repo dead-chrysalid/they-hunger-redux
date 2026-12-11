@@ -83,6 +83,9 @@ static cvar_t *r_wound_tess;
 static cvar_t *r_wound_tile;
 static cvar_t *r_flinch;
 static cvar_t *r_flinch_scale;
+static cvar_t *r_flinch_min;
+static cvar_t *r_flinch_max;
+static cvar_t *r_flinch_body;
 static cvar_t *r_flinch_time;
 static cvar_t *r_wound_debug;
 static cvar_t *r_wound_depth;
@@ -182,7 +185,7 @@ static void R_WoundsImpact_f( void )
 		p->bone = -1;
 
 		// bigger rounds tear bigger holes; blunt hits mostly bruise and bleed
-		p->radius = bound( 2.0f, 2.0f + damage * 0.055f, 6.0f );
+		p->radius = bound( 3.0f, 2.6f + damage * 0.05f, 6.5f );
 		p->strength = 1.0f;
 		if( kind == IMPACT_SLASH )
 			p->radius *= 1.2f;
@@ -196,9 +199,12 @@ static void R_WoundsImpact_f( void )
 		p->radius *= Q_max( 0.1f, r_wound_size->value );
 	}
 
-	degrees = bound( 10.0f, damage * 0.9f, 35.0f );
+	// light hits (handguns 7-15 damage, melee) still get most of the kick; damage only adds on top
+	degrees = bound( r_flinch_min->value, r_flinch_min->value + damage * 0.35f, Q_max( r_flinch_min->value, r_flinch_max->value ));
 	if( kind == IMPACT_CLUB || kind == IMPACT_BLAST )
 		degrees *= 1.3f;
+	else if( kind == IMPACT_SLASH )
+		degrees *= 1.15f;
 	degrees *= Q_max( 0.0f, r_flinch_scale->value );
 	if( r_flinch->value > 0.0f && degrees > 0.01f )
 	{
@@ -232,6 +238,9 @@ void R_WoundsInit( void )
 	r_wound_tile = gEngfuncs.Cvar_Get( "r_wound_tile", "3", FCVAR_ARCHIVE, "Flesh texture repeats per skin texture" );
 	r_flinch = gEngfuncs.Cvar_Get( "r_flinch", "1", FCVAR_ARCHIVE, "Hits kick the bones of monsters" );
 	r_flinch_scale = gEngfuncs.Cvar_Get( "r_flinch_scale", "1", FCVAR_ARCHIVE, "Flinch strength multiplier" );
+	r_flinch_min = gEngfuncs.Cvar_Get( "r_flinch_min", "22", FCVAR_ARCHIVE, "Flinch of the lightest hit, degrees" );
+	r_flinch_max = gEngfuncs.Cvar_Get( "r_flinch_max", "40", FCVAR_ARCHIVE, "Flinch of the heaviest hit, degrees" );
+	r_flinch_body = gEngfuncs.Cvar_Get( "r_flinch_body", "0.6", FCVAR_ARCHIVE, "How much the whole upper body leans with a hit" );
 	r_flinch_time = gEngfuncs.Cvar_Get( "r_flinch_time", "0.1", FCVAR_ARCHIVE, "Seconds from a hit to the flinch peak" );
 	r_wound_debug = gEngfuncs.Cvar_Get( "r_wound_debug", "0", 0, "Log impacts, placed wounds and flinches" );
 	r_wound_depth = gEngfuncs.Cvar_Get( "r_wound_depth", "1.6", FCVAR_ARCHIVE, "How deep a wound sinks into the model, units" );
@@ -435,7 +444,7 @@ void R_WoundsFlinch( cl_entity_t *e, studiohdr_t *header, matrix3x4 *pose )
 				lever[2] = f->pos[2] - pose[body][2][3];
 				CrossProduct( lever, f->dir, axis );
 				if( VectorNormalizeLength( axis ) > 0.01f )
-					R_WoundsRotateSubtree( header, pose, body, axis, amount * 0.3f );
+					R_WoundsRotateSubtree( header, pose, body, axis, amount * Q_max( 0.0f, r_flinch_body->value ));
 			}
 		}
 
