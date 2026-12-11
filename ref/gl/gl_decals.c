@@ -1007,6 +1007,15 @@ void DrawSingleDecal( decal_t *pDecal, msurface_t *fa )
         if( r_blood_decal_tint->value )
             info.colorOverride = rgUtilPackColorByte4D( 115, 8, 6, 255 );
     }
+    // all blood (red and alien) is a liquid film
+    if( info.pTextureName && ( Q_stristr( info.pTextureName, "blood" ) || Q_stristr( info.pTextureName, "{foot_" ) ||
+        Q_stristr( info.pTextureName, "{hand1" )))
+    {
+        static cvar_t *r_blood_decal_wet;
+        if( !r_blood_decal_wet )
+            r_blood_decal_wet = gEngfuncs.Cvar_Get( "r_blood_decal_wet", "0.85", FCVAR_ARCHIVE, "How wet and glossy blood decals look" );
+        info.wetness = r_blood_decal_wet->value;
+    }
     RgResult r = rgUploadDecal( rg_instance, &info );
     RG_CHECK( r );
 #endif

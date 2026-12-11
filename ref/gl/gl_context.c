@@ -469,6 +469,8 @@ static const RgEditorCvarDescriptor rt_editor_base_cvars[] =
 	CVAR_FLOAT( "cl_fx_blood_mist", "Blood mist opacity", "Impacts / Blood", 0.7f, 0.0f, 1.0f, 0.01f, "%.2f" ),
 	CVAR_FLOAT( "cl_fx_blood_splat_life", "Landed droplet life", "Impacts / Blood", 6.0f, 0.0f, 60.0f, 0.5f, "%.1f s" ),
 	CVAR_FLOAT( "cl_fx_blood_glow", "Blood visibility in the dark", "Impacts / Blood", 0.25f, 0.0f, 1.0f, 0.01f, "%.2f" ),
+	CVAR_FLOAT( "r_blood_decal_wet", "Blood decal wetness", "Impacts / Blood", 0.85f, 0.0f, 1.0f, 0.01f, "%.2f" ),
+	CVAR_BOOL( "r_blood_decal_tint", "Recolor blood decals", "Impacts / Blood", 1.0f ),
 	CVAR_BOOL( "hud_save_zombie_enabled", "Enabled", "Save Zombie", 1.0f ),
 	CVAR_INT( "hud_save_zombie_right", "Right offset", "Save Zombie", 16, 0, 1024 ),
 	CVAR_INT( "hud_save_zombie_bottom", "Bottom offset", "Save Zombie", 16, 0, 1024 ),
