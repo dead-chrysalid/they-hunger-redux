@@ -689,11 +689,26 @@ void R_ProfFrame( void )
 	prof_next = now + 2.0;
 	if( prof_frames > 0 )
 	{
-		gEngfuncs.Con_Printf( "cpu profile, %d frames (avg / peak ms):\n", prof_frames );
+		// also appended to <game>/cpu_profile.log, so a session needs no -log to be read back
+		FILE *f = fopen( "HungerRedux/cpu_profile.log", "a" ); // relative to the runtime root (the launchers cd there)
+		char line[160];
+		Q_snprintf( line, sizeof( line ), "cpu profile, %d frames (avg / peak ms), map %s, time %.0f s:\n",
+			prof_frames, WORLDMODEL ? WORLDMODEL->name : "", gpGlobals->time );
+		gEngfuncs.Con_Printf( "%s", line );
+		if( f ) fputs( line, f );
 		for( i = 0; i < PROF_SECTIONS; i++ )
-			gEngfuncs.Con_Printf( "  %-16s %7.2f / %7.2f\n", prof_names[i], prof_time[i] * 1000.0 / prof_frames, prof_peak[i] * 1000.0 );
+		{
+			Q_snprintf( line, sizeof( line ), "  %-16s %7.2f / %7.2f\n", prof_names[i], prof_time[i] * 1000.0 / prof_frames, prof_peak[i] * 1000.0 );
+			gEngfuncs.Con_Printf( "%s", line );
+			if( f ) fputs( line, f );
+		}
 		for( i = 0; i < PROFC_COUNTERS; i++ )
-			gEngfuncs.Con_Printf( "  %-16s %9.0f per frame\n", prof_counter_names[i], prof_count[i] / prof_frames );
+		{
+			Q_snprintf( line, sizeof( line ), "  %-16s %9.0f per frame\n", prof_counter_names[i], prof_count[i] / prof_frames );
+			gEngfuncs.Con_Printf( "%s", line );
+			if( f ) fputs( line, f );
+		}
+		if( f ) fclose( f );
 	}
 	memset( prof_time, 0, sizeof( prof_time ));
 	memset( prof_peak, 0, sizeof( prof_peak ));
