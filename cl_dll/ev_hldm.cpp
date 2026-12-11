@@ -512,6 +512,22 @@ int EV_RosterTrail( const char *name, int size, void *buffer )
 	return 1;
 }
 
+// a hit on a bleeding monster: blood spray here, the wound and the flinch in the renderer
+int EV_ImpactHit( const char *name, int size, void *buffer )
+{
+	if( !buffer || size != 14 ) return 1;
+	BEGIN_READ( buffer, size );
+	const int entity = READ_SHORT();
+	vec3_t point, dir;
+	for( int i = 0; i < 3; ++i ) point[i] = READ_COORD();
+	for( int i = 0; i < 3; ++i ) dir[i] = READ_CHAR() / 127.0f;
+	const int damage = READ_BYTE();
+	const int kind = READ_BYTE();
+	const int blood = READ_BYTE();
+	WeaponFx_Impact( entity, point, dir, damage, kind, blood );
+	return 1;
+}
+
 int EV_RosterRecoil( const char *name, int size, void *buffer )
 {
 	if( !buffer || size != 5 ) return 1;

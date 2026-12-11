@@ -216,6 +216,7 @@ int gmsgTeslaShot = 0;
 int gmsgRosterRecoil = 0;
 int gmsgWeaponAbility = 0;
 int gmsgGuideUnlock = 0;
+int gmsgImpactHit = 0;
 
 void SendPickupFx( CBasePlayer *pPlayer, PickupFxCategory category )
 {
@@ -410,6 +411,7 @@ void LinkUserMessages( void )
 	gmsgRosterRecoil = REG_USER_MSG( "RosterRecoil", 5 ); // weapon id + shared random seed
 	gmsgWeaponAbility = REG_USER_MSG( "WpnAbility", 2 ); // ability kind + active state
 	gmsgGuideUnlock = REG_USER_MSG( "GuideUnlock", 2 ); // guide kind + entry index
+	gmsgImpactHit = REG_USER_MSG( "ImpactHit", 14 ); // entity, point, direction, damage, kind, blood color
 
 	gmsgStatusText = REG_USER_MSG( "StatusText", -1 );
 	gmsgStatusValue = REG_USER_MSG( "StatusValue", 3 );

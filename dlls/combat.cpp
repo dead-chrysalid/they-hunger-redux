@@ -41,6 +41,38 @@ extern DLL_GLOBAL int			g_iSkillLevel;
 extern int gmsgHitMarker;
 extern int gmsgRosterTrail;
 extern int gmsgTeslaShot;
+extern int gmsgImpactHit;
+
+// Hit on a bleeding monster or corpse: the client sprays blood, opens a wound on the
+// model and kicks its bones (weapon_fx.cpp, gl_wounds.c). Replaces the classic
+// blood sprite; floor and wall blood still comes from TraceBleed.
+enum { IMPACT_KIND_BULLET, IMPACT_KIND_SLASH, IMPACT_KIND_CLUB, IMPACT_KIND_BLAST };
+
+static BOOL SendImpactHit( CBaseEntity *victim, const Vector &point, const Vector &direction, float damage, int bitsDamageType )
+{
+	const int blood = victim ? victim->BloodColor() : DONT_BLEED;
+	if( !gmsgImpactHit || blood == DONT_BLEED || damage <= 0.0f )
+		return FALSE;
+	int kind = IMPACT_KIND_BULLET;
+	if( bitsDamageType & DMG_BLAST )
+		kind = IMPACT_KIND_BLAST;
+	else if( bitsDamageType & DMG_CLUB )
+		kind = IMPACT_KIND_CLUB;
+	else if( bitsDamageType & DMG_SLASH )
+		kind = IMPACT_KIND_SLASH;
+	const Vector dir = direction.Normalize();
+	MESSAGE_BEGIN( MSG_PVS, gmsgImpactHit, point );
+		WRITE_SHORT( victim->entindex() );
+		WRITE_COORD( point.x ); WRITE_COORD( point.y ); WRITE_COORD( point.z );
+		WRITE_CHAR( (int)( dir.x * 127.0f ));
+		WRITE_CHAR( (int)( dir.y * 127.0f ));
+		WRITE_CHAR( (int)( dir.z * 127.0f ));
+		WRITE_BYTE( (int)Q_min( 255.0f, damage ));
+		WRITE_BYTE( kind );
+		WRITE_BYTE( blood & 0xFF );
+	MESSAGE_END();
+	return TRUE;
+}
 
 extern Vector VecBModelOrigin( entvars_t *pevBModel );
 extern entvars_t *g_pevLastInflictor;
@@ -1496,7 +1528,8 @@ void CBaseMonster::TraceAttack( entvars_t *pevAttacker, float flDamage, Vector v
         snprintf(command,sizeof(command),"ragdoll_impulse %d %.3f %.3f %.3f %.3f %.3f %.3f\n",
             entindex(),ptr->vecEndPos.x,ptr->vecEndPos.y,ptr->vecEndPos.z,kick.x,kick.y,kick.z);
         SERVER_COMMAND(command);
-        if (BloodColor()!=DONT_BLEED) SpawnBlood(ptr->vecEndPos,BloodColor(),Q_min(flDamage,30.0f));
+        if (!SendImpactHit(this,ptr->vecEndPos,vecDir,flDamage,bitsDamageType) && BloodColor()!=DONT_BLEED)
+            SpawnBlood(ptr->vecEndPos,BloodColor(),Q_min(flDamage,30.0f));
         return;
     }
 	if( pev->takedamage )
@@ -1540,7 +1573,8 @@ void CBaseMonster::TraceAttack( entvars_t *pevAttacker, float flDamage, Vector v
 		}
 
 
-		SpawnBlood( ptr->vecEndPos, BloodColor(), flDamage );// a little surface blood.
+		if( !SendImpactHit( this, ptr->vecEndPos, vecDir, flDamage, bitsDamageType ))
+			SpawnBlood( ptr->vecEndPos, BloodColor(), flDamage );// a little surface blood.
 		TraceBleed( flDamage, vecDir, ptr, bitsDamageType );
 		AddMultiDamage( pevAttacker, this, flDamage, bitsDamageType );
 	}

@@ -7,11 +7,14 @@
 #include "cl_entity.h"
 #include "triangleapi.h"
 #include "r_efx.h"
+#include "event_api.h"
+#include "pm_defs.h"
 #include "weapon_fx.h"
 
 #include <math.h>
 #include <string.h>
 #include <stdlib.h>
+#include <stdio.h>
 
 extern vec3_t v_origin, v_angles;
 extern "C" int CL_IsThirdPerson( void );
@@ -33,7 +36,10 @@ enum FxKind
 	FX_FLASH_SIDE,   // flame tongue along the barrel
 	FX_SMOKE,        // muzzle puff (lit, alpha blended)
 	FX_WISP,         // lingering barrel smoke
-	FX_TRACER
+	FX_TRACER,
+	FX_BLOOD_DROP,   // flying droplet (lit, alpha blended), a streak when fast
+	FX_BLOOD_MIST,   // fine spray around the hit
+	FX_BLOOD_SPLAT   // a droplet that landed, flat on the surface
 };
 
 struct FxParticle
@@ -51,6 +57,8 @@ struct FxParticle
 	int viewAttachment;     // >= 0: follows the rendered first-person muzzle
 	vec3_t end;             // tracer target
 	float speed;
+	float color[3];         // blood
+	float gravity;
 };
 
 struct PendingTracer
@@ -60,18 +68,20 @@ struct PendingTracer
 	vec3_t start, end;
 };
 
-const int MAX_FX = 384;
+const int MAX_FX = 768;
 const int MAX_PENDING = 16;
 FxParticle g_Fx[MAX_FX];
 PendingTracer g_Pending[MAX_PENDING];
 
-enum FxTexture { TEX_STAR0, TEX_STAR1, TEX_SIDE0, TEX_SIDE1, TEX_SMOKE0, TEX_SMOKE1, TEX_TRACER, TEX_GLOW, TEX_COUNT };
+enum FxTexture { TEX_STAR0, TEX_STAR1, TEX_SIDE0, TEX_SIDE1, TEX_SMOKE0, TEX_SMOKE1, TEX_TRACER, TEX_GLOW,
+	TEX_BLOOD_DROP, TEX_BLOOD_STREAK, TEX_COUNT };
 const char *const g_TexturePaths[TEX_COUNT] =
 {
 	"sprites/fx/flash_star0.png", "sprites/fx/flash_star1.png",
 	"sprites/fx/flash_side0.png", "sprites/fx/flash_side1.png",
 	"sprites/fx/smoke0.png", "sprites/fx/smoke1.png",
-	"sprites/fx/tracer.png", "sprites/fx/glow.png"
+	"sprites/fx/tracer.png", "sprites/fx/glow.png",
+	"sprites/fx/blood_drop.png", "sprites/fx/blood_streak.png"
 };
 HSPRITE g_Textures[TEX_COUNT];
 
@@ -89,6 +99,11 @@ cvar_t *cl_fx_tracer_length;
 cvar_t *cl_fx_tracer_width;
 cvar_t *cl_fx_tracer_brightness;
 cvar_t *cl_fx_tracer_skip;
+cvar_t *cl_fx_blood;            // droplet amount
+cvar_t *cl_fx_blood_size;
+cvar_t *cl_fx_blood_speed;
+cvar_t *cl_fx_blood_mist;       // mist opacity
+cvar_t *cl_fx_blood_splat_life; // seconds a landed droplet stays
 
 float g_flBarrelHeat;        // 0..1, builds up with shots and drives the wisps
 float g_flLastShotTime = -1.0f;
@@ -296,6 +311,108 @@ void FlushPendingTracers( float now, bool muzzleKnown, const float *muzzleRender
 	}
 }
 
+// --- blood ------------------------------------------------------------------------
+
+void RandomUnit( float *out )
+{
+	float len;
+	do
+	{
+		for( int i = 0; i < 3; ++i )
+			out[i] = FxRandom( -1.0f, 1.0f );
+		len = DotProduct( out, out );
+	} while( len > 1.0f || len < 0.01f );
+	len = sqrtf( len );
+	for( int i = 0; i < 3; ++i )
+		out[i] /= len;
+}
+
+void BloodTint( int bloodColor, float *rgb, float brighten )
+{
+	// palette indices: 247 red, 195 yellow (aliens)
+	if( bloodColor == 195 )
+	{
+		rgb[0] = 0.42f; rgb[1] = 0.40f; rgb[2] = 0.05f;
+	}
+	else
+	{
+		rgb[0] = 0.30f; rgb[1] = 0.014f; rgb[2] = 0.012f;
+	}
+	for( int i = 0; i < 3; ++i )
+		rgb[i] = Q_min( 1.0f, rgb[i] * brighten );
+}
+
+// a burst of droplets around `axis`: spread 0 is a jet, 1 is all around
+void SpawnDrops( const float *origin, const float *axis, float spread, float lift, int count,
+	float speedLo, float speedHi, float sizeLo, float sizeHi, int bloodColor )
+{
+	const float speedScale = Q_max( 0.05f, cl_fx_blood_speed->value );
+	const float sizeScale = Q_max( 0.05f, cl_fx_blood_size->value );
+	for( int k = 0; k < count; ++k )
+	{
+		FxParticle *p = Alloc( FX_BLOOD_DROP );
+		vec3_t r, d;
+		RandomUnit( r );
+		for( int i = 0; i < 3; ++i )
+			d[i] = axis[i] + r[i] * spread;
+		d[2] += lift;
+		const float len = Length( d );
+		if( len < 1e-3f )
+			continue;
+		const float speed = FxRandom( speedLo, speedHi ) * speedScale;
+		VectorCopy( origin, p->org );
+		for( int i = 0; i < 3; ++i )
+			p->vel[i] = d[i] / len * speed;
+		p->born = FxTime() - FxRandom( 0.0f, 0.015f );
+		p->life = FxRandom( 0.7f, 1.3f );
+		p->size0 = FxRandom( sizeLo, sizeHi ) * sizeScale;
+		p->gravity = 650.0f;
+		p->drag = FxRandom( 0.6f, 1.6f );
+		p->alpha = FxRandom( 0.85f, 1.0f );
+		p->texture = TEX_BLOOD_STREAK;
+		BloodTint( bloodColor, p->color, FxRandom( 0.8f, 1.25f ));
+	}
+}
+
+void SpawnMist( const float *origin, const float *vel, float size, float life, int bloodColor )
+{
+	const float alpha = Q_max( 0.0f, cl_fx_blood_mist->value );
+	if( alpha <= 0.0f )
+		return;
+	FxParticle *p = Alloc( FX_BLOOD_MIST );
+	VectorCopy( origin, p->org );
+	VectorCopy( vel, p->vel );
+	p->born = FxTime();
+	p->life = life * FxRandom( 0.8f, 1.2f );
+	p->size0 = size * FxRandom( 0.25f, 0.4f );
+	p->size1 = size * FxRandom( 0.9f, 1.3f );
+	p->rot = FxRandom( 0.0f, 360.0f );
+	p->rotVel = FxRandom( -60.0f, 60.0f );
+	p->drag = 6.0f;
+	p->rise = -12.0f;
+	p->alpha = alpha * FxRandom( 0.8f, 1.1f );
+	p->texture = TEX_SMOKE0 + gEngfuncs.pfnRandomLong( 0, 1 );
+	BloodTint( bloodColor, p->color, 1.5f );
+}
+
+void SpawnSplat( const pmtrace_t &tr, const FxParticle &drop )
+{
+	const float life = Q_max( 0.0f, cl_fx_blood_splat_life->value );
+	if( life <= 0.0f )
+		return;
+	FxParticle *p = Alloc( FX_BLOOD_SPLAT );
+	// just off the surface so it does not fight with it
+	VectorMA( tr.endpos, 0.15f, tr.plane.normal, p->org );
+	VectorCopy( tr.plane.normal, p->dir );
+	p->born = FxTime();
+	p->life = life * FxRandom( 0.7f, 1.2f );
+	p->size0 = drop.size0 * FxRandom( 1.2f, 2.2f );
+	p->rot = FxRandom( 0.0f, 360.0f );
+	p->alpha = drop.alpha;
+	p->texture = TEX_BLOOD_DROP;
+	VectorCopy( drop.color, p->color );
+}
+
 // --- drawing ----------------------------------------------------------------------
 
 struct model_s *TextureModel( int texture )
@@ -384,8 +501,37 @@ int CompareDepth( const void *a, const void *b )
 
 // --- API ----------------------------------------------------------------------------
 
+// fx_impact_test [damage] [kind]: a fake hit on whatever the crosshair is on, without
+// hurting it, to look at and tune the blood, wounds and flinch
+static void WeaponFx_ImpactTest_f( void )
+{
+	const int damage = gEngfuncs.Cmd_Argc() > 1 ? atoi( gEngfuncs.Cmd_Argv( 1 )) : 25;
+	const int kind = gEngfuncs.Cmd_Argc() > 2 ? atoi( gEngfuncs.Cmd_Argv( 2 )) : 0;
+	vec3_t forward, right, up, end;
+	AngleVectors( v_angles, forward, right, up );
+	VectorMA( v_origin, 2048.0f, forward, end );
+	pmtrace_t tr;
+	gEngfuncs.pEventAPI->EV_SetUpPlayerPrediction( false, true );
+	gEngfuncs.pEventAPI->EV_PushPMStates();
+	cl_entity_t *local = gEngfuncs.GetLocalPlayer();
+	// every player solid except ourselves
+	gEngfuncs.pEventAPI->EV_SetSolidPlayers( local ? local->index - 1 : -1 );
+	gEngfuncs.pEventAPI->EV_SetTraceHull( 2 );
+	gEngfuncs.pEventAPI->EV_PlayerTrace( v_origin, end, PM_STUDIO_BOX, -1, &tr );
+	gEngfuncs.pEventAPI->EV_PopPMStates();
+	const int entity = gEngfuncs.pEventAPI->EV_IndexFromTrace( &tr );
+	if( tr.fraction >= 1.0f || entity <= 0 )
+	{
+		gEngfuncs.Con_Printf( "fx_impact_test: nothing under the crosshair\n" );
+		return;
+	}
+	gEngfuncs.Con_Printf( "fx_impact_test: entity %d at %.1f %.1f %.1f\n", entity, tr.endpos[0], tr.endpos[1], tr.endpos[2] );
+	WeaponFx_Impact( entity, tr.endpos, forward, damage, kind, 247 );
+}
+
 void WeaponFx_Init( void )
 {
+	gEngfuncs.pfnAddCommand( "fx_impact_test", WeaponFx_ImpactTest_f );
 	cl_fx_enable = CVAR_CREATE( "cl_fx_enable", "1", FCVAR_ARCHIVE );
 	cl_fx_flash_scale = CVAR_CREATE( "cl_fx_flash_scale", "1", FCVAR_ARCHIVE );
 	cl_fx_flash_life = CVAR_CREATE( "cl_fx_flash_life", "0.06", FCVAR_ARCHIVE );
@@ -400,6 +546,11 @@ void WeaponFx_Init( void )
 	cl_fx_tracer_width = CVAR_CREATE( "cl_fx_tracer_width", "0.9", FCVAR_ARCHIVE );
 	cl_fx_tracer_brightness = CVAR_CREATE( "cl_fx_tracer_brightness", "1", FCVAR_ARCHIVE );
 	cl_fx_tracer_skip = CVAR_CREATE( "cl_fx_tracer_skip", "40", FCVAR_ARCHIVE );
+	cl_fx_blood = CVAR_CREATE( "cl_fx_blood", "1", FCVAR_ARCHIVE );
+	cl_fx_blood_size = CVAR_CREATE( "cl_fx_blood_size", "1", FCVAR_ARCHIVE );
+	cl_fx_blood_speed = CVAR_CREATE( "cl_fx_blood_speed", "1", FCVAR_ARCHIVE );
+	cl_fx_blood_mist = CVAR_CREATE( "cl_fx_blood_mist", "0.5", FCVAR_ARCHIVE );
+	cl_fx_blood_splat_life = CVAR_CREATE( "cl_fx_blood_splat_life", "6", FCVAR_ARCHIVE );
 }
 
 void WeaponFx_VidInit( void )
@@ -477,6 +628,56 @@ void WeaponFx_Tracer( int shooter, const float *start, const float *end )
 	SpawnTracer( start, end );
 }
 
+void WeaponFx_Impact( int entity, const float *point, const float *dir, int damage, int kind, int bloodColor )
+{
+	enum { KIND_BULLET, KIND_SLASH, KIND_CLUB, KIND_BLAST };
+	vec3_t d = { dir[0], dir[1], dir[2] };
+	if( VectorNormalize( d ) < 0.01f )
+		return;
+
+	// the wound and the flinch are the renderer's (gl_wounds.c); only red blood opens flesh
+	char command[192];
+	snprintf( command, sizeof( command ), "r_impact %d %.1f %.1f %.1f %.3f %.3f %.3f %d %d\n",
+		entity, point[0], point[1], point[2], d[0], d[1], d[2], damage, kind | ( bloodColor == 195 ? 16 : 0 ));
+	gEngfuncs.pfnClientCmd( command );
+
+	if( !cl_fx_enable->value || cl_fx_blood->value <= 0.0f )
+		return;
+	const float amount = cl_fx_blood->value;
+	const float s = Q_min( 2.5f, Q_max( 0.5f, damage / 30.0f ));
+	const float big = sqrtf( s );
+	vec3_t back, entry, exitPoint, v;
+	VectorScale( d, -1.0f, back );
+	VectorMA( point, -1.0f, d, entry );
+	VectorMA( point, 6.0f, d, exitPoint );
+
+	// splash back off the entry hole
+	SpawnDrops( entry, back, kind == KIND_CLUB ? 1.1f : 0.85f, 0.35f, (int)(( 3.0f + 3.0f * s ) * amount + 0.5f ),
+		50.0f * big, 140.0f * big, 0.35f, 0.8f, bloodColor );
+	VectorScale( back, 25.0f, v );
+	SpawnMist( entry, v, 7.0f * big, 0.45f, bloodColor );
+
+	if( kind == KIND_BULLET || kind == KIND_BLAST )
+	{
+		// the round carries a jet out of the far side: the meaty part of a hit
+		SpawnDrops( exitPoint, d, kind == KIND_BLAST ? 0.9f : 0.32f, 0.1f, (int)(( 4.0f + 5.0f * s ) * amount + 0.5f ),
+			160.0f * big, 380.0f * big, 0.45f, 1.0f, bloodColor );
+		VectorScale( d, 70.0f, v );
+		SpawnMist( exitPoint, v, 9.0f * big, 0.5f, bloodColor );
+	}
+	else if( kind == KIND_SLASH )
+	{
+		// a blade throws a wide fan
+		SpawnDrops( point, back, 1.4f, 0.5f, (int)(( 4.0f + 3.0f * s ) * amount + 0.5f ),
+			90.0f, 220.0f, 0.4f, 0.9f, bloodColor );
+	}
+
+	// heavy hits tear out bits
+	if( damage >= 45 )
+		SpawnDrops( exitPoint, d, 0.6f, 0.4f, (int)( 2.0f * amount + 0.5f ) + ( damage >= 80 ? 2 : 0 ),
+			120.0f, 260.0f, 1.2f, 2.0f, bloodColor );
+}
+
 void WeaponFx_Draw( void )
 {
 	const float now = FxTime();
@@ -491,6 +692,7 @@ void WeaponFx_Draw( void )
 	cl_entity_t *view = gEngfuncs.GetViewModel();
 	FxParticle *smoke[MAX_FX];
 	int smokeCount = 0;
+	extern float g_flWeaponAimBlend;
 
 	gEngfuncs.pTriAPI->CullFace( TRI_NONE );
 	const float flashBright = Q_max( 0.0f, cl_fx_flash_brightness->value );
@@ -546,6 +748,48 @@ void WeaponFx_Draw( void )
 			smoke[smokeCount++] = p;
 			break;
 		}
+		case FX_BLOOD_DROP:
+		{
+			vec3_t next;
+			const float damp = expf( -p->drag * dt );
+			for( int a = 0; a < 3; ++a )
+				p->vel[a] *= damp;
+			p->vel[2] -= p->gravity * dt;
+			VectorMA( p->org, dt, p->vel, next );
+			if( dt > 0.0f )
+			{
+				pmtrace_t tr;
+				gEngfuncs.pEventAPI->EV_SetTraceHull( 2 );
+				gEngfuncs.pEventAPI->EV_PlayerTrace( p->org, next, PM_WORLD_ONLY, -1, &tr );
+				if( tr.fraction < 1.0f && !tr.startsolid )
+				{
+					// landed: leaves a small flat splat
+					if( FxRandom( 0.0f, 1.0f ) < 0.6f )
+						SpawnSplat( tr, *p );
+					p->active = false;
+					break;
+				}
+			}
+			VectorCopy( next, p->org );
+			smoke[smokeCount++] = p;
+			break;
+		}
+		case FX_BLOOD_MIST:
+		{
+			const float damp = expf( -p->drag * dt );
+			for( int a = 0; a < 3; ++a )
+			{
+				p->vel[a] *= damp;
+				p->org[a] += p->vel[a] * dt;
+			}
+			p->vel[2] += p->rise * dt;
+			p->rot += p->rotVel * dt;
+			smoke[smokeCount++] = p;
+			break;
+		}
+		case FX_BLOOD_SPLAT:
+			smoke[smokeCount++] = p;
+			break;
 		case FX_TRACER:
 		{
 			// a short glowing streak flying from the muzzle to the impact
@@ -588,12 +832,67 @@ void WeaponFx_Draw( void )
 	{
 		FxParticle *p = smoke[i];
 		const float t = ( now - p->born ) / p->life;
+		if( p->kind == FX_BLOOD_DROP )
+		{
+			const float speed = Length( p->vel );
+			const float a = p->alpha * Q_min( 1.0f, ( 1.0f - t ) * 4.0f );
+			if( speed > 40.0f )
+			{
+				// stretched along its flight: a streak with a round head
+				vec3_t axis, from;
+				VectorScale( p->vel, 1.0f / speed, axis );
+				const float length = Q_min( 9.0f, Q_max( p->size0 * 2.5f, speed * 0.018f ));
+				VectorMA( p->org, -length, axis, from );
+				AxialCard( TEX_BLOOD_STREAK, from, axis, length, p->size0, 0.0f,
+					p->color[0], p->color[1], p->color[2], a, kRenderTransAlpha );
+			}
+			else
+			{
+				vec3_t u, v;
+				BillboardAxes( p->size0, p->rot, u, v );
+				Card( TEX_BLOOD_DROP, p->org, u, v, p->color[0], p->color[1], p->color[2], a, kRenderTransAlpha );
+			}
+			continue;
+		}
+		if( p->kind == FX_BLOOD_MIST )
+		{
+			const float grow = 1.0f - ( 1.0f - t ) * ( 1.0f - t );
+			vec3_t u, v;
+			BillboardAxes( p->size0 + ( p->size1 - p->size0 ) * grow, p->rot, u, v );
+			const float a = p->alpha * Q_min( 1.0f, t * 12.0f ) * powf( 1.0f - t, 1.4f );
+			Card( p->texture, p->org, u, v, p->color[0], p->color[1], p->color[2], a, kRenderTransAlpha );
+			continue;
+		}
+		if( p->kind == FX_BLOOD_SPLAT )
+		{
+			// flat on the surface it landed on; spreads a little, then dries away
+			vec3_t t1, t2, ref = { 0.0f, 0.0f, 1.0f };
+			if( fabsf( p->dir[2] ) > 0.9f )
+			{
+				ref[0] = 1.0f;
+				ref[2] = 0.0f;
+			}
+			FxCross( p->dir, ref, t1 );
+			VectorNormalize( t1 );
+			FxCross( p->dir, t1, t2 );
+			const float age = now - p->born;
+			const float size = p->size0 * ( 0.6f + 0.4f * Q_min( 1.0f, age / 0.1f ));
+			const float ang = p->rot * ( FX_PI / 180.0f );
+			vec3_t u, v;
+			for( int a = 0; a < 3; ++a )
+			{
+				u[a] = ( t1[a] * cosf( ang ) + t2[a] * sinf( ang )) * size;
+				v[a] = ( -t1[a] * sinf( ang ) + t2[a] * cosf( ang )) * size;
+			}
+			const float a = p->alpha * Q_min( 1.0f, ( 1.0f - t ) / 0.4f );
+			Card( TEX_BLOOD_DROP, p->org, u, v, p->color[0] * 0.8f, p->color[1] * 0.8f, p->color[2] * 0.8f, a, kRenderTransAlpha );
+			continue;
+		}
 		const float grow = 1.0f - ( 1.0f - t ) * ( 1.0f - t );
 		vec3_t u, v;
 		BillboardAxes( p->size0 + ( p->size1 - p->size0 ) * grow, p->rot, u, v );
 		// quick fade in, hold, long fade out
 		// aiming looks through the smoke: keep it thinner in the sight line
-		extern float g_flWeaponAimBlend;
 		const float a = p->alpha * Q_min( 1.0f, t * 10.0f ) * powf( 1.0f - t, 1.5f ) * ( 1.0f - 0.5f * g_flWeaponAimBlend );
 		Card( p->texture, p->org, u, v, 0.95f, 0.94f, 0.92f, a, kRenderTransAlpha );
 		// the young burst is lit by the flame, then a faint pale scatter layer

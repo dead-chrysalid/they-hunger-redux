@@ -20,6 +20,7 @@
 int EV_RosterTrail( const char *name, int size, void *buffer );
 int EV_TeslaShot( const char *name, int size, void *buffer );
 int EV_RosterRecoil( const char *name, int size, void *buffer );
+int EV_ImpactHit( const char *name, int size, void *buffer );
 
 extern "C"
 {
@@ -62,6 +63,7 @@ void Game_HookEvents( void )
 	gEngfuncs.pfnHookUserMsg( "RosterTrail", EV_RosterTrail );
 	gEngfuncs.pfnHookUserMsg( "TeslaShot", EV_TeslaShot );
 	gEngfuncs.pfnHookUserMsg( "RosterRecoil", EV_RosterRecoil );
+	gEngfuncs.pfnHookUserMsg( "ImpactHit", EV_ImpactHit );
 	gEngfuncs.pfnHookEvent( "events/glock1.sc", EV_FireGlock1 );
 	gEngfuncs.pfnHookEvent( "events/glock2.sc", EV_FireGlock2 );
 	gEngfuncs.pfnHookEvent( "events/shotgun1.sc", EV_FireShotGunSingle );

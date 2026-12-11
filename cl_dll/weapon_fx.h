@@ -19,4 +19,8 @@ bool WeaponFx_MuzzleEvent( const struct cl_entity_s *entity, int attachment, int
 // first-person muzzle flash, so it always leaves the barrel the flash came from
 void WeaponFx_Tracer( int shooter, const float *start, const float *end );
 
+// a hit on a bleeding monster (ImpactHit message): blood spray and mist, plus the
+// wound and the flinch on the model (renderer command r_impact)
+void WeaponFx_Impact( int entity, const float *point, const float *dir, int damage, int kind, int bloodColor );
+
 void WeaponFx_Draw( void );
