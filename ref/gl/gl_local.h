@@ -788,6 +788,7 @@ typedef struct rt_state_s
     int curStudioMesh;
     int curStudioWeaponModel;
     int curStudioGlend;
+    qboolean curStudioWound;        // the mesh carries wound damage in its vertex alpha
 
     int      curBrushSurface;
     qboolean curBrushSurfaceIsWater;

@@ -1,6 +1,7 @@
 
 #include "gl_local.h"
 #include "gl_ragdoll.h"
+#include "gl_wounds.h"
 #if XASH_GL4ES
 #include "gl4es/include/gl4esinit.h"
 #include "gl4es/include/gl4eshint.h"
@@ -1073,6 +1074,7 @@ qboolean R_Init( void )
 
 	GL_InitCommands();
 	R_RagdollInit(); // Register before valve.rc/config.cfg execute.
+	R_WoundsInit();
 	GL_InitRandomTable();
 
 	GL_SetDefaultState();
@@ -1203,6 +1205,7 @@ void R_Shutdown( void )
 
 	GL_RemoveCommands();
 	R_RagdollShutdown();
+	R_WoundsShutdown();
 	R_ShutdownImages();
 
 	Mem_FreePool( &r_temppool );
@@ -1906,6 +1909,10 @@ void pglBegin( GLenum mode )
 void pglTexCoord2f( GLfloat s, GLfloat t )
 {
     rgUtilImScratchTexCoord( rg_instance, s, t );
+}
+void RT_ImScratchTexCoordLayer1( float u, float v )
+{
+    rgUtilImScratchTexCoord_Layer1( rg_instance, u, v );
 }
 void pglTexCoord2fv( const GLfloat* v )
 {
@@ -2896,6 +2903,19 @@ static void TryBeginBatch( RgUtilImScratchTopology glbegin_topology )
         {
             prim.flags |= RG_MESH_PRIMITIVE_DONT_GENERATE_NORMALS;
         }
+
+		// impact wounds: flesh on layer 1, the damage is in the vertex alpha (gl_wounds.c)
+		RgEditorInfo wound = { 0 };
+		if( rt_state.curStudioWound && R_WoundsTextureName() )
+		{
+			wound.layer1Exists = true;
+			wound.layer1.pTexCoord = NULL; // filled from the scratch layer 1 coordinates
+			wound.layer1.pTextureName = R_WoundsTextureName();
+			wound.layer1.blend = RG_TEXTURE_LAYER_BLEND_TYPE_ALPHA;
+			wound.layer1.color = rgUtilPackColorByte4D( 255, 255, 255, 255 );
+			prim.pEditorInfo = &wound;
+			prim.flags |= RG_MESH_PRIMITIVE_WOUND_LAYER1;
+		}
 
         TryBeginBatch_Finalize( curtype, &mesh, &prim );
     }

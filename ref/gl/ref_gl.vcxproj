@@ -207,6 +207,7 @@
     <ClCompile Include="gl_sprite.c" />
     <ClCompile Include="gl_studio.c" />
     <ClCompile Include="gl_ragdoll.c" />
+    <ClCompile Include="gl_wounds.c" />
     <ClCompile Include="ragdoll_physics.cpp" />
     <ClCompile Include="..\..\3rdparty\bullet\src\btBulletCollisionAll.cpp" />
     <ClCompile Include="..\..\3rdparty\bullet\src\btBulletDynamicsAll.cpp" />

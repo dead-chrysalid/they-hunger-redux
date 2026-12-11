@@ -23,6 +23,7 @@ GNU General Public License for more details.
 #include "pmtrace.h"
 #include "viewmodel_scale.h"
 #include "gl_ragdoll.h"
+#include "gl_wounds.h"
 
 #define EVENT_CLIENT	5000	// less than this value it's a server-side studio events
 #define MAX_LOCALLIGHTS	4
@@ -90,6 +91,11 @@ typedef struct
 	vec3_t		lightcolor;		// averaging lightcolor
 	vec3_t		blightvec[MAXSTUDIOBONES];	// bone light vecs
 	vec3_t		lightvalues[MAXSTUDIOVERTS];	// precomputed lightvalues per each shared vertex of submodel
+
+	// impact wounds of the model being drawn (world space), see gl_wounds.c
+	wound_sphere_t	wounds[WOUND_MAX_SPHERES];
+	int		numwounds;
+	int		numpendingwounds;
 
 	// chrome stuff
 	vec3_t		chrome_origin;
@@ -1125,9 +1131,22 @@ static void R_StudioSaveBones( void )
 	int		i;
 	vec3_t ragdollMins, ragdollMaxs;
 
+	g_studio.numwounds = g_studio.numpendingwounds = 0;
+#if XASH_RAYTRACING
+	R_WoundsFlinch( RI.currententity, m_pStudioHeader, g_studio.bonestransform );
+#endif
 	R_RagdollBones( RI.currententity, m_pStudioHeader, g_studio.bonestransform );
 	if( R_RagdollBounds( RI.currententity, ragdollMins, ragdollMaxs ))
 		memcpy( g_studio.lighttransform, g_studio.bonestransform, m_pStudioHeader->numbones * sizeof(matrix3x4) );
+#if XASH_RAYTRACING
+	if( RI.drawWorld && RI.currententity != gEngfuncs.GetViewModel() &&
+		RI.currentmodel == RI.currententity->model && !RI.currententity->player )
+	{
+		g_studio.numwounds = R_WoundsSpheres( RI.currententity, m_pStudioHeader, g_studio.bonestransform,
+			g_studio.wounds, WOUND_MAX_SPHERES );
+		g_studio.numpendingwounds = R_WoundsPendingCount( RI.currententity );
+	}
+#endif
 	pbones = (mstudiobone_t *)((byte *)m_pStudioHeader + m_pStudioHeader->boneindex);
 	g_studio.cached_numbones = m_pStudioHeader->numbones;
 
@@ -2360,6 +2379,283 @@ _inline void R_StudioDrawArrays( uint startverts, uint startelems )
 		pglDisableClientState( GL_COLOR_ARRAY );
 }
 
+#if XASH_RAYTRACING
+/*
+===============
+Impact wounds
+
+Wounded meshes are drawn as triangle lists: triangles near a wound are split until
+their edges are short enough to carry the wound's shape, and every vertex gets the
+damage at its position in the color alpha. RayTracedGL1 turns that into open flesh
+(RG_MESH_PRIMITIVE_WOUND_LAYER1, layer 1 = flesh texture).
+===============
+*/
+void RT_ImScratchTexCoordLayer1( float u, float v );
+
+typedef struct
+{
+	vec3_t	p, n;
+	float	u, v;
+	vec3_t	c;
+	float	w;
+} woundvert_t;
+
+static float R_StudioWoundAmount( const vec3_t p )
+{
+	float sum = 0.0f;
+	int i;
+	for( i = 0; i < g_studio.numwounds; i++ )
+	{
+		const wound_sphere_t *s = &g_studio.wounds[i];
+		vec3_t d;
+		float d2;
+		VectorSubtract( p, s->center, d );
+		d2 = DotProduct( d, d );
+		if( d2 < s->radius * s->radius )
+			sum += s->strength * ( 1.0f - sqrtf( d2 ) / s->radius );
+	}
+	return Q_min( sum, 1.0f );
+}
+
+static qboolean R_StudioWoundNear( const woundvert_t *a, const woundvert_t *b, const woundvert_t *c )
+{
+	vec3_t g;
+	float r;
+	int i;
+	for( i = 0; i < 3; i++ )
+		g[i] = ( a->p[i] + b->p[i] + c->p[i] ) * ( 1.0f / 3.0f );
+	r = sqrtf( Q_max( Q_max( VectorDistance2( g, a->p ), VectorDistance2( g, b->p )), VectorDistance2( g, c->p )));
+	for( i = 0; i < g_studio.numwounds; i++ )
+	{
+		const float reach = g_studio.wounds[i].radius + r;
+		if( VectorDistance2( g, g_studio.wounds[i].center ) < reach * reach )
+			return true;
+	}
+	return false;
+}
+
+static void R_StudioWoundMid( const woundvert_t *a, const woundvert_t *b, woundvert_t *out )
+{
+	int i;
+	for( i = 0; i < 3; i++ )
+	{
+		out->p[i] = 0.5f * ( a->p[i] + b->p[i] );
+		out->n[i] = 0.5f * ( a->n[i] + b->n[i] );
+		out->c[i] = 0.5f * ( a->c[i] + b->c[i] );
+	}
+	VectorNormalize( out->n );
+	out->u = 0.5f * ( a->u + b->u );
+	out->v = 0.5f * ( a->v + b->v );
+	out->w = R_StudioWoundAmount( out->p );
+}
+
+static void R_StudioWoundEmit( const woundvert_t *v, float tile )
+{
+	pglColor4f( v->c[0], v->c[1], v->c[2], v->w );
+	pglNormal3fv( v->n );
+	pglTexCoord2f( v->u, v->v );
+	RT_ImScratchTexCoordLayer1( v->u * tile, v->v * tile );
+	pglVertex3fv( v->p );
+}
+
+static void R_StudioWoundTriangle( const woundvert_t *a, const woundvert_t *b, const woundvert_t *c,
+	int depth, float tess2, float tile )
+{
+	if( depth < 4 &&
+		Q_max( Q_max( VectorDistance2( a->p, b->p ), VectorDistance2( b->p, c->p )), VectorDistance2( c->p, a->p )) > tess2 &&
+		R_StudioWoundNear( a, b, c ))
+	{
+		woundvert_t ab, bc, ca;
+		R_StudioWoundMid( a, b, &ab );
+		R_StudioWoundMid( b, c, &bc );
+		R_StudioWoundMid( c, a, &ca );
+		R_StudioWoundTriangle( a, &ab, &ca, depth + 1, tess2, tile );
+		R_StudioWoundTriangle( &ab, b, &bc, depth + 1, tess2, tile );
+		R_StudioWoundTriangle( &ca, &bc, c, depth + 1, tess2, tile );
+		R_StudioWoundTriangle( &ab, &bc, &ca, depth + 1, tess2, tile );
+		return;
+	}
+	R_StudioWoundEmit( a, tile );
+	R_StudioWoundEmit( b, tile );
+	R_StudioWoundEmit( c, tile );
+}
+
+static void R_StudioWoundVertex( const short *cmd, float s, float t, qboolean floatUV, woundvert_t *out )
+{
+	const float *lv = (const float *)g_studio.lightvalues[cmd[1]];
+	VectorCopy( g_studio.verts[cmd[0]], out->p );
+	VectorCopy( g_studio.norms[cmd[0]], out->n );
+	if( floatUV )
+	{
+		out->u = HalfToFloat( cmd[2] );
+		out->v = HalfToFloat( cmd[3] );
+	}
+	else
+	{
+		out->u = cmd[2] * s;
+		out->v = cmd[3] * t;
+	}
+	VectorCopy( lv, out->c );
+	out->w = R_StudioWoundAmount( out->p );
+}
+
+// strips and fans as a triangle list with the winding the generic path uses
+static void R_StudioDrawWoundMesh( short *ptricmds, float s, float t, qboolean floatUV )
+{
+	const float tess = R_WoundsTessEdge();
+	const float tile = R_WoundsTile();
+	int i;
+
+	pglBegin( GL_TRIANGLES );
+	while(( i = *( ptricmds++ )))
+	{
+		const qboolean fan = i < 0;
+		woundvert_t first, prev, cur;
+		int k;
+
+		if( i < 0 )
+			i = -i;
+		for( k = 0; k < i; k++, ptricmds += 4 )
+		{
+			woundvert_t v;
+			R_StudioWoundVertex( ptricmds, s, t, floatUV, &v );
+			if( k == 0 )
+				first = v;
+			else if( k >= 2 )
+			{
+				if( fan )
+					R_StudioWoundTriangle( &first, &cur, &v, 0, tess * tess, tile );
+				else if( k & 1 )
+					R_StudioWoundTriangle( &cur, &prev, &v, 0, tess * tess, tile );
+				else
+					R_StudioWoundTriangle( &prev, &cur, &v, 0, tess * tess, tile );
+			}
+			prev = cur;
+			cur = v;
+			if( k == 0 )
+				prev = cur;
+		}
+	}
+	pglEnd();
+	rt_state.curStudioGlend++;
+}
+
+// Moller-Trumbore, both faces
+static float R_StudioWoundRayTriangle( const vec3_t o, const vec3_t d, const float *a, const float *b, const float *c )
+{
+	vec3_t e1, e2, p, q, tv;
+	float det, inv, u, v, dist;
+	VectorSubtract( b, a, e1 );
+	VectorSubtract( c, a, e2 );
+	CrossProduct( d, e2, p );
+	det = DotProduct( e1, p );
+	if( fabsf( det ) < 1e-7f )
+		return -1.0f;
+	inv = 1.0f / det;
+	VectorSubtract( o, a, tv );
+	u = DotProduct( tv, p ) * inv;
+	if( u < 0.0f || u > 1.0f )
+		return -1.0f;
+	CrossProduct( tv, e1, q );
+	v = DotProduct( d, q ) * inv;
+	if( v < 0.0f || u + v > 1.0f )
+		return -1.0f;
+	dist = DotProduct( e2, q ) * inv;
+	return dist;
+}
+
+static int R_StudioWoundVertexBone( int vert, const byte *pvertbone, const mstudioboneweight_t *pweights )
+{
+	if( pweights )
+	{
+		int k, best = 0;
+		for( k = 1; k < MAXSTUDIOBONEWEIGHTS; k++ )
+			if( pweights[vert].bone[k] >= 0 && pweights[vert].weight[k] > pweights[vert].weight[best] )
+				best = k;
+		return pweights[vert].bone[best] >= 0 ? pweights[vert].bone[best] : pvertbone[vert];
+	}
+	return pvertbone[vert];
+}
+
+// place the hits that are waiting for this model on the skinned mesh of this submodel
+static void R_StudioWoundRays( const byte *pvertbone, const mstudioboneweight_t *pweights )
+{
+	mstudiomesh_t *pmesh = (mstudiomesh_t *)((byte *)m_pStudioHeader + m_pSubModel->meshindex);
+	int index;
+
+	for( index = 0; index < g_studio.numpendingwounds; index++ )
+	{
+		vec3_t origin, dir, hit, local;
+		float maxDist, best = 1e9f, miss = 1e9f;
+		int bestVert = -1, missVert = -1, j, i;
+
+		if( !R_WoundsPendingRay( RI.currententity, index, origin, dir, &maxDist ))
+			continue;
+
+		for( j = 0; j < m_pSubModel->nummesh; j++ )
+		{
+			short *cmd = (short *)((byte *)m_pStudioHeader + pmesh[j].triindex);
+			while(( i = *( cmd++ )))
+			{
+				const qboolean fan = i < 0;
+				int k, v0 = -1, va = -1, vb = -1;
+				if( i < 0 )
+					i = -i;
+				for( k = 0; k < i; k++, cmd += 4 )
+				{
+					const int vc = cmd[0];
+					if( k == 0 )
+						v0 = vc;
+					if( k >= 2 )
+					{
+						const int ta = fan ? v0 : va, tb = vb;
+						const float dist = R_StudioWoundRayTriangle( origin, dir, g_studio.verts[ta], g_studio.verts[tb], g_studio.verts[vc] );
+						if( dist >= 0.0f && dist <= maxDist && dist < best )
+						{
+							best = dist;
+							bestVert = vc;
+						}
+					}
+					va = vb;
+					vb = vc;
+				}
+			}
+		}
+
+		if( bestVert >= 0 )
+		{
+			const int bone = R_StudioWoundVertexBone( bestVert, pvertbone, pweights );
+			VectorMA( origin, best, dir, hit );
+			Matrix3x4_VectorITransform( g_studio.bonestransform[bone], hit, local );
+			R_WoundsOffer( RI.currententity, index, best, 0.0f, bone, local );
+			continue;
+		}
+
+		// the ray passed the mesh (the monster moved since the shot): nearest vertex to it
+		for( i = 0; i < m_pSubModel->numverts; i++ )
+		{
+			vec3_t rel, closest;
+			float along, d;
+			VectorSubtract( g_studio.verts[i], origin, rel );
+			along = bound( 0.0f, DotProduct( rel, dir ), maxDist );
+			VectorMA( origin, along, dir, closest );
+			d = VectorDistance( closest, g_studio.verts[i] );
+			if( d < miss )
+			{
+				miss = d;
+				missVert = i;
+			}
+		}
+		if( missVert >= 0 )
+		{
+			const int bone = R_StudioWoundVertexBone( missVert, pvertbone, pweights );
+			Matrix3x4_VectorITransform( g_studio.bonestransform[bone], g_studio.verts[missVert], local );
+			R_WoundsOffer( RI.currententity, index, 1e9f, miss, bone, local );
+		}
+	}
+}
+#endif // XASH_RAYTRACING
+
 /*
 ===============
 R_StudioDrawPoints
@@ -2434,6 +2730,15 @@ static void R_StudioDrawPoints( void )
 			for( i = 0; i < m_pSubModel->numverts; i++ )
 				R_StudioScaleViewmodelPoint( g_studio.verts[i], scale );
 		}
+	}
+
+	if( g_studio.numpendingwounds > 0 )
+	{
+		const mstudioboneweight_t *pweights =
+			FBitSet( m_pStudioHeader->flags, STUDIO_HAS_BONEWEIGHTS ) && m_pSubModel->blendvertinfoindex != 0
+				? (const mstudioboneweight_t *)((byte *)m_pStudioHeader + m_pSubModel->blendvertinfoindex)
+				: NULL;
+		R_StudioWoundRays( pvertbone, pweights );
 	}
 #endif
 
@@ -2594,6 +2899,18 @@ static void R_StudioDrawPoints( void )
 		else
 #endif
 		{
+#if XASH_RAYTRACING
+			const qboolean wounded = g_studio.numwounds > 0 && shellscale == 0.0f &&
+				!FBitSet( g_nFaceFlags, STUDIO_NF_CHROME | STUDIO_NF_ADDITIVE | STUDIO_NF_MASKED ) &&
+				R_WoundsTextureName() != NULL;
+			if( wounded )
+			{
+				rt_state.curStudioWound = true;
+				R_StudioDrawWoundMesh( ptricmds, s, t, FBitSet( g_nFaceFlags, STUDIO_NF_UV_COORDS ));
+				rt_state.curStudioWound = false;
+			}
+			else
+#endif
 			if( FBitSet( g_nFaceFlags, STUDIO_NF_CHROME ))
 				R_StudioDrawChromeMesh( ptricmds, pstudionorms, s, t, shellscale );
 			else if( FBitSet( g_nFaceFlags, STUDIO_NF_UV_COORDS ))

@@ -14,6 +14,7 @@ GNU General Public License for more details.
 */
 
 #include "gl_local.h"
+#include "gl_wounds.h"
 #include "gl_ragdoll.h"
 #include "shake.h"
 #include "screenfade.h"
@@ -205,6 +206,7 @@ void R_NewMap( void )
 
 	R_ClearDecals(); // clear all level decals
 	R_RagdollNewMap();
+	R_WoundsNewMap();
 
 	R_StudioResetPlayerModels();
 
