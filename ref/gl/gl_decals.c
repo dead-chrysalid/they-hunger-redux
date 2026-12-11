@@ -997,7 +997,9 @@ void DrawSingleDecal( decal_t *pDecal, msurface_t *fa )
     };
     // red blood decals take the color of the blood particles (weapon_fx.cpp), so wall and
     // floor blood, hand prints and fresh droplets all read as the same blood
-    if( info.pTextureName && Q_stristr( info.pTextureName, "blood" ) && !Q_stristr( info.pTextureName, "yblood" ) )
+    // (Half-Life's bloody footprints and hand print don't say "blood" in their names, and are bright rust)
+    if( info.pTextureName && !Q_stristr( info.pTextureName, "yblood" ) &&
+        ( Q_stristr( info.pTextureName, "blood" ) || Q_stristr( info.pTextureName, "{foot_" ) || Q_stristr( info.pTextureName, "{hand1" )))
     {
         static cvar_t *r_blood_decal_tint;
         if( !r_blood_decal_tint )
