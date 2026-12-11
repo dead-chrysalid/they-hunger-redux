@@ -45,7 +45,8 @@ vec3 applyWoundLayer( vec3 skin, vec4 flesh )
     const float rim  = open * ( 1.0 - smoothstep( n + 0.03, n + 0.2, w ) );
     const float deep = smoothstep( 0.8, 1.0, w );
 
-    vec3 meat = flesh.rgb * mix( 1.0, 0.45, rim ) * mix( 1.0, 0.65, deep );
+    // deep, saturated meat: the generated flesh texture is a touch pale under direct light
+    vec3 meat = flesh.rgb * vec3( 0.7, 0.42, 0.42 ) * mix( 1.0, 0.35, rim ) * mix( 1.0, 0.6, deep );
     vec3 dst  = mix( skin, skin * vec3( 0.3, 0.045, 0.035 ), stain * 0.9 );
     dst       = mix( dst, meat, open );
 
@@ -204,9 +205,11 @@ vec3 processAlbedo(
     #if defined( HITINFO_INL_CLASSIC_SHADING )
         if( !classicShading_PRIM() )
         {
-            if( i == MATERIAL_LIGHTMAP_LAYER_INDEX )
+            // ignore lightmap layer, if using RT illumination
+            // (a wound layer reuses that slot: keep it)
+            if( i == MATERIAL_LIGHTMAP_LAYER_INDEX &&
+                ( geometryInstanceFlags & GEOM_INST_FLAG_WOUND_LAYER1 ) == 0 )
             {
-                // ignore lightmap layer, if using RT illumination
                 continue;
             }
         }
@@ -726,7 +729,7 @@ ShHitInfo getHitInfoBounce(
     // open wounds and fresh blood are wet
     {
         const float wet = max( g_woundFlesh, g_woundBlood * 0.8 );
-        h.roughness     = mix( h.roughness, 0.3, wet );
+        h.roughness     = mix( h.roughness, 0.45, wet );
         h.metallic      = mix( h.metallic, 0.0, wet );
     }
     h.roughness = max( h.roughness, max( globalUniform.minRoughness, MIN_GGX_ROUGHNESS ) );
