@@ -104,6 +104,7 @@ cvar_t *cl_fx_blood_size;
 cvar_t *cl_fx_blood_speed;
 cvar_t *cl_fx_blood_mist;       // mist opacity
 cvar_t *cl_fx_blood_splat_life; // seconds a landed droplet stays
+cvar_t *cl_fx_blood_glow;       // faint self-lit red so blood reads in the dark
 
 float g_flBarrelHeat;        // 0..1, builds up with shots and drives the wisps
 float g_flLastShotTime = -1.0f;
@@ -336,7 +337,7 @@ void BloodTint( int bloodColor, float *rgb, float brighten )
 	}
 	else
 	{
-		rgb[0] = 0.30f; rgb[1] = 0.014f; rgb[2] = 0.012f;
+		rgb[0] = 0.45f; rgb[1] = 0.03f; rgb[2] = 0.025f;
 	}
 	for( int i = 0; i < 3; ++i )
 		rgb[i] = Q_min( 1.0f, rgb[i] * brighten );
@@ -365,7 +366,7 @@ void SpawnDrops( const float *origin, const float *axis, float spread, float lif
 			p->vel[i] = d[i] / len * speed;
 		p->born = FxTime() - FxRandom( 0.0f, 0.015f );
 		p->life = FxRandom( 0.7f, 1.3f );
-		p->size0 = FxRandom( sizeLo, sizeHi ) * sizeScale;
+		p->size0 = FxRandom( sizeLo, sizeHi ) * 1.7f * sizeScale;
 		p->gravity = 650.0f;
 		p->drag = FxRandom( 0.6f, 1.6f );
 		p->alpha = FxRandom( 0.85f, 1.0f );
@@ -549,8 +550,9 @@ void WeaponFx_Init( void )
 	cl_fx_blood = CVAR_CREATE( "cl_fx_blood", "1", FCVAR_ARCHIVE );
 	cl_fx_blood_size = CVAR_CREATE( "cl_fx_blood_size", "1", FCVAR_ARCHIVE );
 	cl_fx_blood_speed = CVAR_CREATE( "cl_fx_blood_speed", "1", FCVAR_ARCHIVE );
-	cl_fx_blood_mist = CVAR_CREATE( "cl_fx_blood_mist", "0.5", FCVAR_ARCHIVE );
+	cl_fx_blood_mist = CVAR_CREATE( "cl_fx_blood_mist", "0.7", FCVAR_ARCHIVE );
 	cl_fx_blood_splat_life = CVAR_CREATE( "cl_fx_blood_splat_life", "6", FCVAR_ARCHIVE );
+	cl_fx_blood_glow = CVAR_CREATE( "cl_fx_blood_glow", "0.25", FCVAR_ARCHIVE );
 }
 
 void WeaponFx_VidInit( void )
@@ -630,20 +632,35 @@ void WeaponFx_Tracer( int shooter, const float *start, const float *end )
 
 void WeaponFx_Impact( int entity, const float *point, const float *dir, int damage, int kind, int bloodColor )
 {
-	enum { KIND_BULLET, KIND_SLASH, KIND_CLUB, KIND_BLAST };
+	enum { KIND_BULLET, KIND_SLASH, KIND_CLUB, KIND_BLAST, KIND_SPRAY };
 	vec3_t d = { dir[0], dir[1], dir[2] };
 	if( VectorNormalize( d ) < 0.01f )
 		return;
 
 	// the wound and the flinch are the renderer's (gl_wounds.c); only red blood opens flesh
-	char command[192];
-	snprintf( command, sizeof( command ), "r_impact %d %.1f %.1f %.1f %.3f %.3f %.3f %d %d\n",
-		entity, point[0], point[1], point[2], d[0], d[1], d[2], damage, kind | ( bloodColor == 195 ? 16 : 0 ));
-	gEngfuncs.pfnClientCmd( command );
+	if( entity > 0 && kind != KIND_SPRAY )
+	{
+		char command[192];
+		snprintf( command, sizeof( command ), "r_impact %d %.1f %.1f %.1f %.3f %.3f %.3f %d %d\n",
+			entity, point[0], point[1], point[2], d[0], d[1], d[2], damage, kind | ( bloodColor == 195 ? 16 : 0 ));
+		gEngfuncs.pfnClientCmd( command );
+	}
 
 	if( !cl_fx_enable->value || cl_fx_blood->value <= 0.0f )
 		return;
 	const float amount = cl_fx_blood->value;
+
+	// a gush with no hit behind it (severed limbs, killing blows): damage is the old blood amount
+	if( kind == KIND_SPRAY )
+	{
+		const float g = Q_min( 2.0f, Q_max( 0.4f, damage / 60.0f ));
+		vec3_t v;
+		SpawnDrops( point, d, 0.45f, 0.15f, (int)(( 5.0f + 8.0f * g ) * amount + 0.5f ),
+			70.0f * g, 200.0f * g, 0.4f, 1.0f, bloodColor );
+		VectorScale( d, 30.0f, v );
+		SpawnMist( point, v, 8.0f * sqrtf( g ), 0.5f, bloodColor );
+		return;
+	}
 	const float s = Q_min( 2.5f, Q_max( 0.5f, damage / 30.0f ));
 	const float big = sqrtf( s );
 	vec3_t back, entry, exitPoint, v;
@@ -655,7 +672,8 @@ void WeaponFx_Impact( int entity, const float *point, const float *dir, int dama
 	SpawnDrops( entry, back, kind == KIND_CLUB ? 1.1f : 0.85f, 0.35f, (int)(( 3.0f + 3.0f * s ) * amount + 0.5f ),
 		50.0f * big, 140.0f * big, 0.35f, 0.8f, bloodColor );
 	VectorScale( back, 25.0f, v );
-	SpawnMist( entry, v, 7.0f * big, 0.45f, bloodColor );
+	SpawnMist( entry, v, 10.0f * big, 0.5f, bloodColor );
+	SpawnMist( entry, v, 6.0f * big, 0.35f, bloodColor );
 
 	if( kind == KIND_BULLET || kind == KIND_BLAST )
 	{
@@ -663,7 +681,7 @@ void WeaponFx_Impact( int entity, const float *point, const float *dir, int dama
 		SpawnDrops( exitPoint, d, kind == KIND_BLAST ? 0.9f : 0.32f, 0.1f, (int)(( 4.0f + 5.0f * s ) * amount + 0.5f ),
 			160.0f * big, 380.0f * big, 0.45f, 1.0f, bloodColor );
 		VectorScale( d, 70.0f, v );
-		SpawnMist( exitPoint, v, 9.0f * big, 0.5f, bloodColor );
+		SpawnMist( exitPoint, v, 13.0f * big, 0.6f, bloodColor );
 	}
 	else if( kind == KIND_SLASH )
 	{
@@ -826,7 +844,8 @@ void WeaponFx_Draw( void )
 		}
 	}
 
-	// lit smoke, back to front
+	// lit smoke and blood, back to front
+	const float bloodGlow = Q_max( 0.0f, cl_fx_blood_glow->value );
 	qsort( smoke, smokeCount, sizeof( smoke[0] ), CompareDepth );
 	for( int i = 0; i < smokeCount; ++i )
 	{
@@ -841,16 +860,21 @@ void WeaponFx_Draw( void )
 				// stretched along its flight: a streak with a round head
 				vec3_t axis, from;
 				VectorScale( p->vel, 1.0f / speed, axis );
-				const float length = Q_min( 9.0f, Q_max( p->size0 * 2.5f, speed * 0.018f ));
+				const float length = Q_min( 12.0f, Q_max( p->size0 * 2.5f, speed * 0.025f ));
 				VectorMA( p->org, -length, axis, from );
 				AxialCard( TEX_BLOOD_STREAK, from, axis, length, p->size0, 0.0f,
 					p->color[0], p->color[1], p->color[2], a, kRenderTransAlpha );
+				if( bloodGlow > 0.0f )
+					AxialCard( TEX_BLOOD_STREAK, from, axis, length, p->size0, 0.0f,
+						1.0f, 0.12f, 0.08f, Q_min( 1.0f, a * bloodGlow ), kRenderTransAdd );
 			}
 			else
 			{
 				vec3_t u, v;
 				BillboardAxes( p->size0, p->rot, u, v );
 				Card( TEX_BLOOD_DROP, p->org, u, v, p->color[0], p->color[1], p->color[2], a, kRenderTransAlpha );
+				if( bloodGlow > 0.0f )
+					Card( TEX_BLOOD_DROP, p->org, u, v, 1.0f, 0.12f, 0.08f, Q_min( 1.0f, a * bloodGlow ), kRenderTransAdd );
 			}
 			continue;
 		}
@@ -861,6 +885,8 @@ void WeaponFx_Draw( void )
 			BillboardAxes( p->size0 + ( p->size1 - p->size0 ) * grow, p->rot, u, v );
 			const float a = p->alpha * Q_min( 1.0f, t * 12.0f ) * powf( 1.0f - t, 1.4f );
 			Card( p->texture, p->org, u, v, p->color[0], p->color[1], p->color[2], a, kRenderTransAlpha );
+			if( bloodGlow > 0.0f )
+				Card( p->texture, p->org, u, v, 1.0f, 0.12f, 0.08f, Q_min( 1.0f, a * bloodGlow * 0.5f ), kRenderTransAdd );
 			continue;
 		}
 		if( p->kind == FX_BLOOD_SPLAT )

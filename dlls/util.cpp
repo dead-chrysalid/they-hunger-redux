@@ -1151,6 +1151,8 @@ void UTIL_BloodStream( const Vector &origin, const Vector &direction, int color,
 	MESSAGE_END();
 }				
 
+extern int gmsgImpactHit;
+
 void UTIL_BloodDrips( const Vector &origin, const Vector &direction, int color, int amount )
 {
 	if( !UTIL_ShouldShowBlood( color ) )
@@ -1167,6 +1169,27 @@ void UTIL_BloodDrips( const Vector &origin, const Vector &direction, int color, 
 
 	if( amount > 255 )
 		amount = 255;
+
+	// the client's blood particles (weapon_fx.cpp) instead of the classic sprite:
+	// entity 0 means a spray only, no wound or flinch
+	if( gmsgImpactHit )
+	{
+		Vector dir = direction;
+		if( dir.Length() < 0.01f )
+			dir = Vector( 0, 0, 1 );
+		dir = dir.Normalize();
+		MESSAGE_BEGIN( MSG_PVS, gmsgImpactHit, origin );
+			WRITE_SHORT( 0 );
+			WRITE_COORD( origin.x ); WRITE_COORD( origin.y ); WRITE_COORD( origin.z );
+			WRITE_CHAR( (int)( dir.x * 127.0f ));
+			WRITE_CHAR( (int)( dir.y * 127.0f ));
+			WRITE_CHAR( (int)( dir.z * 127.0f ));
+			WRITE_BYTE( amount );
+			WRITE_BYTE( 4 ); // spray
+			WRITE_BYTE( color & 0xFF );
+		MESSAGE_END();
+		return;
+	}
 
 	MESSAGE_BEGIN( MSG_PVS, SVC_TEMPENTITY, origin );
 		WRITE_BYTE( TE_BLOODSPRITE );
