@@ -463,7 +463,7 @@ struct ShDecalInstance
     uint32_t textureNormal;
     uint32_t textureEmissive;
     uint32_t colorOverride;
-    uint32_t _pad0;
+    float wetness;
     uint32_t _pad1;
     uint32_t _pad2;
 };

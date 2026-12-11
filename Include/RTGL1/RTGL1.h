@@ -483,6 +483,9 @@ typedef struct RgDecalUploadInfo
     // 0: the texture as is. Otherwise the decal takes this color on average,
     // keeping the light and dark detail of its texture (alpha is ignored).
     RgColor4DPacked32   colorOverride;
+    // 0: the surface keeps its own finish. Up to 1: under the decal the surface turns into a
+    // smooth liquid film (roughness goes down, metallic to 0), weighted by the decal's alpha.
+    float               wetness;
 } RgDecalUploadInfo;
 
 RGAPI RgResult RGCONV rgUploadDecal( RgInstance instance, const RgDecalUploadInfo* pInfo );

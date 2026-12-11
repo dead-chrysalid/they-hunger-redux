@@ -131,6 +131,7 @@ void RTGL1::DecalManager::Upload( uint32_t                                 frame
         .textureNormal   = mat.indices[ TEXTURE_NORMAL_INDEX ],
         .textureEmissive = mat.indices[ TEXTURE_EMISSIVE_INDEX ],
         .colorOverride   = uploadInfo.colorOverride,
+        .wetness         = std::clamp( uploadInfo.wetness, 0.0f, 1.0f ),
     };
     Matrix::ToMat4Transposed( instance.transform, uploadInfo.transform );
 
@@ -321,6 +322,35 @@ void RTGL1::DecalManager::Draw( VkCommandBuffer                          cmd,
         vkCmdDraw( cmd, CUBE_VERTEX_COUNT, decalCount, 0, 0 );
     }
     vkCmdEndRenderPass( cmd );
+
+    // wet decals write roughness from the fragment shader
+    {
+        VkImageMemoryBarrier2KHR b = {
+            .sType               = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
+            .pNext               = nullptr,
+            .srcStageMask        = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+            .srcAccessMask       = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
+            .dstStageMask        = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT |
+                            VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR,
+            .dstAccessMask       = VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
+            .oldLayout           = VK_IMAGE_LAYOUT_GENERAL,
+            .newLayout           = VK_IMAGE_LAYOUT_GENERAL,
+            .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+            .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+            .image               = framebuffers->GetImage( FB_IMAGE_INDEX_METALLIC_ROUGHNESS, frameIndex ),
+            .subresourceRange    = { .aspectMask     = VK_IMAGE_ASPECT_COLOR_BIT,
+                                     .baseMipLevel   = 0,
+                                     .levelCount     = 1,
+                                     .baseArrayLayer = 0,
+                                     .layerCount     = 1 },
+        };
+        VkDependencyInfoKHR info = {
+            .sType                   = VK_STRUCTURE_TYPE_DEPENDENCY_INFO_KHR,
+            .imageMemoryBarrierCount = 1,
+            .pImageMemoryBarriers    = &b,
+        };
+        svkCmdPipelineBarrier2KHR( cmd, &info );
+    }
 
     // copy normals back from attachment to G-buffer
     {

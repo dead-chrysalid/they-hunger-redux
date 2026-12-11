@@ -68,6 +68,30 @@ void main()
         }
     }
 
+    // liquid: blood pools have a glossy, mirror-like rim (a meniscus that catches highlights)
+    // and a duller, satin middle. Distance to the edge comes from a blurred alpha.
+    float wetRim = 0.0;
+    vec2  wetGrad = vec2( 0.0 );
+    if( decal.wetness > 0.0 && out_albedo.a > 0.01 )
+    {
+        const float lod   = 2.0;
+        const float d     = 0.035;
+        const float blurC = getTextureSampleLod( decal.textureAlbedoAlpha, texCoord, lod ).a;
+        wetGrad = vec2( getTextureSampleLod( decal.textureAlbedoAlpha, texCoord + vec2( d, 0 ), lod ).a -
+                            getTextureSampleLod( decal.textureAlbedoAlpha, texCoord - vec2( d, 0 ), lod ).a,
+                        getTextureSampleLod( decal.textureAlbedoAlpha, texCoord + vec2( 0, d ), lod ).a -
+                            getTextureSampleLod( decal.textureAlbedoAlpha, texCoord - vec2( 0, d ), lod ).a );
+        wetRim = out_albedo.a * ( 1.0 - smoothstep( 0.5, 0.92, blurC ) );
+
+        const float film = clamp( out_albedo.a * decal.wetness, 0.0, 1.0 );
+        const float rim  = clamp( wetRim * decal.wetness, 0.0, 1.0 );
+        vec2 mr = imageLoad( framebufMetallicRoughness, pix ).xy;
+        // middle: satin, half mirror; rim: full mirror
+        mr.x = mix( mix( mr.x, 0.5, film ), 1.0, rim );
+        mr.y = mix( mix( mr.y, 0.3, film ), 0.02, rim );
+        imageStore( framebufMetallicRoughness, pix, vec4( mr, 0.0, 0.0 ) );
+    }
+
     if( decal.textureNormal != MATERIAL_NO_TEXTURE )
     {
         const vec3 underlyingNormal = texelFetchNormal( pix );
@@ -79,6 +103,15 @@ void main()
 
         out_normal =
             encodeNormal( safeNormalize( basis[ 0 ] * nmap.x + basis[ 1 ] * nmap.y + basis[ 2 ] ) );
+    }
+    else if( wetRim > 0.01 && dot( wetGrad, wetGrad ) > 1e-6 )
+    {
+        // the rim bulges: tilt the normal outward (down the alpha slope) along the decal's axes
+        const vec3 n     = texelFetchNormal( pix );
+        const vec3 axisX = normalize( vec3( decal.transform[ 0 ] ) );
+        const vec3 axisY = normalize( vec3( decal.transform[ 1 ] ) );
+        const vec3 out2d = -( axisX * wetGrad.x + axisY * wetGrad.y );
+        out_normal = encodeNormal( safeNormalize( n + out2d * ( 2.5 * wetRim * decal.wetness ) ) );
     }
     else
     {
