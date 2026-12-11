@@ -396,6 +396,22 @@ void rgUtilImScratchTexCoord_Layer3( RgInstance instance, float u, float v )
     Call( instance, &RTGL1::VulkanDevice::ImScratchTexCoord_Layer3, u, v );
 }
 
+void rgUtilImScratchTriangles( RgInstance               instance,
+                               const RgPrimitiveVertex* pVertices,
+                               uint32_t                 vertexCount,
+                               const uint32_t*          pIndices,
+                               uint32_t                 indexCount,
+                               const RgFloat2D*         pTexCoordLayer1 )
+{
+    Call( instance,
+          &RTGL1::VulkanDevice::ImScratchTriangles,
+          pVertices,
+          vertexCount,
+          pIndices,
+          indexCount,
+          pTexCoordLayer1 );
+}
+
 void rgUtilImScratchColor( RgInstance instance, RgColor4DPacked32 color )
 {
     Call( instance, &RTGL1::VulkanDevice::ImScratchColor, color );

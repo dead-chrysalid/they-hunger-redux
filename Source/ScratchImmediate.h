@@ -26,6 +26,7 @@
 #include <vector>
 
 #include "RTGL1/RTGL1.h"
+#include "RgException.h"
 
 namespace RTGL1
 {
@@ -89,6 +90,35 @@ public:
     void TexCoord_Layer3( float u, float v ) { accumTexLayer3 = { u, v }; }
 
     void Color( RgColor4DPacked32 color ) { accumVertex.color = color; }
+
+    // a whole indexed triangle list in one go (outside Start/End)
+    void Triangles( const RgPrimitiveVertex* pVertices,
+                    uint32_t                 vertexCount,
+                    const uint32_t*          pIndices,
+                    uint32_t                 indexCount,
+                    const RgFloat2D*         pTexCoordLayer1 )
+    {
+        if( lastbatch )
+        {
+            throw RgException( RG_RESULT_WRONG_FUNCTION_CALL,
+                               "rgUtilImScratchTriangles must be called outside Start/End" );
+        }
+        if( !pVertices || !pIndices || vertexCount == 0 || indexCount == 0 )
+        {
+            return;
+        }
+        const auto base = uint32_t( verts.size() );
+        verts.insert( verts.end(), pVertices, pVertices + vertexCount );
+        if( pTexCoordLayer1 )
+        {
+            texLayer1.insert( texLayer1.end(), pTexCoordLayer1, pTexCoordLayer1 + vertexCount );
+        }
+        accumIndices.reserve( accumIndices.size() + indexCount );
+        for( uint32_t i = 0; i < indexCount; i++ )
+        {
+            accumIndices.push_back( base + pIndices[ i ] );
+        }
+    }
 
     void SetToPrimitive( RgMeshPrimitiveInfo* pTarget );
 

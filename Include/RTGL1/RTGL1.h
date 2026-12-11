@@ -1283,6 +1283,9 @@ RGAPI void RGCONV               rgUtilImScratchTexCoord_Layer1( RgInstance insta
 RGAPI void RGCONV               rgUtilImScratchTexCoord_Layer2( RgInstance instance, float u, float v );
 RGAPI void RGCONV               rgUtilImScratchTexCoord_Layer3( RgInstance instance, float u, float v );
 RGAPI void RGCONV               rgUtilImScratchColor( RgInstance instance, RgColor4DPacked32 color );
+// Append a whole indexed triangle list at once, outside Start/End. Indices are local to
+// pVertices and already in the final winding. pTexCoordLayer1: per vertex, or null.
+RGAPI void RGCONV  rgUtilImScratchTriangles( RgInstance instance, const RgPrimitiveVertex* pVertices, uint32_t vertexCount, const uint32_t* pIndices, uint32_t indexCount, const RgFloat2D* pTexCoordLayer1 );
 RGAPI void RGCONV               rgUtilImScratchEnd( RgInstance instance );
 RGAPI void RGCONV               rgUtilImScratchSetToPrimitive( RgInstance instance, RgMeshPrimitiveInfo* pTarget ); // Set accumulated vertices to pTarget
 

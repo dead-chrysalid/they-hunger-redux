@@ -129,6 +129,11 @@ public:
     inline void ImScratchTexCoord_Layer2( const float& u, const float& v );
     inline void ImScratchTexCoord_Layer3( const float& u, const float& v );
     inline void ImScratchColor( const RgColor4DPacked32& color );
+    inline void ImScratchTriangles( const RgPrimitiveVertex* pVertices,
+                                    uint32_t                 vertexCount,
+                                    const uint32_t*          pIndices,
+                                    uint32_t                 indexCount,
+                                    const RgFloat2D*         pTexCoordLayer1 );
     inline void ImScratchSetToPrimitive( RgMeshPrimitiveInfo* pTarget );
 
 
@@ -343,6 +348,15 @@ inline void RTGL1::VulkanDevice::ImScratchTexCoord_Layer3( const float& u, const
 inline void RTGL1::VulkanDevice::ImScratchColor( const RgColor4DPacked32& color )
 {
     scratchImmediate.Color( color );
+}
+
+inline void RTGL1::VulkanDevice::ImScratchTriangles( const RgPrimitiveVertex* pVertices,
+                                                     uint32_t                 vertexCount,
+                                                     const uint32_t*          pIndices,
+                                                     uint32_t                 indexCount,
+                                                     const RgFloat2D*         pTexCoordLayer1 )
+{
+    scratchImmediate.Triangles( pVertices, vertexCount, pIndices, indexCount, pTexCoordLayer1 );
 }
 
 inline void RTGL1::VulkanDevice::ImScratchSetToPrimitive( RgMeshPrimitiveInfo* pTarget )
