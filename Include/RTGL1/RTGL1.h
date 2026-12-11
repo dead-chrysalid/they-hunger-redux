@@ -327,6 +327,10 @@ typedef enum RgMeshPrimitiveFlagBits
 	// Populate a non-world raster depth target without touching its color. Used
 	// to let separately composited effects occlude against ray-traced geometry.
 	RG_MESH_PRIMITIVE_RASTER_DEPTH_ONLY              = 16777216,
+	// Layer 1 is a wound layer: the vertex color alpha is the damage amount (0..1),
+	// the layer texture's alpha is an erosion threshold. Where the damage exceeds
+	// the threshold, layer 1 replaces the base (with a wet, blood-darkened rim).
+	RG_MESH_PRIMITIVE_WOUND_LAYER1                   = 33554432,
 } RgMeshPrimitiveFlagBits;
 typedef uint32_t RgMeshPrimitiveFlags;
 

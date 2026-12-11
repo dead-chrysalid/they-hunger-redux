@@ -26,6 +26,34 @@
 
 #ifndef HITINFO_RETRO_HELPERS
 #define HITINFO_RETRO_HELPERS
+// Wound layer (GEOM_INST_FLAG_WOUND_LAYER1): the damage amount interpolated from the
+// vertex color alpha goes in, the resulting flesh and blood coverage comes out
+float g_woundAmount = 0.0;
+float g_woundFlesh  = 0.0;
+float g_woundBlood  = 0.0;
+
+// layer 1 rgb is flesh, its alpha an erosion threshold: damage above the threshold
+// opens the skin, a wider band around it is stained with blood
+vec3 applyWoundLayer( vec3 skin, vec4 flesh )
+{
+    const float w = g_woundAmount;
+    const float n = clamp( flesh.a, 0.04, 0.96 );
+
+    const float open  = smoothstep( n - 0.05, n + 0.05, w );
+    const float stain = smoothstep( n - 0.3, n, w * 1.7 ) * ( 1.0 - open );
+    // dark torn rim right at the edge, deep wounds darker inside
+    const float rim  = open * ( 1.0 - smoothstep( n + 0.03, n + 0.2, w ) );
+    const float deep = smoothstep( 0.8, 1.0, w );
+
+    vec3 meat = flesh.rgb * mix( 1.0, 0.45, rim ) * mix( 1.0, 0.65, deep );
+    vec3 dst  = mix( skin, skin * vec3( 0.3, 0.045, 0.035 ), stain * 0.9 );
+    dst       = mix( dst, meat, open );
+
+    g_woundFlesh = open;
+    g_woundBlood = stain;
+    return dst;
+}
+
 // Sharp texels: hard texel edges when magnified, an antialiased edge about one pixel wide,
 // plain filtering when minified (footprint >= 1 texel). Needs a linear sampler.
 vec2 retroSharpUv( uint textureIndex, vec2 uv, vec2 footprintUv )
@@ -200,6 +228,13 @@ vec3 processAlbedo(
     #elif defined( HITINFO_INL_INDIR )
                 getTextureSampleLod( layerColorTextures[ i ], texCoords[ i ], lod );
     #endif
+
+            if( i == 1 && ( geometryInstanceFlags & GEOM_INST_FLAG_WOUND_LAYER1 ) != 0 )
+            {
+                dst                 = applyWoundLayer( dst, src );
+                hasAnyAlbedoTexture = true;
+                continue;
+            }
 
             uint layerBlendType = 
                 ( geometryInstanceFlags >> ( MATERIAL_BLENDING_TYPE_BIT_COUNT * i ) ) 
@@ -496,6 +531,17 @@ ShHitInfo getHitInfoBounce(
 
     h.hitPosition = tr.positions * baryCoords;
 
+    g_woundFlesh  = 0.0;
+    g_woundBlood  = 0.0;
+    g_woundAmount = 0.0;
+    if( ( tr.geometryInstanceFlags & GEOM_INST_FLAG_WOUND_LAYER1 ) != 0 )
+    {
+        g_woundAmount = dot( vec3( unpackUintColor( tr.vertexColors[ 0 ] ).a,
+                                   unpackUintColor( tr.vertexColors[ 1 ] ).a,
+                                   unpackUintColor( tr.vertexColors[ 2 ] ).a ),
+                             baryCoords );
+    }
+
     if( ( tr.geometryInstanceFlags & GEOM_INST_FLAG_EXACT_NORMALS ) == 0 )
     {
         h.normal = normalize( tr.normals * baryCoords );
@@ -676,6 +722,12 @@ ShHitInfo getHitInfoBounce(
     {
         h.roughness = tr.roughnessDefault;
         h.metallic  = tr.metallicDefault;
+    }
+    // open wounds and fresh blood are wet
+    {
+        const float wet = max( g_woundFlesh, g_woundBlood * 0.8 );
+        h.roughness     = mix( h.roughness, 0.3, wet );
+        h.metallic      = mix( h.metallic, 0.0, wet );
     }
     h.roughness = max( h.roughness, max( globalUniform.minRoughness, MIN_GGX_ROUGHNESS ) );
 

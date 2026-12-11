@@ -170,6 +170,11 @@ uint32_t RTGL1::GeomInfoManager::GetPrimitiveFlags( const RgMeshPrimitiveInfo& i
         f |= GEOM_INST_FLAG_IGNORE_REFRACT_AFTER;
     }
 
+    if( ( info.flags & RG_MESH_PRIMITIVE_WOUND_LAYER1 ) && LayerExists( info, 1 ) )
+    {
+        f |= GEOM_INST_FLAG_WOUND_LAYER1;
+    }
+
     if( !( info.flags & RG_MESH_PRIMITIVE_DONT_GENERATE_NORMALS ) )
     {
         f |= GEOM_INST_FLAG_GENERATE_NORMALS;

@@ -332,7 +332,7 @@ CONST = {
     "RETRO_FLAG_TEXEL_LIGHTING"             : 4,         
     # first 8 bits (MATERIAL_BLENDING_TYPE_BIT_COUNT * GEOM_INST_FLAG_BLENDING_LAYER_COUNT)
     # are for the blending flags per each layer, others can be used
-    "GEOM_INST_FLAG_RESERVED_0"             : BIT( 8 ),
+    "GEOM_INST_FLAG_WOUND_LAYER1"           : BIT( 8 ),
     "GEOM_INST_FLAG_RESERVED_1"             : BIT( 9 ),
     "GEOM_INST_FLAG_RESERVED_2"             : BIT( 10 ),
     "GEOM_INST_FLAG_RESERVED_3"             : BIT( 11 ),
