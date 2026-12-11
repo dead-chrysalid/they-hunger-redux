@@ -968,7 +968,15 @@ StudioSetupBones
 
 ====================
 */
+static void R_StudioSetupBonesInner( cl_entity_t *e );
 void R_StudioSetupBones( cl_entity_t *e )
+{
+	PROF_BEGIN( bonesStart );
+	R_StudioSetupBonesInner( e );
+	PROF_END( PROF_BONES, bonesStart );
+}
+
+static void R_StudioSetupBonesInner( cl_entity_t *e )
 {
 	float		f;
 	mstudiobone_t	*pbones;
@@ -1125,7 +1133,15 @@ StudioSaveBones
 
 ====================
 */
+static void R_StudioSaveBonesInner( void );
 static void R_StudioSaveBones( void )
+{
+	PROF_BEGIN( saveStart );
+	R_StudioSaveBonesInner();
+	PROF_END( PROF_BONES, saveStart );
+}
+
+static void R_StudioSaveBonesInner( void )
 {
 	mstudiobone_t	*pbones;
 	int		i;
@@ -2037,6 +2053,138 @@ R_StudioDrawNormalMesh
 generic path
 ===============
 */
+#if XASH_RAYTRACING
+// ---- bulk submission: build a mesh's vertices and indices here, hand them over in one call ----
+void RT_ImScratchTriangles( const RgPrimitiveVertex *v, uint32_t vertexCount, const uint32_t *indices,
+	uint32_t indexCount, const RgFloat2D *layer1 );
+static RgPrimitiveVertex *s_bulkVerts;
+static uint32_t *s_bulkIdx;
+static RgFloat2D *s_bulkLayer1;
+static int s_bulkVertCap, s_bulkIdxCap, s_bulkLayer1Cap;
+static cvar_t *r_studio_bulk;
+
+static qboolean R_StudioBulkReserve( int verts, int indices, qboolean layer1 )
+{
+	if( verts > s_bulkVertCap )
+	{
+		RgPrimitiveVertex *p = realloc( s_bulkVerts, verts * 2 * sizeof( *p ));
+		if( !p ) return false;
+		s_bulkVerts = p; s_bulkVertCap = verts * 2;
+	}
+	if( indices > s_bulkIdxCap )
+	{
+		uint32_t *p = realloc( s_bulkIdx, indices * 2 * sizeof( *p ));
+		if( !p ) return false;
+		s_bulkIdx = p; s_bulkIdxCap = indices * 2;
+	}
+	if( layer1 && verts > s_bulkLayer1Cap )
+	{
+		RgFloat2D *p = realloc( s_bulkLayer1, verts * 2 * sizeof( *p ));
+		if( !p ) return false;
+		s_bulkLayer1 = p; s_bulkLayer1Cap = verts * 2;
+	}
+	return true;
+}
+
+static qboolean R_StudioBulkEnabled( void )
+{
+	if( !r_studio_bulk )
+		r_studio_bulk = gEngfuncs.Cvar_Get( "r_studio_bulk", "1", 0, "Submit studio meshes to the renderer in bulk" );
+	return r_studio_bulk->value != 0.0f;
+}
+
+static uint32_t R_PackColorF( float r, float g, float b, float a )
+{
+	const int ir = bound( 0, (int)( r * 255.0f ), 255 ), ig = bound( 0, (int)( g * 255.0f ), 255 );
+	const int ib = bound( 0, (int)( b * 255.0f ), 255 ), ia = bound( 0, (int)( a * 255.0f ), 255 );
+	return ((uint32_t)ia << 24 ) | ((uint32_t)ib << 16 ) | ((uint32_t)ig << 8 ) | (uint32_t)ir;
+}
+
+// the color R_StudioSetColorBegin would set for this vertex
+static uint32_t R_StudioBulkColor( const short *cmd, vec3_t *pstudionorms )
+{
+	float *lv = (float *)g_studio.lightvalues[cmd[1]];
+	if( g_studio.numlocallights )
+	{
+		rgba_t color;
+		color[3] = tr.blend * 255;
+		R_LightLambert( g_studio.lightpos[cmd[0]], pstudionorms[cmd[1]], lv, color );
+		return ((uint32_t)color[3] << 24 ) | ((uint32_t)color[2] << 16 ) | ((uint32_t)color[1] << 8 ) | color[0];
+	}
+	if( RI.currententity->curstate.rendermode == kRenderTransColor )
+	{
+		const byte *rc = (const byte *)&RI.currententity->curstate.rendercolor;
+		const int a = (int)( tr.blend * 255 ) & 255;
+		return ((uint32_t)a << 24 ) | ((uint32_t)rc[2] << 16 ) | ((uint32_t)rc[1] << 8 ) | rc[0];
+	}
+	return R_PackColorF( lv[0], lv[1], lv[2], tr.blend );
+}
+
+// the plain normal / float-UV mesh, strips and fans turned into the indices the
+// immediate path would have produced
+static void R_StudioDrawMeshBulk( short *ptricmds, vec3_t *pstudionorms, float s, float t, qboolean floatUV )
+{
+	const short *cmd = ptricmds;
+	int i, verts = 0, indices = 0, nv = 0, ni = 0;
+
+	while(( i = *( cmd++ )))
+	{
+		if( i < 0 ) i = -i;
+		verts += i;
+		indices += i >= 3 ? ( i - 2 ) * 3 : 0;
+		cmd += i * 4;
+	}
+	if( !verts || !R_StudioBulkReserve( verts, indices, false ))
+		return;
+
+	cmd = ptricmds;
+	while(( i = *( cmd++ )))
+	{
+		const qboolean fan = i < 0;
+		const int base = nv;
+		int k;
+		if( i < 0 ) i = -i;
+		for( k = 0; k < i; k++, cmd += 4 )
+		{
+			RgPrimitiveVertex *o = &s_bulkVerts[nv++];
+			memset( o, 0, sizeof( *o ));
+			VectorCopy( g_studio.verts[cmd[0]], o->position );
+			VectorCopy( g_studio.norms[cmd[0]], o->normal );
+			o->tangent[2] = 1.0f;
+			if( floatUV )
+			{
+				o->texCoord[0] = HalfToFloat( cmd[2] );
+				o->texCoord[1] = HalfToFloat( cmd[3] );
+			}
+			else
+			{
+				o->texCoord[0] = cmd[2] * s;
+				o->texCoord[1] = cmd[3] * t;
+			}
+			o->color = R_StudioBulkColor( cmd, pstudionorms );
+		}
+		// RTGL1's counter-clockwise strip / fan conversion
+		for( k = 0; k + 2 < i; k++ )
+		{
+			if( fan )
+			{
+				s_bulkIdx[ni++] = base;
+				s_bulkIdx[ni++] = base + k + 2;
+				s_bulkIdx[ni++] = base + k + 1;
+			}
+			else
+			{
+				s_bulkIdx[ni++] = base + k + ( 2 - k % 2 );
+				s_bulkIdx[ni++] = base + k + ( 1 + k % 2 );
+				s_bulkIdx[ni++] = base + k;
+			}
+		}
+	}
+	RT_ImScratchTriangles( s_bulkVerts, nv, s_bulkIdx, ni, NULL );
+	rt_state.curStudioGlend++;
+}
+#endif
+
 _inline void R_StudioDrawNormalMesh( short *ptricmds, vec3_t *pstudionorms, float s, float t )
 {
 	float	*lv;
@@ -2788,6 +2936,55 @@ static void R_StudioDrawWoundMesh( short *ptricmds, float s, float t, qboolean f
 	if( r_prof_on )
 		R_ProfCount( PROFC_WOUNDVERTS, c->count );
 
+	if( R_StudioBulkEnabled( ))
+	{
+		const int n = c->count - c->count % 3;
+		if( n > 0 && R_StudioBulkReserve( n, n, true ))
+		{
+			for( i = 0; i < n; i++ )
+			{
+				const woundcv_t *o = &c->v[i];
+				const float *p0 = g_studio.verts[o->vi[0]], *p1 = g_studio.verts[o->vi[1]], *p2 = g_studio.verts[o->vi[2]];
+				const float *n0 = g_studio.norms[o->vi[0]], *n1 = g_studio.norms[o->vi[1]], *n2 = g_studio.norms[o->vi[2]];
+				const float *l0 = g_studio.lightvalues[o->li[0]], *l1 = g_studio.lightvalues[o->li[1]], *l2 = g_studio.lightvalues[o->li[2]];
+				const float b0 = 1.0f - o->b1 - o->b2;
+				RgPrimitiveVertex *out = &s_bulkVerts[i];
+				vec3_t e1, e2, nn;
+				int k;
+				memset( out, 0, sizeof( *out ));
+				for( k = 0; k < 3; k++ )
+				{
+					e1[k] = p1[k] - p0[k];
+					e2[k] = p2[k] - p0[k];
+					out->position[k] = p0[k] + o->b1 * e1[k] + o->b2 * e2[k];
+					nn[k] = b0 * n0[k] + o->b1 * n1[k] + o->b2 * n2[k];
+				}
+				VectorNormalize( nn );
+				if( depth > 0.0f && o->w > 0.0f )
+				{
+					VectorMA( out->position, -depth * o->sink, nn, out->position );
+					for( k = 0; k < 3; k++ )
+						nn[k] += depth * ( o->ga * e1[k] + o->gb * e2[k] );
+					VectorNormalize( nn );
+				}
+				VectorCopy( nn, out->normal );
+				out->tangent[2] = 1.0f;
+				out->texCoord[0] = o->u;
+				out->texCoord[1] = o->v;
+				out->color = R_PackColorF( b0 * l0[0] + o->b1 * l1[0] + o->b2 * l2[0],
+					b0 * l0[1] + o->b1 * l1[1] + o->b2 * l2[1],
+					b0 * l0[2] + o->b1 * l1[2] + o->b2 * l2[2], o->w );
+				s_bulkLayer1[i].data[0] = o->u * tile;
+				s_bulkLayer1[i].data[1] = o->v * tile;
+				// RTGL1's counter-clockwise triangle-list order
+				s_bulkIdx[i] = ( i / 3 ) * 3 + 2 - i % 3;
+			}
+			RT_ImScratchTriangles( s_bulkVerts, n, s_bulkIdx, n, s_bulkLayer1 );
+		}
+		rt_state.curStudioGlend++;
+		return;
+	}
+
 	pglBegin( GL_TRIANGLES );
 	for( i = 0; i < c->count - c->count % 3; i++ )
 	{
@@ -2962,6 +3159,7 @@ static void R_StudioDrawPoints( void )
 	float		lv_tmp;
 
 	if( !m_pStudioHeader ) return;
+	PROF_BEGIN( skinStart );
 
 
 	g_studio.numverts = g_studio.numelems = 0;
@@ -3111,6 +3309,8 @@ static void R_StudioDrawPoints( void )
 
 	// NOTE: rewind normals at start
 	pstudionorms = (vec3_t *)((byte *)m_pStudioHeader + m_pSubModel->normindex);
+	PROF_END( PROF_SKIN, skinStart );
+	PROF_BEGIN( meshesStart );
 
 	for( j = 0; j < m_pSubModel->nummesh; j++ )
 	{
@@ -3216,6 +3416,10 @@ static void R_StudioDrawPoints( void )
 #endif
 			if( FBitSet( g_nFaceFlags, STUDIO_NF_CHROME ))
 				R_StudioDrawChromeMesh( ptricmds, pstudionorms, s, t, shellscale );
+#if XASH_RAYTRACING
+			else if( R_StudioBulkEnabled( ))
+				R_StudioDrawMeshBulk( ptricmds, pstudionorms, s, t, FBitSet( g_nFaceFlags, STUDIO_NF_UV_COORDS ));
+#endif
 			else if( FBitSet( g_nFaceFlags, STUDIO_NF_UV_COORDS ))
 				R_StudioDrawFloatMesh( ptricmds, pstudionorms );
 			else R_StudioDrawNormalMesh( ptricmds, pstudionorms, s, t );
@@ -3244,6 +3448,7 @@ static void R_StudioDrawPoints( void )
 		r_stats.c_studio_polys += pmesh->numtris;
 		tr.blend = oldblend;
 	}
+	PROF_END( PROF_MESHES, meshesStart );
 }
 
 /*

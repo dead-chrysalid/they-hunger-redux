@@ -1911,6 +1911,16 @@ void pglTexCoord2f( GLfloat s, GLfloat t )
 {
     rgUtilImScratchTexCoord( rg_instance, s, t );
 }
+// a whole studio mesh as one indexed triangle list: one call instead of five per vertex
+// (the GL_TRIANGLES begin/end only opens the batch, as a strip would)
+void RT_ImScratchTriangles( const RgPrimitiveVertex *v, uint32_t vertexCount, const uint32_t *indices,
+	uint32_t indexCount, const RgFloat2D *layer1 )
+{
+    pglBegin( GL_TRIANGLES );
+    pglEnd();
+    rgUtilImScratchTriangles( rg_instance, v, vertexCount, indices, indexCount, layer1 );
+}
+
 void RT_ImScratchTexCoordLayer1( float u, float v )
 {
     rgUtilImScratchTexCoord_Layer1( rg_instance, u, v );

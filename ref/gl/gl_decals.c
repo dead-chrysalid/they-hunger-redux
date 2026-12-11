@@ -936,7 +936,15 @@ float *R_DecalSetupVerts( decal_t *pDecal, msurface_t *surf, int texture, int *o
 	return v;
 }
 
+static void DrawSingleDecalInner( decal_t *pDecal, msurface_t *fa );
 void DrawSingleDecal( decal_t *pDecal, msurface_t *fa )
+{
+	PROF_BEGIN( decalStart );
+	DrawSingleDecalInner( pDecal, fa );
+	PROF_END( PROF_DECALS, decalStart );
+}
+
+static void DrawSingleDecalInner( decal_t *pDecal, msurface_t *fa )
 {
 	float	*v;
 	int	i, numVerts;
