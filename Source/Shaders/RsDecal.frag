@@ -59,8 +59,11 @@ void main()
         if( decal.colorOverride != 0 && decal.textureAlbedoAlpha != MATERIAL_NO_TEXTURE )
         {
             const vec3  lumW   = vec3( 0.2126, 0.7152, 0.0722 );
-            const vec3  avg    = getTextureSampleLod( decal.textureAlbedoAlpha, vec2( 0.5 ), 20.0 ).rgb;
-            const float detail = dot( out_albedo.rgb, lumW ) / max( dot( avg, lumW ), 0.01 );
+            // the average of the visible texels only: the transparent ones would darken it and
+            // over-brighten sparse decals (footprints)
+            const vec4  avgA   = getTextureSampleLod( decal.textureAlbedoAlpha, vec2( 0.5 ), 20.0 );
+            const vec3  avg    = avgA.rgb / max( avgA.a, 0.05 );
+            const float detail = clamp( dot( out_albedo.rgb, lumW ) / max( dot( avg, lumW ), 0.01 ), 0.3, 1.25 );
             out_albedo.rgb     = clamp( unpackUintColor( decal.colorOverride ).rgb * detail, vec3( 0 ), vec3( 1 ) );
         }
     }
