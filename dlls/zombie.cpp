@@ -543,9 +543,12 @@ int CZombie::Restore(CRestore &restore) {
     if(result) InitializeParts();
     m_fPilotTrace=FALSE;return result;
 }
+// heads only come off in explosions (and skeleton breakup); bullets and melee leave them on
+BOOL g_dismemberHeadAllowed=FALSE;
 BOOL DismembermentDetach(CBaseMonster *actor,int group,const Vector &direction) {
     const DismembermentFamily *family=PartsFamily(actor->pev);const int part=ZombiePartIndex(group);
     if(part<0 || !family || !DismembermentEnabled() || DismembermentMissing(actor,group)) return FALSE;
+    if(part==0 && !g_dismemberHeadAllowed) return FALSE;
     const int variant=actor->GetBodygroup(family->appearanceGroup);
     if(variant<0 || variant>=family->count) return FALSE;
     const Vector normal=part==0?Vector(0,0,1):(part<3?Vector(part==1?1:-1,0,0):Vector(0,0,-1));
@@ -576,12 +579,16 @@ void DismembermentKill(CBaseMonster *actor,entvars_t *attacker,int group,const V
     int available=0;for(int i=0;i<5;++i)if(!DismembermentMissing(actor,g_partGroups[i]))++available;
     const int count=SH_DismembermentKillParts(DismembermentEnabled()!=FALSE,weapon,available,blast);
     if(!count)return;
+    const BOOL headWas=g_dismemberHeadAllowed;
+    g_dismemberHeadAllowed=blast?TRUE:FALSE;
     int detached=DismembermentDetach(actor,group,direction)?1:0;
-    if(!blast && weapon!=WEAPON_CHAINSAW)return;
-    // Prefer the struck part, then guarantee at least three available pieces.
-    int choices[5]={0,1,2,3,4};
-    for(int i=4;i>0;--i) {int j=RANDOM_LONG(0,i);int swap=choices[i];choices[i]=choices[j];choices[j]=swap;}
-    for(int i=0;i<5 && detached<count;++i)if(DismembermentDetach(actor,g_partGroups[choices[i]],direction))++detached;
+    if(blast || weapon==WEAPON_CHAINSAW) {
+        // Prefer the struck part, then guarantee at least three available pieces.
+        int choices[5]={0,1,2,3,4};
+        for(int i=4;i>0;--i) {int j=RANDOM_LONG(0,i);int swap=choices[i];choices[i]=choices[j];choices[j]=swap;}
+        for(int i=0;i<5 && detached<count;++i)if(DismembermentDetach(actor,g_partGroups[choices[i]],direction))++detached;
+    }
+    g_dismemberHeadAllowed=headWas;
 }
 
 class CFreshZombie : public CZombie
@@ -781,7 +788,7 @@ void CZombie::Killed( entvars_t *pevAttacker, int iGib )
     }
 	const BOOL headshotByPlayer = DismembermentEnabled() && SH_DismembermentWeapon(DismembermentDamageWeapon(pevAttacker)) &&
         !HasMemory( bits_MEMORY_KILLED ) && !ZombieIsHeadless( pev ) &&
-		m_LastHitGroup == HITGROUP_HEAD &&
+		m_LastHitGroup == HITGROUP_HEAD && ( m_bitsDamageType & DMG_BLAST ) &&
 		pevAttacker && ( pevAttacker->flags & FL_CLIENT );
     const BOOL usesDefaultModel = pev->model && FStrEq( STRING( pev->model ), "models/characters/enemies/zombie.mdl" );
     const BOOL usesNurseModel = pev->model && FStrEq( STRING( pev->model ), "models/characters/enemies/nursezombie.mdl" );

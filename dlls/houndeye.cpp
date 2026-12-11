@@ -409,7 +409,7 @@ void CHoundeye::Killed( entvars_t *pevAttacker, int iGib )
 {
 	const BOOL usesKillFxModel = pev->model && FStrEq( STRING( pev->model ), "models/characters/enemies/houndeye_killfx.mdl" );
 	const BOOL headshotByPlayer = !HasMemory( bits_MEMORY_KILLED ) && usesKillFxModel &&
-		m_LastHitGroup == HITGROUP_HEAD && pevAttacker && ( pevAttacker->flags & FL_CLIENT );
+		m_LastHitGroup == HITGROUP_HEAD && ( m_bitsDamageType & DMG_BLAST ) && pevAttacker && ( pevAttacker->flags & FL_CLIENT );
 
 	if( headshotByPlayer )
 	{

@@ -211,7 +211,10 @@ void CISlave::Killed( entvars_t *pevAttacker, int iGib )
         // weapon filter. The mod toggle still disables the entire system.
         if(!HasMemory(bits_MEMORY_KILLED) && DismembermentEnabled()) {
             const int groups[]={HITGROUP_HEAD,HITGROUP_LEFTARM,HITGROUP_RIGHTARM,HITGROUP_LEFTLEG,HITGROUP_RIGHTLEG};
+            extern BOOL g_dismemberHeadAllowed;
+            const BOOL headWas=g_dismemberHeadAllowed; g_dismemberHeadAllowed=TRUE; // skeletons fall apart whole
             for(int i=0;i<ARRAYSIZE(groups);++i) DismembermentDetach(this,groups[i],-g_vecAttackDir);
+            g_dismemberHeadAllowed=headWas;
         }
         ClearBeams();
         CSquadMonster::Killed(pevAttacker,GIB_NEVER);
@@ -219,7 +222,7 @@ void CISlave::Killed( entvars_t *pevAttacker, int iGib )
     }
 	const BOOL usesDefaultModel = pev->model && FStrEq( STRING( pev->model ), "models/characters/enemies/islave.mdl" );
 	const BOOL headshotByPlayer = !HasMemory( bits_MEMORY_KILLED ) && usesDefaultModel &&
-		m_LastHitGroup == HITGROUP_HEAD && pevAttacker && ( pevAttacker->flags & FL_CLIENT );
+		m_LastHitGroup == HITGROUP_HEAD && ( m_bitsDamageType & DMG_BLAST ) && pevAttacker && ( pevAttacker->flags & FL_CLIENT );
 
 	if( headshotByPlayer )
 	{

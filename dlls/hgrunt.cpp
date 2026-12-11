@@ -717,7 +717,8 @@ void CHGrunt::Killed( entvars_t *pevAttacker, int iGib )
         CSquadMonster::Killed(pevAttacker,GIB_NEVER);return;
     }
 
-    if( headshotSoldier )
+    // heads only come off in explosions
+    if( headshotSoldier && ( m_bitsDamageType & DMG_BLAST ))
     {
         // Each head bodygroup in these models is actually a complete character.
         // Switch to a parallel model and retain the encoded character, weapon,

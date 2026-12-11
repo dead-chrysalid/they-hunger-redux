@@ -53,6 +53,11 @@ public:
     BOOL m_fRagdollRestored; // transient: old-save fallback must not replay the lethal impulse
 	float m_flRagdollTime;
 	Vector m_vecRagdollVelocity;
+	// the hits of the current frame (shotgun pellets add up), pushed into the ragdoll on a kill
+	Vector m_vecKillHitPos;
+	Vector m_vecKillHitDir;
+	float m_flKillHitDamage;
+	float m_flKillHitTime;
 	BOOL SupportsRagdoll( void );
 
 	MONSTERSTATE m_MonsterState;// monster's current state

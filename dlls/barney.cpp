@@ -719,7 +719,8 @@ void CBarney::Killed( entvars_t *pevAttacker, int iGib )
         if(firstDeath && m_fPartsTrace && headshotZombieCop) UTIL_KillEffect(CBaseEntity::Instance(pevAttacker));
         SetUse(NULL);CTalkMonster::Killed(pevAttacker,GIB_NEVER);return;
     }
-	if( headshotZombieCop )
+	// heads only come off in explosions
+	if( headshotZombieCop && ( m_bitsDamageType & DMG_BLAST ))
 	{
 		if( usesDefaultModel )
 		{

@@ -785,6 +785,26 @@ void CBaseMonster::Killed( entvars_t *pevAttacker, int iGib )
 			const float strength = ( m_bitsDamageType & DMG_BLAST ) ? 260.0f : 105.0f;
 			m_vecRagdollVelocity = pev->velocity - g_vecAttackDir * strength;
 			m_vecRagdollVelocity.z += ( m_bitsDamageType & DMG_BLAST ) ? 100.0f : 20.0f;
+
+			// the killing hit shoves the body where it landed; the renderer holds the impulse
+			// until the ragdoll exists
+			if( !( m_bitsDamageType & DMG_BLAST ) && m_flKillHitTime > 0.0f &&
+				gpGlobals->time - m_flKillHitTime < 0.1f && m_flKillHitDamage > 0.0f &&
+				m_vecKillHitDir.Length() > 0.001f )
+			{
+				const float scale = CVAR_GET_FLOAT( "sv_kill_push" );
+				const float strength = Q_min( 520.0f, Q_max( 260.0f, 220.0f + m_flKillHitDamage * 4.0f )) *
+					( scale > 0.0f ? scale : 0.0f );
+				const Vector kick = m_vecKillHitDir.Normalize() * strength;
+				char command[256];
+				snprintf( command, sizeof( command ), "ragdoll_impulse %d %.3f %.3f %.3f %.3f %.3f %.3f 40\n",
+					entindex(), m_vecKillHitPos.x, m_vecKillHitPos.y, m_vecKillHitPos.z, kick.x, kick.y, kick.z );
+				if( strength > 0.0f )
+				{
+					SERVER_COMMAND( command );
+					ALERT( at_aiconsole, "kill push: entity %d damage %.0f strength %.0f\n", entindex(), m_flKillHitDamage, strength );
+				}
+			}
 		}
 		SetTouch( NULL );
 		BecomeDead();
@@ -1572,6 +1592,18 @@ void CBaseMonster::TraceAttack( entvars_t *pevAttacker, float flDamage, Vector v
 			break;
 		}
 
+
+		if( m_flKillHitTime != gpGlobals->time )
+		{
+			m_flKillHitTime = gpGlobals->time;
+			m_flKillHitDamage = 0.0f;
+			m_vecKillHitDir = g_vecZero;
+			m_vecKillHitPos = ptr->vecEndPos;
+		}
+		else if( flDamage > m_flKillHitDamage * 0.5f )
+			m_vecKillHitPos = ( m_vecKillHitPos + ptr->vecEndPos ) * 0.5f;
+		m_flKillHitDamage += flDamage;
+		m_vecKillHitDir = m_vecKillHitDir + vecDir.Normalize() * flDamage;
 
 		if( !SendImpactHit( this, ptr->vecEndPos, vecDir, flDamage, bitsDamageType ))
 			SpawnBlood( ptr->vecEndPos, BloodColor(), flDamage );// a little surface blood.
