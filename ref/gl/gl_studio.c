@@ -2903,6 +2903,17 @@ static void R_StudioDrawPoints( void )
 			const qboolean wounded = g_studio.numwounds > 0 && shellscale == 0.0f &&
 				!FBitSet( g_nFaceFlags, STUDIO_NF_CHROME | STUDIO_NF_ADDITIVE | STUDIO_NF_MASKED ) &&
 				R_WoundsTextureName() != NULL;
+			if( g_studio.numwounds > 0 && R_WoundsDebug( ))
+			{
+				static double s_next;
+				if( gpGlobals->time > s_next || gpGlobals->time + 2.0 < s_next )
+				{
+					s_next = gpGlobals->time + 1.0;
+					gEngfuncs.Con_Printf( "wound draw: entity %d spheres %d mesh %d flags %x shell %.2f tex %s -> %s\n",
+						RI.currententity->index, g_studio.numwounds, j, g_nFaceFlags, shellscale,
+						R_WoundsTextureName() ? R_WoundsTextureName() : "(none)", wounded ? "wound path" : "normal path" );
+				}
+			}
 			if( wounded )
 			{
 				rt_state.curStudioWound = true;

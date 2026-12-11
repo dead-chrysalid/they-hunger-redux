@@ -33,6 +33,7 @@ void R_WoundsOffer( cl_entity_t *e, int index, float dist, float miss, int bone,
 
 const char *R_WoundsTextureName( void );
 float R_WoundsTessEdge( void );
+qboolean R_WoundsDebug( void );
 float R_WoundsTile( void );
 
 #endif

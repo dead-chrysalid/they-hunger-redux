@@ -180,7 +180,7 @@ static void R_WoundsImpact_f( void )
 		p->bone = -1;
 
 		// bigger rounds tear bigger holes; blunt hits mostly bruise and bleed
-		p->radius = bound( 2.5f, 2.5f + damage * 0.07f, 7.0f );
+		p->radius = bound( 2.0f, 2.0f + damage * 0.055f, 6.0f );
 		p->strength = 1.0f;
 		if( kind == IMPACT_SLASH )
 			p->radius *= 1.2f;
@@ -249,6 +249,7 @@ void R_WoundsNewMap( void )
 {
 	memset( s_records, 0, sizeof( s_records ));
 	s_texture = GL_LoadTexture( "sprites/fx/flesh.png", NULL, 0, 0 );
+	gEngfuncs.Con_Printf( "wounds: flesh texture %d \"%s\"\n", s_texture, R_WoundsTextureName() ? R_WoundsTextureName() : "(none)" );
 }
 
 const char *R_WoundsTextureName( void )
@@ -258,6 +259,11 @@ const char *R_WoundsTextureName( void )
 		return NULL;
 	tex = R_GetTexture( s_texture );
 	return tex && tex->name[0] ? tex->name : NULL;
+}
+
+qboolean R_WoundsDebug( void )
+{
+	return r_wound_debug && r_wound_debug->value;
 }
 
 float R_WoundsTessEdge( void )

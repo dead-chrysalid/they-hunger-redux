@@ -2508,7 +2508,26 @@ static void FlushBatch()
 					&rt_batch.viewmodel_raster_viewport );
 			}
 			else
+			{
+				if( ( rt_batch.primitive.flags & RG_MESH_PRIMITIVE_WOUND_LAYER1 ) && R_WoundsDebug() )
+				{
+					static double s_nextWoundLog;
+					if( gpGlobals->time > s_nextWoundLog || gpGlobals->time + 2.0 < s_nextWoundLog )
+					{
+						const RgEditorInfo *ed = rt_batch.primitive.pEditorInfo;
+						const RgPrimitiveVertex *v = rt_batch.primitive.pVertices;
+						uint32_t i, maxA = 0;
+						for( i = 0; v && i < rt_batch.primitive.vertexCount; i++ )
+							maxA = Q_max( maxA, ( v[i].color >> 24 ) & 0xFF );
+						s_nextWoundLog = gpGlobals->time + 1.0;
+						gEngfuncs.Con_Printf( "wound upload: verts %u flags %x editor %d layer1 %d texcoord %d tex %s max alpha %u\n",
+							rt_batch.primitive.vertexCount, rt_batch.primitive.flags, ed != NULL,
+							ed ? ed->layer1Exists : -1, ed ? ed->layer1.pTexCoord != NULL : -1,
+							ed && ed->layer1.pTextureName ? ed->layer1.pTextureName : "-", maxA );
+					}
+				}
 				r = rgUploadMeshPrimitive( rg_instance, &rt_batch.mesh, &rt_batch.primitive );
+			}
             RG_CHECK( r );
 
 			// Tesla's opaque shell remains ray traced, but its embedded additive cards
