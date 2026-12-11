@@ -927,6 +927,21 @@ extern "C" void RD_Impulse(int entity,const float *point,const float *impulse) {
     // Input is a velocity kick in GoldSrc units. Mass scales momentum consistently.
     best->body->applyImpulse(kick/best->body->getInvMass(),Vec(point)-best->body->getWorldTransform().getOrigin());
 }
+extern "C" void RD_Push(int entity,const float *point,const float *impulse,float radius,float falloff) {
+    Doll *d=physics?physics->find(entity):nullptr; if(!d || radius<=0) return;
+    for(int i=0;i<3;++i) if(!std::isfinite(point[i]) || !std::isfinite(impulse[i])) return;
+    Wake(*d); d->age=d->stable=0;
+    btVector3 kick=Vec(impulse); if(kick.length()>16) kick*=16/kick.length();
+    const btVector3 at=Vec(point);
+    for(auto &p:d->parts) {
+        p.body->activate(true); p.waterQueryTime=-1;
+        const btVector3 centre=p.body->getWorldTransform().getOrigin();
+        const float dist=(centre-at).length()/Scale;
+        const float w=std::max(falloff,1.0f-dist/radius*(1.0f-falloff));
+        // velocity change, applied off-centre toward the hit so the body also turns
+        p.body->applyImpulse(kick*w/p.body->getInvMass(),(at-centre)*0.5f);
+    }
+}
 extern "C" int RD_Capture(int entity,rd_snapshot *state) {
     Doll *d=physics?physics->find(entity):nullptr; if(!d || !state) return 0;
     std::memset(state,0,sizeof(*state)); state->count=d->count; state->frozen=d->frozen?1:0;

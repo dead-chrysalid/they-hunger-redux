@@ -38,6 +38,9 @@ int RD_Restore(int entity, float token, const rd_bone *bones,
 void RD_RestoreLegacy(int entity);
 int RD_Trace(const float *start, const float *end, float limit, rd_hit *hit);
 void RD_Impulse(int entity, const float *point, const float *impulse);
+// a whole-body shove (a killing hit): every collider gets the kick, fading to 'falloff' of it
+// at 'radius' units from the point
+void RD_Push(int entity,const float *point,const float *impulse,float radius,float falloff);
 int RD_RemoveGroup(int entity, int group);
 int RD_Frozen(int entity);
 int RD_ActiveBodies(void);

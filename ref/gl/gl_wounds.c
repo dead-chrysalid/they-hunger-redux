@@ -206,6 +206,22 @@ static void R_WoundsImpact_f( void )
 	else if( kind == IMPACT_SLASH )
 		degrees *= 1.15f;
 	degrees *= Q_max( 0.0f, r_flinch_scale->value );
+	// shotgun pellets land together: they add to the flinch already started instead of
+	// stacking full kicks (which spun zombies over)
+	if( r_flinch->value > 0.0f && degrees > 0.01f )
+	{
+		for( i = 0; i < WOUND_FLINCH; i++ )
+		{
+			wound_flinch_t *g = &r->flinch[i];
+			if( g->active && gpGlobals->time - g->start < 0.06 )
+			{
+				const float cap = Q_max( r_flinch_min->value, r_flinch_max->value ) * Q_max( 0.0f, r_flinch_scale->value ) * 1.3f;
+				g->degrees = Q_min( cap, g->degrees + degrees * 0.12f );
+				degrees = 0.0f;
+				break;
+			}
+		}
+	}
 	if( r_flinch->value > 0.0f && degrees > 0.01f )
 	{
 		wound_flinch_t *f = &r->flinch[0];
@@ -238,6 +254,9 @@ void R_WoundsInit( void )
 	r_wound_tile = gEngfuncs.Cvar_Get( "r_wound_tile", "3", FCVAR_ARCHIVE, "Flesh texture repeats per skin texture" );
 	r_flinch = gEngfuncs.Cvar_Get( "r_flinch", "1", FCVAR_ARCHIVE, "Hits kick the bones of monsters" );
 	r_flinch_scale = gEngfuncs.Cvar_Get( "r_flinch_scale", "1", FCVAR_ARCHIVE, "Flinch strength multiplier" );
+	// read by the decal upload (gl_decals.c); created here so config.cfg can set them at startup
+	gEngfuncs.Cvar_Get( "r_blood_decal_tint", "1", FCVAR_ARCHIVE, "Recolor red blood decals to match the blood particles" );
+	gEngfuncs.Cvar_Get( "r_blood_decal_wet", "0.85", FCVAR_ARCHIVE, "How wet and glossy blood decals look" );
 	r_flinch_min = gEngfuncs.Cvar_Get( "r_flinch_min", "22", FCVAR_ARCHIVE, "Flinch of the lightest hit, degrees" );
 	r_flinch_max = gEngfuncs.Cvar_Get( "r_flinch_max", "40", FCVAR_ARCHIVE, "Flinch of the heaviest hit, degrees" );
 	r_flinch_body = gEngfuncs.Cvar_Get( "r_flinch_body", "0.6", FCVAR_ARCHIVE, "How much the whole upper body leans with a hit" );

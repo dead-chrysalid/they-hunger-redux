@@ -110,13 +110,47 @@ static unsigned int R_RagdollRig(studiohdr_t *header) {
     for (i=0; i<header->numhitboxes*(int)sizeof(mstudiobbox_t); ++i) hash = (hash ^ boxes[i])*16777619u;
     return hash;
 }
+// a kill shot arrives before the client has built the ragdoll: hold it briefly
+#define RD_HELD_IMPULSES 16
+static struct { int entity; vec3_t point, kick; float radius; double deadline; } heldImpulses[RD_HELD_IMPULSES];
+static void R_RagdollApplyHeld(int entity) {
+    int i;
+    for (i=0; i<RD_HELD_IMPULSES; ++i) {
+        if (heldImpulses[i].entity!=entity) continue;
+        heldImpulses[i].entity=0;
+        if (gpGlobals->time<=heldImpulses[i].deadline) {
+            if (heldImpulses[i].radius>0) RD_Push(entity,heldImpulses[i].point,heldImpulses[i].kick,heldImpulses[i].radius,0.35f);
+            else RD_Impulse(entity,heldImpulses[i].point,heldImpulses[i].kick);
+            if (debug && debug->value) gEngfuncs.Con_Printf("Ragdoll kill impulse: entity %d kick %.0f\n",entity,VectorLength(heldImpulses[i].kick));
+        }
+    }
+}
 static void R_RagdollImpulse(void) {
     vec3_t point,kick;
     int i,entity;
-    if (!enabled || !enabled->value || !ENGINE_GET_PARM(PARM_LOCAL_GAME) || gEngfuncs.Cmd_Argc()!=8) return;
+    float radius=0;
+    // optional 8th argument: a whole-body push with this radius (kill shots)
+    if (!enabled || !enabled->value || !ENGINE_GET_PARM(PARM_LOCAL_GAME) || (gEngfuncs.Cmd_Argc()!=8 && gEngfuncs.Cmd_Argc()!=9)) return;
     entity = Q_atoi(gEngfuncs.Cmd_Argv(1));
     for (i=0; i<3; ++i) { point[i]=Q_atof(gEngfuncs.Cmd_Argv(i+2)); kick[i]=Q_atof(gEngfuncs.Cmd_Argv(i+5)); }
-    RD_Impulse(entity,point,kick);
+    if (gEngfuncs.Cmd_Argc()==9) radius=Q_atof(gEngfuncs.Cmd_Argv(8));
+    if (!RD_BodyCount(entity)) {
+        int slot=0;
+        for (i=0; i<RD_HELD_IMPULSES; ++i) {
+            if (!heldImpulses[i].entity || gpGlobals->time>heldImpulses[i].deadline) { slot=i; break; }
+            if (heldImpulses[i].deadline<heldImpulses[slot].deadline) slot=i;
+        }
+        heldImpulses[slot].entity=entity;
+        VectorCopy(point,heldImpulses[slot].point);
+        VectorCopy(kick,heldImpulses[slot].kick);
+        heldImpulses[slot].radius=radius;
+        heldImpulses[slot].deadline=gpGlobals->time+1.0;
+        if (debug && debug->value) gEngfuncs.Con_Printf("Ragdoll impulse held: entity %d\n",entity);
+        return;
+    }
+    if (radius>0) RD_Push(entity,point,kick,radius,0.35f);
+    else RD_Impulse(entity,point,kick);
+    if (debug && debug->value) gEngfuncs.Con_Printf("Ragdoll impulse: entity %d kick %.0f\n",entity,VectorLength(kick));
 }
 static void R_RagdollBlast(void) {
     vec3_t origin;int i;
@@ -203,7 +237,9 @@ static void R_RagdollStatus(void) {
     for (i = 0; i < RD_POSE_CACHE; ++i) {
         if (poses[i].entity && RD_BodyCount(poses[i].entity)) {
             ++active;
-            gEngfuncs.Con_Printf("  entity %d: %d bodies, %s, joint error %.3f units\n", poses[i].entity, RD_BodyCount(poses[i].entity), RD_Frozen(poses[i].entity)?"frozen":"active", RD_JointError(poses[i].entity));
+            static matrix3x4 pose[RD_MAX_BONES];
+            RD_Pose(poses[i].entity,(rd_matrix *)pose,poses[i].count);
+            gEngfuncs.Con_Printf("  entity %d: %d bodies, %s, joint error %.3f units, root %.0f %.0f %.0f\n", poses[i].entity, RD_BodyCount(poses[i].entity), RD_Frozen(poses[i].entity)?"frozen":"active", RD_JointError(poses[i].entity), pose[0][0][3], pose[0][1][3], pose[0][2][3]);
         }
     }
     (void)active;
@@ -452,6 +488,7 @@ void R_RagdollBones(cl_entity_t *e, studiohdr_t *header, matrix3x4 *pose) {
             if (e->curstate.iuser3==2) RD_RestoreLegacy(e->index);
         }
         cache->entity = e->index; cache->model = e->model; cache->count = header->numbones;
+        R_RagdollApplyHeld(e->index);
         if (debug->value) gEngfuncs.Con_Printf("Ragdoll created: entity %d model %s, %d bodies\n", e->index, e->model->name, RD_BodyCount(e->index));
     }
     R_RagdollApplyMissingParts(e,cache);
