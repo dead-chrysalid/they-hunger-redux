@@ -45,8 +45,8 @@ vec3 applyWoundLayer( vec3 skin, vec4 flesh )
     const float rim  = open * ( 1.0 - smoothstep( n + 0.03, n + 0.2, w ) );
     const float deep = smoothstep( 0.8, 1.0, w );
 
-    // deep, saturated meat: the generated flesh texture is a touch pale under direct light
-    vec3 meat = flesh.rgb * vec3( 0.7, 0.42, 0.42 ) * mix( 1.0, 0.35, rim ) * mix( 1.0, 0.6, deep );
+    // the layer color carries the brightness setting at half scale
+    vec3 meat = flesh.rgb * 2.0 * mix( 1.0, 0.35, rim ) * mix( 1.0, 0.6, deep );
     vec3 dst  = mix( skin, skin * vec3( 0.3, 0.045, 0.035 ), stain * 0.9 );
     dst       = mix( dst, meat, open );
 
@@ -726,11 +726,11 @@ ShHitInfo getHitInfoBounce(
         h.roughness = tr.roughnessDefault;
         h.metallic  = tr.metallicDefault;
     }
-    // open wounds and fresh blood are wet
+    // open wounds: matte meat (a glossy sheen under the flashlight washed it out to pink),
+    // no metal; blood stains keep the skin's finish
     {
-        const float wet = max( g_woundFlesh, g_woundBlood * 0.8 );
-        h.roughness     = mix( h.roughness, 0.45, wet );
-        h.metallic      = mix( h.metallic, 0.0, wet );
+        h.roughness = mix( h.roughness, 0.85, g_woundFlesh );
+        h.metallic  = mix( h.metallic, 0.0, max( g_woundFlesh, g_woundBlood ) );
     }
     h.roughness = max( h.roughness, max( globalUniform.minRoughness, MIN_GGX_ROUGHNESS ) );
 
