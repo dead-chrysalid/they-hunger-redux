@@ -661,7 +661,8 @@ void WeaponFx_Impact( int entity, const float *point, const float *dir, int dama
 		SpawnMist( point, v, 8.0f * sqrtf( g ), 0.5f, bloodColor );
 		return;
 	}
-	const float s = Q_min( 2.5f, Q_max( 0.5f, damage / 30.0f ));
+	// light rounds and melee still throw a proper spray; damage only adds on top
+	const float s = Q_min( 2.5f, 0.9f + damage / 50.0f );
 	const float big = sqrtf( s );
 	vec3_t back, entry, exitPoint, v;
 	VectorScale( d, -1.0f, back );
