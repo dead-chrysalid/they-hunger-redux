@@ -14,6 +14,7 @@ GNU General Public License for more details.
 */
 
 #include "gl_local.h"
+#include "gl_wounds.h"
 #include "gl_ragdoll.h"
 #include "xash3d_mathlib.h"
 #include "library.h"
@@ -1278,8 +1279,10 @@ static void RT_TryDrawCustomChapterIntro()
 R_BeginFrame
 ===============
 */
+double r_prof_frameStart;
 void R_BeginFrame( qboolean clearScene )
 {
+	r_prof_frameStart = r_prof_on ? R_ProfNow() : 0.0;
 	glConfig.softwareGammaUpdate = false;	// in case of possible fails
 
 	if(( gl_clear->value || ENGINE_GET_PARM( PARM_DEV_OVERVIEW )) &&
@@ -2261,11 +2264,16 @@ void R_EndFrame( void )
     matrix4x4* v = ( matrix4x4* )&info.view;
     Matrix4x4_Transpose( *v, RI.worldviewMatrix );
 
+    PROF_BEGIN( submitStart );
     RgResult r = rgDrawFrame( rg_instance, &info );
     RG_CHECK( r );
+    PROF_END( PROF_SUBMIT, submitStart );
 
     RT_BenchTick();
 #endif
+    if( r_prof_on )
+        R_ProfAdd( PROF_RENDER, R_ProfNow() - r_prof_frameStart );
+    R_ProfFrame();
 }
 
 /*

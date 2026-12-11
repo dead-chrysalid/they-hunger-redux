@@ -1133,7 +1133,11 @@ static void R_StudioSaveBones( void )
 
 	g_studio.numwounds = g_studio.numpendingwounds = 0;
 #if XASH_RAYTRACING
-	R_WoundsFlinch( RI.currententity, m_pStudioHeader, g_studio.bonestransform );
+	{
+		PROF_BEGIN( flinchStart );
+		R_WoundsFlinch( RI.currententity, m_pStudioHeader, g_studio.bonestransform );
+		PROF_END( PROF_FLINCH, flinchStart );
+	}
 #endif
 	R_RagdollBones( RI.currententity, m_pStudioHeader, g_studio.bonestransform );
 	if( R_RagdollBounds( RI.currententity, ragdollMins, ragdollMaxs ))
@@ -2392,21 +2396,66 @@ damage at its position in the color alpha. RayTracedGL1 turns that into open fle
 */
 void RT_ImScratchTexCoordLayer1( float u, float v );
 
+// the wounds that can reach the mesh being drawn (a subset of g_studio.wounds)
+static wound_sphere_t s_woundList[WOUND_MAX_SPHERES];
+static int s_woundCount;
+static unsigned long long s_woundMask;
+
+// A vertex during subdivision. b1, b2: barycentric position in the original triangle.
 typedef struct
 {
 	vec3_t	p, n;
 	float	u, v;
-	vec3_t	c;
 	float	w;
+	float	b1, b2;
 } woundvert_t;
+
+// A cached output vertex: where it sits in its original triangle, and everything about
+// the wound that does not change while the wound set stays the same. Positions, normals
+// and lighting are rebuilt every frame from the skinned corners.
+typedef struct
+{
+	short	vi[3], li[3];	// corner vertex / light indices
+	float	b1, b2;
+	float	u, v;
+	float	w;
+	float	sink;		// 0..1, times the depth setting
+	float	ga, gb;		// normal tilt along the triangle's two edges, times the depth setting
+} woundcv_t;
+
+typedef struct
+{
+	int		entity;
+	const model_t	*model;
+	const short	*mesh;
+	int		revision;
+	unsigned long long mask;
+	int		lod;
+	float		tess;
+	int		frame;
+	int		count, cap;
+	woundcv_t	*v;
+} woundcache_t;
+
+#define WOUND_CACHE 256
+static woundcache_t s_woundCache[WOUND_CACHE];
+static int s_woundCacheFrame;
+
+// the original triangle being subdivided while a cache entry is built
+static struct
+{
+	short	vi[3], li[3];
+	vec3_t	p[3];
+	woundcache_t *out;
+} s_woundTri;
 
 static float R_StudioWoundAmount( const vec3_t p )
 {
 	float sum = 0.0f;
 	int i;
-	for( i = 0; i < g_studio.numwounds; i++ )
+	for( i = 0; i < s_woundCount; i++ )
 	{
-		const wound_sphere_t *s = &g_studio.wounds[i];
+		const wound_sphere_t *s = &s_woundList[i];
 		vec3_t d;
 		float d2;
 		VectorSubtract( p, s->center, d );
@@ -2425,10 +2474,10 @@ static qboolean R_StudioWoundNear( const woundvert_t *a, const woundvert_t *b, c
 	for( i = 0; i < 3; i++ )
 		g[i] = ( a->p[i] + b->p[i] + c->p[i] ) * ( 1.0f / 3.0f );
 	r = sqrtf( Q_max( Q_max( VectorDistance2( g, a->p ), VectorDistance2( g, b->p )), VectorDistance2( g, c->p )));
-	for( i = 0; i < g_studio.numwounds; i++ )
+	for( i = 0; i < s_woundCount; i++ )
 	{
-		const float reach = g_studio.wounds[i].radius + r;
-		if( VectorDistance2( g, g_studio.wounds[i].center ) < reach * reach )
+		const float reach = s_woundList[i].radius + r;
+		if( VectorDistance2( g, s_woundList[i].center ) < reach * reach )
 			return true;
 	}
 	return false;
@@ -2441,11 +2490,12 @@ static void R_StudioWoundMid( const woundvert_t *a, const woundvert_t *b, woundv
 	{
 		out->p[i] = 0.5f * ( a->p[i] + b->p[i] );
 		out->n[i] = 0.5f * ( a->n[i] + b->n[i] );
-		out->c[i] = 0.5f * ( a->c[i] + b->c[i] );
 	}
 	VectorNormalize( out->n );
 	out->u = 0.5f * ( a->u + b->u );
 	out->v = 0.5f * ( a->v + b->v );
+	out->b1 = 0.5f * ( a->b1 + b->b1 );
+	out->b2 = 0.5f * ( a->b2 + b->b2 );
 	out->w = R_StudioWoundAmount( out->p );
 }
 
@@ -2462,9 +2512,9 @@ static void R_StudioWoundGradient( const vec3_t p, vec3_t grad )
 	float sum = 0.0f;
 	int i;
 	VectorClear( grad );
-	for( i = 0; i < g_studio.numwounds; i++ )
+	for( i = 0; i < s_woundCount; i++ )
 	{
-		const wound_sphere_t *s = &g_studio.wounds[i];
+		const wound_sphere_t *s = &s_woundList[i];
 		vec3_t d;
 		float dist;
 		VectorSubtract( s->center, p, d );
@@ -2478,37 +2528,65 @@ static void R_StudioWoundGradient( const vec3_t p, vec3_t grad )
 		VectorClear( grad );
 }
 
-// the wound is a real crater: the surface sinks along its normal and the normals tilt into
-// the hole, so it shades and casts shadow even where the flesh color can't be seen
-static void R_StudioWoundEmit( const woundvert_t *v, float tile )
+// record one output vertex: the wound is a real crater, so store how far the surface sinks
+// along its normal and how the normal tilts into the hole (as edge coefficients, so it
+// follows the triangle as it deforms)
+static void R_StudioWoundRecord( const woundvert_t *v )
 {
-	const float depth = R_WoundsDepth();
-	vec3_t p, n;
-	VectorCopy( v->p, p );
-	VectorCopy( v->n, n );
-	if( depth > 0.0f && v->w > 0.0f )
+	woundcache_t *c = s_woundTri.out;
+	woundcv_t *o;
+	int k;
+	if( c->count == c->cap )
+	{
+		c->cap = c->cap ? c->cap * 2 : 256;
+		{ woundcv_t *grown = realloc( c->v, c->cap * sizeof( woundcv_t )); if( !grown ) { c->cap = c->count; return; } c->v = grown; }
+	}
+	o = &c->v[c->count++];
+	for( k = 0; k < 3; k++ )
+	{
+		o->vi[k] = s_woundTri.vi[k];
+		o->li[k] = s_woundTri.li[k];
+	}
+	o->b1 = v->b1;
+	o->b2 = v->b2;
+	o->u = v->u;
+	o->v = v->v;
+	o->w = v->w;
+	o->sink = 0.0f;
+	o->ga = o->gb = 0.0f;
+	if( v->w > 0.0f )
 	{
 		const float e = 0.02f;
-		const float sink = R_StudioWoundSink( v->w );
 		const float slope = ( R_StudioWoundSink( v->w + e ) - R_StudioWoundSink( v->w - e )) / ( 2.0f * e );
-		vec3_t grad;
+		vec3_t grad, e1, e2;
+		float a11, a12, a22, r1, r2, det;
+		o->sink = R_StudioWoundSink( v->w );
 		R_StudioWoundGradient( v->p, grad );
 		VectorMA( grad, -DotProduct( grad, v->n ), v->n, grad );
-		VectorMA( p, -depth * sink, v->n, p );
-		VectorMA( n, depth * slope, grad, n );
-		VectorNormalize( n );
+		VectorScale( grad, slope, grad );
+		// grad ~= ga * e1 + gb * e2
+		VectorSubtract( s_woundTri.p[1], s_woundTri.p[0], e1 );
+		VectorSubtract( s_woundTri.p[2], s_woundTri.p[0], e2 );
+		a11 = DotProduct( e1, e1 );
+		a12 = DotProduct( e1, e2 );
+		a22 = DotProduct( e2, e2 );
+		r1 = DotProduct( e1, grad );
+		r2 = DotProduct( e2, grad );
+		det = a11 * a22 - a12 * a12;
+		if( fabsf( det ) > 1e-8f )
+		{
+			o->ga = ( r1 * a22 - r2 * a12 ) / det;
+			o->gb = ( r2 * a11 - r1 * a12 ) / det;
+		}
 	}
-	pglColor4f( v->c[0], v->c[1], v->c[2], v->w );
-	pglNormal3fv( n );
-	pglTexCoord2f( v->u, v->v );
-	RT_ImScratchTexCoordLayer1( v->u * tile, v->v * tile );
-	pglVertex3fv( p );
 }
 
 static void R_StudioWoundTriangle( const woundvert_t *a, const woundvert_t *b, const woundvert_t *c,
-	int depth, float tess2, float tile )
+	int depth, float tess2 )
 {
+	// (a triangle wholly in a wound's saturated, flat-bottomed middle gains nothing from more detail)
 	if( depth < 4 &&
+		!( a->w >= 0.98f && b->w >= 0.98f && c->w >= 0.98f ) &&
 		Q_max( Q_max( VectorDistance2( a->p, b->p ), VectorDistance2( b->p, c->p )), VectorDistance2( c->p, a->p )) > tess2 &&
 		R_StudioWoundNear( a, b, c ))
 	{
@@ -2516,22 +2594,27 @@ static void R_StudioWoundTriangle( const woundvert_t *a, const woundvert_t *b, c
 		R_StudioWoundMid( a, b, &ab );
 		R_StudioWoundMid( b, c, &bc );
 		R_StudioWoundMid( c, a, &ca );
-		R_StudioWoundTriangle( a, &ab, &ca, depth + 1, tess2, tile );
-		R_StudioWoundTriangle( &ab, b, &bc, depth + 1, tess2, tile );
-		R_StudioWoundTriangle( &ca, &bc, c, depth + 1, tess2, tile );
-		R_StudioWoundTriangle( &ab, &bc, &ca, depth + 1, tess2, tile );
+		R_StudioWoundTriangle( a, &ab, &ca, depth + 1, tess2 );
+		R_StudioWoundTriangle( &ab, b, &bc, depth + 1, tess2 );
+		R_StudioWoundTriangle( &ca, &bc, c, depth + 1, tess2 );
+		R_StudioWoundTriangle( &ab, &bc, &ca, depth + 1, tess2 );
 		return;
 	}
-	R_StudioWoundEmit( a, tile );
-	R_StudioWoundEmit( b, tile );
-	R_StudioWoundEmit( c, tile );
+	R_StudioWoundRecord( a );
+	R_StudioWoundRecord( b );
+	R_StudioWoundRecord( c );
 }
 
-static void R_StudioWoundVertex( const short *cmd, float s, float t, qboolean floatUV, woundvert_t *out )
+typedef struct
 {
-	const float *lv = (const float *)g_studio.lightvalues[cmd[1]];
-	VectorCopy( g_studio.verts[cmd[0]], out->p );
-	VectorCopy( g_studio.norms[cmd[0]], out->n );
+	short	vi, li;
+	float	u, v;
+} woundcorner_t;
+
+static void R_StudioWoundCorner( const short *cmd, float s, float t, qboolean floatUV, woundcorner_t *out )
+{
+	out->vi = cmd[0];
+	out->li = cmd[1];
 	if( floatUV )
 	{
 		out->u = HalfToFloat( cmd[2] );
@@ -2542,46 +2625,201 @@ static void R_StudioWoundVertex( const short *cmd, float s, float t, qboolean fl
 		out->u = cmd[2] * s;
 		out->v = cmd[3] * t;
 	}
-	VectorCopy( lv, out->c );
-	out->w = R_StudioWoundAmount( out->p );
 }
 
-// strips and fans as a triangle list with the winding the generic path uses
-static void R_StudioDrawWoundMesh( short *ptricmds, float s, float t, qboolean floatUV )
+static void R_StudioWoundBuildTriangle( const woundcorner_t *a, const woundcorner_t *b, const woundcorner_t *c, float tess2 )
 {
-	const float tess = R_WoundsTessEdge();
-	const float tile = R_WoundsTile();
-	int i;
-
-	pglBegin( GL_TRIANGLES );
-	while(( i = *( ptricmds++ )))
+	const woundcorner_t *corner[3] = { a, b, c };
+	woundvert_t v[3];
+	int k;
+	for( k = 0; k < 3; k++ )
 	{
-		const qboolean fan = i < 0;
-		woundvert_t first, prev, cur;
-		int k;
+		s_woundTri.vi[k] = corner[k]->vi;
+		s_woundTri.li[k] = corner[k]->li;
+		VectorCopy( g_studio.verts[corner[k]->vi], s_woundTri.p[k] );
+		VectorCopy( g_studio.verts[corner[k]->vi], v[k].p );
+		VectorCopy( g_studio.norms[corner[k]->vi], v[k].n );
+		v[k].u = corner[k]->u;
+		v[k].v = corner[k]->v;
+		v[k].w = R_StudioWoundAmount( v[k].p );
+		v[k].b1 = k == 1 ? 1.0f : 0.0f;
+		v[k].b2 = k == 2 ? 1.0f : 0.0f;
+	}
+	R_StudioWoundTriangle( &v[0], &v[1], &v[2], 0, tess2 );
+}
 
+// keep only the wounds whose sphere touches this mesh's bounds; false when none do, so
+// the mesh takes the plain path
+static qboolean R_StudioWoundsForMesh( const short *ptricmds )
+{
+	vec3_t mins = { 1e9f, 1e9f, 1e9f }, maxs = { -1e9f, -1e9f, -1e9f };
+	const short *cmd = ptricmds;
+	int i, k;
+	while(( i = *( cmd++ )))
+	{
 		if( i < 0 )
 			i = -i;
-		for( k = 0; k < i; k++, ptricmds += 4 )
+		for( ; i > 0; i--, cmd += 4 )
 		{
-			woundvert_t v;
-			R_StudioWoundVertex( ptricmds, s, t, floatUV, &v );
-			if( k == 0 )
-				first = v;
-			else if( k >= 2 )
+			const float *v = g_studio.verts[cmd[0]];
+			for( k = 0; k < 3; k++ )
 			{
-				if( fan )
-					R_StudioWoundTriangle( &first, &cur, &v, 0, tess * tess, tile );
-				else if( k & 1 )
-					R_StudioWoundTriangle( &cur, &prev, &v, 0, tess * tess, tile );
-				else
-					R_StudioWoundTriangle( &prev, &cur, &v, 0, tess * tess, tile );
+				mins[k] = Q_min( mins[k], v[k] );
+				maxs[k] = Q_max( maxs[k], v[k] );
 			}
-			prev = cur;
-			cur = v;
-			if( k == 0 )
-				prev = cur;
 		}
+	}
+	s_woundCount = 0;
+	s_woundMask = 0;
+	for( i = 0; i < g_studio.numwounds; i++ )
+	{
+		const wound_sphere_t *w = &g_studio.wounds[i];
+		float d2 = 0.0f;
+		for( k = 0; k < 3; k++ )
+		{
+			const float e = w->center[k] < mins[k] ? mins[k] - w->center[k] : w->center[k] > maxs[k] ? w->center[k] - maxs[k] : 0.0f;
+			d2 += e * e;
+		}
+		if( d2 < w->radius * w->radius )
+		{
+			s_woundList[s_woundCount++] = *w;
+			s_woundMask |= 1ull << ( i & 63 );
+		}
+	}
+	return s_woundCount > 0;
+}
+
+// the cache entry for this mesh, rebuilt when the wounds or the detail level changed
+static woundcache_t *R_StudioWoundCache( const short *ptricmds, float s, float t, qboolean floatUV, int lod, float tess )
+{
+	cl_entity_t *e = RI.currententity;
+	const int revision = R_WoundsRevision( e );
+	woundcache_t *c = NULL, *oldest = &s_woundCache[0];
+	int i;
+
+	for( i = 0; i < WOUND_CACHE; i++ )
+	{
+		woundcache_t *x = &s_woundCache[i];
+		if( x->entity == e->index && x->model == e->model && x->mesh == ptricmds )
+		{
+			c = x;
+			break;
+		}
+		if( x->frame < oldest->frame )
+			oldest = x;
+	}
+	if( c && c->revision == revision && c->mask == s_woundMask && c->lod == lod && c->tess == tess )
+	{
+		c->frame = s_woundCacheFrame;
+		return c;
+	}
+	if( !c )
+		c = oldest;
+
+	c->entity = e->index;
+	c->model = e->model;
+	c->mesh = ptricmds;
+	c->revision = revision;
+	c->mask = s_woundMask;
+	c->lod = lod;
+	c->tess = tess;
+	c->frame = s_woundCacheFrame;
+	c->count = 0;
+	s_woundTri.out = c;
+	{
+		const float tess2 = tess * tess;
+		const short *cmd = ptricmds;
+		while(( i = *( cmd++ )))
+		{
+			const qboolean fan = i < 0;
+			woundcorner_t first, prev, cur;
+			int k;
+			if( i < 0 )
+				i = -i;
+			for( k = 0; k < i; k++, cmd += 4 )
+			{
+				woundcorner_t v;
+				R_StudioWoundCorner( cmd, s, t, floatUV, &v );
+				if( k == 0 )
+					first = v;
+				else if( k >= 2 )
+				{
+					// strips and fans as a triangle list with the winding the generic path uses
+					if( fan )
+						R_StudioWoundBuildTriangle( &first, &cur, &v, tess2 );
+					else if( k & 1 )
+						R_StudioWoundBuildTriangle( &cur, &prev, &v, tess2 );
+					else
+						R_StudioWoundBuildTriangle( &prev, &cur, &v, tess2 );
+				}
+				prev = cur;
+				cur = v;
+				if( k == 0 )
+					prev = cur;
+			}
+		}
+	}
+	return c;
+}
+
+void R_StudioWoundsShutdown( void )
+{
+	int i;
+	for( i = 0; i < WOUND_CACHE; i++ )
+		if( s_woundCache[i].v )
+			free( s_woundCache[i].v );
+	memset( s_woundCache, 0, sizeof( s_woundCache ));
+}
+
+static void R_StudioDrawWoundMesh( short *ptricmds, float s, float t, qboolean floatUV )
+{
+	// subdivision detail falls off with distance: a wound edge 1.5 units long is sub-pixel
+	// past a few hundred units
+	const float dist = VectorDistance( RI.vieworg, RI.currententity->origin );
+	const int lod = dist < 120.0f ? 0 : dist < 240.0f ? 1 : dist < 480.0f ? 2 : 3;
+	const float tess = R_WoundsTessEdge() * (float)( 1 << lod );
+	const float tile = R_WoundsTile();
+	const float depth = R_WoundsDepth();
+	const woundcache_t *c;
+	int i;
+
+	s_woundCacheFrame = tr.realframecount;
+	c = R_StudioWoundCache( ptricmds, s, t, floatUV, lod, tess );
+	if( r_prof_on )
+		R_ProfCount( PROFC_WOUNDVERTS, c->count );
+
+	pglBegin( GL_TRIANGLES );
+	for( i = 0; i < c->count - c->count % 3; i++ )
+	{
+		const woundcv_t *o = &c->v[i];
+		const float *p0 = g_studio.verts[o->vi[0]], *p1 = g_studio.verts[o->vi[1]], *p2 = g_studio.verts[o->vi[2]];
+		const float *n0 = g_studio.norms[o->vi[0]], *n1 = g_studio.norms[o->vi[1]], *n2 = g_studio.norms[o->vi[2]];
+		const float *l0 = g_studio.lightvalues[o->li[0]], *l1 = g_studio.lightvalues[o->li[1]], *l2 = g_studio.lightvalues[o->li[2]];
+		const float b0 = 1.0f - o->b1 - o->b2;
+		vec3_t p, n, e1, e2;
+		int k;
+		for( k = 0; k < 3; k++ )
+		{
+			e1[k] = p1[k] - p0[k];
+			e2[k] = p2[k] - p0[k];
+			p[k] = p0[k] + o->b1 * e1[k] + o->b2 * e2[k];
+			n[k] = b0 * n0[k] + o->b1 * n1[k] + o->b2 * n2[k];
+		}
+		VectorNormalize( n );
+		if( depth > 0.0f && o->w > 0.0f )
+		{
+			VectorMA( p, -depth * o->sink, n, p );
+			for( k = 0; k < 3; k++ )
+				n[k] += depth * ( o->ga * e1[k] + o->gb * e2[k] );
+			VectorNormalize( n );
+		}
+		pglColor4f( b0 * l0[0] + o->b1 * l1[0] + o->b2 * l2[0],
+			b0 * l0[1] + o->b1 * l1[1] + o->b2 * l2[1],
+			b0 * l0[2] + o->b1 * l1[2] + o->b2 * l2[2], o->w );
+		pglNormal3fv( n );
+		pglTexCoord2f( o->u, o->v );
+		RT_ImScratchTexCoordLayer1( o->u * tile, o->v * tile );
+		pglVertex3fv( p );
 	}
 	pglEnd();
 	rt_state.curStudioGlend++;
@@ -2785,7 +3023,11 @@ static void R_StudioDrawPoints( void )
 			FBitSet( m_pStudioHeader->flags, STUDIO_HAS_BONEWEIGHTS ) && m_pSubModel->blendvertinfoindex != 0
 				? (const mstudioboneweight_t *)((byte *)m_pStudioHeader + m_pSubModel->blendvertinfoindex)
 				: NULL;
-		R_StudioWoundRays( pvertbone, pweights );
+		{
+			PROF_BEGIN( raysStart );
+			R_StudioWoundRays( pvertbone, pweights );
+			PROF_END( PROF_WOUNDRAYS, raysStart );
+		}
 	}
 #endif
 
@@ -2949,7 +3191,7 @@ static void R_StudioDrawPoints( void )
 #if XASH_RAYTRACING
 			const qboolean wounded = g_studio.numwounds > 0 && shellscale == 0.0f &&
 				!FBitSet( g_nFaceFlags, STUDIO_NF_CHROME | STUDIO_NF_ADDITIVE | STUDIO_NF_MASKED ) &&
-				R_WoundsTextureName() != NULL;
+				R_WoundsTextureName() != NULL && R_StudioWoundsForMesh( ptricmds );
 			if( g_studio.numwounds > 0 && R_WoundsDebug( ))
 			{
 				static double s_next;
@@ -2963,9 +3205,12 @@ static void R_StudioDrawPoints( void )
 			}
 			if( wounded )
 			{
+				PROF_BEGIN( woundStart );
 				rt_state.curStudioWound = true;
 				R_StudioDrawWoundMesh( ptricmds, s, t, FBitSet( g_nFaceFlags, STUDIO_NF_UV_COORDS ));
 				rt_state.curStudioWound = false;
+				PROF_END( PROF_WOUNDMESH, woundStart );
+				R_ProfCount( PROFC_WOUNDMESHES, 1 );
 			}
 			else
 #endif
@@ -4369,9 +4614,12 @@ void R_StudioDrawModelInternal( cl_entity_t *e, int flags )
     if( 1 )
 #endif
 	{
+		PROF_BEGIN( studioStart );
 		if( e->player )
 			R_StudioDrawPlayer( flags, &e->curstate );
 		else R_StudioDrawModel( flags );
+		PROF_END( PROF_STUDIO, studioStart );
+		R_ProfCount( PROFC_STUDIOMODELS, 1 );
 	}
 	else
 	{

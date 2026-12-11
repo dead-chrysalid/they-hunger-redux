@@ -1,5 +1,6 @@
 /* Client-side enemy corpse simulation in the native RT studio path. */
 #include "gl_local.h"
+#include "gl_wounds.h"
 #include "studio.h"
 #include "gl_ragdoll.h"
 #include "ragdoll_physics.h"
@@ -376,7 +377,11 @@ void R_RagdollFrame(void) {
             RD_HoldProp(heldPartEntity,heldPartToken,target);
         }
     }
-    RD_Step(gpGlobals->time, gEngfuncs.pfnGetMoveVars()->gravity);
+    {
+        PROF_BEGIN(stepStart);
+        RD_Step(gpGlobals->time, gEngfuncs.pfnGetMoveVars()->gravity);
+        PROF_END(PROF_RAGDOLL, stepStart);
+    }
 }
 static rd_cache *R_RagdollCache(cl_entity_t *e) {
     int i, oldest = -1;

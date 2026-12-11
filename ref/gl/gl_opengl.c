@@ -1206,6 +1206,7 @@ void R_Shutdown( void )
 	GL_RemoveCommands();
 	R_RagdollShutdown();
 	R_WoundsShutdown();
+	{ void R_StudioWoundsShutdown( void ); R_StudioWoundsShutdown(); }
 	R_ShutdownImages();
 
 	Mem_FreePool( &r_temppool );

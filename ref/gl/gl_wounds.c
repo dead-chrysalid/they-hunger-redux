@@ -71,7 +71,9 @@ typedef struct
 	wound_t         wounds[WOUND_MAX_SPHERES];
 	wound_pending_t pending[WOUND_PENDING];
 	wound_flinch_t  flinch[WOUND_FLINCH];
+	int             revision;	// changes whenever the wound set does
 } wound_record_t;
+static int s_woundRevision;
 
 static wound_record_t s_records[WOUND_RECORDS];
 static int            s_texture;
@@ -491,6 +493,7 @@ static void R_WoundsCommit( wound_record_t *r, wound_pending_t *p )
 	wound_t *w = NULL;
 	int i;
 
+	r->revision = ++s_woundRevision;
 	if( r_wound_debug->value )
 		gEngfuncs.Con_Printf( "wound: entity %d bone %d local %.1f %.1f %.1f radius %.1f %s %.1f (%d wounds)\n",
 			r->entity, p->bone, p->local[0], p->local[1], p->local[2], p->radius,
@@ -524,6 +527,12 @@ static void R_WoundsCommit( wound_record_t *r, wound_pending_t *p )
 	w->strength = p->strength;
 }
 
+int R_WoundsRevision( cl_entity_t *e )
+{
+	const wound_record_t *r = e ? R_WoundsFind( e->index ) : NULL;
+	return r ? r->revision : 0;
+}
+
 int R_WoundsSpheres( cl_entity_t *e, studiohdr_t *header, const matrix3x4 *pose, wound_sphere_t *out, int max )
 {
 	wound_record_t *r;
@@ -540,7 +549,7 @@ int R_WoundsSpheres( cl_entity_t *e, studiohdr_t *header, const matrix3x4 *pose,
 	if( r->model != e->model )
 	{
 		if( r->model && r->numbones != header->numbones )
-			r->numwounds = 0;
+			r->numwounds = 0, r->revision = ++s_woundRevision;
 		r->model = e->model;
 		r->numbones = header->numbones;
 	}
@@ -627,4 +636,67 @@ void R_WoundsOffer( cl_entity_t *e, int index, float dist, float miss, int bone,
 	}
 	p->bone = bone;
 	VectorCopy( local, p->local );
+}
+
+// ---- CPU profiler ----
+qboolean r_prof_on;
+static cvar_t *r_cpu_profile;
+static double prof_time[PROF_SECTIONS], prof_peak[PROF_SECTIONS], prof_frameTime[PROF_SECTIONS];
+static double prof_count[PROFC_COUNTERS];
+static int prof_frames;
+static double prof_next, prof_lastFrame;
+static const char *prof_names[PROF_SECTIONS] = { "frame (wall)", "renderer", "rt submit", "studio models", "  wound meshes", "  wound rays", "  flinch", "decals", "ragdoll step" };
+static const char *prof_counter_names[PROFC_COUNTERS] = { "wound verts", "wound meshes", "plain meshes", "decals", "studio models" };
+
+double R_ProfNow( void )
+{
+	return gEngfuncs.pfnTime();
+}
+
+void R_ProfAdd( int section, double seconds )
+{
+	prof_frameTime[section] += seconds;
+}
+
+void R_ProfCount( int counter, int n )
+{
+	if( r_prof_on )
+		prof_count[counter] += n;
+}
+
+void R_ProfFrame( void )
+{
+	const double now = gEngfuncs.pfnTime();
+	int i;
+	if( !r_cpu_profile )
+		r_cpu_profile = gEngfuncs.Cvar_Get( "r_cpu_profile", "0", 0, "Print renderer CPU section timings every 2 seconds" );
+	if( r_prof_on && prof_lastFrame > 0.0 )
+		prof_frameTime[PROF_FRAME] = now - prof_lastFrame;
+	prof_lastFrame = now;
+	if( r_prof_on )
+	{
+		for( i = 0; i < PROF_SECTIONS; i++ )
+		{
+			prof_time[i] += prof_frameTime[i];
+			prof_peak[i] = Q_max( prof_peak[i], prof_frameTime[i] );
+		}
+		prof_frames++;
+	}
+	memset( prof_frameTime, 0, sizeof( prof_frameTime ));
+	r_prof_on = r_cpu_profile->value != 0.0f;
+	if( !r_prof_on || now < prof_next )
+		return;
+	prof_next = now + 2.0;
+	if( prof_frames > 0 )
+	{
+		gEngfuncs.Con_Printf( "cpu profile, %d frames (avg / peak ms):\n", prof_frames );
+		for( i = 0; i < PROF_SECTIONS; i++ )
+			gEngfuncs.Con_Printf( "  %-16s %7.2f / %7.2f\n", prof_names[i], prof_time[i] * 1000.0 / prof_frames, prof_peak[i] * 1000.0 );
+		for( i = 0; i < PROFC_COUNTERS; i++ )
+			gEngfuncs.Con_Printf( "  %-16s %9.0f per frame\n", prof_counter_names[i], prof_count[i] / prof_frames );
+	}
+	memset( prof_time, 0, sizeof( prof_time ));
+	memset( prof_peak, 0, sizeof( prof_peak ));
+	memset( prof_count, 0, sizeof( prof_count ));
+	prof_frames = 0;
 }

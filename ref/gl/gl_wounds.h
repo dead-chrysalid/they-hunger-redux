@@ -36,6 +36,18 @@ float R_WoundsTessEdge( void );
 qboolean R_WoundsDebug( void );
 float R_WoundsTile( void );
 float R_WoundsDepth( void );
+int R_WoundsRevision( cl_entity_t *e );
 float R_WoundsBrightness( void );
 
+
+// r_cpu_profile 1: where the renderer's CPU time goes, printed every 2 seconds
+enum { PROF_FRAME, PROF_RENDER, PROF_SUBMIT, PROF_STUDIO, PROF_WOUNDMESH, PROF_WOUNDRAYS, PROF_FLINCH, PROF_DECALS, PROF_RAGDOLL, PROF_SECTIONS };
+enum { PROFC_WOUNDVERTS, PROFC_WOUNDMESHES, PROFC_PLAINMESHES, PROFC_DECALS, PROFC_STUDIOMODELS, PROFC_COUNTERS };
+extern qboolean r_prof_on;
+double R_ProfNow( void );
+void R_ProfAdd( int section, double seconds );
+void R_ProfCount( int counter, int n );
+void R_ProfFrame( void );
+#define PROF_BEGIN( var ) const double var = r_prof_on ? R_ProfNow() : 0.0
+#define PROF_END( section, var ) do { if( r_prof_on ) R_ProfAdd( section, R_ProfNow() - ( var )); } while( 0 )
 #endif

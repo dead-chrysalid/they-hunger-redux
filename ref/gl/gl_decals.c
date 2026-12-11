@@ -14,6 +14,7 @@ GNU General Public License for more details.
 */
 
 #include "gl_local.h"
+#include "gl_wounds.h"
 
 #define DECAL_OVERLAP_DISTANCE	2
 #define DECAL_DISTANCE		4	// too big values produce more clipped polygons
@@ -1016,6 +1017,7 @@ void DrawSingleDecal( decal_t *pDecal, msurface_t *fa )
             r_blood_decal_wet = gEngfuncs.Cvar_Get( "r_blood_decal_wet", "0.85", FCVAR_ARCHIVE, "How wet and glossy blood decals look" );
         info.wetness = r_blood_decal_wet->value;
     }
+    R_ProfCount( PROFC_DECALS, 1 );
     RgResult r = rgUploadDecal( rg_instance, &info );
     RG_CHECK( r );
 #endif

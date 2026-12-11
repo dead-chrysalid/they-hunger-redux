@@ -463,6 +463,7 @@ static const RgEditorCvarDescriptor rt_editor_base_cvars[] =
 	CVAR_FLOAT( "r_flinch_max", "Heavy hit flinch", "Impacts / Flinch", 40.0f, 0.0f, 90.0f, 0.5f, "%.1f deg" ),
 	CVAR_FLOAT( "r_flinch_body", "Body lean", "Impacts / Flinch", 0.6f, 0.0f, 1.5f, 0.01f, "%.2f" ),
 	CVAR_FLOAT( "r_flinch_time", "Flinch peak time", "Impacts / Flinch", 0.1f, 0.02f, 0.4f, 0.005f, "%.3f s" ),
+	CVAR_FLOAT( "sv_kill_push", "Kill shot push", "Impacts / Flinch", 0.5f, 0.0f, 3.0f, 0.05f, "%.2f" ),
 	CVAR_FLOAT( "cl_fx_blood", "Blood droplet amount", "Impacts / Blood", 1.0f, 0.0f, 4.0f, 0.05f, "%.2f" ),
 	CVAR_FLOAT( "cl_fx_blood_size", "Blood droplet size", "Impacts / Blood", 1.0f, 0.1f, 4.0f, 0.05f, "%.2f" ),
 	CVAR_FLOAT( "cl_fx_blood_speed", "Blood droplet speed", "Impacts / Blood", 1.0f, 0.1f, 4.0f, 0.05f, "%.2f" ),
