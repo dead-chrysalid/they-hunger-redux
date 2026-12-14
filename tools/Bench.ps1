@@ -94,6 +94,8 @@ $lines.Add('fps_max 1000')
 $lines.Add('hud_draw 0')
 $lines.Add('crosshair 0')
 $lines.Add('r_drawviewmodel 0')
+# the camera is moved, not the player: send every entity, not only those visible from the player
+$lines.Add('sv_novis 1')
 foreach ($entry in $Set.GetEnumerator()) { $lines.Add("$($entry.Name) `"$($entry.Value)`"") }
 
 # '@wait N' / '@waitmap X' are executed by the renderer (rt_bench_run) and count

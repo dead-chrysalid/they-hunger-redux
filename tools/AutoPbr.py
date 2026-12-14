@@ -34,16 +34,22 @@ MANIFEST_NAME = "autopbr-manifest.json"
 #   roughVar   roughness variation from the albedo
 #   metal      metallic baked into _orm
 #   invert     height from brightness: False - bright is high, True - dark is high
+#   masonry    bevel width in source texels: height from mortar/grout lines (bricks, blocks,
+#              tiles) instead of brightness; mortar polarity (dark or light) is detected
 GENERATION = {
     "": {"bump": 1.0, "rough": 0.85, "roughVar": 0.15, "metal": 0.0, "invert": False},
     "@concrete": {"bump": 1.4, "rough": 0.9, "roughVar": 0.1, "metal": 0.0, "invert": False},
     "@plaster": {"bump": 0.8, "rough": 0.85, "roughVar": 0.1, "metal": 0.0, "invert": False},
-    "@tile": {"bump": 1.2, "rough": 0.35, "roughVar": 0.25, "metal": 0.0, "invert": False},
+    "@tile": {"bump": 1.2, "rough": 0.35, "roughVar": 0.25, "metal": 0.0, "invert": False, "masonry": 0.75},
+    "@rock": {"bump": 1.6, "rough": 0.9, "roughVar": 0.1, "metal": 0.0, "invert": False},
     "@metal": {"bump": 0.3, "rough": 0.4, "roughVar": 0.2, "metal": 1.0, "invert": False},
     "@metal_painted": {"bump": 0.45, "rough": 0.55, "roughVar": 0.25, "metal": 0.0, "invert": False},
     "@metal_rusty": {"bump": 0.9, "rough": 0.75, "roughVar": 0.2, "metal": 0.6, "invert": False},
     "@wood": {"bump": 1.0, "rough": 0.7, "roughVar": 0.15, "metal": 0.0, "invert": False},
     "@glass": {"bump": 0.2, "rough": 0.05, "roughVar": 0.02, "metal": 0.0, "invert": False},
+    "@brick": {"bump": 1.3, "rough": 0.85, "roughVar": 0.1, "metal": 0.0, "invert": False, "masonry": 1.0},
+    "@stone": {"bump": 1.5, "rough": 0.9, "roughVar": 0.1, "metal": 0.0, "invert": False, "masonry": 2.0},
+    "@tiles": {"bump": 1.0, "rough": 0.35, "roughVar": 0.2, "metal": 0.0, "invert": False, "masonry": 0.75},
 }
 
 SKIP_PREFIXES = ("sky", "aaatrigger", "clip", "origin", "null", "hint", "skip", "!", "black")
@@ -175,6 +181,64 @@ def normalize_signal(a):
     return (a - float(a.mean())) / std if std > 1e-6 else np.zeros_like(a)
 
 
+def _erode(mask):
+    """4-neighbour erosion with wrap-around (textures tile)"""
+    return (
+        mask
+        & np.roll(mask, 1, axis=0)
+        & np.roll(mask, -1, axis=0)
+        & np.roll(mask, 1, axis=1)
+        & np.roll(mask, -1, axis=1)
+    )
+
+
+def _line_score(mask):
+    """how much a mask looks like straight mortar courses: mean of the densest rows / columns"""
+    rows = np.sort(mask.mean(axis=1))[::-1]
+    cols = np.sort(mask.mean(axis=0))[::-1]
+    k = max(1, len(rows) // 20)
+    return max(float(rows[:k].mean()), float(cols[:k].mean()))
+
+
+def masonry_height(luma, upscale, bevel_texels):
+    """Height of bricks / blocks / tiles: plateaus bevelled towards the mortar lines.
+
+    Mortar is the darkest or the brightest ~20% of the band-passed luminance, whichever
+    forms straighter lines. Returns (height in [0, 1], mortar mask)."""
+    h, w = luma.shape
+    band = blur(luma - blur(luma, 0.06 * max(h, w)), 0.4 * upscale)
+
+    best = None
+    for sign in (-1.0, 1.0):
+        s = normalize_signal(band * sign)
+        # mortar runs in straight lines: long horizontal courses, shorter vertical joints;
+        # averaging along them suppresses specks and stains
+        along_x = blur_aniso(s, 3.0 * upscale, 0.35 * upscale)
+        along_y = blur_aniso(s, 0.35 * upscale, 1.5 * upscale)
+        lines = np.maximum(along_x, along_y)
+        mask = lines > max(float(np.percentile(lines, 80.0)), 0.35)
+        mask = blur(mask.astype(np.float32), 0.5 * upscale) > 0.5
+        score = _line_score(mask) * float(s[mask].mean() if mask.any() else 0.0)
+        if best is None or score > best[0]:
+            best = (score, mask)
+    mortar = best[1]
+
+    # distance to the mortar in texels, up to the bevel width
+    steps = max(1, int(round(bevel_texels * upscale)))
+    inside = ~mortar
+    dist = np.zeros_like(luma)
+    for _ in range(steps):
+        dist += inside
+        inside = _erode(inside)
+    plateau = np.clip(dist / steps, 0.0, 1.0) ** 0.6
+
+    # surface relief of the bricks themselves, and a rough mortar bed
+    detail = normalize_signal(band)
+    height = 0.12 + 0.76 * plateau + 0.06 * np.clip(detail, -2.0, 2.0) * plateau
+    height = np.where(mortar, 0.05 + 0.04 * np.clip(detail, -2.0, 2.0), height)
+    return np.clip(blur(height, 0.35 * upscale), 0.0, 1.0), mortar
+
+
 def generate_maps(rgba, params, upscale):
     """Returns (normal RGB, ORM RGBA) at the upscaled resolution."""
     rgb = upscale_tileable(rgba[..., :3], upscale).astype(np.float32) / 255.0
@@ -188,6 +252,9 @@ def generate_maps(rgba, params, upscale):
     if params["invert"]:
         signal = -signal
     height = np.clip(0.5 + signal / 5.0, 0.0, 1.0)
+    mortar = None
+    if params.get("masonry"):
+        height, mortar = masonry_height(luma, upscale, params["masonry"])
 
     # bump strength in "height units per texel", independent of the upscale factor
     normal = normal_from_height(height, params["bump"] * 6.0 * upscale / 4.0)
@@ -200,7 +267,12 @@ def generate_maps(rgba, params, upscale):
     rough = np.clip(rough, 0.02, 1.0)
     metal = np.full_like(height, params["metal"])
 
-    height_pom = blur(height, 0.75 * upscale)
+    if mortar is not None:
+        ao = np.where(mortar, ao * 0.75, ao)
+        rough = np.where(mortar, np.clip(rough + 0.1, 0.02, 1.0), rough)
+        height_pom = height
+    else:
+        height_pom = blur(height, 0.75 * upscale)
     return encode_normal(normal), encode_orm(ao, rough, metal, height_pom)
 
 
