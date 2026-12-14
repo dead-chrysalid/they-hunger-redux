@@ -836,6 +836,10 @@ extern rt_cvars_t rt_cvars;
 #define RT_CVAR_TO_INT32( x )  CVAR_TO_INT32( rt_cvars.x )
 #define RT_CVAR_TO_STR( x )    CVAR_TO_STR( rt_cvars.x )
 
+// hybrid lighting with the lightmap as indirect source: lightmaps must be built and submitted
+#define RT_HybridWantsLightmaps() \
+    ( RT_CVAR_TO_BOOL( rt_hybrid ) && RT_CVAR_TO_UINT32( rt_hybrid_indirect ) == 1 )
+
 #define RT_ARRAYSIZE( arr ) ( sizeof( arr ) / sizeof( ( arr )[ 0 ] ) )
 
 #define RT_VEC3(x)         { ( x )[ 0 ], ( x )[ 1 ], ( x )[ 2 ] }

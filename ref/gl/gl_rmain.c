@@ -21,6 +21,13 @@ GNU General Public License for more details.
 #include "beamdef.h"
 #include "particledef.h"
 #include "entity_types.h"
+#include <stdio.h>
+#include <time.h>
+#ifdef _WIN32
+#include <direct.h>
+#else
+#include <sys/stat.h>
+#endif
 
 #define IsLiquidContents( cnt )	( cnt == CONTENTS_WATER || cnt == CONTENTS_SLIME || cnt == CONTENTS_LAVA )
 
@@ -1305,8 +1312,9 @@ void R_BeginFrame( qboolean clearScene )
 		// CVAR_TO_BOOL but without NULL check
     #define TO_BOOL( x ) ( ( ( x )->value != 0.0f ) ? true : false )
 
-        // if classic present, use slower pipeline
-        if( RT_CVAR_TO_FLOAT( rt_classic ) > 0.01f )
+        // if classic present, use slower pipeline;
+        // hybrid lighting from lightmaps needs them built too
+        if( RT_CVAR_TO_FLOAT( rt_classic ) > 0.01f || RT_HybridWantsLightmaps() )
         {
             if( CVAR_TO_BOOL( r_fullbright ) )
             {
@@ -1370,7 +1378,7 @@ void R_BeginFrame( qboolean clearScene )
 
 		RgStartFrameInfo info = {
             .pMapName               = mapname,
-            .ignoreExternalGeometry = RT_CVAR_TO_FLOAT( rt_classic ) > 0.5f,
+            .ignoreExternalGeometry = RT_CVAR_TO_FLOAT( rt_classic ) > 0.5f || RT_HybridWantsLightmaps(),
         };
 
         RgResult r = rgStartFrame( rg_instance, &info );
@@ -1519,6 +1527,118 @@ static void RT_BenchCapture_f( void )
 		rgUtilRequestCapture( rg_instance, gEngfuncs.Cmd_Argv( 1 ));
 }
 
+/*
+	rt_snapshot [note]: a playtest report of the current view, so a spot can be revisited
+	exactly (rt_bench_camera, bench/spots.json):
+	  HungerRedux/snapshots/<map>_<date>_<time>.png  the next composed frame
+	  HungerRedux/snapshots/<map>_<date>_<time>.txt  map, camera, player, note, all renderer cvars
+	  HungerRedux/snapshots/index.txt                one line per snapshot
+*/
+// the screenshot is taken once the console and menus are closed (and the console has
+// had time to slide away), so the report shows the view instead of the console
+static char rt_snapshot_png[300];
+static int  rt_snapshot_wait;
+
+static void RT_SnapshotFrame( void )
+{
+	if( !rt_snapshot_png[0] || !rg_instance )
+		return;
+	// single player pauses while the console or a menu is open: wait until the game
+	// time has been running for a while (the console has slid away by then)
+	static double last;
+	const double  t = gpGlobals->time;
+	if( t == last )
+	{
+		rt_snapshot_wait = 0;
+		return;
+	}
+	last = t;
+	if( ++rt_snapshot_wait < 20 )
+		return;
+	rgUtilRequestCapture( rg_instance, rt_snapshot_png );
+	gEngfuncs.Con_Printf( "rt_snapshot: screenshot %s\n", rt_snapshot_png );
+	rt_snapshot_png[0] = 0;
+	rt_snapshot_wait   = 0;
+}
+
+static void RT_Snapshot_f( void )
+{
+	const char *dir = "HungerRedux/snapshots";
+#ifdef _WIN32
+	_mkdir( dir );
+#else
+	mkdir( dir, 0755 );
+#endif
+
+	const char *map = RT_BenchMapName();
+	time_t      now = time( NULL );
+	struct tm   lt;
+#ifdef _WIN32
+	localtime_s( &lt, &now );
+#else
+	localtime_r( &now, &lt );
+#endif
+	char stamp[32];
+	strftime( stamp, sizeof( stamp ), "%Y%m%d_%H%M%S", &lt );
+
+	char base[256];
+	Q_snprintf( base, sizeof( base ), "%s/%s_%s", dir, map[0] ? map : "nomap", stamp );
+
+	// note: everything after the command
+	char note[512] = "";
+	for( int i = 1; i < gEngfuncs.Cmd_Argc(); i++ )
+	{
+		if( i > 1 ) Q_strncat( note, " ", sizeof( note ));
+		Q_strncat( note, gEngfuncs.Cmd_Argv( i ), sizeof( note ));
+	}
+
+	char path[300];
+	Q_snprintf( path, sizeof( path ), "%s.txt", base );
+	FILE *f = fopen( path, "w" );
+	if( !f )
+	{
+		gEngfuncs.Con_Printf( S_ERROR "rt_snapshot: can't write %s\n", path );
+		return;
+	}
+
+	cl_entity_t *player = gEngfuncs.GetLocalPlayer();
+
+	fprintf( f, "map %s\n", map );
+	fprintf( f, "time %s\n", stamp );
+	fprintf( f, "note %s\n", note );
+	fprintf( f, "camera %.1f %.1f %.1f %.1f %.1f %.1f\n",
+		RI.vieworg[0], RI.vieworg[1], RI.vieworg[2],
+		RI.viewangles[0], RI.viewangles[1], RI.viewangles[2] );
+	if( player )
+		fprintf( f, "player %.1f %.1f %.1f\n", player->origin[0], player->origin[1], player->origin[2] );
+	fprintf( f, "spot { \"name\": \"%s_%s\", \"map\": \"%s\", \"camera\": [%.1f, %.1f, %.1f, %.1f, %.1f, %.1f] }\n",
+		map, stamp, map,
+		RI.vieworg[0], RI.vieworg[1], RI.vieworg[2],
+		RI.viewangles[0], RI.viewangles[1], RI.viewangles[2] );
+	fprintf( f, "\n// renderer cvars\n" );
+#define RT_SNAPSHOT_CVAR( name, ... ) \
+	if( rt_cvars.name ) fprintf( f, "%s \"%s\"\n", #name, rt_cvars.name->string );
+	RT_CVAR_LIST( RT_SNAPSHOT_CVAR, RT_SNAPSHOT_CVAR )
+#undef RT_SNAPSHOT_CVAR
+	fclose( f );
+
+	Q_snprintf( path, sizeof( path ), "%s/index.txt", dir );
+	f = fopen( path, "a" );
+	if( f )
+	{
+		fprintf( f, "%s_%s  %s  camera %.1f %.1f %.1f %.1f %.1f %.1f  %s\n",
+			map, stamp, map,
+			RI.vieworg[0], RI.vieworg[1], RI.vieworg[2],
+			RI.viewangles[0], RI.viewangles[1], RI.viewangles[2], note );
+		fclose( f );
+	}
+
+	Q_snprintf( rt_snapshot_png, sizeof( rt_snapshot_png ), "%s.png", base );
+	rt_snapshot_wait = 0;
+
+	gEngfuncs.Con_Printf( "rt_snapshot: %s_%s (screenshot once the console is closed)\n", map[0] ? map : "nomap", stamp );
+}
+
 static void RT_BenchUpscaler_f( void )
 {
 	gEngfuncs.Con_Printf( "upscaler: %s\n", rg_instance ? rgUtilGetUpscalerName( rg_instance ) : "" );
@@ -1640,6 +1760,7 @@ void RT_BenchInit( void )
 	gEngfuncs.Cmd_AddCommand( "rt_bench_end", RT_BenchEnd_f, "append collected timings to a CSV: <path> [config]" );
 	gEngfuncs.Cmd_AddCommand( "rt_bench_capture", RT_BenchCapture_f, "write the next composed frame to a PNG" );
 	gEngfuncs.Cmd_AddCommand( "rt_bench_upscaler", RT_BenchUpscaler_f, "print the active upscaler provider" );
+	gEngfuncs.Cmd_AddCommand( "rt_snapshot", RT_Snapshot_f, "save a playtest snapshot: screenshot + map, camera, cvars (HungerRedux/snapshots) [note]" );
 }
 #endif
 
@@ -1704,6 +1825,7 @@ void R_RenderFrame( const ref_viewpass_t *rvp )
 	// setup the initial render params
 	R_SetupRefParams( rvp );
 	R_RagdollFrame();
+	R_BloodPoolsDraw();
 
 	if( gl_finish->value && RI.drawWorld )
 		pglFinish();
@@ -1970,6 +2092,57 @@ void R_EndFrame( void )
         lightstyles[ i ] = ( float )bound( 0, tr.lightstylevalue[ i ], 255 ) / 255.0f;
     }
 
+    // characters the grass parts around: the local player and live monsters drawn this
+    // frame, nearest the camera first
+    float    grassActors[ 8 ][ 4 ] = { { 0 } };
+    uint32_t grassActorCount       = 0;
+    {
+        float best[ 8 ] = { 0 };
+        const cl_entity_t* local = gEngfuncs.GetLocalPlayer();
+        const cl_entity_t* list[ MAX_VISIBLE_PACKET + 1 ];
+        int                n = 0;
+        if( local )
+            list[ n++ ] = local;
+        for( int e = 0; e < tr.draw_list->num_solid_entities && n < MAX_VISIBLE_PACKET + 1; e++ )
+        {
+            const cl_entity_t* ent = tr.draw_list->solid_entities[ e ];
+            if( ent && ent != local && ent->model && ent->model->type == mod_studio &&
+                ( ent->curstate.movetype == MOVETYPE_STEP || ent->player ) )
+                list[ n++ ] = ent;
+        }
+        for( int e = 0; e < n; e++ )
+        {
+            const cl_entity_t* ent = list[ e ];
+            vec3_t feet;
+            VectorCopy( ent->origin, feet );
+            // players are centred in their hull, monsters stand on their origin
+            if( ent == local || ent->player )
+                feet[ 2 ] += ent->curstate.mins[ 2 ] < -1.0f ? ent->curstate.mins[ 2 ] : -36.0f;
+            const float dx = feet[ 0 ] - RI.vieworg[ 0 ], dy = feet[ 1 ] - RI.vieworg[ 1 ], dz = feet[ 2 ] - RI.vieworg[ 2 ];
+            const float d2 = dx * dx + dy * dy + dz * dz;
+            if( d2 > 1500.0f * 1500.0f )
+                continue;
+            uint32_t slot = grassActorCount;
+            if( grassActorCount == 8 )
+            {
+                slot = 0;
+                for( int k = 1; k < 8; k++ )
+                    if( best[ k ] > best[ slot ] )
+                        slot = k;
+                if( best[ slot ] <= d2 )
+                    continue;
+            }
+            else
+                grassActorCount++;
+            best[ slot ] = d2;
+            const float w = ent->curstate.maxs[ 0 ] - ent->curstate.mins[ 0 ];
+            grassActors[ slot ][ 0 ] = feet[ 0 ];
+            grassActors[ slot ][ 1 ] = feet[ 1 ];
+            grassActors[ slot ][ 2 ] = feet[ 2 ];
+            grassActors[ slot ][ 3 ] = w > 8.0f && w < 200.0f ? w * 0.55f : 18.0f;
+        }
+    }
+
     RgDrawFrameIlluminationParams illum_params = {
         .sType                              = RG_STRUCTURE_TYPE_ILLUMINATION,
         .pNext                              = &resolution_params,
@@ -1990,7 +2163,62 @@ void R_EndFrame( void )
         .debugShowFlags        = RT_CVAR_TO_UINT32( rt_debug_show ),
         .aoStrength            = RT_CVAR_TO_FLOAT( rt_ao ),
         .aoRadius              = RT_CVAR_TO_FLOAT( rt_ao_radius ),
+        .hybridEnable            = RT_CVAR_TO_BOOL( rt_hybrid ),
+        .hybridMaxShadowedLights = RT_CVAR_TO_UINT32( rt_hybrid_lights ),
+        .hybridUnshadowedFill    = RT_CVAR_TO_FLOAT( rt_hybrid_fill ),
+        .hybridIndirectSource    = RT_CVAR_TO_UINT32( rt_hybrid_indirect ),
+        .hybridAmbientColor      = { 0.02f, 0.02f, 0.02f },
+        .hybridLightmapScale     = RT_CVAR_TO_FLOAT( rt_hybrid_lm_scale ),
+        .hybridAoRays            = RT_CVAR_TO_UINT32( rt_hybrid_ao_rays ),
+        .hybridSpecularAmbient   = RT_CVAR_TO_FLOAT( rt_hybrid_spec_ambient ),
+        .hybridShadowSamples     = RT_CVAR_TO_UINT32( rt_hybrid_shadow_samples ),
+        .hybridLightSize         = RT_CVAR_TO_FLOAT( rt_hybrid_light_size ),
+        .grassWindStrength       = RT_CVAR_TO_FLOAT( rt_grass_wind ),
+        .grassWindSpeed          = RT_CVAR_TO_FLOAT( rt_grass_wind_speed ),
+        .grassWindDirection      = RT_CVAR_TO_FLOAT( rt_grass_wind_dir ),
+        .grassWindGust           = RT_CVAR_TO_FLOAT( rt_grass_wind_gust ),
+        .grassTranslucency       = RT_CVAR_TO_FLOAT( rt_grass_translucency ),
+        .grassActorCount         = grassActorCount,
+        .grassPush               = RT_CVAR_TO_FLOAT( rt_grass_push ),
+        .treeSway                = RT_CVAR_TO_FLOAT( rt_tree_sway ),
+        .treeShadowOpacity       = RT_CVAR_TO_FLOAT( rt_tree_shadow_opacity ),
+        .treeShadowSoftness      = RT_CVAR_TO_FLOAT( rt_tree_shadow_soft ),
+        .groundBlendWidth        = RT_CVAR_TO_FLOAT( rt_ground_blend ),
+        .groundDitherCell        = RT_CVAR_TO_FLOAT( rt_ground_dither ),
+        .hybridTemporalFrames    = RT_CVAR_TO_UINT32( rt_hybrid_temporal ),
+        .hybridLightMinShare     = RT_CVAR_TO_FLOAT( rt_hybrid_light_share ),
+        .hybridQuarterRays       = RT_CVAR_TO_UINT32( rt_hybrid_quarter_rays ),
+        .lightmapBake            = RT_CVAR_TO_BOOL( rt_lightmap_bake ),
+        .lightmapBakeSamples     = RT_CVAR_TO_UINT32( rt_lightmap_samples ),
     };
+    memcpy( illum_params.grassActors, grassActors, sizeof( grassActors ) );
+    // moving brush entities drawn this frame (func_rotating...): the renderer moves the
+    // vegetation it grew on them along
+    for( uint32_t li = 0; li < 2; li++ )
+    {
+        const uint32_t      cnt  = li == 0 ? tr.draw_list->num_solid_entities : tr.draw_list->num_trans_entities;
+        cl_entity_t* const* list = li == 0 ? tr.draw_list->solid_entities : tr.draw_list->trans_entities;
+        for( uint32_t e = 0; e < cnt && illum_params.moverCount < 16; e++ )
+        {
+            const cl_entity_t* ent = list[ e ];
+            if( !ent || !ent->model || ent->model->type != mod_brush || ent->model->name[ 0 ] != '*' )
+                continue;
+            if( VectorIsNull( ent->angles ) )
+                continue;
+            matrix4x4 m;
+            Matrix4x4_CreateFromEntity( m, ent->angles, ent->origin, 1.0f );
+            const uint32_t k = illum_params.moverCount++;
+            illum_params.moverModel[ k ] = ( uint32_t )Q_atoi( ent->model->name + 1 );
+            for( int r = 0; r < 3; r++ )
+                for( int c = 0; c < 4; c++ )
+                    illum_params.moverTransform[ k ][ r ][ c ] = m[ r ][ c ];
+        }
+    }
+    if( RT_CVAR_TO_STR( rt_hybrid_ambient ) )
+    sscanf( RT_CVAR_TO_STR( rt_hybrid_ambient ), "%f %f %f",
+            &illum_params.hybridAmbientColor.data[ 0 ],
+            &illum_params.hybridAmbientColor.data[ 1 ],
+            &illum_params.hybridAmbientColor.data[ 2 ] );
 
     RgFloat3D look_wb = { 0, 0, 0 }, look_sh = { 0, 0, 0 }, look_hi = { 0, 0, 0 }, look_hal = { 1, 1, 1 };
     sscanf( RT_CVAR_TO_STR( rt_look_wb ), "%f %f %f", &look_wb.data[ 0 ], &look_wb.data[ 1 ], &look_wb.data[ 2 ] );
@@ -2048,6 +2276,12 @@ void R_EndFrame( void )
         .bloomEmissionMultiplier = RT_CVAR_TO_FLOAT( rt_bloom_emis_mult ),
         .lensDirtIntensity =
             RT_CVAR_TO_BOOL( rt_bloom_dirt_enable ) ? RT_CVAR_TO_FLOAT( rt_bloom_dirt ) : 0.0f,
+        .lightShaftsIntensity = RT_CVAR_TO_FLOAT( rt_classic ) < 0.5f ? RT_CVAR_TO_FLOAT( rt_shafts ) : 0.0f,
+        .lightShaftsLength    = RT_CVAR_TO_FLOAT( rt_shafts_length ),
+        .skyClouds            = RT_CVAR_TO_FLOAT( rt_sky_clouds ),
+        .skyCloudSpeed        = RT_CVAR_TO_FLOAT( rt_sky_cloud_speed ),
+        .skyStars             = RT_CVAR_TO_FLOAT( rt_sky_stars ),
+        .skyGlow              = RT_CVAR_TO_FLOAT( rt_sky_glow ),
     };
 
     RgMediaType cameramedia =
@@ -2071,6 +2305,8 @@ void R_EndFrame( void )
         .waterWaveTextureDerivativesMultiplier = 5,
         .waterTextureAreaScale                 = METRIC_TO_QUAKEUNIT( 1.0f ),
         .portalNormalTwirl                     = 0,
+        .waterRefractionDistortion             = Q_max( RT_CVAR_TO_FLOAT( rt_water_refr_distort ), 0.001f ),
+        .waterRefractionBend                   = Q_max( RT_CVAR_TO_FLOAT( rt_water_refr_bend ), 0.0f ),
     };
 
     #define VectorPow( v, a ) \
@@ -2081,14 +2317,41 @@ void R_EndFrame( void )
     // because 1 quake unit is not 1 meter
     VectorPow( refl_refr_params.waterColor.data, QUAKEUNIT_IN_METERS );
 
+    // a map without a single sky surface (caves, sealed interiors) gets no sky light: any
+    // that reached it would come only through cracks between the scene's meshes
+    static const model_t* skyCheckedWorld = NULL;
+    static qboolean       worldHasSky     = true;
+    if( WORLDMODEL != skyCheckedWorld )
+    {
+        skyCheckedWorld = WORLDMODEL;
+        worldHasSky     = !WORLDMODEL;
+        if( WORLDMODEL )
+        {
+            for( int s = 0; s < WORLDMODEL->numsurfaces; s++ )
+            {
+                if( WORLDMODEL->surfaces[ s ].flags & SURF_DRAWSKY )
+                {
+                    worldHasSky = true;
+                    break;
+                }
+            }
+            if( !worldHasSky )
+            {
+                gEngfuncs.Con_Printf( "%s has no sky surfaces: sky light off\n", WORLDMODEL->name );
+            }
+        }
+    }
+
     RgDrawFrameSkyParams sky_params = {
         .sType              = RG_STRUCTURE_TYPE_SKY,
         .pNext              = &refl_refr_params,
         .skyType            = RI.isSkyVisible ? RG_SKY_TYPE_RASTERIZED_GEOMETRY : RG_SKY_TYPE_COLOR,
         .skyColorDefault    = { 0, 0, 0 },
-        .skyColorMultiplier = RT_CVAR_TO_FLOAT( rt_sky ),
+        .skyColorMultiplier = worldHasSky ? RT_CVAR_TO_FLOAT( rt_sky ) : 0.0f,
         .skyColorSaturation = RT_CVAR_TO_FLOAT( rt_sky_saturation ),
         .skyViewerPosition  = RT_VEC3( RI.vieworg ),
+        .pSkyName           = MOVEVARS ? MOVEVARS->skyName : NULL,
+        .proceduralSky      = RT_CVAR_TO_BOOL( rt_sky_procedural ),
     };
 	
     RgDrawFrameVolumetricParams volumetric_params = {
@@ -2112,6 +2375,7 @@ void R_EndFrame( void )
         .noiseAmount             = RT_CVAR_TO_FLOAT( rt_volume_noise ),
         .noiseScale              = RT_CVAR_TO_FLOAT( rt_volume_noise_scale ),
         .noiseSpeed              = RT_CVAR_TO_FLOAT( rt_volume_noise_speed ),
+        .sunShaftMultiplier      = RT_CVAR_TO_FLOAT( rt_volume_sun ),
     };
 
     RgDrawFrameTexturesParams texture_params = {
@@ -2265,6 +2529,7 @@ void R_EndFrame( void )
     Matrix4x4_Transpose( *v, RI.worldviewMatrix );
 
     PROF_BEGIN( submitStart );
+    RT_SnapshotFrame();
     RgResult r = rgDrawFrame( rg_instance, &info );
     RG_CHECK( r );
     PROF_END( PROF_SUBMIT, submitStart );

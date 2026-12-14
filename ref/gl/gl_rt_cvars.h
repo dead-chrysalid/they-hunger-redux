@@ -1,4 +1,4 @@
-// Renderer cvars of ref_gl, defined once.
+﻿// Renderer cvars of ref_gl, defined once.
 //
 // RT_CVAR( name, default, description )
 // RT_CVAR_UI( name, default, description, category, label, type, minimum, maximum, step, format )
@@ -32,9 +32,37 @@
 	RT_CVAR_UI( rt_ao_radius, "10", "contact occlusion distance (units)", "Rendering / Ambient occlusion", "Radius", FLOAT, 1.0f, 128.0f, 0.25f, "%.1f u" ) \
 	RT_CVAR_UI( rt_light_poly_spot, "2", "how much polygonal (texture) lights act like spotlights", "Rendering / Lighting", "Texture lights spot factor", FLOAT, 0.0f, 8.0f, 0.05f, "%.2f" ) \
 	RT_CVAR( rt_debug_show, "0", "debug view bits: 32 direct only, 128 indirect only, 512 white albedo, 1024 normals" ) \
+	RT_CVAR_UI( rt_hybrid, "0", "hybrid lighting: deterministic shadowed direct light + lightmap / flat indirect, no denoiser", "Rendering / Hybrid lighting", "Enable", BOOL, 0.0f, 1.0f, 1.0f, NULL ) \
+	RT_CVAR_UI( rt_hybrid_lights, "4", "hybrid: strongest lights per pixel that get a shadow ray (0-8)", "Rendering / Hybrid lighting", "Shadowed lights per pixel", FLOAT, 0.0f, 8.0f, 1.0f, "%.0f" ) \
+	RT_CVAR_UI( rt_hybrid_light_share, "0.03", "hybrid: a light gets its own shadow ray only above this share of the pixel's light", "Rendering / Hybrid lighting", "Min light share for a shadow ray", FLOAT, 0.0f, 0.5f, 0.01f, "%.2f" ) \
+	RT_CVAR_UI( rt_hybrid_quarter_rays, "1", "hybrid: shadow / AO rays for one pixel of each 2x2 block per frame", "Rendering / Hybrid lighting", "Quarter-rate shadow rays", BOOL, 0.0f, 1.0f, 1.0f, NULL ) \
+	RT_CVAR_UI( rt_hybrid_fill, "1", "hybrid: the untraced lights, shadowed by the traced lights' average visibility, times this", "Rendering / Hybrid lighting", "Untraced lights", FLOAT, 0.0f, 1.0f, 0.01f, "%.2f" ) \
+	RT_CVAR_UI( rt_hybrid_shadow_samples, "1", "hybrid: shadow rays per traced light, to different points of the light (soft shadows, 1-4)", "Rendering / Hybrid lighting", "Shadow samples per light", FLOAT, 1.0f, 4.0f, 1.0f, "%.0f" ) \
+	RT_CVAR_UI( rt_hybrid_temporal, "8", "hybrid: frames the shadow / AO patterns are accumulated over (0 - fixed patterns)", "Rendering / Hybrid lighting", "Temporal frames", INT, 0.0f, 32.0f, 1.0f, NULL ) \
+	RT_CVAR_UI( rt_hybrid_light_size, "1", "hybrid: light size multiplier for soft shadows (penumbra width)", "Rendering / Hybrid lighting", "Light size (softness)", FLOAT, 0.0f, 8.0f, 0.05f, "%.2f" ) \
+	RT_CVAR_UI( rt_grass_wind, "3", "grass wind: tip sway in units per 14 units of blade height, 0 = still", "Rendering / Vegetation", "Grass wind strength", FLOAT, 0.0f, 12.0f, 0.1f, "%.1f" ) \
+	RT_CVAR_UI( rt_grass_wind_speed, "1.6", "grass wind: wave speed (radians per second)", "Rendering / Vegetation", "Grass wind speed", FLOAT, 0.0f, 8.0f, 0.05f, "%.2f" ) \
+	RT_CVAR_UI( rt_grass_wind_dir, "30", "grass wind: direction in degrees (0 = +X)", "Rendering / Vegetation", "Grass wind direction", FLOAT, 0.0f, 360.0f, 1.0f, "%.0f" ) \
+	RT_CVAR_UI( rt_grass_wind_gust, "0.5", "grass wind: gust front modulation 0..1", "Rendering / Vegetation", "Grass wind gusts", FLOAT, 0.0f, 1.0f, 0.01f, "%.2f" ) \
+	RT_CVAR_UI( rt_grass_push, "1", "grass: how far blades bend away from the player and monsters walking through (0 = off)", "Rendering / Vegetation", "Grass parts around characters", FLOAT, 0.0f, 1.0f, 0.01f, "%.2f" ) \
+	RT_CVAR_UI( rt_grass_translucency, "0.6", "grass: light coming through the blades when it is behind them", "Rendering / Vegetation", "Grass translucency", FLOAT, 0.0f, 2.0f, 0.01f, "%.2f" ) \
+	RT_CVAR_UI( rt_tree_sway, "0.8", "trees: crown sway in degrees (direction and speed of the grass wind)", "Rendering / Vegetation", "Tree sway", FLOAT, 0.0f, 4.0f, 0.05f, "%.2f" ) \
+	RT_CVAR_UI( rt_tree_shadow_opacity, "0.9", "trees: how dark crown shadows are", "Rendering / Vegetation", "Crown shadow opacity", FLOAT, 0.0f, 1.0f, 0.01f, "%.2f" ) \
+	RT_CVAR_UI( rt_sky_procedural, "1", "procedural sky (rt/data/skies.json, by the map's sky name) instead of the original skybox", "Look / Sky", "Procedural sky", BOOL, 0.0f, 1.0f, 1.0f, NULL ) \
+	RT_CVAR_UI( rt_ground_blend, "24", "ground: how far (units) one floor texture reaches into its neighbour; 0 = hard edges", "Rendering / Vegetation", "Ground texture blending", FLOAT, 0.0f, 128.0f, 1.0f, "%.0f" ) \
+	RT_CVAR_UI( rt_ground_dither, "2", "ground: size (units) of the dither pixels the blend border breaks into; 0 = smooth border", "Rendering / Vegetation", "Ground blend dither size", FLOAT, 0.0f, 16.0f, 0.5f, "%.1f" ) \
+	RT_CVAR_UI( rt_tree_shadow_soft, "0.1", "trees: how soft crown shadows are", "Rendering / Vegetation", "Crown shadow softness", FLOAT, 0.0f, 1.0f, 0.01f, "%.2f" ) \
+	RT_CVAR_UI( rt_lightstyle_lerp, "1", "interpolate all animated lightstyles (0: only the ones the map marks, original stepping)", "Rendering / Lighting", "Smooth lightstyles", BOOL, 0.0f, 1.0f, 1.0f, NULL ) \
+	RT_CVAR_UI( rt_hybrid_indirect, "1", "hybrid: indirect light source, 0 flat ambient, 1 GoldSrc lightmap, 2 baked lightmap of the rt scene (flat ambient where none)", "Rendering / Hybrid lighting", "Indirect source (0 flat, 1 GoldSrc, 2 baked)", FLOAT, 0.0f, 2.0f, 1.0f, "%.0f" ) \
+	RT_CVAR_UI( rt_lightmap_bake, "0", "hybrid: 1 bakes the indirect light of the rt scene (restarts when set again), saved when done", "Rendering / Hybrid lighting", "Bake lightmap", BOOL, 0.0f, 1.0f, 1.0f, NULL ) \
+	RT_CVAR_UI( rt_lightmap_samples, "512", "hybrid: samples per texel of a lightmap bake", "Rendering / Hybrid lighting", "Bake samples", FLOAT, 16.0f, 4096.0f, 16.0f, "%.0f" ) \
+	RT_CVAR_UI( rt_hybrid_lm_scale, "0.5", "hybrid: lightmap brightness", "Rendering / Hybrid lighting", "Lightmap scale", FLOAT, 0.0f, 8.0f, 0.01f, "%.2f" ) \
+	RT_CVAR_UI( rt_hybrid_ambient, "0.02 0.02 0.02", "hybrid: flat ambient \"r g b\" (linear)", "Rendering / Hybrid lighting", "Flat ambient (r g b)", VEC3, 0.0f, 1.0f, 0.001f, "%.3f" ) \
+	RT_CVAR_UI( rt_hybrid_ao_rays, "2", "hybrid: contact occlusion rays per pixel (rt_ao, rt_ao_radius), 0 disables", "Rendering / Hybrid lighting", "AO rays per pixel", FLOAT, 0.0f, 16.0f, 1.0f, "%.0f" ) \
+	RT_CVAR_UI( rt_hybrid_spec_ambient, "0", "hybrid: indirect specular as the indirect diffuse times this", "Rendering / Hybrid lighting", "Ambient specular", FLOAT, 0.0f, 2.0f, 0.01f, "%.2f" ) \
 	RT_CVAR_UI( rt_sharc, "0", "NVIDIA SHaRC radiance cache for multi-bounce indirect light", "Rendering / Lighting", "SHaRC radiance cache", BOOL, 0.0f, 1.0f, 1.0f, NULL ) \
 	RT_CVAR_UI( rt_normalmap_stren, "1", "normal map influence", "Rendering / Lighting", "Normal map strength", FLOAT, 0.0f, 4.0f, 0.01f, "%.2f" ) \
-	RT_CVAR_UI( rt_normalmap_stren_water, "1", "normal map influence for water", "Rendering / Lighting", "Water normal map strength", FLOAT, 0.0f, 4.0f, 0.01f, "%.2f" ) \
+	RT_CVAR_UI( rt_normalmap_stren_water, "1", "normal map influence for water", "Rendering / Water", "Water normal map strength", FLOAT, 0.0f, 4.0f, 0.01f, "%.2f" ) \
 	RT_CVAR_UI( rt_emis_mapboost, "100", "indirect illumination emissiveness", "Rendering / Lighting", "Emissive map boost (indirect)", FLOAT, 0.0f, 500.0f, 0.5f, "%.1f" ) \
 	RT_CVAR_UI( rt_emis_maxscrcolor, "16", "burn on-screen emissive colors", "Rendering / Lighting", "Emissive screen burn", FLOAT, 0.0f, 64.0f, 0.1f, "%.1f" ) \
 	RT_CVAR( rt_emis_additive_dflt, "0.01", "" ) \
@@ -106,7 +134,7 @@
 	RT_CVAR_UI( rt_light_radius, "0.02", "default radius for original lights (in meters)", "Rendering / Lighting", "Map light radius", FLOAT, 0.0f, 0.5f, 0.001f, "%.3f m" ) \
 	RT_CVAR_UI( rt_reflrefr_depth, "6", "max depth of reflect/refract", "Rendering / Lighting", "Reflection/refraction depth", INT, 0.0f, 16.0f, 0.05f, NULL ) \
 	RT_CVAR_UI( rt_refr_glass, "1.52", "glass index of refraction", "Rendering / Lighting", "Glass IOR", FLOAT, 1.0f, 3.0f, 0.005f, "%.3f" ) \
-	RT_CVAR_UI( rt_refr_water, "1.33", "water index of refraction", "Rendering / Lighting", "Water IOR", FLOAT, 1.0f, 3.0f, 0.005f, "%.3f" ) \
+	RT_CVAR_UI( rt_refr_water, "1.33", "water index of refraction", "Rendering / Water", "Water IOR", FLOAT, 1.0f, 3.0f, 0.005f, "%.3f" ) \
 	RT_CVAR( rt_refr_thinwidth, "0.0", "approx. width of thin media, e.g. thin glass (in meters)" ) \
 	RT_CVAR_UI( rt_mzlflash, "1", "muzzle flash light intensity multiplier; 0 disables", "Rendering / Muzzle flash", "Intensity", FLOAT, 0.0f, 10.0f, 0.01f, "%.2f" ) \
 	RT_CVAR_UI( rt_mzlflash_life, "0.2", "how long muzzle flash light should exist", "Rendering / Muzzle flash", "Lifetime", FLOAT, 0.0f, 2.0f, 0.005f, "%.3f s" ) \
@@ -153,15 +181,24 @@
 	RT_CVAR_UI( rt_look_weave, "0", "gate weave in pixels", "Look / Film look", "Gate weave", FLOAT, 0.0f, 4.0f, 0.01f, "%.2f px" ) \
 	RT_CVAR_UI( rt_look_flicker, "0", "[0..1] projector flicker", "Look / Film look", "Flicker", FLOAT, 0.0f, 1.0f, 0.005f, "%.3f" ) \
 	RT_CVAR_UI( rt_look_halation, "1 1 1", "bloom tint \"r g b\"; warm values give film halation", "Look / Film look", "Halation / bloom tint (r g b)", VEC3, 0.0f, 3.0f, 0.005f, "%.3f" ) \
+	RT_CVAR_UI( rt_volume_sun, "1", "sun / moon shafts: own shadow ray per froxel, times this (0 - sampled with the other lights; needs rt_volume_lights > 0)", "Look / Light shafts", "Fog shafts (volumetric)", FLOAT, 0.0f, 20.0f, 0.05f, "%.2f" ) \
 	RT_CVAR_UI( rt_volume_noise_speed, "0.05", "density noise drift speed", "Volumetrics", "Noise drift speed", FLOAT, 0.0f, 1.0f, 0.002f, "%.3f" ) \
 	RT_CVAR_UI( rt_volume_history, "8", "max history length for scaterring accumulation (in frames)", "Volumetrics", "Screen history (frames)", FLOAT, 0.0f, 32.0f, 0.1f, "%.1f" ) \
-	RT_CVAR( rt_me_water_r, "200", "water color Red; set by rt_me_water" ) \
-	RT_CVAR( rt_me_water_g, "205", "water color Green; set by rt_me_water" ) \
-	RT_CVAR( rt_me_water_b, "210", "water color Blue; set by rt_me_water" ) \
+	RT_CVAR_UI( rt_me_water_r, "200", "water tint Red: what is left of red light after 1 m of water (0..255)", "Rendering / Water", "Water tint red", FLOAT, 0.0f, 255.0f, 1.0f, "%.0f" ) \
+	RT_CVAR_UI( rt_me_water_g, "205", "water tint Green: what is left of green light after 1 m of water (0..255)", "Rendering / Water", "Water tint green", FLOAT, 0.0f, 255.0f, 1.0f, "%.0f" ) \
+	RT_CVAR_UI( rt_me_water_b, "210", "water tint Blue: what is left of blue light after 1 m of water (0..255)", "Rendering / Water", "Water tint blue", FLOAT, 0.0f, 255.0f, 1.0f, "%.0f" ) \
+	RT_CVAR_UI( rt_water_refr_distort, "0.25", "how much the waves bend the view through water (0 flat, 1 as strong as the reflection)", "Rendering / Water", "Refraction wave distortion", FLOAT, 0.0f, 1.0f, 0.01f, "%.2f" ) \
+	RT_CVAR_UI( rt_water_refr_bend, "0.15", "how much the water surface shifts what is under it (0 straight through so aim matches, 1 physical)", "Rendering / Water", "Refraction bend", FLOAT, 0.0f, 1.0f, 0.01f, "%.2f" ) \
 	RT_CVAR_UI( rt_bloom, "1", "enable bloom", "Look / Bloom", "Enabled", BOOL, 0.0f, 1.0f, 1.0f, NULL ) \
 	RT_CVAR_UI( rt_bloom_intensity, "0.05", "bloom intensity", "Look / Bloom", "Intensity", FLOAT, 0.0f, 1.0f, 0.001f, "%.3f" ) \
 	RT_CVAR_UI( rt_bloom_threshold, "4", "bloom threshold", "Look / Bloom", "Threshold", FLOAT, 0.0f, 32.0f, 0.05f, "%.2f" ) \
 	RT_CVAR_UI( rt_bloom_emis_mult, "9", "bloom multiplier for emissive", "Look / Bloom", "Emissive multiplier", FLOAT, 0.0f, 32.0f, 0.05f, "%.2f" ) \
+	RT_CVAR_UI( rt_sky_clouds, "0.5", "stylized sky: drifting cloud layer coverage (0 - off)", "Look / Sky", "Clouds", FLOAT, 0.0f, 1.0f, 0.01f, "%.2f" ) \
+	RT_CVAR_UI( rt_sky_cloud_speed, "0.02", "stylized sky: cloud drift speed", "Look / Sky", "Cloud speed", FLOAT, -0.5f, 0.5f, 0.001f, "%.3f" ) \
+	RT_CVAR_UI( rt_sky_stars, "1", "stylized sky: twinkling stars where the sky is dark (0 - off)", "Look / Sky", "Stars", FLOAT, 0.0f, 8.0f, 0.01f, "%.2f" ) \
+	RT_CVAR_UI( rt_sky_glow, "0.5", "stylized sky: halo around the sun / moon (0 - off)", "Look / Sky", "Sun / moon halo", FLOAT, 0.0f, 8.0f, 0.01f, "%.2f" ) \
+	RT_CVAR_UI( rt_shafts, "0.3", "screen-space light shafts towards the sun / moon (0 - off)", "Look / Light shafts", "Screen shafts strength", FLOAT, 0.0f, 8.0f, 0.01f, "%.2f" ) \
+	RT_CVAR_UI( rt_shafts_length, "0.6", "screen-space light shafts: fraction of the way to the sun", "Look / Light shafts", "Screen shafts length", FLOAT, 0.0f, 2.0f, 0.01f, "%.2f" ) \
 	RT_CVAR_UI( rt_bloom_dirt, "2", "lens dirt intensity", "Look / Bloom", "Lens dirt intensity", FLOAT, 0.0f, 10.0f, 0.01f, "%.2f" ) \
 	RT_CVAR_UI( rt_bloom_dirt_enable, "1", "lens dirt enable", "Look / Bloom", "Lens dirt", BOOL, 0.0f, 1.0f, 1.0f, NULL ) \
 	RT_CVAR_UI( rt_ef_crt, "0", "CRT-monitor filter", "Look / Effects", "CRT filter", BOOL, 0.0f, 1.0f, 1.0f, NULL ) \

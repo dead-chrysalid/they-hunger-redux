@@ -1,5 +1,6 @@
 /* Client-side enemy corpse simulation in the native RT studio path. */
 #include "gl_local.h"
+#include "pm_local.h"
 #include "gl_wounds.h"
 #include "studio.h"
 #include "gl_ragdoll.h"
@@ -29,6 +30,9 @@ typedef struct {
 static rd_cache poses[RD_POSE_CACHE];
 static model_t *brushes[RD_BRUSH_LIMIT];
 static cvar_t *enabled, *debug;
+static cvar_t *hitScale, *hitMax, *hitSpread, *boneMaxSpeed;
+static cvar_t *bpEnable, *bpSize, *bpTime, *bpDelay, *bpWet;
+static const unsigned char bpColor[3] = { 62, 4, 4 };
 static int registered, mapReady;
 #define RD_SAVE_MAGIC 0x32474452 /* RDG2 */
 typedef struct {
@@ -41,6 +45,7 @@ static rd_record restored[RD_MAX_CORPSES];
 static int restoredCount;
 static char restoredMap[MAX_QPATH];
 static int R_RagdollWater(const float *bottom, float *surface);
+static void R_BloodPoolsReset(void);
 static int R_RagdollMissingArm(cl_entity_t *e) {
     return e && e->model && e->curstate.body==1 &&
         !Q_strcmp(e->model->name,"models/characters/enemies/dismemberment_cop_pilot.mdl");
@@ -150,7 +155,11 @@ static void R_RagdollImpulse(void) {
         return;
     }
     if (radius>0) RD_Push(entity,point,kick,radius,0.35f);
-    else RD_Impulse(entity,point,kick);
+    else {
+        RD_SetHitTuning(hitMax->value,hitSpread->value,boneMaxSpeed->value);
+        VectorScale(kick,Q_max(0.0f,hitScale->value),kick);
+        RD_Impulse(entity,point,kick);
+    }
     if (debug && debug->value) gEngfuncs.Con_Printf("Ragdoll impulse: entity %d kick %.0f\n",entity,VectorLength(kick));
 }
 static void R_RagdollBlast(void) {
@@ -272,6 +281,10 @@ void R_RagdollInit(void) {
     if (!registered) {
         enabled = gEngfuncs.Cvar_Get("cl_ragdolls", "1", FCVAR_ARCHIVE, "Simulate killed walking monsters with Bullet physics");
         debug = gEngfuncs.Cvar_Get("cl_ragdoll_debug", "0", 0, "Log ragdoll creation and collider counts");
+        hitScale = gEngfuncs.Cvar_Get("cl_ragdoll_hit_scale", "0.5", FCVAR_ARCHIVE, "Corpse hit strength multiplier");
+        hitMax = gEngfuncs.Cvar_Get("cl_ragdoll_hit_max", "150", FCVAR_ARCHIVE, "Most speed (u/s) one hit gives a corpse bone");
+        hitSpread = gEngfuncs.Cvar_Get("cl_ragdoll_hit_spread", "0.5", FCVAR_ARCHIVE, "Share of a hit that moves the whole corpse instead of the hit limb");
+        boneMaxSpeed = gEngfuncs.Cvar_Get("cl_ragdoll_bone_maxspeed", "350", FCVAR_ARCHIVE, "Hits never push a corpse bone faster than this (u/s)");
         gEngfuncs.Cmd_AddCommand("ragdoll_status", R_RagdollStatus, "Report corpse physics bodies and joint error");
         gEngfuncs.Cmd_AddCommand("ragdoll_impulse",R_RagdollImpulse,"Apply a local corpse hit impulse");
         gEngfuncs.Cmd_AddCommand("ragdoll_blast",R_RagdollBlast,"Push physical remains away from a visible explosion");
@@ -280,6 +293,11 @@ void R_RagdollInit(void) {
         gEngfuncs.Cmd_AddCommand("ragdoll_hold",R_RagdollPartUse,"Carry a local detached part with collision");
         gEngfuncs.Cmd_AddCommand("ragdoll_throw",R_RagdollPartUse,"Release and throw a local detached part");
         gEngfuncs.Cmd_AddCommand("ragdoll_rotate",R_RagdollRotateHeld,"Rotate a held body with mouse drag");
+        bpEnable = gEngfuncs.Cvar_Get("r_blood_pool", "1", FCVAR_ARCHIVE, "Pools of blood spread under corpses");
+        bpSize = gEngfuncs.Cvar_Get("r_blood_pool_size", "1", FCVAR_ARCHIVE, "Blood pool size multiplier");
+        bpTime = gEngfuncs.Cvar_Get("r_blood_pool_time", "45", FCVAR_ARCHIVE, "Seconds for a blood pool to mostly spread");
+        bpDelay = gEngfuncs.Cvar_Get("r_blood_pool_delay", "2", FCVAR_ARCHIVE, "Seconds a corpse must lie still before blood pools");
+        bpWet = gEngfuncs.Cvar_Get("r_blood_pool_wet", "0.85", FCVAR_ARCHIVE, "How glossy and liquid blood pools look");
         registered = 1;
     }
 }
@@ -290,6 +308,7 @@ void R_RagdollNewMap(void) {
     RD_Reset();
     memset(poses, 0, sizeof(poses)); memset(brushes, 0, sizeof(brushes));
     mapReady = 0;
+    R_BloodPoolsReset();
     R_RagdollInit();
     if (!enabled->value || !WORLDMODEL) return;
     Matrix3x4_LoadIdentity(identity);
@@ -309,7 +328,7 @@ void R_RagdollShutdown(void) {
     if (registered)gEngfuncs.Cmd_RemoveCommand("ragdoll_rotate");
     if (registered)gEngfuncs.Cmd_RemoveCommand("ragdoll_blast");
     restoredCount=0; restoredMap[0]=0;
-    registered = 0; enabled = debug = NULL;
+    registered = 0; enabled = debug = NULL; hitScale = hitMax = hitSpread = boneMaxSpeed = NULL;
 }
 void R_RagdollFrame(void) {
     int i, count;
@@ -527,4 +546,142 @@ static int R_RagdollWater(const float *bottom,float *surface) {
         if(leaf->contents==CONTENTS_WATER || leaf->contents==CONTENTS_SLIME) lo=p[2]; else hi=p[2];
     }
     *surface=(lo+hi)*0.5f; return 1;
+}
+
+/* Blood pools: once a corpse comes to rest, a pool of liquid blood spreads out under it.
+   Each pool is three projected decals (rotated, offset, spreading at different rates) so the
+   outline grows unevenly; they use the blood decals' color and liquid finish. */
+#define BP_MAX 48
+#define BP_LAYERS 1
+typedef struct {
+    int    entity;          /* corpse feeding it; 0 once it stopped */
+    float  token;
+    vec3_t centre;          /* on the floor */
+    float  radius;          /* full size */
+    double start;           /* when it began to spread */
+    double stopped;         /* when the corpse left it (0: still feeding) */
+    float  stopScale;       /* growth reached when it stopped */
+    float  rot[BP_LAYERS], ofs[BP_LAYERS][2], rate[BP_LAYERS];
+    int    tex[BP_LAYERS];
+} bloodpool_t;
+typedef struct { int entity; float token; vec3_t last; double still; } bp_watch_t;
+static bloodpool_t pools[BP_MAX];
+static bp_watch_t  watch[RD_POSE_CACHE];
+static int poolTextures[3];
+static int poolFrame = -1;
+static void R_BloodPoolsReset(void) {
+    int i; char name[64];
+    memset(pools, 0, sizeof(pools)); memset(watch, 0, sizeof(watch));
+    for (i = 0; i < 3; ++i) {
+        Q_snprintf(name, sizeof(name), "sprites/fx/blood_pool%d.png", i);
+        poolTextures[i] = GL_LoadTexture(name, NULL, 0, 0);
+    }
+    if (debug && debug->value) gEngfuncs.Con_Printf("blood pools: textures %d %d %d\n", poolTextures[0], poolTextures[1], poolTextures[2]);
+}
+static float BP_Rand(unsigned int *seed) { *seed = *seed * 1664525u + 1013904223u; return (float)((*seed >> 8) & 0xFFFF) / 65535.0f; }
+static bloodpool_t *BP_New(int entity, float token, const vec3_t centre, float radius) {
+    int i, oldest = 0; unsigned int seed = (unsigned int)(entity * 7919 + (int)(centre[0] * 13.0f) + (int)(centre[1] * 31.0f));
+    bloodpool_t *bp;
+    for (i = 0; i < BP_MAX; ++i) {
+        if (!pools[i].start) { oldest = i; break; }
+        if (pools[i].start < pools[oldest].start) oldest = i;
+    }
+    bp = &pools[oldest]; memset(bp, 0, sizeof(*bp));
+    bp->entity = entity; bp->token = token; VectorCopy(centre, bp->centre); bp->radius = radius;
+    bp->start = gpGlobals->time;
+    for (i = 0; i < BP_LAYERS; ++i) {
+        bp->rot[i] = BP_Rand(&seed) * 6.2831853f;
+        bp->ofs[i][0] = (BP_Rand(&seed) - 0.5f) * radius * 0.5f;
+        bp->ofs[i][1] = (BP_Rand(&seed) - 0.5f) * radius * 0.5f;
+        bp->rate[i] = 0.6f + 0.8f * BP_Rand(&seed);
+        bp->tex[i] = (int)(BP_Rand(&seed) * 2.999f);
+    }
+    return bp;
+}
+/* corpses that have settled start a pool; one that is dragged away leaves it and starts a new one */
+static void R_BloodPoolsTrack(void) {
+    int i, j;
+    for (i = 0; i < RD_POSE_CACHE; ++i) {
+        cl_entity_t *e; vec3_t lo, hi, c; bp_watch_t *w = &watch[i]; float size;
+        if (!poses[i].entity || !RD_BodyCount(poses[i].entity)) { w->entity = 0; continue; }
+        e = gEngfuncs.GetEntityByIndex(poses[i].entity);
+        if (!e || !RD_Bounds(e->index, lo, hi)) { w->entity = 0; continue; }
+        c[0] = (lo[0] + hi[0]) * 0.5f; c[1] = (lo[1] + hi[1]) * 0.5f; c[2] = lo[2];
+        if (w->entity != e->index || w->token != e->curstate.fuser4) {
+            w->entity = e->index; w->token = e->curstate.fuser4; VectorCopy(c, w->last); w->still = gpGlobals->time;
+        }
+        if (VectorDistance(c, w->last) > 2.0f) { VectorCopy(c, w->last); w->still = gpGlobals->time; }
+        /* the pool this corpse feeds */
+        for (j = 0; j < BP_MAX; ++j) if (pools[j].entity == e->index && pools[j].token == w->token) break;
+        if (j < BP_MAX) {
+            vec3_t d; VectorSubtract(c, pools[j].centre, d); d[2] = 0;
+            if (DotProduct(d, d) > 24.0f * 24.0f) { pools[j].entity = 0; pools[j].stopped = gpGlobals->time; }
+            else continue;
+        }
+        if (gpGlobals->time - w->still < Q_max(0.0f, bpDelay->value)) continue;
+        size = Q_max(hi[0] - lo[0], hi[1] - lo[1]);
+        {
+            /* the floor under the body: a world trace from its middle */
+            vec3_t from, to; pmtrace_t trace;
+            VectorSet(from, c[0], c[1], hi[2] + 2.0f); VectorSet(to, c[0], c[1], lo[2] - 48.0f);
+            trace = gEngfuncs.CL_TraceLine(from, to, PM_WORLD_ONLY);
+            if (trace.fraction >= 1.0f || trace.allsolid) continue;
+            VectorCopy(trace.endpos, c);
+        }
+        BP_New(e->index, w->token, c, bound(18.0f, size * 0.32f + 8.0f, 40.0f));
+        if (debug->value) gEngfuncs.Con_Printf("blood pool: entity %d at %.0f %.0f %.0f size %.0f\n", e->index, c[0], c[1], c[2], size);
+    }
+    /* corpses that are gone stop feeding their pool */
+    for (j = 0; j < BP_MAX; ++j) if (pools[j].entity) {
+        int found = 0;
+        for (i = 0; i < RD_POSE_CACHE; ++i) if (watch[i].entity == pools[j].entity && watch[i].token == pools[j].token) { found = 1; break; }
+        if (!found) { pools[j].entity = 0; pools[j].stopped = gpGlobals->time; }
+    }
+}
+void R_BloodPoolsDraw(void) {
+#if XASH_RAYTRACING
+    int i, k; float tau;
+    if (!bpEnable || !bpEnable->value || !mapReady || !RI.drawWorld) return;
+    if (poolFrame == tr.realframecount) return; /* once a frame, not per view pass */
+    poolFrame = tr.realframecount;
+    R_BloodPoolsTrack();
+    tau = Q_max(1.0f, bpTime->value) / 3.0f;
+    for (i = 0; i < BP_MAX; ++i) {
+        bloodpool_t *bp = &pools[i];
+        double until; float age;
+        if (!bp->start) continue;
+        /* a pool the corpse left keeps the size it had */
+        until = bp->stopped ? bp->stopped : gpGlobals->time;
+        age = (float)(until - bp->start);
+        for (k = 0; k < BP_LAYERS; ++k) {
+            const gl_texture_t *tex = poolTextures[bp->tex[k]] > 0 ? R_GetTexture(poolTextures[bp->tex[k]]) : NULL;
+            float g = 1.0f - expf(-age * bp->rate[k] / tau);
+            float r = bp->radius * Q_max(0.0f, bpSize->value) * (0.05f + 0.95f * g);
+            float cs = cosf(bp->rot[k]), sn = sinf(bp->rot[k]);
+            float ox = 0.0f, oy = 0.0f;
+            RgDecalUploadInfo info;
+            if (!tex || !tex->name[0] || r < 1.0f) continue;
+            memset(&info, 0, sizeof(info));
+            /* a flat box on the floor: 2r wide, 10 units tall (5 below and above the resting point) */
+            info.transform.matrix[0][0] = cs * 2.0f * r; info.transform.matrix[0][1] = -sn * 2.0f * r; info.transform.matrix[0][2] = 0;
+            info.transform.matrix[1][0] = sn * 2.0f * r; info.transform.matrix[1][1] =  cs * 2.0f * r; info.transform.matrix[1][2] = 0;
+            info.transform.matrix[2][0] = 0;             info.transform.matrix[2][1] = 0;              info.transform.matrix[2][2] = 6.0f;
+            info.transform.matrix[0][3] = bp->centre[0] + ox;
+            info.transform.matrix[1][3] = bp->centre[1] + oy;
+            info.transform.matrix[2][3] = bp->centre[2];
+            info.pTextureName = tex->name;
+            info.colorOverride = rgUtilPackColorByte4D(bpColor[0], bpColor[1], bpColor[2], 255);
+            info.wetness = Q_max(0.0f, Q_min(1.0f, bpWet->value));
+            {
+                RgResult res = rgUploadDecal(rg_instance, &info);
+                static double nextLog;
+                if (debug->value && gpGlobals->time > nextLog) {
+                    nextLog = gpGlobals->time + 1.0;
+                    gEngfuncs.Con_Printf("blood pool draw: %s r %.1f at %.0f %.0f %.0f -> %d\n", info.pTextureName, r,
+                        info.transform.matrix[0][3], info.transform.matrix[1][3], info.transform.matrix[2][3], (int)res);
+                }
+            }
+        }
+    }
+#endif
 }

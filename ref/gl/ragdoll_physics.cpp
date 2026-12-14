@@ -910,6 +910,10 @@ extern "C" int RD_Trace(const float *start,const float *end,float limit,rd_hit *
     for(int i=0;i<3;++i) { hit->point[i]=ray.m_hitPointWorld[i]/Scale; hit->normal[i]=ray.m_hitNormalWorld[i]; }
     return 1;
 }
+static float hitMaxKick=150.0f, hitSpread=0.5f, hitMaxBoneSpeed=350.0f;
+extern "C" void RD_SetHitTuning(float maxKick,float spread,float maxBoneSpeed) {
+    hitMaxKick=std::max(0.0f,maxKick); hitSpread=std::min(1.0f,std::max(0.0f,spread)); hitMaxBoneSpeed=std::max(1.0f,maxBoneSpeed);
+}
 extern "C" void RD_Impulse(int entity,const float *point,const float *impulse) {
     Doll *d=physics?physics->find(entity):nullptr; if(!d) return;
     for(int i=0;i<3;++i) if(!std::isfinite(point[i]) || !std::isfinite(impulse[i])) return;
@@ -923,9 +927,24 @@ extern "C" void RD_Impulse(int entity,const float *point,const float *impulse) {
         if(x<distance) { distance=x; best=&p; }
         p.body->activate(true); p.waterQueryTime=-1;
     }
-    btVector3 kick=Vec(impulse); if(kick.length()>12) kick*=12/kick.length();
     // Input is a velocity kick in GoldSrc units. Mass scales momentum consistently.
-    best->body->applyImpulse(kick/best->body->getInvMass(),Vec(point)-best->body->getWorldTransform().getOrigin());
+    btVector3 kick=Vec(impulse); const float maxKick=hitMaxKick*Scale;
+    if(kick.length()>maxKick) kick*=maxKick/std::max(kick.length(),1e-6f);
+    // part of the hit moves the whole body (shoves it), the rest kicks the hit limb: automatic
+    // fire then pushes a corpse along instead of shaking one limb
+    // the same momentum either way: the shared part is spread over the body by mass
+    float totalMass=0; for(auto &p:d->parts) totalMass+=1.0f/std::max(p.body->getInvMass(),1e-6f);
+    const float bestMass=1.0f/std::max(best->body->getInvMass(),1e-6f);
+    best->body->applyImpulse(kick*(1.0f-hitSpread)*bestMass,Vec(point)-best->body->getWorldTransform().getOrigin());
+    const btVector3 wholeDv=kick*hitSpread*(bestMass/std::max(totalMass,1e-6f));
+    const float maxSpeed=hitMaxBoneSpeed*Scale;
+    for(auto &p:d->parts) {
+        if(hitSpread>0) p.body->applyCentralImpulse(wholeDv/std::max(p.body->getInvMass(),1e-6f));
+        btVector3 v=p.body->getLinearVelocity();
+        if(v.length()>maxSpeed) p.body->setLinearVelocity(v*(maxSpeed/v.length()));
+        btVector3 w=p.body->getAngularVelocity();
+        if(w.length()>25.0f) p.body->setAngularVelocity(w*(25.0f/w.length()));
+    }
 }
 extern "C" void RD_Push(int entity,const float *point,const float *impulse,float radius,float falloff) {
     Doll *d=physics?physics->find(entity):nullptr; if(!d || radius<=0) return;

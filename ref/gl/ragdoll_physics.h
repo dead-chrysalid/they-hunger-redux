@@ -38,6 +38,9 @@ int RD_Restore(int entity, float token, const rd_bone *bones,
 void RD_RestoreLegacy(int entity);
 int RD_Trace(const float *start, const float *end, float limit, rd_hit *hit);
 void RD_Impulse(int entity, const float *point, const float *impulse);
+// corpse hit response (GoldSrc units/s): the most one hit adds to a bone's speed, the share of a
+// hit that moves the whole body instead of the hit limb, and the speed hits can't push a bone past
+void RD_SetHitTuning(float maxKick, float spread, float maxBoneSpeed);
 // a whole-body shove (a killing hit): every collider gets the kick, fading to 'falloff' of it
 // at 'radius' units from the point
 void RD_Push(int entity,const float *point,const float *impulse,float radius,float falloff);

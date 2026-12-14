@@ -2976,7 +2976,7 @@ static void TryBeginBatch( RgUtilImScratchTopology glbegin_topology )
         };
 
         RgEditorInfo additional = {
-            .layer1Exists = RT_CVAR_TO_FLOAT( rt_classic ) > 0.01f
+            .layer1Exists = ( RT_CVAR_TO_FLOAT( rt_classic ) > 0.01f || RT_HybridWantsLightmaps() )
                                 ? rt_state.curLightmapTextureName != NULL
                                 : false,
             .layer1       = { .pTexCoord    = NULL,

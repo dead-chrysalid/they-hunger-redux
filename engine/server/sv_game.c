@@ -4200,6 +4200,119 @@ void GAME_EXPORT SV_PlaybackEventFull( int flags, const edict_t *pInvoker, word 
 
 /*
 =============
+SV_AddLiquidVisibility
+
+Map vis treats water surfaces as walls, which was fine while water was opaque. The ray-traced
+renderer shows what is under (or above) the water, so entities on the other side of a visible
+water surface must be sent too: for every water face, if the leaf on one side is visible, merge
+the PVS of the leaf on the other side.
+=============
+*/
+#define SV_MAX_LIQUID_LINKS 1024
+static struct
+{
+	model_t	*model;
+	int	count;
+	int	cluster[SV_MAX_LIQUID_LINKS];	// visible cluster on this side
+	vec3_t	point[SV_MAX_LIQUID_LINKS];	// a point on the other side
+} sv_liquid;
+
+static qboolean SV_IsLiquidLeaf( const mleaf_t *leaf )
+{
+	return leaf && ( leaf->contents == CONTENTS_WATER || leaf->contents == CONTENTS_SLIME || leaf->contents == CONTENTS_LAVA );
+}
+
+static void SV_AddLiquidLink( const mleaf_t *from, const mleaf_t *to, const vec3_t toPoint )
+{
+	int	i;
+
+	if( !from || !to || from->cluster < 0 || to->cluster < 0 || from->cluster == to->cluster )
+		return;
+
+	for( i = 0; i < sv_liquid.count; i++ )
+	{
+		if( sv_liquid.cluster[i] == from->cluster &&
+		    Mod_PointInLeaf( sv_liquid.point[i], sv.worldmodel->nodes )->cluster == to->cluster )
+			return;
+	}
+
+	if( sv_liquid.count >= SV_MAX_LIQUID_LINKS )
+		return;
+
+	sv_liquid.cluster[sv_liquid.count] = from->cluster;
+	VectorCopy( toPoint, sv_liquid.point[sv_liquid.count] );
+	sv_liquid.count++;
+}
+
+static void SV_BuildLiquidLinks( void )
+{
+	model_t	*mod = sv.worldmodel;
+	int	i, j;
+
+	sv_liquid.model = mod;
+	sv_liquid.count = 0;
+
+	if( !mod || !mod->surfaces || !mod->visdata )
+		return;
+
+	for( i = 0; i < mod->nummodelsurfaces; i++ )
+	{
+		msurface_t	*surf = &mod->surfaces[mod->firstmodelsurface + i];
+		const char	*name;
+		vec3_t		center = { 0.0f, 0.0f, 0.0f }, normal, outside, inside;
+		mleaf_t		*outLeaf, *inLeaf;
+
+		if( !surf->plane || !surf->texinfo || !surf->texinfo->texture || surf->numedges < 3 )
+			continue;
+
+		name = surf->texinfo->texture->name;
+		if( !FBitSet( surf->flags, SURF_DRAWTURB ) && name[0] != '!' && name[0] != '*' )
+			continue;
+
+		for( j = 0; j < surf->numedges; j++ )
+		{
+			int	e = mod->surfedges[surf->firstedge + j];
+			int	v = e >= 0 ? mod->edges[e].v[0] : mod->edges[-e].v[1];
+			VectorAdd( center, mod->vertexes[v].position, center );
+		}
+		VectorScale( center, 1.0f / surf->numedges, center );
+
+		VectorCopy( surf->plane->normal, normal );
+		if( FBitSet( surf->flags, SURF_PLANEBACK ))
+			VectorNegate( normal, normal );
+
+		VectorMA( center, 4.0f, normal, outside );
+		VectorMA( center, -4.0f, normal, inside );
+		outLeaf = Mod_PointInLeaf( outside, mod->nodes );
+		inLeaf = Mod_PointInLeaf( inside, mod->nodes );
+
+		// only real boundaries between air and liquid
+		if( SV_IsLiquidLeaf( outLeaf ) == SV_IsLiquidLeaf( inLeaf ))
+			continue;
+
+		SV_AddLiquidLink( outLeaf, inLeaf, inside );
+		SV_AddLiquidLink( inLeaf, outLeaf, outside );
+	}
+
+	Con_Reportf( "SV_BuildLiquidLinks: %d air/liquid visibility links\n", sv_liquid.count );
+}
+
+static void SV_AddLiquidVisibility( byte *visbuffer, int visbytes )
+{
+	int	i;
+
+	if( sv_liquid.model != sv.worldmodel )
+		SV_BuildLiquidLinks();
+
+	for( i = 0; i < sv_liquid.count; i++ )
+	{
+		if( CHECKVISBIT( visbuffer, sv_liquid.cluster[i] ))
+			Mod_FatPVS( sv_liquid.point[i], 2.0f, visbuffer, visbytes, true, false );
+	}
+}
+
+/*
+=============
 pfnSetFatPVS
 
 The client will interpolate the view position,
@@ -4237,6 +4350,8 @@ byte *pfnSetFatPVS( const float *org )
 
 		// build a new PVS frame
 		Mod_FatPVS( viewPos, FATPVS_RADIUS, fatpvs, world.fatbytes, false, fullvis );
+		if( !fullvis )
+			SV_AddLiquidVisibility( fatpvs, world.fatbytes );
 		VectorCopy( viewPos, viewPoint[pfnGetCurrentPlayer()] );
 	}
 	else

@@ -74,7 +74,12 @@ void CL_RunLightStyles( void )
 			tr.lightstylevalue[i] = ls->map[0] * 22 * scale;
 			continue;
 		}
+#if XASH_RAYTRACING
+		// with real-time lighting the 10 Hz steps read as popping: interpolate all styles
+		else if( !RT_CVAR_TO_BOOL( rt_lightstyle_lerp ) && ( !ls->interp || !CVAR_TO_BOOL( cl_lightstyle_lerping )))
+#else
 		else if( !ls->interp || !CVAR_TO_BOOL( cl_lightstyle_lerping ))
+#endif
 		{
 			tr.lightstylevalue[i] = ls->map[flight%ls->length] * 22 * scale;
 			continue;
@@ -925,9 +930,33 @@ static void CalculateFlaslightPosition( vec3_t out_position )
     VectorCopy( RI.vright, r );
     VectorScale( r, METRIC_TO_QUAKEUNIT( RT_CVAR_TO_FLOAT( rt_flsh_r ) ), r );
 
-    VectorCopy( RI.vieworg, out_position );
-    VectorAdd( out_position, u, out_position );
-    VectorAdd( out_position, r, out_position );
+    vec3_t offset;
+    VectorAdd( u, r, offset );
+
+    // the offset light must not end up inside (or right against) a wall the player is next to:
+    // its shadow rays would then be partially blocked by that wall, which shows as a cut-out,
+    // dithered flashlight. Pull it back towards the eye, which is always in open space.
+    const float len = VectorLength( offset );
+    if( len > 0.001f )
+    {
+        const float margin = 4.0f;
+        vec3_t      dir, end;
+        VectorScale( offset, 1.0f / len, dir );
+        VectorMA( RI.vieworg, len + margin, dir, end );
+
+        pmtrace_t tr   = gEngfuncs.CL_TraceLine( RI.vieworg, end, PM_STUDIO_IGNORE );
+        float     free = tr.fraction * ( len + margin ) - margin;
+        if( tr.allsolid || tr.startsolid )
+        {
+            free = 0.0f;
+        }
+        if( free < len )
+        {
+            VectorScale( dir, max( free, 0.0f ), offset );
+        }
+    }
+
+    VectorAdd( RI.vieworg, offset, out_position );
 }
 
 
