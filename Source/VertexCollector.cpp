@@ -346,7 +346,7 @@ bool RTGL1::VertexCollector::AddPrimitive( uint32_t                          fra
         // parallax only for the static world: its texture coordinates are stable
         geomInfo.parallaxDepth      = isStatic ? std::max( d.parallaxDepth, 0.0f ) : 0.0f;
         geomInfo.pbrOverrideFlags   = ( d.roughnessOverride ? 1u : 0u ) | ( d.metallicOverride ? 2u : 0u ) |
-                                      ( d.retroKeepPbr ? 4u : 0u );
+                                      ( d.retroKeepPbr ? 4u : 0u ) | ( d.retroParallax ? 8u : 0u );
     }
 
 
@@ -355,6 +355,98 @@ bool RTGL1::VertexCollector::AddPrimitive( uint32_t                          fra
     geomInfoManager.WriteGeomInfo( frameIndex, uniqueID, localIndex, geomFlags, geomInfo );
 
     return true;
+}
+
+std::optional< RTGL1::VertexCollector::TemplatePrimitive > RTGL1::VertexCollector::AddTemplatePrimitive(
+    const RgMeshPrimitiveInfo&        info,
+    std::span< MaterialTextures, 4 >  layerTextures,
+    std::span< RgColor4DPacked32, 4 > layerColors )
+{
+    if( info.vertexCount == 0 || info.pVertices == nullptr || info.indexCount == 0 || info.pIndices == nullptr )
+    {
+        return std::nullopt;
+    }
+
+    const uint32_t vertIndex = AlignUpBy3( curVertexCount );
+    const uint32_t indIndex  = AlignUpBy3( curIndexCount );
+
+    if( uint64_t( vertIndex ) + info.vertexCount >= MAX_STATIC_VERTEX_COUNT ||
+        uint64_t( indIndex ) + info.indexCount >= uint64_t( MAX_INDEXED_PRIMITIVE_COUNT ) * 3 )
+    {
+        debug::Error( "Instanced model doesn't fit into the static vertex / index buffers" );
+        return std::nullopt;
+    }
+
+    curVertexCount = vertIndex + info.vertexCount;
+    curIndexCount  = indIndex + info.indexCount;
+    curPrimitiveCount += info.indexCount / 3;
+
+    CopyVertexDataToStaging( info, vertIndex );
+    memcpy( &bufIndices.mapped[ indIndex ], info.pIndices, info.indexCount * sizeof( uint32_t ) );
+
+    const bool alpha = info.flags & RG_MESH_PRIMITIVE_ALPHA_TESTED;
+
+    TemplatePrimitive r = {};
+    r.triangleCount     = info.indexCount / 3;
+    r.geom              = VkAccelerationStructureGeometryKHR{
+                     .sType        = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR,
+                     .geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR,
+                     .flags        = alpha ? VkGeometryFlagsKHR( VK_GEOMETRY_NO_DUPLICATE_ANY_HIT_INVOCATION_BIT_KHR )
+                                           : VkGeometryFlagsKHR( VK_GEOMETRY_OPAQUE_BIT_KHR ),
+    };
+    r.geom.geometry.triangles = VkAccelerationStructureGeometryTrianglesDataKHR{
+        .sType        = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR,
+        .vertexFormat = VK_FORMAT_R32G32B32_SFLOAT,
+        .vertexData   = { .deviceAddress = bufVertices.deviceLocal->GetAddress() + vertIndex * sizeof( ShVertex ) +
+                                         offsetof( ShVertex, position ) },
+        .vertexStride = sizeof( ShVertex ),
+        .maxVertex    = info.vertexCount,
+        .indexType    = VK_INDEX_TYPE_UINT32,
+        .indexData    = { .deviceAddress = bufIndices.deviceLocal->GetAddress() + indIndex * sizeof( uint32_t ) },
+        .transformData = {},
+    };
+
+    r.info = ShGeometryInstance{
+        .model     = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 },
+        .prevModel = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 },
+        .flags     = GeomInfoManager::GetPrimitiveFlags( info ),
+
+        .texture_base     = layerTextures[ 0 ].indices[ TEXTURE_ALBEDO_ALPHA_INDEX ],
+        .texture_base_ORM = layerTextures[ 0 ].indices[ TEXTURE_OCCLUSION_ROUGHNESS_METALLIC_INDEX ],
+        .texture_base_N   = layerTextures[ 0 ].indices[ TEXTURE_NORMAL_INDEX ],
+        .texture_base_E   = layerTextures[ 0 ].indices[ TEXTURE_EMISSIVE_INDEX ],
+
+        .texture_layer1 = MATERIAL_NO_TEXTURE,
+        .texture_layer2 = MATERIAL_NO_TEXTURE,
+        .texture_layer3 = MATERIAL_NO_TEXTURE,
+
+        .colorFactor_base   = layerColors[ 0 ],
+        .colorFactor_layer1 = layerColors[ 1 ],
+        .colorFactor_layer2 = layerColors[ 2 ],
+        .colorFactor_layer3 = layerColors[ 3 ],
+
+        .baseVertexIndex     = vertIndex,
+        .baseIndexIndex      = indIndex,
+        .prevBaseVertexIndex = UINT32_MAX,
+        .prevBaseIndexIndex  = UINT32_MAX,
+        .vertexCount         = info.vertexCount,
+        .indexCount          = info.indexCount,
+
+        .roughnessDefault = 1.0f,
+        .metallicDefault  = 0.0f,
+        .emissiveMult     = Utils::Saturate( info.emissive ),
+
+        .firstVertex_Layer1 = 0,
+        .firstVertex_Layer2 = 0,
+        .firstVertex_Layer3 = 0,
+
+        .texture_detail     = MATERIAL_NO_TEXTURE,
+        .texture_detail_ORM = MATERIAL_NO_TEXTURE,
+        .texture_detail_N   = MATERIAL_NO_TEXTURE,
+    };
+    // only layer 0 is used
+    r.info.flags &= ~( GEOM_INST_FLAG_EXISTS_LAYER1 | GEOM_INST_FLAG_EXISTS_LAYER2 | GEOM_INST_FLAG_EXISTS_LAYER3 );
+    return r;
 }
 
 void RTGL1::VertexCollector::CopyVertexDataToStaging( const RgMeshPrimitiveInfo& info,

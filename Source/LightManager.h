@@ -51,6 +51,8 @@ public:
     uint32_t GetLightCount() const;
     uint32_t GetLightCountPrev() const;
     uint32_t DoesDirectionalLightExist() const;
+    // the direction the directional light travels in (valid if it exists)
+    RgFloat3D GetDirectionalLightDirection() const { return lastDirectionalDirection; }
 
     uint32_t GetLightIndexForShaders( uint32_t frameIndex, uint64_t* pLightUniqueId ) const;
 
@@ -97,6 +99,7 @@ private:
     // Match light indices between current and previous frames
     std::shared_ptr< AutoBuffer > prevToCurIndex;
     std::shared_ptr< AutoBuffer > curToPrevIndex;
+    void                          WriteHybridReach( uint32_t frameIndex );
 
     rgl::unordered_map< UniqueLightID, LightArrayIndex >
         uniqueIDToArrayIndex[ MAX_FRAMES_IN_FLIGHT ];
@@ -104,6 +107,7 @@ private:
     uint32_t regLightCount;
     uint32_t regLightCount_Prev;
     uint32_t dirLightCount;
+    RgFloat3D lastDirectionalDirection = { 0, -1, 0 };
     uint32_t dirLightCount_Prev;
 
     VkDescriptorSetLayout descSetLayout;

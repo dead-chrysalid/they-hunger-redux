@@ -315,7 +315,7 @@ bool RTGL1::TextureMetaManager::Modify( RgMeshPrimitiveInfo& prim,
         }
 
         if( !meta->detailMaterial.empty() || meta->parallaxDepth > 0.0f ||
-            meta->roughnessExplicit || meta->metallicExplicit || meta->retroKeepPbr )
+            meta->roughnessExplicit || meta->metallicExplicit || meta->retroKeepPbr || meta->retroParallax )
         {
             editor.surfaceDetailExists = true;
             editor.surfaceDetail       = RgEditorSurfaceDetailInfo{
@@ -328,6 +328,7 @@ bool RTGL1::TextureMetaManager::Modify( RgMeshPrimitiveInfo& prim,
                       .roughnessOverride   = meta->roughnessExplicit,
                       .metallicOverride    = meta->metallicExplicit,
                       .retroKeepPbr        = meta->retroKeepPbr,
+                      .retroParallax       = meta->retroParallax,
             };
         }
 

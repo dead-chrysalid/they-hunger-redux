@@ -32,6 +32,12 @@ float g_woundAmount = 0.0;
 float g_woundFlesh  = 0.0;
 float g_woundBlood  = 0.0;
 
+// Hybrid lighting: the lightmap layer of the last processed surface (linear, overbright applied),
+// or zero if the surface has none. Written instead of being multiplied into the albedo.
+vec3 g_hybridLightmap = vec3( 0.0 );
+// Hybrid lighting, baked source: the lightmap UV of the last processed surface (z = 1 if any)
+vec3 g_hybridLightmapUv = vec3( 0.0 );
+
 // layer 1 rgb is flesh, its alpha an erosion threshold: damage above the threshold
 // opens the skin, a wider band around it is stained with blood
 vec3 applyWoundLayer( vec3 skin, vec4 flesh )
@@ -178,6 +184,11 @@ vec3 processAlbedo(
     vec3 dst                 = vec3( 1.0 );
     bool hasAnyAlbedoTexture = false;
 
+#if defined( HITINFO_INL_CLASSIC_SHADING )
+    g_hybridLightmap   = vec3( 0.0 );
+    g_hybridLightmapUv = vec3( 0.0 );
+#endif
+
     [[unroll]] for( int i = 0; i < MATERIAL_MAX_ALBEDO_LAYERS; i++ )
     {
         if( i == 1 )
@@ -210,6 +221,31 @@ vec3 processAlbedo(
             if( i == MATERIAL_LIGHTMAP_LAYER_INDEX &&
                 ( geometryInstanceFlags & GEOM_INST_FLAG_WOUND_LAYER1 ) == 0 )
             {
+                if( globalUniform.hybridEnable != 0 &&
+                    globalUniform.hybridIndirectSource == HYBRID_INDIRECT_LIGHTMAP &&
+                    layerColorTextures[ i ] != MATERIAL_NO_TEXTURE )
+                {
+                    // as the 'shade' blend: src * dst * 2;
+                    // a tiny floor marks the surface as lightmapped, even in pitch black texels
+                    g_hybridLightmap = max( vec3( 1.0 / 4096.0 ),
+                                            2.0 * unpackUintColor( layerColors[ i ] ).rgb *
+    #if defined( HITINFO_INL_PRIM )
+                        getTextureSampleGrad( layerColorTextures[ i ], texCoords[ i ], dPdx[ i ], dPdy[ i ] ).rgb );
+    #elif defined( HITINFO_INL_RFL )
+                        getTextureSampleDerivU( layerColorTextures[ i ], texCoords[ i ], derivSet.u[ i ] ).rgb );
+    #else
+                        vec3( 1.0 ) );
+    #endif
+                }
+    #if defined( HITINFO_INL_PRIM ) || defined( HITINFO_INL_RFL )
+                // lightmap UVs of the imported scene ride on the layer without a texture
+                if( globalUniform.hybridEnable != 0 &&
+                    globalUniform.hybridIndirectSource == HYBRID_INDIRECT_BAKED &&
+                    layerColorTextures[ i ] == MATERIAL_NO_TEXTURE )
+                {
+                    g_hybridLightmapUv = vec3( texCoords[ i ], 1.0 );
+                }
+    #endif
                 continue;
             }
         }
@@ -509,16 +545,31 @@ ShHitInfo getHitInfoBounce(
 
     ShTriangle tr = getTriangle(instanceId, instCustomIndex, geomIndex, primIndex);
 
-    // retro look: albedo only, except glass / mirrors / water and opted-in textures
+    // retro look: albedo only, except glass / mirrors / water and opted-in textures;
+    // "parallax only" textures keep the _orm height for the parallax and nothing else
+    uint retroParallaxTexture = MATERIAL_NO_TEXTURE;
     if( ( globalUniform.retroFlags & RETRO_FLAG_ALBEDO_ONLY ) != 0 &&
         !retroKeepsPbr( tr.geometryInstanceFlags, tr.pbrOverrideFlags ) )
     {
+        const float keptDepth = ( tr.pbrOverrideFlags & 8 ) != 0 ? tr.parallaxDepth : 0.0;
+        retroParallaxTexture  = keptDepth > 0.0 ? tr.occlusionRougnessMetallicTexture : MATERIAL_NO_TEXTURE;
         tr.occlusionRougnessMetallicTexture = MATERIAL_NO_TEXTURE;
         tr.normalTexture                    = MATERIAL_NO_TEXTURE;
         tr.detailInvSize                    = 0.0;
-        tr.parallaxDepth                    = 0.0;
+        tr.parallaxDepth                    = keptDepth;
         tr.pbrOverrideFlags                 = 0;
         tr.roughnessDefault                 = globalUniform.retroRoughness;
+        tr.metallicDefault                  = 0.0;
+    }
+
+    // vegetation: matte, whatever the global material defaults are
+    if( ( tr.geometryInstanceFlags & GEOM_INST_FLAG_FOLIAGE ) != 0 )
+    {
+        tr.occlusionRougnessMetallicTexture = MATERIAL_NO_TEXTURE;
+        // no normal maps: grass keeps wind data in its tangents
+        tr.normalTexture                    = MATERIAL_NO_TEXTURE;
+        tr.pbrOverrideFlags                 = 0;
+        tr.roughnessDefault                 = 1.0;
         tr.metallicDefault                  = 0.0;
     }
 
@@ -652,13 +703,16 @@ ShHitInfo getHitInfoBounce(
         ( tr.layerTexCoord[ 3 ] * baryCoordsAY - texCoords[ 3 ] ),
     };
 
-    if( tr.parallaxDepth > 0.0 && tr.occlusionRougnessMetallicTexture != MATERIAL_NO_TEXTURE )
+    const uint parallaxTexture = retroParallaxTexture != MATERIAL_NO_TEXTURE
+                                     ? retroParallaxTexture
+                                     : tr.occlusionRougnessMetallicTexture;
+    if( tr.parallaxDepth > 0.0 && parallaxTexture != MATERIAL_NO_TEXTURE )
     {
         float      cosView;
         const vec2 uvPerDepth =
             getParallaxUvPerDepth( tr, safeNormalize( rayOrigin - h.hitPosition ), cosView );
 
-        texCoords[ 0 ] = applyParallaxOcclusion( tr.occlusionRougnessMetallicTexture,
+        texCoords[ 0 ] = applyParallaxOcclusion( parallaxTexture,
                                                  texCoords[ 0 ],
                                                  dTdx[ 0 ],
                                                  dTdy[ 0 ],
@@ -667,11 +721,30 @@ ShHitInfo getHitInfoBounce(
                                                  cosView );
     }
 
-    h.albedo = processAlbedoGrad( tr.geometryInstanceFlags, 
-                                  texCoords,
-                                  tr.layerColorTextures, 
-                                  tr.layerColors, 
-                                  dTdx, dTdy );
+    {
+        // ground material transitions: a floor may show its neighbour's texture near the border,
+        // mapped as BSP floors usually are (world XY, one texel per unit)
+        uint gtex[ 4 ] = tr.layerColorTextures;
+        vec2 guv[ 4 ]  = texCoords;
+        vec2 gdx[ 4 ]  = dTdx;
+        vec2 gdy[ 4 ]  = dTdy;
+    #ifdef DESC_SET_LIGHTMAP
+        if( tr.layerColorTextures[ 0 ] != MATERIAL_NO_TEXTURE )
+        {
+            const uint g = groundBlendTexture( h.hitPosition, h.normal, tr.layerColorTextures[ 0 ] );
+            if( g != tr.layerColorTextures[ 0 ] )
+            {
+                const vec2 ownSize = vec2( textureSize( globalTextures[ nonuniformEXT( tr.layerColorTextures[ 0 ] ) ], 0 ) );
+                const vec2 gSize   = vec2( textureSize( globalTextures[ nonuniformEXT( g ) ], 0 ) );
+                gtex[ 0 ]          = g;
+                guv[ 0 ]           = vec2( h.hitPosition.x, -h.hitPosition.y ) / gSize;
+                gdx[ 0 ] *= ownSize / gSize;
+                gdy[ 0 ] *= ownSize / gSize;
+            }
+        }
+    #endif
+        h.albedo = processAlbedoGrad( tr.geometryInstanceFlags, guv, gtex, tr.layerColors, gdx, gdy );
+    }
 #endif // HITINFO_INL_PRIM 
 
 
@@ -860,6 +933,16 @@ ShHitInfo getHitInfoBounce(
     }
     #endif
 #endif // HITINFO_INL_INDIR
+
+#if defined( HITINFO_INL_PRIM ) || defined( HITINFO_INL_RFL ) || defined( HITINFO_INL_RFR )
+    // grass / tree crowns: occlusion baked per vertex
+    if( ( tr.geometryInstanceFlags & GEOM_INST_FLAG_VERTEX_AO ) != 0 )
+    {
+        h.albedo *= unpackUintColor( tr.vertexColors[ 0 ] ).rgb * baryCoords[ 0 ] +
+                    unpackUintColor( tr.vertexColors[ 1 ] ).rgb * baryCoords[ 1 ] +
+                    unpackUintColor( tr.vertexColors[ 2 ] ).rgb * baryCoords[ 2 ];
+    }
+#endif
 
 #if defined( HITINFO_INL_CLASSIC_SHADING )
     if( classicShading_PRIM() )

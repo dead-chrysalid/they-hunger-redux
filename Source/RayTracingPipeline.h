@@ -30,6 +30,7 @@
 #include "PortalList.h"
 #include "RestirBuffers.h"
 #include "Volumetric.h"
+#include "Lightmap.h"
 
 namespace RTGL1
 {
@@ -52,6 +53,7 @@ public:
                         const RenderCubemap&               renderCubemap,
                         const PortalList&                  portalList,
                         const Volumetric&                  volumetric,
+                        const Lightmap&                    lightmap,
                         const RgInstanceCreateInfo&        rgInfo );
     ~RayTracingPipeline() override;
 

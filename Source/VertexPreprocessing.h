@@ -52,6 +52,17 @@ public:
                                      ASManager&                 asManager,
                                      const ShVertPreprocessing& push );
 
+    // grass: moves the blade tips of asManager's wind ranges (CmGrassWind.comp)
+    void                 AnimateWind( VkCommandBuffer      cmd,
+                                      uint32_t             frameIndex,
+                                      const GlobalUniform& uniform,
+                                      ASManager&           asManager,
+                                      float                time,
+                                      float                strength,
+                                      float                speed,
+                                      float                directionDeg,
+                                      float                gust );
+
     void                 OnShaderReload( const ShaderManager* shaderManager ) override;
 
 private:
@@ -65,6 +76,8 @@ private:
     VkPipeline       pipelineOnlyDynamic;
     VkPipeline       pipelineDynamicAndMovable;
     VkPipeline       pipelineAll;
+    VkPipelineLayout windPipelineLayout = VK_NULL_HANDLE;
+    VkPipeline       pipelineWind       = VK_NULL_HANDLE;
 };
 
 }

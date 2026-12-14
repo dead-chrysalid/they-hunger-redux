@@ -7,15 +7,17 @@ namespace RTGL1
 
 #include <stdint.h>
 
-#define MAX_STATIC_VERTEX_COUNT (1048576)
+#define MAX_STATIC_VERTEX_COUNT (4194304)
 #define MAX_DYNAMIC_VERTEX_COUNT (2097152)
-#define MAX_INDEXED_PRIMITIVE_COUNT (1048576)
+#define MAX_INDEXED_PRIMITIVE_COUNT (2097152)
 #define MAX_BOTTOM_LEVEL_GEOMETRIES_COUNT (4096)
 #define MAX_BOTTOM_LEVEL_GEOMETRIES_COUNT_POW (12)
 #define MAX_GEOMETRY_PRIMITIVE_COUNT (1048576)
 #define MAX_GEOMETRY_PRIMITIVE_COUNT_POW (20)
 #define LOWER_BOTTOM_LEVEL_GEOMETRIES_COUNT (256)
 #define MAX_TOP_LEVEL_INSTANCE_COUNT (45)
+#define MAX_INSTANCED_TLAS_INSTANCES (16384)
+#define MAX_INSTANCED_GEOM_INFOS (65535)
 #define BINDING_VERTEX_BUFFER_STATIC (0)
 #define BINDING_VERTEX_BUFFER_DYNAMIC (1)
 #define BINDING_INDEX_BUFFER_STATIC (2)
@@ -43,6 +45,7 @@ namespace RTGL1
 #define BINDING_LIGHT_SOURCES_INDEX_CUR_TO_PREV (3)
 #define BINDING_INITIAL_LIGHTS_GRID (4)
 #define BINDING_INITIAL_LIGHTS_GRID_PREV (5)
+#define HYBRID_CULL_FLOOR (0.02)
 #define BINDING_LENS_FLARES_CULLING_INPUT (0)
 #define BINDING_LENS_FLARES_DRAW_CMDS (1)
 #define BINDING_DRAW_LENS_FLARES_INSTANCES (0)
@@ -58,15 +61,26 @@ namespace RTGL1
 #define BINDING_VOLUMETRIC_ILLUMINATION (3)
 #define BINDING_VOLUMETRIC_ILLUMINATION_SAMPLER (4)
 #define BINDING_VOLUMETRIC_ILLUMINATION_SAMPLER_PREV (5)
+#define BINDING_LIGHTMAP_ATLAS (0)
+#define BINDING_LIGHTMAP_ATLAS_STORAGE (1)
+#define BINDING_LIGHTMAP_ACCUM (2)
+#define BINDING_LIGHTMAP_TEXELS (3)
+#define BINDING_LIGHTMAP_PROBES (4)
+#define BINDING_LIGHTMAP_PROBES_ACCUM (5)
+#define BINDING_LIGHTMAP_GROUND (6)
 #define INSTANCE_CUSTOM_INDEX_FLAG_DYNAMIC (1 << 0)
 #define INSTANCE_CUSTOM_INDEX_FLAG_FIRST_PERSON (1 << 1)
 #define INSTANCE_CUSTOM_INDEX_FLAG_FIRST_PERSON_VIEWER (1 << 2)
 #define INSTANCE_CUSTOM_INDEX_FLAG_SKY (1 << 3)
+#define INSTANCE_CUSTOM_INDEX_FLAG_INSTANCED (1 << 4)
+#define INSTANCE_CUSTOM_INDEX_FLAG_GRASS (1 << 5)
+#define INSTANCE_CUSTOM_INDEX_FLAG_CANOPY (1 << 6)
+#define INSTANCE_CUSTOM_INDEX_GEOM_SHIFT (8)
 #define INSTANCE_MASK_WORLD_0 (1 << 0)
 #define INSTANCE_MASK_WORLD_1 (1 << 1)
 #define INSTANCE_MASK_WORLD_2 (1 << 2)
-#define INSTANCE_MASK_RESERVED_0 (1 << 3)
-#define INSTANCE_MASK_RESERVED_1 (1 << 4)
+#define INSTANCE_MASK_GRASS (1 << 3)
+#define INSTANCE_MASK_SHADOW_PROXY (1 << 4)
 #define INSTANCE_MASK_REFRACT (1 << 5)
 #define INSTANCE_MASK_FIRST_PERSON (1 << 6)
 #define INSTANCE_MASK_FIRST_PERSON_VIEWER (1 << 7)
@@ -81,6 +95,7 @@ namespace RTGL1
 #define SBT_INDEX_RAYGEN_INITIAL_RESERVOIRS (6)
 #define SBT_INDEX_RAYGEN_VOLUMETRIC (7)
 #define SBT_INDEX_RAYGEN_SHARC_UPDATE (8)
+#define SBT_INDEX_RAYGEN_LIGHTMAP_BAKE (9)
 #define SBT_INDEX_MISS_DEFAULT (0)
 #define SBT_INDEX_MISS_SHADOW (1)
 #define SBT_INDEX_HITGROUP_FULLY_OPAQUE (0)
@@ -96,10 +111,14 @@ namespace RTGL1
 #define RETRO_FLAG_TEXELS (1)
 #define RETRO_FLAG_ALBEDO_ONLY (2)
 #define RETRO_FLAG_TEXEL_LIGHTING (4)
+#define HYBRID_INDIRECT_FLAT (0)
+#define HYBRID_INDIRECT_LIGHTMAP (1)
+#define HYBRID_INDIRECT_BAKED (2)
+#define HYBRID_MAX_SHADOWED_LIGHTS (8)
 #define GEOM_INST_FLAG_WOUND_LAYER1 (1 << 8)
-#define GEOM_INST_FLAG_RESERVED_1 (1 << 9)
-#define GEOM_INST_FLAG_RESERVED_2 (1 << 10)
-#define GEOM_INST_FLAG_RESERVED_3 (1 << 11)
+#define GEOM_INST_FLAG_FOLIAGE (1 << 9)
+#define GEOM_INST_FLAG_WIND (1 << 10)
+#define GEOM_INST_FLAG_VERTEX_AO (1 << 11)
 #define GEOM_INST_FLAG_RESERVED_4 (1 << 12)
 #define GEOM_INST_FLAG_GLASS_IF_SMOOTH (1 << 13)
 #define GEOM_INST_FLAG_MIRROR_IF_SMOOTH (1 << 14)
@@ -183,6 +202,7 @@ namespace RTGL1
 #define LIGHT_TYPE_SPOT (4)
 #define LIGHT_TYPE_MASK (255)
 #define LIGHT_FLAG_NO_SCATTERING (256)
+#define LIGHT_FLAG_AMBIENT (512)
 #define LIGHT_ARRAY_DIRECTIONAL_LIGHT_OFFSET (0)
 #define LIGHT_ARRAY_REGULAR_LIGHTS_OFFSET (1)
 #define LIGHT_INDEX_NONE (32767)
@@ -287,7 +307,7 @@ struct ShGlobalUniform
     float primaryRayMinDist;
     uint32_t rayCullMaskWorld_Shadow;
     uint32_t volumeAllowTintUnderwater;
-    uint32_t _unused2;
+    int32_t instancedGeomInfoBase;
     uint32_t twirlPortalNormal;
     uint32_t lightIndexIgnoreFPVShadows;
     float gradientMultDiffuse;
@@ -361,6 +381,72 @@ struct ShGlobalUniform
     float lookVignette;
     float lookFade;
     float _lookPad0;
+    uint32_t hybridEnable;
+    uint32_t hybridMaxShadowedLights;
+    uint32_t hybridIndirectSource;
+    uint32_t hybridAoRays;
+    float hybridAmbientR;
+    float hybridAmbientG;
+    float hybridAmbientB;
+    float hybridLightmapScale;
+    float hybridUnshadowedFill;
+    float hybridLightSize;
+    uint32_t hybridShadowSamples;
+    float hybridSpecularAmbient;
+    uint32_t lightmapWidth;
+    uint32_t lightmapHeight;
+    uint32_t lightmapBakeSample;
+    uint32_t lightmapAvailable;
+    uint32_t hybridTemporalFrames;
+    uint32_t lightmapProbeCount;
+    uint32_t lightmapProbeDimX;
+    uint32_t lightmapProbeDimY;
+    uint32_t lightmapProbeDimZ;
+    float lightmapProbeSpacing;
+    uint32_t lightmapProbeLaunchRow;
+    uint32_t grassTranslucency;
+    float lightmapProbeOriginX;
+    float lightmapProbeOriginY;
+    float lightmapProbeOriginZ;
+    float volumeSunMult;
+    float shaftIntensity;
+    float shaftLength;
+    float shaftThreshold;
+    uint32_t shaftSunExists;
+    float shaftSunDirX;
+    float shaftSunDirY;
+    float shaftSunDirZ;
+    uint32_t _shaftPad0;
+    float skyFxClouds;
+    float skyFxCloudSpeed;
+    float skyFxStars;
+    float skyFxGlow;
+    float treeShadowOpacity;
+    float treeShadowSpread;
+    float treeSwayAngle;
+    float treeSwayTime;
+    float treeSwayTimePrev;
+    float treeSwayDirX;
+    float treeSwayDirY;
+    float treeSwaySpeed;
+    float hybridLightMinShare;
+    uint32_t hybridQuarterRays;
+    float waterRefractionDistortion;
+    float waterRefractionBend;
+    float groundGridOriginX;
+    float groundGridOriginY;
+    float groundGridCell;
+    float groundBlendWidth;
+    float groundDitherCell;
+    uint32_t groundGridW;
+    uint32_t groundGridH;
+    float _groundPad1;
+    float skyProc[68];
+    float grassActors[32];
+    uint32_t grassActorCount;
+    float grassPush;
+    float _grassPad0;
+    float _grassPad1;
     int32_t instanceGeomInfoOffset[48];
     int32_t instanceGeomInfoOffsetPrev[48];
     int32_t instanceGeomCount[48];

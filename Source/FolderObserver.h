@@ -27,6 +27,7 @@
 #include <filesystem>
 #include <unordered_map>
 #include <chrono>
+#include <future>
 #include <memory>
 #include <vector>
 
@@ -37,7 +38,7 @@ class FolderObserver
 {
 public:
     explicit FolderObserver( const std::filesystem::path& ovrdFolder );
-    ~FolderObserver() = default;
+    ~FolderObserver();
 
     FolderObserver( const FolderObserver& other )                = delete;
     FolderObserver( FolderObserver&& other ) noexcept            = delete;
@@ -73,6 +74,8 @@ private:
     std::vector< std::filesystem::path > foldersToCheck;
 
     Clock::time_point           lastCheck;
+    // the folder scan runs on a worker thread (it's ~10 ms of file system calls)
+    std::future< std::deque< DependentFile > > pendingScan;
     std::unordered_map< std::filesystem::path, Clock::time_point > prevAllFiles;
 
     std::vector< std::weak_ptr< IFileDependency > > subscribers;

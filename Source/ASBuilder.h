@@ -73,14 +73,16 @@ public:
         uint32_t                                  geometryCount,
         const VkAccelerationStructureGeometryKHR* pGeometries,
         const uint32_t*                           pMaxPrimitiveCount,
-        bool                                      fastTrace ) const;
+        bool                                      fastTrace,
+        bool                                      allowUpdate = false ) const;
 
-    // GetBuildSizes(..) for BLAS
+    // GetBuildSizes(..) for BLAS; allowUpdate must match the build's (updatable BLASes are bigger)
     VkAccelerationStructureBuildSizesInfoKHR GetBottomBuildSizes(
         uint32_t                                  geometryCount,
         const VkAccelerationStructureGeometryKHR* pGeometries,
         const uint32_t*                           pMaxPrimitiveCount,
-        bool                                      fastTrace ) const;
+        bool                                      fastTrace,
+        bool                                      allowUpdate = false ) const;
     // GetBuildSizes(..) for TLAS
     VkAccelerationStructureBuildSizesInfoKHR GetTopBuildSizes(
         const VkAccelerationStructureGeometryKHR* pGeometry,

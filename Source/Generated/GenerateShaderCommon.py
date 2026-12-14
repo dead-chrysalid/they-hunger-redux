@@ -230,9 +230,9 @@ def BIT( i ):
     return "1 << " + str( i )
 
 CONST = {
-    "MAX_STATIC_VERTEX_COUNT"               : 1 << 20,
+    "MAX_STATIC_VERTEX_COUNT"               : 1 << 22,
     "MAX_DYNAMIC_VERTEX_COUNT"              : 1 << 21,
-    "MAX_INDEXED_PRIMITIVE_COUNT"           : 1 << 20,
+    "MAX_INDEXED_PRIMITIVE_COUNT"           : 1 << 21,
    
     "MAX_BOTTOM_LEVEL_GEOMETRIES_COUNT"     : 1 << 12,
     "MAX_BOTTOM_LEVEL_GEOMETRIES_COUNT_POW" : CONST_TO_EVALUATE,
@@ -242,6 +242,9 @@ CONST = {
     "LOWER_BOTTOM_LEVEL_GEOMETRIES_COUNT"   : 1 << 8,
     
     "MAX_TOP_LEVEL_INSTANCE_COUNT"          : 45,
+    # instanced static models: TLAS instances and their geometry infos
+    "MAX_INSTANCED_TLAS_INSTANCES"          : 16384,
+    "MAX_INSTANCED_GEOM_INFOS"              : 65535,
     
     "BINDING_VERTEX_BUFFER_STATIC"              : 0,
     "BINDING_VERTEX_BUFFER_DYNAMIC"             : 1,
@@ -270,6 +273,7 @@ CONST = {
     "BINDING_LIGHT_SOURCES_INDEX_CUR_TO_PREV"   : 3,
     "BINDING_INITIAL_LIGHTS_GRID"               : 4,
     "BINDING_INITIAL_LIGHTS_GRID_PREV"          : 5,
+    "HYBRID_CULL_FLOOR"                         : 0.02,
     "BINDING_LENS_FLARES_CULLING_INPUT"         : 0,
     "BINDING_LENS_FLARES_DRAW_CMDS"             : 1,
     "BINDING_DRAW_LENS_FLARES_INSTANCES"        : 0,
@@ -285,17 +289,34 @@ CONST = {
     "BINDING_VOLUMETRIC_ILLUMINATION"           : 3,
     "BINDING_VOLUMETRIC_ILLUMINATION_SAMPLER"   : 4,
     "BINDING_VOLUMETRIC_ILLUMINATION_SAMPLER_PREV" : 5,
+    "BINDING_LIGHTMAP_ATLAS"                    : 0,
+    "BINDING_LIGHTMAP_ATLAS_STORAGE"            : 1,
+    "BINDING_LIGHTMAP_ACCUM"                    : 2,
+    "BINDING_LIGHTMAP_TEXELS"                   : 3,
+    "BINDING_LIGHTMAP_PROBES"                   : 4,
+    "BINDING_LIGHTMAP_PROBES_ACCUM"             : 5,
+    "BINDING_LIGHTMAP_GROUND"                   : 6,
     
     "INSTANCE_CUSTOM_INDEX_FLAG_DYNAMIC"                : BIT( 0 ),
     "INSTANCE_CUSTOM_INDEX_FLAG_FIRST_PERSON"           : BIT( 1 ),
     "INSTANCE_CUSTOM_INDEX_FLAG_FIRST_PERSON_VIEWER"    : BIT( 2 ),
     "INSTANCE_CUSTOM_INDEX_FLAG_SKY"                    : BIT( 3 ),
+    # instanced static models (vegetation): the geometry info offset, relative to
+    # globalUniform.instancedGeomInfoBase, is in the bits from INSTANCE_CUSTOM_INDEX_GEOM_SHIFT
+    "INSTANCE_CUSTOM_INDEX_FLAG_INSTANCED"              : BIT( 4 ),
+    # grass: seen by primary and reflection rays, not by shadow / AO / indirect rays;
+    # shaded with wrap lighting and translucency, its AO is baked in the vertex colors
+    "INSTANCE_CUSTOM_INDEX_FLAG_GRASS"                  : BIT( 5 ),
+    # tree crowns (INSTANCE_MASK_GRASS too: camera-only): wrap lighting + translucency, vertex
+    # occlusion, their shadow rays skip the shadow proxies
+    "INSTANCE_CUSTOM_INDEX_FLAG_CANOPY"                 : BIT( 6 ),
+    "INSTANCE_CUSTOM_INDEX_GEOM_SHIFT"                  : 8,
 
     "INSTANCE_MASK_WORLD_0"                 : BIT( 0 ),
     "INSTANCE_MASK_WORLD_1"                 : BIT( 1 ),
     "INSTANCE_MASK_WORLD_2"                 : BIT( 2 ),
-    "INSTANCE_MASK_RESERVED_0"              : BIT( 3 ),
-    "INSTANCE_MASK_RESERVED_1"              : BIT( 4 ),
+    "INSTANCE_MASK_GRASS"                   : BIT( 3 ),
+    "INSTANCE_MASK_SHADOW_PROXY"            : BIT( 4 ),
     "INSTANCE_MASK_REFRACT"                 : BIT( 5 ),
     "INSTANCE_MASK_FIRST_PERSON"            : BIT( 6 ),
     "INSTANCE_MASK_FIRST_PERSON_VIEWER"     : BIT( 7 ),
@@ -312,6 +333,7 @@ CONST = {
     "SBT_INDEX_RAYGEN_INITIAL_RESERVOIRS"   : 6,
     "SBT_INDEX_RAYGEN_VOLUMETRIC"           : 7,
     "SBT_INDEX_RAYGEN_SHARC_UPDATE"         : 8,
+    "SBT_INDEX_RAYGEN_LIGHTMAP_BAKE"        : 9,
     "SBT_INDEX_MISS_DEFAULT"                : 0,
     "SBT_INDEX_MISS_SHADOW"                 : 1,
     "SBT_INDEX_HITGROUP_FULLY_OPAQUE"       : 0,
@@ -329,13 +351,17 @@ CONST = {
     "GEOM_INST_FLAG_BLENDING_LAYER_COUNT"   : 4,
     "RETRO_FLAG_TEXELS"                     : 1,
     "RETRO_FLAG_ALBEDO_ONLY"                : 2,
-    "RETRO_FLAG_TEXEL_LIGHTING"             : 4,         
+    "RETRO_FLAG_TEXEL_LIGHTING"             : 4,
+    "HYBRID_INDIRECT_FLAT"                  : 0,
+    "HYBRID_INDIRECT_LIGHTMAP"              : 1,
+    "HYBRID_INDIRECT_BAKED"                 : 2,
+    "HYBRID_MAX_SHADOWED_LIGHTS"            : 8,
     # first 8 bits (MATERIAL_BLENDING_TYPE_BIT_COUNT * GEOM_INST_FLAG_BLENDING_LAYER_COUNT)
     # are for the blending flags per each layer, others can be used
     "GEOM_INST_FLAG_WOUND_LAYER1"           : BIT( 8 ),
-    "GEOM_INST_FLAG_RESERVED_1"             : BIT( 9 ),
-    "GEOM_INST_FLAG_RESERVED_2"             : BIT( 10 ),
-    "GEOM_INST_FLAG_RESERVED_3"             : BIT( 11 ),
+    "GEOM_INST_FLAG_FOLIAGE"                : BIT( 9 ),
+    "GEOM_INST_FLAG_WIND"                   : BIT( 10 ),
+    "GEOM_INST_FLAG_VERTEX_AO"              : BIT( 11 ),
     "GEOM_INST_FLAG_RESERVED_4"             : BIT( 12 ),
     "GEOM_INST_FLAG_GLASS_IF_SMOOTH"        : BIT( 13 ),
     "GEOM_INST_FLAG_MIRROR_IF_SMOOTH"       : BIT( 14 ),
@@ -435,6 +461,7 @@ CONST = {
     "LIGHT_TYPE_SPOT"                       : 4,
     "LIGHT_TYPE_MASK"                       : 255,
     "LIGHT_FLAG_NO_SCATTERING"              : 256,
+    "LIGHT_FLAG_AMBIENT"                    : 512,
 
     "LIGHT_ARRAY_DIRECTIONAL_LIGHT_OFFSET"  : 0,
     "LIGHT_ARRAY_REGULAR_LIGHTS_OFFSET"     : 1,
@@ -604,7 +631,7 @@ GLOBAL_UNIFORM_STRUCT = [
 
     (TYPE_UINT32,       1,      "rayCullMaskWorld_Shadow",          1),
     (TYPE_UINT32,       1,      "volumeAllowTintUnderwater",        1),
-    (TYPE_UINT32,       1,      "_unused2",                         1),
+    (TYPE_INT32,        1,      "instancedGeomInfoBase",            1),
     (TYPE_UINT32,       1,      "twirlPortalNormal",                1),
 
     (TYPE_UINT32,       1,      "lightIndexIgnoreFPVShadows",       1),
@@ -696,6 +723,93 @@ GLOBAL_UNIFORM_STRUCT = [
     (TYPE_FLOAT32,    1,      "lookVignette",                      1),
     (TYPE_FLOAT32,    1,      "lookFade",                          1),
     (TYPE_FLOAT32,    1,      "_lookPad0",                         1),
+
+    (TYPE_UINT32,     1,      "hybridEnable",                      1),
+    (TYPE_UINT32,     1,      "hybridMaxShadowedLights",           1),
+    (TYPE_UINT32,     1,      "hybridIndirectSource",              1),
+    (TYPE_UINT32,     1,      "hybridAoRays",                      1),
+
+    (TYPE_FLOAT32,    1,      "hybridAmbientR",                    1),
+    (TYPE_FLOAT32,    1,      "hybridAmbientG",                    1),
+    (TYPE_FLOAT32,    1,      "hybridAmbientB",                    1),
+    (TYPE_FLOAT32,    1,      "hybridLightmapScale",               1),
+
+    (TYPE_FLOAT32,    1,      "hybridUnshadowedFill",              1),
+    (TYPE_FLOAT32,    1,      "hybridLightSize",                   1),
+    (TYPE_UINT32,     1,      "hybridShadowSamples",               1),
+    (TYPE_FLOAT32,    1,      "hybridSpecularAmbient",             1),
+
+    (TYPE_UINT32,     1,      "lightmapWidth",                     1),
+    (TYPE_UINT32,     1,      "lightmapHeight",                    1),
+    (TYPE_UINT32,     1,      "lightmapBakeSample",                1),
+    (TYPE_UINT32,     1,      "lightmapAvailable",                 1),
+
+    (TYPE_UINT32,     1,      "hybridTemporalFrames",              1),
+    (TYPE_UINT32,     1,      "lightmapProbeCount",                1),
+    (TYPE_UINT32,     1,      "lightmapProbeDimX",                 1),
+    (TYPE_UINT32,     1,      "lightmapProbeDimY",                 1),
+
+    (TYPE_UINT32,     1,      "lightmapProbeDimZ",                 1),
+    (TYPE_FLOAT32,    1,      "lightmapProbeSpacing",              1),
+    (TYPE_UINT32,     1,      "lightmapProbeLaunchRow",            1),
+    (TYPE_UINT32,     1,      "grassTranslucency",                 1),
+
+    (TYPE_FLOAT32,    1,      "lightmapProbeOriginX",              1),
+    (TYPE_FLOAT32,    1,      "lightmapProbeOriginY",              1),
+    (TYPE_FLOAT32,    1,      "lightmapProbeOriginZ",              1),
+    (TYPE_FLOAT32,    1,      "volumeSunMult",                     1),
+
+    (TYPE_FLOAT32,    1,      "shaftIntensity",                    1),
+    (TYPE_FLOAT32,    1,      "shaftLength",                       1),
+    (TYPE_FLOAT32,    1,      "shaftThreshold",                    1),
+    (TYPE_UINT32,     1,      "shaftSunExists",                    1),
+
+    (TYPE_FLOAT32,    1,      "shaftSunDirX",                      1),
+    (TYPE_FLOAT32,    1,      "shaftSunDirY",                      1),
+    (TYPE_FLOAT32,    1,      "shaftSunDirZ",                      1),
+    (TYPE_UINT32,     1,      "_shaftPad0",                        1),
+
+    (TYPE_FLOAT32,    1,      "skyFxClouds",                       1),
+    (TYPE_FLOAT32,    1,      "skyFxCloudSpeed",                   1),
+    (TYPE_FLOAT32,    1,      "skyFxStars",                        1),
+    (TYPE_FLOAT32,    1,      "skyFxGlow",                         1),
+
+    (TYPE_FLOAT32,    1,      "treeShadowOpacity",                 1),
+    (TYPE_FLOAT32,    1,      "treeShadowSpread",                  1),
+    (TYPE_FLOAT32,    1,      "treeSwayAngle",                     1),
+    (TYPE_FLOAT32,    1,      "treeSwayTime",                      1),
+
+    (TYPE_FLOAT32,    1,      "treeSwayTimePrev",                  1),
+    (TYPE_FLOAT32,    1,      "treeSwayDirX",                      1),
+    (TYPE_FLOAT32,    1,      "treeSwayDirY",                      1),
+    (TYPE_FLOAT32,    1,      "treeSwaySpeed",                     1),
+
+    (TYPE_FLOAT32,    1,      "hybridLightMinShare",               1),
+    (TYPE_UINT32,     1,      "hybridQuarterRays",                 1),
+    # how much the waves bend what is seen through water (refraction only; 1: as the reflection)
+    (TYPE_FLOAT32,    1,      "waterRefractionDistortion",         1),
+    # how much the water surface bends the view (0: straight through, so aim matches; 1: physical IOR)
+    (TYPE_FLOAT32,    1,      "waterRefractionBend",               1),
+
+    # ground material transitions: a top-down grid of the floor textures (lightmap set, BINDING_LIGHTMAP_GROUND)
+    (TYPE_FLOAT32,    1,      "groundGridOriginX",                 1),
+    (TYPE_FLOAT32,    1,      "groundGridOriginY",                 1),
+    (TYPE_FLOAT32,    1,      "groundGridCell",                    1),
+    (TYPE_FLOAT32,    1,      "groundBlendWidth",                  1),
+    (TYPE_FLOAT32,    1,      "groundDitherCell",                  1),
+    (TYPE_UINT32,     1,      "groundGridW",                       1),
+    (TYPE_UINT32,     1,      "groundGridH",                       1),
+    (TYPE_FLOAT32,    1,      "_groundPad1",                       1),
+
+    # procedural sky preset (rt/data/skies.json), see proceduralSky() in RaygenCommon.h
+    (TYPE_FLOAT32,    4,      "skyProc",                           17),
+
+    # characters the grass bends away from: feet xyz, radius w (CmGrassWind.comp)
+    (TYPE_FLOAT32,    4,      "grassActors",                       8),
+    (TYPE_UINT32,     1,      "grassActorCount",                   1),
+    (TYPE_FLOAT32,    1,      "grassPush",                         1),
+    (TYPE_FLOAT32,    1,      "_grassPad0",                        1),
+    (TYPE_FLOAT32,    1,      "_grassPad1",                        1),
 
     # for std140
     (TYPE_INT32,        4,      "instanceGeomInfoOffset",       align4(CONST["MAX_TOP_LEVEL_INSTANCE_COUNT"]) // 4),

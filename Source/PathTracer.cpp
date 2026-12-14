@@ -43,7 +43,8 @@ PathTracer::TraceParams PathTracer::Bind( VkCommandBuffer                  cmd,
                                           const CubemapManager&            cubemapManager,
                                           const RenderCubemap&             renderCubemap,
                                           const PortalList&                portalList,
-                                          const Volumetric&                volumetric )
+                                          const Volumetric&                volumetric,
+                                          const Lightmap&                  lightmap )
 {
     rtPipeline->Bind( cmd );
 
@@ -72,6 +73,8 @@ PathTracer::TraceParams PathTracer::Bind( VkCommandBuffer                  cmd,
         restirBuffers->GetDescSet( frameIndex ),
         // device local buffers for volumetrics
         volumetric.GetDescSet( frameIndex ),
+        // baked indirect light
+        lightmap.GetDescSet(),
     };
 
     vkCmdBindDescriptorSets( cmd,
@@ -186,6 +189,8 @@ void PathTracer::TraceDirectllumination( const TraceParams& params )
         FI::FB_IMAGE_INDEX_DEPTH_GRAD,
         FI::FB_IMAGE_INDEX_SURFACE_POSITION,
         FI::FB_IMAGE_INDEX_VIEW_DIRECTION,
+        // hybrid lighting: the lightmap from the primary / reflection pass
+        FI::FB_IMAGE_INDEX_UNFILTERED_INDIR,
     };
     params.framebuffers->BarrierMultiple( params.cmd, params.frameIndex, fs );
 
@@ -250,6 +255,13 @@ void PathTracer::TraceSharcUpdate( const TraceParams& params )
                SBT_INDEX_RAYGEN_SHARC_UPDATE,
                ( params.width + SHARC_UPDATE_TILE_SIZE - 1 ) / SHARC_UPDATE_TILE_SIZE,
                ( params.height + SHARC_UPDATE_TILE_SIZE - 1 ) / SHARC_UPDATE_TILE_SIZE );
+}
+
+void PathTracer::TraceLightmapBake( const TraceParams& params, uint32_t width, uint32_t height )
+{
+    CmdLabel label( params.cmd, "Lightmap bake" );
+
+    TraceRays( params.cmd, SBT_INDEX_RAYGEN_LIGHTMAP_BAKE, width, height );
 }
 
 void PathTracer::TraceVolumetric( const TraceParams& params )

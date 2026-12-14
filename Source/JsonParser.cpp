@@ -19,6 +19,8 @@
 // SOFTWARE.
 
 #include "JsonParser.h"
+#include "Vegetation.h"
+#include "SkyPresets.h"
 
 #include "Common.h"
 
@@ -265,6 +267,7 @@ JSON_TYPE( RTGL1::TextureMetaConfig )
     , "detailStrength", &T::detailStrength
     , "smoothNormalsAngle", &T::smoothNormalsAngle
     , "retroKeepPbr", &T::retroKeepPbr
+    , "retroParallax", &T::retroParallax
 JSON_TYPE_END;
 JSON_TYPE( RTGL1::TextureMetaArray )
     "array", &T::array
@@ -347,6 +350,298 @@ JSON_TYPE( RTGL1::EditorAtmosphere )
 JSON_TYPE_END;
 // clang-format on
 
+// clang-format off
+JSON_TYPE( RTGL1::VegetationGrassMaterial )
+      "texture", &T::texture
+    , "density", &T::density
+    , "height", &T::height
+JSON_TYPE_END;
+JSON_TYPE( RTGL1::VegetationModelRef )
+      "model", &T::model
+    , "weight", &T::weight
+    , "scaleMin", &T::scaleMin
+    , "scaleMax", &T::scaleMax
+JSON_TYPE_END;
+JSON_TYPE( RTGL1::VegetationModelSet )
+      "name", &T::name
+    , "models", &T::models
+JSON_TYPE_END;
+JSON_TYPE( RTGL1::VegetationMapSettings )
+      "map", &T::map
+    , "grass", &T::grass
+    , "grassDensity", &T::grassDensity
+    , "grassHeight", &T::grassHeight
+    , "grassCoverage", &T::grassCoverage
+    , "forest", &T::forest
+    , "trees", &T::trees
+    , "treeStyle", &T::treeStyle
+    , "treeSet", &T::treeSet
+    , "forestSet", &T::forestSet
+    , "forestSpacing", &T::forestSpacing
+    , "forestFrom", &T::forestFrom
+JSON_TYPE_END;
+JSON_TYPE( RTGL1::VegetationConfig )
+      "grass", &T::grass
+    , "grassWind", &T::grassWind
+    , "grassWindChunk", &T::grassWindChunk
+    , "grassWindRadius", &T::grassWindRadius
+    , "grassDensity", &T::grassDensity
+    , "grassHeight", &T::grassHeight
+    , "grassCoverage", &T::grassCoverage
+    , "grassNoiseScale", &T::grassNoiseScale
+    , "grassMaxBlades", &T::grassMaxBlades
+    , "forest", &T::forest
+    , "forestTextures", &T::forestTextures
+    , "forestDepth", &T::forestDepth
+    , "forestSpacing", &T::forestSpacing
+    , "forestHeight", &T::forestHeight
+    , "forestFoliageTextures", &T::forestFoliageTextures
+    , "forestHideWalls", &T::forestHideWalls
+    , "forestWallCard", &T::forestWallCard
+    , "forestWallCardProfile", &T::forestWallCardProfile
+    , "forestWallTextures", &T::forestWallTextures
+    , "forestBarkTextures", &T::forestBarkTextures
+    , "trees", &T::trees
+    , "treeHeight", &T::treeHeight
+    , "treeStyle", &T::treeStyle
+    , "modelSets", &T::modelSets
+    , "treeSet", &T::treeSet
+    , "forestSet", &T::forestSet
+    , "treeVariant", &T::treeVariant
+    , "treeShadowVariant", &T::treeShadowVariant
+    , "editorSets", &T::editorSets
+    , "forestVariant", &T::forestVariant
+    , "treeSnap", &T::treeSnap
+    , "treeMinSpacing", &T::treeMinSpacing
+    , "modelVertexBudget", &T::modelVertexBudget
+    , "forestModelRows", &T::forestModelRows
+    , "forestOffset", &T::forestOffset
+    , "forestClumps", &T::forestClumps
+    , "forestClumpSize", &T::forestClumpSize
+    , "grassMaterials", &T::grassMaterials
+    , "maps", &T::maps
+JSON_TYPE_END;
+JSON_TYPE( RTGL1::VegetationForestWall )
+      "p", &T::p
+    , "n", &T::n
+    , "noBand", &T::noBand
+    , "st", &T::st
+    , "model", &T::model
+    , "heightScale", &T::heightScale
+JSON_TYPE_END;
+JSON_TYPE( RTGL1::VegetationMover )
+      "model", &T::model
+    , "origin", &T::origin
+JSON_TYPE_END;
+JSON_TYPE( RTGL1::VegetationTreeSeed )
+      "origin", &T::origin
+    , "kind", &T::kind
+    , "scale", &T::scale
+JSON_TYPE_END;
+JSON_TYPE( RTGL1::VegetationGroundFace )
+      "model", &T::model
+    , "texture", &T::texture
+    , "p", &T::p
+JSON_TYPE_END;
+JSON_TYPE( RTGL1::VegetationSeeds )
+      "movers", &T::movers
+    , "covers", &T::covers
+    , "forestWalls", &T::forestWalls
+    , "trees", &T::trees
+    , "ground", &T::ground
+JSON_TYPE_END;
+JSON_TYPE( RTGL1::TreePlacement )
+      "model", &T::model
+    , "p", &T::p
+    , "yaw", &T::yaw
+    , "scale", &T::scale
+    , "r", &T::r
+    , "h", &T::h
+JSON_TYPE_END;
+JSON_TYPE( RTGL1::TreesFile )
+      "trees", &T::trees
+    , "forestErase", &T::forestErase
+JSON_TYPE_END;
+JSON_TYPE( RTGL1::SkyPreset )
+      "name", &T::name
+    , "skies", &T::skies
+    , "zenith", &T::zenith
+    , "horizon", &T::horizon
+    , "horizonSharpness", &T::horizonSharpness
+    , "glow", &T::glow
+    , "glowStrength", &T::glowStrength
+    , "glowWidth", &T::glowWidth
+    , "bodyColor", &T::bodyColor
+    , "bodySize", &T::bodySize
+    , "bodyIntensity", &T::bodyIntensity
+    , "moon", &T::moon
+    , "bodyDir", &T::bodyDir
+    , "moon2Dir", &T::moon2Dir
+    , "moon2Size", &T::moon2Size
+    , "moon2Intensity", &T::moon2Intensity
+    , "clouds", &T::clouds
+    , "cloudScale", &T::cloudScale
+    , "cloudSpeed", &T::cloudSpeed
+    , "cloudLitPower", &T::cloudLitPower
+    , "cloudBrightness", &T::cloudBrightness
+    , "cloudColor", &T::cloudColor
+    , "cloudLit", &T::cloudLit
+    , "stars", &T::stars
+    , "silhouette", &T::silhouette
+    , "silhouetteHeight", &T::silhouetteHeight
+    , "silhouetteColor", &T::silhouetteColor
+    , "water", &T::water
+    , "waterTint", &T::waterTint
+    , "brightness", &T::brightness
+    , "bodyHalo", &T::bodyHalo
+    , "moon2Color", &T::moon2Color
+    , "cloudSoftness", &T::cloudSoftness
+    , "cloudOpacity", &T::cloudOpacity
+    , "cloudAltitude", &T::cloudAltitude
+    , "cloudWind", &T::cloudWind
+    , "cloudStretch", &T::cloudStretch
+    , "starDensity", &T::starDensity
+    , "starSize", &T::starSize
+    , "starTwinkle", &T::starTwinkle
+    , "forestDensity", &T::forestDensity
+    , "waterRipple", &T::waterRipple
+    , "waterReflect", &T::waterReflect
+    , "fogHorizon", &T::fogHorizon
+    , "fogZenith", &T::fogZenith
+    , "fogFade", &T::fogFade
+JSON_TYPE_END;
+JSON_TYPE( RTGL1::SkiesFile )
+      "presets", &T::presets
+JSON_TYPE_END;
+namespace
+{
+struct SkiesFileOut
+{
+    int                             version = 0;
+    std::vector< RTGL1::SkyPreset > presets;
+};
+}
+JSON_TYPE( SkiesFileOut )
+      "version", &T::version
+    , "presets", &T::presets
+JSON_TYPE_END;
+// clang-format on
+
+std::optional< RTGL1::SkiesFile > RTGL1::ReadSkiesFile( const std::filesystem::path& path )
+{
+    return LoadFileAs< SkiesFile >( path );
+}
+
+bool RTGL1::WriteSkiesFile( const std::filesystem::path& path, const SkiesFile& file )
+{
+    try
+    {
+        std::string out;
+        glz::write< glz::opts{
+            .error_on_unknown_keys = false,
+            .no_except             = false,
+            .prettify              = true,
+            .indentation_width     = 2,
+        } >( SkiesFileOut{ .version = SkiesFile::Version, .presets = file.presets }, out );
+        const auto tmp = std::filesystem::path( path ).concat( ".tmp" );
+        {
+            std::ofstream f( tmp, std::ios::binary | std::ios::trunc );
+            if( !f )
+            {
+                return false;
+            }
+            f << out;
+        }
+        std::filesystem::rename( tmp, path );
+        return true;
+    }
+    catch( const std::exception& e )
+    {
+        debug::Warning( "Failed to write {}: {}", path.string(), e.what() );
+        return false;
+    }
+}
+
+std::optional< RTGL1::TreesFile > RTGL1::ReadTreesFile( const std::filesystem::path& path )
+{
+    return LoadFileAs< TreesFile >( path );
+}
+
+bool RTGL1::WriteTreesFile( const std::filesystem::path& path, const TreesFile& file )
+{
+    // one tree per line: readable diffs, and small enough for the game to parse by hand
+    std::string out = "{\n  \"version\": 1,\n  \"trees\": [\n";
+    for( size_t i = 0; i < file.trees.size(); i++ )
+    {
+        const TreePlacement& t = file.trees[ i ];
+        char line[ 512 ];
+        std::snprintf( line,
+                       sizeof( line ),
+                       "    { \"model\": \"%s\", \"p\": [ %.2f, %.2f, %.2f ], \"yaw\": %.1f, \"scale\": %.3f, "
+                       "\"r\": %.1f, \"h\": %.1f }%s\n",
+                       t.model.c_str(),
+                       t.p[ 0 ],
+                       t.p[ 1 ],
+                       t.p[ 2 ],
+                       t.yaw,
+                       t.scale,
+                       t.r,
+                       t.h,
+                       i + 1 < file.trees.size() ? "," : "" );
+        out += line;
+    }
+    out += "  ]";
+    // forest band trees removed in the editor: plain arrays after the trees (the game's own
+    // reader only looks at the tree objects)
+    if( !file.forestErase.empty() )
+    {
+        out += ",\n  \"forestErase\": [\n";
+        for( size_t i = 0; i < file.forestErase.size(); i++ )
+        {
+            char line[ 128 ];
+            std::snprintf( line, sizeof( line ), "    [ %.2f, %.2f, %.2f ]%s\n", file.forestErase[ i ][ 0 ], file.forestErase[ i ][ 1 ],
+                           file.forestErase[ i ][ 2 ], i + 1 < file.forestErase.size() ? "," : "" );
+            out += line;
+        }
+        out += "  ]";
+    }
+    out += "\n}\n";
+    try
+    {
+        std::filesystem::create_directories( path.parent_path() );
+        const auto tmp = std::filesystem::path( path ).concat( ".tmp" );
+        {
+            std::ofstream f( tmp, std::ios::binary | std::ios::trunc );
+            if( !f )
+            {
+                return false;
+            }
+            f << out;
+            if( !f )
+            {
+                return false;
+            }
+        }
+        std::filesystem::rename( tmp, path );
+        return true;
+    }
+    catch( const std::exception& e )
+    {
+        debug::Warning( "Can't write {}: {}", path.string(), e.what() );
+        return false;
+    }
+}
+
+std::optional< RTGL1::VegetationSeeds > RTGL1::ReadVegetationSeeds( const std::filesystem::path& path )
+{
+    return LoadFileAs< VegetationSeeds >( path );
+}
+
+std::optional< RTGL1::VegetationConfig > RTGL1::ReadVegetationConfig( const std::filesystem::path& path )
+{
+    return LoadFileAs< VegetationConfig >( path );
+}
+
 auto RTGL1::json_parser::detail::ReadSceneMetaArray( const std::filesystem::path& path )
     -> std::optional< SceneMetaArray >
 {
@@ -377,16 +672,19 @@ struct LightExtraInfoJson
 {
     int  lightstyle{ 0 };
     bool isVolumetric{ false };
+    int  ambient{ 0 };
 };
 
 // clang-format off
 JSON_TYPE( LightExtraInfoJson )
       "lightstyle",   &T::lightstyle
     , "isVolumetric", &T::isVolumetric
+    , "ambient",      &T::ambient
 JSON_TYPE_END;
 JSON_TYPE( RgLightExtraInfo )
       "lightstyle",   &T::lightstyle
     , "isVolumetric", &T::isVolumetric
+    , "ambient",      &T::ambient
 JSON_TYPE_END;
 // clang-format on
 
@@ -410,6 +708,7 @@ auto RTGL1::json_parser::detail::ReadLightExtraInfo( const std::string_view& dat
                     .exists       = true,
                     .lightstyle   = value.lightstyle,
                     .isVolumetric = value.isVolumetric,
+                    .ambient      = value.ambient,
                 };
             }
             catch( const std::exception& )
@@ -489,6 +788,7 @@ std::string RTGL1::json_parser::MakeJsonString( const RgLightExtraInfo& info )
             const auto value = LightExtraInfoJson{
                 .lightstyle   = info.lightstyle,
                 .isVolumetric = info.isVolumetric != 0,
+                .ambient      = info.ambient,
             };
 
             glz::write< glz::opts{
@@ -524,6 +824,7 @@ JSON_TYPE( RTGL1::EditorGltfLight )
     , "rt_angular_diameter_degrees", &T::rt_angular_diameter_degrees
     , "lightstyle", &T::lightstyle
     , "isVolumetric", &T::isVolumetric
+    , "ambient", &T::ambient
 JSON_TYPE_END;
 JSON_TYPE( RTGL1::EditorGltfData )
       "rt_suppress_original_lights", &T::rt_suppress_original_lights

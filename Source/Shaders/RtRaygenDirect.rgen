@@ -33,6 +33,528 @@
 #define DESC_SET_LIGHT_SOURCES 6
 #define LIGHT_SAMPLE_METHOD (LIGHT_SAMPLE_METHOD_DIRECT)
 #include "RaygenCommon.h"
+#include "HybridQuarterRays.h"
+
+
+// ---- Hybrid lighting: deterministic direct light, no reservoirs ----
+
+uint hybridLightArrayIndex( uint i )
+{
+    // 0 is the directional light slot
+    return i == 0 ? LIGHT_ARRAY_DIRECTIONAL_LIGHT_OFFSET : LIGHT_ARRAY_REGULAR_LIGHTS_OFFSET + ( i - 1 );
+}
+
+// Offset along the normal as well as towards the viewer: with relief / texel normals and
+// tile seams, the default origin bias alone lets shadow rays hit their own surface.
+#define HYBRID_SHADOW_NORMAL_BIAS 0.25
+
+// Light sample at a fixed, central point of the light: 'shadowTarget' is where the shadow ray
+// ends. For spheres that's the sphere's surface towards the receiver, so the fixture geometry
+// a light sits in doesn't shadow it.
+LightSample hybridSampleLight( const ShLightEncoded encoded, const vec3 surfPosition, out vec3 shadowTarget )
+{
+    LightSample l = sampleLight( encoded, surfPosition, vec2( 0.5 ) );
+
+    switch( encoded.lightType & LIGHT_TYPE_MASK )
+    {
+        case LIGHT_TYPE_SPHERE:
+        {
+            const SphereLight sp = decodeAsSphereLight( encoded );
+            const vec3        d  = surfPosition - sp.center;
+            const float       len = length( d );
+            l.position   = sp.center;
+            shadowTarget = len > sp.radius + 0.01 ? sp.center + d / len * sp.radius : surfPosition;
+            break;
+        }
+        case LIGHT_TYPE_SPOT:
+        {
+            const SpotLight sp = decodeAsSpotLight( encoded );
+            l.position   = sp.center;
+            shadowTarget = sp.center;
+            break;
+        }
+        case LIGHT_TYPE_TRIANGLE:
+        {
+            const TriangleLight tl = decodeAsTriangleLight( encoded );
+            const vec3 c = ( tl.position[ 0 ] + tl.position[ 1 ] + tl.position[ 2 ] ) / 3.0;
+            l.position   = c;
+            l.color      = tl.color * getPolySpotFactor( tl.normal, normalize( surfPosition - c ) );
+            l.dw         = calcSolidAngleForArea( tl.area, c, tl.normal, surfPosition );
+            shadowTarget = c;
+            break;
+        }
+        default:
+            shadowTarget = l.position;
+            break;
+    }
+    return l;
+}
+
+// Fixed per pixel, or, with temporal accumulation, shifted every frame (Jimenez's offset),
+// so the accumulated pattern converges.
+float hybridInterleavedGradientNoise( vec2 p )
+{
+    if( globalUniform.hybridTemporalFrames > 1 )
+    {
+        p += 5.588238 * float( globalUniform.frameId % 64 );
+    }
+    return fract( 52.9829189 * fract( dot( p, vec2( 0.06711056, 0.00583715 ) ) ) );
+}
+
+// A point of the light for a soft shadow sample: 'u' in [0,1)^2 covers the light's shape,
+// scaled by 'hybridLightSize'. Spheres are sampled as the disk facing the receiver, pulled
+// to the sphere's surface, so the fixture geometry around a light doesn't shadow it.
+vec3 hybridShadowTargetJittered( const ShLightEncoded encoded, const vec3 surfPosition, const vec2 u )
+{
+    const float size = globalUniform.hybridLightSize;
+
+    switch( encoded.lightType & LIGHT_TYPE_MASK )
+    {
+        case LIGHT_TYPE_SPHERE:
+        {
+            const SphereLight sp  = decodeAsSphereLight( encoded );
+            const vec3        d   = surfPosition - sp.center;
+            const float       len = length( d );
+            if( len <= sp.radius + 0.01 )
+            {
+                return surfPosition;
+            }
+            const vec3 dir   = d / len;
+            const mat3 basis = getONB( dir );
+            const vec2 disk  = sampleDisk( sp.radius * size, u.x, u.y );
+            return sp.center + basis[ 0 ] * disk.x + basis[ 1 ] * disk.y + dir * min( sp.radius, len * 0.5 );
+        }
+        case LIGHT_TYPE_SPOT:
+        {
+            const SpotLight sp    = decodeAsSpotLight( encoded );
+            const mat3      basis = getONB( sp.direction );
+            const vec2      disk  = sampleDisk( sp.radius * size, u.x, u.y );
+            return sp.center + basis[ 0 ] * disk.x + basis[ 1 ] * disk.y;
+        }
+        case LIGHT_TYPE_TRIANGLE:
+        {
+            const TriangleLight tl = decodeAsTriangleLight( encoded );
+            const vec3 c = ( tl.position[ 0 ] + tl.position[ 1 ] + tl.position[ 2 ] ) / 3.0;
+            const vec3 p = sampleTriangle( tl.position[ 0 ], tl.position[ 1 ], tl.position[ 2 ], u.x, u.y );
+            return c + ( p - c ) * size;
+        }
+        default:
+            // directional: its angular radius
+            return sampleLight( encoded, surfPosition, u ).position;
+    }
+}
+
+float hybridVisibility( const Surface surf, const vec3 shadowTarget, uint lightIndex, const vec2 u )
+{
+    const vec3 start = surf.position + surf.toViewerDir * RAY_ORIGIN_LEAK_BIAS +
+                       surf.normal * HYBRID_SHADOW_NORMAL_BIAS;
+    if( distance( start, shadowTarget ) < 0.05 )
+    {
+        return 1.0;
+    }
+    // the player's own body casts no shadows: it's invisible from the first person, so its
+    // silhouette (e.g. from a lamp behind) reads as a shadow of nothing
+    const uint mask = getShadowCullMask( surf.instCustomIndex ) & ~INSTANCE_MASK_FIRST_PERSON_VIEWER;
+    if( traceShadowRayMasked( mask & ~INSTANCE_MASK_SHADOW_PROXY, start, shadowTarget ) )
+    {
+        return 0.0;
+    }
+    if( ( mask & INSTANCE_MASK_SHADOW_PROXY ) == 0 || globalUniform.treeShadowOpacity <= 0.0 )
+    {
+        return 1.0;
+    }
+    // tree crowns: their own ray towards a much wider light (a wide penumbra: leaves scatter
+    // light), and only partly opaque
+    const vec3  d     = shadowTarget - start;
+    const float len   = length( d );
+    const vec3  dir   = d / len;
+    const mat3  basis = getONB( dir );
+    const vec2  u2    = fract( u + vec2( 0.3819660, 0.6180340 ) );
+    const vec2  disk  = sampleDisk( globalUniform.treeShadowSpread, u2.x, u2.y );
+    const vec3  wide  = start + normalize( dir + basis[ 0 ] * disk.x + basis[ 1 ] * disk.y ) * len;
+    return traceShadowRayMasked( INSTANCE_MASK_SHADOW_PROXY, start, wide ) ? 1.0 - globalUniform.treeShadowOpacity
+                                                                           : 1.0;
+}
+
+// Every light is evaluated unshadowed; the strongest K (by luminance of diffuse + specular)
+// get their own shadow rays towards points of the light fixed per pixel, so the result is
+// stable over time and needs no denoising. The other lights share one shadow ray towards one
+// of them, picked by strength (see HYBRID_ADD_REST), times 'hybridUnshadowedFill'.
+// The first-person flashlight (lightIndexIgnoreFPVShadows) is always traced.
+// out_diffuse / out_specular are unshadowed; out_shadow is shadowed / unshadowed per channel,
+// blurred in CmHybridComposite before it's applied.
+// the reach of a sphere / spot light (LightManager::WriteHybridReach) and a smooth window to it
+float hybridReachFade( const ShLightEncoded l, const vec3 p )
+{
+    const uint  t     = l.lightType & LIGHT_TYPE_MASK;
+    const float reach = l.data_2.w;
+    if( ( t != LIGHT_TYPE_SPHERE && t != LIGHT_TYPE_SPOT ) || !( reach > 0.0 ) )
+    {
+        return 1.0;
+    }
+    const vec3  v  = p - l.data_0.xyz;
+    const float x2 = dot( v, v ) / ( reach * reach );
+    if( x2 >= 1.0 )
+    {
+        return 0.0;
+    }
+    return ( 1.0 - x2 * x2 ) * ( 1.0 - x2 * x2 );
+}
+
+// fill ("ambient") lights brighten, they don't glint
+float hybridSpecularOf( const uint lightIdx )
+{
+    return ( lightSources[ lightIdx ].lightType & LIGHT_FLAG_AMBIENT ) != 0 ? 0.0 : 1.0;
+}
+
+void hybridDirect( const ivec2   regularPix,
+                   const Surface surf,
+                   out vec3      out_diffuse,
+                   out vec3      out_specular,
+                   out vec3      out_shadow,
+                   out float     out_distance,
+                   const bool    traceRays )
+{
+    out_diffuse  = vec3( 0.0 );
+    out_specular = vec3( 0.0 );
+    out_shadow   = vec3( 1.0 );
+    out_distance = MAX_RAY_LENGTH;
+
+    vec3 shadowedDiffuse = vec3( 0.0 );
+
+    const vec2 ign = vec2( hybridInterleavedGradientNoise( vec2( regularPix ) ),
+                           hybridInterleavedGradientNoise( vec2( regularPix ) + vec2( 113.0, 71.0 ) ) );
+    const uint shadowSamples = max( globalUniform.hybridShadowSamples, 1u );
+
+    // grass and tree crowns: only the strongest few lights are shadowed, the others are added
+    // unshadowed (foliage hides where its light comes from)
+    const bool foliageSurf =
+        ( surf.instCustomIndex & ( INSTANCE_CUSTOM_INDEX_FLAG_GRASS | INSTANCE_CUSTOM_INDEX_FLAG_CANOPY ) ) != 0;
+    const uint K = foliageSurf ? min( globalUniform.hybridMaxShadowedLights, HYBRID_FOLIAGE_SHADOWED_LIGHTS )
+                               : globalUniform.hybridMaxShadowedLights;
+
+    // the strongest K (re-shaded when traced: caching their shading in arrays spills registers)
+    uint  topIndex[ HYBRID_MAX_SHADOWED_LIGHTS ];
+    float topWeight[ HYBRID_MAX_SHADOWED_LIGHTS ];
+    for( uint k = 0; k < HYBRID_MAX_SHADOWED_LIGHTS; k++ )
+    {
+        topIndex[ k ]  = LIGHT_INDEX_NONE;
+        topWeight[ k ] = 0.0;
+    }
+
+    // The untraced lights share one shadow ray: towards one of them, picked with probability
+    // proportional to its diffuse luminance (streaming, one uniform number rescaled each step),
+    // so the luminance of their sum is shadowed without bias. Noisy per pixel: the temporal
+    // pass accumulates it, then it's blurred.
+    vec3  restDiffuse  = vec3( 0.0 );
+    vec3  restSpecular = vec3( 0.0 );
+    float restWeight   = 0.0;
+    float restU        = hybridInterleavedGradientNoise( vec2( regularPix ) + vec2( 29.0, 211.0 ) );
+    uint  restSelected = LIGHT_INDEX_NONE;
+
+#define HYBRID_ADD_REST( lightIdx, d, s )                    \
+    {                                                       \
+        restDiffuse += ( d );                               \
+        restSpecular += ( s );                              \
+        const float rw = getLuminance( d ) * ( foliageSurf ? 1.0 : globalUniform.hybridUnshadowedFill ); \
+        if( rw > 0.0 )                                      \
+        {                                                   \
+            restWeight += rw;                               \
+            const float pr = rw / restWeight;               \
+            if( restU < pr )                                \
+            {                                               \
+                restSelected = ( lightIdx );                \
+                restU        = restU / pr;                  \
+            }                                               \
+            else                                            \
+            {                                               \
+                restU = ( restU - pr ) / max( 1.0 - pr, 1e-6 ); \
+            }                                               \
+        }                                                   \
+    }
+
+    float      weightSum = 0.0;
+    const uint total     = globalUniform.lightCount + 1;
+    for( uint i = 0; i < total; i++ )
+    {
+        if( i == 0 && globalUniform.directionalLightExists == 0 )
+        {
+            continue;
+        }
+        const uint idx = hybridLightArrayIndex( i );
+
+        // the flashlight sits in front of the viewmodel: lighting it (and the bloom of that)
+        // only blinds the player
+        if( idx == globalUniform.lightIndexIgnoreFPVShadows &&
+            ( surf.instCustomIndex & INSTANCE_CUSTOM_INDEX_FLAG_FIRST_PERSON ) != 0 )
+        {
+            continue;
+        }
+
+        // beyond its reach a light is skipped; towards it, faded (no edge)
+        float fade = 1.0;
+        if( i != 0 )
+        {
+            fade = hybridReachFade( lightSources[ idx ], surf.position );
+            if( fade <= 0.0 )
+            {
+                continue;
+            }
+        }
+
+        vec3              target;
+        const LightSample l = hybridSampleLight( lightSources[ idx ], surf.position, target );
+        vec3              d, s;
+        shade( surf, l, 1.0, d, s );
+        s *= hybridSpecularOf( idx ) * fade;
+        d *= fade;
+
+        float w = getLuminance( d + s );
+        if( !( w > 0.0 ) )
+        {
+            continue;
+        }
+        weightSum += w;
+        if( idx == globalUniform.lightIndexIgnoreFPVShadows )
+        {
+            w *= 1e6;
+        }
+
+        if( K == 0 || w <= topWeight[ K - 1 ] )
+        {
+            HYBRID_ADD_REST( idx, d, s );
+            continue;
+        }
+
+        // the weakest of the list goes to the rest
+        const uint evicted = topIndex[ K - 1 ];
+        if( evicted != LIGHT_INDEX_NONE )
+        {
+            vec3              te;
+            const LightSample le = hybridSampleLight( lightSources[ evicted ], surf.position, te );
+            vec3              de, se;
+            shade( surf, le, 1.0, de, se );
+            {
+                const float fe = hybridReachFade( lightSources[ evicted ], surf.position );
+                se *= hybridSpecularOf( evicted ) * fe;
+                de *= fe;
+            }
+            HYBRID_ADD_REST( evicted, de, se );
+        }
+
+        // insert, keeping descending order
+        uint j = K - 1;
+        while( j > 0 && topWeight[ j - 1 ] < w )
+        {
+            topWeight[ j ] = topWeight[ j - 1 ];
+            topIndex[ j ]  = topIndex[ j - 1 ];
+            j--;
+        }
+        topWeight[ j ] = w;
+        topIndex[ j ]  = idx;
+    }
+#undef HYBRID_ADD_REST
+
+    // adaptive: a weak share of this pixel's light isn't worth its own ray, it joins the shared
+    // one (the list is sorted; the flashlight's weight is boosted so it always stays).
+    // Resolved before the shadow rays, so less state lives across them.
+    const float minWeight   = weightSum * globalUniform.hybridLightMinShare;
+    vec3        weakDiffuse = vec3( 0.0 );
+    for( uint k = 1; k < K; k++ )
+    {
+        const uint idx = topIndex[ k ];
+        if( idx == LIGHT_INDEX_NONE || topWeight[ k ] >= minWeight )
+        {
+            continue;
+        }
+        topIndex[ k ] = LIGHT_INDEX_NONE;
+
+        vec3              target, d, s;
+        const LightSample l = hybridSampleLight( lightSources[ idx ], surf.position, target );
+        shade( surf, l, 1.0, d, s );
+        {
+            const float fr = idx == LIGHT_ARRAY_DIRECTIONAL_LIGHT_OFFSET ? 1.0 : hybridReachFade( lightSources[ idx ], surf.position );
+            s *= hybridSpecularOf( idx ) * fr;
+            d *= fr;
+        }
+        weakDiffuse += d;
+        out_diffuse += d;
+        out_specular += s;
+
+        // one more step of the shared ray's weighted pick
+        const float rw = getLuminance( d );
+        if( rw > 0.0 )
+        {
+            restWeight += rw;
+            const float pr = rw / restWeight;
+            if( restU < pr )
+            {
+                restSelected = idx;
+                restU        = restU / pr;
+            }
+            else
+            {
+                restU = ( restU - pr ) / max( 1.0 - pr, 1e-6 );
+            }
+        }
+    }
+
+    // the shared ray
+    out_diffuse += restDiffuse;
+    out_specular += restSpecular;
+    {
+        // foliage: the weaker lights get the shared ray too, else grass glows where the ground under it is dark
+        const vec3 sharedDiffuse = foliageSurf ? restDiffuse + weakDiffuse
+                                               : restDiffuse * globalUniform.hybridUnshadowedFill + weakDiffuse;
+        if( foliageSurf )
+        {
+            // foliage: the weaker lights take the traced lights' visibility (below): a random
+            // shared ray never settles on moving blades and leaves them speckled
+        }
+        else if( restSelected != LIGHT_INDEX_NONE )
+        {
+            const vec2  u   = fract( ign + vec2( 0.2763932, 0.6180340 ) );
+            const float vis = traceRays ? hybridVisibility(
+                surf, hybridShadowTargetJittered( lightSources[ restSelected ], surf.position, u ), restSelected, u ) : 1.0;
+            shadowedDiffuse += sharedDiffuse * vis;
+        }
+        else
+        {
+            shadowedDiffuse += weakDiffuse;
+        }
+    }
+
+    float tracedVis = 0.0, tracedW = 0.0;
+    for( uint k = 0; k < K; k++ )
+    {
+        const uint idx = topIndex[ k ];
+        if( idx == LIGHT_INDEX_NONE )
+        {
+            continue;
+        }
+
+        vec3              target, d, s;
+        const LightSample l = hybridSampleLight( lightSources[ idx ], surf.position, target );
+        shade( surf, l, 1.0, d, s );
+        {
+            const float fr = idx == LIGHT_ARRAY_DIRECTIONAL_LIGHT_OFFSET ? 1.0 : hybridReachFade( lightSources[ idx ], surf.position );
+            s *= hybridSpecularOf( idx ) * fr;
+            d *= fr;
+        }
+
+        float vis = 0.0;
+        for( uint smp = 0; smp < ( traceRays ? shadowSamples : 0u ); smp++ )
+        {
+            // R2 sequence over the samples, decorrelated per light
+            const vec2 u = fract( ign + float( smp ) * vec2( 0.7548776662, 0.5698402910 ) +
+                                  float( k ) * vec2( 0.4142135, 0.7320508 ) );
+            vis += hybridVisibility( surf, hybridShadowTargetJittered( lightSources[ idx ], surf.position, u ), idx, u );
+        }
+        vis = traceRays ? vis / float( shadowSamples ) : 1.0;
+
+        shadowedDiffuse += d * vis;
+        out_diffuse += d;
+        out_specular += s;
+        tracedVis += getLuminance( d ) * vis;
+        tracedW += getLuminance( d );
+
+        if( k == 0 )
+        {
+            out_distance = length( l.position - surf.position );
+        }
+    }
+
+    if( foliageSurf )
+    {
+        shadowedDiffuse += ( restDiffuse + weakDiffuse ) * ( tracedW > 0.0 ? tracedVis / tracedW : 1.0 );
+    }
+
+    out_shadow = vec3( out_diffuse.r > 0.0 ? shadowedDiffuse.r / out_diffuse.r : 1.0,
+                       out_diffuse.g > 0.0 ? shadowedDiffuse.g / out_diffuse.g : 1.0,
+                       out_diffuse.b > 0.0 ? shadowedDiffuse.b / out_diffuse.b : 1.0 );
+    out_shadow = traceRays ? clamp( out_shadow, vec3( 0.0 ), vec3( 1.0 ) ) : vec3( HYBRID_NO_SAMPLE );
+}
+
+// Contact occlusion with a fixed per-pixel ray pattern: stable, dithered instead of noisy.
+// Same expectation as the path traced one: two independent rays, multiplicative.
+float hybridAmbientOcclusion( const ivec2 regularPix, const Surface surf )
+{
+    const uint n = globalUniform.hybridAoRays;
+    // grass carries its occlusion in its vertex colors (darker at the roots and in dense clumps)
+    if( n == 0 || globalUniform.aoStrength <= 0.0 ||
+        ( surf.instCustomIndex & ( INSTANCE_CUSTOM_INDEX_FLAG_GRASS | INSTANCE_CUSTOM_INDEX_FLAG_CANOPY ) ) != 0 )
+    {
+        return 1.0;
+    }
+
+    const float ign0  = hybridInterleavedGradientNoise( vec2( regularPix ) );
+    const float ign1  = hybridInterleavedGradientNoise( vec2( regularPix ) + vec2( 47.0, 17.0 ) );
+    const vec3  start = surf.position + surf.normal * HYBRID_SHADOW_NORMAL_BIAS;
+
+    uint hits = 0;
+    for( uint r = 0; r < n; r++ )
+    {
+        const float u1 = ( float( r ) + ign0 ) / float( n );
+        const float u2 = fract( ign1 + float( r ) * 0.618034 );
+
+        float      pdf;
+        const vec3 dir = sampleLambertian( surf.normal, u1, u2, pdf );
+        if( traceShadowRay( surf.instCustomIndex, start, start + dir * globalUniform.aoRadius, true ) )
+        {
+            hits++;
+        }
+    }
+
+    const float p = float( hits ) / float( n );
+    return square( 1.0 - globalUniform.aoStrength * p );
+}
+
+void hybridMain( const ivec2 pix, const Surface surf )
+{
+    const ivec2 regularPix = getRegularPixFromCheckerboardPix( pix );
+
+    if( surf.isSky )
+    {
+        imageStore( framebufUnfilteredDirect, pix, uvec4( 0 ) );
+        imageStore( framebufUnfilteredSpecular, pix, uvec4( 0 ) );
+        imageStoreUnfilteredIndir( pix, vec3( 0.0 ) );
+        imageStore( framebufIndirHitDist, pix, vec4( 1.0 ) );
+        imageStore( framebufNrdDiffIn, regularPix, vec4( 1.0 ) );
+        return;
+    }
+
+    vec3  diffuse, specular, shadow;
+    float distToLight;
+    // glass / water split pixels: neighbours see other surfaces, nothing to borrow from
+    const bool traceRays = hybridTracesRays( regularPix ) || needResolveCheckerboard( pix );
+    hybridDirect( regularPix, surf, diffuse, specular, shadow, distToLight, traceRays );
+
+    // the shadow term, blurred in CmHybridComposite (regular pixel space)
+    imageStore( framebufNrdDiffIn, regularPix, vec4( shadow, 1.0 ) );
+
+    // the primary / reflection pass left the lightmap here (zero if none)
+    const vec3 lightmap = decodeE5B9G9R9( imageLoad( framebufUnfilteredIndir, pix ).r );
+    const vec3 ambient =
+        vec3( globalUniform.hybridAmbientR, globalUniform.hybridAmbientG, globalUniform.hybridAmbientB );
+
+    vec3 indirect = ambient;
+    if( globalUniform.hybridIndirectSource == HYBRID_INDIRECT_LIGHTMAP && any( greaterThan( lightmap, vec3( 0.0 ) ) ) )
+    {
+        indirect = lightmap * globalUniform.hybridLightmapScale;
+    }
+
+    // as the path traced AO: darkens direct and indirect diffuse;
+    // applied after a small blur in CmHybridComposite
+    imageStore( framebufIndirHitDist,
+                pix,
+                vec4( traceRays ? hybridAmbientOcclusion( regularPix, surf ) : HYBRID_NO_SAMPLE ) );
+
+    imageStoreUnfilteredDirect( pix, diffuse );
+    imageStoreUnfilteredSpecular( pix, demodulateSpecular( specular, surf.specularColor ) );
+    imageStoreUnfilteredIndir( pix, indirect );
+    imageStore( framebufViewDirection, pix, vec4( -surf.toViewerDir, distToLight ) );
+}
+
 
 void main()
 {
@@ -40,6 +562,12 @@ void main()
     const uint seed = getRandomSeed(pix, globalUniform.frameId);
 
     const Surface surf = fetchGbufferSurface(pix);
+
+    if( globalUniform.hybridEnable != 0 )
+    {
+        hybridMain( pix, surf );
+        return;
+    }
 
     if (surf.isSky)
     {

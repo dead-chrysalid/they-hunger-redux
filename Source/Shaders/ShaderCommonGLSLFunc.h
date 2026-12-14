@@ -45,6 +45,11 @@
 
 #define FAKE_ROUGH_SPECULAR_THRESHOLD 0.5
 #define FAKE_ROUGH_SPECULAR_LENGTH 0.25
+// grass: how far around the terminator light still reaches (wrap lighting)
+#define GRASS_WRAP 0.6
+// grass / tree crowns: how many of their strongest lights get shadow rays
+#define HYBRID_FOLIAGE_SHADOWED_LIGHTS 2u
+
 
 #define SHIPPING_HACK 1
 
@@ -239,6 +244,193 @@ uniform sampler3D g_illuminationVolume_Sampler;
 
 layout(set = DESC_SET_VOLUMETRIC, binding = BINDING_VOLUMETRIC_ILLUMINATION_SAMPLER_PREV) 
 uniform sampler3D g_illuminationVolume_Sampler_Prev;
+#endif
+
+
+
+#ifdef DESC_SET_LIGHTMAP
+layout(set = DESC_SET_LIGHTMAP, binding = BINDING_LIGHTMAP_ATLAS)
+uniform sampler2D g_lightmapAtlas_Sampler;
+
+layout(set = DESC_SET_LIGHTMAP, binding = BINDING_LIGHTMAP_ATLAS_STORAGE, rgba16f)
+uniform image2D g_lightmapAtlas;
+
+layout(set = DESC_SET_LIGHTMAP, binding = BINDING_LIGHTMAP_ACCUM, rgba32f)
+uniform image2D g_lightmapAccum;
+
+// LightmapTexel: xyz world position (float bits), w octahedral normal (16 + 16 bits, 0 = no texel)
+layout(set = DESC_SET_LIGHTMAP, binding = BINDING_LIGHTMAP_TEXELS, std430)
+readonly buffer LightmapTexels_BT
+{
+    uvec4 g_lightmapTexels[];
+};
+
+// Light probes: 6 per probe (ambient cube +X -X +Y -Y +Z -Z): rgb - indirect irradiance
+// as a Lambertian surface facing that axis would receive it, a - fraction of rays that hit
+// a back face first (the probe is inside geometry)
+layout(set = DESC_SET_LIGHTMAP, binding = BINDING_LIGHTMAP_PROBES, std430)
+buffer LightmapProbes_BT
+{
+    vec4 g_lightmapProbes[];
+};
+
+layout(set = DESC_SET_LIGHTMAP, binding = BINDING_LIGHTMAP_PROBES_ACCUM, std430)
+buffer LightmapProbesAccum_BT
+{
+    vec4 g_lightmapProbesAccum[];
+};
+
+// ground material transitions: per cell (x: albedo texture index, ~0u if none; y: height bits)
+layout(set = DESC_SET_LIGHTMAP, binding = BINDING_LIGHTMAP_GROUND, std430)
+readonly buffer GroundGrid_BT
+{
+    uvec2 g_groundGrid[];
+};
+
+#ifdef DESC_SET_GLOBAL_UNIFORM
+float groundHash( vec2 p )
+{
+    return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 );
+}
+
+float groundNoise( vec2 p )
+{
+    const vec2 i = floor( p );
+    vec2       f = fract( p );
+    f            = f * f * ( 3.0 - 2.0 * f );
+    return mix( mix( groundHash( i ), groundHash( i + vec2( 1, 0 ) ), f.x ),
+                mix( groundHash( i + vec2( 0, 1 ) ), groundHash( i + vec2( 1, 1 ) ), f.x ),
+                f.y );
+}
+
+// The albedo texture to use on a floor at 'p': its own, or a neighbouring ground texture's.
+// The grid is read at a noise-warped position, so the border between two textures becomes
+// an irregular, blotchy edge reaching up to groundBlendWidth into either side. With a dither
+// cell, the position is snapped to world-space "pixels" and each one is jittered on its own,
+// so the edge turns into scattered pixels that thin out away from the border.
+uint groundBlendTexture( const vec3 p, const vec3 n, const uint own )
+{
+    if( globalUniform.groundGridW == 0 || n.z < 0.7 )
+    {
+        return own;
+    }
+    // only the floors the grid was built from: crates, bodies, furniture standing on the ground
+    // have another texture (or height) than the grid cell under them
+    {
+        const ivec2 oc = ivec2( floor( ( p.xy - vec2( globalUniform.groundGridOriginX, globalUniform.groundGridOriginY ) ) /
+                                       globalUniform.groundGridCell ) );
+        if( oc.x < 0 || oc.y < 0 || oc.x >= int( globalUniform.groundGridW ) || oc.y >= int( globalUniform.groundGridH ) )
+        {
+            return own;
+        }
+        const uvec2 oe = g_groundGrid[ uint( oc.y ) * globalUniform.groundGridW + uint( oc.x ) ];
+        if( oe.x != own || abs( uintBitsToFloat( oe.y ) - p.z ) > 8.0 )
+        {
+            return own;
+        }
+    }
+    const float w    = globalUniform.groundBlendWidth;
+    const float dc   = globalUniform.groundDitherCell;
+    vec2        sp   = p.xy;
+    vec2        jit  = vec2( 0.0 );
+    if( dc > 0.0 )
+    {
+        const vec2 di = floor( p.xy / dc );
+        sp            = ( di + 0.5 ) * dc;
+        jit           = vec2( groundHash( di + vec2( 0.37, 5.11 ) ), groundHash( di.yx + vec2( 91.3, 2.7 ) ) ) * 2.0 - 1.0;
+    }
+    const vec2  q   = sp / max( w * 2.5, 1.0 );
+    vec2        off = vec2( groundNoise( q ), groundNoise( q + vec2( 37.2, 11.7 ) ) ) * 2.0 - 1.0;
+    off += ( vec2( groundNoise( q * 3.1 + 5.3 ), groundNoise( q * 3.1 + 19.1 ) ) * 2.0 - 1.0 ) * 0.4;
+    off = off * 0.7 + jit * 0.5;
+    const vec2  c  = ( sp + off * w - vec2( globalUniform.groundGridOriginX, globalUniform.groundGridOriginY ) ) /
+                   globalUniform.groundGridCell;
+    const ivec2 ci = ivec2( floor( c ) );
+    if( ci.x < 0 || ci.y < 0 || ci.x >= int( globalUniform.groundGridW ) || ci.y >= int( globalUniform.groundGridH ) )
+    {
+        return own;
+    }
+    const uvec2 e = g_groundGrid[ uint( ci.y ) * globalUniform.groundGridW + uint( ci.x ) ];
+    if( e.x == ~0u || e.x == own || abs( uintBitsToFloat( e.y ) - p.z ) > 16.0 )
+    {
+        return own;
+    }
+    return e.x;
+}
+
+vec3 lightmapProbePosition( const uvec3 c )
+{
+    return vec3( globalUniform.lightmapProbeOriginX,
+                 globalUniform.lightmapProbeOriginY,
+                 globalUniform.lightmapProbeOriginZ ) +
+           vec3( c ) * globalUniform.lightmapProbeSpacing;
+}
+
+// Trilinear over the 8 probes around 'position', each weighted by whether it's in
+// open space and on the front side of the surface; the ambient cube is evaluated for 'normal'.
+// Returns false if no probe could be used.
+bool sampleLightmapProbes( const vec3 position, const vec3 normal, out vec3 irradiance )
+{
+    irradiance = vec3( 0.0 );
+    if( globalUniform.lightmapProbeCount == 0 )
+    {
+        return false;
+    }
+
+    const uvec3 dims = uvec3( globalUniform.lightmapProbeDimX,
+                              globalUniform.lightmapProbeDimY,
+                              globalUniform.lightmapProbeDimZ );
+    const vec3  g    = ( position - lightmapProbePosition( uvec3( 0 ) ) ) / globalUniform.lightmapProbeSpacing;
+    const vec3  gc   = clamp( g, vec3( 0.0 ), vec3( dims - 1 ) );
+    const uvec3 base = min( uvec3( floor( gc ) ), dims - 2 );
+    const vec3  f    = clamp( gc - vec3( base ), vec3( 0.0 ), vec3( 1.0 ) );
+
+    const vec3 n2 = normal * normal;
+    const uvec3 face = uvec3( normal.x >= 0.0 ? 0 : 1, normal.y >= 0.0 ? 2 : 3, normal.z >= 0.0 ? 4 : 5 );
+
+    vec3  sum  = vec3( 0.0 );
+    float wsum = 0.0;
+    for( uint i = 0; i < 8; i++ )
+    {
+        const uvec3 o = uvec3( i & 1, ( i >> 1 ) & 1, ( i >> 2 ) & 1 );
+        const uvec3 c = min( base + o, dims - 1 );
+        const vec3  t = mix( 1.0 - f, f, vec3( o ) );
+        float       w = t.x * t.y * t.z;
+
+        const uint idx = ( ( c.z * dims.y + c.y ) * dims.x + c.x ) * 6;
+
+        const vec4 px = g_lightmapProbes[ idx + face.x ];
+        const vec4 py = g_lightmapProbes[ idx + face.y ];
+        const vec4 pz = g_lightmapProbes[ idx + face.z ];
+
+        // in geometry: unusable
+        const float backfaces = ( g_lightmapProbes[ idx + 0 ].a + g_lightmapProbes[ idx + 1 ].a +
+                                  g_lightmapProbes[ idx + 2 ].a + g_lightmapProbes[ idx + 3 ].a +
+                                  g_lightmapProbes[ idx + 4 ].a + g_lightmapProbes[ idx + 5 ].a ) / 6.0;
+        const float inOpen = clamp( 1.0 - backfaces * 2.5, 0.0, 1.0 );
+        w *= inOpen * inOpen;
+
+        // behind the surface: likely on the other side of a wall
+        const vec3 toProbe = lightmapProbePosition( c ) - position;
+        const float d = length( toProbe );
+        if( d > 0.001 )
+        {
+            const float front = ( dot( toProbe / d, normal ) + 1.0 ) * 0.5;
+            w *= front * front + 0.02;
+        }
+
+        sum += w * ( n2.x * px.rgb + n2.y * py.rgb + n2.z * pz.rgb );
+        wsum += w;
+    }
+
+    if( wsum < 1e-4 )
+    {
+        return false;
+    }
+    irradiance = sum / wsum;
+    return true;
+}
+#endif // DESC_SET_GLOBAL_UNIFORM
 #endif
 
 

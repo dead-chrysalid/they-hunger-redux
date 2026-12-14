@@ -20,6 +20,11 @@
 
 #pragma once
 
+#include "TreeSway.h"
+
+#include <map>
+#include <span>
+
 #include "ASBuilder.h"
 #include "CommandBufferManager.h"
 #include "GlobalUniform.h"
@@ -41,6 +46,8 @@ public:
     {
         VkAccelerationStructureInstanceKHR instances[ 45 ];
         uint32_t                           instanceCount;
+        // instanced static models, appended after 'instances' (see instancedTlasInstances)
+        uint32_t                           instancedCount;
     };
 
 public:
@@ -80,6 +87,44 @@ public:
                            bool                       isStatic,
                            const TextureManager&      textureManager,
                            GeomInfoManager&           geomInfoManager );
+
+
+    // Instanced static models (vegetation): add between BeginStaticGeometry and
+    // SubmitStaticGeometry. A model is stored once (model space) with its own BLAS;
+    // each instance is a TLAS instance with a transform. Returns the model index.
+    // wind: the model's vertices are moved every frame (grass, see CmGrassWind.comp) and its
+    // BLAS is refit after that
+    // grass: drawn as grass (both sides, camera rays only) even without wind
+    std::optional< uint32_t > AddInstancedModel( std::span< const RgMeshPrimitiveInfo > parts,
+                                                 const TextureManager&                  textureManager,
+                                                 bool                                   wind  = false,
+                                                 bool                                   grass = false );
+    struct WindRange
+    {
+        uint32_t vertexBase;
+        uint32_t vertexCount;
+        uint32_t model;
+        float    boundsMin[ 3 ];
+        float    boundsMax[ 3 ];
+        bool     active;
+    };
+    const std::vector< WindRange >& GetWindRanges() const { return windRanges; }
+    // marks the ranges whose bounds are within 'radius' of 'camera'; returns if any is active
+    bool                            SelectWindRanges( const float camera[ 3 ], float radius );
+    // after the wind pass wrote the vertices: refits the BLASes of the active ranges
+    void                            RefitWindBLAS( VkCommandBuffer cmd );
+    bool                      AddModelInstance( uint32_t model, const RgTransform& transform, uint32_t tag = 0 );
+    // replaces every instance with this tag (editor-placed trees: 1, its preview: 2) from the
+    // next frame on; unchanged ones keep their geometry infos. False if the region is full
+    void                      ReplaceTaggedInstances( uint32_t                                              tag,
+                                                      std::span< const std::pair< uint32_t, RgTransform > > list );
+    // before preparing the TLAS: applies what ReplaceTaggedInstances queued
+    void                      ApplyPendingTaggedInstances();
+    // moves every instance with this tag (vegetation on a moving brush entity) to 'transform';
+    // its motion vectors come from the last one
+    void                      SetTaggedTransform( uint32_t tag, const RgTransform& transform );
+    // false if the last applied replacement didn't fit (the geometry info region is full)
+    bool                      TaggedInstancesFit() const { return taggedFit; }
 
 
     // Prepare data for building TLAS.
@@ -148,6 +193,51 @@ private:
 
     std::vector< std::unique_ptr< BLASComponent > > allStaticBlas;
     std::vector< std::unique_ptr< BLASComponent > > allDynamicBlas[ MAX_FRAMES_IN_FLIGHT ];
+
+public:
+    void SetTreeSway( const TreeSway& s ) { treeSway = s; }
+
+private:
+    TreeSway                     treeSway;
+    // per instanced TLAS instance: a tree crown / its shadow proxy (swayed every frame)
+    std::vector< uint8_t >       instancedSway;
+
+    // instanced static models
+    static constexpr int INSTANCED_KINDS = 4;
+    struct InstancedModel
+    {
+        // [0] opaque, [1] alpha-tested, [2] tree crowns (camera only), [3] shadow proxies:
+        // different TLAS instance masks / flags / hit groups
+        std::unique_ptr< BLASComponent >                        blas[ INSTANCED_KINDS ];
+        std::vector< VkAccelerationStructureGeometryKHR >       geoms[ INSTANCED_KINDS ];
+        std::vector< VkAccelerationStructureBuildRangeInfoKHR > ranges[ INSTANCED_KINDS ];
+        std::vector< uint32_t >                                 primCounts[ INSTANCED_KINDS ];
+        std::vector< ShGeometryInstance >                       infos[ INSTANCED_KINDS ];
+        bool                                                    wind  = false;
+        bool                                                    grass = false;
+    };
+    std::vector< WindRange > windRanges;
+    struct ModelInstance
+    {
+        uint32_t    model;
+        uint32_t    kind;
+        RgTransform transform;
+        uint32_t    geomInfoOffset;
+        uint32_t    tag = 0;
+        // moved last frame: its previous transform still has to catch up
+        bool        moving = false;
+    };
+    void                                              RebuildInstancedTlasList();
+    bool ApplyTaggedInstances( uint32_t tag, const std::vector< std::pair< uint32_t, RgTransform > >& list );
+    bool                                              instancedGeomDirty = false;
+    bool                                              taggedFit          = true;
+    std::map< uint32_t, std::vector< std::pair< uint32_t, RgTransform > > > pendingTagged;
+    // geometry info slots of removed tagged instances, by (model, kind): reused
+    std::map< std::pair< uint32_t, uint32_t >, std::vector< uint32_t > >   freeGeomSlots;
+    std::vector< InstancedModel >                     instancedModels;
+    std::vector< InstancedModel >                     retiredInstancedModels;
+    std::vector< ModelInstance >                      modelInstances;
+    std::vector< VkAccelerationStructureInstanceKHR > instancedTlasInstances;
 
     // top level AS
     std::unique_ptr< AutoBuffer >    instanceBuffer;

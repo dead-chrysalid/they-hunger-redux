@@ -304,6 +304,7 @@ RTGL1::VulkanDevice::VulkanDevice( const RgInstanceCreateInfo* info )
         ovrdFolder / DATABASE_FOLDER / "scenes.json" );
 
     liveEditor = std::make_unique< LiveEditor >( ovrdFolder );
+    liveEditor->SetSkyRuntime( skyRuntime );
     liveEditor->SetRendererHooks(
         devmode ? std::function< void() >( [ this ] { Dev_DrawInDeveloperMode(); } )
                 : std::function< void() >{},
@@ -352,6 +353,8 @@ RTGL1::VulkanDevice::VulkanDevice( const RgInstanceCreateInfo* info )
         *uniform,
         *blueNoise,
         *framebuffers );
+
+    lightmap = std::make_shared< Lightmap >( device, *cmdManager, *memAllocator, *shaderManager );
 
     rasterizer = std::make_shared< Rasterizer >( 
         device,
@@ -406,6 +409,7 @@ RTGL1::VulkanDevice::VulkanDevice( const RgInstanceCreateInfo* info )
         *rasterizer->GetRenderCubemap(),
         *portalList,
         *volumetric,
+        *lightmap,
         *info );
 
     pathTracer = std::make_shared< PathTracer >( 
@@ -451,6 +455,8 @@ RTGL1::VulkanDevice::VulkanDevice( const RgInstanceCreateInfo* info )
         framebuffers, 
         *shaderManager,
         *uniform );
+
+    hybridComposite = std::make_shared< HybridComposite >( device, framebuffers, lightmap, *shaderManager, *uniform );
 
     sharcCache = std::make_shared< SharcCache >(
         device, memAllocator, *shaderManager, *uniform, supportsInt64BufferAtomics );
@@ -502,10 +508,12 @@ RTGL1::VulkanDevice::VulkanDevice( const RgInstanceCreateInfo* info )
 
     shaderManager->Subscribe( denoiser );
     shaderManager->Subscribe( nrdDenoiser );
+    shaderManager->Subscribe( hybridComposite );
     shaderManager->Subscribe( sharcCache );
     shaderManager->Subscribe( imageComposition );
     shaderManager->Subscribe( rasterizer );
     shaderManager->Subscribe( volumetric );
+    shaderManager->Subscribe( lightmap );
     shaderManager->Subscribe( decalManager );
     shaderManager->Subscribe( rtPipeline );
     shaderManager->Subscribe( lightGrid );
@@ -560,6 +568,7 @@ RTGL1::VulkanDevice::~VulkanDevice()
     framebuffers.reset();
     restirBuffers.reset();
     volumetric.reset();
+    lightmap.reset();
     tonemapping.reset();
     imageComposition.reset();
     bloom.reset();
@@ -583,6 +592,7 @@ RTGL1::VulkanDevice::~VulkanDevice()
     effectCrtDecode.reset();
     denoiser.reset();
     nrdDenoiser.reset();
+    hybridComposite.reset();
     sharcCache.reset();
     uniform.reset();
     scene.reset();

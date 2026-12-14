@@ -68,6 +68,7 @@ RTGL1::RayTracingPipeline::RayTracingPipeline( VkDevice                         
                                                const RenderCubemap&               _renderCubemap,
                                                const PortalList&                  _portalList,
                                                const Volumetric&                  _volumetric,
+                                               const Lightmap&                    _lightmap,
                                                const RgInstanceCreateInfo&        _rgInfo )
     : device( _device )
     , physDevice( std::move( _physDevice ) )
@@ -109,6 +110,8 @@ RTGL1::RayTracingPipeline::RayTracingPipeline( VkDevice                         
         _restirBuffers.GetDescSetLayout(),
         // device local buffers for volumetrics
         _volumetric.GetDescSetLayout(),
+        // baked indirect light
+        _lightmap.GetDescSetLayout(),
     };
 
     rtPipelineLayout = CreatePipelineLayout( device, setLayouts );
@@ -129,6 +132,7 @@ RTGL1::RayTracingPipeline::RayTracingPipeline( VkDevice                         
         ShaderStageInfo{ "RInitialReservoirs",  std::nullopt },
         ShaderStageInfo{ "RVolumetric",         std::nullopt },
         ShaderStageInfo{ "RGenSharcUpdate",     SpecConst{ _rgInfo.indirectIlluminationMaxAlbedoLayers, _rgInfo.lightmapTexCoordLayerIndex } },
+        ShaderStageInfo{ "RGenLightmapBake",    SpecConst{ _rgInfo.indirectIlluminationMaxAlbedoLayers, _rgInfo.lightmapTexCoordLayerIndex } },
         ShaderStageInfo{ "RMiss",               std::nullopt },
         ShaderStageInfo{ "RMissShadow",         std::nullopt },
         ShaderStageInfo{ "RClsOpaque",          std::nullopt },
@@ -164,6 +168,7 @@ RTGL1::RayTracingPipeline::RayTracingPipeline( VkDevice                         
     AddRayGenGroup( toIndex( "RInitialReservoirs" ) );  assert( raygenShaderCount - 1 == SBT_INDEX_RAYGEN_INITIAL_RESERVOIRS );
     AddRayGenGroup( toIndex( "RVolumetric" ) );         assert( raygenShaderCount - 1 == SBT_INDEX_RAYGEN_VOLUMETRIC );
     AddRayGenGroup( toIndex( "RGenSharcUpdate" ) );     assert( raygenShaderCount - 1 == SBT_INDEX_RAYGEN_SHARC_UPDATE );
+    AddRayGenGroup( toIndex( "RGenLightmapBake" ) );    assert( raygenShaderCount - 1 == SBT_INDEX_RAYGEN_LIGHTMAP_BAKE );
 
     AddMissGroup( toIndex( "RMiss" ) );                 assert( missShaderCount - 1 == SBT_INDEX_MISS_DEFAULT );
     AddMissGroup( toIndex( "RMissShadow" ) );           assert( missShaderCount - 1 == SBT_INDEX_MISS_SHADOW );
@@ -334,7 +339,8 @@ void RTGL1::RayTracingPipeline::GetEntries( uint32_t                         sbt
             sbtRayGenIndex == SBT_INDEX_RAYGEN_GRADIENTS ||
             sbtRayGenIndex == SBT_INDEX_RAYGEN_INITIAL_RESERVOIRS ||
             sbtRayGenIndex == SBT_INDEX_RAYGEN_VOLUMETRIC ||
-            sbtRayGenIndex == SBT_INDEX_RAYGEN_SHARC_UPDATE );
+            sbtRayGenIndex == SBT_INDEX_RAYGEN_SHARC_UPDATE ||
+            sbtRayGenIndex == SBT_INDEX_RAYGEN_LIGHTMAP_BAKE );
 
     VkDeviceAddress bufferAddress = shaderBindingTable->GetDeviceAddress();
 

@@ -26,6 +26,11 @@
 #include "LiveEditorLogic.h"
 #include "Matrix.h"
 #include "Scene.h"
+#include "Vegetation.h"
+
+#include <set>
+#include <map>
+#include <algorithm>
 #include "Utils.h"
 
 #include "Generated/ShaderCommonC.h"
@@ -870,7 +875,17 @@ void RTGL1::GltfImporter::UploadToScene( VkCommandBuffer           cmd,
                         mainNode->name );
     }
 
-    // meshes
+    // meshes: gather all static primitives first, as they share one lightmap atlas
+    struct PendingPrimitive
+    {
+        cgltf_node*       srcNode;
+        uint32_t          primIndex;
+        RgMeshInfo        dstMesh;
+        LightmapPrimitive geom;
+        std::string       textureName;
+    };
+    std::vector< PendingPrimitive > pending;
+
     for( cgltf_node* srcNode : std::span( mainNode->children, mainNode->children_count ) )
     {
         if( !srcNode || !srcNode->mesh )
@@ -893,9 +908,6 @@ void RTGL1::GltfImporter::UploadToScene( VkCommandBuffer           cmd,
                             mainNode->name,
                             srcNode->name );
         }
-        
-        auto primitiveExtra = json_parser::ReadStringAs< PrimitiveExtraInfo >(
-            Utils::SafeCstr( srcNode->extras.data ) );
 
         // TODO: really bad way to reduce hash64 to 32 bits
         RgMeshInfo dstMesh = {
@@ -922,6 +934,145 @@ void RTGL1::GltfImporter::UploadToScene( VkCommandBuffer           cmd,
                 continue;
             }
 
+            pending.push_back( PendingPrimitive{
+                .srcNode   = srcNode,
+                .primIndex = i,
+                .dstMesh   = dstMesh,
+                .geom =
+                    LightmapPrimitive{
+                        .vertices  = std::move( vertices ),
+                        .indices   = std::move( indices ),
+                        .transform = dstMesh.transform,
+                    },
+            } );
+        }
+    }
+
+    // lightmap UVs for the hybrid renderer's baked indirect light
+    {
+        std::vector< LightmapPrimitive > lm;
+        lm.reserve( pending.size() );
+        for( auto& p : pending )
+        {
+            lm.push_back( std::move( p.geom ) );
+        }
+
+        auto layout = std::make_shared< LightmapLayout >();
+        if( UnwrapLightmap( lm, 2048, gltfPath, *layout ) )
+        {
+            layout->filePath = std::filesystem::path( gltfPath ).replace_extension( ".lightmap" );
+            scene.SetLightmapLayout( std::move( layout ) );
+        }
+
+        for( size_t k = 0; k < pending.size(); k++ )
+        {
+            pending[ k ].geom = std::move( lm[ k ] );
+        }
+    }
+
+    // forest walls that the vegetation band replaces
+    std::vector< std::string >          hiddenWallTextures;
+    std::vector< VegetationForestWall > hiddenWallFaces;
+    VegetationPrimitive                 wallCard{};   // textureName empty: hide instead
+    std::vector< float >                wallCardProfile;
+    {
+        const auto cfgPath = std::filesystem::path( gltfPath ).parent_path().parent_path().parent_path() /
+                             "data" / "vegetation.json";
+        const std::string mapName = std::filesystem::path( gltfPath ).stem().string();
+        if( auto cfg = ReadVegetationConfig( cfgPath ); cfg && ( cfg->forestHideWalls || !cfg->forestWallCard.empty() ) )
+        {
+            bool forest = cfg->forest;
+            for( const auto& m : cfg->maps )
+            {
+                if( m.map == mapName && m.forest )
+                {
+                    forest = *m.forest;
+                }
+            }
+            // only where a forest band replaces them: elsewhere the cards are the horizon
+            const auto seeds =
+                ReadVegetationSeeds( std::filesystem::path( gltfPath ).replace_extension( ".vegetation.json" ) );
+            if( forest && seeds && !seeds->forestWalls.empty() )
+            {
+                for( const std::string& t : cfg->forestWallTextures )
+                {
+                    hiddenWallTextures.push_back( VegetationTextureBaseName( t ) );
+                }
+                hiddenWallFaces = seeds->forestWalls;
+                if( !cfg->forestWallCard.empty() )
+                {
+                    wallCard.meshName    = "rt_veg_wallcard";
+                    wallCard.textureName = "veg/" + cfg->forestWallCard;
+                    wallCard.texturePath = cfgPath.parent_path() / "vegetation" / "textures" / ( cfg->forestWallCard + ".png" );
+                    wallCard.color       = Utils::PackColor( 255, 255, 255, 255 );
+                    wallCardProfile      = cfg->forestWallCardProfile;
+                    // without a silhouette profile: the card itself on the wall faces, alpha-tested,
+                    // mapped as the engine maps it
+                    wallCard.flags       = wallCardProfile.empty() ? RG_MESH_PRIMITIVE_ALPHA_TESTED : 0;
+                }
+            }
+        }
+        scene.SetHiddenTextures( hiddenWallTextures );
+    }
+    auto isWallTexture = [ & ]( const std::string& textureName ) {
+        if( hiddenWallTextures.empty() || textureName.empty() )
+        {
+            return false;
+        }
+        std::string base = VegetationTextureBaseName( textureName );
+        if( !base.empty() && base[ 0 ] == '{' )
+        {
+            base.erase( 0, 1 );
+        }
+        return std::ranges::find( hiddenWallTextures, base ) != hiddenWallTextures.end();
+    };
+    // a triangle that lies on one of the forest-wall faces the band replaces
+    auto onWallFace = [ & ]( const RgFloat3D& c ) -> const VegetationForestWall* {
+        for( const VegetationForestWall& w : hiddenWallFaces )
+        {
+            if( w.p.empty() )
+            {
+                continue;
+            }
+            const float d = ( c.data[ 0 ] - w.p[ 0 ][ 0 ] ) * w.n[ 0 ] + ( c.data[ 1 ] - w.p[ 0 ][ 1 ] ) * w.n[ 1 ];
+            if( std::abs( d ) > 4.0f )
+            {
+                continue;
+            }
+            const float tx = -w.n[ 1 ], ty = w.n[ 0 ];
+            float       smin = 1e30f, smax = -1e30f, zmin = 1e30f, zmax = -1e30f;
+            for( const auto& p : w.p )
+            {
+                const float s = p[ 0 ] * tx + p[ 1 ] * ty;
+                smin          = std::min( smin, s );
+                smax          = std::max( smax, s );
+                zmin          = std::min( zmin, p[ 2 ] );
+                zmax          = std::max( zmax, p[ 2 ] );
+            }
+            const float s = c.data[ 0 ] * tx + c.data[ 1 ] * ty;
+            if( s >= smin - 4 && s <= smax + 4 && c.data[ 2 ] >= zmin - 4 && c.data[ 2 ] <= zmax + 4 )
+            {
+                return &w;
+            }
+        }
+        return nullptr;
+    };
+    uint32_t hiddenWalls = 0;
+
+    for( PendingPrimitive& pend : pending )
+    {
+        cgltf_node*       srcNode = pend.srcNode;
+        const RgMeshInfo& dstMesh = pend.dstMesh;
+        const uint32_t    i       = pend.primIndex;
+
+        auto primitiveExtra = json_parser::ReadStringAs< PrimitiveExtraInfo >(
+            Utils::SafeCstr( srcNode->extras.data ) );
+
+        {
+            const cgltf_primitive& srcPrim = srcNode->mesh->primitives[ i ];
+
+            auto& vertices = pend.geom.vertices;
+            auto& indices  = pend.geom.indices;
 
             RgMeshPrimitiveFlags dstFlags = 0;
 
@@ -947,10 +1098,84 @@ void RTGL1::GltfImporter::UploadToScene( VkCommandBuffer           cmd,
 
             auto matinfo = UploadTextures(
                 cmd, frameIndex, srcPrim.material, textureManager, gltfFolder, gltfPath );
+            pend.textureName = matinfo.pTextureName;
+
+            if( isWallTexture( matinfo.pTextureName ) && !hiddenWallFaces.empty() && !indices.empty() )
+            {
+                const RgTransform& tr  = pend.dstMesh.transform;
+                auto               toW = [ & ]( const RgPrimitiveVertex& v ) {
+                    RgFloat3D r;
+                    for( int k = 0; k < 3; k++ )
+                    {
+                        r.data[ k ] = tr.matrix[ k ][ 0 ] * v.position[ 0 ] + tr.matrix[ k ][ 1 ] * v.position[ 1 ] +
+                                      tr.matrix[ k ][ 2 ] * v.position[ 2 ] + tr.matrix[ k ][ 3 ];
+                    }
+                    return r;
+                };
+                std::vector< uint32_t > kept;
+                kept.reserve( indices.size() );
+                for( size_t t = 0; t + 2 < indices.size(); t += 3 )
+                {
+                    const RgFloat3D a = toW( vertices[ indices[ t ] ] ), b = toW( vertices[ indices[ t + 1 ] ] ),
+                                    c = toW( vertices[ indices[ t + 2 ] ] );
+                    const RgFloat3D m = { ( a.data[ 0 ] + b.data[ 0 ] + c.data[ 0 ] ) / 3,
+                                          ( a.data[ 1 ] + b.data[ 1 ] + c.data[ 1 ] ) / 3,
+                                          ( a.data[ 2 ] + b.data[ 2 ] + c.data[ 2 ] ) / 3 };
+                    if( const VegetationForestWall* w = onWallFace( m ) )
+                    {
+                        hiddenWalls++;
+                        if( !wallCard.textureName.empty() && wallCardProfile.empty() && w->st.size() == 8 )
+                        {
+                            const auto first = uint32_t( wallCard.vertices.size() );
+                            for( const RgFloat3D* p : { &a, &b, &c } )
+                            {
+                                RgPrimitiveVertex v = {};
+                                v.position[ 0 ]     = p->data[ 0 ];
+                                v.position[ 1 ]     = p->data[ 1 ];
+                                v.position[ 2 ]     = p->data[ 2 ];
+                                v.normal[ 0 ]       = -w->n[ 0 ];
+                                v.normal[ 1 ]       = -w->n[ 1 ];
+                                v.tangent[ 0 ]      = -w->n[ 1 ];
+                                v.tangent[ 1 ]      = w->n[ 0 ];
+                                v.tangent[ 3 ]      = 1;
+                                v.texCoord[ 0 ]     = w->st[ 0 ] * p->data[ 0 ] + w->st[ 1 ] * p->data[ 1 ] +
+                                                  w->st[ 2 ] * p->data[ 2 ] + w->st[ 3 ];
+                                v.texCoord[ 1 ] = w->st[ 4 ] * p->data[ 0 ] + w->st[ 5 ] * p->data[ 1 ] +
+                                                  w->st[ 6 ] * p->data[ 2 ] + w->st[ 7 ];
+                                v.color = Utils::PackColor( 255, 255, 255, 255 );
+                                wallCard.vertices.push_back( v );
+                            }
+                            wallCard.indices.insert( wallCard.indices.end(),
+                                                     { first, first + 1, first + 2, first, first + 2, first + 1 } );
+                        }
+                    }
+                    else
+                    {
+                        kept.insert( kept.end(), { indices[ t ], indices[ t + 1 ], indices[ t + 2 ] } );
+                    }
+                }
+                if( kept.empty() )
+                {
+                    continue;
+                }
+                indices = std::move( kept );
+            }
 
             auto primname = std::to_string( i );
 
             RgEditorInfo editorInfo = {};
+            if( pend.geom.lightmapUV.size() == vertices.size() )
+            {
+                // lightmap UVs ride on layer 1 without a texture: the hybrid renderer
+                // samples its baked atlas there (RT shading ignores the lightmap layer)
+                editorInfo.layer1Exists = true;
+                editorInfo.layer1       = {
+                          .pTexCoord    = pend.geom.lightmapUV.data(),
+                          .pTextureName = nullptr,
+                          .blend        = RG_TEXTURE_LAYER_BLEND_TYPE_SHADE,
+                          .color        = rgUtilPackColorByte4D( 255, 255, 255, 255 ),
+                };
+            }
 
             RgMeshPrimitiveInfo dstPrim = {
                 .pPrimitiveNameInMesh = primname.c_str(),
@@ -1041,11 +1266,728 @@ void RTGL1::GltfImporter::UploadToScene( VkCommandBuffer           cmd,
         }
     }
 
+    // the forest walls, rebuilt opaque from the card's silhouette: one quad per texture column
+    // from the wall's bottom up to the tree tops (cheaper to trace than an alpha-tested card,
+    // and it replaces both the engine's card brushes and the scene's plain backing)
+    if( !wallCard.textureName.empty() && !wallCardProfile.empty() && !hiddenWallFaces.empty() )
+    {
+        const auto bins = uint32_t( std::max< size_t >( wallCardProfile.size(), 1 ) );
+        for( const VegetationForestWall& w : hiddenWallFaces )
+        {
+            if( w.p.size() < 3 )
+            {
+                continue;
+            }
+            const float tx = -w.n[ 1 ], ty = w.n[ 0 ];
+            float smin = 1e30f, smax = -1e30f, zmin = 1e30f, zmax = -1e30f, d = 0;
+            for( const auto& p : w.p )
+            {
+                const float s = p[ 0 ] * tx + p[ 1 ] * ty;
+                smin          = std::min( smin, s );
+                smax          = std::max( smax, s );
+                zmin          = std::min( zmin, p[ 2 ] );
+                zmax          = std::max( zmax, p[ 2 ] );
+                d += ( p[ 0 ] * w.n[ 0 ] + p[ 1 ] * w.n[ 1 ] ) / float( w.p.size() );
+            }
+            const float h = zmax - zmin;
+            if( h < 8.0f || smax - smin < 1.0f )
+            {
+                continue;
+            }
+            // the face's own mapping (as the engine draws the card), else one tile per wall height
+            const bool  hasSt = w.st.size() == 8;
+            auto        uvAt  = [ & ]( float x, float y, float z, float& u, float& v ) {
+                if( hasSt )
+                {
+                    u = w.st[ 0 ] * x + w.st[ 1 ] * y + w.st[ 2 ] * z + w.st[ 3 ];
+                    v = w.st[ 4 ] * x + w.st[ 5 ] * y + w.st[ 6 ] * z + w.st[ 7 ];
+                }
+                else
+                {
+                    u = ( x * tx + y * ty ) / h;
+                    v = ( zmax - z ) / h;
+                }
+            };
+            auto vert = [ & ]( float s, float z ) {
+                RgPrimitiveVertex v = {};
+                v.position[ 0 ]     = tx * s + w.n[ 0 ] * d;
+                v.position[ 1 ]     = ty * s + w.n[ 1 ] * d;
+                v.position[ 2 ]     = z;
+                v.normal[ 0 ]       = -w.n[ 0 ];
+                v.normal[ 1 ]       = -w.n[ 1 ];
+                v.tangent[ 0 ]      = tx;
+                v.tangent[ 1 ]      = ty;
+                v.tangent[ 3 ]      = 1;
+                uvAt( v.position[ 0 ], v.position[ 1 ], z, v.texCoord[ 0 ], v.texCoord[ 1 ] );
+                v.color             = Utils::PackColor( 255, 255, 255, 255 );
+                return v;
+            };
+            // texture units per world unit along the wall and down it
+            const float dudS = hasSt ? w.st[ 0 ] * tx + w.st[ 1 ] * ty : 1.0f / h;
+            const float dvdZ = hasSt ? w.st[ 6 ] : -1.0f / h;
+            if( std::abs( dudS ) < 1e-6f )
+            {
+                continue;
+            }
+            // columns of one profile bin each, aligned to the texture
+            const float ds  = 1.0f / ( float( bins ) * std::abs( dudS ) );
+            const float off = [ & ] {
+                float u0, v0;
+                uvAt( tx * smin + w.n[ 0 ] * d, ty * smin + w.n[ 1 ] * d, zmax, u0, v0 );
+                const float f = u0 * float( bins ) - std::floor( u0 * float( bins ) );
+                return dudS > 0 ? f * ds : ( 1.0f - f ) * ds;
+            }();
+            for( float s0 = smin - off; s0 < smax; s0 += ds )
+            {
+                const float a = std::max( s0, smin ), b = std::min( s0 + ds, smax );
+                if( b - a < 0.01f )
+                {
+                    continue;
+                }
+                const float sm = 0.5f * ( a + b );
+                float       u, vTop;
+                uvAt( tx * sm + w.n[ 0 ] * d, ty * sm + w.n[ 1 ] * d, zmax, u, vTop );
+                const auto  bin  = std::min( uint32_t( ( u - std::floor( u ) ) * float( bins ) ), bins - 1 );
+                const float prof = wallCardProfile.empty() ? 0.0f : std::clamp( wallCardProfile[ bin ], 0.0f, 1.0f );
+                // the tile at the wall's top: opaque from 'prof' down; above it the card is empty
+                float       top  = zmax;
+                const float f    = vTop - std::floor( vTop );
+                if( f < prof && dvdZ < -1e-6f )
+                {
+                    top = zmax + ( prof - f ) / dvdZ;
+                }
+                if( top <= zmin + 1.0f )
+                {
+                    continue;
+                }
+                const auto first = uint32_t( wallCard.vertices.size() );
+                wallCard.vertices.push_back( vert( a, zmin ) );
+                wallCard.vertices.push_back( vert( b, zmin ) );
+                wallCard.vertices.push_back( vert( b, top ) );
+                wallCard.vertices.push_back( vert( a, top ) );
+                // both sides
+                wallCard.indices.insert( wallCard.indices.end(),
+                                         { first, first + 1, first + 2, first, first + 2, first + 3,
+                                           first, first + 2, first + 1, first, first + 3, first + 2 } );
+            }
+        }
+    }
+
+    if( hiddenWalls > 0 )
+    {
+        debug::Info( "{}: {} forest wall triangles hidden (vegetation forestHideWalls)", gltfPath, hiddenWalls );
+    }
+
+    // procedural vegetation (rt/data/vegetation.json): grass on ground textures, ...
+    {
+        const auto gltfFile = std::filesystem::path( gltfPath );
+        const auto cfgPath  = gltfFile.parent_path().parent_path().parent_path() / "data" / "vegetation.json";
+        if( auto cfg = ReadVegetationConfig( cfgPath ) )
+        {
+            std::vector< VegetationSource > sources;
+            sources.reserve( pending.size() );
+            for( const PendingPrimitive& p : pending )
+            {
+                if( !p.textureName.empty() )
+                {
+                    sources.push_back( VegetationSource{
+                        .vertices    = &p.geom.vertices,
+                        .indices     = &p.geom.indices,
+                        .transform   = p.dstMesh.transform,
+                        .textureName = p.textureName,
+                    } );
+                }
+            }
+
+            const std::string mapName = gltfFile.stem().string();
+            auto seeds = ReadVegetationSeeds( std::filesystem::path( gltfPath ).replace_extension( ".vegetation.json" ) );
+            auto moverOf = [ & ]( const std::string& model ) -> int {
+                if( seeds && !model.empty() )
+                {
+                    for( size_t m = 0; m < seeds->movers.size(); m++ )
+                    {
+                        if( seeds->movers[ m ].model == model )
+                        {
+                            return int( m );
+                        }
+                    }
+                }
+                return -1;
+            };
+            if( seeds )
+            {
+                for( auto& w : seeds->forestWalls )
+                {
+                    w.mover = moverOf( w.model );
+                }
+            }
+            // forestFrom: grow the band as the earlier map with the same walls does
+            if( seeds )
+            {
+                const VegetationMapSettings* ms = nullptr;
+                for( const auto& m : cfg->maps )
+                {
+                    if( m.map == mapName )
+                    {
+                        ms = &m;
+                    }
+                }
+                if( ms && ms->forestFrom && !ms->forestFrom->empty() )
+                {
+                    const auto refPath = std::filesystem::path( gltfPath ).parent_path().parent_path() / *ms->forestFrom /
+                                         ( *ms->forestFrom + ".vegetation.json" );
+                    if( const auto ref = ReadVegetationSeeds( refPath ) )
+                    {
+                        auto key = []( const VegetationForestWall& w ) {
+                            std::string k;
+                            for( const auto& q : w.p )
+                            {
+                                k += std::to_string( std::lround( q[ 0 ] ) ) + "," + std::to_string( std::lround( q[ 1 ] ) ) + "," +
+                                     std::to_string( std::lround( q[ 2 ] ) ) + ";";
+                            }
+                            return k;
+                        };
+                        std::map< std::string, size_t > mine;
+                        for( size_t i = 0; i < seeds->forestWalls.size(); i++ )
+                        {
+                            mine.emplace( key( seeds->forestWalls[ i ] ), i );
+                        }
+                        std::vector< VegetationForestWall > walls;
+                        std::vector< char >                 used( seeds->forestWalls.size(), 0 );
+                        uint32_t                            matched = 0;
+                        for( const auto& rw : ref->forestWalls )
+                        {
+                            if( auto it = mine.find( key( rw ) ); it != mine.end() && !used[ it->second ] )
+                            {
+                                used[ it->second ] = 1;
+                                walls.push_back( seeds->forestWalls[ it->second ] );
+                                matched++;
+                            }
+                            else
+                            {
+                                walls.push_back( rw );
+                                walls.back().ghost = true;
+                            }
+                        }
+                        for( size_t i = 0; i < seeds->forestWalls.size(); i++ )
+                        {
+                            if( !used[ i ] )
+                            {
+                                walls.push_back( seeds->forestWalls[ i ] );
+                            }
+                        }
+                        debug::Info( "{}: forest band grown as in {}: {} of {} walls shared", mapName, *ms->forestFrom, matched,
+                                     seeds->forestWalls.size() );
+                        seeds->forestWalls = std::move( walls );
+                    }
+                    else
+                    {
+                        debug::Warning( "{}: forestFrom {}: no {}", mapName, *ms->forestFrom, refPath.string() );
+                    }
+                }
+            }
+            scene.SetWindRadius( cfg->grassWindRadius );
+
+            // brush entities the scene export left out: their grass faces from the seeds
+            std::vector< std::vector< RgPrimitiveVertex > > groundVerts;
+            std::vector< std::vector< uint32_t > >          groundInds;
+            std::vector< std::string >                      groundTex;
+            std::vector< int >                              groundMover;
+            if( seeds && !seeds->ground.empty() )
+            {
+                std::set< std::string >              sceneNodes;
+                std::map< std::string, std::string > sceneTextures;   // base name -> material name
+                for( const PendingPrimitive& p : pending )
+                {
+                    if( p.srcNode && p.srcNode->name )
+                    {
+                        sceneNodes.insert( p.srcNode->name );
+                    }
+                    if( !p.textureName.empty() )
+                    {
+                        sceneTextures.emplace( VegetationTextureBaseName( p.textureName ), p.textureName );
+                    }
+                }
+                for( const VegetationGroundFace& f : seeds->ground )
+                {
+                    if( f.p.size() < 3 || sceneNodes.contains( f.model ) )
+                    {
+                        continue;
+                    }
+                    auto& vv = groundVerts.emplace_back();
+                    auto& ii = groundInds.emplace_back();
+                    groundMover.push_back( moverOf( f.model ) );
+                    for( const auto& q : f.p )
+                    {
+                        RgPrimitiveVertex v = {};
+                        v.position[ 0 ] = q[ 0 ];
+                        v.position[ 1 ] = q[ 1 ];
+                        v.position[ 2 ] = q[ 2 ];
+                        v.normal[ 2 ]   = 1;
+                        // planar, like a top-down GoldSrc texture at scale 1 (the blades take
+                        // their tint from the texel under them)
+                        v.texCoord[ 0 ] = q[ 0 ] / 128.0f;
+                        v.texCoord[ 1 ] = -q[ 1 ] / 128.0f;
+                        vv.push_back( v );
+                    }
+                    for( uint32_t k = 1; k + 1 < uint32_t( f.p.size() ); k++ )
+                    {
+                        ii.insert( ii.end(), { 0, k, k + 1 } );
+                    }
+                    // the scene's own material of that texture: the grass takes its tint from it
+                    // (an engine-only name has no material here and the blades come out black)
+                    const auto st = sceneTextures.find( f.texture );
+                    if( st != sceneTextures.end() )
+                    {
+                        groundTex.push_back( st->second );
+                    }
+                    else
+                    {
+                        // a texture only brush entities use has no material here yet and the blades
+                        // would come out white: tint them like the nearest grass ground of the map
+                        std::string fallback;
+                        {
+                            float cx = 0, cy = 0, cz = 0;
+                            for( const auto& q : f.p )
+                            {
+                                cx += q[ 0 ] / float( f.p.size() );
+                                cy += q[ 1 ] / float( f.p.size() );
+                                cz += q[ 2 ] / float( f.p.size() );
+                            }
+                            float bestD = FLT_MAX;
+                            for( const auto& s : sources )
+                            {
+                                const std::string base = VegetationTextureBaseName( s.textureName );
+                                bool              grass = false;
+                                for( const auto& m : cfg->grassMaterials )
+                                {
+                                    if( m.texture == base && m.density > 0.0f )
+                                    {
+                                        grass = true;
+                                        break;
+                                    }
+                                }
+                                if( !grass || !s.vertices || !s.indices )
+                                {
+                                    continue;
+                                }
+                                for( size_t k = 0; k + 2 < s.indices->size(); k += 3 )
+                                {
+                                    float tx = 0, ty = 0, tz = 0;
+                                    for( int j = 0; j < 3; j++ )
+                                    {
+                                        const uint32_t vi = ( *s.indices )[ k + j ];
+                                        if( vi >= s.vertices->size() )
+                                        {
+                                            continue;
+                                        }
+                                        const auto& v = ( *s.vertices )[ vi ].position;
+                                        const auto& m = s.transform.matrix;
+                                        tx += ( m[ 0 ][ 0 ] * v[ 0 ] + m[ 0 ][ 1 ] * v[ 1 ] + m[ 0 ][ 2 ] * v[ 2 ] + m[ 0 ][ 3 ] ) / 3.0f;
+                                        ty += ( m[ 1 ][ 0 ] * v[ 0 ] + m[ 1 ][ 1 ] * v[ 1 ] + m[ 1 ][ 2 ] * v[ 2 ] + m[ 1 ][ 3 ] ) / 3.0f;
+                                        tz += ( m[ 2 ][ 0 ] * v[ 0 ] + m[ 2 ][ 1 ] * v[ 1 ] + m[ 2 ][ 2 ] * v[ 2 ] + m[ 2 ][ 3 ] ) / 3.0f;
+                                    }
+                                    const float d = ( tx - cx ) * ( tx - cx ) + ( ty - cy ) * ( ty - cy ) + 4.0f * ( tz - cz ) * ( tz - cz );
+                                    if( d < bestD )
+                                    {
+                                        bestD    = d;
+                                        fallback = s.textureName;
+                                    }
+                                }
+                            }
+                        }
+                        groundTex.push_back( fallback.empty() ? "#maps/" + f.texture + ".mip" : fallback );
+                        debug::Warning( "{}: brush entity ground texture {} is not in the scene: grass tinted like {}",
+                                        mapName, f.texture, fallback.empty() ? "(none)" : fallback );
+                    }
+                }
+                for( size_t k = 0; k < groundVerts.size(); k++ )
+                {
+                    sources.push_back( VegetationSource{
+                        .vertices    = &groundVerts[ k ],
+                        .indices     = &groundInds[ k ],
+                        .transform   = RgTransform{ { { 1, 0, 0, 0 }, { 0, 1, 0, 0 }, { 0, 0, 1, 0 } } },
+                        .textureName = groundTex[ k ],
+                        .mover       = groundMover[ k ],
+                    } );
+                }
+                if( !groundVerts.empty() )
+                {
+                    debug::Info( "{}: grass on {} brush entity faces", mapName, groundVerts.size() );
+                }
+            }
+            // ground material transitions: the floors' textures from above
+            scene.SetGroundGrid( BuildGroundGrid(
+                sources,
+                [ & ]( const std::string& name ) -> uint32_t {
+                    const uint32_t t = textureManager.GetMaterialTextures( name.c_str() ).indices[ TEXTURE_ALBEDO_ALPHA_INDEX ];
+                    return t == MATERIAL_NO_TEXTURE ? UINT32_MAX : t;
+                },
+                8.0f ) );
+            const auto treesPath = std::filesystem::path( gltfPath ).replace_extension( ".trees.json" );
+            const auto treesFile = ReadTreesFile( treesPath );
+            auto       veg       = GenerateVegetation( *cfg,
+                                               mapName,
+                                               sources,
+                                               seeds ? &*seeds : nullptr,
+                                               RgFloat3D{ 0, 0, 1 },
+                                               cfgPath.parent_path(),
+                                               treesFile ? &*treesFile : nullptr,
+                                               &scene.GetGroundGrid() );
+            if( !wallCard.vertices.empty() )
+            {
+                veg.primitives.push_back( std::move( wallCard ) );
+            }
+            const auto& prims = veg.primitives;
+
+            // model textures: albedo-only materials straight from the converted images
+            std::vector< const VegetationPrimitive* > withTextures;
+            for( const auto& vp : prims )
+            {
+                withTextures.push_back( &vp );
+            }
+            for( const auto& m : veg.models )
+            {
+                for( const auto& vp : m.parts )
+                {
+                    withTextures.push_back( &vp );
+                }
+            }
+            std::set< std::string > createdMaterials;
+            for( const VegetationPrimitive* pvp : withTextures )
+            {
+                const VegetationPrimitive& vp = *pvp;
+                if( vp.texturePath.empty() || !createdMaterials.insert( vp.textureName ).second )
+                {
+                    continue;
+                }
+                std::filesystem::path paths[ TEXTURES_PER_MATERIAL_COUNT ] = { vp.texturePath };
+                SamplerManager::Handle samplers[ TEXTURES_PER_MATERIAL_COUNT ];
+                for( auto& s : samplers )
+                {
+                    s = SamplerManager::Handle(
+                        RG_SAMPLER_FILTER_AUTO, RG_SAMPLER_ADDRESS_MODE_REPEAT, RG_SAMPLER_ADDRESS_MODE_REPEAT );
+                }
+                textureManager.TryCreateImportedMaterial( cmd,
+                                                          frameIndex,
+                                                          vp.textureName,
+                                                          paths,
+                                                          samplers,
+                                                          RG_TEXTURE_SWIZZLING_NULL_ROUGHNESS_METALLIC );
+            }
+
+            // vegetation on moving brush entities: per mover, grass and the rest as instanced
+            // models whose instance follows the entity
+            std::map< int, std::vector< const VegetationPrimitive* > > moverPrims;
+            for( const VegetationPrimitive& vp : prims )
+            {
+                if( vp.mover >= 0 && seeds && vp.mover < int( seeds->movers.size() ) )
+                {
+                    moverPrims[ vp.mover ].push_back( &vp );
+                }
+            }
+            uint32_t moverParts = 0;
+            for( const auto& [ mv, list ] : moverPrims )
+            {
+                const auto&    sm  = seeds->movers[ mv ];
+                const uint32_t tag = 16 + uint32_t( mv );
+                for( int grassPass = 0; grassPass < 2; grassPass++ )
+                {
+                    std::vector< std::vector< uint32_t > > flippedAll;
+                    std::vector< RgMeshPrimitiveInfo >     parts;
+                    for( const VegetationPrimitive* p : list )
+                    {
+                        if( p->grass != ( grassPass == 1 ) )
+                        {
+                            continue;
+                        }
+                        // instances face the other way than the static scene geometry
+                        auto& fl = flippedAll.emplace_back( p->indices.size() );
+                        for( size_t t = 0; t + 2 < p->indices.size(); t += 3 )
+                        {
+                            fl[ t ]     = p->indices[ t ];
+                            fl[ t + 1 ] = p->indices[ t + 2 ];
+                            fl[ t + 2 ] = p->indices[ t + 1 ];
+                        }
+                    }
+                    size_t fi = 0;
+                    for( const VegetationPrimitive* p : list )
+                    {
+                        if( p->grass != ( grassPass == 1 ) )
+                        {
+                            continue;
+                        }
+                        const auto& fl = flippedAll[ fi++ ];
+                        parts.push_back( RgMeshPrimitiveInfo{
+                            .pPrimitiveNameInMesh = p->meshName.c_str(),
+                            .primitiveIndexInMesh = uint32_t( parts.size() ),
+                            .flags        = RgMeshPrimitiveFlags( RG_MESH_PRIMITIVE_DONT_GENERATE_NORMALS | RG_MESH_PRIMITIVE_FOLIAGE | p->flags ),
+                            .pVertices    = p->vertices.data(),
+                            .vertexCount  = uint32_t( p->vertices.size() ),
+                            .pIndices     = fl.data(),
+                            .indexCount   = uint32_t( fl.size() ),
+                            .pTextureName = p->textureName.empty() ? nullptr : p->textureName.c_str(),
+                            .textureFrame = 0,
+                            .color        = p->color,
+                            .emissive     = 0.0f,
+                            .pEditorInfo  = nullptr,
+                        } );
+                    }
+                    if( parts.empty() )
+                    {
+                        continue;
+                    }
+                    if( auto id = scene.UploadInstancedModel( parts, textureManager, false, grassPass == 1 ) )
+                    {
+                        if( scene.AddModelInstance( *id, RgTransform{ { { 1, 0, 0, 0 }, { 0, 1, 0, 0 }, { 0, 0, 1, 0 } } }, tag ) )
+                        {
+                            moverParts += uint32_t( parts.size() );
+                        }
+                    }
+                }
+                const uint32_t brushModel = uint32_t( std::strtoul( sm.model.c_str() + ( sm.model.starts_with( "*" ) ? 1 : 0 ), nullptr, 10 ) );
+                scene.AddMover( Scene::Mover{ .brushModel = brushModel, .restOrigin = sm.origin, .tag = tag } );
+            }
+            if( !moverPrims.empty() )
+            {
+                debug::Info( "{}: vegetation on {} moving brush entities ({} parts)", mapName, moverPrims.size(), moverParts );
+            }
+
+            for( const VegetationPrimitive& vp : prims )
+            {
+                if( vp.mover >= 0 )
+                {
+                    continue;
+                }
+                if( vp.wind )
+                {
+                    // grass: its own updatable BLAS, placed once. Instances face the other way
+                    // than the static scene geometry (see mdl2veg's trunk flip): reverse the winding
+                    std::vector< uint32_t > flipped( vp.indices.size() );
+                    for( size_t t = 0; t + 2 < vp.indices.size(); t += 3 )
+                    {
+                        flipped[ t ]     = vp.indices[ t ];
+                        flipped[ t + 1 ] = vp.indices[ t + 2 ];
+                        flipped[ t + 2 ] = vp.indices[ t + 1 ];
+                    }
+                    const RgMeshPrimitiveInfo part = {
+                        .pPrimitiveNameInMesh = vp.meshName.c_str(),
+                        .primitiveIndexInMesh = 0,
+                        .flags = RgMeshPrimitiveFlags( RG_MESH_PRIMITIVE_DONT_GENERATE_NORMALS | RG_MESH_PRIMITIVE_FOLIAGE | vp.flags ),
+                        .pVertices    = vp.vertices.data(),
+                        .vertexCount  = uint32_t( vp.vertices.size() ),
+                        .pIndices     = flipped.data(),
+                        .indexCount   = uint32_t( flipped.size() ),
+                        .pTextureName = vp.textureName.empty() ? nullptr : vp.textureName.c_str(),
+                        .textureFrame = 0,
+                        .color        = vp.color,
+                        .emissive     = 0.0f,
+                        .pEditorInfo  = nullptr,
+                    };
+                    if( auto id = scene.UploadInstancedModel( std::span( &part, 1 ), textureManager, true ) )
+                    {
+                        if( scene.AddModelInstance( *id, RgTransform{ { { 1, 0, 0, 0 }, { 0, 1, 0, 0 }, { 0, 0, 1, 0 } } } ) )
+                        {
+                            continue;
+                        }
+                    }
+                    // fall through: static, still
+                }
+                const RgMeshInfo mesh = {
+                    .uniqueObjectID = uint32_t( std::hash< std::string >{}( vp.meshName ) % UINT32_MAX ),
+                    .pMeshName      = vp.meshName.c_str(),
+                    .transform      = RgTransform{ { { 1, 0, 0, 0 }, { 0, 1, 0, 0 }, { 0, 0, 1, 0 } } },
+                    .isExportable   = false,
+                };
+                const RgMeshPrimitiveInfo prim = {
+                    .pPrimitiveNameInMesh = "0",
+                    .primitiveIndexInMesh = 0,
+                    .flags                = RgMeshPrimitiveFlags( RG_MESH_PRIMITIVE_DONT_GENERATE_NORMALS | RG_MESH_PRIMITIVE_FOLIAGE | vp.flags ),
+                    .pVertices            = vp.vertices.data(),
+                    .vertexCount          = uint32_t( vp.vertices.size() ),
+                    .pIndices             = vp.indices.data(),
+                    .indexCount           = uint32_t( vp.indices.size() ),
+                    .pTextureName         = vp.textureName.empty() ? nullptr : vp.textureName.c_str(),
+                    .textureFrame         = 0,
+                    .color                = vp.color,
+                    .emissive             = 0.0f,
+                    .pEditorInfo          = nullptr,
+                };
+                scene.UploadPrimitive( frameIndex, mesh, prim, textureManager, true );
+            }
+
+            // instanced models: geometry once, a TLAS instance per placement
+            std::vector< std::optional< uint32_t > > modelIds;
+            for( const VegetationModelMesh& m : veg.models )
+            {
+                std::vector< RgMeshPrimitiveInfo > parts;
+                for( const VegetationPrimitive& vp : m.parts )
+                {
+                    parts.push_back( RgMeshPrimitiveInfo{
+                        .pPrimitiveNameInMesh = vp.meshName.c_str(),
+                        .primitiveIndexInMesh = uint32_t( parts.size() ),
+                        .flags = RgMeshPrimitiveFlags( RG_MESH_PRIMITIVE_DONT_GENERATE_NORMALS | RG_MESH_PRIMITIVE_FOLIAGE | vp.flags ),
+                        .pVertices    = vp.vertices.data(),
+                        .vertexCount  = uint32_t( vp.vertices.size() ),
+                        .pIndices     = vp.indices.data(),
+                        .indexCount   = uint32_t( vp.indices.size() ),
+                        .pTextureName = vp.textureName.empty() ? nullptr : vp.textureName.c_str(),
+                        .textureFrame = 0,
+                        .color        = vp.color,
+                        .emissive     = 0.0f,
+                        .pEditorInfo  = nullptr,
+                    } );
+                }
+                modelIds.push_back( scene.UploadInstancedModel( parts, textureManager ) );
+            }
+            uint32_t failedInstances = 0;
+            for( const VegetationModelInstance& inst : veg.instances )
+            {
+                const auto& id = modelIds[ inst.model ];
+                if( !id || !scene.AddModelInstance( *id, inst.transform, inst.tree ? 1 : 0 ) )
+                {
+                    failedInstances++;
+                }
+            }
+            {
+                // the live editor's Trees tab: catalog with the scene's model ids
+                Scene::TreeEditData ted{ .file        = treesPath,
+                                         .trees       = veg.treePlacements,
+                                         .fromFile    = veg.treesFromFile,
+                                         .bandTrees   = veg.bandTrees,
+                                         .forestErase = treesFile ? treesFile->forestErase : std::vector< std::array< float, 3 > >{},
+                                         .bandErased  = veg.bandErased };
+                for( VegetationTreeModel m : veg.treeModels )
+                {
+                    if( m.model < modelIds.size() && modelIds[ m.model ] )
+                    {
+                        m.model = *modelIds[ m.model ];
+                        ted.catalog.push_back( std::move( m ) );
+                    }
+                }
+                scene.SetTreeEditData( std::move( ted ) );
+            }
+            if( failedInstances > 0 )
+            {
+                debug::Warning( "{}: {} vegetation model instances couldn't be added", gltfPath, failedInstances );
+            }
+        }
+    }
+
     bool     foundLight = false;
     bool     directionalSeen = false;
     uint64_t counter    = 0;
 
     bool editorOwnsLights = false;
+    // Fill ("ambient") lights: placed in the air to brighten a map, not lamps. A light that
+    // doesn't say (ambient == 0) is one if no scene geometry is within this distance of it.
+    constexpr float fillLightDistance = 40.0f;
+    std::vector< std::array< float, 9 > > worldTris;
+    auto resolveAmbient = [ & ]( RgLightExtraInfo e, const RgFloat3D& pos ) -> RgLightExtraInfo {
+        if( e.ambient != 0 )
+        {
+            e.exists = true;
+            return e;
+        }
+        if( worldTris.empty() )
+        {
+            for( const PendingPrimitive& pp : pending )
+            {
+                const auto& m  = pp.dstMesh.transform.matrix;
+                auto        xf = [ & ]( const float* v, float* o ) {
+                    for( int r = 0; r < 3; r++ )
+                    {
+                        o[ r ] = m[ r ][ 0 ] * v[ 0 ] + m[ r ][ 1 ] * v[ 1 ] + m[ r ][ 2 ] * v[ 2 ] + m[ r ][ 3 ];
+                    }
+                };
+                const auto& vs = pp.geom.vertices;
+                const auto& is = pp.geom.indices;
+                for( size_t i = 0; i + 2 < is.size(); i += 3 )
+                {
+                    std::array< float, 9 > t{};
+                    for( int k = 0; k < 3; k++ )
+                    {
+                        if( is[ i + k ] >= vs.size() )
+                        {
+                            goto skip;
+                        }
+                        xf( vs[ is[ i + k ] ].position, &t[ k * 3 ] );
+                    }
+                    worldTris.push_back( t );
+                skip:;
+                }
+            }
+        }
+        const float lim2 = fillLightDistance * fillLightDistance;
+        const float P[ 3 ] = { pos.data[ 0 ], pos.data[ 1 ], pos.data[ 2 ] };
+        for( const auto& t : worldTris )
+        {
+            // cheap reject on the triangle's bounds
+            float d2 = 0;
+            for( int k = 0; k < 3; k++ )
+            {
+                const float lo = std::min( { t[ k ], t[ 3 + k ], t[ 6 + k ] } );
+                const float hi = std::max( { t[ k ], t[ 3 + k ], t[ 6 + k ] } );
+                const float d  = P[ k ] < lo ? lo - P[ k ] : P[ k ] > hi ? P[ k ] - hi : 0.0f;
+                d2 += d * d;
+            }
+            if( d2 > lim2 )
+            {
+                continue;
+            }
+            // closest point on the triangle (Ericson, Real-Time Collision Detection 5.1.5)
+            auto sub3 = []( const float* a, const float* b, float* o ) {
+                o[ 0 ] = a[ 0 ] - b[ 0 ]; o[ 1 ] = a[ 1 ] - b[ 1 ]; o[ 2 ] = a[ 2 ] - b[ 2 ];
+            };
+            auto dot3 = []( const float* a, const float* b ) { return a[ 0 ] * b[ 0 ] + a[ 1 ] * b[ 1 ] + a[ 2 ] * b[ 2 ]; };
+            const float *A = &t[ 0 ], *B = &t[ 3 ], *C = &t[ 6 ];
+            float ab[ 3 ], ac[ 3 ], ap[ 3 ], bp[ 3 ], cp[ 3 ], q[ 3 ];
+            sub3( B, A, ab ); sub3( C, A, ac ); sub3( P, A, ap );
+            const float d1 = dot3( ab, ap ), d2b = dot3( ac, ap );
+            sub3( P, B, bp );
+            const float d3 = dot3( ab, bp ), d4 = dot3( ac, bp );
+            sub3( P, C, cp );
+            const float d5 = dot3( ab, cp ), d6 = dot3( ac, cp );
+            const float va = d3 * d6 - d5 * d4, vb = d5 * d2b - d1 * d6, vc = d1 * d4 - d3 * d2b;
+            if( d1 <= 0 && d2b <= 0 ) { q[ 0 ] = A[ 0 ]; q[ 1 ] = A[ 1 ]; q[ 2 ] = A[ 2 ]; }
+            else if( d3 >= 0 && d4 <= d3 ) { q[ 0 ] = B[ 0 ]; q[ 1 ] = B[ 1 ]; q[ 2 ] = B[ 2 ]; }
+            else if( d6 >= 0 && d5 <= d6 ) { q[ 0 ] = C[ 0 ]; q[ 1 ] = C[ 1 ]; q[ 2 ] = C[ 2 ]; }
+            else if( vc <= 0 && d1 >= 0 && d3 <= 0 )
+            {
+                const float v = d1 / ( d1 - d3 );
+                for( int k = 0; k < 3; k++ ) q[ k ] = A[ k ] + ab[ k ] * v;
+            }
+            else if( vb <= 0 && d2b >= 0 && d6 <= 0 )
+            {
+                const float w = d2b / ( d2b - d6 );
+                for( int k = 0; k < 3; k++ ) q[ k ] = A[ k ] + ac[ k ] * w;
+            }
+            else if( va <= 0 && ( d4 - d3 ) >= 0 && ( d5 - d6 ) >= 0 )
+            {
+                const float w = ( d4 - d3 ) / ( ( d4 - d3 ) + ( d5 - d6 ) );
+                for( int k = 0; k < 3; k++ ) q[ k ] = B[ k ] + ( C[ k ] - B[ k ] ) * w;
+            }
+            else
+            {
+                const float den = 1.0f / ( va + vb + vc ), v = vb * den, w = vc * den;
+                for( int k = 0; k < 3; k++ ) q[ k ] = A[ k ] + ab[ k ] * v + ac[ k ] * w;
+            }
+            float pq[ 3 ];
+            sub3( P, q, pq );
+            if( dot3( pq, pq ) <= lim2 )
+            {
+                e.exists  = true;
+                e.ambient = -1;
+                return e;
+            }
+        }
+        e.exists  = true;
+        e.ambient = 1;
+        debug::Info( "{}: light at ({:.0f} {:.0f} {:.0f}) floats away from geometry: a fill light",
+                     gltfPath, P[ 0 ], P[ 1 ], P[ 2 ] );
+        return e;
+    };
+
     if( auto editor = json_parser::ReadEditorGltf( gltfPath );
         editor && editor->rt_suppress_original_lights )
     {
@@ -1068,6 +2010,7 @@ void RTGL1::GltfImporter::UploadToScene( VkCommandBuffer           cmd,
                 .exists = true,
                 .lightstyle = std::clamp( light.lightstyle, 0, 63 ),
                 .isVolumetric = light.isVolumetric,
+                .ambient = light.ambient,
             };
             const auto color = Utils::PackColor( light.color[ 0 ],
                                                  light.color[ 1 ],
@@ -1105,7 +2048,7 @@ void RTGL1::GltfImporter::UploadToScene( VkCommandBuffer           cmd,
                 RgSpotLightUploadInfo info = {
                     .uniqueID = uniqueId,
                     .isExportable = true,
-                    .extra = extra,
+                    .extra = resolveAmbient( extra, position ),
                     .color = color,
                     .intensity = std::max( light.intensity, 0.0f ),
                     .position = position,
@@ -1123,7 +2066,7 @@ void RTGL1::GltfImporter::UploadToScene( VkCommandBuffer           cmd,
                 RgSphericalLightUploadInfo info = {
                     .uniqueID = uniqueId,
                     .isExportable = true,
-                    .extra = extra,
+                    .extra = resolveAmbient( extra, position ),
                     .color = color,
                     .intensity = std::max( light.intensity, 0.0f ),
                     .position = position,
@@ -1211,7 +2154,7 @@ void RTGL1::GltfImporter::UploadToScene( VkCommandBuffer           cmd,
                 RgSphericalLightUploadInfo info = {
                     .uniqueID     = uniqueId,
                     .isExportable = true,
-                    .extra        = makeExtras( srcNode->light->extras.data ),
+                    .extra        = resolveAmbient( makeExtras( srcNode->light->extras.data ), position ),
                     .color        = packedColor,
                     .intensity =
                         candelaToLuminousFlux( srcNode->light->intensity ), // from lm/sr to lm
@@ -1226,7 +2169,7 @@ void RTGL1::GltfImporter::UploadToScene( VkCommandBuffer           cmd,
                 RgSpotLightUploadInfo info = {
                     .uniqueID     = uniqueId,
                     .isExportable = true,
-                    .extra        = makeExtras( srcNode->light->extras.data ),
+                    .extra        = resolveAmbient( makeExtras( srcNode->light->extras.data ), position ),
                     .color        = packedColor,
                     .intensity =
                         candelaToLuminousFlux( srcNode->light->intensity ), // from lm/sr to lm

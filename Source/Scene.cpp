@@ -18,7 +18,10 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
+#include "Benchmark.h"
 #include "Scene.h"
+#include "Vegetation.h"
+#include <algorithm>
 
 #include "CmdLabel.h"
 #include "GeomInfoManager.h"
@@ -83,11 +86,63 @@ void RTGL1::Scene::SubmitForFrame( VkCommandBuffer                         cmd,
 {
     // always submit dynamic geometry on the frame ending
     asManager->SubmitDynamicGeometry( makingDynamic, cmd, frameIndex );
+    if( g_benchmark )
+    {
+        g_benchmark->WriteMark( cmd, frameIndex, Benchmark::MARK_SCENE_DYN );
+    }
+
+    // grass wind: move the blade tips, refit their BLAS (once more at strength 0, to rest)
+    if( !asManager->GetWindRanges().empty() && ( wind.strength > 0 || windWasActive ) &&
+        asManager->SelectWindRanges( uniform->GetData()->cameraPosition, windRadius ) )
+    {
+        vertPreproc->AnimateWind( cmd,
+                                  frameIndex,
+                                  *uniform,
+                                  *asManager,
+                                  wind.time,
+                                  wind.strength,
+                                  wind.speed,
+                                  wind.directionDeg,
+                                  wind.gust );
+        asManager->RefitWindBLAS( cmd );
+        windWasActive = wind.strength > 0;
+    }
+    if( g_benchmark )
+    {
+        g_benchmark->WriteMark( cmd, frameIndex, Benchmark::MARK_SCENE_WIND );
+    }
 
 
     // copy geom and tri infos to device-local
     geomInfoMgr->CopyFromStaging( cmd, frameIndex );
 
+
+    // editor-placed trees
+    asManager->ApplyPendingTaggedInstances();
+
+    // vegetation on moving brush entities: entity transform * (world at rest -> its model space)
+    for( Mover& m : movers )
+    {
+        for( const auto& [ model, e ] : moverPending )
+        {
+            if( model != m.brushModel )
+            {
+                continue;
+            }
+            RgTransform t = e;
+            for( int r = 0; r < 3; r++ )
+            {
+                t.matrix[ r ][ 3 ] -= e.matrix[ r ][ 0 ] * m.restOrigin[ 0 ] + e.matrix[ r ][ 1 ] * m.restOrigin[ 1 ] +
+                                      e.matrix[ r ][ 2 ] * m.restOrigin[ 2 ];
+            }
+            asManager->SetTaggedTransform( m.tag, t );
+            if( !m.logged )
+            {
+                m.logged = true;
+                debug::Info( "Vegetation follows moving brush entity *{}", m.brushModel );
+            }
+        }
+    }
 
     // prepare tlas infos, and fill uniform with info about that tlas
     const auto [ prepare, push ] = asManager->PrepareForBuildingTLAS( frameIndex,
@@ -188,6 +243,69 @@ RTGL1::UploadResult RTGL1::Scene::UploadLight( uint32_t               frameIndex
 
     return isStatic ? ( isExportable ? UploadResult::ExportableStatic : UploadResult::Static )
                     : ( isExportable ? UploadResult::ExportableDynamic : UploadResult::Dynamic );
+}
+
+std::optional< uint32_t > RTGL1::Scene::UploadInstancedModel( std::span< const RgMeshPrimitiveInfo > parts,
+                                                             const TextureManager& textureManager,
+                                                             bool                  windAnimated,
+                                                             bool                  grass )
+{
+    if( !makingStatic )
+    {
+        assert( 0 );
+        return std::nullopt;
+    }
+    return asManager->AddInstancedModel( parts, textureManager, windAnimated, grass );
+}
+
+void RTGL1::Scene::SetMoverTransforms( std::span< const std::pair< uint32_t, RgTransform > > entityTransforms )
+{
+    moverPending.assign( entityTransforms.begin(), entityTransforms.end() );
+}
+
+bool RTGL1::Scene::AddModelInstance( uint32_t model, const RgTransform& transform, uint32_t tag )
+{
+    if( !makingStatic )
+    {
+        assert( 0 );
+        return false;
+    }
+    return asManager->AddModelInstance( model, transform, tag );
+}
+
+const RTGL1::VegetationTreeModel* RTGL1::Scene::FindTreeModel( std::string_view name ) const
+{
+    for( const auto& m : treeEdit.catalog )
+    {
+        if( m.name == name )
+        {
+            return &m;
+        }
+    }
+    return nullptr;
+}
+
+void RTGL1::Scene::ApplyTreeEdits( const TreePlacement* preview )
+{
+    std::vector< std::pair< uint32_t, RgTransform > > list;
+    for( const TreePlacement& t : treeEdit.trees )
+    {
+        if( const auto* m = FindTreeModel( t.model ) )
+        {
+            list.emplace_back( m->model, TreePlacementTransform( *m, t ) );
+        }
+    }
+    asManager->ReplaceTaggedInstances( 1, list );
+
+    std::vector< std::pair< uint32_t, RgTransform > > pv;
+    if( preview )
+    {
+        if( const auto* m = FindTreeModel( preview->model ) )
+        {
+            pv.emplace_back( m->model, TreePlacementTransform( *m, *preview ) );
+        }
+    }
+    asManager->ReplaceTaggedInstances( 2, pv );
 }
 
 void RTGL1::Scene::SubmitStaticLights( uint32_t          frameIndex,
@@ -302,6 +420,12 @@ bool RTGL1::Scene::InsertLightInfo( bool isStatic, const GenericLightPtr& light 
     }
 }
 
+void RTGL1::Scene::SetLightmapLayout( std::shared_ptr< LightmapLayout > layout )
+{
+    lightmapLayout = std::move( layout );
+    lightmapGeneration++;
+}
+
 void RTGL1::Scene::NewScene( VkCommandBuffer           cmd,
                              uint32_t                  frameIndex,
                              const GltfImporter&       staticScene,
@@ -309,10 +433,15 @@ void RTGL1::Scene::NewScene( VkCommandBuffer           cmd,
                              const TextureMetaManager& textureMeta )
 {
     staticUniqueIDs.clear();
+    movers.clear();
     staticMeshNames.clear();
     staticLights.clear();
     staticPickPrimitives.clear();
     editorLights.reset();
+    treeEdit = {};
+    SetGroundGrid( {} );
+    SetLightmapLayout( nullptr );
+    hiddenTextures.clear();
 
     textureManager.FreeAllImportedMaterials( frameIndex );
 
@@ -599,4 +728,19 @@ std::filesystem::path RTGL1::SceneImportExport::MakeGltfPath( std::string_view m
 void RTGL1::SceneImportExport::RequestExport()
 {
     exportRequested = true;
+}
+
+bool RTGL1::Scene::IsHiddenTexture( const char* textureName ) const
+{
+    if( hiddenTextures.empty() || Utils::IsCstrEmpty( textureName ) )
+    {
+        return false;
+    }
+    std::string base = VegetationTextureBaseName( textureName );
+    if( base.empty() || base[ 0 ] != '{' )
+    {
+        return false;
+    }
+    base.erase( 0, 1 );
+    return std::ranges::find( hiddenTextures, base ) != hiddenTextures.end();
 }

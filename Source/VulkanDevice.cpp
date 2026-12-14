@@ -19,6 +19,7 @@
 // SOFTWARE.
 
 #include "VulkanDevice.h"
+#include <set>
 
 #include "HaltonSequence.h"
 #include "Matrix.h"
@@ -257,9 +258,17 @@ void RTGL1::VulkanDevice::FillUniform( RTGL1::ShGlobalUniform* gu,
 
     {
         gu->lightCount     = lightManager->GetLightCount();
+        benchmark->lightCount = gu->lightCount;
         gu->lightCountPrev = lightManager->GetLightCountPrev();
 
         gu->directionalLightExists = lightManager->DoesDirectionalLightExist();
+        {
+            const RgFloat3D d  = lightManager->GetDirectionalLightDirection();
+            gu->shaftSunExists = gu->directionalLightExists;
+            gu->shaftSunDirX   = d.data[ 0 ];
+            gu->shaftSunDirY   = d.data[ 1 ];
+            gu->shaftSunDirZ   = d.data[ 2 ];
+        }
     }
 
     {
@@ -273,6 +282,77 @@ void RTGL1::VulkanDevice::FillUniform( RTGL1::ShGlobalUniform* gu,
 
         RG_SET_VEC3_A( gu->skyColorDefault, params.skyColorDefault.data );
         gu->skyColorMultiplier = std::max( 0.0f, params.skyColorMultiplier );
+
+        // procedural sky: the preset for the map's sky name (the file is re-read when it changes)
+        memset( gu->skyProc, 0, sizeof( gu->skyProc ) );
+        SkyRuntime& sr = *skyRuntime;
+        sr.activePreset = -1;
+        sr.activeSky    = params.pSkyName ? params.pSkyName : "";
+        if( params.proceduralSky && params.pSkyName && params.pSkyName[ 0 ] )
+        {
+            const auto path = ovrdFolder / DATABASE_FOLDER / "skies.json";
+            sr.path         = path;
+            std::error_code ec;
+            const auto      mtime = std::filesystem::last_write_time( path, ec );
+            // re-read on change, unless the editor holds unsaved edits
+            if( !ec && ( !sr.loaded || ( mtime != sr.time && !sr.dirty ) ) )
+            {
+                sr.file   = ReadSkiesFile( path );
+                sr.time   = mtime;
+                sr.loaded = true;
+            }
+            const SkyPreset* preset = nullptr;
+            auto&            skies  = sr.file;
+            if( skies )
+            {
+                auto lower = []( std::string s ) {
+                    for( char& c : s )
+                    {
+                        c = char( std::tolower( uint8_t( c ) ) );
+                    }
+                    return s;
+                };
+                const std::string want = lower( params.pSkyName );
+                for( const auto& p : skies->presets )
+                {
+                    for( const auto& s : p.skies )
+                    {
+                        if( lower( s ) == want )
+                        {
+                            preset          = &p;
+                            sr.activePreset = int( &p - skies->presets.data() );
+                        }
+                    }
+                }
+            }
+            if( preset )
+            {
+                const SkyPreset& p = *preset;
+                auto set = [ & ]( int i, const std::array< float, 3 >& v, float w ) {
+                    gu->skyProc[ i * 4 + 0 ] = v[ 0 ];
+                    gu->skyProc[ i * 4 + 1 ] = v[ 1 ];
+                    gu->skyProc[ i * 4 + 2 ] = v[ 2 ];
+                    gu->skyProc[ i * 4 + 3 ] = w;
+                };
+                set( 0, p.zenith, 1.0f );
+                set( 1, p.horizon, p.glowStrength );
+                set( 2, p.glow, p.glowWidth );
+                set( 3, p.bodyColor, p.bodySize );
+                set( 4, p.bodyDir, p.bodyIntensity );
+                set( 5, p.moon2Dir, p.moon2Size );
+                set( 6, p.cloudColor, std::clamp( p.clouds, 0.0f, 1.0f ) );
+                set( 7, p.cloudLit, p.cloudScale );
+                set( 8, p.silhouetteColor, p.silhouette == "none" ? 0.0f : p.silhouetteHeight );
+                set( 9, p.waterTint, p.water ? 1.0f : 0.0f );
+                set( 10, { p.moon ? 1.0f : 0.0f, p.cloudSpeed, p.stars }, p.silhouette == "forest" ? 1.0f : 0.0f );
+                set( 11, { p.moon2Intensity, p.horizonSharpness, p.cloudLitPower }, p.cloudBrightness );
+                set( 12, { p.brightness, p.starDensity, p.starSize }, p.starTwinkle );
+                set( 13, p.moon2Color, p.bodyHalo );
+                set( 14, { p.cloudSoftness, p.cloudOpacity, p.cloudAltitude }, p.cloudWind );
+                set( 15, { p.cloudStretch, p.waterRipple, p.waterReflect }, p.forestDensity );
+                set( 16, { p.fogHorizon, p.fogZenith, p.fogFade }, 0.0f );
+            }
+        }
         gu->skyColorSaturation = std::max( 0.0f, params.skyColorSaturation );
 
         switch( params.skyType )
@@ -346,6 +426,46 @@ void RTGL1::VulkanDevice::FillUniform( RTGL1::ShGlobalUniform* gu,
         gu->gradientMultIndirect =
             std::clamp( params.indirectDiffuseSensitivityToChange, 0.0f, 1.0f );
         gu->gradientMultSpecular = std::clamp( params.specularSensitivityToChange, 0.0f, 1.0f );
+
+        gu->hybridEnable            = !!params.hybridEnable;
+        gu->hybridMaxShadowedLights = std::min< uint32_t >( params.hybridMaxShadowedLights,
+                                                            HYBRID_MAX_SHADOWED_LIGHTS );
+        gu->hybridIndirectSource    = params.hybridIndirectSource;
+        gu->hybridAoRays            = std::min< uint32_t >( params.hybridAoRays, 16 );
+        gu->hybridAmbientR          = std::max( params.hybridAmbientColor.data[ 0 ], 0.0f );
+        gu->hybridAmbientG          = std::max( params.hybridAmbientColor.data[ 1 ], 0.0f );
+        gu->hybridAmbientB          = std::max( params.hybridAmbientColor.data[ 2 ], 0.0f );
+        gu->hybridLightmapScale     = std::max( params.hybridLightmapScale, 0.0f );
+        gu->hybridUnshadowedFill    = std::clamp( params.hybridUnshadowedFill, 0.0f, 1.0f );
+        gu->hybridSpecularAmbient   = std::max( params.hybridSpecularAmbient, 0.0f );
+        gu->hybridShadowSamples     = std::clamp< uint32_t >( params.hybridShadowSamples, 1, 4 );
+        gu->hybridLightSize         = std::max( params.hybridLightSize, 0.0f );
+        gu->hybridTemporalFrames    = std::min< uint32_t >( params.hybridTemporalFrames, 32 );
+        gu->hybridLightMinShare     = std::clamp( params.hybridLightMinShare, 0.0f, 0.5f );
+        gu->hybridQuarterRays       = !!params.hybridQuarterRays;
+        {
+            const auto& il        = AccessParams< RgDrawFrameIlluminationParams >( drawInfo );
+            gu->grassTranslucency = std::clamp( il.grassTranslucency, 0.0f, 4.0f );
+            gu->grassActorCount   = std::min< uint32_t >( il.grassActorCount, 8 );
+            gu->grassPush         = std::clamp( il.grassPush, 0.0f, 1.0f );
+            for( uint32_t a = 0; a < gu->grassActorCount; a++ )
+            {
+                for( int c = 0; c < 4; c++ )
+                {
+                    gu->grassActors[ a * 4 + c ] = il.grassActors[ a ][ c ];
+                }
+            }
+            gu->treeShadowOpacity = std::clamp( il.treeShadowOpacity, 0.0f, 1.0f );
+            gu->treeShadowSpread  = std::clamp( il.treeShadowSoftness, 0.0f, 2.0f );
+            gu->treeSwayAngle     = treeSway.angle;
+            gu->treeSwayTime      = treeSway.time;
+            gu->treeSwayTimePrev  = treeSwayPrevTime;
+            gu->treeSwayDirX      = treeSway.dirX;
+            gu->treeSwayDirY      = treeSway.dirY;
+            gu->treeSwaySpeed     = treeSway.speed;
+        }
+
+        lightmap->FillUniform( *gu );
     }
 
     {
@@ -353,6 +473,13 @@ void RTGL1::VulkanDevice::FillUniform( RTGL1::ShGlobalUniform* gu,
 
         gu->bloomThreshold          = std::max( params.inputThreshold, 0.0f );
         gu->bloomIntensity          = std::max( params.bloomIntensity, 0.0f );
+        gu->shaftIntensity          = std::max( params.lightShaftsIntensity, 0.0f );
+        gu->shaftLength             = std::clamp( params.lightShaftsLength, 0.0f, 2.0f );
+        gu->shaftThreshold          = std::max( params.inputThreshold, 0.0f );
+        gu->skyFxClouds             = std::clamp( params.skyClouds, 0.0f, 1.0f );
+        gu->skyFxCloudSpeed         = params.skyCloudSpeed;
+        gu->skyFxStars              = std::max( params.skyStars, 0.0f );
+        gu->skyFxGlow               = std::max( params.skyGlow, 0.0f );
         gu->bloomEmissionMultiplier = std::max( params.bloomEmissionMultiplier, 0.0f );
         gu->lensDirtIntensity       = std::max( params.lensDirtIntensity, 0.0f );
     }
@@ -389,6 +516,10 @@ void RTGL1::VulkanDevice::FillUniform( RTGL1::ShGlobalUniform* gu,
             params.waterTextureAreaScale < 0.0001f ? 1.0f : params.waterTextureAreaScale;
 
         gu->twirlPortalNormal = !!params.portalNormalTwirl;
+        gu->waterRefractionDistortion =
+            params.waterRefractionDistortion <= 0.0f ? 1.0f : std::clamp( params.waterRefractionDistortion, 0.0f, 1.0f );
+        gu->waterRefractionBend =
+            params.waterRefractionBend < 0.0f ? 1.0f : std::clamp( params.waterRefractionBend, 0.0f, 1.0f );
     }
 
     gu->rayCullBackFaces  = rayCullBackFacingTriangles ? 1 : 0;
@@ -516,6 +647,7 @@ void RTGL1::VulkanDevice::FillUniform( RTGL1::ShGlobalUniform* gu,
             gu->volumeNoiseAmount = std::clamp( params.noiseAmount, 0.0f, 1.0f );
             gu->volumeNoiseScale  = std::max( params.noiseScale, 0.0f );
             gu->volumeNoiseSpeed  = params.noiseSpeed;
+            gu->volumeSunMult     = std::max( params.sunShaftMultiplier, 0.0f );
 
             gu->volumeAllowTintUnderwater = params.allowTintUnderwater;
             RG_SET_VEC3_A( gu->volumeUnderwaterColor, params.underwaterColor.data );
@@ -579,6 +711,21 @@ void RTGL1::VulkanDevice::Render( VkCommandBuffer cmd, const RgDrawFrameInfo& dr
 
     lightManager->SetLightstyles( AccessParams< RgDrawFrameIlluminationParams >( drawInfo ) );
     lightManager->SubmitForFrame( cmd, frameIndex );
+    benchmark->WriteMark( cmd, frameIndex, Benchmark::MARK_SCENE_PRE );
+    g_benchmark = benchmark.get();
+
+    {
+        // moving brush entities: the vegetation on them follows
+        const auto&                                       il = AccessParams< RgDrawFrameIlluminationParams >( drawInfo );
+        std::vector< std::pair< uint32_t, RgTransform > > mv;
+        for( uint32_t i = 0; i < std::min< uint32_t >( il.moverCount, 16 ); i++ )
+        {
+            RgTransform t;
+            std::memcpy( &t.matrix, il.moverTransform[ i ], sizeof( t.matrix ) );
+            mv.emplace_back( il.moverModel[ i ], t );
+        }
+        scene->SetMoverTransforms( mv );
+    }
 
     // submit geometry and upload uniform after getting data from a scene
     scene->SubmitForFrame( cmd,
@@ -587,6 +734,7 @@ void RTGL1::VulkanDevice::Render( VkCommandBuffer cmd, const RgDrawFrameInfo& dr
                            uniform->GetData()->rayCullMaskWorld,
                            allowGeometryWithSkyFlag,
                            drawInfo.disableRayTracedGeometry );
+    benchmark->WriteMark( cmd, frameIndex, Benchmark::MARK_SCENE_AS );
 
 
     framebuffers->PrepareForSize( renderResolution.GetResolutionState() );
@@ -613,6 +761,7 @@ void RTGL1::VulkanDevice::Render( VkCommandBuffer cmd, const RgDrawFrameInfo& dr
     }
 
 
+    benchmark->WriteMark( cmd, frameIndex, Benchmark::MARK_SCENE_END );
     {
         lightGrid->Build( cmd, frameIndex, uniform, blueNoise, lightManager );
 
@@ -638,21 +787,46 @@ void RTGL1::VulkanDevice::Render( VkCommandBuffer cmd, const RgDrawFrameInfo& dr
                                               *cubemapManager,
                                               *rasterizer->GetRenderCubemap(),
                                               *portalList,
-                                              *volumetric );
+                                              *volumetric,
+                                              *lightmap );
 
         pathTracer->TracePrimaryRays( params );
 
         // draw decals on top of primary surface
         decalManager->Draw( cmd, frameIndex, uniform, framebuffers, textureManager );
+        benchmark->WriteMark( cmd, frameIndex, Benchmark::MARK_PRIMARY_END );
 
         if( uniform->GetData()->reflectRefractMaxDepth > 0 )
         {
             pathTracer->TraceReflectionRefractionRays( params );
         }
+        benchmark->WriteMark( cmd, frameIndex, Benchmark::MARK_REFL_END );
 
         lightManager->BarrierLightGrid( cmd, frameIndex );
+
+        if( lightmapBakeThisFrame )
+        {
+            // after the light grid: the bake samples lights through it
+            pathTracer->TraceLightmapBake( params, lightmap->GetWidth(), lightmap->GetBakeLaunchHeight() );
+            lightmap->BarrierAfterBake( cmd );
+        }
+
+        const bool hybrid = uniform->GetData()->hybridEnable != 0;
+        if( hybrid )
+        {
+            // noise-free direct + cheap indirect, no reservoirs, no denoiser
+            pathTracer->TraceDirectllumination( params );
+            benchmark->WriteMark( cmd, frameIndex, Benchmark::MARK_DIRECT_END );
+            pathTracer->TraceVolumetric( params );
+            benchmark->WriteMark( cmd, frameIndex, Benchmark::MARK_VOLUME_END );
+            hybridComposite->Composite( cmd, frameIndex, uniform );
+            nrdUsedPrevFrame = false;
+        }
+        else
+        {
         pathTracer->CalculateInitialReservoirs( params );
         pathTracer->TraceDirectllumination( params );
+        benchmark->WriteMark( cmd, frameIndex, Benchmark::MARK_DIRECT_END );
         if( uniform->GetData()->sharcEnabled )
         {
             sharcCache->PrepareForUpdate( cmd );
@@ -661,6 +835,7 @@ void RTGL1::VulkanDevice::Render( VkCommandBuffer cmd, const RgDrawFrameInfo& dr
         }
         pathTracer->TraceIndirectllumination( params );
         pathTracer->TraceVolumetric( params );
+        benchmark->WriteMark( cmd, frameIndex, Benchmark::MARK_VOLUME_END );
 
         pathTracer->CalculateGradientsSamples( params );
         const bool useNrd =
@@ -686,11 +861,13 @@ void RTGL1::VulkanDevice::Render( VkCommandBuffer cmd, const RgDrawFrameInfo& dr
             denoiser->Denoise( cmd, frameIndex, uniform );
         }
         nrdUsedPrevFrame = useNrd && nrdDenoiser->IsAvailable();
+        }
         volumetric->ProcessScattering(
             cmd, frameIndex, *uniform, *blueNoise, *framebuffers, volumetricMaxHistoryLen );
         tonemapping->CalculateExposure( cmd, frameIndex, uniform );
     }
 
+    benchmark->WriteMark( cmd, frameIndex, Benchmark::MARK_COMPOSITE_END );
     imageComposition->PrepareForRaster( cmd, frameIndex, uniform.get() );
     volumetric->BarrierToReadIllumination( cmd, frameIndex );
 
@@ -1198,6 +1375,37 @@ void RTGL1::VulkanDevice::DrawFrame( const RgDrawFrameInfo* pOriginalInfo )
 
     if( renderResolution.Width() > 0 && renderResolution.Height() > 0 )
     {
+        {
+            const auto& illum     = AccessParams< RgDrawFrameIlluminationParams >( info );
+            if( scene->GetGroundGridGeneration() != groundGridGeneration )
+            {
+                groundGridGeneration = scene->GetGroundGridGeneration();
+                lightmap->SetGroundGrid( scene->GetGroundGrid(), illum.groundBlendWidth );
+            }
+            lightmap->SetGroundBlendWidth( std::max( illum.groundBlendWidth, 0.0f ),
+                                           std::max( illum.groundDitherCell, 0.0f ) );
+            lightmapBakeThisFrame = lightmap->PrepareForFrame( scene->GetLightmapLayout(),
+                                                               scene->GetLightmapGeneration(),
+                                                               !!illum.lightmapBake,
+                                                               illum.lightmapBakeSamples );
+            scene->SetWind( float( currentFrameTime ),
+                            std::max( illum.grassWindStrength, 0.0f ),
+                            illum.grassWindSpeed,
+                            illum.grassWindDirection,
+                            std::clamp( illum.grassWindGust, 0.0f, 1.0f ) );
+            {
+                const float dir     = illum.grassWindDirection * 0.0174532925f;
+                treeSwayPrevTime    = treeSway.time;
+                treeSway            = TreeSway{
+                               .angle = std::clamp( illum.treeSway, 0.0f, 10.0f ) * 0.0174532925f,
+                               .time  = float( currentFrameTime ),
+                               .dirX  = std::cos( dir ),
+                               .dirY  = std::sin( dir ),
+                               .speed = std::max( illum.grassWindSpeed, 0.0f ),
+                };
+                scene->SetTreeSway( treeSway );
+            }
+        }
         FillUniform( uniform->GetData(), info );
         Dev_Draw();
         Render( cmd, info );
@@ -1205,6 +1413,12 @@ void RTGL1::VulkanDevice::DrawFrame( const RgDrawFrameInfo* pOriginalInfo )
 
     EndFrame( cmd );
     currentFrameState.OnEndFrame();
+
+    if( lightmapBakeThisFrame )
+    {
+        lightmap->OnFrameEnd();
+        lightmapBakeThisFrame = false;
+    }
 
     // process in next frame
     vsync = info.vsync;
@@ -1265,6 +1479,16 @@ void RTGL1::VulkanDevice::UploadMeshPrimitive( const RgMeshInfo*          pMesh,
     prim.pEditorInfo               = &primEditor;
     if( !textureMetaManager->Modify( prim, primEditor, false ) )
     {
+        return;
+    }
+    if( scene->IsHiddenTexture( prim.pTextureName ) )
+    {
+        static bool logged = false;
+        if( !logged )
+        {
+            logged = true;
+            debug::Info( "Hidden texture primitive (dynamic): {}", Utils::SafeCstr( prim.pTextureName ) );
+        }
         return;
     }
 

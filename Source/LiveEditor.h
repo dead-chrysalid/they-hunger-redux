@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include "Vegetation.h"
+#include "SkyPresets.h"
 #include "Common.h"
 #include "CvarEditorLogic.h"
 #include "JsonParser.h"
@@ -44,6 +46,8 @@ public:
     // Developer mode: renderer internals (devmode tabs) and shader reload, drawn by the device.
     void SetRendererHooks( std::function< void() > drawInternals,
                            std::function< void() > reloadShaders );
+    // the procedural sky the renderer uses: the Sky window edits it in place
+    void SetSkyRuntime( std::shared_ptr< SkyRuntime > sky ) { skyRuntime = std::move( sky ); }
 
     void Draw( const RgDrawFrameInfo& drawInfo,
                uint32_t displayWidth,
@@ -66,6 +70,7 @@ private:
         Tonemapping,
         Textures,
         Surface,
+        Trees,
     };
 
     struct EditableLight
@@ -117,7 +122,58 @@ private:
         bool debug{};
         bool internals{};
         bool help{};
+        bool trees{};
+        bool sky{};
     };
+    std::shared_ptr< SkyRuntime > skyRuntime;
+    std::string                   skyStatus;
+    void                          DrawSkyPanel();
+    // Trees tab (placed trees: rt/scenes/<map>/<map>.trees.json)
+    struct TreeTool
+    {
+        int                                        model = 0; // catalog index
+        std::vector< char >                        brushModels;
+        float                                      scale       = 1.0f;
+        float                                      scaleJitter = 0.15f;
+        bool                                       randomYaw   = true;
+        bool                                       brush       = false;
+        float                                      brushRadius = 256.0f;
+        int                                        brushCount  = 5;
+        float                                      spacing     = 96.0f;
+        bool                                       preview     = true;
+        int                                        selected    = -1;
+        float                                      nextYaw     = 0.0f;
+        float                                      nextScale   = 1.0f;
+        bool                                       previewShown = false;
+        bool                                       hoverValid   = false;
+        RgFloat3D                                  hover{};
+        RgFloat3D                                  lastPreview{};
+        std::vector< std::vector< TreePlacement > > undo, redo;
+        uint32_t                                   rng = 0x9e3779b9u;
+        std::filesystem::path                      file;
+        bool                                       dragging = false;
+        std::vector< TreePlacement >               dragStart;
+        // forest band cleanup mode
+        bool                                       forest    = false;
+        int                                        bandHover = -1;
+        float                                      bandShowDist = 2500.0f;
+        bool                                       bandDragging = false;
+        bool                                       requestReimport = false;
+        float                                      lastView[ 16 ] = {};
+        bool                                       lastViewValid  = false;
+        float                                      bandDragX = 0, bandDragY = 0;
+    };
+    TreeTool treeTool;
+    bool     requestTreeMove{};
+    void     DrawTreePanel( Scene& scene );
+    void     TreeClick( const RgDrawFrameInfo& drawInfo, Scene& scene, bool move );
+    void     UpdateTreeHover( const RgDrawFrameInfo& drawInfo, Scene& scene );
+    void     BandSelect( const RgDrawFrameInfo& drawInfo, Scene& scene );
+    void     CommitTrees( Scene& scene, std::vector< TreePlacement > before );
+    void     UndoTrees( Scene& scene, bool redo );
+    void     DrawTreeGlyphs( const RgDrawFrameInfo& drawInfo, const Scene& scene );
+    float    TreeRandom();
+    void     RollNextTree();
     void DrawDevMode( const RgDrawFrameInfo& drawInfo,
                       Scene& scene,
                       SceneImportExport& sceneImportExport,

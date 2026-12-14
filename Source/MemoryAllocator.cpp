@@ -20,6 +20,12 @@
 
 #include "MemoryAllocator.h"
 
+#include <algorithm>
+#include <mutex>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
 #include "Const.h"
 
 RTGL1::MemoryAllocator::MemoryAllocator( VkInstance                        _instance,
@@ -240,6 +246,38 @@ VkPhysicalDevice RTGL1::MemoryAllocator::GetPhysicalDevice()
     return physDevice->Get();
 }
 
+namespace
+{
+struct DedicatedRecord
+{
+    VkDeviceSize size;
+    std::string  name;
+};
+std::mutex                                                 g_dedicatedMutex;
+std::unordered_map< VkDeviceMemory, DedicatedRecord >       g_dedicated;
+}
+
+void RTGL1::MemoryAllocator::LogDedicatedUsage( const char* when )
+{
+    std::lock_guard lock( g_dedicatedMutex );
+    std::unordered_map< std::string, std::pair< VkDeviceSize, int > > byName;
+    VkDeviceSize                                                      total = 0;
+    for( const auto& [ mem, rec ] : g_dedicated )
+    {
+        auto& e = byName[ rec.name ];
+        e.first += rec.size;
+        e.second++;
+        total += rec.size;
+    }
+    std::vector< std::pair< std::string, std::pair< VkDeviceSize, int > > > list( byName.begin(), byName.end() );
+    std::sort( list.begin(), list.end(), []( const auto& a, const auto& b ) { return a.second.first > b.second.first; } );
+    debug::Info( "GPU memory ({}): {} MB in {} dedicated allocations", when, total >> 20, g_dedicated.size() );
+    for( size_t i = 0; i < std::min< size_t >( list.size(), 12 ); i++ )
+    {
+        debug::Info( "  {:>6} MB  x{:<4} {}", list[ i ].second.first >> 20, list[ i ].second.second, list[ i ].first );
+    }
+}
+
 VkDeviceMemory RTGL1::MemoryAllocator::AllocDedicated( const VkMemoryRequirements& memReqs,
                                                        VkMemoryPropertyFlags       properties,
                                                        AllocType                   allocType,
@@ -267,6 +305,10 @@ VkDeviceMemory RTGL1::MemoryAllocator::AllocDedicated( const VkMemoryRequirement
 
     VK_CHECKERROR( r );
     SET_DEBUG_NAME( device, memory, VK_OBJECT_TYPE_DEVICE_MEMORY, pDebugName );
+    {
+        std::lock_guard lock( g_dedicatedMutex );
+        g_dedicated[ memory ] = DedicatedRecord{ memReqs.size, pDebugName ? pDebugName : "(unnamed)" };
+    }
     return memory;
 }
 
@@ -280,5 +322,9 @@ VkDeviceMemory RTGL1::MemoryAllocator::AllocDedicated( const VkMemoryRequirement
 
 void RTGL1::MemoryAllocator::FreeDedicated( VkDevice device, VkDeviceMemory memory )
 {
+    {
+        std::lock_guard lock( g_dedicatedMutex );
+        g_dedicated.erase( memory );
+    }
     vkFreeMemory( device, memory, nullptr );
 }

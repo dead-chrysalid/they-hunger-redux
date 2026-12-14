@@ -41,6 +41,16 @@ public:
     enum Mark : uint32_t
     {
         MARK_FRAME_BEGIN = 0,
+        MARK_SCENE_PRE,      // textures, lights
+        MARK_SCENE_DYN,      // dynamic geometry: BLAS builds
+        MARK_SCENE_WIND,     // grass wind + refit
+        MARK_SCENE_AS,       // geometry, wind, acceleration structures
+        MARK_SCENE_END,      // geometry upload, wind, acceleration structures, lights
+        MARK_PRIMARY_END,    // primary rays (G-buffer) + decals
+        MARK_REFL_END,       // reflection / refraction rays
+        MARK_DIRECT_END,     // direct light (hybrid: shadow + AO rays)
+        MARK_VOLUME_END,     // volumetrics
+        MARK_COMPOSITE_END,  // hybrid composite / denoisers
         MARK_LIGHTING_END,  // path tracing + denoise + composition done
         MARK_UPSCALE_END,
         MARK_POST_END,  // effects + HUD, right before present blit
@@ -84,6 +94,9 @@ private:
         float upscale;
         float post;
         float cpuDelta;
+        float scene, primary, refl, direct, volume, composite;
+        float scenePre, sceneAs, sceneRest, sceneDyn, sceneWind;
+        float lights;
     };
 
     struct Readback
@@ -116,6 +129,11 @@ private:
     std::vector< Sample > samples;
     std::string           capturePath;
     float                 lastGpuMs = 0;
+
+public:
+    uint32_t lightCount = 0;
 };
 
+// for marks inside subsystems (set by VulkanDevice)
+inline Benchmark* g_benchmark = nullptr;
 }

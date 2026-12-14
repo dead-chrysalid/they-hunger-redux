@@ -37,13 +37,18 @@ VkAccelerationStructureBuildSizesInfoKHR ASBuilder::GetBuildSizes(
     uint32_t                                  geometryCount,
     const VkAccelerationStructureGeometryKHR* pGeometries,
     const uint32_t*                           pMaxPrimitiveCount,
-    bool                                      fastTrace ) const
+    bool                                      fastTrace,
+    bool                                      allowUpdate ) const
 {
     assert( geometryCount > 0 );
 
     VkBuildAccelerationStructureFlagsKHR flags =
         fastTrace ? VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR
                   : VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_BUILD_BIT_KHR;
+    if( allowUpdate )
+    {
+        flags |= VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_UPDATE_BIT_KHR;
+    }
 
     // mode, srcAccelerationStructure, dstAccelerationStructure
     // and all VkDeviceOrHostAddressKHR except transformData are ignored
@@ -74,13 +79,15 @@ VkAccelerationStructureBuildSizesInfoKHR ASBuilder::GetBottomBuildSizes(
     uint32_t                                  geometryCount,
     const VkAccelerationStructureGeometryKHR* pGeometries,
     const uint32_t*                           pMaxPrimitiveCount,
-    bool                                      fastTrace ) const
+    bool                                      fastTrace,
+    bool                                      allowUpdate ) const
 {
     return GetBuildSizes( VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR,
                           geometryCount,
                           pGeometries,
                           pMaxPrimitiveCount,
-                          fastTrace );
+                          fastTrace,
+                          allowUpdate );
 }
 
 VkAccelerationStructureBuildSizesInfoKHR ASBuilder::GetTopBuildSizes(

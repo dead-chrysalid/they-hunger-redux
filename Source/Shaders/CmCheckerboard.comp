@@ -51,6 +51,62 @@ vec3 resolveCheckerboard( sampler2D src, const ivec2 regularPix, const ivec2 che
     return mix( center, crossColor, 0.5 );
 }
 
+// Screen-space light shafts towards the directional light: sky pixels are accumulated
+// along the line to the sun's screen position (jittered per pixel and frame,
+// the upscaler's accumulation smooths it).
+#define SHAFT_SAMPLES 24
+vec3 lightShafts( const ivec2 pix )
+{
+    if( globalUniform.shaftIntensity <= 0.0 || globalUniform.shaftSunExists == 0 )
+    {
+        return vec3( 0.0 );
+    }
+
+    const vec3 toSun = -normalize( vec3( globalUniform.shaftSunDirX, globalUniform.shaftSunDirY, globalUniform.shaftSunDirZ ) );
+    const vec4 clip  = globalUniform.projection * globalUniform.view *
+                      vec4( globalUniform.cameraPosition.xyz + toSun * 10000.0, 1.0 );
+    if( clip.w <= 0.0 )
+    {
+        return vec3( 0.0 );
+    }
+    const vec2 sunUv = clip.xy / clip.w * 0.5 + 0.5;
+    // fade out as the sun leaves the screen
+    const vec2  off  = max( abs( sunUv - 0.5 ) - 0.5, vec2( 0.0 ) );
+    const float fade = 1.0 - smoothstep( 0.0, 0.6, length( off ) );
+    if( fade <= 0.0 )
+    {
+        return vec3( 0.0 );
+    }
+
+    const vec2 size  = vec2( globalUniform.renderWidth, globalUniform.renderHeight );
+    const vec2 uv    = ( vec2( pix ) + 0.5 ) / size;
+    const vec2 delta = ( sunUv - uv ) * globalUniform.shaftLength / float( SHAFT_SAMPLES );
+
+    const vec2  p0     = vec2( pix ) + 5.588238 * float( globalUniform.frameId % 64 );
+    const float jitter = fract( 52.9829189 * fract( dot( p0, vec2( 0.06711056, 0.00583715 ) ) ) );
+
+    vec3  sum    = vec3( 0.0 );
+    float weight = 1.0;
+    for( int i = 0; i < SHAFT_SAMPLES; i++ )
+    {
+        const vec2 p = uv + delta * ( float( i ) + jitter );
+        if( any( lessThan( p, vec2( 0.0 ) ) ) || any( greaterThanEqual( p, vec2( 1.0 ) ) ) )
+        {
+            break;
+        }
+        const ivec2 q = ivec2( p * size );
+        const vec3  c = texelFetch( framebufPreFinal_Sampler, q, 0 ).rgb;
+
+        // only the sky shines through: lamps indoors don't streak towards an outside sun
+        if( isSkyPix( getCheckerboardPix( q ) ) )
+        {
+            sum += c * weight;
+        }
+        weight *= 0.95;
+    }
+    return sum * ( globalUniform.shaftIntensity * fade / float( SHAFT_SAMPLES ) );
+}
+
 void main()
 {
     const ivec2 pix             = ivec2( gl_GlobalInvocationID.x, gl_GlobalInvocationID.y );
@@ -72,6 +128,7 @@ void main()
         fog  = resolveCheckerboard( framebufAcidFogRT_Sampler, pix, checkerboardPix, fog );
     }
 
+    hdr += lightShafts( pix );
     imageStore( framebufFinal, pix, vec4( hdr, 0 ) );
     imageStore( framebufScreenEmission, pix, vec4( emis, 0 ) );
     imageStore( framebufAcidFog, pix, vec4( fog, 0 ) );

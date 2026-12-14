@@ -80,19 +80,44 @@ RTGL1::FolderObserver::FolderObserver( const fs::path &ovrdFolder )
     };
 }
 
+RTGL1::FolderObserver::~FolderObserver()
+{
+    if( pendingScan.valid() )
+    {
+        pendingScan.wait();
+    }
+}
+
 void RTGL1::FolderObserver::RecheckFiles()
 {
-    if( Clock::now() - lastCheck < CHECK_FREQUENCY )
+    if( !pendingScan.valid() )
+    {
+        if( Clock::now() - lastCheck < CHECK_FREQUENCY )
+        {
+            return;
+        }
+        pendingScan = std::async( std::launch::async, [ folders = foldersToCheck ]() {
+            std::deque< DependentFile > files;
+            for( const fs::path& f : folders )
+            {
+                try
+                {
+                    InsertAllFolderFiles( files, f );
+                }
+                catch( const fs::filesystem_error& )
+                {
+                    // a folder changed while iterating: next scan
+                }
+            }
+            return files;
+        } );
+        return;
+    }
+    if( pendingScan.wait_for( std::chrono::seconds( 0 ) ) != std::future_status::ready )
     {
         return;
     }
-
-
-    std::deque< DependentFile > curAllFiles;
-    for( const fs::path &f : foldersToCheck )
-    {
-        InsertAllFolderFiles( curAllFiles, f );
-    }
+    std::deque< DependentFile > curAllFiles = pendingScan.get();
 
 
     decltype( prevAllFiles ) nextAllFiles;

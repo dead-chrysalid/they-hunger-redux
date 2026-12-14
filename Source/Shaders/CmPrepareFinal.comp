@@ -212,6 +212,14 @@ void main()
 
     {
         vec4 volumetric = texelFetch( framebufScattering_Sampler, pix, 0 );
+        // procedural sky: how much of the fog lies over it, by elevation
+        if( globalUniform.skyProc[ 0 ].w > 0.5 && isSkyPix( getCheckerboardPix( pix ) ) )
+        {
+            const vec4  F    = globalUniform.skyProc[ 16 ];
+            const float h    = texelFetch( framebufViewDirection_Sampler, getCheckerboardPix( pix ), 0 ).z;
+            const float k    = clamp( mix( F.x, F.y, smoothstep( 0.0, max( F.z, 0.001 ), h ) ), 0.0, 1.0 );
+            volumetric       = mix( vec4( 0.0, 0.0, 0.0, 1.0 ), volumetric, k );
+        }
         hdr             = hdr * volumetric.a + volumetric.rgb;
     }
 

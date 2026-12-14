@@ -31,6 +31,8 @@
 
 #include "Generated/ShaderCommonC.h"
 
+#include <optional>
+#include <span>
 #include <vector>
 
 namespace RTGL1
@@ -65,6 +67,15 @@ public:
 
 
     bool CopyFromStaging( VkCommandBuffer cmd, uint32_t frameIndex, bool insertBarrier = true );
+
+
+    // Instanced static models: a region after all the BLAS groups, written once per scene.
+    // Returns the offset relative to GetInstancedBase(), or nullopt if the region is full.
+    std::optional< uint32_t > WriteInstancedGeomInfos( std::span< const ShGeometryInstance > infos );
+    // overwrites infos written before (same count): the editor's reused slots
+    void                      RewriteInstancedGeomInfos( uint32_t offset, std::span< const ShGeometryInstance > infos );
+    void                      CopyInstancedFromStaging( VkCommandBuffer cmd );
+    uint32_t                  GetInstancedBase() const { return instancedBase; }
 
 
     VkBuffer GetBuffer() const;
@@ -121,6 +132,9 @@ private:
 
 private:
     VkDevice device;
+
+    uint32_t instancedBase  = 0;
+    uint32_t instancedCount = 0;
 
     // buffer for getting info for geometry in BLAS
     std::shared_ptr< AutoBuffer > buffer;

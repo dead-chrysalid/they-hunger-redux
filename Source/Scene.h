@@ -23,9 +23,11 @@
 #include "ASManager.h"
 #include "GltfExporter.h"
 #include "GltfImporter.h"
+#include "LightmapUnwrap.h"
 #include "LightManager.h"
 #include "VertexPreprocessing.h"
 #include "TextureMeta.h"
+#include "Vegetation.h"
 
 #include <variant>
 
@@ -44,6 +46,10 @@ enum class UploadResult
 class Scene
 {
 public:
+    // textures that are not drawn on this map (whole primitives skipped, static and dynamic)
+    void SetHiddenTextures( std::vector< std::string > baseNames ) { hiddenTextures = std::move( baseNames ); }
+    bool IsHiddenTexture( const char* textureName ) const;
+
     struct PickPrimitive
     {
         uint32_t uniqueObjectID{};
@@ -87,6 +93,56 @@ public:
                                   const TextureManager&      textureManager,
                                   bool                       isStatic );
 
+    // instanced static models (see ASManager::AddInstancedModel); only while making static
+    std::optional< uint32_t > UploadInstancedModel( std::span< const RgMeshPrimitiveInfo > parts,
+                                                    const TextureManager&                  textureManager,
+                                                    bool                                   wind  = false,
+                                                    bool                                   grass = false );
+    // vegetation on a moving brush entity (set by the importer): instances with 'tag', at rest
+    // when the entity is at 'restOrigin' with no rotation
+    struct Mover
+    {
+        uint32_t               brushModel; // the N of "*N"
+        std::array< float, 3 > restOrigin;
+        uint32_t               tag;
+        bool                   logged = false;
+    };
+    void AddMover( const Mover& m ) { movers.push_back( m ); }
+    // the brush entities' current transforms (3x4 rows, from their model space), for the next
+    // SubmitForFrame
+    void SetMoverTransforms( std::span< const std::pair< uint32_t, RgTransform > > entityTransforms );
+    // grass wind for the next SubmitForFrame
+    void SetWindRadius( float r ) { windRadius = r; }
+    void SetTreeSway( const TreeSway& s ) { asManager->SetTreeSway( s ); }
+    void SetWind( float time, float strength, float speed, float directionDeg, float gust )
+    {
+        wind = { time, strength, speed, directionDeg, gust };
+    }
+    bool                      AddModelInstance( uint32_t model, const RgTransform& transform, uint32_t tag = 0 );
+
+    // the map's placed trees, for the live editor's Trees tab (set by the importer)
+    struct TreeEditData
+    {
+        std::filesystem::path              file;
+        std::vector< VegetationTreeModel > catalog; // .model: the scene's instanced model id
+        std::vector< TreePlacement >       trees;
+        bool                               fromFile = false;
+        // forest band cleanup: the band trees of this load, and the removals (applied on reload)
+        std::vector< BandTree >                 bandTrees;
+        std::vector< std::array< float, 3 > >   forestErase;
+        uint32_t                                bandErased = 0;
+    };
+    TreeEditData& GetTreeEditData() { return treeEdit; }
+    // ground material transitions (set by the importer); the generation changes with each map
+    void              SetGroundGrid( GroundGrid g ) { groundGrid = std::move( g ); groundGridGeneration++; }
+    const GroundGrid& GetGroundGrid() const { return groundGrid; }
+    uint64_t          GetGroundGridGeneration() const { return groundGridGeneration; }
+    void          SetTreeEditData( TreeEditData d ) { treeEdit = std::move( d ); }
+    const VegetationTreeModel* FindTreeModel( std::string_view name ) const;
+    // shows treeEdit.trees (and a preview tree, if any) from the next frame on
+    void ApplyTreeEdits( const TreePlacement* preview );
+    bool TreeEditsFit() const { return asManager->TaggedInstancesFit(); }
+
     UploadResult UploadLight( uint32_t               frameIndex,
                               const GenericLightPtr& light,
                               LightManager*          lightManager,
@@ -116,7 +172,16 @@ public:
     void SetEditorCaptureEnabled( bool enabled );
     void RequestEditorDynamicCapture();
 
+    // Lightmap atlas of the static scene (set by the importer); the generation changes
+    // whenever a new layout is set, so its consumers know when to rebuild their resources.
+    void SetLightmapLayout( std::shared_ptr< LightmapLayout > layout );
+    const std::shared_ptr< LightmapLayout >& GetLightmapLayout() const { return lightmapLayout; }
+    uint64_t GetLightmapGeneration() const { return lightmapGeneration; }
+
 private:
+    TreeEditData treeEdit;
+    GroundGrid   groundGrid;
+    uint64_t     groundGridGeneration = 0;
     bool StaticMeshExists( const RgMeshInfo& mesh ) const;
     bool StaticLightExists( const GenericLightPtr& light ) const;
 
@@ -147,10 +212,22 @@ private:
     bool editorDynamicCaptureRequested{};
     bool editorDynamicCaptureThisFrame{};
 
+    std::vector< std::string > hiddenTextures;
+    struct
+    {
+        float time, strength, speed, directionDeg, gust;
+    } wind = {};
+    bool  windWasActive = false;
+    float windRadius    = 2000.0f;
+    std::vector< Mover >                                  movers;
+    std::vector< std::pair< uint32_t, RgTransform > >     moverPending;
     StaticGeometryToken  makingStatic{};
     DynamicGeometryToken makingDynamic{};
 
     bool ignoreExternalGeometry{};
+
+    std::shared_ptr< LightmapLayout > lightmapLayout;
+    uint64_t                          lightmapGeneration{ 0 };
 };
 
 

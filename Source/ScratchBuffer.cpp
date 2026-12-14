@@ -41,20 +41,31 @@ VkDeviceAddress ScratchBuffer::GetScratchAddress(VkDeviceSize scratchSize)
     // the fastest way to always return an aligned address is simply to align all allocation sizes
     const VkDeviceSize alignedSize = Utils::Align(scratchSize, (VkDeviceSize)alignment);
 
-    // find chunk with appropriate size
+    // the chunk with the least room that still fits ('best fit'): small builds don't eat into the
+    // big chunk a map load's static build needs, and '<=' lets a chunk made for exactly this size
+    // be reused after Reset; else every map load adds another chunk and VRAM only grows
+    ChunkBuffer* best = nullptr;
     for (auto &c : chunks)
     {
-        if (alignedSize < c.buffer.GetSize() - c.currentOffset)
+        const VkDeviceSize room = c.buffer.GetSize() - c.currentOffset;
+        if (alignedSize <= room && (!best || room < best->buffer.GetSize() - best->currentOffset))
         {
-            VkDeviceAddress address = c.buffer.GetAddress() + c.currentOffset;
-
-            c.currentOffset += alignedSize;
-            return address;
+            best = &c;
         }
+    }
+    if (best)
+    {
+        VkDeviceAddress address = best->buffer.GetAddress() + best->currentOffset;
+        best->currentOffset += alignedSize;
+        return address;
     }
 
     // couldn't find chunk, create new one
-    AddChunk(std::max(SCRATCH_CHUNK_BUFFER_SIZE, alignedSize));
+    // rounded up, so a slightly larger build next time (another map) still fits
+    AddChunk(Utils::Align(std::max(SCRATCH_CHUNK_BUFFER_SIZE, alignedSize + alignedSize / 4), SCRATCH_CHUNK_BUFFER_SIZE));
+    // the new chunk's beginning is taken now: otherwise the next request in the same build
+    // gets the same range, and parallel BLAS builds overwrite each other's scratch memory
+    chunks.back().currentOffset = alignedSize;
     return chunks.back().buffer.GetAddress();
 }
 

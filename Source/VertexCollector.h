@@ -21,6 +21,7 @@
 #pragma once
 
 #include <optional>
+#include "Generated/ShaderCommonC.h"
 #include <span>
 #include <vector>
 
@@ -68,6 +69,20 @@ public:
                        std::span< RgColor4DPacked32, 4 > layerColors,
                        const MaterialTextures&           detailTextures,
                        GeomInfoManager&                  geomInfoManager );
+
+
+    // For instanced models: copy the primitive's vertices / indices (model space) into the
+    // buffers without adding it to any BLAS of this collector. 'geom' points into the
+    // device-local buffers, valid once CopyFromStaging was done.
+    struct TemplatePrimitive
+    {
+        VkAccelerationStructureGeometryKHR geom;
+        uint32_t                           triangleCount;
+        ShGeometryInstance                 info;
+    };
+    std::optional< TemplatePrimitive > AddTemplatePrimitive( const RgMeshPrimitiveInfo&        info,
+                                                             std::span< MaterialTextures, 4 >  layerTextures,
+                                                             std::span< RgColor4DPacked32, 4 > layerColors );
 
 
     // Clear data that was generated while collecting.

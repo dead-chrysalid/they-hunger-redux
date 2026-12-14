@@ -63,6 +63,8 @@ public:
                                      AllocType                    allocType,
                                      const char*                  pDebugName = nullptr ) const;
     static void      FreeDedicated( VkDevice device, VkDeviceMemory memory );
+    // live dedicated allocations by debug name, largest first (leak hunting)
+    static void      LogDedicatedUsage( const char* when );
 
 
     VkBuffer         CreateStagingSrcTextureBuffer( const VkBufferCreateInfo* info,

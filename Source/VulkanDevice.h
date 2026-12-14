@@ -20,6 +20,9 @@
 
 #pragma once
 
+#include "SkyPresets.h"
+#include "TreeSway.h"
+
 #include <RTGL1/RTGL1.h>
 
 #include <memory>
@@ -56,11 +59,13 @@
 #include "FSR.h"
 #include "FrameGeneration.h"
 #include "NrdDenoiser.h"
+#include "HybridComposite.h"
 #include "SharcCache.h"
 #include "FrameState.h"
 #include "PortalList.h"
 #include "RestirBuffers.h"
 #include "Volumetric.h"
+#include "Lightmap.h"
 #include "DebugWindows.h"
 #include "ScratchImmediate.h"
 #include "FolderObserver.h"
@@ -205,6 +210,8 @@ private:
     std::shared_ptr< Framebuffers >  framebuffers;
     std::shared_ptr< RestirBuffers > restirBuffers;
     std::shared_ptr< Volumetric >    volumetric;
+    std::shared_ptr< Lightmap >      lightmap;
+    bool                             lightmapBakeThisFrame = false;
 
     std::shared_ptr< GlobalUniform >     uniform;
     std::shared_ptr< Scene >             scene;
@@ -220,6 +227,7 @@ private:
     std::shared_ptr< LightGrid >                 lightGrid;
     std::shared_ptr< Denoiser >                  denoiser;
     std::shared_ptr< NrdDenoiser >               nrdDenoiser;
+    std::shared_ptr< HybridComposite >           hybridComposite;
     bool                                         nrdUsedPrevFrame = false;
     std::shared_ptr< SharcCache >                sharcCache;
     std::string                                  sharcMapName;
@@ -284,6 +292,11 @@ private:
     double currentFrameTime;
 
     bool vsync;
+    uint64_t groundGridGeneration = 0;
+    // procedural skies (rt/data/skies.json)
+    std::shared_ptr< SkyRuntime > skyRuntime = std::make_shared< SkyRuntime >();
+    TreeSway treeSway;
+    float    treeSwayPrevTime = 0;
 };
 
 }

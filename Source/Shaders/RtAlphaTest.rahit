@@ -38,15 +38,17 @@ hitAttributeEXT vec2 inBaryCoords;
 
 void main()
 {
-	const ShTriangle tr = getTriangle(gl_InstanceID, gl_InstanceCustomIndexEXT, gl_GeometryIndexEXT, gl_PrimitiveID);
+	vec2 tc[ 3 ];
+	uint tex, col;
+	getAlphaTestInputs( gl_InstanceID, gl_InstanceCustomIndexEXT, gl_GeometryIndexEXT, gl_PrimitiveID, tc, tex, col );
 
 	const vec3 baryCoords = vec3(1.0f - inBaryCoords.x - inBaryCoords.y, inBaryCoords.x, inBaryCoords.y);
-    const vec2 texCoord = tr.layerTexCoord[0] * baryCoords;
+    const vec2 texCoord = tc[ 0 ] * baryCoords.x + tc[ 1 ] * baryCoords.y + tc[ 2 ] * baryCoords.z;
 
     // check only first material's albedo
     const vec4 color =
-        getTextureSample( tr.layerColorTextures[ 0 ], texCoord ) *
-        unpackUintColor( tr.layerColors[ 0 ] );
+        getTextureSample( tex, texCoord ) *
+        unpackUintColor( col );
 
     // if must be discarded
 	if ((color.r + color.g + color.b) / 3 * color.a + color.a < ALPHA_THRESHOLD)

@@ -331,6 +331,14 @@ typedef enum RgMeshPrimitiveFlagBits
 	// the layer texture's alpha is an erosion threshold. Where the damage exceeds
 	// the threshold, layer 1 replaces the base (with a wet, blood-darkened rim).
 	RG_MESH_PRIMITIVE_WOUND_LAYER1                   = 33554432,
+	// Leaves, grass, bark: fully rough and non-metallic whatever the global material
+	// defaults are (no specular sheen on vegetation).
+	RG_MESH_PRIMITIVE_FOLIAGE                        = 67108864,
+	// instanced vegetation models: a tree crown seen by primary / reflection rays only, shaded
+	// with its vertex normals and occlusion (vertex colors), not blocking shadow rays
+	RG_MESH_PRIMITIVE_CANOPY                         = 134217728,
+	// instanced vegetation models: seen by shadow (and indirect) rays only, e.g. a low-detail crown
+	RG_MESH_PRIMITIVE_SHADOW_PROXY                   = 268435456,
 } RgMeshPrimitiveFlagBits;
 typedef uint32_t RgMeshPrimitiveFlags;
 
@@ -398,6 +406,8 @@ typedef struct RgEditorSurfaceDetailInfo
     RgBool32                        metallicOverride;
     // keep material maps in the retro look (see RgRetroFlagBits)
     RgBool32                        retroKeepPbr;
+    // retro look: keep only the parallax from the _orm height
+    RgBool32                        retroParallax;
 } RgEditorSurfaceDetailInfo;
 
 typedef struct RgEditorAttachedLightInfo
@@ -519,6 +529,10 @@ typedef struct RgLightExtraInfo
     // Exclude the light from scattering from all lights
     // (RgDrawFrameVolumetricParams::lightSamples > 0), e.g. short flashes.
     RgBool32            noScattering;
+    // A fill ("ambient") light placed to brighten a map: still shadowed, but no specular
+    // highlights and no volumetric scattering. 1: fill, -1: never, 0: scene lights decide by
+    // distance (one floating in the air, away from any geometry, is a fill light).
+    int                 ambient;
 } RgLightExtraInfo;
 
 typedef struct RgDirectionalLightUploadInfo
@@ -693,7 +707,7 @@ typedef struct RgDrawFrameTonemappingParams
         float     midGreyOut;
         // [0..1] Desaturation of primaries before the curve, so bright colors roll to white. Default: 0.15
         float     inset;
-        // [0..1] Part of the inset restored after the curve. Default: 0.1
+        // [0..1] Part of the inset restored after the curve. Default: 0.03
         float     outset;
         // Scene-linear saturation multiplier. Default: 1
         float     saturation;
@@ -747,6 +761,10 @@ typedef struct RgDrawFrameSkyParams
     // If equals to zero, then default value is used.
     // Default: identity matrix.
     RgMatrix3D      skyCubemapRotationTransform;
+    // the map's sky name: a procedural sky preset from rt/data/skies.json replaces the original
+    // sky, if one lists it and proceduralSky is set
+    const char*     pSkyName;
+    RgBool32        proceduralSky;
 } RgDrawFrameSkyParams;
 
 typedef struct RgDrawFrameTexturesParams
@@ -837,6 +855,91 @@ typedef struct RgDrawFrameIlluminationParams
     // DEBUG_SHOW_FLAG_* bits (see GenerateShaderCommon.py), OR'ed with the dev menu ones.
     // Default: 0
     uint32_t        debugShowFlags;
+    // Hybrid (noise-free) lighting: no ReSTIR, no indirect path tracing, no denoiser.
+    // Direct light: every light is evaluated, the strongest 'hybridMaxShadowedLights' per pixel get
+    // shadow rays of their own; the rest share one shadow ray per pixel, towards one of them
+    // picked by strength, times 'hybridUnshadowedFill'. The first-person flashlight
+    // ('lightUniqueIdIgnoreFirstPersonViewerShadows') is always traced.
+    // Indirect diffuse comes from 'hybridIndirectSource'.
+    // Reflections / refractions (water, glass, mirrors) are unchanged.
+    // Default: false
+    RgBool32           hybridEnable;
+    // Clamped to [0, 8]. Default: 4
+    uint32_t           hybridMaxShadowedLights;
+    // Default: 1.0
+    float              hybridUnshadowedFill;
+    // 0: flat 'hybridAmbientColor' everywhere.
+    // 1: lightmap (layer 'lightmapTexCoordLayerIndex', must be provided by the host) times
+    //    'hybridLightmapScale'; surfaces without a lightmap use 'hybridAmbientColor'.
+    // 2: baked: the lightmap atlas of the imported static scene (UVs are generated on import,
+    //    see 'lightmapBake'); surfaces without one use 'hybridAmbientColor'.
+    // Default: 0
+    uint32_t           hybridIndirectSource;
+    // Linear, in the units of light colors. Default: (0.02, 0.02, 0.02)
+    RgFloat3D          hybridAmbientColor;
+    // Default: 1.0
+    float              hybridLightmapScale;
+    // Contact occlusion of indirect diffuse ('aoStrength', 'aoRadius'): rays per pixel in a fixed
+    // per-pixel pattern (stable over time, no accumulation). Clamped to [0, 16]. Default: 4
+    uint32_t           hybridAoRays;
+    // Indirect specular approximation: the indirect diffuse times this, applied with the
+    // material's specular color. Default: 0.0
+    float              hybridSpecularAmbient;
+    // Soft shadows: shadow rays per traced light, each to a different point of the light
+    // (a fixed per-pixel pattern), then the shadow term is blurred, edge-aware.
+    // Clamped to [1, 4]. Default: 1
+    uint32_t           hybridShadowSamples;
+    // Multiplier of the light size used for shadow sampling, i.e. of penumbra widths. Default: 1.0
+    float              hybridLightSize;
+    // If not 0, the shadow / occlusion sample patterns change every frame and are accumulated
+    // over up to this many frames (reprojected, clamped to the current neighbourhood), so the
+    // shared shadow ray of the untraced lights converges instead of leaving a fixed grain.
+    // 0: fixed per-pixel patterns, no accumulation. Clamped to [0, 32]. Default: 8
+    uint32_t           hybridTemporalFrames;
+    // A light (other than the flashlight) gets its own shadow ray only if it's at least this
+    // share of all light reaching the pixel; weaker ones join the shared ray. Default: 0.03
+    float              hybridLightMinShare;
+    // Shadow and AO rays for one pixel of each 2x2 block per frame (rotating), the others reuse
+    // its result (depth / normal checked) and the temporal accumulation. Default: true
+    RgBool32           hybridQuarterRays;
+    // While true, path traces the indirect light of the imported static scene into its lightmap
+    // atlas, one sample per texel per frame; setting it to true restarts the bake. After
+    // 'lightmapBakeSamples' samples the result is saved next to the scene's glTF and loaded
+    // with the scene from then on. Default: false
+    RgBool32           lightmapBake;
+    // Default: 512
+    uint32_t           lightmapBakeSamples;
+    // Grass wind (procedural vegetation): sway of the blade tips, in units per 14 units of
+    // blade height; 0 disables the animation. Default: 0
+    float              grassWindStrength;
+    // Wave speed, radians per second. Default: 1.6
+    float              grassWindSpeed;
+    // Direction the wind blows to, degrees around the up axis (0 = +X). Default: 30
+    float              grassWindDirection;
+    // 0..1: how much slow gust fronts modulate the waves. Default: 0.5
+    float              grassWindGust;
+    // grass: light coming through the blades when it is behind them (0 none)
+    float              grassTranslucency;
+    // instanced trees: crown sway amplitude in degrees (with the grass wind's direction / speed)
+    float              treeSway;
+    // instanced trees: crown shadows, how dark (0..1) and how soft (spread of the light, tan)
+    float              treeShadowOpacity;
+    float              treeShadowSoftness;
+    // ground material transitions: how far (world units) a ground texture reaches into its neighbour; 0: off
+    float              groundBlendWidth;
+    // ground material transitions: dither cell (world units) the border is broken into; 0: smooth border
+    float              groundDitherCell;
+    // grass parts around characters: feet position (xyz) and radius (w), up to 8
+    uint32_t           grassActorCount;
+    float              grassActors[ 8 ][ 4 ];
+    // how far grass bends away from them, 0..1 (0: off)
+    float              grassPush;
+    // moving brush entities (func_rotating...): brush model index (the N of "*N") and the
+    // entity's transform from its model space (3x4 rows), up to 16. Vegetation the scene grew
+    // on them follows them
+    uint32_t           moverCount;
+    uint32_t           moverModel[ 16 ];
+    float              moverTransform[ 16 ][ 3 ][ 4 ];
 } RgDrawFrameIlluminationParams;
 
 typedef struct RgDrawFrameVolumetricParams
@@ -881,6 +984,10 @@ typedef struct RgDrawFrameVolumetricParams
     float           noiseScale;
     // Noise drift speed, in noise periods per second. Default: 0.05
     float           noiseSpeed;
+    // With lightSamples > 0: the directional light (sun / moon) gets its own shadow ray in every
+    // froxel instead of competing in the light sampling, times this: crisp, stable sun shafts.
+    // 0: the sun is sampled like the other lights. Default: 1.0
+    float           sunShaftMultiplier;
 } RgDrawFrameVolumetricParams;
 
 typedef struct RgDrawFrameBloomParams
@@ -892,6 +999,21 @@ typedef struct RgDrawFrameBloomParams
     float           inputThreshold;
     float           bloomEmissionMultiplier;
     float           lensDirtIntensity;
+    // Screen-space light shafts ("god rays") towards the directional light (sun / moon): the sky
+    // and the pixels brighter than 'inputThreshold' are smeared radially towards it.
+    // 0 disables. Default: 0
+    float           lightShaftsIntensity;
+    // Fraction of the distance to the sun on screen that a shaft covers. Default: 0.6
+    float           lightShaftsLength;
+    // Stylized layers over the sky (skybox / cubemap / color), all 0 by default:
+    // [0..1] coverage of a drifting procedural cloud layer, tinted from the sky itself
+    float           skyClouds;
+    // cloud drift speed, in cloud-noise periods per second
+    float           skyCloudSpeed;
+    // intensity of twinkling stars, shown where the sky is dark and not clouded
+    float           skyStars;
+    // intensity of a soft halo around the directional light (sun / moon)
+    float           skyGlow;
 } RgDrawFrameBloomParams;
 
 typedef struct RgPostEffectWipe
@@ -1024,6 +1146,14 @@ typedef struct RgDrawFrameReflectRefractParams
     float           waterTextureAreaScale;
     // If true, portal normal will be twirled around its 'inPosition'.
     RgBool32        portalNormalTwirl;
+    // 0..1: how much the water waves bend the view through the surface (the reflection keeps
+    // the full waves). 0 here means 1 (the old behaviour) for callers that don't set it;
+    // pass a tiny value for "flat"
+    float           waterRefractionDistortion;
+    // 0..1: how much the water surface bends the view through it. 1 is physical (things under
+    // water look shifted from where they are); 0 is straight through. Fresnel keeps the real IOR.
+    // Negative means 1.
+    float           waterRefractionBend;
 } RgDrawFrameReflectRefractParams;
 
 typedef enum RgRenderUpscaleTechnique

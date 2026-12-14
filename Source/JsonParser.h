@@ -98,6 +98,8 @@ struct TextureMetaConfig
     std::optional< float > smoothNormalsAngle;
     // keep _orm / _n maps in the retro (albedo-only) look
     std::optional< bool > retroKeepPbr;
+    // retro look: keep only the parallax (the _orm height); normal map and roughness stay retro
+    std::optional< bool > retroParallax;
 };
 
 struct TextureMeta
@@ -131,6 +133,7 @@ struct TextureMeta
     float detailStrength = 1.0f;
     float smoothNormalsAngle = 40.0f;
     bool  retroKeepPbr       = false;
+    bool  retroParallax      = false;
     // true, if any applied entry (or its preset) sets the value explicitly
     bool metallicExplicit  = false;
     bool roughnessExplicit = false;
@@ -263,6 +266,8 @@ struct EditorGltfLight
     float rt_angular_diameter_degrees{ 0.5f };
     int lightstyle{ 0 };
     bool isVolumetric{ false };
+    // 1: fill light, -1: never, 0: auto (by distance from geometry)
+    int ambient{ 0 };
 };
 
 struct EditorGltfData

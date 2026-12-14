@@ -35,6 +35,9 @@ layout (constant_id = 1) const uint lightmapLayerIndex = 3;
 #define DESC_SET_CUBEMAPS 7
 #define DESC_SET_RENDER_CUBEMAP 8
 #define DESC_SET_RESTIR_INDIRECT 10
+#if defined( RT_RAYGEN_LIGHTMAP_BAKE )
+    #define DESC_SET_LIGHTMAP 12
+#endif
 #define LIGHT_SAMPLE_METHOD (LIGHT_SAMPLE_METHOD_INDIR)
 #include "RaygenCommon.h"
 #include "ReservoirIndirect.h"
@@ -606,3 +609,166 @@ void main()
 #endif
 }
 #endif // RT_RAYGEN_SHARC_UPDATE
+
+
+
+#ifdef RT_RAYGEN_LIGHTMAP_BAKE
+// Baked indirect light for the hybrid renderer: one cosine-distributed path per lightmap
+// texel per frame, accumulated over frames. Only light that bounced at least once is kept:
+// the light sources' direct contribution (and the emission of the first hit, which the
+// light sources already cover) stays real-time.
+#define LIGHTMAP_BAKE_BOUNCES 3
+// texel positions lie on the surface: start the paths slightly above it
+#define LIGHTMAP_BAKE_ORIGIN_BIAS 0.25
+
+vec3 lightmapDecodeNormal( uint packed )
+{
+    const vec2 f = vec2( float( ( packed & 0xFFFFu ) - 1u ), float( ( packed >> 16 ) - 1u ) ) / 65534.0 * 2.0 - 1.0;
+    vec3       n = vec3( f.x, f.y, 1.0 - abs( f.x ) - abs( f.y ) );
+    if( n.z < 0.0 )
+    {
+        n.xy = ( 1.0 - abs( n.yx ) ) * vec2( n.x >= 0.0 ? 1.0 : -1.0, n.y >= 0.0 ? 1.0 : -1.0 );
+    }
+    return normalize( n );
+}
+
+// One path from 'origin' around 'normal'; 'backface' is set if the first hit is the back
+// of a surface (the origin is inside geometry: the path brings no light).
+vec3 lightmapBakePath( const ivec2 t, vec3 origin, vec3 normal, out bool backface )
+{
+    backface = false;
+
+    vec3 radiance   = vec3( 0.0 );
+    vec3 throughput = vec3( 1.0 );
+
+    for( int bounce = 0; bounce < LIGHTMAP_BAKE_BOUNCES; bounce++ )
+    {
+        const uint seed =
+            getRandomSeed( t, globalUniform.lightmapBakeSample * LIGHTMAP_BAKE_BOUNCES + bounce + 4049 );
+
+        float      oneOverPdf;
+        const vec2 u   = rnd16_2( seed, 1 );
+        const vec3 dir = sampleLambertian( normal, u.x, u.y, oneOverPdf );
+
+        vec3    emis;
+        Surface hit = traceBounce( origin, 1.0, 0, dir, SECOND_BOUNCE_MIP_BIAS, emis );
+        if( hit.isSky )
+        {
+            // the sky seen directly is ambient light the real-time pass doesn't have
+            radiance += throughput * getSky( dir );
+            break;
+        }
+
+        if( dot( hit.normal, dir ) > 0 )
+        {
+            if( bounce == 0 )
+            {
+                backface = true;
+                break;
+            }
+            hit.normal = -hit.normal;
+        }
+
+        if( bounce > 0 )
+        {
+            radiance += throughput * emis * globalUniform.emissionMapBoost;
+        }
+
+        // cosine-weighted sampling: Lambert BRDF * cos / pdf == albedo
+        const vec3 direct = processDirectIllumination( seed, hit, 1 );
+        radiance += throughput * hit.albedo * direct;
+
+        throughput *= hit.albedo;
+
+        // russian roulette after the first bounce
+        if( bounce > 0 )
+        {
+            const float p = clamp( max( throughput.r, max( throughput.g, throughput.b ) ), 0.05, 1.0 );
+            if( rnd16( seed, 3 ) > p )
+            {
+                break;
+            }
+            throughput /= p;
+        }
+
+        normal = hit.normal;
+        origin = hit.position + hit.normal * 0.01;
+    }
+
+    if( any( isnan( radiance ) ) || any( isinf( radiance ) ) )
+    {
+        radiance = vec3( 0.0 );
+    }
+    return radiance;
+}
+
+// Rows from 'lightmapProbeLaunchRow' on: one probe face per launch index.
+void bakeProbeFace( const ivec2 t )
+{
+    const uint id    = uint( t.y - int( globalUniform.lightmapProbeLaunchRow ) ) * globalUniform.lightmapWidth + uint( t.x );
+    const uint probe = id / 6;
+    const uint face  = id % 6;
+    if( probe >= globalUniform.lightmapProbeCount )
+    {
+        return;
+    }
+
+    const uint  dx = globalUniform.lightmapProbeDimX;
+    const uint  dy = globalUniform.lightmapProbeDimY;
+    const uvec3 c  = uvec3( probe % dx, ( probe / dx ) % dy, probe / ( dx * dy ) );
+
+    vec3 normal = vec3( 0.0 );
+    normal[ face / 2 ] = ( face % 2 == 0 ) ? 1.0 : -1.0;
+
+    bool       backface;
+    const vec3 radiance = lightmapBakePath( t, lightmapProbePosition( c ), normal, backface );
+
+    const uint n   = globalUniform.lightmapBakeSample;
+    vec4       sum = vec4( radiance, backface ? 1.0 : 0.0 );
+    if( n > 0 )
+    {
+        sum += g_lightmapProbesAccum[ id ];
+    }
+    g_lightmapProbesAccum[ id ] = sum;
+    g_lightmapProbes[ id ]      = sum / float( n + 1 );
+}
+
+void main()
+{
+    const ivec2 t = ivec2( gl_LaunchIDEXT.xy );
+    if( t.x >= int( globalUniform.lightmapWidth ) )
+    {
+        return;
+    }
+    if( t.y >= int( globalUniform.lightmapProbeLaunchRow ) )
+    {
+        bakeProbeFace( t );
+        return;
+    }
+    if( t.y >= int( globalUniform.lightmapHeight ) )
+    {
+        return;
+    }
+
+    const uvec4 texel = g_lightmapTexels[ uint( t.y ) * globalUniform.lightmapWidth + uint( t.x ) ];
+    if( texel.w == 0 )
+    {
+        return;
+    }
+
+    const vec3 normal = lightmapDecodeNormal( texel.w );
+    const vec3 origin = uintBitsToFloat( texel.xyz ) + normal * LIGHTMAP_BAKE_ORIGIN_BIAS;
+
+    bool       backface;
+    const vec3 radiance = lightmapBakePath( t, origin, normal, backface );
+
+    const uint n   = globalUniform.lightmapBakeSample;
+    vec3       sum = radiance;
+    if( n > 0 )
+    {
+        sum += imageLoad( g_lightmapAccum, t ).rgb;
+    }
+    imageStore( g_lightmapAccum, t, vec4( sum, 0.0 ) );
+    imageStore( g_lightmapAtlas, t, vec4( sum / float( n + 1 ), 1.0 ) );
+}
+#endif // RT_RAYGEN_LIGHTMAP_BAKE

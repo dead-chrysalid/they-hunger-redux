@@ -71,7 +71,8 @@ public:
                       const CubemapManager&            cubemapManager,
                       const RenderCubemap&             renderCubemap,
                       const PortalList&                portalList,
-                      const Volumetric&                volumetric );
+                      const Volumetric&                volumetric,
+                      const Lightmap&                  lightmap );
 
     void        TracePrimaryRays( const TraceParams& params );
     void        TraceReflectionRefractionRays( const TraceParams& params );
@@ -81,6 +82,7 @@ public:
     void        TraceIndirectllumination( const TraceParams& params );
     void        TraceVolumetric( const TraceParams& params );
     void        TraceSharcUpdate( const TraceParams& params );
+    void        TraceLightmapBake( const TraceParams& params, uint32_t width, uint32_t height );
 
 private:
     void TraceRays( VkCommandBuffer cmd,

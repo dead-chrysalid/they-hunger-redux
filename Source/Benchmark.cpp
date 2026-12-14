@@ -147,6 +147,18 @@ void RTGL1::Benchmark::OnFrameFenceWaited( uint32_t frameIndex, double cpuFrameD
         .upscale  = ms( MARK_LIGHTING_END, MARK_UPSCALE_END ),
         .post     = ms( MARK_UPSCALE_END, MARK_POST_END ),
         .cpuDelta = float( cpuFrameDeltaMs ),
+        .scene     = ms( MARK_FRAME_BEGIN, MARK_SCENE_END ),
+        .primary   = ms( MARK_SCENE_END, MARK_PRIMARY_END ),
+        .refl      = ms( MARK_PRIMARY_END, MARK_REFL_END ),
+        .direct    = ms( MARK_REFL_END, MARK_DIRECT_END ),
+        .volume    = ms( MARK_DIRECT_END, MARK_VOLUME_END ),
+        .composite = ms( MARK_VOLUME_END, MARK_COMPOSITE_END ),
+        .scenePre  = ms( MARK_FRAME_BEGIN, MARK_SCENE_PRE ),
+        .sceneAs   = ms( MARK_SCENE_WIND, MARK_SCENE_AS ),
+        .sceneRest = ms( MARK_SCENE_AS, MARK_SCENE_END ),
+        .sceneDyn  = ms( MARK_SCENE_PRE, MARK_SCENE_DYN ),
+        .sceneWind = ms( MARK_SCENE_DYN, MARK_SCENE_WIND ),
+        .lights    = float( lightCount ),
     };
     lastGpuMs = s.gpuTotal;
 
@@ -300,12 +312,31 @@ bool RTGL1::Benchmark::End( std::string_view csvPath,
     if( writeHeader )
     {
         f << "label,map,config,frames,gpu_avg_ms,gpu_p50_ms,gpu_p95_ms,gpu_p99_ms,"
-             "lighting_avg_ms,upscale_avg_ms,post_avg_ms,cpu_frame_avg_ms,cpu_frame_p99_ms\n";
+             "lighting_avg_ms,upscale_avg_ms,post_avg_ms,cpu_frame_avg_ms,cpu_frame_p99_ms,"
+             "scene_ms,primary_ms,refl_ms,direct_ms,volume_ms,composite_ms,scene_pre_ms,scene_tlas_ms,scene_rest_ms,scene_dyn_ms,scene_wind_ms,lights\n";
     }
     f << label << ',' << mapName << ',' << config << ',' << samples.size() << ',' << avg( gpu )
       << ',' << Percentile( gpu, 0.5f ) << ',' << Percentile( gpu, 0.95f ) << ','
       << Percentile( gpu, 0.99f ) << ',' << avg( lighting ) << ',' << avg( upscale ) << ','
-      << avg( post ) << ',' << avg( cpu ) << ',' << Percentile( cpu, 0.99f ) << '\n';
+      << avg( post ) << ',' << avg( cpu ) << ',' << Percentile( cpu, 0.99f ) << ','
+      << avg( collect( &Sample::scene ) ) << ',' << avg( collect( &Sample::primary ) ) << ','
+      << avg( collect( &Sample::refl ) ) << ',' << avg( collect( &Sample::direct ) ) << ','
+      << avg( collect( &Sample::volume ) ) << ',' << avg( collect( &Sample::composite ) ) << ','
+      << avg( collect( &Sample::scenePre ) ) << ',' << avg( collect( &Sample::sceneAs ) ) << ','
+      << avg( collect( &Sample::sceneRest ) ) << ',' << avg( collect( &Sample::sceneDyn ) ) << ','
+      << avg( collect( &Sample::sceneWind ) ) << ',' << avg( collect( &Sample::lights ) ) << '\n';
+
+    // per frame, to find hitches: <csv>.<label>.frames.csv
+    {
+        std::ofstream ff( path.parent_path() / ( std::string( label ) + ".frames.csv" ) );
+        ff << "frame,cpu_ms,gpu_ms,scene_ms,primary_ms,direct_ms\n";
+        for( size_t i = 0; i < samples.size(); i++ )
+        {
+            const Sample& x = samples[ i ];
+            ff << i << ',' << x.cpuDelta << ',' << x.gpuTotal << ',' << x.scene << ',' << x.primary << ','
+               << x.direct << '\n';
+        }
+    }
 
     debug::Info( "Benchmark '{}': {} frames, GPU avg {:.2f} ms (lighting {:.2f}, upscale {:.2f}, post {:.2f})",
                  label,

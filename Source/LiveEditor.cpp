@@ -966,6 +966,10 @@ bool RTGL1::LiveEditor::SubmitInput( const RgEditorInputEvent& event, Scene& sce
             requestPick = true;
             scene.RequestEditorDynamicCapture();
         }
+        if( workspaceOpen && event.button == 1 && event.down )
+        {
+            requestTreeMove = true;
+        }
         // Editor clicks never reach gameplay, including in flight mode.
         return true;
     }
@@ -1484,16 +1488,23 @@ void RTGL1::LiveEditor::Draw( const RgDrawFrameInfo& drawInfo,
         }
         ImGui::End();
     }
-    if( editorMode == RG_EDITOR_MODE_MAP && requestPick )
+    if( editorMode == RG_EDITOR_MODE_MAP )
     {
-        if( !io.WantCaptureMouse && !ImGuizmo::IsOver() && !ImGuizmo::IsUsing() )
+        UpdateTreeHover( drawInfo, scene );
+    }
+    if( editorMode == RG_EDITOR_MODE_MAP && ( requestPick || requestTreeMove ) )
+    {
+        const bool free = !io.WantCaptureMouse && !ImGuizmo::IsOver() && !ImGuizmo::IsUsing();
+        if( free && workspaceOpen && windows.trees && activeTab == WorkspaceTab::Trees )
+        {
+            TreeClick( drawInfo, scene, requestTreeMove );
+        }
+        else if( free && requestPick )
         {
             PickAtCursor( drawInfo, scene );
         }
-        else
-        {
-            requestPick = false;
-        }
+        requestPick     = false;
+        requestTreeMove = false;
     }
     if( editorMode == RG_EDITOR_MODE_MAP )
     {
@@ -1506,6 +1517,7 @@ void RTGL1::LiveEditor::Draw( const RgDrawFrameInfo& drawInfo,
                                       false );
         }
         DrawReticleAndGlyphs( drawInfo );
+        DrawTreeGlyphs( drawInfo, scene );
         if( workspaceOpen )
         {
             foreground->PopClipRect();
@@ -1520,6 +1532,186 @@ void RTGL1::LiveEditor::Draw( const RgDrawFrameInfo& drawInfo,
         RefreshUnsavedStatus();
     }
 #endif
+}
+
+void RTGL1::LiveEditor::DrawSkyPanel()
+{
+    if( !skyRuntime )
+    {
+        ImGui::TextDisabled( "No sky data." );
+        return;
+    }
+    SkyRuntime& sr = *skyRuntime;
+    if( !sr.file )
+    {
+        ImGui::TextWrapped( "rt/data/skies.json is missing or invalid, or Procedural sky (Look / Sky) is off." );
+        return;
+    }
+    auto& presets = sr.file->presets;
+    ImGui::Text( "Map sky: %s", sr.activeSky.empty() ? "(none)" : sr.activeSky.c_str() );
+
+    // which preset this map's sky name uses
+    {
+        auto lower = []( std::string s ) {
+            for( char& c : s )
+            {
+                c = char( std::tolower( uint8_t( c ) ) );
+            }
+            return s;
+        };
+        const std::string want = lower( sr.activeSky );
+        const char*       cur  = sr.activePreset >= 0 && sr.activePreset < int( presets.size() )
+                                     ? presets[ sr.activePreset ].name.c_str()
+                                     : "(none: original skybox)";
+        if( !want.empty() && ImGui::BeginCombo( "Preset", cur ) )
+        {
+            for( int i = 0; i < int( presets.size() ); i++ )
+            {
+                if( ImGui::Selectable( presets[ i ].name.c_str(), i == sr.activePreset ) && i != sr.activePreset )
+                {
+                    for( auto& p : presets )
+                    {
+                        std::erase_if( p.skies, [ & ]( const std::string& s ) { return lower( s ) == want; } );
+                    }
+                    presets[ i ].skies.push_back( sr.activeSky );
+                    sr.dirty = true;
+                }
+            }
+            ImGui::EndCombo();
+        }
+    }
+    if( sr.activePreset < 0 || sr.activePreset >= int( presets.size() ) )
+    {
+        ImGui::TextWrapped( "This map's sky has no preset (or Procedural sky is off). Pick one above." );
+        return;
+    }
+
+    SkyPreset& p          = presets[ sr.activePreset ];
+    bool       e          = false;
+    const auto colorFlags = ImGuiColorEditFlags_Float | ImGuiColorEditFlags_HDR;
+    auto       color      = [ & ]( const char* label, std::array< float, 3 >& c ) {
+        e |= ImGui::ColorEdit3( label, c.data(), colorFlags );
+    };
+    auto slider = [ & ]( const char* label, float& v, float lo, float hi, const char* fmt = "%.3f", bool log = false ) {
+        e |= ImGui::SliderFloat( label, &v, lo, hi, fmt, log ? ImGuiSliderFlags_Logarithmic : 0 );
+    };
+
+    ImGui::Text( "Editing preset \"%s\"%s", p.name.c_str(), sr.dirty ? " (unsaved)" : "" );
+    if( ImGui::Button( "Save to skies.json" ) )
+    {
+        if( WriteSkiesFile( sr.path, *sr.file ) )
+        {
+            std::error_code ec;
+            sr.time   = std::filesystem::last_write_time( sr.path, ec );
+            sr.dirty  = false;
+            skyStatus = "Saved.";
+        }
+        else
+        {
+            skyStatus = "Save failed: is the file writable?";
+        }
+    }
+    ImGui::SameLine();
+    if( ImGui::Button( "Revert" ) )
+    {
+        sr.file   = ReadSkiesFile( sr.path );
+        sr.dirty  = false;
+        skyStatus = "Reloaded from disk.";
+        return;
+    }
+    if( !skyStatus.empty() )
+    {
+        ImGui::SameLine();
+        ImGui::TextDisabled( "%s", skyStatus.c_str() );
+    }
+
+    if( ImGui::CollapsingHeader( "Gradient", ImGuiTreeNodeFlags_DefaultOpen ) )
+    {
+        slider( "Brightness", p.brightness, 0.0f, 4.0f );
+        color( "Zenith", p.zenith );
+        color( "Horizon", p.horizon );
+        slider( "Horizon sharpness", p.horizonSharpness, 0.05f, 3.0f );
+        color( "Glow color", p.glow );
+        slider( "Glow strength", p.glowStrength, 0.0f, 4.0f );
+        slider( "Glow width", p.glowWidth, 0.01f, 1.0f );
+    }
+    if( ImGui::CollapsingHeader( "Sun / moon", ImGuiTreeNodeFlags_DefaultOpen ) )
+    {
+        e |= ImGui::Checkbox( "Is a moon (craters, phase)", &p.moon );
+        color( "Disc color", p.bodyColor );
+        slider( "Disc size (deg)", p.bodySize, 0.1f, 20.0f, "%.2f" );
+        slider( "Disc intensity", p.bodyIntensity, 0.0f, 50.0f, "%.2f", true );
+        slider( "Halo", p.bodyHalo, 0.0f, 10.0f, "%.2f" );
+        e |= ImGui::DragFloat3( "Direction (if no map sun)", p.bodyDir.data(), 0.01f, -1.0f, 1.0f );
+        ImGui::Separator();
+        slider( "2nd moon size (0: off)", p.moon2Size, 0.0f, 20.0f, "%.2f" );
+        if( p.moon2Size > 0.0f )
+        {
+            color( "2nd moon color", p.moon2Color );
+            slider( "2nd moon intensity", p.moon2Intensity, 0.0f, 20.0f, "%.2f", true );
+            e |= ImGui::DragFloat3( "2nd moon direction", p.moon2Dir.data(), 0.01f, -1.0f, 1.0f );
+        }
+    }
+    if( ImGui::CollapsingHeader( "Clouds", ImGuiTreeNodeFlags_DefaultOpen ) )
+    {
+        slider( "Coverage", p.clouds, 0.0f, 1.0f );
+        slider( "Opacity", p.cloudOpacity, 0.0f, 1.0f );
+        slider( "Edge softness", p.cloudSoftness, 0.01f, 1.0f );
+        slider( "Scale", p.cloudScale, 0.1f, 8.0f, "%.2f", true );
+        slider( "Altitude (horizon squash)", p.cloudAltitude, 0.01f, 1.0f );
+        slider( "Stretch along wind", p.cloudStretch, 0.5f, 8.0f, "%.2f" );
+        slider( "Wind direction (deg)", p.cloudWind, -180.0f, 180.0f, "%.0f" );
+        slider( "Speed", p.cloudSpeed, 0.0f, 0.1f, "%.4f", true );
+        color( "Own color", p.cloudColor );
+        color( "Lit color (toward the light)", p.cloudLit );
+        slider( "Lit falloff", p.cloudLitPower, 1.0f, 64.0f, "%.1f", true );
+        slider( "Cloud brightness", p.cloudBrightness, 0.0f, 4.0f );
+    }
+    if( ImGui::CollapsingHeader( "Stars" ) )
+    {
+        slider( "Brightness##stars", p.stars, 0.0f, 10.0f, "%.2f" );
+        slider( "Density", p.starDensity, 0.0f, 10.0f, "%.2f" );
+        slider( "Size", p.starSize, 0.1f, 4.0f, "%.2f" );
+        slider( "Twinkle", p.starTwinkle, 0.0f, 2.5f, "%.2f" );
+    }
+    if( ImGui::CollapsingHeader( "Horizon" ) )
+    {
+        const char* kinds[] = { "none", "mountains", "forest" };
+        int         k       = p.silhouette == "forest" ? 2 : p.silhouette == "none" ? 0 : 1;
+        if( ImGui::Combo( "Silhouette", &k, kinds, 3 ) )
+        {
+            p.silhouette = kinds[ k ];
+            e            = true;
+        }
+        slider( "Height", p.silhouetteHeight, 0.0f, 0.4f );
+        color( "Silhouette color", p.silhouetteColor );
+        if( k == 2 )
+        {
+            slider( "Forest density", p.forestDensity, 50.0f, 3000.0f, "%.0f", true );
+        }
+    }
+    if( ImGui::CollapsingHeader( "Water" ) )
+    {
+        e |= ImGui::Checkbox( "Water below the horizon", &p.water );
+        if( p.water )
+        {
+            color( "Water tint", p.waterTint );
+            slider( "Ripple", p.waterRipple, 0.0f, 5.0f, "%.2f" );
+            slider( "Reflection", p.waterReflect, 0.0f, 2.0f, "%.2f" );
+        }
+    }
+    if( ImGui::CollapsingHeader( "Fog over the sky", ImGuiTreeNodeFlags_DefaultOpen ) )
+    {
+        ImGui::TextWrapped( "How much of the volumetric fog covers the sky." );
+        slider( "At the horizon", p.fogHorizon, 0.0f, 1.0f );
+        slider( "Overhead", p.fogZenith, 0.0f, 1.0f );
+        slider( "Fade height", p.fogFade, 0.01f, 1.0f );
+    }
+    if( e )
+    {
+        sr.dirty = true;
+        skyStatus.clear();
+    }
 }
 
 void RTGL1::LiveEditor::SetRendererHooks( std::function< void() > _drawInternals,
@@ -1566,6 +1758,7 @@ void RTGL1::LiveEditor::LoadWindowState()
     {
         const bool v = value != 0;
         if( key == "lights" ) windows.lights = v;
+        if( key == "trees" ) windows.trees = v;
         else if( key == "atmosphere" ) windows.atmosphere = v;
         else if( key == "look" ) windows.look = v;
         else if( key == "rendering" ) windows.rendering = v;
@@ -1581,6 +1774,7 @@ void RTGL1::LiveEditor::LoadWindowState()
 void RTGL1::LiveEditor::SaveWindowState() const
 {
     std::ofstream file( overrideFolder / DEVMODE_WINDOWS_FILE, std::ios::trunc );
+    file << "trees " << windows.trees << "\n";
     file << "lights " << windows.lights << "\n"
          << "atmosphere " << windows.atmosphere << "\n"
          << "look " << windows.look << "\n"
@@ -1612,6 +1806,8 @@ void RTGL1::LiveEditor::DrawMainMenuBar( SceneImportExport& sceneImportExport,
         changed |= ImGui::MenuItem( "Materials", "5", &windows.materials );
         changed |= ImGui::MenuItem( "Selected surface", "6", &windows.surface );
         changed |= ImGui::MenuItem( "Game tuning", "7", &windows.tuning );
+        changed |= ImGui::MenuItem( "Trees", nullptr, &windows.trees );
+        changed |= ImGui::MenuItem( "Sky", nullptr, &windows.sky );
         ImGui::Separator();
         changed |= ImGui::MenuItem( "Debug views", "8", &windows.debug );
         changed |= ImGui::MenuItem(
@@ -2276,6 +2472,16 @@ void RTGL1::LiveEditor::DrawDevMode( const RgDrawFrameInfo& drawInfo,
                 { 900, 700 },
                 [ & ] { drawInternals(); } );
     }
+    window( "Trees", windows.trees, WorkspaceTab::Trees, { 16, top + 120 }, { 440, 640 }, [ & ] {
+        DrawTreePanel( scene );
+    } );
+    if( treeTool.requestReimport )
+    {
+        // rebuild the map's static scene (and its vegetation) in place, from the saved files
+        treeTool.requestReimport = false;
+        sceneImportExport.RequestReimport();
+    }
+    window( "Sky", windows.sky, WorkspaceTab::None, { 16, top + 80 }, { 420, 720 }, [ & ] { DrawSkyPanel(); } );
     window( "Help", windows.help, WorkspaceTab::None, { W * 0.5f - 260, top + 60 }, { 520, 420 }, [ & ] {
         DrawHelpPanel();
     } );
@@ -2803,7 +3009,21 @@ void RTGL1::LiveEditor::HandleHotkeys( Scene& scene,
     }
     if( !control && ImGui::IsKeyPressed( ImGuiKey_Delete, false ) )
     {
-        DeleteSelectedLight( scene );
+        if( activeTab == WorkspaceTab::Trees )
+        {
+            auto& trees = scene.GetTreeEditData().trees;
+            if( treeTool.selected >= 0 && treeTool.selected < int( trees.size() ) )
+            {
+                auto before = trees;
+                trees.erase( trees.begin() + treeTool.selected );
+                treeTool.selected = -1;
+                CommitTrees( scene, std::move( before ) );
+            }
+        }
+        else
+        {
+            DeleteSelectedLight( scene );
+        }
     }
     if( control && ImGui::IsKeyPressed( ImGuiKey_C, false ) )
     {
@@ -2824,6 +3044,7 @@ void RTGL1::LiveEditor::HandleHotkeys( Scene& scene,
     if( control && ImGui::IsKeyPressed( ImGuiKey_Z, false ) )
     {
         if( activeTab == WorkspaceTab::Lights ) UndoLights( scene );
+        if( activeTab == WorkspaceTab::Trees ) UndoTrees( scene, false );
         if( activeTab == WorkspaceTab::Atmosphere ||
             activeTab == WorkspaceTab::Tonemapping )
             UndoSceneSettings( sceneMeta, false );
@@ -2833,6 +3054,7 @@ void RTGL1::LiveEditor::HandleHotkeys( Scene& scene,
     if( control && ImGui::IsKeyPressed( ImGuiKey_Y, false ) )
     {
         if( activeTab == WorkspaceTab::Lights ) RedoLights( scene );
+        if( activeTab == WorkspaceTab::Trees ) UndoTrees( scene, true );
         if( activeTab == WorkspaceTab::Atmosphere ||
             activeTab == WorkspaceTab::Tonemapping )
             UndoSceneSettings( sceneMeta, true );
@@ -3120,6 +3342,23 @@ void RTGL1::LiveEditor::DrawLightPanel( const RgDrawFrameInfo& drawInfo, Scene& 
     }
     if( ImGui::IsItemDeactivated() )
         EndLightAction( ImGui::IsItemDeactivatedAfterEdit(), scene );
+    {
+        // fill ("ambient") light: shadowed, but no highlights and no volumetric scattering
+        const char* modes[] = { "Auto (floating = fill)", "Fill light", "Normal light" };
+        int         mode    = extra.ambient > 0 ? 1 : extra.ambient < 0 ? 2 : 0;
+        if( ImGui::Combo( "Fill light", &mode, modes, 3 ) )
+        {
+            BeginLightAction();
+            extra.ambient = mode == 1 ? 1 : mode == 2 ? -1 : 0;
+            EndLightAction( true, scene );
+        }
+        if( ImGui::IsItemHovered() )
+        {
+            ImGui::SetTooltip( "A fill light brightens without glinting: it keeps its shadows, but makes no\n"
+                               "specular highlights and doesn't light the volumetric fog. Auto: a light more\n"
+                               "than 40 units from any geometry is one (applied when the map loads)." );
+        }
+    }
     bool volumetric = extra.isVolumetric != 0;
     if( ImGui::Checkbox( "Volumetric source", &volumetric ) )
     {
@@ -4134,6 +4373,7 @@ void RTGL1::LiveEditor::DrawTexturePanel( TextureMetaManager& manager,
         optionalFloat( "Detail size (units)", "detailSize", textureEdit.detailSize, 32.0f, 1.0f, 1024.0f, 0.5f );
         optionalFloat( "Detail strength", "detailStrength", textureEdit.detailStrength, 1.0f, 0.0f, 1.0f );
         optionalBool( "Keep PBR maps in retro look", "retroKeepPbr", textureEdit.retroKeepPbr );
+        optionalBool( "Keep parallax in retro look", "retroParallax", textureEdit.retroParallax );
         optionalFloat( "Smooth normals angle", "smoothNormalsAngle", textureEdit.smoothNormalsAngle, 40.0f, 0.0f, 89.0f, 0.5f );
     }
     if( ImGui::CollapsingHeader( "Surface classification", ImGuiTreeNodeFlags_DefaultOpen ) )
@@ -4525,6 +4765,7 @@ RTGL1::EditorGltfLight RTGL1::LiveEditor::ToEditorGltfLight(
         .intensity = LightIntensity( editable.value ),
         .lightstyle = std::clamp( extra.lightstyle, 0, 63 ),
         .isVolumetric = extra.isVolumetric != 0,
+        .ambient = extra.ambient,
     };
     if( const auto* point = std::get_if< RgSphericalLightUploadInfo >( &editable.value ) )
         result.rt_source_radius = point->radius;
@@ -4566,7 +4807,8 @@ RTGL1::LiveEditor::EditableLight RTGL1::LiveEditor::FromEditorGltfLight(
                                     source.intensity,
                                     { .exists = true,
                                       .lightstyle = source.lightstyle,
-                                      .isVolumetric = source.isVolumetric } );
+                                      .isVolumetric = source.isVolumetric,
+                                      .ambient = source.ambient } );
     if( auto* point = std::get_if< RgSphericalLightUploadInfo >( &value ) )
         point->radius = source.rt_source_radius;
     if( auto* spot = std::get_if< RgSpotLightUploadInfo >( &value ) )
@@ -4623,7 +4865,8 @@ std::string RTGL1::LiveEditor::SerializeLights( const std::vector< EditableLight
         json += "            \"rt_source_radius\": " + JsonFloat( sourceRadius ) + ",\n";
         json += "            \"rt_angular_diameter_degrees\": " + JsonFloat( angular ) + ",\n";
         json += "            \"lightstyle\": " + std::to_string( std::clamp( extra.lightstyle, 0, 63 ) ) + ",\n";
-        json += std::string( "            \"isVolumetric\": " ) + ( extra.isVolumetric ? "true" : "false" ) + "\n";
+        json += std::string( "            \"isVolumetric\": " ) + ( extra.isVolumetric ? "true" : "false" ) + ",\n";
+        json += "            \"ambient\": " + std::to_string( extra.ambient ) + "\n";
         json += "        }";
         if( i + 1 < values.size() ) json += ',';
         json += '\n';
@@ -4686,7 +4929,8 @@ std::string RTGL1::LiveEditor::SerializePunctualLights(
         json += "                \"lightstyle\": " +
                 std::to_string( std::clamp( extra.lightstyle, 0, 63 ) ) + ",\n";
         json += std::string( "                \"isVolumetric\": " ) +
-                ( extra.isVolumetric ? "true" : "false" ) + "\n";
+                ( extra.isVolumetric ? "true" : "false" ) + ",\n";
+        json += "                \"ambient\": " + std::to_string( extra.ambient ) + "\n";
         json += "            }\n        }";
         if( i + 1 < values.size() ) json += ',';
         json += '\n';
@@ -4856,4 +5100,886 @@ void RTGL1::LiveEditor::RetrySave()
     if( gltfDocument && gltfDocument->IsDirty() )
         ok &= gltfDocument->RetrySave( ValidateGltf, error );
     statusMessage = ok ? "All pending editor files saved" : error;
+}
+
+
+// ---------------------------------------------------------------------------------------------
+// Trees tab: the map's placed trees (rt/scenes/<map>/<map>.trees.json). Click places a tree (or
+// a brush of them) on the ground under the cursor, or selects the tree under it; right click
+// moves the selected tree there; Delete removes it. Every change is saved at once, and the game
+// is told to respawn its trunk colliders ("trees_reload").
+
+namespace
+{
+struct TreeHit
+{
+    bool      valid{};
+    float     distance{};
+    RgFloat3D point{};
+    RgFloat3D normal{};
+};
+
+TreeHit RaycastStaticScene( const RTGL1::Scene& scene, const RgFloat3D& o, const RgFloat3D& d, float maxDist )
+{
+    TreeHit best{ .distance = maxDist };
+    for( const auto& prim : scene.GetStaticPickPrimitives() )
+    {
+        if( prim.flags & RG_MESH_PRIMITIVE_FOLIAGE )
+        {
+            continue;
+        }
+        for( size_t i = 0; i + 2 < prim.indices.size(); i += 3 )
+        {
+            const uint32_t ia = prim.indices[ i ], ib = prim.indices[ i + 1 ], ic = prim.indices[ i + 2 ];
+            if( ia >= prim.positions.size() || ib >= prim.positions.size() || ic >= prim.positions.size() )
+            {
+                continue;
+            }
+            float t{};
+            if( RayTriangle( o, d, prim.positions[ ia ], prim.positions[ ib ], prim.positions[ ic ], t ) &&
+                t < best.distance )
+            {
+                const RgFloat3D& a = prim.positions[ ia ];
+                const RgFloat3D& b = prim.positions[ ib ];
+                const RgFloat3D& c = prim.positions[ ic ];
+                const RgFloat3D  e1{ b.data[ 0 ] - a.data[ 0 ], b.data[ 1 ] - a.data[ 1 ], b.data[ 2 ] - a.data[ 2 ] };
+                const RgFloat3D  e2{ c.data[ 0 ] - a.data[ 0 ], c.data[ 1 ] - a.data[ 1 ], c.data[ 2 ] - a.data[ 2 ] };
+                RgFloat3D        n = Cross( e1, e2 );
+                const float      l = std::sqrt( n.data[ 0 ] * n.data[ 0 ] + n.data[ 1 ] * n.data[ 1 ] + n.data[ 2 ] * n.data[ 2 ] );
+                if( l < 1e-6f )
+                {
+                    continue;
+                }
+                n = { n.data[ 0 ] / l, n.data[ 1 ] / l, n.data[ 2 ] / l };
+                // facing the ray
+                if( n.data[ 0 ] * d.data[ 0 ] + n.data[ 1 ] * d.data[ 1 ] + n.data[ 2 ] * d.data[ 2 ] > 0 )
+                {
+                    n = { -n.data[ 0 ], -n.data[ 1 ], -n.data[ 2 ] };
+                }
+                best = { .valid    = true,
+                         .distance = t,
+                         .point    = { o.data[ 0 ] + d.data[ 0 ] * t, o.data[ 1 ] + d.data[ 1 ] * t, o.data[ 2 ] + d.data[ 2 ] * t },
+                         .normal   = n };
+            }
+        }
+    }
+    return best;
+}
+
+// the nearest placed tree the ray enters (its crown's vertical cylinder), within maxDist
+int PickPlacedTree( const RTGL1::Scene& scene, const RgFloat3D& o, const RgFloat3D& d, float maxDist )
+{
+    const auto& ted  = const_cast< RTGL1::Scene& >( scene ).GetTreeEditData();
+    int         best = -1;
+    for( size_t i = 0; i < ted.trees.size(); i++ )
+    {
+        const auto& t = ted.trees[ i ];
+        const auto* m = scene.FindTreeModel( t.model );
+        if( !m )
+        {
+            continue;
+        }
+        const float r  = std::max( m->radius * t.scale * 0.6f, 16.0f );
+        const float z0 = t.p[ 2 ], z1 = t.p[ 2 ] + m->height * t.scale;
+        // ray vs infinite vertical cylinder, then the height range
+        const float ox = o.data[ 0 ] - t.p[ 0 ], oy = o.data[ 1 ] - t.p[ 1 ];
+        const float a  = d.data[ 0 ] * d.data[ 0 ] + d.data[ 1 ] * d.data[ 1 ];
+        const float b  = 2 * ( ox * d.data[ 0 ] + oy * d.data[ 1 ] );
+        const float c  = ox * ox + oy * oy - r * r;
+        float       enter;
+        if( a < 1e-8f )
+        {
+            if( c > 0 )
+            {
+                continue;
+            }
+            enter = 0;
+        }
+        else
+        {
+            const float disc = b * b - 4 * a * c;
+            if( disc < 0 )
+            {
+                continue;
+            }
+            const float s  = std::sqrt( disc );
+            const float t0 = ( -b - s ) / ( 2 * a ), t1 = ( -b + s ) / ( 2 * a );
+            if( t1 < 0 )
+            {
+                continue;
+            }
+            enter = std::max( t0, 0.0f );
+            // the height range along [enter, t1]
+            const float za = o.data[ 2 ] + d.data[ 2 ] * enter, zb = o.data[ 2 ] + d.data[ 2 ] * t1;
+            if( std::max( za, zb ) < z0 || std::min( za, zb ) > z1 )
+            {
+                continue;
+            }
+            if( za < z0 || za > z1 )
+            {
+                // enters through the top or bottom cap
+                const float tz = std::abs( d.data[ 2 ] ) > 1e-6f ? ( ( za < z0 ? z0 : z1 ) - o.data[ 2 ] ) / d.data[ 2 ] : enter;
+                enter          = std::max( enter, tz );
+            }
+        }
+        if( enter < maxDist )
+        {
+            maxDist = enter;
+            best    = int( i );
+        }
+    }
+    return best;
+}
+// the nearest forest band tree whose crown (a vertical cylinder over the top 70%) the ray enters
+int PickBandTree( const std::vector< RTGL1::BandTree >& band, const RgFloat3D& o, const RgFloat3D& d, float maxDist )
+{
+    int best = -1;
+    for( size_t i = 0; i < band.size(); i++ )
+    {
+        const auto& t  = band[ i ];
+        const float r  = std::max( t.r * 0.8f, 12.0f );
+        const float z0 = t.p[ 2 ] + t.h * 0.3f, z1 = t.p[ 2 ] + t.h;
+        const float ox = o.data[ 0 ] - t.p[ 0 ], oy = o.data[ 1 ] - t.p[ 1 ];
+        const float a  = d.data[ 0 ] * d.data[ 0 ] + d.data[ 1 ] * d.data[ 1 ];
+        if( a < 1e-8f )
+        {
+            continue;
+        }
+        const float b    = 2 * ( ox * d.data[ 0 ] + oy * d.data[ 1 ] );
+        const float c    = ox * ox + oy * oy - r * r;
+        const float disc = b * b - 4 * a * c;
+        if( disc < 0 )
+        {
+            continue;
+        }
+        const float s  = std::sqrt( disc );
+        const float t0 = ( -b - s ) / ( 2 * a ), t1 = ( -b + s ) / ( 2 * a );
+        if( t1 < 0 )
+        {
+            continue;
+        }
+        // the part of the ray inside the cylinder that is also within the crown's heights
+        float       enter = std::max( t0, 0.0f ), leave = t1;
+        if( std::abs( d.data[ 2 ] ) > 1e-6f )
+        {
+            float ta = ( z0 - o.data[ 2 ] ) / d.data[ 2 ], tb = ( z1 - o.data[ 2 ] ) / d.data[ 2 ];
+            if( ta > tb )
+            {
+                std::swap( ta, tb );
+            }
+            enter = std::max( enter, ta );
+            leave = std::min( leave, tb );
+        }
+        else if( o.data[ 2 ] < z0 || o.data[ 2 ] > z1 )
+        {
+            continue;
+        }
+        if( enter <= leave && enter < maxDist )
+        {
+            maxDist = enter;
+            best    = int( i );
+        }
+    }
+    return best;
+}
+
+bool BandTreeErased( const RTGL1::BandTree& t, const std::vector< std::array< float, 3 > >& erase )
+{
+    for( const auto& e : erase )
+    {
+        const float dx = t.p[ 0 ] - e[ 0 ], dy = t.p[ 1 ] - e[ 1 ];
+        if( dx * dx + dy * dy <= e[ 2 ] * e[ 2 ] )
+        {
+            return true;
+        }
+    }
+    return false;
+}
+} // namespace
+
+float RTGL1::LiveEditor::TreeRandom()
+{
+    treeTool.rng = treeTool.rng * 1664525u + 1013904223u;
+    return float( treeTool.rng >> 8 ) / float( 1u << 24 );
+}
+
+void RTGL1::LiveEditor::RollNextTree()
+{
+    treeTool.nextYaw   = treeTool.randomYaw ? TreeRandom() * 360.0f : 0.0f;
+    treeTool.nextScale = treeTool.scale * ( 1.0f + treeTool.scaleJitter * ( TreeRandom() * 2.0f - 1.0f ) );
+}
+
+void RTGL1::LiveEditor::CommitTrees( Scene& scene, std::vector< TreePlacement > before )
+{
+    auto& ted = scene.GetTreeEditData();
+    for( auto& t : ted.trees )
+    {
+        if( const auto* m = scene.FindTreeModel( t.model ) )
+        {
+            TreePlacementCollider( *m, t );
+        }
+    }
+    treeTool.undo.push_back( std::move( before ) );
+    if( treeTool.undo.size() > 200 )
+    {
+        treeTool.undo.erase( treeTool.undo.begin() );
+    }
+    treeTool.redo.clear();
+    scene.ApplyTreeEdits( nullptr );
+    treeTool.previewShown = false;
+
+    if( WriteTreesFile( ted.file, TreesFile{ .trees = ted.trees, .forestErase = ted.forestErase } ) )
+    {
+        ted.fromFile  = true;
+        statusMessage = "Trees saved (" + std::to_string( ted.trees.size() ) + ")";
+        if( cvarHost.pfnCommand )
+        {
+            // the game's trunk colliders follow the file
+            cvarHost.pfnCommand( cvarHost.pUserData, "trees_reload" );
+        }
+    }
+    else
+    {
+        statusMessage = "Can't write " + ted.file.string();
+    }
+}
+
+void RTGL1::LiveEditor::UndoTrees( Scene& scene, bool redo )
+{
+    auto& from = redo ? treeTool.redo : treeTool.undo;
+    auto& to   = redo ? treeTool.undo : treeTool.redo;
+    if( from.empty() )
+    {
+        return;
+    }
+    auto& ted = scene.GetTreeEditData();
+    to.push_back( ted.trees );
+    ted.trees = std::move( from.back() );
+    from.pop_back();
+    treeTool.selected = -1;
+    scene.ApplyTreeEdits( nullptr );
+    treeTool.previewShown = false;
+    if( WriteTreesFile( ted.file, TreesFile{ .trees = ted.trees, .forestErase = ted.forestErase } ) )
+    {
+        ted.fromFile = true;
+        if( cvarHost.pfnCommand )
+        {
+            cvarHost.pfnCommand( cvarHost.pUserData, "trees_reload" );
+        }
+    }
+    statusMessage = redo ? "Trees: redo" : "Trees: undo";
+}
+
+// forest band cleanup: every band tree within bandShowDist is drawn as a trunk-to-top line.
+// Click toggles the one nearest the cursor; drag a rectangle to mark every tree whose line
+// crosses it (Ctrl+drag: unmark). Marks are saved at once and apply when the map reloads.
+namespace
+{
+struct BandScreen
+{
+    bool   visible = false;
+    ImVec2 a, b; // base, top
+    float  dist = 0;
+};
+BandScreen ProjectBandTree( const RgDrawFrameInfo& drawInfo, const ImVec2& size, const RTGL1::BandTree& t, float maxDist )
+{
+    BandScreen s;
+    float      inv[ 16 ];
+    RTGL1::Matrix::Inverse( inv, drawInfo.view );
+    const float cx = t.p[ 0 ] - inv[ 12 ], cy = t.p[ 1 ] - inv[ 13 ], cz = t.p[ 2 ] + t.h * 0.5f - inv[ 14 ];
+    s.dist = std::sqrt( cx * cx + cy * cy + cz * cz );
+    if( s.dist > maxDist )
+    {
+        return s;
+    }
+    // the trunk-to-top segment in clip space, cut at the near plane (not culled when an end is
+    // off-screen: Project() drops those, and long lines would pop in and out)
+    float proj[ 16 ];
+    RTGL1::Matrix::MakeProjectionMatrix( proj, size.x / size.y, drawInfo.fovYRadians, 0.01f, 100000.0f );
+    proj[ 1 * 4 + 1 ] = -proj[ 1 * 4 + 1 ];
+    auto toClip = [ & ]( float x, float y, float z, float* out ) {
+        const float w[ 4 ] = { x, y, z, 1.0f };
+        float       c[ 4 ];
+        for( int r = 0; r < 4; r++ )
+        {
+            c[ r ] = drawInfo.view[ 0 * 4 + r ] * w[ 0 ] + drawInfo.view[ 1 * 4 + r ] * w[ 1 ] + drawInfo.view[ 2 * 4 + r ] * w[ 2 ] +
+                     drawInfo.view[ 3 * 4 + r ] * w[ 3 ];
+        }
+        for( int r = 0; r < 4; r++ )
+        {
+            out[ r ] = proj[ 0 * 4 + r ] * c[ 0 ] + proj[ 1 * 4 + r ] * c[ 1 ] + proj[ 2 * 4 + r ] * c[ 2 ] + proj[ 3 * 4 + r ] * c[ 3 ];
+        }
+    };
+    float a[ 4 ], b[ 4 ];
+    toClip( t.p[ 0 ], t.p[ 1 ], t.p[ 2 ], a );
+    toClip( t.p[ 0 ], t.p[ 1 ], t.p[ 2 ] + t.h, b );
+    const float nearW = 1.0f;
+    if( a[ 3 ] < nearW && b[ 3 ] < nearW )
+    {
+        return s;
+    }
+    if( a[ 3 ] < nearW || b[ 3 ] < nearW )
+    {
+        float*      in  = a[ 3 ] < nearW ? a : b;
+        const float* o  = a[ 3 ] < nearW ? b : a;
+        const float k   = ( nearW - in[ 3 ] ) / ( o[ 3 ] - in[ 3 ] );
+        for( int r = 0; r < 4; r++ )
+        {
+            in[ r ] += ( o[ r ] - in[ r ] ) * k;
+        }
+    }
+    auto toScreen = [ & ]( const float* c ) {
+        const float x = std::clamp( c[ 0 ] / c[ 3 ], -8.0f, 8.0f ), y = std::clamp( c[ 1 ] / c[ 3 ], -8.0f, 8.0f );
+        return ImVec2( ( x * 0.5f + 0.5f ) * size.x, ( -y * 0.5f + 0.5f ) * size.y );
+    };
+    s.a = toScreen( a );
+    s.b = toScreen( b );
+    // on screen at all
+    const float x0 = std::min( s.a.x, s.b.x ), x1 = std::max( s.a.x, s.b.x );
+    const float y0 = std::min( s.a.y, s.b.y ), y1 = std::max( s.a.y, s.b.y );
+    s.visible = x1 >= 0 && x0 <= size.x && y1 >= 0 && y0 <= size.y;
+    return s;
+}
+float SegmentDistance( const ImVec2& p, const ImVec2& a, const ImVec2& b )
+{
+    const float vx = b.x - a.x, vy = b.y - a.y;
+    const float l2 = vx * vx + vy * vy;
+    float       t  = l2 > 1e-6f ? ( ( p.x - a.x ) * vx + ( p.y - a.y ) * vy ) / l2 : 0.0f;
+    t              = std::clamp( t, 0.0f, 1.0f );
+    const float ex = a.x + vx * t - p.x, ey = a.y + vy * t - p.y;
+    return std::sqrt( ex * ex + ey * ey );
+}
+bool SegmentInRect( const ImVec2& a, const ImVec2& b, float x0, float y0, float x1, float y1 )
+{
+    // sample along the line: enough for selecting trees
+    for( int i = 0; i <= 8; i++ )
+    {
+        const float  t = float( i ) / 8.0f;
+        const ImVec2 q{ a.x + ( b.x - a.x ) * t, a.y + ( b.y - a.y ) * t };
+        if( q.x >= x0 && q.x <= x1 && q.y >= y0 && q.y <= y1 )
+        {
+            return true;
+        }
+    }
+    return false;
+}
+void SetBandMark( std::vector< std::array< float, 3 > >& erase, const RTGL1::BandTree& t, bool mark )
+{
+    const bool marked = BandTreeErased( t, erase );
+    if( mark && !marked )
+    {
+        erase.push_back( { t.p[ 0 ], t.p[ 1 ], 4.0f } );
+    }
+    else if( !mark && marked )
+    {
+        std::erase_if( erase, [ & ]( const std::array< float, 3 >& e ) {
+            const float dx = t.p[ 0 ] - e[ 0 ], dy = t.p[ 1 ] - e[ 1 ];
+            return dx * dx + dy * dy <= e[ 2 ] * e[ 2 ];
+        } );
+    }
+}
+}
+
+void RTGL1::LiveEditor::BandSelect( const RgDrawFrameInfo& drawInfo, Scene& scene )
+{
+    auto&        ted  = scene.GetTreeEditData();
+    ImGuiIO&     io   = ImGui::GetIO();
+    const ImVec2 size = io.DisplaySize;
+    const ImVec2 m{ mouseX, mouseY };
+
+    // the tree nearest the cursor (within 12 px of its line)
+    float best = 12.0f;
+    for( size_t i = 0; i < ted.bandTrees.size(); i++ )
+    {
+        const auto s = ProjectBandTree( drawInfo, size, ted.bandTrees[ i ], treeTool.bandShowDist );
+        if( !s.visible )
+        {
+            continue;
+        }
+        const float d = SegmentDistance( m, s.a, s.b );
+        if( d < best )
+        {
+            best               = d;
+            treeTool.bandHover = int( i );
+        }
+    }
+
+    const bool free = !io.WantCaptureMouse && !ImGuizmo::IsOver() && !ImGuizmo::IsUsing();
+    if( free && ImGui::IsMouseClicked( ImGuiMouseButton_Left ) )
+    {
+        treeTool.bandDragging = true;
+        treeTool.bandDragX    = mouseX;
+        treeTool.bandDragY    = mouseY;
+    }
+    if( !treeTool.bandDragging || !ImGui::IsMouseReleased( ImGuiMouseButton_Left ) )
+    {
+        return;
+    }
+    treeTool.bandDragging = false;
+
+    const float x0 = std::min( treeTool.bandDragX, mouseX ), x1 = std::max( treeTool.bandDragX, mouseX );
+    const float y0 = std::min( treeTool.bandDragY, mouseY ), y1 = std::max( treeTool.bandDragY, mouseY );
+    const bool  unmark = io.KeyCtrl;
+    int         changed = 0;
+    if( x1 - x0 < 5 && y1 - y0 < 5 )
+    {
+        // a click: toggle the nearest
+        if( treeTool.bandHover >= 0 )
+        {
+            const auto& t = ted.bandTrees[ treeTool.bandHover ];
+            SetBandMark( ted.forestErase, t, !BandTreeErased( t, ted.forestErase ) );
+            changed = 1;
+        }
+    }
+    else
+    {
+        for( const auto& t : ted.bandTrees )
+        {
+            const auto s = ProjectBandTree( drawInfo, size, t, treeTool.bandShowDist );
+            if( s.visible && SegmentInRect( s.a, s.b, x0, y0, x1, y1 ) && BandTreeErased( t, ted.forestErase ) == unmark )
+            {
+                SetBandMark( ted.forestErase, t, !unmark );
+                changed++;
+            }
+        }
+    }
+    if( changed == 0 )
+    {
+        return;
+    }
+    statusMessage = "Forest band: " + std::to_string( changed ) + ( unmark ? " unmarked" : " changed" );
+    if( !WriteTreesFile( ted.file, TreesFile{ .trees = ted.trees, .forestErase = ted.forestErase } ) )
+    {
+        statusMessage = "Can't write " + ted.file.string();
+    }
+}
+
+void RTGL1::LiveEditor::UpdateTreeHover( const RgDrawFrameInfo& drawInfo, Scene& scene )
+{
+    std::memcpy( treeTool.lastView, drawInfo.view, sizeof( treeTool.lastView ) );
+    treeTool.lastViewValid = true;
+    auto&      ted    = scene.GetTreeEditData();
+    const bool active = enabled && workspaceOpen && windows.trees && activeTab == WorkspaceTab::Trees &&
+                        !ted.catalog.empty();
+    if( ted.file != treeTool.file )
+    {
+        // another map
+        treeTool.file     = ted.file;
+        treeTool.selected = -1;
+        treeTool.undo.clear();
+        treeTool.redo.clear();
+        treeTool.previewShown = false;
+        treeTool.brushModels.assign( ted.catalog.size(), 0 );
+        treeTool.model = 0;
+        if( !treeTool.brushModels.empty() )
+        {
+            treeTool.brushModels[ 0 ] = 1;
+        }
+        RollNextTree();
+    }
+    treeTool.hoverValid = false;
+    treeTool.bandHover  = -1;
+    if( active && treeTool.forest )
+    {
+        BandSelect( drawInfo, scene );
+    }
+    else
+    {
+        treeTool.bandDragging = false;
+    }
+    if( active && !treeTool.forest && !ImGui::GetIO().WantCaptureMouse )
+    {
+        const ImVec2 displaySize = ImGui::GetIO().DisplaySize;
+        float        inv[ 16 ];
+        Matrix::Inverse( inv, drawInfo.view );
+        const auto ray = live_editor_logic::MakeCursorRay( inv, drawInfo.fovYRadians, displaySize.x, displaySize.y, mouseX, mouseY );
+        const auto hit = RaycastStaticScene( scene, ray.origin, ray.direction, 20000.0f );
+        if( hit.valid && hit.normal.data[ 2 ] > 0.5f )
+        {
+            treeTool.hoverValid = true;
+            treeTool.hover      = hit.point;
+        }
+    }
+    const bool wantPreview = treeTool.hoverValid && treeTool.preview && !treeTool.brush &&
+                             treeTool.model >= 0 && treeTool.model < int( ted.catalog.size() );
+    if( wantPreview )
+    {
+        const RgFloat3D& h = treeTool.hover;
+        const RgFloat3D& p = treeTool.lastPreview;
+        if( !treeTool.previewShown || std::abs( h.data[ 0 ] - p.data[ 0 ] ) + std::abs( h.data[ 1 ] - p.data[ 1 ] ) +
+                                              std::abs( h.data[ 2 ] - p.data[ 2 ] ) > 2.0f )
+        {
+            const TreePlacement t = {
+                .model = ted.catalog[ treeTool.model ].name,
+                .p     = { h.data[ 0 ], h.data[ 1 ], h.data[ 2 ] },
+                .yaw   = treeTool.nextYaw,
+                .scale = treeTool.nextScale,
+            };
+            scene.ApplyTreeEdits( &t );
+            treeTool.previewShown = true;
+            treeTool.lastPreview  = h;
+        }
+    }
+    else if( treeTool.previewShown )
+    {
+        scene.ApplyTreeEdits( nullptr );
+        treeTool.previewShown = false;
+    }
+}
+
+void RTGL1::LiveEditor::TreeClick( const RgDrawFrameInfo& drawInfo, Scene& scene, bool move )
+{
+    auto& ted = scene.GetTreeEditData();
+    if( treeTool.forest )
+    {
+        // forest band cleanup: BandSelect handles the mouse
+        return;
+    }
+    if( ted.catalog.empty() )
+    {
+        statusMessage = "No tree models for this map (rt/data/vegetation.json)";
+        return;
+    }
+    const ImVec2 displaySize = ImGui::GetIO().DisplaySize;
+    float        inv[ 16 ];
+    Matrix::Inverse( inv, drawInfo.view );
+    const auto ray = live_editor_logic::MakeCursorRay( inv, drawInfo.fovYRadians, displaySize.x, displaySize.y, mouseX, mouseY );
+    const auto hit = RaycastStaticScene( scene, ray.origin, ray.direction, 20000.0f );
+
+    if( move )
+    {
+        if( treeTool.selected >= 0 && treeTool.selected < int( ted.trees.size() ) && hit.valid )
+        {
+            auto before = ted.trees;
+            auto& t     = ted.trees[ treeTool.selected ];
+            t.p         = { hit.point.data[ 0 ], hit.point.data[ 1 ], hit.point.data[ 2 ] };
+            CommitTrees( scene, std::move( before ) );
+        }
+        return;
+    }
+
+    // a tree in front of the ground: select it
+    const int picked = PickPlacedTree( scene, ray.origin, ray.direction, hit.valid ? hit.distance : 20000.0f );
+    if( picked >= 0 )
+    {
+        treeTool.selected = picked;
+        statusMessage     = "Tree " + std::to_string( picked ) + ": " + ted.trees[ picked ].model;
+        return;
+    }
+    if( !hit.valid || hit.normal.data[ 2 ] < 0.5f )
+    {
+        treeTool.selected = -1;
+        statusMessage     = "Trees: click on the ground";
+        return;
+    }
+
+    auto before = ted.trees;
+    if( !treeTool.brush )
+    {
+        if( treeTool.model < 0 || treeTool.model >= int( ted.catalog.size() ) )
+        {
+            return;
+        }
+        ted.trees.push_back( TreePlacement{
+            .model = ted.catalog[ treeTool.model ].name,
+            .p     = { hit.point.data[ 0 ], hit.point.data[ 1 ], hit.point.data[ 2 ] },
+            .yaw   = treeTool.nextYaw,
+            .scale = treeTool.nextScale,
+        } );
+        treeTool.selected = int( ted.trees.size() - 1 );
+    }
+    else
+    {
+        std::vector< int > models;
+        for( size_t i = 0; i < treeTool.brushModels.size() && i < ted.catalog.size(); i++ )
+        {
+            if( treeTool.brushModels[ i ] )
+            {
+                models.push_back( int( i ) );
+            }
+        }
+        if( models.empty() )
+        {
+            models.push_back( std::clamp( treeTool.model, 0, int( ted.catalog.size() ) - 1 ) );
+        }
+        int placed = 0;
+        for( int attempt = 0; attempt < treeTool.brushCount * 8 && placed < treeTool.brushCount; attempt++ )
+        {
+            const float a = TreeRandom() * 6.2831853f;
+            const float r = std::sqrt( TreeRandom() ) * treeTool.brushRadius;
+            const float x = hit.point.data[ 0 ] + std::cos( a ) * r;
+            const float y = hit.point.data[ 1 ] + std::sin( a ) * r;
+            const auto  g = RaycastStaticScene( scene, { x, y, hit.point.data[ 2 ] + 256.0f }, { 0, 0, -1 }, 768.0f );
+            if( !g.valid || g.normal.data[ 2 ] < 0.7f )
+            {
+                continue;
+            }
+            const bool crowded = std::ranges::any_of( ted.trees, [ & ]( const TreePlacement& t ) {
+                const float dx = t.p[ 0 ] - x, dy = t.p[ 1 ] - y;
+                return dx * dx + dy * dy < treeTool.spacing * treeTool.spacing;
+            } );
+            if( crowded )
+            {
+                continue;
+            }
+            RollNextTree();
+            ted.trees.push_back( TreePlacement{
+                .model = ted.catalog[ models[ size_t( TreeRandom() * models.size() ) % models.size() ] ].name,
+                .p     = { g.point.data[ 0 ], g.point.data[ 1 ], g.point.data[ 2 ] },
+                .yaw   = treeTool.nextYaw,
+                .scale = treeTool.nextScale,
+            } );
+            placed++;
+        }
+        treeTool.selected = -1;
+        if( placed == 0 )
+        {
+            statusMessage = "Trees: no room for the brush here";
+            return;
+        }
+    }
+    RollNextTree();
+    CommitTrees( scene, std::move( before ) );
+}
+
+void RTGL1::LiveEditor::DrawTreeGlyphs( const RgDrawFrameInfo& drawInfo, const Scene& scene )
+{
+    if( !workspaceOpen || !windows.trees || activeTab != WorkspaceTab::Trees )
+    {
+        return;
+    }
+    ImDrawList*  draw        = ImGui::GetForegroundDrawList();
+    const ImVec2 displaySize = ImGui::GetIO().DisplaySize;
+    const auto&  ted         = const_cast< Scene& >( scene ).GetTreeEditData();
+    const RgFloat3D ax{ 1, 0, 0 }, ay{ 0, 1, 0 };
+    if( treeTool.forest )
+    {
+        // every band tree in range: a trunk-to-top line; marked ones red, the nearest yellow
+        for( size_t i = 0; i < ted.bandTrees.size(); i++ )
+        {
+            const auto& t = ted.bandTrees[ i ];
+            const auto  s = ProjectBandTree( drawInfo, displaySize, t, treeTool.bandShowDist );
+            if( !s.visible )
+            {
+                continue;
+            }
+            const bool  marked = BandTreeErased( t, ted.forestErase );
+            const bool  hover  = int( i ) == treeTool.bandHover;
+            const float fade   = std::clamp( 1.2f - s.dist / std::max( treeTool.bandShowDist, 1.0f ), 0.35f, 1.0f );
+            const ImU32 col    = hover    ? IM_COL32( 255, 225, 60, 255 )
+                                 : marked ? IM_COL32( 255, 60, 40, int( 255 * fade ) )
+                                          : IM_COL32( 170, 255, 170, int( 110 * fade ) );
+            draw->AddLine( s.a, s.b, col, hover ? 3.0f : marked ? 2.5f : 1.0f );
+            draw->AddCircleFilled( s.b, hover ? 5.0f : marked ? 4.0f : 2.0f, col );
+            if( marked )
+            {
+                // a cross at the crown
+                const ImVec2 c{ ( s.a.x + s.b.x ) * 0.5f, s.b.y + ( s.a.y - s.b.y ) * 0.35f };
+                draw->AddLine( { c.x - 6, c.y - 6 }, { c.x + 6, c.y + 6 }, col, 2.0f );
+                draw->AddLine( { c.x - 6, c.y + 6 }, { c.x + 6, c.y - 6 }, col, 2.0f );
+            }
+        }
+        if( treeTool.bandDragging )
+        {
+            const ImVec2 a{ std::min( treeTool.bandDragX, mouseX ), std::min( treeTool.bandDragY, mouseY ) };
+            const ImVec2 b{ std::max( treeTool.bandDragX, mouseX ), std::max( treeTool.bandDragY, mouseY ) };
+            const bool   un = ImGui::GetIO().KeyCtrl;
+            draw->AddRectFilled( a, b, un ? IM_COL32( 80, 160, 255, 40 ) : IM_COL32( 255, 80, 60, 40 ) );
+            draw->AddRect( a, b, un ? IM_COL32( 80, 160, 255, 220 ) : IM_COL32( 255, 80, 60, 220 ), 0.0f, 0, 1.5f );
+        }
+        return;
+    }
+    if( treeTool.hoverValid && treeTool.brush )
+    {
+        DrawProjectedRing( draw, drawInfo, displaySize, treeTool.hover, ax, ay, treeTool.brushRadius, IM_COL32( 120, 220, 120, 220 ), 2.0f );
+    }
+    for( size_t i = 0; i < ted.trees.size(); i++ )
+    {
+        const auto& t = ted.trees[ i ];
+        const bool   sel = int( i ) == treeTool.selected;
+        // the trunk collider the game spawns
+        DrawProjectedRing( draw,
+                           drawInfo,
+                           displaySize,
+                           { t.p[ 0 ], t.p[ 1 ], t.p[ 2 ] + 2.0f },
+                           ax,
+                           ay,
+                           std::max( t.r, 4.0f ),
+                           sel ? IM_COL32( 255, 210, 60, 255 ) : IM_COL32( 255, 255, 255, 110 ),
+                           sel ? 3.0f : 1.5f );
+    }
+}
+
+void RTGL1::LiveEditor::DrawTreePanel( Scene& scene )
+{
+    auto& ted = scene.GetTreeEditData();
+    if( ted.file.empty() )
+    {
+        ImGui::TextWrapped( "This map has no vegetation (rt/data/vegetation.json, and a scene glTF)." );
+        return;
+    }
+    ImGui::TextWrapped( "%s", ted.file.filename().string().c_str() );
+    ImGui::Text( "%d trees%s", int( ted.trees.size() ), ted.fromFile ? "" : "  (generated from the map's tree entities: not saved yet)" );
+    if( !ted.fromFile && ImGui::Button( "Save as this map's trees" ) )
+    {
+        CommitTrees( scene, ted.trees );
+    }
+    if( !scene.TreeEditsFit() )
+    {
+        ImGui::TextColored( ImVec4( 1, 0.4f, 0.3f, 1 ), "Too many tree edits for this session: reload the map" );
+    }
+    if( ImGui::Checkbox( "Forest band cleanup", &treeTool.forest ) && treeTool.previewShown )
+    {
+        scene.ApplyTreeEdits( nullptr );
+        treeTool.previewShown = false;
+    }
+    if( treeTool.forest )
+    {
+        ImGui::Text( "%d band trees, %d removal marks (%d trees removed at this load)",
+                     int( ted.bandTrees.size() ), int( ted.forestErase.size() ), int( ted.bandErased ) );
+        ImGui::TextDisabled( "Lines: band trees (red with a cross: marked for removal)\n"
+                             "Click a line: mark / unmark that tree\n"
+                             "Drag a rectangle: mark every line it touches (Ctrl+drag: unmark)\n"
+                             "Marks are saved at once; Apply now rebuilds the band without them" );
+        ImGui::SliderFloat( "Show trees within", &treeTool.bandShowDist, 250.0f, 8000.0f, "%.0f" );
+        if( ImGui::Button( "Apply now" ) )
+        {
+            treeTool.requestReimport = true;
+            statusMessage            = "Forest band: rebuilding the scene";
+        }
+        if( ImGui::IsItemHovered() )
+        {
+            ImGui::SetTooltip( "Rebuilds the map's scene in place: the marked trees are gone, you stay where you are" );
+        }
+        ImGui::SameLine();
+        if( ImGui::Button( "Clear all marks" ) )
+        {
+            ted.forestErase.clear();
+            WriteTreesFile( ted.file, TreesFile{ .trees = ted.trees, .forestErase = ted.forestErase } );
+            statusMessage = "Forest band: marks cleared (Apply now brings the trees back)";
+        }
+        return;
+    }
+    ImGui::TextDisabled( "Click: place / select   Right click: move selected here\n"
+                         "Delete: remove selected   Ctrl+Z / Ctrl+Y: undo / redo" );
+    ImGui::Separator();
+
+    if( ted.catalog.empty() )
+    {
+        ImGui::TextWrapped( "No tree models loaded (vegetation.json modelSets / editorSets)." );
+        return;
+    }
+    treeTool.model = std::clamp( treeTool.model, 0, int( ted.catalog.size() ) - 1 );
+    if( treeTool.brushModels.size() != ted.catalog.size() )
+    {
+        treeTool.brushModels.assign( ted.catalog.size(), 0 );
+        treeTool.brushModels[ 0 ] = 1;
+    }
+    if( ImGui::BeginCombo( "Model", ted.catalog[ treeTool.model ].name.c_str() ) )
+    {
+        for( int i = 0; i < int( ted.catalog.size() ); i++ )
+        {
+            if( ImGui::Selectable( ted.catalog[ i ].name.c_str(), i == treeTool.model ) )
+            {
+                treeTool.model        = i;
+                treeTool.previewShown = false;
+            }
+        }
+        ImGui::EndCombo();
+    }
+    bool reroll = false;
+    reroll |= ImGui::SliderFloat( "Scale", &treeTool.scale, 0.3f, 3.0f, "%.2f" );
+    reroll |= ImGui::SliderFloat( "Scale variation", &treeTool.scaleJitter, 0.0f, 0.5f, "%.2f" );
+    reroll |= ImGui::Checkbox( "Random rotation", &treeTool.randomYaw );
+    ImGui::SameLine();
+    if( ImGui::Button( "Reroll" ) )
+    {
+        reroll = true;
+    }
+    if( reroll )
+    {
+        RollNextTree();
+        treeTool.previewShown = false;
+    }
+    ImGui::Checkbox( "Preview at cursor", &treeTool.preview );
+    ImGui::Checkbox( "Brush", &treeTool.brush );
+    if( treeTool.brush )
+    {
+        ImGui::SliderFloat( "Radius", &treeTool.brushRadius, 32.0f, 2048.0f, "%.0f" );
+        ImGui::SliderInt( "Trees per click", &treeTool.brushCount, 1, 40 );
+        ImGui::SliderFloat( "Min spacing", &treeTool.spacing, 16.0f, 512.0f, "%.0f" );
+        ImGui::TextDisabled( "Brush models:" );
+        for( size_t i = 0; i < ted.catalog.size(); i++ )
+        {
+            bool on = treeTool.brushModels[ i ] != 0;
+            if( ImGui::Checkbox( ( ted.catalog[ i ].name + "##brush" ).c_str(), &on ) )
+            {
+                treeTool.brushModels[ i ] = on ? 1 : 0;
+            }
+        }
+    }
+
+    ImGui::Separator();
+    if( treeTool.selected >= 0 && treeTool.selected < int( ted.trees.size() ) )
+    {
+        auto& t = ted.trees[ treeTool.selected ];
+        ImGui::Text( "Selected: tree %d", treeTool.selected );
+        bool changed = false, done = false;
+        if( ImGui::BeginCombo( "Model##sel", t.model.c_str() ) )
+        {
+            for( const auto& c : ted.catalog )
+            {
+                if( ImGui::Selectable( c.name.c_str(), c.name == t.model ) && c.name != t.model )
+                {
+                    auto before = ted.trees;
+                    ted.trees[ treeTool.selected ].model = c.name;
+                    CommitTrees( scene, std::move( before ) );
+                }
+            }
+            ImGui::EndCombo();
+        }
+        auto& s = ted.trees[ treeTool.selected ];
+        auto  track = [ & ]( bool edited ) {
+            if( ImGui::IsItemActivated() )
+            {
+                treeTool.dragStart = ted.trees;
+            }
+            changed |= edited;
+            done |= ImGui::IsItemDeactivatedAfterEdit();
+        };
+        track( ImGui::DragFloat3( "Position", s.p.data(), 1.0f ) );
+        track( ImGui::SliderFloat( "Yaw", &s.yaw, 0.0f, 360.0f, "%.0f" ) );
+        track( ImGui::SliderFloat( "Scale##sel", &s.scale, 0.1f, 5.0f, "%.2f" ) );
+        if( changed )
+        {
+            scene.ApplyTreeEdits( nullptr );
+            treeTool.previewShown = false;
+        }
+        if( done )
+        {
+            CommitTrees( scene, std::move( treeTool.dragStart ) );
+        }
+        if( ImGui::Button( "Drop to ground" ) )
+        {
+            const auto g = RaycastStaticScene( scene, { s.p[ 0 ], s.p[ 1 ], s.p[ 2 ] + 64.0f }, { 0, 0, -1 }, 2048.0f );
+            if( g.valid )
+            {
+                auto before = ted.trees;
+                ted.trees[ treeTool.selected ].p[ 2 ] = g.point.data[ 2 ];
+                CommitTrees( scene, std::move( before ) );
+            }
+        }
+        ImGui::SameLine();
+        if( ImGui::Button( "Delete" ) )
+        {
+            auto before = ted.trees;
+            ted.trees.erase( ted.trees.begin() + treeTool.selected );
+            treeTool.selected = -1;
+            CommitTrees( scene, std::move( before ) );
+        }
+    }
+    else
+    {
+        ImGui::TextDisabled( "No tree selected" );
+    }
 }

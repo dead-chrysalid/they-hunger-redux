@@ -32,7 +32,7 @@
 
 namespace
 {
-constexpr uint32_t AdditionalTexCoordMaxCount = MAX_STATIC_VERTEX_COUNT;
+constexpr uint32_t AdditionalTexCoordMaxCount = 1 << 21; // extra layers only on map geometry
 }
 
 RTGL1::ASManager::ASManager( VkDevice                                _device,
@@ -85,7 +85,7 @@ RTGL1::ASManager::ASManager( VkDevice                                _device,
 
 
     uint32_t maxVertsPerLayer[] = {
-        MAX_STATIC_VERTEX_COUNT,
+        MAX_STATIC_VERTEX_COUNT, // vegetation needs room: static only, dynamic uses its own limit below
         _enableTexCoordLayer1 ? AdditionalTexCoordMaxCount : 0,
         _enableTexCoordLayer2 ? AdditionalTexCoordMaxCount : 0,
         _enableTexCoordLayer3 ? AdditionalTexCoordMaxCount : 0,
@@ -101,6 +101,7 @@ RTGL1::ASManager::ASManager( VkDevice                                _device,
 
 
     // dynamic vertices
+    maxVertsPerLayer[ 0 ] = MAX_DYNAMIC_VERTEX_COUNT;
     collectorDynamic[ 0 ] = std::make_shared< VertexCollector >(
         device,
         *allocator,
@@ -131,8 +132,8 @@ RTGL1::ASManager::ASManager( VkDevice                                _device,
     // instance buffer for TLAS
     instanceBuffer = std::make_unique< AutoBuffer >( allocator );
 
-    VkDeviceSize instanceBufferSize =
-        MAX_TOP_LEVEL_INSTANCE_COUNT * sizeof( VkAccelerationStructureInstanceKHR );
+    VkDeviceSize instanceBufferSize = ( MAX_TOP_LEVEL_INSTANCE_COUNT + MAX_INSTANCED_TLAS_INSTANCES ) *
+                                      sizeof( VkAccelerationStructureInstanceKHR );
     instanceBuffer->Create(
         instanceBufferSize,
         VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT |
@@ -600,6 +601,19 @@ RTGL1::ASManager::~ASManager()
     {
         as->Destroy();
     }
+    for( auto* list : { &instancedModels, &retiredInstancedModels } )
+    {
+        for( auto& m : *list )
+        {
+            for( auto& b : m.blas )
+            {
+                if( b )
+                {
+                    b->Destroy();
+                }
+            }
+        }
+    }
 
     for( uint32_t i = 0; i < MAX_FRAMES_IN_FLIGHT; i++ )
     {
@@ -697,7 +711,18 @@ RTGL1::StaticGeometryToken RTGL1::ASManager::BeginStaticGeometry()
 {
     // the whole static vertex data must be recreated, clear previous data
     collectorStatic->Reset();
+    windRanges.clear();
     geomInfoMgr->ResetOnlyStatic();
+
+    // BLASes may be in use: destroyed in SubmitStaticGeometry, after waiting for the device
+    for( auto& m : instancedModels )
+    {
+        retiredInstancedModels.push_back( std::move( m ) );
+    }
+    instancedModels.clear();
+    modelInstances.clear();
+    instancedTlasInstances.clear();
+    instancedSway.clear();
 
     return StaticGeometryToken( InitAsExisting );
 }
@@ -713,6 +738,18 @@ void RTGL1::ASManager::SubmitStaticGeometry( StaticGeometryToken& token )
     typedef VertexCollectorFilterTypeFlagBits FT;
 
     auto staticFlags = FT::CF_STATIC_NON_MOVABLE | FT::CF_STATIC_MOVABLE;
+
+    for( auto& m : retiredInstancedModels )
+    {
+        for( auto& b : m.blas )
+        {
+            if( b )
+            {
+                b->Destroy();
+            }
+        }
+    }
+    retiredInstancedModels.clear();
 
     // destroy previous static
     for( auto& staticBlas : allStaticBlas )
@@ -730,7 +767,7 @@ void RTGL1::ASManager::SubmitStaticGeometry( StaticGeometryToken& token )
     assert( asBuilder->IsEmpty() );
 
     // skip if all static geometries are empty
-    if( collectorStatic->AreGeometriesEmpty( staticFlags ) )
+    if( collectorStatic->AreGeometriesEmpty( staticFlags ) && instancedModels.empty() )
     {
         return;
     }
@@ -750,6 +787,30 @@ void RTGL1::ASManager::SubmitStaticGeometry( StaticGeometryToken& token )
         }
     }
 
+    // instanced models: one BLAS per model and kind, fast trace
+    for( auto& m : instancedModels )
+    {
+        for( int kind = 0; kind < INSTANCED_KINDS; kind++ )
+        {
+            if( m.geoms[ kind ].empty() )
+            {
+                continue;
+            }
+            m.blas[ kind ]->SetGeometryCount( uint32_t( m.geoms[ kind ].size() ) );
+            const auto sizes = asBuilder->GetBottomBuildSizes(
+                m.geoms[ kind ].size(), m.geoms[ kind ].data(), m.primCounts[ kind ].data(), true, m.wind );
+            m.blas[ kind ]->RecreateIfNotValid( sizes, allocator );
+            asBuilder->AddBLAS( m.blas[ kind ]->GetAS(),
+                                m.geoms[ kind ].size(),
+                                m.geoms[ kind ].data(),
+                                m.ranges[ kind ].data(),
+                                sizes,
+                                true,
+                                false,
+                                m.wind );
+        }
+    }
+
     // build AS
     asBuilder->BuildBottomLevel( cmd );
 
@@ -757,10 +818,341 @@ void RTGL1::ASManager::SubmitStaticGeometry( StaticGeometryToken& token )
     // were out of rgStartFrame - rgDrawFrame, so static geominfo-s won't be
     // erased on GeomInfoManager::PrepareForFrame
     geomInfoMgr->CopyFromStaging( cmd, 0, false );
+    geomInfoMgr->CopyInstancedFromStaging( cmd );
+
+    // TLAS instances of the instanced models, now that their BLASes have addresses
+    RebuildInstancedTlasList();
 
     // submit and wait
     cmdManager->Submit( cmd, staticCopyFence );
     Utils::WaitAndResetFence( device, staticCopyFence );
+
+    MemoryAllocator::LogDedicatedUsage( "after static geometry" );
+}
+
+std::optional< uint32_t > RTGL1::ASManager::AddInstancedModel( std::span< const RgMeshPrimitiveInfo > parts,
+                                                              const TextureManager& textureManager,
+                                                              bool                  wind,
+                                                              bool                  grass )
+{
+    typedef VertexCollectorFilterTypeFlagBits FT;
+
+    InstancedModel m;
+    m.wind  = wind;
+    m.grass = wind || grass;
+    for( const RgMeshPrimitiveInfo& p : parts )
+    {
+        auto textures = textureManager.GetTexturesForLayers( p );
+        auto colors   = textureManager.GetColorForLayers( p );
+        auto t        = collectorStatic->AddTemplatePrimitive( p, textures, colors );
+        if( !t )
+        {
+            continue;
+        }
+        // 0 opaque, 1 alpha-tested, 2 crown (camera only), 3 shadow proxy
+        const int kind = ( p.flags & RG_MESH_PRIMITIVE_SHADOW_PROXY ) ? 3
+                         : ( p.flags & RG_MESH_PRIMITIVE_ALPHA_TESTED ) ? 1
+                         : ( p.flags & RG_MESH_PRIMITIVE_CANOPY )       ? 2
+                                                                        : 0;
+        if( m.grass || kind == 2 )
+        {
+            t->info.flags |= GEOM_INST_FLAG_VERTEX_AO;
+        }
+        m.geoms[ kind ].push_back( t->geom );
+        m.ranges[ kind ].push_back( VkAccelerationStructureBuildRangeInfoKHR{
+            .primitiveCount = t->triangleCount, .primitiveOffset = 0, .firstVertex = 0, .transformOffset = 0 } );
+        m.primCounts[ kind ].push_back( t->triangleCount );
+        if( wind )
+        {
+            t->info.flags |= GEOM_INST_FLAG_WIND;
+        }
+        m.infos[ kind ].push_back( t->info );
+        if( wind )
+        {
+            WindRange r = { .vertexBase  = t->info.baseVertexIndex,
+                            .vertexCount = t->info.vertexCount,
+                            .model       = uint32_t( instancedModels.size() ),
+                            .boundsMin   = { 1e30f, 1e30f, 1e30f },
+                            .boundsMax   = { -1e30f, -1e30f, -1e30f },
+                            .active      = false };
+            for( uint32_t v = 0; v < p.vertexCount; v++ )
+            {
+                for( int k = 0; k < 3; k++ )
+                {
+                    r.boundsMin[ k ] = std::min( r.boundsMin[ k ], p.pVertices[ v ].position[ k ] );
+                    r.boundsMax[ k ] = std::max( r.boundsMax[ k ], p.pVertices[ v ].position[ k ] );
+                }
+            }
+            windRanges.push_back( r );
+        }
+    }
+    if( m.geoms[ 0 ].empty() && m.geoms[ 1 ].empty() )
+    {
+        return std::nullopt;
+    }
+    for( int kind = 0; kind < INSTANCED_KINDS; kind++ )
+    {
+        if( !m.geoms[ kind ].empty() )
+        {
+            m.blas[ kind ] = std::make_unique< BLASComponent >(
+                device,
+                FT::CF_STATIC_NON_MOVABLE | ( kind == 1 ? FT::PT_ALPHA_TESTED : FT::PT_OPAQUE ) | FT::PV_WORLD_0 );
+        }
+    }
+    instancedModels.push_back( std::move( m ) );
+    return uint32_t( instancedModels.size() - 1 );
+}
+
+void RTGL1::ASManager::RebuildInstancedTlasList()
+{
+    instancedTlasInstances.clear();
+    instancedTlasInstances.reserve( modelInstances.size() );
+    instancedSway.clear();
+    for( const ModelInstance& mi : modelInstances )
+    {
+        const auto& blas = instancedModels[ mi.model ].blas[ mi.kind ];
+        if( !blas || blas->GetAS() == VK_NULL_HANDLE )
+        {
+            continue;
+        }
+        static_assert( sizeof( mi.transform ) == sizeof( VkTransformMatrixKHR ) );
+        VkAccelerationStructureInstanceKHR inst = {};
+        memcpy( &inst.transform, &mi.transform, sizeof( VkTransformMatrixKHR ) );
+        inst.instanceCustomIndex =
+            INSTANCE_CUSTOM_INDEX_FLAG_INSTANCED | ( mi.geomInfoOffset << INSTANCE_CUSTOM_INDEX_GEOM_SHIFT );
+        inst.mask                           = INSTANCE_MASK_WORLD_0;
+        inst.accelerationStructureReference = blas->GetASAddress();
+        if( mi.kind == 1 )
+        {
+            inst.instanceShaderBindingTableRecordOffset = SBT_INDEX_HITGROUP_ALPHA_TESTED;
+            inst.flags = VK_GEOMETRY_INSTANCE_FORCE_NO_OPAQUE_BIT_KHR |
+                         VK_GEOMETRY_INSTANCE_TRIANGLE_FRONT_COUNTERCLOCKWISE_BIT_KHR;
+        }
+        else
+        {
+            inst.instanceShaderBindingTableRecordOffset = SBT_INDEX_HITGROUP_FULLY_OPAQUE;
+            inst.flags = VK_GEOMETRY_INSTANCE_FORCE_OPAQUE_BIT_KHR |
+                         VK_GEOMETRY_INSTANCE_TRIANGLE_FRONT_COUNTERCLOCKWISE_BIT_KHR;
+        }
+        if( mi.kind == 2 )
+        {
+            // tree crown: camera / reflections only; shaded with its vertex data
+            inst.mask = INSTANCE_MASK_GRASS;
+            inst.instanceCustomIndex |= INSTANCE_CUSTOM_INDEX_FLAG_CANOPY;
+        }
+        else if( mi.kind == 3 )
+        {
+            // its low-detail stand-in, for shadow and indirect rays
+            inst.mask = INSTANCE_MASK_SHADOW_PROXY;
+        }
+        if( instancedModels[ mi.model ].grass )
+        {
+            // grass blades are single cards: seen from both sides. Only primary and reflection
+            // rays see grass: shadow / AO / indirect rays skip it (its own mask)
+            inst.flags |= VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR;
+            inst.mask = INSTANCE_MASK_GRASS;
+            inst.instanceCustomIndex |= INSTANCE_CUSTOM_INDEX_FLAG_GRASS;
+        }
+        instancedTlasInstances.push_back( inst );
+        instancedSway.push_back( ( mi.kind == 2 || mi.kind == 3 ) && !instancedModels[ mi.model ].grass ? 1 : 0 );
+    }
+}
+
+void RTGL1::ASManager::SetTaggedTransform( uint32_t tag, const RgTransform& transform )
+{
+    bool changed = false;
+    for( ModelInstance& mi : modelInstances )
+    {
+        if( mi.tag != tag )
+        {
+            continue;
+        }
+        const bool same = std::memcmp( &mi.transform, &transform, sizeof( RgTransform ) ) == 0;
+        if( same && !mi.moving )
+        {
+            continue;
+        }
+        std::vector< ShGeometryInstance > infos = instancedModels[ mi.model ].infos[ mi.kind ];
+        const float                       cur[ 16 ]  = RG_MATRIX_TRANSPOSED( transform );
+        const float                       prev[ 16 ] = RG_MATRIX_TRANSPOSED( mi.transform );
+        for( auto& i : infos )
+        {
+            memcpy( i.model, cur, sizeof( cur ) );
+            memcpy( i.prevModel, prev, sizeof( prev ) );
+        }
+        geomInfoMgr->RewriteInstancedGeomInfos( mi.geomInfoOffset, infos );
+        mi.moving    = !same;
+        mi.transform = transform;
+        changed      = true;
+    }
+    if( changed )
+    {
+        instancedGeomDirty = true;
+        RebuildInstancedTlasList();
+    }
+}
+
+void RTGL1::ASManager::ApplyPendingTaggedInstances()
+{
+    // editor changes to tagged instances (placed trees, their preview)
+    if( !pendingTagged.empty() )
+    {
+        taggedFit = true;
+        for( const auto& [ tag, list ] : pendingTagged )
+        {
+            taggedFit &= ApplyTaggedInstances( tag, list );
+        }
+        pendingTagged.clear();
+    }
+}
+
+void RTGL1::ASManager::ReplaceTaggedInstances( uint32_t                                              tag,
+                                               std::span< const std::pair< uint32_t, RgTransform > > list )
+{
+    // applied when the next frame's TLAS is prepared: never between its prepare and build
+    pendingTagged[ tag ].assign( list.begin(), list.end() );
+}
+
+bool RTGL1::ASManager::ApplyTaggedInstances( uint32_t tag, const std::vector< std::pair< uint32_t, RgTransform > >& list )
+{
+    std::vector< ModelInstance > kept, old;
+    for( auto& mi : modelInstances )
+    {
+        ( mi.tag == tag ? old : kept ).push_back( mi );
+    }
+    bool ok   = true;
+    auto same = []( const RgTransform& a, const RgTransform& b ) {
+        return std::memcmp( &a, &b, sizeof( RgTransform ) ) == 0;
+    };
+    std::vector< bool > reused( old.size(), false );
+    // slots of the old instances that aren't kept, for the new ones to reuse
+    auto freeOld = [ & ]() {
+        for( size_t k = 0; k < old.size(); k++ )
+        {
+            if( !reused[ k ] )
+            {
+                freeGeomSlots[ { old[ k ].model, old[ k ].kind } ].push_back( old[ k ].geomInfoOffset );
+                reused[ k ] = true;
+            }
+        }
+    };
+    // unchanged instances keep their geometry infos
+    std::vector< bool > isNew( list.size(), false );
+    for( size_t li = 0; li < list.size(); li++ )
+    {
+        const auto& [ model, transform ] = list[ li ];
+        if( model >= instancedModels.size() )
+        {
+            continue;
+        }
+        bool found = false;
+        for( size_t k = 0; k < old.size(); k++ )
+        {
+            if( !reused[ k ] && old[ k ].model == model && same( old[ k ].transform, transform ) )
+            {
+                // all kinds of that instance were pushed in a row
+                for( size_t j = k; j < old.size() && old[ j ].model == model && same( old[ j ].transform, transform ); j++ )
+                {
+                    if( !reused[ j ] )
+                    {
+                        reused[ j ] = true;
+                        kept.push_back( old[ j ] );
+                    }
+                }
+                found = true;
+                break;
+            }
+        }
+        isNew[ li ] = !found;
+    }
+    freeOld();
+    for( size_t li = 0; li < list.size(); li++ )
+    {
+        if( !isNew[ li ] )
+        {
+            continue;
+        }
+        const auto& [ model, transform ] = list[ li ];
+        const InstancedModel& m = instancedModels[ model ];
+        for( uint32_t kind = 0; kind < INSTANCED_KINDS; kind++ )
+        {
+            if( m.infos[ kind ].empty() )
+            {
+                continue;
+            }
+            if( kept.size() + INSTANCED_KINDS > MAX_INSTANCED_TLAS_INSTANCES )
+            {
+                ok = false;
+                break;
+            }
+            std::vector< ShGeometryInstance > infos = m.infos[ kind ];
+            for( auto& i : infos )
+            {
+                const float tr[ 16 ] = RG_MATRIX_TRANSPOSED( transform );
+                memcpy( i.model, tr, sizeof( tr ) );
+                memcpy( i.prevModel, tr, sizeof( tr ) );
+            }
+            std::optional< uint32_t > offset;
+            auto& slots = freeGeomSlots[ { model, kind } ];
+            if( !slots.empty() )
+            {
+                offset = slots.back();
+                slots.pop_back();
+                geomInfoMgr->RewriteInstancedGeomInfos( *offset, infos );
+            }
+            else
+            {
+                offset = geomInfoMgr->WriteInstancedGeomInfos( infos );
+            }
+            if( !offset || *offset >= ( 1u << ( 24 - INSTANCE_CUSTOM_INDEX_GEOM_SHIFT ) ) )
+            {
+                ok = false;
+                break;
+            }
+            kept.push_back( ModelInstance{
+                .model = model, .kind = kind, .transform = transform, .geomInfoOffset = *offset, .tag = tag } );
+            instancedGeomDirty = true;
+        }
+    }
+    modelInstances = std::move( kept );
+    RebuildInstancedTlasList();
+    return ok;
+}
+
+bool RTGL1::ASManager::AddModelInstance( uint32_t model, const RgTransform& transform, uint32_t tag )
+{
+    if( model >= instancedModels.size() )
+    {
+        return false;
+    }
+    if( modelInstances.size() + INSTANCED_KINDS > MAX_INSTANCED_TLAS_INSTANCES )
+    {
+        return false;
+    }
+    const InstancedModel& m = instancedModels[ model ];
+    for( uint32_t kind = 0; kind < INSTANCED_KINDS; kind++ )
+    {
+        if( m.infos[ kind ].empty() )
+        {
+            continue;
+        }
+        std::vector< ShGeometryInstance > infos = m.infos[ kind ];
+        for( auto& i : infos )
+        {
+            const float tr[ 16 ] = RG_MATRIX_TRANSPOSED( transform );
+            memcpy( i.model, tr, sizeof( tr ) );
+            memcpy( i.prevModel, tr, sizeof( tr ) );
+        }
+        const auto offset = geomInfoMgr->WriteInstancedGeomInfos( infos );
+        // the offset must fit into the custom index next to the flags
+        if( !offset || *offset >= ( 1u << ( 24 - INSTANCE_CUSTOM_INDEX_GEOM_SHIFT ) ) )
+        {
+            return false;
+        }
+        modelInstances.push_back( ModelInstance{
+            .model = model, .kind = kind, .transform = transform, .geomInfoOffset = *offset, .tag = tag } );
+    }
+    return true;
 }
 
 RTGL1::DynamicGeometryToken RTGL1::ASManager::BeginDynamicGeometry( VkCommandBuffer cmd,
@@ -1067,6 +1459,14 @@ std::pair< RTGL1::ASManager::TLASPrepareResult, RTGL1::ShVertPreprocessing > RTG
 
     push.tlasInstanceCount = r.instanceCount;
 
+    // instanced models: after the regular ones, not part of the vertex preprocessing
+    uniformData.instancedGeomInfoBase = int32_t( geomInfoMgr->GetInstancedBase() );
+    r.instancedCount                  = 0;
+    if( !disableStaticGeometry && ( uniformData_rayCullMaskWorld & INSTANCE_MASK_WORLD_0 ) )
+    {
+        r.instancedCount = uint32_t( instancedTlasInstances.size() );
+    }
+
     return std::make_pair( r, push );
 }
 
@@ -1076,8 +1476,31 @@ void RTGL1::ASManager::BuildTLAS( VkCommandBuffer          cmd,
 {
     CmdLabel label( cmd, "Building TLAS" );
 
+    if( instancedGeomDirty )
+    {
+        // the editor placed / moved trees: upload their geometry infos. Earlier frames may still
+        // read the region: wait for their shaders before overwriting it
+        VkMemoryBarrier b = {
+            .sType         = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
+            .srcAccessMask = VK_ACCESS_SHADER_READ_BIT,
+            .dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT,
+        };
+        vkCmdPipelineBarrier( cmd,
+                              VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_RAY_TRACING_SHADER_BIT_KHR,
+                              VK_PIPELINE_STAGE_TRANSFER_BIT,
+                              0,
+                              1,
+                              &b,
+                              0,
+                              nullptr,
+                              0,
+                              nullptr );
+        geomInfoMgr->CopyInstancedFromStaging( cmd );
+        instancedGeomDirty = false;
+    }
 
-    if( r.instanceCount > 0 )
+    const uint32_t totalInstances = r.instanceCount + r.instancedCount;
+    if( totalInstances > 0 )
     {
         // fill buffer
         auto* mapped = static_cast< VkAccelerationStructureInstanceKHR* >(
@@ -1085,8 +1508,26 @@ void RTGL1::ASManager::BuildTLAS( VkCommandBuffer          cmd,
 
         memcpy(
             mapped, r.instances, r.instanceCount * sizeof( VkAccelerationStructureInstanceKHR ) );
+        if( r.instancedCount > 0 )
+        {
+            memcpy( mapped + r.instanceCount,
+                    instancedTlasInstances.data(),
+                    r.instancedCount * sizeof( VkAccelerationStructureInstanceKHR ) );
+            // tree crowns and their shadow proxies sway (the shaders apply the same tilt)
+            if( treeSway.angle != 0 )
+            {
+                for( uint32_t i = 0; i < r.instancedCount && i < instancedSway.size(); i++ )
+                {
+                    if( instancedSway[ i ] )
+                    {
+                        treeSway.Apply( mapped[ r.instanceCount + i ].transform.matrix );
+                    }
+                }
+            }
+        }
 
-        instanceBuffer->CopyFromStaging( cmd, frameIndex );
+        instanceBuffer->CopyFromStaging(
+            cmd, frameIndex, VkDeviceSize( totalInstances ) * sizeof( VkAccelerationStructureInstanceKHR ) );
     }
 
 
@@ -1101,7 +1542,7 @@ void RTGL1::ASManager::BuildTLAS( VkCommandBuffer          cmd,
                 .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_INSTANCES_DATA_KHR,
                 .arrayOfPointers = VK_FALSE,
                 .data = {
-                    .deviceAddress = r.instanceCount > 0 ? instanceBuffer->GetDeviceAddress() : 0,
+                    .deviceAddress = totalInstances > 0 ? instanceBuffer->GetDeviceAddress() : 0,
                 },
             },
         },
@@ -1110,13 +1551,13 @@ void RTGL1::ASManager::BuildTLAS( VkCommandBuffer          cmd,
 
     // get AS size and create buffer for AS
     VkAccelerationStructureBuildSizesInfoKHR buildSizes =
-        asBuilder->GetTopBuildSizes( &instGeom, r.instanceCount, false );
+        asBuilder->GetTopBuildSizes( &instGeom, totalInstances, false );
 
     // if previous buffer's size is not enough
     pCurrentTLAS->RecreateIfNotValid( buildSizes, allocator );
 
     VkAccelerationStructureBuildRangeInfoKHR range = {};
-    range.primitiveCount                           = r.instanceCount;
+    range.primitiveCount                           = totalInstances;
 
 
     // build
@@ -1230,4 +1671,89 @@ VkDescriptorSetLayout RTGL1::ASManager::GetBuffersDescSetLayout() const
 VkDescriptorSetLayout RTGL1::ASManager::GetTLASDescSetLayout() const
 {
     return asDescSetLayout;
+}
+
+void RTGL1::ASManager::RefitWindBLAS( VkCommandBuffer cmd )
+{
+    if( windRanges.empty() )
+    {
+        return;
+    }
+    assert( asBuilder->IsEmpty() );
+
+    std::vector< bool > refit( instancedModels.size(), false );
+    for( const WindRange& r : windRanges )
+    {
+        if( r.active && r.model < refit.size() )
+        {
+            refit[ r.model ] = true;
+        }
+    }
+
+    bool any = false;
+    for( size_t mi = 0; mi < instancedModels.size(); mi++ )
+    {
+        auto& m = instancedModels[ mi ];
+        if( !m.wind || !refit[ mi ] )
+        {
+            continue;
+        }
+        for( int kind = 0; kind < INSTANCED_KINDS; kind++ )
+        {
+            if( m.geoms[ kind ].empty() || !m.blas[ kind ] || m.blas[ kind ]->GetAS() == VK_NULL_HANDLE )
+            {
+                continue;
+            }
+            const auto sizes = asBuilder->GetBottomBuildSizes(
+                m.geoms[ kind ].size(), m.geoms[ kind ].data(), m.primCounts[ kind ].data(), true, m.wind );
+            asBuilder->AddBLAS( m.blas[ kind ]->GetAS(),
+                                m.geoms[ kind ].size(),
+                                m.geoms[ kind ].data(),
+                                m.ranges[ kind ].data(),
+                                sizes,
+                                true,
+                                true,
+                                true );
+            any = true;
+        }
+    }
+    if( !any )
+    {
+        return;
+    }
+    asBuilder->BuildBottomLevel( cmd );
+
+    VkMemoryBarrier br = {
+        .sType         = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
+        .srcAccessMask = VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR,
+        .dstAccessMask = VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR | VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR,
+    };
+    vkCmdPipelineBarrier( cmd,
+                          VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
+                          VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR | VK_PIPELINE_STAGE_RAY_TRACING_SHADER_BIT_KHR |
+                              VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                          0,
+                          1,
+                          &br,
+                          0,
+                          nullptr,
+                          0,
+                          nullptr );
+}
+
+bool RTGL1::ASManager::SelectWindRanges( const float camera[ 3 ], float radius )
+{
+    bool any = false;
+    for( WindRange& r : windRanges )
+    {
+        float d2 = 0;
+        for( int k = 0; k < 3; k++ )
+        {
+            const float d = std::max( { r.boundsMin[ k ] - camera[ k ], 0.0f, camera[ k ] - r.boundsMax[ k ] } );
+            d2 += d * d;
+        }
+        r.active = d2 <= radius * radius;
+        any |= r.active;
+    }
+    return any;
 }

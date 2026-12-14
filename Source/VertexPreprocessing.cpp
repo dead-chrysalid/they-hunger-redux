@@ -21,8 +21,25 @@
 #include "VertexPreprocessing.h"
 
 #include <vector>
+#include <cmath>
 #include "Generated/ShaderCommonC.h"
 #include "CmdLabel.h"
+
+namespace
+{
+// matches the push constants of CmGrassWind.comp
+struct WindPush
+{
+    uint32_t vertexBase;
+    uint32_t bladeCount;
+    float    time;
+    float    strength;
+    float    dirX;
+    float    dirY;
+    float    speed;
+    float    gust;
+};
+}
 
 RTGL1::VertexPreprocessing::VertexPreprocessing( VkDevice             _device,
                                                  const GlobalUniform& _uniform,
@@ -36,12 +53,28 @@ RTGL1::VertexPreprocessing::VertexPreprocessing( VkDevice             _device,
     };
 
     CreatePipelineLayout( setLayouts, std::size( setLayouts ) );
+    {
+        VkPushConstantRange pc = {
+            .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT,
+            .offset     = 0,
+            .size       = sizeof( WindPush ),
+        };
+        VkPipelineLayoutCreateInfo info = {
+            .sType                  = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
+            .setLayoutCount         = uint32_t( std::size( setLayouts ) ),
+            .pSetLayouts            = setLayouts,
+            .pushConstantRangeCount = 1,
+            .pPushConstantRanges    = &pc,
+        };
+        VK_CHECKERROR( vkCreatePipelineLayout( device, &info, nullptr, &windPipelineLayout ) );
+    }
     CreatePipelines( &_shaderManager );
 }
 
 RTGL1::VertexPreprocessing::~VertexPreprocessing()
 {
     vkDestroyPipelineLayout( device, pipelineLayout, nullptr );
+    vkDestroyPipelineLayout( device, windPipelineLayout, nullptr );
     DestroyPipelines();
 }
 
@@ -188,6 +221,92 @@ void RTGL1::VertexPreprocessing::CreatePipelines( const ShaderManager* shaderMan
                         VK_OBJECT_TYPE_PIPELINE,
                         "Vertex static/movable/dynamic preprocessing pipeline" );
     }
+
+    {
+        VkComputePipelineCreateInfo windInfo = {
+            .sType  = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
+            .stage  = shaderManager->GetStageInfo( "CGrassWind" ),
+            .layout = windPipelineLayout,
+        };
+        r = vkCreateComputePipelines( device, VK_NULL_HANDLE, 1, &windInfo, nullptr, &pipelineWind );
+        VK_CHECKERROR( r );
+        SET_DEBUG_NAME( device, pipelineWind, VK_OBJECT_TYPE_PIPELINE, "Grass wind pipeline" );
+    }
+}
+
+void RTGL1::VertexPreprocessing::AnimateWind( VkCommandBuffer      cmd,
+                                              uint32_t             frameIndex,
+                                              const GlobalUniform& uniform,
+                                              ASManager&           asManager,
+                                              float                time,
+                                              float                strength,
+                                              float                speed,
+                                              float                directionDeg,
+                                              float                gust )
+{
+    const auto& ranges = asManager.GetWindRanges();
+    if( ranges.empty() || pipelineWind == VK_NULL_HANDLE )
+    {
+        return;
+    }
+    CmdLabel label( cmd, "Grass wind" );
+
+    // previous frames may still read the vertices / trace the BLAS: the same queue, so a barrier
+    // against everything before is enough
+    {
+        VkMemoryBarrier br = {
+            .sType         = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
+            .srcAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR |
+                             VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR | VK_ACCESS_SHADER_WRITE_BIT,
+            .dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT,
+        };
+        vkCmdPipelineBarrier( cmd,
+                              VK_PIPELINE_STAGE_RAY_TRACING_SHADER_BIT_KHR | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
+                                  VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR |
+                                  VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
+                              VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                              0, 1, &br, 0, nullptr, 0, nullptr );
+    }
+
+    vkCmdBindPipeline( cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipelineWind );
+    VkDescriptorSet sets[] = {
+        uniform.GetDescSet( frameIndex ),
+        asManager.GetBuffersDescSet( frameIndex ),
+    };
+    vkCmdBindDescriptorSets(
+        cmd, VK_PIPELINE_BIND_POINT_COMPUTE, windPipelineLayout, 0, std::size( sets ), sets, 0, nullptr );
+
+    const float a = directionDeg * 3.14159265f / 180.0f;
+    for( const auto& rg : ranges )
+    {
+        if( !rg.active )
+        {
+            continue;
+        }
+        WindPush push = {
+            .vertexBase = rg.vertexBase,
+            .bladeCount = rg.vertexCount / 3,
+            .time       = time,
+            .strength   = strength,
+            .dirX       = std::cos( a ),
+            .dirY       = std::sin( a ),
+            .speed      = speed,
+            .gust       = gust,
+        };
+        vkCmdPushConstants( cmd, windPipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof( push ), &push );
+        vkCmdDispatch( cmd, ( push.bladeCount + 255 ) / 256, 1, 1 );
+    }
+
+    VkMemoryBarrier br = {
+        .sType         = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
+        .srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT,
+        .dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR,
+    };
+    vkCmdPipelineBarrier( cmd,
+                          VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                          VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR | VK_PIPELINE_STAGE_RAY_TRACING_SHADER_BIT_KHR |
+                              VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                          0, 1, &br, 0, nullptr, 0, nullptr );
 }
 
 void RTGL1::VertexPreprocessing::DestroyPipelines()
@@ -195,6 +314,8 @@ void RTGL1::VertexPreprocessing::DestroyPipelines()
     vkDestroyPipeline( device, pipelineOnlyDynamic, nullptr );
     vkDestroyPipeline( device, pipelineDynamicAndMovable, nullptr );
     vkDestroyPipeline( device, pipelineAll, nullptr );
+    vkDestroyPipeline( device, pipelineWind, nullptr );
+    pipelineWind = VK_NULL_HANDLE;
 
     pipelineOnlyDynamic       = VK_NULL_HANDLE;
     pipelineDynamicAndMovable = VK_NULL_HANDLE;

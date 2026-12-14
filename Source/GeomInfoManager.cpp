@@ -185,6 +185,11 @@ uint32_t RTGL1::GeomInfoManager::GetPrimitiveFlags( const RgMeshPrimitiveInfo& i
         f |= GEOM_INST_FLAG_EXACT_NORMALS;
     }
 
+    if( info.flags & RG_MESH_PRIMITIVE_FOLIAGE )
+    {
+        f |= GEOM_INST_FLAG_FOLIAGE;
+    }
+
     if( info.flags & RG_MESH_PRIMITIVE_THIN_MEDIA )
     {
         f |= GEOM_INST_FLAG_THIN_MEDIA;
@@ -202,8 +207,9 @@ RTGL1::GeomInfoManager::GeomInfoManager( VkDevice                            _de
 
     const uint32_t allBottomLevelGeomsCount =
         VertexCollectorFilterTypeFlags_GetAllBottomLevelGeomsCount();
+    instancedBase = allBottomLevelGeomsCount;
 
-    buffer->Create( allBottomLevelGeomsCount * sizeof( ShGeometryInstance ),
+    buffer->Create( ( allBottomLevelGeomsCount + MAX_INSTANCED_GEOM_INFOS ) * sizeof( ShGeometryInstance ),
                     VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
                     "Geometry info buffer" );
 
@@ -223,10 +229,77 @@ RTGL1::GeomInfoManager::GeomInfoManager( VkDevice                            _de
     }
 
 
-    matchPrev->Create( allBottomLevelGeomsCount * sizeof( int32_t ),
+    matchPrev->Create( ( allBottomLevelGeomsCount + MAX_INSTANCED_GEOM_INFOS ) * sizeof( int32_t ),
                        VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
                        "Match previous Geometry infos buffer" );
-    matchPrevShadow = std::make_unique< int32_t[] >( allBottomLevelGeomsCount );
+    matchPrevShadow = std::make_unique< int32_t[] >( allBottomLevelGeomsCount + MAX_INSTANCED_GEOM_INFOS );
+}
+
+std::optional< uint32_t > RTGL1::GeomInfoManager::WriteInstancedGeomInfos(
+    std::span< const ShGeometryInstance > infos )
+{
+    if( instancedCount + infos.size() > MAX_INSTANCED_GEOM_INFOS )
+    {
+        return std::nullopt;
+    }
+    const uint32_t offset = instancedCount;
+    for( uint32_t f = 0; f < MAX_FRAMES_IN_FLIGHT; f++ )
+    {
+        auto* dst = buffer->GetMappedAs< ShGeometryInstance* >( f );
+        memcpy( &dst[ instancedBase + offset ], infos.data(), infos.size_bytes() );
+    }
+    instancedCount += uint32_t( infos.size() );
+    return offset;
+}
+
+void RTGL1::GeomInfoManager::RewriteInstancedGeomInfos( uint32_t offset, std::span< const ShGeometryInstance > infos )
+{
+    if( offset + infos.size() > instancedCount )
+    {
+        assert( 0 );
+        return;
+    }
+    for( uint32_t f = 0; f < MAX_FRAMES_IN_FLIGHT; f++ )
+    {
+        auto* dst = buffer->GetMappedAs< ShGeometryInstance* >( f );
+        memcpy( &dst[ instancedBase + offset ], infos.data(), infos.size_bytes() );
+    }
+}
+
+void RTGL1::GeomInfoManager::CopyInstancedFromStaging( VkCommandBuffer cmd )
+{
+    if( instancedCount == 0 )
+    {
+        return;
+    }
+    // static: all staging copies are equal, the device-local buffer is shared
+    VkBufferCopy copy = {
+        .srcOffset = VkDeviceSize( instancedBase ) * sizeof( ShGeometryInstance ),
+        .dstOffset = VkDeviceSize( instancedBase ) * sizeof( ShGeometryInstance ),
+        .size      = VkDeviceSize( instancedCount ) * sizeof( ShGeometryInstance ),
+    };
+    buffer->CopyFromStaging( cmd, 0, &copy, 1 );
+
+    VkBufferMemoryBarrier b = {
+        .sType               = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER,
+        .srcAccessMask       = VK_ACCESS_TRANSFER_WRITE_BIT,
+        .dstAccessMask       = VK_ACCESS_SHADER_READ_BIT,
+        .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+        .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+        .buffer              = buffer->GetDeviceLocal(),
+        .offset              = copy.dstOffset,
+        .size                = copy.size,
+    };
+    vkCmdPipelineBarrier( cmd,
+                          VK_PIPELINE_STAGE_TRANSFER_BIT,
+                          VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_RAY_TRACING_SHADER_BIT_KHR,
+                          0,
+                          0,
+                          nullptr,
+                          1,
+                          &b,
+                          0,
+                          nullptr );
 }
 
 bool RTGL1::GeomInfoManager::CopyFromStaging( VkCommandBuffer cmd,
@@ -414,6 +487,7 @@ void RTGL1::GeomInfoManager::ResetOnlyDynamic( uint32_t frameIndex )
 void RTGL1::GeomInfoManager::ResetOnlyStatic()
 {
     movableIDToGeomFrameInfo.clear();
+    instancedCount = 0;
 
     for( auto frameIndex = 0u; frameIndex < MAX_FRAMES_IN_FLIGHT; frameIndex++ )
     {

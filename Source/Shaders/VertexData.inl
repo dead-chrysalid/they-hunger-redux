@@ -300,6 +300,29 @@ int getGeometryIndex(int instanceID, int localGeometryIndex)
     return globalUniform.instanceGeomInfoOffset[instanceID / 4][instanceID % 4] + localGeometryIndex;
 }
 
+vec3 vdNormalize(const vec3 v)
+{
+    const float l = dot(v, v);
+    return l > 1e-12 ? v * inversesqrt(l) : v;
+}
+
+bool isInstancedModel(int instanceCustomIndex)
+{
+    return (instanceCustomIndex & INSTANCE_CUSTOM_INDEX_FLAG_INSTANCED) != 0;
+}
+
+// Instanced static models (vegetation) are TLAS instances past the regular ones: their
+// geometry infos are found through the custom index, not the per-instance uniform arrays.
+int getGeometryIndex(int instanceID, int instanceCustomIndex, int localGeometryIndex)
+{
+    if (isInstancedModel(instanceCustomIndex))
+    {
+        return globalUniform.instancedGeomInfoBase +
+               (instanceCustomIndex >> INSTANCE_CUSTOM_INDEX_GEOM_SHIFT) + localGeometryIndex;
+    }
+    return getGeometryIndex(instanceID, localGeometryIndex);
+}
+
 bool getCurrentGeometryIndexByPrev(int prevInstanceID, int prevLocalGeometryIndex, out int curFrameGlobalGeomIndex)
 {
     // get previous frame's global geom index
@@ -314,13 +337,45 @@ bool getCurrentGeometryIndexByPrev(int prevInstanceID, int prevLocalGeometryInde
 
 // localGeometryIndex is index of geometry in pGeometries in BLAS
 // primitiveId is index of a triangle
+// tree crowns sway as a whole, a tilt around the tree's base (same as TreeSway.h, which moves
+// their TLAS instances): the crown's transform at 'time'
+mat4 treeSwayMatrix( const mat4 model, float time )
+{
+    const vec3  pivot = model[ 3 ].xyz;
+    const vec2  dir   = vec2( globalUniform.treeSwayDirX, globalUniform.treeSwayDirY );
+    const float phase = dot( pivot.xy, dir ) * 0.004;
+    const float sp    = globalUniform.treeSwaySpeed;
+    const float s     = 0.7 * sin( time * sp * 0.9 - phase ) + 0.3 * sin( time * sp * 2.1 - phase * 1.7 + 1.3 );
+    const float a     = globalUniform.treeSwayAngle * ( 0.4 + 0.6 * s );
+    const vec3  ax    = vec3( -dir.y, dir.x, 0.0 );
+    const float c = cos( a ), sn = sin( a ), k = 1.0 - c;
+    // column-major
+    const mat3 r = mat3( c + ax.x * ax.x * k,  ax.y * ax.x * k + ax.z * sn, ax.z * ax.x * k - ax.y * sn,
+                         ax.x * ax.y * k - ax.z * sn, c + ax.y * ax.y * k,  ax.z * ax.y * k + ax.x * sn,
+                         ax.x * ax.z * k + ax.y * sn, ax.y * ax.z * k - ax.x * sn, c + ax.z * ax.z * k );
+    mat4 sw  = mat4( r );
+    sw[ 3 ]  = vec4( pivot - r * pivot, 1.0 );
+    return sw * model;
+}
+
+bool isSwayingCrown( int instanceCustomIndex )
+{
+    return ( uint( instanceCustomIndex ) & INSTANCE_CUSTOM_INDEX_FLAG_CANOPY ) != 0 &&
+           globalUniform.treeSwayAngle != 0.0;
+}
+
 ShTriangle getTriangle(int instanceID, int instanceCustomIndex, int localGeometryIndex, int primitiveId)
 {
     ShTriangle tr;
 
     // get info about geometry by the index in pGeometries in BLAS with index "instanceID"
-    const int globalGeometryIndex = getGeometryIndex(instanceID, localGeometryIndex);
+    const int globalGeometryIndex = getGeometryIndex(instanceID, instanceCustomIndex, localGeometryIndex);
     const ShGeometryInstance inst = geometryInstances[globalGeometryIndex];
+
+    const bool swaying   = isSwayingCrown( instanceCustomIndex );
+    const mat4 instModel = swaying ? treeSwayMatrix( inst.model, globalUniform.treeSwayTime ) : inst.model;
+    const mat4 instPrevModel =
+        swaying ? treeSwayMatrix( inst.model, globalUniform.treeSwayTimePrev ) : inst.prevModel;
 
     const bool isDynamic = (instanceCustomIndex & INSTANCE_CUSTOM_INDEX_FLAG_DYNAMIC) == INSTANCE_CUSTOM_INDEX_FLAG_DYNAMIC;
 
@@ -434,22 +489,22 @@ ShTriangle getTriangle(int instanceID, int instanceCustomIndex, int localGeometr
         };
 
         // to world space
-        tr.positions[0] = (inst.model * prevLocalPos[0]).xyz;
-        tr.positions[1] = (inst.model * prevLocalPos[1]).xyz;
-        tr.positions[2] = (inst.model * prevLocalPos[2]).xyz;
+        tr.positions[0] = (instModel * prevLocalPos[0]).xyz;
+        tr.positions[1] = (instModel * prevLocalPos[1]).xyz;
+        tr.positions[2] = (instModel * prevLocalPos[2]).xyz;
         
         const bool isMovable = (inst.flags & GEOM_INST_FLAG_IS_MOVABLE) != 0;
         const bool hasPrevInfo = inst.prevBaseVertexIndex != UINT32_MAX;
 
         // movable     -- use prev model matrix if exist
         // non-movable -- use current model matrix
-        if (isMovable && hasPrevInfo)
+        if (swaying || (isMovable && hasPrevInfo))
         {
             // static geoms' local positions are constant, 
             // only model matrices are changing
-            tr.prevPositions[0] = (inst.prevModel * prevLocalPos[0]).xyz;
-            tr.prevPositions[1] = (inst.prevModel * prevLocalPos[1]).xyz;
-            tr.prevPositions[2] = (inst.prevModel * prevLocalPos[2]).xyz;
+            tr.prevPositions[0] = (instPrevModel * prevLocalPos[0]).xyz;
+            tr.prevPositions[1] = (instPrevModel * prevLocalPos[1]).xyz;
+            tr.prevPositions[2] = (instPrevModel * prevLocalPos[2]).xyz;
         }
         else
         {
@@ -492,19 +547,53 @@ ShTriangle getTriangle(int instanceID, int instanceCustomIndex, int localGeometr
     tr.pbrOverrideFlags    = inst.pbrOverrideFlags;
 
     {
-        const mat3 model3 = mat3(inst.model);
+        const mat3 model3 = mat3(instModel);
 
-        // to world space
-        tr.normals[0] = model3 * tr.normals[0];
-        tr.normals[1] = model3 * tr.normals[1];
-        tr.normals[2] = model3 * tr.normals[2];
-        tr.tangent.xyz = model3 * tr.tangent.xyz;
+        // to world space (normalized: instanced models are uniformly scaled)
+        tr.normals[0] = vdNormalize(model3 * tr.normals[0]);
+        tr.normals[1] = vdNormalize(model3 * tr.normals[1]);
+        tr.normals[2] = vdNormalize(model3 * tr.normals[2]);
+        tr.tangent.xyz = vdNormalize(model3 * tr.tangent.xyz);
     }
 
     tr.geometryInstanceFlags = inst.flags;
     tr.portalIndex = 0;
 
     return tr;
+}
+
+// Only what the alpha test needs: layer 0 texture coordinates, texture and color.
+// The any-hit shader runs per candidate triangle per ray, so it must stay minimal.
+void getAlphaTestInputs( int    instanceID,
+                         int    instanceCustomIndex,
+                         int    localGeometryIndex,
+                         int    primitiveId,
+                         out vec2 texCoords[ 3 ],
+                         out uint texture,
+                         out uint color )
+{
+    const int globalGeometryIndex = getGeometryIndex( instanceID, instanceCustomIndex, localGeometryIndex );
+
+    texture = geometryInstances[ globalGeometryIndex ].texture_base;
+    color   = geometryInstances[ globalGeometryIndex ].colorFactor_base;
+
+    const uint baseVertexIndex = geometryInstances[ globalGeometryIndex ].baseVertexIndex;
+    const uint baseIndexIndex  = geometryInstances[ globalGeometryIndex ].baseIndexIndex;
+
+    if( ( instanceCustomIndex & INSTANCE_CUSTOM_INDEX_FLAG_DYNAMIC ) == INSTANCE_CUSTOM_INDEX_FLAG_DYNAMIC )
+    {
+        const uvec3 vi = getVertIndicesDynamic( baseVertexIndex, baseIndexIndex, primitiveId );
+        texCoords[ 0 ] = g_dynamicVertices[ vi[ 0 ] ].texCoord;
+        texCoords[ 1 ] = g_dynamicVertices[ vi[ 1 ] ].texCoord;
+        texCoords[ 2 ] = g_dynamicVertices[ vi[ 2 ] ].texCoord;
+    }
+    else
+    {
+        const uvec3 vi = getVertIndicesStatic( baseVertexIndex, baseIndexIndex, primitiveId );
+        texCoords[ 0 ] = g_staticVertices[ vi[ 0 ] ].texCoord;
+        texCoords[ 1 ] = g_staticVertices[ vi[ 1 ] ].texCoord;
+        texCoords[ 2 ] = g_staticVertices[ vi[ 2 ] ].texCoord;
+    }
 }
 
 mat3 getOnlyCurPositions(int globalGeometryIndex, int instanceCustomIndex, int primitiveId)
@@ -527,11 +616,14 @@ mat3 getOnlyCurPositions(int globalGeometryIndex, int instanceCustomIndex, int p
     else
     {
         const uvec3 vertIndices = getVertIndicesStatic(inst.baseVertexIndex, inst.baseIndexIndex, primitiveId);
+        const mat4  model = isSwayingCrown( instanceCustomIndex )
+                                ? treeSwayMatrix( inst.model, globalUniform.treeSwayTime )
+                                : inst.model;
 
         // to world space
-        positions[0] = (inst.model * vec4(getStaticVerticesPositions(vertIndices[0]), 1.0)).xyz;
-        positions[1] = (inst.model * vec4(getStaticVerticesPositions(vertIndices[1]), 1.0)).xyz;
-        positions[2] = (inst.model * vec4(getStaticVerticesPositions(vertIndices[2]), 1.0)).xyz;
+        positions[0] = (model * vec4(getStaticVerticesPositions(vertIndices[0]), 1.0)).xyz;
+        positions[1] = (model * vec4(getStaticVerticesPositions(vertIndices[1]), 1.0)).xyz;
+        positions[2] = (model * vec4(getStaticVerticesPositions(vertIndices[2]), 1.0)).xyz;
     }
     
     return positions;
@@ -585,12 +677,25 @@ mat3 getOnlyPrevPositions(int globalGeometryIndex, int instanceCustomIndex, int 
     {
         const uvec3 vertIndices = getVertIndicesStatic(inst.baseVertexIndex, inst.baseIndexIndex, primitiveId);
         
-        const vec4 localPos[] =
+        vec4 localPos[] =
         {
             vec4(getStaticVerticesPositions(vertIndices[0]), 1.0),
             vec4(getStaticVerticesPositions(vertIndices[1]), 1.0),
             vec4(getStaticVerticesPositions(vertIndices[2]), 1.0),
         };
+
+        // wind-animated grass: the blade tip (every third vertex) keeps last frame's
+        // position in its tangent (CmGrassWind.comp)
+        if ((inst.flags & GEOM_INST_FLAG_WIND) != 0)
+        {
+            for (int k = 0; k < 3; k++)
+            {
+                if (((vertIndices[k] - inst.baseVertexIndex) % 3) == 2)
+                {
+                    localPos[k].xyz = g_staticVertices[vertIndices[k]].tangent.xyz;
+                }
+            }
+        }
 
         const bool isMovable = (inst.flags & GEOM_INST_FLAG_IS_MOVABLE) != 0;
         const bool hasPrevInfo = inst.prevBaseVertexIndex != UINT32_MAX;
@@ -650,7 +755,10 @@ bool unpackPrevVisibilityBuffer(const vec4 v, out vec3 prevPos)
     unpackGeometryAndPrimitiveIndex(floatBitsToUint(v[1]), prevLocalGeomIndex, primIndex);
 
     int curFrameGlobalGeomIndex;
-    const bool matched = getCurrentGeometryIndexByPrev(prevInstanceID, prevLocalGeomIndex, curFrameGlobalGeomIndex);
+    // instanced models are static and keep their geometry infos while the scene lives
+    const bool matched = isInstancedModel(instCustomIndex)
+        ? ((curFrameGlobalGeomIndex = getGeometryIndex(prevInstanceID, instCustomIndex, prevLocalGeomIndex)) >= 0)
+        : getCurrentGeometryIndexByPrev(prevInstanceID, prevLocalGeomIndex, curFrameGlobalGeomIndex);
 
     if (!matched)
     {

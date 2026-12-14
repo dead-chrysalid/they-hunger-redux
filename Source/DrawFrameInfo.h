@@ -71,6 +71,31 @@ namespace detail
             .aoStrength                                  = 0.0f,
             .aoRadius                                    = 1.0f,
             .debugShowFlags                              = 0,
+            .hybridEnable                                = false,
+            .hybridMaxShadowedLights                     = 4,
+            .hybridUnshadowedFill                        = 1.0f,
+            .hybridIndirectSource                        = 0,
+            .hybridAmbientColor                          = { 0.02f, 0.02f, 0.02f },
+            .hybridLightmapScale                         = 1.0f,
+            .hybridAoRays                                = 4,
+            .hybridSpecularAmbient                       = 0.0f,
+            .hybridShadowSamples                         = 1,
+            .hybridLightSize                             = 1.0f,
+            .hybridTemporalFrames                        = 8,
+            .hybridLightMinShare                         = 0.03f,
+            .hybridQuarterRays                           = true,
+            .lightmapBake                                = false,
+            .lightmapBakeSamples                         = 512,
+            .grassWindStrength                           = 0.0f,
+            .grassWindSpeed                              = 1.6f,
+            .grassWindDirection                          = 30.0f,
+            .grassWindGust                               = 0.5f,
+            .grassTranslucency                           = 0.6f,
+            .treeSway                                    = 0.8f,
+            .treeShadowOpacity                           = 0.9f,
+            .treeShadowSoftness                          = 0.1f,
+            .groundBlendWidth                            = 24.0f,
+            .groundDitherCell                            = 2.0f,
         };
     };
 
@@ -96,6 +121,7 @@ namespace detail
             .noiseAmount             = 0.0f,
             .noiseScale              = 0.01f,
             .noiseSpeed              = 0.05f,
+            .sunShaftMultiplier      = 1.0f,
         };
     };
 
@@ -153,6 +179,12 @@ namespace detail
             .inputThreshold          = 4.0f,
             .bloomEmissionMultiplier = 16.0f,
             .lensDirtIntensity       = 2.0f,
+            .lightShaftsIntensity    = 0.0f,
+            .lightShaftsLength       = 0.6f,
+            .skyClouds               = 0.0f,
+            .skyCloudSpeed           = 0.02f,
+            .skyStars                = 0.0f,
+            .skyGlow                 = 0.0f,
         };
     };
 
@@ -195,6 +227,8 @@ namespace detail
             .skyViewerPosition           = {},
             .pSkyCubemapTextureName      = nullptr,
             .skyCubemapRotationTransform = {},
+            .pSkyName                    = nullptr,
+            .proceduralSky               = false,
         };
     };
 

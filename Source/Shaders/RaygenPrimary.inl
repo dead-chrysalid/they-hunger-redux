@@ -56,6 +56,7 @@ bool classicShading_PRIM();
 #define DESC_SET_CUBEMAPS 7
 #define DESC_SET_RENDER_CUBEMAP 8
 #define DESC_SET_PORTALS 9
+#define DESC_SET_LIGHTMAP 12
 #define LIGHT_SAMPLE_METHOD (LIGHT_SAMPLE_METHOD_NONE)
 #include "RaygenCommon.h"
 
@@ -100,14 +101,14 @@ void storeSky(
     {
         // check if was already in G-buffer after rasterization pass
         vec3 skyColor =
-            calculateSkyAndStoreToAlbedo
+            calculateSkyAndStoreToAlbedo || skyProcEnabled()
                 ? getSkyAlbedo( rayDir )
                 : imageLoad( framebufAlbedo, getRegularPixFromCheckerboardPix( pix ) ).rgb;
                 
         if( !classicShading_PRIM() )
         {
             // to hdr
-            skyColor = adjustSky( skyColor );
+            skyColor = skyStylize( rayDir, adjustSky( skyColor ), true );
         }
 
         imageStore(
@@ -327,6 +328,14 @@ void main()
     imageStore(framebufScreenEmisRT,        getRegularPixFromCheckerboardPix(pix), vec4(screenEmission * throughput , 0.0));
     imageStore(framebufAcidFogRT,           getRegularPixFromCheckerboardPix(pix), vec4(getGlowingMediaFog(currentRayMedia, firstHitDepthLinear), 0));
     imageStoreNormal(                       pix, h.normal);
+    if( globalUniform.hybridEnable != 0 )
+    {
+        imageStoreUnfilteredIndir(          pix, g_hybridLightmap);
+        imageStore( framebufReservoirsInitial, pix, uvec4( floatBitsToUint( g_hybridLightmapUv.x ),
+                                                           floatBitsToUint( g_hybridLightmapUv.y ),
+                                                           uint( g_hybridLightmapUv.z ),
+                                                           0 ) );
+    }
     imageStore(framebufMetallicRoughness,   pix, vec4(h.metallic, h.roughness, 0, 0));
     imageStore(framebufDepthWorld,          pix, vec4(firstHitDepthLinear));
     // depth gradients is not 2d, to remove vertical/horizontal artifacts
@@ -453,10 +462,27 @@ void main()
         vec3  refractionDir;
         float F;
 
-        if (toRefract && calcRefractionDirection(curIndexOfRefraction, newIndexOfRefraction, rayDir, normal, refractionDir))
+        // water: the view through it is bent by a calmer normal than the reflection
+        vec3 refrNormal = normal;
+        vec3 flatN      = normal;
+        if( isWater )
+        {
+            flatN      = isBackface( h.normal, rayDir ) ? -h.normal : h.normal;
+            refrNormal = normalize( mix( flatN, normal, globalUniform.waterRefractionDistortion ) );
+        }
+
+        if (toRefract && calcRefractionDirection(curIndexOfRefraction, newIndexOfRefraction, rayDir, refrNormal, refractionDir))
         {
             doRefraction = isPixOdd;
             F = getFresnelSchlick(curIndexOfRefraction, newIndexOfRefraction, -rayDir, normal);
+            if( globalUniform.hybridEnable != 0 && !isWater )
+            {
+                // hybrid: glass refracts on every pixel, no reflection / refraction checkerboard;
+                // its neighbours would see different surfaces, which shimmers and leaves an outline
+                // along the glass edges once the per-pixel shadows are filtered temporally
+                doRefraction = true;
+                doSplit      = false;
+            }
         }
         else
         {
@@ -468,6 +494,19 @@ void main()
         
         if (doRefraction)
         {
+            if( isWater && globalUniform.waterRefractionBend < 0.999 )
+            {
+                // keep the wave wobble, but scale down how far the flat surface shifts the view:
+                // the physical bend makes everything under water look displaced, so aiming misses
+                vec3 flatDir;
+                if( calcRefractionDirection(
+                        curIndexOfRefraction, newIndexOfRefraction, rayDir, flatN, flatDir ) )
+                {
+                    const vec3 wobble = refractionDir - flatDir;
+                    refractionDir     = normalize(
+                        mix( rayDir, flatDir, globalUniform.waterRefractionBend ) + wobble );
+                }
+            }
             rayDir = refractionDir;
             throughput *= (1 - F);
 
@@ -588,6 +627,14 @@ void main()
     imageStore(framebufScreenEmisRT,        getRegularPixFromCheckerboardPix(pix), vec4(screenEmission + ( globalUniform.cameraMediaType != MEDIA_TYPE_ACID ? acidFog * 0.05 : vec3( 0.0 ) ), 0.0));
     imageStore(framebufAcidFogRT,           getRegularPixFromCheckerboardPix(pix), vec4(acidFog, 0));
     imageStoreNormal(                       pix, h.normal);
+    if( globalUniform.hybridEnable != 0 )
+    {
+        imageStoreUnfilteredIndir(          pix, g_hybridLightmap);
+        imageStore( framebufReservoirsInitial, pix, uvec4( floatBitsToUint( g_hybridLightmapUv.x ),
+                                                           floatBitsToUint( g_hybridLightmapUv.y ),
+                                                           uint( g_hybridLightmapUv.z ),
+                                                           0 ) );
+    }
     imageStore(framebufMetallicRoughness,   pix, vec4(h.metallic, h.roughness, 0, 0));
     imageStore(framebufDepthWorld,          pix, vec4(fullPathLength));
     imageStore(framebufMotion,              pix, vec4(motionCurToPrev, motionDepthLinearCurToPrev, 0.0));

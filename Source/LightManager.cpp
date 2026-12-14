@@ -20,7 +20,14 @@
 
 #include "LightManager.h"
 
+#include <algorithm>
+#include <cfloat>
 #include <cmath>
+#include <cstdlib>
+#include <cstring>
+#include <vector>
+
+#include "DebugPrint.h"
 #include <array>
 
 #include "Generated/ShaderCommonC.h"
@@ -370,6 +377,10 @@ RTGL1::ShLightEncoded WithLightFlags( const T& l, RTGL1::ShLightEncoded lt )
     {
         lt.lightType |= LIGHT_FLAG_NO_SCATTERING;
     }
+    if( l.extra.exists && l.extra.ambient > 0 )
+    {
+        lt.lightType |= LIGHT_FLAG_AMBIENT | LIGHT_FLAG_NO_SCATTERING;
+    }
     return lt;
 }
 
@@ -451,6 +462,10 @@ void RTGL1::LightManager::Add( uint32_t frameIndex, const RgDirectionalLightUplo
         return;
     }
 
+    RgFloat3D d = info.direction;
+    RTGL1::Utils::Normalize( d.data );
+    lastDirectionalDirection = d;
+
     AddInternal( frameIndex,
                  info.uniqueID,
                  EncodeAsDirectionalLight( info, CalculateLightStyle( info, lightstyles ) ) );
@@ -459,6 +474,8 @@ void RTGL1::LightManager::Add( uint32_t frameIndex, const RgDirectionalLightUplo
 void RTGL1::LightManager::SubmitForFrame( VkCommandBuffer cmd, uint32_t frameIndex )
 {
     CmdLabel label( cmd, "Copying lights" );
+
+    WriteHybridReach( frameIndex );
 
     lightsBuffer->CopyFromStaging( cmd,
                                    frameIndex,
@@ -472,11 +489,35 @@ void RTGL1::LightManager::SubmitForFrame( VkCommandBuffer cmd, uint32_t frameInd
     curToPrevIndex->CopyFromStaging(
         cmd, frameIndex, sizeof( uint32_t ) * GetLightArrayEnd( regLightCount, dirLightCount ) );
 
+
     // should be used when buffers changed
     if( needDescSetUpdate[ frameIndex ] )
     {
         UpdateDescriptors( frameIndex );
         needDescSetUpdate[ frameIndex ] = false;
+    }
+}
+
+// Hybrid lighting: how far each sphere / spot light can matter, so the per-pixel light loop
+// skips the far ones with one distance test (and fades to zero at the reach, so no edge
+// shows). Stored in data_2.w, unused by those two types; 0 means 'no limit'.
+void RTGL1::LightManager::WriteHybridReach( uint32_t frameIndex )
+{
+    static const float floorIrradiance =
+        std::getenv( "RTGL1_LIGHT_CULL_FLOOR" ) ? float( std::atof( std::getenv( "RTGL1_LIGHT_CULL_FLOOR" ) ) ) : HYBRID_CULL_FLOOR;
+    auto* lights = lightsBuffer->GetMappedAs< ShLightEncoded* >( frameIndex );
+    for( uint32_t k = 0; k < regLightCount; k++ )
+    {
+        ShLightEncoded& l    = lights[ LIGHT_ARRAY_REGULAR_LIGHTS_OFFSET + k ];
+        const uint32_t  type = l.lightType & LIGHT_TYPE_MASK;
+        if( type != LIGHT_TYPE_SPHERE && type != LIGHT_TYPE_SPOT )
+        {
+            continue;
+        }
+        const float lum  = 0.2126f * l.color[ 0 ] + 0.7152f * l.color[ 1 ] + 0.0722f * l.color[ 2 ];
+        const float r    = std::max( l.data_0[ 3 ], 0.01f );
+        const float flux = std::max( lum, 0.0f ) * 3.14159265f * r * r;
+        l.data_2[ 3 ]    = std::clamp( std::sqrt( flux / floorIrradiance ), 1.0f, 8192.0f );
     }
 }
 
