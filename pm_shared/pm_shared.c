@@ -2594,10 +2594,6 @@ void PM_Jump( void )
 	if( !bunnyjump )
 		PM_PreventMegaBunnyJumping();
 
-	pmove->punchangle[0] -= 2.0f;
-	if( pmove->punchangle[0] < -8.0f )
-		pmove->punchangle[0] = -8.0f;
-
 	// See if user can super long jump?
 	cansuperjump = atoi( pmove->PM_Info_ValueForKey( pmove->physinfo, "slj" ) ) == 1 ? true : false;
 
@@ -2708,21 +2704,7 @@ void PM_CheckWaterJump( void )
 
 void PM_CheckFalling( void )
 {
-	if( pmove->onground != -1 && !pmove->dead && pmove->waterlevel == 0 &&
-		pmove->flFallVelocity >= 150.0f )
-	{
-		const float weight = min( 1.0f, max( 0.0f,
-			( pmove->flFallVelocity - 150.0f ) / 500.0f ));
-		pmove->PM_PlaySound( CHAN_BODY, "player/movement_land.wav",
-			0.38f + weight * 0.34f, ATTN_NORM, 0, PITCH_NORM );
-
-		// A short downward nod makes even an ordinary jump feel planted without
-		// fighting the existing hard-fall roll and damage feedback.
-		pmove->punchangle[0] += 0.75f + weight * 2.25f;
-		if( pmove->punchangle[0] > 8.0f )
-			pmove->punchangle[0] = 8.0f;
-	}
-
+	// landing camera motion is the client's (view.cpp V_CalcCameraMotion)
 	if( pmove->onground != -1 && !pmove->dead && pmove->flFallVelocity >= PLAYER_FALL_PUNCH_THRESHHOLD )
 	{
 		float fvol = 0.5f;
@@ -2772,13 +2754,6 @@ void PM_CheckFalling( void )
 			// play step sound for current texture
 			PM_PlayStepSound( PM_MapTextureTypeStepType( pmove->chtexturetype ), fvol );
 
-			// Knock the screen around a little bit, temporary effect
-			pmove->punchangle[2] = pmove->flFallVelocity * 0.013f;	// punch z axis
-
-			if( pmove->punchangle[0] > 8 )
-			{
-				pmove->punchangle[0] = 8;
-			}
 		}
 	}
 

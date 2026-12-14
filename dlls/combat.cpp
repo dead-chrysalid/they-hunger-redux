@@ -782,9 +782,11 @@ void CBaseMonster::Killed( entvars_t *pevAttacker, int iGib )
 		{
 			m_fRagdoll = TRUE;
 			m_flRagdollTime = gpGlobals->time;
-			const float strength = ( m_bitsDamageType & DMG_BLAST ) ? 260.0f : 105.0f;
+			const float deathSpeed = CVAR_GET_FLOAT( "sv_ragdoll_death_speed" );
+			const float deathLift = CVAR_GET_FLOAT( "sv_ragdoll_death_lift" );
+			const float strength = ( m_bitsDamageType & DMG_BLAST ) ? 260.0f : deathSpeed;
 			m_vecRagdollVelocity = pev->velocity - g_vecAttackDir * strength;
-			m_vecRagdollVelocity.z += ( m_bitsDamageType & DMG_BLAST ) ? 100.0f : 20.0f;
+			m_vecRagdollVelocity.z += ( m_bitsDamageType & DMG_BLAST ) ? 100.0f : deathLift;
 
 			// the killing hit shoves the body where it landed; the renderer holds the impulse
 			// until the ragdoll exists
@@ -793,7 +795,9 @@ void CBaseMonster::Killed( entvars_t *pevAttacker, int iGib )
 				m_vecKillHitDir.Length() > 0.001f )
 			{
 				const float scale = CVAR_GET_FLOAT( "sv_kill_push" );
-				const float strength = Q_min( 520.0f, Q_max( 260.0f, 220.0f + m_flKillHitDamage * 4.0f )) *
+				const float pushMin = CVAR_GET_FLOAT( "sv_kill_push_min" );
+				const float pushMax = Q_max( pushMin, CVAR_GET_FLOAT( "sv_kill_push_max" ));
+				const float strength = Q_min( pushMax, Q_max( pushMin, pushMin - 40.0f + m_flKillHitDamage * CVAR_GET_FLOAT( "sv_kill_push_damage" ))) *
 					( scale > 0.0f ? scale : 0.0f );
 				const Vector kick = m_vecKillHitDir.Normalize() * strength;
 				char command[256];
@@ -1920,6 +1924,8 @@ Vector CBaseEntity::FireBulletsPlayer( ULONG cShots, Vector vecSrc, Vector vecDi
 				WRITE_BYTE( entindex() );
 				WRITE_COORD( vecSrc.x ); WRITE_COORD( vecSrc.y ); WRITE_COORD( vecSrc.z );
 				WRITE_COORD( tr.vecEndPos.x ); WRITE_COORD( tr.vecEndPos.y ); WRITE_COORD( tr.vecEndPos.z );
+				if( trailMessage == gmsgRosterTrail )
+					WRITE_BYTE( iBulletType ); // the client's smoke trail strength
 			MESSAGE_END();
 		}
 		// The event-side tracer is immediate. The server keeps this authoritative

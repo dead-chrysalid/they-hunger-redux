@@ -479,6 +479,20 @@ void EV_HLDM_DecalGunshot( pmtrace_t *pTrace, int iBulletType )
 	}
 }
 
+// heavy rounds (buckshot, .357: Webley, K43) leave thicker, longer smoke trails; a shotgun
+// blast's many pellets each a little thinner; pistols and SMGs a thin quick one
+void EV_HLDM_SmokeTrail( const float *start, const float *end, int iBulletType )
+{
+	if( iBulletType == BULLET_PLAYER_MELEE || iBulletType == BULLET_NONE )
+		return;
+	float strength = 0.4f;
+	if( iBulletType == BULLET_PLAYER_357 )
+		strength = 1.0f;
+	else if( iBulletType == BULLET_PLAYER_BUCKSHOT )
+		strength = 0.75f;
+	WeaponFx_Trail( start, end, strength );
+}
+
 void EV_HLDM_CreateTracer( int idx, float *vecSrc, float *end, float *forward, float *right, float *up )
 {
 	qboolean player = idx >= 1 && idx <= gEngfuncs.GetMaxClients() ? true : false;
@@ -499,16 +513,18 @@ void EV_HLDM_CreateTracer( int idx, float *vecSrc, float *end, float *forward, f
 
 int EV_RosterTrail( const char *name, int size, void *buffer )
 {
-	if( !buffer || size != 13 ) return 1;
+	if( !buffer || ( size != 13 && size != 14 )) return 1;
 	BEGIN_READ( buffer, size );
 	const int shooter = READ_BYTE();
 	vec3_t start, end, angles, forward, right, up;
 	for( int i = 0; i < 3; ++i ) start[i] = READ_COORD();
 	for( int i = 0; i < 3; ++i ) end[i] = READ_COORD();
+	const int bulletType = size == 14 ? READ_BYTE() : BULLET_PLAYER_9MM;
 	VectorSubtract( end, start, forward );
 	VectorAngles( forward, angles );
 	AngleVectors( angles, forward, right, up );
 	EV_HLDM_CreateTracer( shooter, start, end, forward, right, up );
+	EV_HLDM_SmokeTrail( start, end, bulletType );
 	return 1;
 }
 
@@ -744,6 +760,8 @@ void EV_HLDM_FireBullets( int idx, float *forward, float *right, float *up, int 
 		gEngfuncs.pEventAPI->EV_PlayerTrace( vecSrc, vecEnd, PM_NORMAL, -1, &tr );
 
 		EV_HLDM_CreateTracer( idx, vecSrc, tr.endpos, forward, right, up );
+
+		EV_HLDM_SmokeTrail( vecSrc, tr.endpos, iBulletType );
 
 		// The tracer belongs to the immediate firing event. Impact presentation is
 		// replayed from this exact trace when the simulated round arrives.

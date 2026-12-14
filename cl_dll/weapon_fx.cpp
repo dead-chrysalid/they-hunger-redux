@@ -40,7 +40,8 @@ enum FxKind
 	FX_TRACER,
 	FX_BLOOD_DROP,   // flying droplet (lit, alpha blended), a streak when fast
 	FX_BLOOD_MIST,   // fine spray around the hit
-	FX_BLOOD_SPLAT   // a droplet that landed, flat on the surface
+	FX_BLOOD_SPLAT,  // a droplet that landed, flat on the surface
+	FX_TRAIL         // bullet smoke trail puff, born as the round passes
 };
 
 struct FxParticle
@@ -67,22 +68,24 @@ struct PendingTracer
 	bool active;
 	float time;
 	vec3_t start, end;
+	float trail; // smoke trail strength to spawn with the tracer (0: none)
 };
 
-const int MAX_FX = 768;
+const int MAX_FX = 2048;
 const int MAX_PENDING = 16;
 FxParticle g_Fx[MAX_FX];
 PendingTracer g_Pending[MAX_PENDING];
 
 enum FxTexture { TEX_STAR0, TEX_STAR1, TEX_SIDE0, TEX_SIDE1, TEX_SMOKE0, TEX_SMOKE1, TEX_TRACER, TEX_GLOW,
-	TEX_BLOOD_DROP, TEX_BLOOD_STREAK, TEX_COUNT };
+	TEX_BLOOD_DROP, TEX_BLOOD_STREAK, TEX_TRAIL0, TEX_TRAIL1, TEX_TRAIL2, TEX_COUNT };
 const char *const g_TexturePaths[TEX_COUNT] =
 {
 	"sprites/fx/flash_star0.png", "sprites/fx/flash_star1.png",
 	"sprites/fx/flash_side0.png", "sprites/fx/flash_side1.png",
 	"sprites/fx/smoke0.png", "sprites/fx/smoke1.png",
 	"sprites/fx/tracer.png", "sprites/fx/glow.png",
-	"sprites/fx/blood_drop.png", "sprites/fx/blood_streak.png"
+	"sprites/fx/blood_drop.png", "sprites/fx/blood_streak.png",
+	"sprites/fx/trail_smoke0.png", "sprites/fx/trail_smoke1.png", "sprites/fx/trail_smoke2.png"
 };
 HSPRITE g_Textures[TEX_COUNT];
 
@@ -97,6 +100,10 @@ cvar_t *cl_fx_wisp_alpha;       // barrel smoke opacity at full heat
 cvar_t *cl_fx_smoke_glow;       // faint self-lit layer so smoke reads pale in dark rooms
 cvar_t *cl_fx_tracer_speed;
 cvar_t *cl_fx_tracer_length;
+cvar_t *cl_fx_trail_follow;
+cvar_t *cl_fx_trail_lag;
+cvar_t *cl_fx_trail_delay;
+cvar_t *cl_fx_trail_start;
 cvar_t *cl_fx_tracer_width;
 cvar_t *cl_fx_tracer_brightness;
 cvar_t *cl_fx_tracer_skip;
@@ -106,6 +113,9 @@ cvar_t *cl_fx_blood_speed;
 cvar_t *cl_fx_blood_mist;       // mist opacity
 cvar_t *cl_fx_blood_splat_life; // seconds a landed droplet stays
 cvar_t *cl_fx_blood_glow;       // faint self-lit red so blood reads in the dark
+cvar_t *cl_fx_trail;            // bullet smoke trail amount (0 = off)
+cvar_t *cl_fx_trail_alpha;      // trail opacity at the impact end
+cvar_t *cl_fx_trail_life;       // trail life multiplier
 
 float g_flBarrelHeat;        // 0..1, builds up with shots and drives the wisps
 float g_flLastShotTime = -1.0f;
@@ -179,6 +189,61 @@ void SpawnTracer( const float *start, const float *end )
 	p->size0 = Q_max( 0.05f, cl_fx_tracer_width->value ) * FxRandom( 0.85f, 1.15f );
 	p->rot = FxRandom( 0.0f, 360.0f );
 	p->alpha = 1.0f;
+}
+
+// A bullet's smoke trail: puffs along the path, born as the round passes, invisible near the
+// shooter and thickest at the impact. 'strength' 1 = heavy rounds (buckshot, .357, rifle).
+void SpawnTrail( const float *start, const float *end, float strength )
+{
+	const float amount = cl_fx_trail->value;
+	if( amount <= 0.0f || strength <= 0.0f )
+		return;
+	vec3_t dir;
+	VectorSubtract( end, start, dir );
+	float distance = Length( dir );
+	const float fadeStart = Q_max( 0.0f, cl_fx_trail_start->value );
+	if( distance < fadeStart + 16.0f )
+		return;
+	VectorScale( dir, 1.0f / distance, dir );
+	// a miss: a shorter trail that fades back out instead of ending at a hit
+	const bool hit = distance < 4000.0f;
+	distance = Q_min( distance, 1600.0f );
+
+	const float spacing = Q_max( 8.0f, distance / ( 64.0f * Q_min( 2.0f, amount )));
+	int spawned = 0;
+	const float speed = Q_max( 500.0f, cl_fx_tracer_speed->value );
+	const float now = FxTime();
+	const float life = ( 0.7f + 0.9f * strength ) * Q_max( 0.1f, cl_fx_trail_life->value );
+	for( float s = fadeStart; s < distance; s += spacing * FxRandom( 0.8f, 1.2f ))
+	{
+		const float x = ( s - fadeStart ) / Q_max( 1.0f, distance - fadeStart ); // 0..1 along
+		float ramp = x * x * ( 3.0f - 2.0f * x );
+		if( !hit )
+			ramp *= 1.0f - x;
+		if( ramp < 0.02f )
+			continue;
+		FxParticle *p = Alloc( FX_TRAIL );
+		p->texture = TEX_TRAIL0 + gEngfuncs.pfnRandomLong( 0, 2 );
+		// each puff appears once the round is `lag` units past it (default: the tracer's tail);
+		// follow scales the speed the smoke catches up at (0: the whole trail at once)
+		const float follow = cl_fx_trail_follow->value;
+		const float lag = cl_fx_trail_lag->value >= 0.0f ? cl_fx_trail_lag->value : Q_max( 8.0f, cl_fx_tracer_length->value );
+		p->born = now + Q_max( 0.0f, cl_fx_trail_delay->value ) + ( follow > 0.0f ? ( s + lag ) / ( speed * follow ) : 0.0f );
+		p->life = life * FxRandom( 0.8f, 1.2f ) * ( 0.6f + 0.4f * ramp );
+		for( int a = 0; a < 3; ++a )
+		{
+			p->org[a] = start[a] + dir[a] * s + FxRandom( -0.6f, 0.6f );
+			p->vel[a] = dir[a] * FxRandom( 6.0f, 16.0f ) + FxRandom( -3.0f, 3.0f );
+		}
+		p->size0 = ( 2.5f + 2.0f * strength ) * FxRandom( 0.8f, 1.2f );
+		p->size1 = p->size0 * ( 2.2f + 1.3f * strength ) * ( 0.7f + 0.3f * ramp );
+		p->rot = FxRandom( 0.0f, 360.0f );
+		p->rotVel = FxRandom( -25.0f, 25.0f );
+		p->alpha = Q_max( 0.0f, cl_fx_trail_alpha->value ) * ( 0.45f + 0.55f * strength ) * ramp;
+		p->drag = 1.5f;
+		p->rise = 2.5f;
+		spawned++;
+	}
 }
 
 void SpawnMuzzle( const float *muzzleRendered, const float *dir, bool firstPerson, int attachment, bool large )
@@ -309,6 +374,8 @@ void FlushPendingTracers( float now, bool muzzleKnown, const float *muzzleRender
 		else
 			VectorCopy( t.start, start );
 		SpawnTracer( start, t.end );
+		if( t.trail > 0.0f )
+			SpawnTrail( start, t.end, t.trail );
 		t.active = false;
 	}
 }
@@ -554,6 +621,13 @@ void WeaponFx_Init( void )
 	cl_fx_blood_mist = CVAR_CREATE( "cl_fx_blood_mist", "0.7", FCVAR_ARCHIVE );
 	cl_fx_blood_splat_life = CVAR_CREATE( "cl_fx_blood_splat_life", "6", FCVAR_ARCHIVE );
 	cl_fx_blood_glow = CVAR_CREATE( "cl_fx_blood_glow", "0.25", FCVAR_ARCHIVE );
+	cl_fx_trail = CVAR_CREATE( "cl_fx_trail", "1", FCVAR_ARCHIVE );
+	cl_fx_trail_alpha = CVAR_CREATE( "cl_fx_trail_alpha", "0.3", FCVAR_ARCHIVE );
+	cl_fx_trail_life = CVAR_CREATE( "cl_fx_trail_life", "1", FCVAR_ARCHIVE );
+	cl_fx_trail_follow = CVAR_CREATE( "cl_fx_trail_follow", "1", FCVAR_ARCHIVE );
+	cl_fx_trail_lag = CVAR_CREATE( "cl_fx_trail_lag", "-1", FCVAR_ARCHIVE );
+	cl_fx_trail_delay = CVAR_CREATE( "cl_fx_trail_delay", "0", FCVAR_ARCHIVE );
+	cl_fx_trail_start = CVAR_CREATE( "cl_fx_trail_start", "64", FCVAR_ARCHIVE );
 }
 
 void WeaponFx_VidInit( void )
@@ -599,6 +673,24 @@ bool WeaponFx_MuzzleEvent( const cl_entity_t *entity, int attachment, int option
 	return true;
 }
 
+void WeaponFx_Trail( const float *start, const float *end, float strength )
+{
+	if( !cl_fx_enable->value )
+		return;
+	// the local player's tracer waits for the muzzle flash: the smoke leaves with it
+	for( int i = 0; i < MAX_PENDING; ++i )
+	{
+		PendingTracer &t = g_Pending[i];
+		if( t.active && t.trail <= 0.0f && fabsf( t.end[0] - end[0] ) < 1.0f && fabsf( t.end[1] - end[1] ) < 1.0f &&
+			fabsf( t.end[2] - end[2] ) < 1.0f )
+		{
+			t.trail = strength;
+			return;
+		}
+	}
+	SpawnTrail( start, end, strength );
+}
+
 void WeaponFx_Tracer( int shooter, const float *start, const float *end )
 {
 	cl_entity_t *local = gEngfuncs.GetLocalPlayer();
@@ -623,6 +715,7 @@ void WeaponFx_Tracer( int shooter, const float *start, const float *end )
 		{
 			g_Pending[i].active = true;
 			g_Pending[i].time = now;
+			g_Pending[i].trail = 0.0f;
 			VectorCopy( start, g_Pending[i].start );
 			VectorCopy( end, g_Pending[i].end );
 			return;
@@ -751,6 +844,8 @@ static void WeaponFx_DrawInner( void )
 		if( !p->active )
 			continue;
 		const float age = now - p->born;
+		if( age < 0.0f && p->kind == FX_TRAIL )
+			continue; // the round hasn't got there yet
 		if( age < 0.0f || age > p->life )
 		{
 			p->active = false;
@@ -784,6 +879,7 @@ static void WeaponFx_DrawInner( void )
 		}
 		case FX_SMOKE:
 		case FX_WISP:
+		case FX_TRAIL:
 		{
 			const float damp = expf( -p->drag * dt );
 			for( int a = 0; a < 3; ++a )
@@ -942,6 +1038,18 @@ static void WeaponFx_DrawInner( void )
 			}
 			const float a = p->alpha * Q_min( 1.0f, ( 1.0f - t ) / 0.4f );
 			Card( TEX_BLOOD_DROP, p->org, u, v, p->color[0] * 0.8f, p->color[1] * 0.8f, p->color[2] * 0.8f, a, kRenderTransAlpha );
+			continue;
+		}
+		if( p->kind == FX_TRAIL )
+		{
+			const float grow = 1.0f - ( 1.0f - t ) * ( 1.0f - t );
+			vec3_t u, v;
+			BillboardAxes( p->size0 + ( p->size1 - p->size0 ) * grow, p->rot, u, v );
+			const float a = p->alpha * Q_min( 1.0f, t * 25.0f ) * powf( 1.0f - t, 1.3f ) * ( 1.0f - 0.4f * g_flWeaponAimBlend );
+			Card( p->texture, p->org, u, v, 0.9f, 0.9f, 0.88f, a, kRenderTransAlpha );
+			const float glow = Q_max( 0.0f, cl_fx_smoke_glow->value ) * a;
+			if( glow > 0.003f )
+				Card( p->texture, p->org, u, v, 0.8f, 0.82f, 0.85f, Q_min( 1.0f, glow ), kRenderTransAdd );
 			continue;
 		}
 		const float grow = 1.0f - ( 1.0f - t ) * ( 1.0f - t );

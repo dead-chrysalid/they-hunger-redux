@@ -406,7 +406,7 @@ void LinkUserMessages( void )
 	gmsgBossHealth = REG_USER_MSG( "BossHealth", BOSS_HEALTH_MESSAGE_SIZE );
 	gmsgItemSlot = REG_USER_MSG( "ItemSlot", QUICK_ITEM_COUNT + 1 );
 	gmsgGrenadeCook = REG_USER_MSG( "GrenadeCook", 2 );
-	gmsgRosterTrail = REG_USER_MSG( "RosterTrail", 13 ); // shooter + six coordinates
+	gmsgRosterTrail = REG_USER_MSG( "RosterTrail", 14 ); // shooter + six coordinates + bullet type
 	gmsgTeslaShot = REG_USER_MSG( "TeslaShot", 13 );
 	gmsgRosterRecoil = REG_USER_MSG( "RosterRecoil", 5 ); // weapon id + shared random seed
 	gmsgWeaponAbility = REG_USER_MSG( "WpnAbility", 2 ); // ability kind + active state
@@ -3803,6 +3803,24 @@ void CBasePlayer::Spawn( void )
 	m_flNextChatTime = gpGlobals->time;
 
 	g_pGameRules->PlayerSpawn( this );
+
+	// th_restart_here: back where the restart was asked for (the eye position and view)
+	{
+		extern cvar_t th_respawn_at;
+		const char *spec = th_respawn_at.string;
+		char map[64];
+		float x, y, z, pitch, yaw;
+		if( spec && spec[0] && sscanf( spec, "%63s %f %f %f %f %f", map, &x, &y, &z, &pitch, &yaw ) == 6 &&
+			gpGlobals->mapname && !stricmp( map, STRING( gpGlobals->mapname )) )
+		{
+			UTIL_SetOrigin( pev, Vector( x, y, z ) - pev->view_ofs );
+			pev->angles = pev->v_angle = Vector( pitch, yaw, 0 );
+			pev->fixangle = 1;
+			pev->velocity = g_vecZero;
+			ALERT( at_console, "th_restart_here: player back at %.0f %.0f %.0f\n", x, y, z );
+		}
+		CVAR_SET_STRING( "th_respawn_at", "" );
+	}
 }
 
 void CBasePlayer::Precache( void )

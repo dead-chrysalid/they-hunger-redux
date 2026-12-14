@@ -980,68 +980,155 @@ static float V_GetViewModelBobPhase( double bobTime, float cycleDuration )
 	return M_PI_F + M_PI_F * ( cycle - flBobUp ) / ( 1.0f - flBobUp );
 }
 
+// --- walking and camera motion -------------------------------------------------------
+// One walk cycle (two steps) per cl_walkbob_stride units walked, so the bob matches the
+// feet; the sprint cycle (g_flWeaponSprintPhase) takes over while running. The camera
+// gets a small step dip, sway and nod, a lift on takeoff and a sprung dip on landing.
+static cvar_t *cl_walkbob[6];
+static cvar_t *cl_walkbob_stride;
+static cvar_t *cl_cammotion, *cl_cambob_walk, *cl_cambob_sprint, *cl_camroll, *cl_camland, *cl_camjump, *cl_camair;
+static float g_flWalkPhase = 0.0f;
+static float g_flWalkWeight = 0.0f;
+static float g_flCamZ = 0.0f, g_flCamZVel = 0.0f;
+static float g_flCamPitch = 0.0f, g_flCamPitchVel = 0.0f;
+static float g_flCamAirPitch = 0.0f, g_flGunAirLift = 0.0f;
+static float g_flCamOffsetZ = 0.0f, g_flCamOffsetPitch = 0.0f, g_flCamOffsetRoll = 0.0f;
+
+static void V_RegisterCameraMotionCvars( void )
+{
+	static const char *names[6] = { "cl_walkbob_x", "cl_walkbob_y", "cl_walkbob_z",
+		"cl_walkbob_pitch", "cl_walkbob_yaw", "cl_walkbob_roll" };
+	static const char *defaults[6] = { "0.12", "0.45", "0.3", "0.9", "1.0", "1.6" };
+	for( int i = 0; i < 6; ++i )
+		cl_walkbob[i] = gEngfuncs.pfnRegisterVariable( (char *)names[i], (char *)defaults[i], FCVAR_ARCHIVE );
+	cl_walkbob_stride = gEngfuncs.pfnRegisterVariable( "cl_walkbob_stride", "150", FCVAR_ARCHIVE );
+	cl_cammotion = gEngfuncs.pfnRegisterVariable( "cl_cammotion", "1", FCVAR_ARCHIVE );
+	cl_cambob_walk = gEngfuncs.pfnRegisterVariable( "cl_cambob_walk", "0.8", FCVAR_ARCHIVE );
+	cl_cambob_sprint = gEngfuncs.pfnRegisterVariable( "cl_cambob_sprint", "1.6", FCVAR_ARCHIVE );
+	cl_camroll = gEngfuncs.pfnRegisterVariable( "cl_camroll", "1", FCVAR_ARCHIVE );
+	cl_camland = gEngfuncs.pfnRegisterVariable( "cl_camland", "1", FCVAR_ARCHIVE );
+	cl_camjump = gEngfuncs.pfnRegisterVariable( "cl_camjump", "1", FCVAR_ARCHIVE );
+	cl_camair = gEngfuncs.pfnRegisterVariable( "cl_camair", "1", FCVAR_ARCHIVE );
+}
+
+static void V_UpdateCameraMotion( struct ref_params_s *pparams )
+{
+	static float lastTime = -1.0f;
+	static bool wasOnGround = true;
+	static float airVz = 0.0f;
+	if( pparams->time == lastTime )
+		return; // the refdef can run more than once a frame: step once
+	lastTime = pparams->time;
+
+	const float dt = V_ClampFloat( pparams->frametime, 0.0f, 0.1f );
+	const bool active = cl_cammotion->value > 0.0f && pparams->health > 0 && !CL_IsThirdPerson() && pparams->waterlevel < 2;
+	const bool onGround = pparams->onground != 0;
+	const float speed = sqrtf( pparams->simvel[0] * pparams->simvel[0] + pparams->simvel[1] * pparams->simvel[1] );
+
+	// walk envelope and cycle
+	const float target = ( active && onGround ) ? V_ClampFloat( speed / 190.0f, 0.0f, 1.0f ) : 0.0f;
+	const float rate = target > g_flWalkWeight ? 8.0f : 5.0f;
+	g_flWalkWeight += ( target - g_flWalkWeight ) * ( 1.0f - expf( -rate * dt ));
+	if( onGround )
+		g_flWalkPhase = fmodf( g_flWalkPhase + dt * speed / Q_max( 20.0f, cl_walkbob_stride->value ) * 2.0f * M_PI_F, 2.0f * M_PI_F );
+
+	// takeoff and landing kick the springs
+	if( active )
+	{
+		if( onGround && !wasOnGround )
+		{
+			const float fall = -airVz;
+			if( fall > 80.0f )
+			{
+				const float s = V_ClampFloat(( fall - 80.0f ) / 520.0f, 0.0f, 1.0f );
+				const float k = Q_max( 0.0f, cl_camland->value );
+				g_flCamZVel -= ( 30.0f + 110.0f * s ) * k;
+				g_flCamPitchVel += ( 12.0f + 60.0f * s ) * k;
+			}
+		}
+		else if( !onGround && wasOnGround && pparams->simvel[2] > 100.0f )
+		{
+			const float k = Q_max( 0.0f, cl_camjump->value );
+			g_flCamZVel += 22.0f * k;
+			g_flCamPitchVel -= 10.0f * k;
+		}
+	}
+	if( !onGround )
+		airVz = pparams->simvel[2];
+	wasOnGround = onGround;
+
+	// in the air the view tips up while rising and down while falling; the gun floats
+	const float airTarget = ( active && !onGround ) ? V_ClampFloat( -pparams->simvel[2] * 0.0025f, -1.0f, 1.5f ) * cl_camair->value : 0.0f;
+	const float gunTarget = ( active && !onGround ) ? V_ClampFloat( -pparams->simvel[2] * 0.004f, -1.0f, 1.5f ) * cl_camair->value : 0.0f;
+	const float airK = 1.0f - expf( -6.0f * dt );
+	g_flCamAirPitch += ( airTarget - g_flCamAirPitch ) * airK;
+	g_flGunAirLift += ( gunTarget - g_flGunAirLift ) * airK;
+
+	// damped springs back to rest
+	{
+		const float omega = 13.0f, zeta = 0.5f;
+		const int steps = 4;
+		const float h = dt / steps;
+		for( int k = 0; k < steps; ++k )
+		{
+			g_flCamZVel += ( -omega * omega * g_flCamZ - 2.0f * zeta * omega * g_flCamZVel ) * h;
+			g_flCamZ += g_flCamZVel * h;
+			g_flCamPitchVel += ( -omega * omega * g_flCamPitch - 2.0f * zeta * omega * g_flCamPitchVel ) * h;
+			g_flCamPitch += g_flCamPitchVel * h;
+		}
+		g_flCamZ = V_ClampFloat( g_flCamZ, -10.0f, 6.0f );
+		g_flCamPitch = V_ClampFloat( g_flCamPitch, -4.0f, 6.0f );
+	}
+	if( !active )
+	{
+		g_flCamOffsetZ = g_flCamOffsetPitch = g_flCamOffsetRoll = 0.0f;
+		g_flCamZ = g_flCamZVel = g_flCamPitch = g_flCamPitchVel = 0.0f;
+		return;
+	}
+
+	// step dip (lowest at each footfall), sideways sway once a stride, a nod with the dip
+	const float sprintW = V_ClampFloat( g_flWeaponSprintWeight, 0.0f, 1.0f ) * V_ClampFloat( g_flWalkWeight * 1.5f, 0.0f, 1.0f );
+	const float walkW = g_flWalkWeight * ( 1.0f - sprintW );
+	const float walkAmp = Q_max( 0.0f, cl_cambob_walk->value );
+	const float sprintAmp = Q_max( 0.0f, cl_cambob_sprint->value );
+	const float wp = g_flWalkPhase, sp = g_flWeaponSprintPhase;
+	const float z = -0.5f * cosf( 2.0f * wp ) * walkAmp * walkW - 0.5f * cosf( 2.0f * sp ) * sprintAmp * sprintW;
+	const float nod = 0.5f * cosf( 2.0f * wp + 0.4f ) * 0.35f * walkAmp * walkW + 0.5f * cosf( 2.0f * sp + 0.4f ) * 0.4f * sprintAmp * sprintW;
+	const float roll = ( sinf( wp ) * 0.4f * walkAmp * walkW + sinf( sp ) * 0.5f * sprintAmp * sprintW ) * Q_max( 0.0f, cl_camroll->value );
+
+	g_flCamOffsetZ = z + g_flCamZ;
+	g_flCamOffsetPitch = nod + g_flCamPitch + g_flCamAirPitch;
+	g_flCamOffsetRoll = roll;
+}
+
+// the gun's walking cycle on the same axes as the sprint bob (x forward, y right, z up)
 static void V_AddViewModelStepSway( struct ref_params_s *pparams, cl_entity_t *view )
 {
-	static double stepTime;
-	static float smoothedSpeed;
-	static float lastUpdateTime = -1.0f;
-
 	if( !pparams || !view || !cl_viewmodel_bob || cl_viewmodel_bob->value <= 0.0f )
-	{
-		smoothedSpeed = 0.0f;
-		lastUpdateTime = pparams ? pparams->time : -1.0f;
 		return;
-	}
-
-	const float flXYSpeed = sqrtf( pparams->simvel[0] * pparams->simvel[0] + pparams->simvel[1] * pparams->simvel[1] );
-	const float flTargetSpeed = ( pparams->onground != -1 && pparams->waterlevel == 0 && pparams->health > 0 ) ?
-		V_ClampFloat( flXYSpeed, 0.0f, 320.0f ) : 0.0f;
-
-	// V_CalcRefdef can be evaluated more than once for the same client time. Update
-	// the envelope only once, but apply the already calculated pose on every pass.
-	if( pparams->time != lastUpdateTime )
+	const float weight = g_flWalkWeight * ( 1.0f - V_ClampFloat( g_flWeaponSprintWeight, 0.0f, 1.0f )) * cl_viewmodel_bob->value;
+	if( weight > 0.0f )
 	{
-		const float flDt = V_ClampFloat( pparams->frametime, 0.0f, 0.1f );
-		const float flResponse = ( flTargetSpeed > smoothedSpeed ) ? 10.0f : 6.0f;
-		const float flAlpha = 1.0f - expf( -flResponse * flDt );
-		smoothedSpeed += ( flTargetSpeed - smoothedSpeed ) * flAlpha;
-		const float flCadence = V_ClampFloat( smoothedSpeed / 320.0f, 0.0f, 1.0f );
-		stepTime += flDt * flCadence;
-		if( smoothedSpeed < 0.01f )
-			smoothedSpeed = 0.0f;
-		lastUpdateTime = pparams->time;
+		const float ph = g_flWalkPhase;
+		const float wave[6] = {
+			cosf( 2.0f * ph ),                 // push forward on each footfall
+			sinf( ph ),                        // weight shifts side to side
+			-fabsf( sinf( ph )) * 2.0f + 1.0f, // dips at each footfall
+			sinf( 2.0f * ph + 0.7f ),          // pitch nod trails the dip
+			sinf( ph + 0.5f ),                 // yaw trails the sideways shift
+			sinf( ph ) };                      // roll leans into the step
+		float o[6];
+		for( int i = 0; i < 6; ++i )
+			o[i] = cl_walkbob[i]->value * wave[i] * weight;
+		for( int i = 0; i < 3; ++i )
+			view->origin[i] += pparams->forward[i] * o[0] + pparams->right[i] * o[1] + pparams->up[i] * o[2];
+		view->angles[PITCH] -= o[3];
+		view->angles[YAW] -= o[4];
+		view->angles[ROLL] -= o[5];
 	}
-
-	if( smoothedSpeed <= 0.0f )
-		return;
-
-	const float flCycle = cl_bobcycle ? cl_bobcycle->value : 0.8f;
-	const float flVerticalPhase = V_GetViewModelBobPhase( stepTime, flCycle );
-	const float flLateralPhase = V_GetViewModelBobPhase( stepTime, flCycle * 2.0f );
-
-	// Two vertical pulses per lateral stride create a natural left/right gait. Small
-	// harmonics keep the path from reading as a mechanical ellipse.
-	const float flVerticalWave = sinf( flVerticalPhase ) * 0.82f + sinf( flVerticalPhase * 2.0f ) * 0.18f;
-	const float flLateralWave = sinf( flLateralPhase ) * 0.88f + sinf( flLateralPhase * 3.0f ) * 0.12f;
-	const float flForwardWave = cosf( flVerticalPhase );
-
-	// the sprint cycle replaces the walk bob while running
-	const float flAmplitude = smoothedSpeed * ( cl_bob ? cl_bob->value : 0.01f ) *
-		cl_viewmodel_bob->value * ( 1.0f - V_ClampFloat( g_flWeaponSprintWeight, 0.0f, 1.0f ));
-	const float flVerticalBob = flAmplitude * flVerticalWave;
-	const float flLateralBob = flAmplitude * flLateralWave;
-	const float flForwardBob = flAmplitude * flForwardWave;
-
+	// the gun lags the camera in the air and dips a little deeper on landing
 	for( int i = 0; i < 3; ++i )
-	{
-		view->origin[i] += pparams->right[i] * flLateralBob * 0.28f;
-		view->origin[i] += pparams->up[i] * flVerticalBob * 0.18f;
-		view->origin[i] += pparams->forward[i] * ( flVerticalBob * 0.08f + flForwardBob * 0.05f );
-	}
-
-	view->angles[PITCH] -= flVerticalBob * 0.22f + flForwardBob * 0.06f;
-	view->angles[YAW] -= flLateralBob * 0.25f;
-	view->angles[ROLL] -= flLateralBob * 0.40f + flVerticalBob * 0.08f;
+		view->origin[i] += pparams->up[i] * ( g_flGunAirLift + g_flCamZ * 0.4f );
 }
 
 static void V_AddViewModelSway( struct ref_params_s *pparams, cl_entity_t *view )
@@ -1305,7 +1392,7 @@ void V_CalcNormalRefdef( struct ref_params_s *pparams )
 
 	// transform the view offset by the model's matrix to get the offset from
 	// model origin for the view
-	bob = V_CalcBob( pparams );
+	bob = ( cl_cammotion && cl_cammotion->value > 0.0f ) ? 0.0f : V_CalcBob( pparams );
 
 	// refresh position
 	VectorCopy( pparams->simorg, pparams->vieworg );
@@ -1397,6 +1484,11 @@ void V_CalcNormalRefdef( struct ref_params_s *pparams )
 
 	V_AddIdle( pparams );
 
+	V_UpdateCameraMotion( pparams );
+	pparams->vieworg[2] += g_flCamOffsetZ;
+	pparams->viewangles[PITCH] += g_flCamOffsetPitch;
+	pparams->viewangles[ROLL] += g_flCamOffsetRoll;
+
 	// offsets
 	if( pparams->health <= 0 )
 	{
@@ -1468,6 +1560,8 @@ void V_CalcNormalRefdef( struct ref_params_s *pparams )
 	// Keep the weapon aligned with the camera's vertical bob. Its visible walking
 	// motion is added later as a dedicated multi-axis step sway.
 	view->origin[2] += bob;
+	view->origin[2] += g_flCamOffsetZ;
+	view->angles[ROLL] += g_flCamOffsetRoll;
 
 	// The K43 scope: the shared aim pose blends in, the view darkens over its
 	// second half, and the scope overlay takes over once the pose has settled.
@@ -2539,6 +2633,7 @@ V_Init
 void V_Init( void )
 {
 	V_RegisterWeaponPoseCvars();
+	V_RegisterCameraMotionCvars();
 	scr_ofsx = gEngfuncs.pfnRegisterVariable( "scr_ofsx","0", 0 );
 	scr_ofsy = gEngfuncs.pfnRegisterVariable( "scr_ofsy","0", 0 );
 	scr_ofsz = gEngfuncs.pfnRegisterVariable( "scr_ofsz","0", 0 );

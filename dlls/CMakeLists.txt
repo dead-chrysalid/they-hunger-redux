@@ -90,6 +90,7 @@ set (SVDLL_SOURCES
 	h_battery.cpp
 	h_cine.cpp
 	h_cycler.cpp
+	tree_colliders.cpp
 	h_export.cpp
 	hassassin.cpp
 	headcrab.cpp

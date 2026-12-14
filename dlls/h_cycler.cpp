@@ -81,7 +81,8 @@ class CTreeCycler : public CCycler
 {
 public:
 	CTreeCycler() : m_vecHullMin( g_vecZero ), m_vecHullMax( g_vecZero ), m_flHeartbeatVolume( 0.45f ), m_flHeartbeatAttenuation( 3.0f ), m_flNextHeartbeatTime( 0.0f ), m_fCustomHullMin( FALSE ), m_fCustomHullMax( FALSE ) {}
-	virtual const char *TreeModel( void ) { return "models/props/vegetation/trees.mdl"; }
+	// trees_large.mdl's textures are hidden by the renderer, which places a tree there itself
+	virtual const char *TreeModel( void ) { return "models/props/vegetation/trees_large.mdl"; }
 	virtual Vector DefaultHullMin( void ) { return Vector( -14, -14, 0 ); }
 	virtual Vector DefaultHullMax( void ) { return Vector( 14, 14, 80 ); }
 	virtual float DefaultHealth( void ) { return 100.0f; }
@@ -174,6 +175,8 @@ LINK_ENTITY_TO_CLASS( cycler_tree_large, CTreeCyclerLarge )
 class CTreeCyclerBleeding : public CTreeCycler
 {
 public:
+	// killable: keeps the game's own model, it isn't one of the renderer's trees
+	const char *TreeModel( void ) { return "models/props/vegetation/trees.mdl"; }
 	BOOL ShouldBleed( void ) { return TRUE; }
 	BOOL IsKillableTree( void ) { return TRUE; }
 	BOOL HasHeartbeat( void ) { return TRUE; }

@@ -18,6 +18,8 @@ bool WeaponFx_MuzzleEvent( const struct cl_entity_s *entity, int attachment, int
 // hitscan tracer; the local player's tracer starts at the muzzle of the next
 // first-person muzzle flash, so it always leaves the barrel the flash came from
 void WeaponFx_Tracer( int shooter, const float *start, const float *end );
+// bullet smoke trail from start to end; strength 1 for heavy rounds, ~0.4 for pistol / SMG
+void WeaponFx_Trail( const float *start, const float *end, float strength );
 
 // a hit on a bleeding monster (ImpactHit message): blood spray and mist, plus the
 // wound and the flinch on the model (renderer command r_impact)

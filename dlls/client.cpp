@@ -571,6 +571,23 @@ void ClientCommand( edict_t *pEntity )
 	{
 		Ragdoll_TestSettings();
 	}
+	else if( FStrEq( pcmd, "th_fire" ) )
+	{
+		// th_fire <targetname>: triggers it (cheats only; for testing scripted scenes)
+		if( CVAR_GET_FLOAT( "sv_cheats" ) != 0 && CMD_ARGC() > 1 )
+			FireTargets( CMD_ARGV( 1 ), GetClassPtr( (CBasePlayer *)pev ), GetClassPtr( (CBasePlayer *)pev ), USE_TOGGLE, 0 );
+	}
+	else if( FStrEq( pcmd, "th_restart_here" ) )
+	{
+		// th_restart_here <eye x y z> <pitch yaw>: restart the map, then put the player back at
+		// that eye position and view (the RT editor's "reload map to apply")
+		if( g_pGameRules->IsMultiplayer() || CMD_ARGC() < 6 ) return;
+		char spec[192];
+		snprintf( spec, sizeof( spec ), "%s %s %s %s %s %s", STRING( gpGlobals->mapname ), CMD_ARGV( 1 ), CMD_ARGV( 2 ),
+			CMD_ARGV( 3 ), CMD_ARGV( 4 ), CMD_ARGV( 5 ) );
+		CVAR_SET_STRING( "th_respawn_at", spec );
+		SERVER_COMMAND( "restart\n" );
+	}
 	else if( FStrEq( pcmd, "ragdoll_spawn" ) )
 	{
 		if( g_enable_cheats->value == 0 || g_pGameRules->IsMultiplayer() ) return;
@@ -905,6 +922,10 @@ void ServerActivate( edict_t *pEdictList, int edictCount, int clientMax )
 
 	// Link user messages here to make sure first client can get them...
 	LinkUserMessages();
+
+	// the renderer's placed trees (rt/scenes/<map>/<map>.trees.json)
+	extern void TreeColliders_Rebuild( void );
+	TreeColliders_Rebuild();
 }
 
 /*

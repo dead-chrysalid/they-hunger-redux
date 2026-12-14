@@ -22,6 +22,8 @@ static cvar_t build_commit = { "sv_game_build_commit", g_VCSInfo_Commit };
 static cvar_t build_branch = { "sv_game_build_branch", g_VCSInfo_Branch };
 
 cvar_t displaysoundlist = {"displaysoundlist","0"};
+// "map x y z pitch yaw": where th_restart_here puts the player once the map has restarted
+cvar_t th_respawn_at = { "th_respawn_at", "" };
 
 // multiplayer server rules
 cvar_t fragsleft	= { "mp_fragsleft","0", FCVAR_SERVER | FCVAR_UNLOGGED };	  // Don't spam console/log files/users with this changing
@@ -47,6 +49,11 @@ cvar_t *sv_dismemberment = &sv_dismemberment_storage;
 cvar_t sv_ignore_monster_fade_corpse = { "sv_ignore_monster_fade_corpse", "0", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t killfx_human_head_gibs = { "killfx_human_head_gibs", "0", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_kill_push = { "sv_kill_push", "0.5", FCVAR_SERVER | FCVAR_ARCHIVE };
+cvar_t sv_kill_push_min = { "sv_kill_push_min", "260", FCVAR_SERVER | FCVAR_ARCHIVE };
+cvar_t sv_kill_push_max = { "sv_kill_push_max", "520", FCVAR_SERVER | FCVAR_ARCHIVE };
+cvar_t sv_kill_push_damage = { "sv_kill_push_damage", "4", FCVAR_SERVER | FCVAR_ARCHIVE };
+cvar_t sv_ragdoll_death_speed = { "sv_ragdoll_death_speed", "105", FCVAR_SERVER | FCVAR_ARCHIVE };
+cvar_t sv_ragdoll_death_lift = { "sv_ragdoll_death_lift", "20", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_zork_heart_expose_fraction = { "sv_zork_heart_expose_fraction", "0.90", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_zork_heart_damage_scale = { "sv_zork_heart_damage_scale", "10", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_zork_heart_hit_radius = { "sv_zork_heart_hit_radius", "5", FCVAR_SERVER | FCVAR_ARCHIVE };
@@ -606,8 +613,11 @@ extern void WeaponSpreadRegisterServerCvars( void );
 
 // Register your console variables here
 // This gets called one time when the game is initialied
+void TreeColliders_Init( void );
+
 void GameDLLInit( void )
 {
+	TreeColliders_Init();
 	g_engfuncs.pfnAddServerCommand("ragdoll_checksettings", Ragdoll_QueueSettingsCheck);
 	g_psv_gravity = CVAR_GET_POINTER( "sv_gravity" );
 	g_psv_aim = CVAR_GET_POINTER( "sv_aim" );
@@ -622,6 +632,7 @@ void GameDLLInit( void )
 	CVAR_REGISTER( &build_branch );
 
 	CVAR_REGISTER( &displaysoundlist );
+	CVAR_REGISTER( &th_respawn_at );
 	CVAR_REGISTER( &allow_spectators );
 
 	CVAR_REGISTER( &teamplay );
@@ -646,6 +657,11 @@ void GameDLLInit( void )
 		CVAR_REGISTER( &sv_ragdolls_storage );
 	CVAR_REGISTER( &sv_ignore_monster_fade_corpse );
 	CVAR_REGISTER( &sv_kill_push );
+	CVAR_REGISTER( &sv_kill_push_min );
+	CVAR_REGISTER( &sv_kill_push_max );
+	CVAR_REGISTER( &sv_kill_push_damage );
+	CVAR_REGISTER( &sv_ragdoll_death_speed );
+	CVAR_REGISTER( &sv_ragdoll_death_lift );
 	CVAR_REGISTER( &killfx_human_head_gibs );
 	if( cvar_t *existing = CVAR_GET_POINTER(sv_dismemberment_storage.name) ) sv_dismemberment=existing;
 	else CVAR_REGISTER(&sv_dismemberment_storage);

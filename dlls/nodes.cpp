@@ -1617,6 +1617,19 @@ void CNodeEnt::Spawn( void )
 //=========================================================
 void CTestHull::ShowBadNode( void )
 {
+	// the classic fizzle spawns 125 particles every 0.1 s forever: it overflows the particle
+	// pool and drops the frame rate. Say where the bad node is once, and show it only when
+	// developer 2 asks for it
+	if( CVAR_GET_FLOAT( "developer" ) < 2.0f )
+	{
+		ALERT( at_console, "Node graph build failed for %s near bad node at (%.0f %.0f %.0f); "
+			"monsters will have no navigation graph on this map\n",
+			STRING( gpGlobals->mapname ), pev->origin.x, pev->origin.y, pev->origin.z );
+		SetThink( &CBaseEntity::SUB_Remove );
+		pev->nextthink = gpGlobals->time + 0.1f;
+		return;
+	}
+
 	pev->movetype = MOVETYPE_FLY;
 	pev->angles.y = pev->angles.y + 4;
 
