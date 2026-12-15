@@ -495,6 +495,9 @@ RTGL1::VulkanDevice::VulkanDevice( const RgInstanceCreateInfo* info )
     effectDepthOfField        = CONSTRUCT_SIMPLE_EFFECT( EffectDepthOfField );
     effectFilmLook            = CONSTRUCT_SIMPLE_EFFECT( EffectFilmLook );
     effectRetroLook           = CONSTRUCT_SIMPLE_EFFECT( EffectRetroLook );
+    effectHorror              = CONSTRUCT_SIMPLE_EFFECT( EffectHorror );
+    effectVhsScene            = CONSTRUCT_SIMPLE_EFFECT( EffectVhs );
+    effectVhsMenu             = CONSTRUCT_SIMPLE_EFFECT( EffectVhs );
     effectInverseBW           = CONSTRUCT_SIMPLE_EFFECT( EffectInverseBW );
     effectHueShift            = CONSTRUCT_SIMPLE_EFFECT( EffectHueShift );
     effectDistortedSides      = CONSTRUCT_SIMPLE_EFFECT( EffectDistortedSides );
@@ -527,6 +530,9 @@ RTGL1::VulkanDevice::VulkanDevice( const RgInstanceCreateInfo* info )
     shaderManager->Subscribe( effectDepthOfField );
     shaderManager->Subscribe( effectFilmLook );
     shaderManager->Subscribe( effectRetroLook );
+    shaderManager->Subscribe( effectHorror );
+    shaderManager->Subscribe( effectVhsScene );
+    shaderManager->Subscribe( effectVhsMenu );
     shaderManager->Subscribe( effectInverseBW );
     shaderManager->Subscribe( effectHueShift );
     shaderManager->Subscribe( effectDistortedSides );
@@ -582,6 +588,9 @@ RTGL1::VulkanDevice::~VulkanDevice()
     effectDepthOfField.reset();
     effectFilmLook.reset();
     effectRetroLook.reset();
+    effectHorror.reset();
+    effectVhsScene.reset();
+    effectVhsMenu.reset();
     effectInverseBW.reset();
     effectHueShift.reset();
     effectDistortedSides.reset();

@@ -1035,6 +1035,15 @@ void RTGL1::VulkanDevice::Render( VkCommandBuffer cmd, const RgDrawFrameInfo& dr
         {
             accum = effectRetroLook->Apply( args, accum );
         }
+        // blood and body states, then the tape signal over everything in the picture
+        if( effectHorror->Setup( args, postef.pHorror ) )
+        {
+            accum = effectHorror->Apply( args, accum );
+        }
+        if( effectVhsScene->Setup( args, postef.pVhsScene ) )
+        {
+            accum = effectVhsScene->Apply( args, accum );
+        }
     }
 
     // frame generation interpolates the scene without HUD / UI
@@ -1072,6 +1081,12 @@ void RTGL1::VulkanDevice::Render( VkCommandBuffer cmd, const RgDrawFrameInfo& dr
 		{
 			fgSkip = true;
 			accum = effectRadialBlur->Apply( args, accum );
+		}
+		// the menus' own channel: over the blurred game, under the menu windows
+		if( effectVhsMenu->Setup( args, postef.pVhsMenu ) )
+		{
+			fgSkip = true;
+			accum = effectVhsMenu->Apply( args, accum );
 		}
 	}
 

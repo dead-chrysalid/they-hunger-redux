@@ -1,0 +1,351 @@
+// They Hunger Redux: VHS / old TV signal effect.
+// One configurable pass; the game uses tuned presets of it for the menus, the
+// inventory, the damage "pain" pulse and an optional always-on base look.
+//
+// The picture is treated like a tape signal: luma and chroma are separated
+// (YIQ), luma loses sharpness, chroma loses much more and lags behind it
+// (the pink / green fringes), noise is analog (smooth, stretched along the
+// line), and the frame is bent by tape wobble, creases and head switching.
+
+#version 460
+
+struct EffectVhs_PushConst
+{
+    float intensity;      // master mix 0..1
+    float scanlines;      // darkness of the line gaps 0..1
+    float lineCount;      // visible lines per screen height
+    float noise;          // snow over the whole picture
+    float noiseEdge;      // extra snow towards the edges (radial)
+    float noiseSize;      // grain, in screen pixels at 1080p
+    float tracking;       // strength of the travelling tracking band
+    float jitter;         // per-line horizontal wobble
+    float distortion;     // edge wave: fractal wavering of the lines
+    float chroma;         // chroma delay: pink / green fringes
+    float bleed;          // chroma smear (colour bandwidth loss)
+    float desaturate;     // 0..1
+    float brightness;     // multiplier
+    float pulse;          // 0..1 burst: a hit, a channel change
+    float seed;
+    float blur;           // luma softness
+    float headSwitch;     // torn band at the bottom of the frame
+    float dim;            // darkens the picture under the signal (inventory)
+    float dropouts;       // white dropout dashes (tape damage)
+    uint  trackingPack;   // half2: band speed (bands per second), band height
+    uint  vignettePack;   // half2: vignette, vignette radius
+    uint  centerPack;     // half2: strength in the centre, centre radius
+    uint  tearPack;       // half2: tear, tear speed
+    float ringing;        // echoes trailing edges (luma ringing)
+    float flagging;       // the top of the frame bends sideways
+    float roll;           // vertical hold slips: the picture drops and snaps back
+    float hum;            // a slow dark bar rolling through the picture
+};
+
+#define EFFECT_PUSH_CONST_T EffectVhs_PushConst
+#include "EfSimple.inl"
+
+float hash11( float p )
+{
+    p = fract( p * 0.1031 );
+    p *= p + 33.33;
+    p *= p + p;
+    return fract( p );
+}
+
+float hash21( vec2 p )
+{
+    vec3 p3 = fract( vec3( p.xyx ) * 0.1031 );
+    p3 += dot( p3, p3.yzx + 33.33 );
+    return fract( ( p3.x + p3.y ) * p3.z );
+}
+
+// smooth 1D noise along a line
+float lineNoise( float x, float line )
+{
+    float i = floor( x ), f = fract( x );
+    f = f * f * ( 3.0 - 2.0 * f );
+    return mix( hash21( vec2( i, line ) ), hash21( vec2( i + 1.0, line ) ), f );
+}
+
+vec3 fetch( vec2 p )
+{
+    vec2  q = p - 0.5;
+    ivec2 i = ivec2( floor( q ) );
+    vec2  f = q - vec2( i );
+    vec3  a = effect_loadFromSource( i );
+    vec3  b = effect_loadFromSource( i + ivec2( 1, 0 ) );
+    vec3  c = effect_loadFromSource( i + ivec2( 0, 1 ) );
+    vec3  d = effect_loadFromSource( i + ivec2( 1, 1 ) );
+    return mix( mix( a, b, f.x ), mix( c, d, f.x ), f.y );
+}
+
+vec3 rgb2yiq( vec3 c )
+{
+    return vec3( dot( c, vec3( 0.299, 0.587, 0.114 ) ),
+                 dot( c, vec3( 0.596, -0.274, -0.322 ) ),
+                 dot( c, vec3( 0.211, -0.523, 0.312 ) ) );
+}
+
+vec3 yiq2rgb( vec3 c )
+{
+    return vec3( c.x + 0.956 * c.y + 0.621 * c.z,
+                 c.x - 0.272 * c.y - 0.647 * c.z,
+                 c.x - 1.106 * c.y + 1.703 * c.z );
+}
+
+void main()
+{
+    const ivec2 pix = ivec2( gl_GlobalInvocationID.xy );
+    if( !effect_isPixValid( pix ) )
+        return;
+
+    const EffectVhs_PushConst P = push.custom;
+    const vec2 trackPair  = unpackHalf2x16( P.trackingPack );
+    const vec2 vigPair    = unpackHalf2x16( P.vignettePack );
+    const vec2 centerPair = unpackHalf2x16( P.centerPack );
+    const vec2 tearPair   = unpackHalf2x16( P.tearPack );
+    const float k   = clamp( P.intensity, 0.0, 1.0 ) * getProgress();
+    const float dim = clamp( P.dim, 0.0, 1.0 );
+    const vec3  src = effect_loadFromSource( pix ) * ( 1.0 - dim );
+    if( k <= 0.0 )
+    {
+        effect_storeToTarget( src, pix );
+        return;
+    }
+
+    const vec2  size   = vec2( effect_getFramebufSize() );
+    const float aspect = size.x / size.y;
+    const float res    = size.y / 1080.0; // pixel scale
+    const vec2  uv     = ( vec2( pix ) + 0.5 ) / size;
+    const float t      = globalUniform.time + P.seed * 17.0;
+    const float pulse  = clamp( P.pulse, 0.0, 1.0 );
+    const float lines  = max( P.lineCount, 32.0 );
+    const float field  = floor( t * 59.94 );
+
+    const vec2  c0     = ( uv - 0.5 ) * vec2( aspect, 1.0 );
+    const float r      = length( c0 );
+    // radial filter: the middle of the screen can keep a cleaner picture
+    const float radial = mix( clamp( centerPair.x, 0.0, 1.0 ), 1.0,
+                              smoothstep( centerPair.y * 0.6, centerPair.y + 0.45, r ) );
+    const float amount = k * radial;
+
+    // ---- vertical: the frame hops a little; now and then the vertical hold slips,
+    // the picture drops (the black blanking bar shows) and snaps back
+    float y = uv.y;
+    y += P.distortion * 0.0005 * ( hash11( floor( t * 12.0 ) ) - 0.5 );
+    if( P.roll > 0.0 )
+    {
+        const float slot = floor( t / 3.0 );
+        const float tt   = t - slot * 3.0 - hash11( slot * 1.3 + 2.0 ) * 2.0;
+        if( hash11( slot * 0.77 + 5.0 ) < clamp( P.roll, 0.0, 2.0 ) * 0.4 && tt > 0.0 && tt < 1.2 )
+        {
+            const float amp = mix( 0.05, 0.3, hash11( slot * 2.9 ) );
+            y -= amp * smoothstep( 0.0, 0.06, tt ) * exp( -tt * 4.5 ) * ( 1.0 + 0.3 * sin( tt * 30.0 ) * exp( -tt * 8.0 ) );
+        }
+    }
+    const bool vblank = ( y < 0.0 && y > -0.035 ) || ( y > 1.0 && y < 1.035 ); // the bar between two frames
+    y = fract( y );
+
+    const float rowPx = floor( y * size.y / max( res, 1.0 ) ); // a 1080p line
+    const float row   = floor( y * lines );
+
+    // ---- horizontal displacement (uv)
+    float dx = 0.0;
+    const float D = P.distortion;
+    // edge wave: the lines waver sideways by fractal noise travelling through the
+    // frame (vertical edges look wavy and alive), plus a slow sway of the whole picture
+    if( D > 0.0 )
+    {
+        float ew = 0.0, amp = 0.55, freq = 5.0;
+        for( int o = 0; o < 4; o++ )
+        {
+            ew  += amp * ( lineNoise( y * freq - t * ( 0.6 + 0.5 * float( o ) ), 31.0 + float( o ) * 7.0 ) - 0.5 );
+            freq *= 2.6;
+            amp  *= 0.5;
+        }
+        dx += D * 0.0045 * ew;
+        dx += D * 0.0012 * sin( t * 0.63 ) * sin( t * 0.27 + 1.0 );
+    }
+    // flagging: the top lines bend sideways (tape tension at the start of the field)
+    if( P.flagging > 0.0 )
+    {
+        const float top = 1.0 - smoothstep( 0.0, 0.09, y );
+        dx += P.flagging * 0.022 * top * top * ( 0.75 + 0.25 * sin( t * 1.7 ) + 0.15 * ( lineNoise( t * 4.0, 13.0 ) - 0.5 ) );
+    }
+    // tear: a line drifting down the frame; the picture under it is pulled sideways
+    // and settles back over a few dozen lines. It fades in and out on its own.
+    float tearLine = 0.0;
+    {
+        const float strength = tearPair.x + pulse * 0.4;
+        if( strength > 0.0 )
+        {
+            const float speed = max( tearPair.y, 0.005 );
+            const float cycle = t * speed + P.seed * 0.37;
+            const float pos   = fract( cycle ) * 1.3 - 0.15;
+            const float live  = smoothstep( 0.3, 0.7, lineNoise( floor( cycle ) * 3.7 + 0.5, 11.0 ) ) * 0.7 + 0.3;
+            const float below = y - pos;
+            const float px    = 1.0 / size.y;
+            if( below > -2.0 * px )
+            {
+                const float h    = 0.06 + 0.05 * hash11( floor( cycle ) + 3.0 );
+                const float side = hash11( floor( cycle ) + 9.0 ) > 0.5 ? 1.0 : -1.0;
+                const float edge = smoothstep( -1.5 * px, 1.5 * px, below );          // soft, not aliased
+                const float fall = exp( -max( below, 0.0 ) / h );
+                const float ripple = 1.0 + 0.25 * sin( below * size.y * 0.09 - t * 6.0 ) * fall;
+                dx += side * strength * live * 0.018 * edge * fall * ripple;
+                tearLine = strength * live * exp( -below * below / ( 2.0 * px * px ) );
+            }
+        }
+    }
+    // per-line jitter (smooth along the frame, not blocky)
+    dx += ( P.jitter + pulse * 0.3 ) * 0.0012 * ( lineNoise( rowPx * 0.35, field ) - 0.5 );
+
+    // travelling tracking band
+    const float trackStrength = P.tracking + pulse * 0.25;
+    float band = 0.0;
+    if( trackStrength > 0.0 )
+    {
+        const float h   = max( trackPair.y, 0.005 );
+        const float pos = fract( t * trackPair.x + P.seed ) * ( 1.0 + 4.0 * h ) - 2.0 * h;
+        const float d   = ( y - pos ) / h;
+        band = exp( -d * d * 2.0 ) * trackStrength;
+        // the picture bends sideways through the band (strongest at its lower edge)
+        // and wavers slowly; no per-line pixel shifting
+        const float hook = smoothstep( -1.2, 1.0, d ) * exp( -max( d - 0.6, 0.0 ) * 3.0 );
+        dx += trackStrength * hook * ( 0.006 + 0.002 * sin( t * 3.1 + y * 40.0 ) );
+        dx += band * 0.0015 * ( lineNoise( y * lines * 0.08, floor( t * 15.0 ) ) - 0.5 );
+    }
+
+    // head switching: the bottom lines are torn sideways and noisy
+    float head = 0.0;
+    if( P.headSwitch > 0.0 )
+    {
+        head = smoothstep( 0.955, 1.0, y ) * P.headSwitch;
+        dx += head * head * ( 0.025 + 0.015 * lineNoise( rowPx * 0.5, field ) );
+    }
+
+    // a hit: blocks of lines shear off
+    if( pulse > 0.0 )
+    {
+        const float block = floor( y * mix( 6.0, 22.0, hash11( field * 0.37 ) ) );
+        if( hash21( vec2( block, floor( t * 12.0 ) ) ) > 1.0 - 0.15 * pulse )
+            dx += ( hash11( block + field ) - 0.5 ) * 0.012 * pulse;
+    }
+
+    // ---- decode: soft luma, smeared and delayed chroma
+    const vec2  base   = vec2( ( uv.x + dx * radial ) * size.x, y * size.y );
+    const float blurPx = ( 0.6 + 2.2 * P.blur + 1.5 * band ) * res;
+    vec3  yiq  = vec3( 0.0 );
+    float wl   = 0.0;
+    for( int i = -3; i <= 3; i++ )
+    {
+        const float w = exp( -float( i * i ) * 0.35 );
+        yiq.x += rgb2yiq( fetch( base + vec2( float( i ) * blurPx, 0.0 ) ) ).x * w;
+        wl += w;
+    }
+    yiq.x /= wl;
+    // ringing: VHS sharpening overshoots, so edges are followed by a fading
+    // light / dark echo (a damped oscillation along the line)
+    if( P.ringing > 0.0 )
+    {
+        const float d  = 3.0 * res;
+        const float y1 = rgb2yiq( fetch( base - vec2( d, 0.0 ) ) ).x;
+        const float y2 = rgb2yiq( fetch( base - vec2( 2.0 * d, 0.0 ) ) ).x;
+        const float y3 = rgb2yiq( fetch( base - vec2( 3.0 * d, 0.0 ) ) ).x;
+        yiq.x += P.ringing * ( 0.30 * ( yiq.x - y1 ) - 0.18 * ( y1 - y2 ) + 0.08 * ( y2 - y3 ) );
+    }
+
+    const float chromaPx = ( 1.5 + 6.0 * P.bleed ) * res;
+    const float delay    = ( P.chroma + pulse * 0.8 ) * 3.0 * res * ( 1.0 + 0.6 * band );
+    vec2  iq = vec2( 0.0 );
+    float wc = 0.0;
+    for( int i = -3; i <= 3; i++ )
+    {
+        const float w = exp( -float( i * i ) * 0.3 );
+        iq += rgb2yiq( fetch( base + vec2( float( i ) * chromaPx - delay, 0.0 ) ) ).yz * w;
+        wc += w;
+    }
+    yiq.yz = iq / wc;
+
+    // chroma noise: slow magenta / green blotches along the lines
+    {
+        const float cn = ( P.noise + P.noiseEdge * 0.5 + band * 0.4 + pulse * 0.2 ) * 0.09;
+        yiq.z += cn * ( lineNoise( uv.x * 9.0 + t * 0.6, rowPx * 0.05 + floor( t * 3.0 ) * 7.0 ) - 0.5 ) * 2.0;
+        yiq.y += cn * 0.5 * ( lineNoise( uv.x * 5.0 - t * 0.4, rowPx * 0.03 + 9.0 + floor( t * 2.0 ) * 5.0 ) - 0.5 ) * 2.0;
+        // the phase error tints the whole picture slightly towards magenta / green
+        yiq.z += P.chroma * 0.012 * sin( t * 0.4 + y * 2.0 );
+    }
+
+    yiq.yz *= 1.0 - clamp( P.desaturate + pulse * 0.15, 0.0, 1.0 );
+    vec3 col = max( yiq2rgb( yiq ), vec3( 0.0 ) ) * ( 1.0 - dim );
+
+    // ---- analog snow: smooth grain stretched along the line
+    const float edge = smoothstep( 0.25, 0.95, r );
+    const float snow = clamp( P.noise + P.noiseEdge * edge + band * 0.1 + pulse * 0.08 + head * 0.4, 0.0, 1.0 );
+    if( snow > 0.0 )
+    {
+        // fine grain, a new random pattern each field (it flickers, never scrolls or streaks)
+        const float grain = max( P.noiseSize, 0.5 ) * max( res, 1.0 );
+        const vec2  cell  = floor( vec2( pix ) / grain );
+        const vec2  fo    = vec2( hash11( field * 0.731 + 0.1 ), hash11( field * 1.379 + 0.7 ) ) * 4096.0;
+        const float n1 = hash21( cell + floor( fo ) );
+        const float n2 = hash21( floor( cell * 0.5 ) + floor( fo.yx ) + 17.0 );
+        const float n  = n1 * 0.65 + n2 * 0.35 - 0.5; // -0.5..0.5, soft
+        col = mix( col, vec3( dot( col, vec3( 0.333 ) ) ), snow * 0.15 );
+        col += vec3( n ) * snow * 0.4;
+    }
+
+    // dropouts: rare white dashes where the tape lost its coating
+    if( P.dropouts > 0.0 )
+    {
+        const float seg  = floor( uv.x * 14.0 + hash11( rowPx ) * 14.0 );
+        const float s    = hash21( vec2( rowPx * 3.1 + seg, field ) );
+        const float rate = P.dropouts * ( 0.0004 + 0.006 * band + 0.01 * head );
+        if( s < rate )
+        {
+            const float fx = fract( uv.x * 14.0 + hash11( rowPx ) * 14.0 );
+            col += vec3( 0.6 ) * smoothstep( 0.0, 0.3, fx ) * smoothstep( 1.0, 0.5, fx );
+        }
+    }
+
+    // band: soft horizontal streaks on the picture's own line grid
+    if( band > 0.01 )
+    {
+        const float L = dot( col, vec3( 0.299, 0.587, 0.114 ) );
+        col = mix( col, vec3( L ) * 1.05 + 0.02, clamp( band * 0.15, 0.0, 0.3 ) );
+
+        const float ln    = y * lines;
+        const float li    = floor( ln );
+        const float inRow = 0.5 - 0.5 * cos( 6.2831853 * fract( ln ) );
+        const float len   = mix( 2.0, 9.0, hash11( li * 1.7 + field ) );
+        const float run   = lineNoise( uv.x * aspect * len + hash11( li + field * 0.31 ) * 40.0, li + field );
+        const float streak = smoothstep( 0.62, 0.92, run ) * inRow;
+        col += vec3( 0.9, 0.92, 1.0 ) * streak * band * 0.22 * ( 0.5 + hash11( li * 0.37 + field ) );
+    }
+
+    // the tear itself: a faint bright, slightly noisy line
+    if( tearLine > 0.001 )
+        col += vec3( 0.12 ) * tearLine * smoothstep( 0.45, 0.85, lineNoise( uv.x * aspect * 7.0 + field * 0.37, field ) );
+
+    col *= P.brightness * ( 1.0 + pulse * 0.08 * ( lineNoise( t * 25.0, 3.0 ) - 0.3 ) );
+
+    // scanlines at the chosen line count (cosine, so it never aliases into moire)
+    col *= 1.0 - clamp( P.scanlines, 0.0, 1.0 ) * ( 0.5 + 0.5 * cos( 6.2831853 * y * lines ) );
+
+    // vignette
+    col *= 1.0 - clamp( vigPair.x, 0.0, 1.0 ) * smoothstep( vigPair.y, vigPair.y + 0.75, r );
+
+    // hum bar: a broad, slightly darker bar creeping up through the picture
+    if( P.hum > 0.0 )
+    {
+        const float ph = fract( y * 0.9 + t * 0.07 + P.seed );
+        col *= 1.0 - P.hum * 0.14 * ( 0.5 - 0.5 * cos( 6.2831853 * ph ) );
+    }
+
+    // tape blacks are never quite black
+    col = col * 0.96 + 0.012;
+
+    if( vblank )
+        col = vec3( 0.006 );
+
+    effect_storeToTarget( max( mix( src, col, amount ), vec3( 0.0 ) ), pix );
+}

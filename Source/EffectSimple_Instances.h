@@ -21,6 +21,7 @@
 #pragma once
 
 #include "EffectSimple.h"
+#include <cstring>
 #include "JsonParser.h"
 
 namespace RTGL1
@@ -56,6 +57,128 @@ struct EffectRadialBlur final : public EffectSimple<EffectRadialBlur_PushConst>
 		GetPush().directionY = 1.0f;
 		return EffectSimple::Apply( args, horizontal );
 	}
+};
+
+
+// ------------------ //
+
+
+struct EffectVhs_PushConst
+{
+    float intensity, scanlines, lineCount, noise, noiseEdge, noiseSize, tracking, jitter, distortion,
+        chroma, bleed, desaturate, brightness, pulse, seed, blur, headSwitch, dim, dropouts;
+    uint32_t trackingPack, vignettePack, centerPack, tearPack; // two halfs each
+    float    ringing, flagging, roll, hum;
+};
+static_assert( sizeof( EffectVhs_PushConst ) + 12 <= 128, "VHS push constants exceed 128 bytes" );
+
+inline uint32_t VhsHalf( float f )
+{
+    uint32_t x;
+    memcpy( &x, &f, 4 );
+    const uint32_t sign = ( x >> 16 ) & 0x8000;
+    const int      e    = int( ( x >> 23 ) & 0xff ) - 127 + 15;
+    if( e <= 0 )
+        return sign;
+    if( e >= 31 )
+        return sign | 0x7c00;
+    return sign | ( uint32_t( e ) << 10 ) | ( ( x & 0x7fffff ) >> 13 );
+}
+inline uint32_t VhsHalf2( float a, float b )
+{
+    return VhsHalf( a ) | ( VhsHalf( b ) << 16 );
+}
+
+struct EffectVhs final : public EffectSimple< EffectVhs_PushConst >
+{
+    RTGL1_EFFECT_SIMPLE_INHERIT_CONSTRUCTOR( EffectVhs, "EffectVhs" )
+
+    bool Setup( const CommonnlyUsedEffectArguments& args, const RgPostEffectVhs* params )
+    {
+        if( params == nullptr || !params->isActive || ( params->intensity <= 0.0f && params->dim <= 0.0f ) )
+        {
+            return SetupNull();
+        }
+        auto& p          = GetPush();
+        p.blur           = params->blur;
+        p.headSwitch     = params->headSwitch;
+        p.centerPack     = VhsHalf2( params->center, params->centerRadius );
+        p.dim            = params->dim;
+        p.dropouts       = params->dropouts;
+        p.tearPack       = VhsHalf2( params->tear, params->tearSpeed );
+        p.ringing        = params->ringing;
+        p.flagging       = params->flagging;
+        p.roll           = params->roll;
+        p.hum            = params->hum;
+        p.intensity      = std::clamp( params->intensity, 0.0f, 1.0f );
+        p.scanlines      = params->scanlines;
+        p.lineCount      = params->lineCount;
+        p.noise          = params->noise;
+        p.noiseEdge      = params->noiseEdge;
+        p.noiseSize      = params->noiseSize;
+        p.tracking       = params->tracking;
+        p.trackingPack   = VhsHalf2( params->trackingSpeed, params->trackingHeight );
+        p.jitter         = params->jitter;
+        p.distortion     = params->distortion;
+        p.chroma         = params->chroma;
+        p.bleed          = params->bleed;
+        p.vignettePack   = VhsHalf2( params->vignette, params->vignetteRadius );
+        p.desaturate     = params->desaturate;
+        p.brightness     = params->brightness;
+        p.pulse          = params->pulse;
+        p.seed           = params->seed;
+        return EffectSimple::Setup( args, true, 0.0f, 0.0f );
+    }
+};
+
+
+// ------------------ //
+
+
+struct EffectHorror_PushConst
+{
+    float hitAge[ 4 ];
+    float hitCode[ 4 ];
+    float hitStrength[ 4 ];
+    float bloodOpacity, dripSpeed, breathless, exhaustion, danger, dangerRate, heal, healAge, bloodSize, beat;
+};
+
+struct EffectHorror final : public EffectSimple< EffectHorror_PushConst >
+{
+    RTGL1_EFFECT_SIMPLE_INHERIT_CONSTRUCTOR( EffectHorror, "EffectHorror" )
+
+    bool Setup( const CommonnlyUsedEffectArguments& args, const RgPostEffectHorror* params )
+    {
+        if( params == nullptr || !params->isActive )
+        {
+            return SetupNull();
+        }
+        bool any = params->breathless > 0.0f || params->exhaustion > 0.0f || params->danger > 0.0f ||
+                   params->heal > 0.0f;
+        auto& p = GetPush();
+        for( int i = 0; i < 4; i++ )
+        {
+            p.hitAge[ i ]      = params->hitAge[ i ];
+            p.hitCode[ i ]     = params->hitCode[ i ];
+            p.hitStrength[ i ] = params->hitStrength[ i ];
+            any                = any || ( params->hitAge[ i ] >= 0.0f && params->hitStrength[ i ] > 0.0f );
+        }
+        if( !any )
+        {
+            return SetupNull();
+        }
+        p.bloodOpacity = params->bloodOpacity;
+        p.dripSpeed    = params->dripSpeed;
+        p.breathless   = params->breathless;
+        p.exhaustion   = params->exhaustion;
+        p.danger       = params->danger;
+        p.dangerRate   = params->dangerRate;
+        p.heal         = params->heal;
+        p.healAge      = params->healAge;
+        p.bloodSize    = params->bloodSize;
+        p.beat         = params->beat;
+        return EffectSimple::Setup( args, true, 0.0f, 0.0f );
+    }
 };
 
 

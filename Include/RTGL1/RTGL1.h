@@ -1093,6 +1093,62 @@ typedef struct RgPostEffectTeleport
     float       transitionDurationOut;
 } RgPostEffectTeleport;
 
+// They Hunger Redux: VHS / old TV signal (see EfVhs.comp for the meaning of each value)
+typedef struct RgPostEffectVhs
+{
+    RgBool32    isActive;
+    float       intensity;
+    float       scanlines;
+    float       lineCount;
+    float       noise;
+    float       noiseEdge;
+    float       noiseSize;
+    float       tracking;
+    float       trackingSpeed;
+    float       trackingHeight;
+    float       jitter;
+    float       distortion;
+    float       chroma;
+    float       bleed;
+    float       vignette;
+    float       vignetteRadius;
+    float       desaturate;
+    float       brightness;
+    float       pulse;
+    float       seed;
+    float       blur;
+    float       headSwitch;
+    float       center;       // effect strength in the middle of the screen
+    float       centerRadius;
+    float       dim;          // darkens the picture under the signal
+    float       dropouts;     // white dropout dashes
+    float       tear;         // a drifting tear: the picture under a line skews sideways
+    float       tearSpeed;    // screens per second
+    float       ringing;      // echoes trailing edges
+    float       flagging;     // the top of the frame bends sideways
+    float       roll;         // vertical hold slips
+    float       hum;          // a slow dark bar rolling through the picture
+} RgPostEffectVhs;
+
+// They Hunger Redux: blood on the lens and body states (see EfHorror.comp)
+typedef struct RgPostEffectHorror
+{
+    RgBool32    isActive;
+    float       hitAge[ 4 ];      // seconds, < 0 for an unused slot
+    float       hitCode[ 4 ];     // kind (0 general, 1 claw, 2 bullet) + 4 * direction(0..63) + 256 * id
+    float       hitStrength[ 4 ]; // 0..1
+    float       bloodOpacity;
+    float       dripSpeed;
+    float       breathless;
+    float       exhaustion;
+    float       danger;
+    float       dangerRate;
+    float       heal;
+    float       healAge;
+    float       bloodSize;
+    float       beat;             // heartbeat envelope 0..1 (stamina)
+} RgPostEffectHorror;
+
 typedef struct RgDrawFramePostEffectsParams
 {
     RgStructureType                         sType;
@@ -1108,6 +1164,11 @@ typedef struct RgDrawFramePostEffectsParams
     const RgPostEffectColorTint*            pColorTint;
     const RgPostEffectTeleport*             pTeleport;
     const RgPostEffectCRT*                  pCRT;
+    // scene: before the HUD (blood, body states, then the VHS signal over them)
+    const RgPostEffectHorror*               pHorror;
+    const RgPostEffectVhs*                  pVhsScene;
+    // menus: over the blurred game and HUD, under the menu windows
+    const RgPostEffectVhs*                  pVhsMenu;
 } RgDrawFramePostEffectsParams;
 
 typedef enum RgMediaType

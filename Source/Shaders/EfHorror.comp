@@ -1,0 +1,406 @@
+// They Hunger Redux: body-state screen effects.
+//   blood on the lens (general hits, claws, bullets) with drops sliding down,
+//   running out of breath (O2), exhaustion (stamina), Danger heartbeat vignette,
+//   health restoration.
+// Everything is procedural: the client sends the last four hits (age, kind,
+// direction, strength) and 0..1 levels for the body states.
+
+#version 460
+
+struct EffectHorror_PushConst
+{
+    // plain float arrays: a vec4 would be 16-byte aligned and not match the C++ layout
+    float hitAge[4];      // seconds since each hit (< 0: unused slot)
+    float hitCode[4];     // kind + 4 * direction(0..63) + 256 * id
+    float hitStrength[4]; // 0..1
+    float bloodOpacity;
+    float dripSpeed;
+    float breathless;   // 0..1
+    float exhaustion;   // 0..1
+    float danger;       // 0..1
+    float dangerRate;   // heartbeats per second
+    float heal;         // 0..1 envelope
+    float healAge;      // seconds
+    float bloodSize;    // scale of every splash
+    float beat;         // 0..1 envelope of the current heartbeat (stamina)
+};
+
+#define EFFECT_PUSH_CONST_T EffectHorror_PushConst
+#include "EfSimple.inl"
+
+#define KIND_GENERAL 0
+#define KIND_CLAW    1
+#define KIND_BULLET  2
+
+float hash11( float p )
+{
+    p = fract( p * 0.1031 );
+    p *= p + 33.33;
+    p *= p + p;
+    return fract( p );
+}
+
+vec2 hash12( float p )
+{
+    vec3 p3 = fract( vec3( p ) * vec3( 0.1031, 0.1030, 0.0973 ) );
+    p3 += dot( p3, p3.yzx + 33.33 );
+    return fract( ( p3.xx + p3.yz ) * p3.zy );
+}
+
+float hash21( vec2 p )
+{
+    vec3 p3 = fract( vec3( p.xyx ) * 0.1031 );
+    p3 += dot( p3, p3.yzx + 33.33 );
+    return fract( ( p3.x + p3.y ) * p3.z );
+}
+
+float vnoise( vec2 p )
+{
+    vec2 i = floor( p ), f = fract( p );
+    f = f * f * ( 3.0 - 2.0 * f );
+    float a = hash21( i ), b = hash21( i + vec2( 1, 0 ) );
+    float c = hash21( i + vec2( 0, 1 ) ), d = hash21( i + vec2( 1, 1 ) );
+    return mix( mix( a, b, f.x ), mix( c, d, f.x ), f.y );
+}
+
+vec3 fetch( vec2 p )
+{
+    vec2  q = p - 0.5;
+    ivec2 i = ivec2( floor( q ) );
+    vec2  f = q - vec2( i );
+    vec3  a = effect_loadFromSource( i );
+    vec3  b = effect_loadFromSource( i + ivec2( 1, 0 ) );
+    vec3  c = effect_loadFromSource( i + ivec2( 0, 1 ) );
+    vec3  d = effect_loadFromSource( i + ivec2( 1, 1 ) );
+    return mix( mix( a, b, f.x ), mix( c, d, f.x ), f.y );
+}
+
+float luma( vec3 c ) { return dot( c, vec3( 0.299, 0.587, 0.114 ) ); }
+
+// a soft round blob: 1 inside, 0 outside
+float blob( vec2 p, vec2 c, float r )
+{
+    float d = length( p - c );
+    return smoothstep( r, r * 0.45, d );
+}
+
+float segDist( vec2 p, vec2 a, vec2 b, out float h )
+{
+    vec2 pa = p - a, ba = b - a;
+    h = clamp( dot( pa, ba ) / dot( ba, ba ), 0.0, 1.0 );
+    return length( pa - ba * h );
+}
+
+float g_aspect;
+
+vec2 hitAnchor( float dirBin, float id )
+{
+    const float a = dirBin / 64.0 * 6.2831853; // 0 front, +right
+    vec2 j = hash12( id * 7.31 ) - 0.5;
+    float side = sin( a );
+    float behind = step( 0.0, -cos( a ) );
+    vec2 c;
+    c.x = 0.5 * g_aspect + side * 0.36 * g_aspect + j.x * 0.35 * ( 1.0 - abs( side ) ) * g_aspect;
+    // from behind: thrown up from the bottom edge, not into the middle of the view
+    c.y = mix( 0.42 + j.y * 0.3, 0.86 + j.y * 0.08, behind );
+    c.x = mix( c.x, 0.5 * g_aspect + j.x * 0.9 * g_aspect, behind );
+    return c;
+}
+
+// slide distance of one drip at age a: stick, slip, stick
+float dripTravel( float a, float seed, float speed )
+{
+    float delay = 0.25 + 0.6 * hash11( seed * 3.7 );
+    float u = max( a - delay, 0.0 ) * ( 0.9 + 1.6 * hash11( seed * 5.3 ) ) * speed;
+    float stepLen = 0.012 + 0.025 * hash11( seed * 9.1 );
+    float travel = ( floor( u ) + smoothstep( 0.55, 1.0, fract( u ) ) ) * stepLen;
+    float limit = ( 0.10 + 0.45 * hash11( seed * 11.9 ) ) * push.custom.bloodSize;
+    return min( travel, limit );
+}
+
+// thickness of the blood film of one hit at p (screen-height units, y down)
+float hitField( vec2 p, float age, float code, float strength )
+{
+    const int   kind = int( mod( code, 4.0 ) );
+    const float dir  = mod( floor( code / 4.0 ), 64.0 );
+    const float id   = floor( code / 256.0 ) + 1.0;
+    const vec2  anchor = hitAnchor( dir, id );
+
+    // cheap reject: nothing reaches further than this from the anchor
+    vec2 rel = ( p - anchor ) / max( push.custom.bloodSize, 0.3 );
+    if( rel.y < -0.45 || abs( rel.x ) > 0.6 || rel.y > 1.0 )
+        return 0.0;
+
+    // ragged edges
+    float rag = ( vnoise( p * 55.0 + id * 13.0 ) - 0.5 ) * 0.010 + ( vnoise( p * 140.0 + id ) - 0.5 ) * 0.004;
+    vec2 q = p + vec2( rag );
+
+    float m = 0.0;
+    float grow = smoothstep( 0.0, 0.09, age ); // the splash lands
+    float size = mix( 0.6, 1.15, strength ) * push.custom.bloodSize;
+
+    if( kind == KIND_CLAW )
+    {
+        // three (sometimes four) torn streaks, raked diagonally
+        const float ang   = radians( -58.0 + 30.0 * ( hash11( id * 2.3 ) - 0.5 ) ) * ( hash11( id * 4.1 ) > 0.5 ? 1.0 : -1.0 );
+        const vec2  along = vec2( cos( ang ), sin( ang ) );
+        const vec2  across = vec2( -along.y, along.x );
+        const int   n = hash11( id * 6.7 ) > 0.7 ? 4 : 3;
+        for( int i = 0; i < 4; i++ )
+        {
+            if( i >= n ) break;
+            float fi = float( i ) - float( n - 1 ) * 0.5;
+            float len = ( 0.30 + 0.12 * hash11( id + float( i ) * 1.3 ) ) * size * grow;
+            vec2 c = anchor + across * fi * 0.055 * size + along * ( hash11( id * 3.0 + float( i ) ) - 0.5 ) * 0.05;
+            vec2 a = c - along * len * 0.5, b = c + along * len * 0.5;
+            float h;
+            float d = segDist( q, a, b, h );
+            float w = 0.011 * size * pow( max( sin( 3.14159 * h ), 0.0 ), 0.7 ) * ( 0.7 + 0.6 * vnoise( vec2( h * 9.0, id + float( i ) ) ) );
+            m += smoothstep( w, w * 0.35, d );
+            // spatter flung off the end of each streak
+            for( int j = 0; j < 3; j++ )
+            {
+                vec2 r = hash12( id * 17.0 + float( i * 5 + j ) );
+                vec2 dc = b + along * ( 0.02 + 0.06 * r.x ) * grow + across * ( r.y - 0.5 ) * 0.04;
+                m += blob( q, dc, ( 0.003 + 0.006 * r.y ) * size );
+            }
+        }
+    }
+    else if( kind == KIND_BULLET )
+    {
+        // a dense core with spikes thrown outwards
+        m += blob( q, anchor, 0.045 * size * ( 0.6 + 0.4 * grow ) );
+        for( int i = 0; i < 13; i++ )
+        {
+            vec2 r = hash12( id * 31.0 + float( i ) );
+            float ang = r.x * 6.2831853;
+            vec2 dirv = vec2( cos( ang ), sin( ang ) );
+            float len = ( 0.04 + 0.11 * r.y ) * size * grow;
+            float h;
+            float d = segDist( q, anchor, anchor + dirv * len, h );
+            float w = mix( 0.010, 0.002, h ) * size;
+            m += smoothstep( w, w * 0.4, d );
+            // a droplet beyond the tip
+            m += blob( q, anchor + dirv * ( len + 0.015 + 0.03 * r.x ) , ( 0.003 + 0.005 * r.y ) * size );
+        }
+        // fine mist around the core
+        for( int i = 0; i < 10; i++ )
+        {
+            vec2 r = hash12( id * 77.0 + float( i ) * 2.3 );
+            float ang = r.x * 6.2831853;
+            m += blob( q, anchor + vec2( cos( ang ), sin( ang ) ) * ( 0.05 + 0.12 * r.y ) * size * grow, 0.0025 * size ) * 0.8;
+        }
+    }
+    else
+    {
+        // a splash thrown across the lens from the side the hit came from
+        vec2 out_ = normalize( vec2( anchor.x - 0.5 * g_aspect, anchor.y - 0.5 ) + vec2( 0.0001 ) );
+        for( int i = 0; i < 7; i++ )
+        {
+            vec2 r = hash12( id * 41.0 + float( i ) );
+            vec2 c = anchor + ( r - 0.5 ) * vec2( 0.16, 0.13 ) * size + out_ * 0.05 * r.x;
+            m += blob( q, c, ( 0.022 + 0.05 * r.y ) * size * ( 0.5 + 0.5 * grow ) );
+        }
+        {
+            float h;
+            vec2 tip = anchor - out_ * 0.22 * size * grow + ( hash12( id * 3.3 ) - 0.5 ) * 0.06;
+            float d = segDist( q, anchor, tip, h );
+            float w = mix( 0.035, 0.004, h ) * size * ( 0.8 + 0.4 * vnoise( vec2( h * 7.0, id ) ) );
+            m += smoothstep( w, w * 0.4, d );
+        }
+        for( int i = 0; i < 18; i++ )
+        {
+            vec2 r = hash12( id * 59.0 + float( i ) * 1.7 );
+            float ang = r.x * 6.2831853;
+            vec2 c = anchor + vec2( cos( ang ), sin( ang ) ) * ( 0.08 + 0.18 * r.y ) * size * grow;
+            m += blob( q, c, ( 0.0025 + 0.007 * hash11( r.x * 91.0 ) ) * size );
+        }
+    }
+
+    // drips: heads slide down in jerks and leave a thinning trail
+    const int drips = kind == KIND_CLAW ? 8 : 6;
+    for( int i = 0; i < 8; i++ )
+    {
+        if( i >= drips ) break;
+        float seed = id * 13.0 + float( i ) * 7.0;
+        vec2 r = hash12( seed );
+        vec2 start = anchor + ( r - 0.5 ) * vec2( kind == KIND_CLAW ? 0.30 : 0.16, 0.08 ) * size;
+        float travel = dripTravel( age, seed, push.custom.dripSpeed );
+        float headR = ( 0.006 + 0.005 * hash11( seed * 2.1 ) ) * size * ( 1.0 - 0.35 * travel / 0.46 );
+        float wig = 0.003 * sin( ( q.y - start.y ) * 70.0 + seed );
+        vec2 head = vec2( start.x, start.y + travel );
+        m += blob( q - vec2( wig, 0.0 ), head, headR );
+        if( travel > 0.0 && q.y > start.y && q.y < head.y )
+        {
+            float tt = ( q.y - start.y ) / max( travel, 1e-4 );
+            float w = headR * mix( 0.35, 0.7, tt );
+            float d = abs( q.x - wig - start.x );
+            m += smoothstep( w, w * 0.3, d ) * 0.85;
+        }
+    }
+
+    // uneven film: thicker pools and thin smears inside the same splash
+    m *= 0.72 + 0.28 * vnoise( p * 32.0 + id * 5.0 ) + 0.12 * ( vnoise( p * 90.0 - id ) - 0.5 );
+    return clamp( m, 0.0, 1.0 );
+}
+
+float hitLife( int kind )
+{
+    return kind == KIND_BULLET ? 6.0 : ( kind == KIND_CLAW ? 5.0 : 4.0 );
+}
+
+// total film thickness and age-weighted "dryness" at p
+float bloodField( vec2 p, out float dry )
+{
+    float m = 0.0;
+    dry = 0.0;
+    for( int i = 0; i < 4; i++ )
+    {
+        float age = push.custom.hitAge[i];
+        float s   = push.custom.hitStrength[i];
+        if( age < 0.0 || s <= 0.0 ) continue;
+        float code = push.custom.hitCode[i];
+        float life = hitLife( int( mod( code, 4.0 ) ) );
+        if( age > life ) continue;
+        float fade = 1.0 - smoothstep( life * 0.55, life, age );
+        float f = hitField( p, age, code, s ) * fade;
+        dry = max( dry, f * clamp( age / life, 0.0, 1.0 ) );
+        m = max( m, f );
+    }
+    return m;
+}
+
+void main()
+{
+    const ivec2 pix = ivec2( gl_GlobalInvocationID.xy );
+    if( !effect_isPixValid( pix ) )
+        return;
+
+    const EffectHorror_PushConst P = push.custom;
+    const vec2  size = vec2( effect_getFramebufSize() );
+    g_aspect = size.x / size.y;
+    const vec2  uv = ( vec2( pix ) + 0.5 ) / size;
+    const vec2  p  = vec2( uv.x * g_aspect, uv.y );
+    const vec2  c  = ( uv - 0.5 ) * vec2( g_aspect, 1.0 );
+    const float r  = length( c );
+    const float t  = globalUniform.time;
+    const float k  = getProgress();
+
+    vec3 col = effect_loadFromSource( pix );
+
+    // ---------------- exhaustion: the heartbeat. Every beat thumps the picture
+    // inwards and darkens the edges; faster and harder as stamina runs out.
+    if( P.exhaustion > 0.0 )
+    {
+        const float e = clamp( P.exhaustion, 0.0, 1.0 ) * k;
+        const float b = clamp( P.beat, 0.0, 1.0 );
+        const float edge = smoothstep( 0.2, 0.95, r );
+        const vec2  centerPx = size * 0.5;
+        const vec2  pc = ( vec2( pix ) + 0.5 - centerPx ) * ( 1.0 - 0.005 * b * e ) + centerPx;
+        const vec2  toC = -c / max( r, 1e-4 );
+        const float blurLen = e * ( 0.002 + 0.006 * b ) * edge * size.y;
+        vec3 acc = vec3( 0.0 );
+        for( int i = 0; i < 5; i++ )
+            acc += fetch( pc + toC * blurLen * float( i ) / 4.0 );
+        col = acc / 5.0;
+        col *= 1.0 - edge * e * ( 0.10 + 0.22 * b );
+        col = mix( col, vec3( luma( col ) ), e * ( 0.06 + 0.06 * b ) );
+        col.r *= 1.0 + 0.03 * b * e;
+    }
+
+    // ---------------- blood on the lens
+    if( P.bloodOpacity > 0.0 && max( max( P.hitAge[0], P.hitAge[1] ), max( P.hitAge[2], P.hitAge[3] ) ) >= 0.0 )
+    {
+        float dry;
+        const float m = bloodField( p, dry );
+        if( m > 0.002 )
+        {
+            const float e = 1.5 / size.y;
+            float d1, d2;
+            const float mx = bloodField( p + vec2( e, 0.0 ), d1 );
+            const float my = bloodField( p + vec2( 0.0, e ), d2 );
+            const vec2  grad = vec2( mx - m, my - m ) / e; // per screen height
+
+            // the film acts like a lens: edges bend the picture behind it
+            const vec2 refr = -grad * 0.0009 * size.y;
+            // the film sits on the lens: what is behind it is refracted and out of focus
+            const float soft = ( 1.0 + 3.0 * m ) * size.y / 1080.0;
+            const vec2  pc = vec2( pix ) + 0.5 + refr;
+            const vec3 behind = ( fetch( pc ) * 2.0 + fetch( pc + vec2( soft, 0.0 ) ) + fetch( pc - vec2( soft, 0.0 ) )
+                                + fetch( pc + vec2( 0.0, soft ) ) + fetch( pc - vec2( 0.0, soft ) ) ) / 6.0;
+
+            const vec3 fresh = vec3( 0.11, 0.004, 0.003 );
+            const vec3 old   = vec3( 0.032, 0.004, 0.003 );
+            const vec3 tint  = mix( fresh, old, smoothstep( 0.2, 0.9, dry ) );
+            // thin film lets red light through, thick film is opaque
+            const vec3 transmitted = behind * vec3( 0.62, 0.05, 0.04 ) * ( 1.0 - 0.7 * m ) + tint * m;
+            vec3 b = mix( transmitted, tint, smoothstep( 0.55, 1.0, m ) * 0.5 );
+
+            // wet highlight from above-left and a dark meniscus at the rim
+            const vec3  n = normalize( vec3( -grad * 0.02, 1.0 ) );
+            const float spec = pow( max( dot( n, normalize( vec3( -0.45, -0.6, 0.66 ) ) ), 0.0 ), 28.0 );
+            b += vec3( 0.75, 0.55, 0.52 ) * spec * ( 1.0 - 0.7 * dry );
+            b *= 1.0 - 0.45 * clamp( length( grad ) * 0.02, 0.0, 1.0 ) * ( 1.0 - m );
+
+            col = mix( col, b, clamp( m * P.bloodOpacity, 0.0, 1.0 ) * k );
+        }
+    }
+
+    // a hit also flashes the edge it came from
+    for( int i = 0; i < 4; i++ )
+    {
+        const float age = P.hitAge[i];
+        if( age < 0.0 || age > 0.6 ) continue;
+        const float dir = mod( floor( P.hitCode[i] / 4.0 ), 64.0 ) / 64.0 * 6.2831853;
+        const vec2  from = vec2( sin( dir ), cos( dir ) < 0.0 ? 0.6 : -0.1 );
+        const float toward = clamp( dot( normalize( c + 1e-4 ), normalize( from + 1e-4 ) ), 0.0, 1.0 );
+        const float flash = exp( -age * 7.0 ) * P.hitStrength[i] * smoothstep( 0.3, 1.0, r ) * ( 0.35 + 0.65 * toward );
+        col = mix( col, col * vec3( 0.6, 0.08, 0.06 ) + vec3( 0.08, 0.0, 0.0 ), clamp( flash * 0.5, 0.0, 1.0 ) * k );
+    }
+
+    // ---------------- Danger: a faint heartbeat vignette
+    if( P.danger > 0.0 )
+    {
+        const float ph = fract( t * max( P.dangerRate, 0.1 ) );
+        const float beat = exp( -pow( ph * 11.0, 2.0 ) ) + 0.55 * exp( -pow( ( ph - 0.2 ) * 11.0, 2.0 ) );
+        const float v = smoothstep( 0.32, 1.05, r ) * P.danger * ( 0.45 + 0.55 * beat ) * k;
+        col = mix( col, col * vec3( 0.55, 0.10, 0.08 ) + vec3( 0.05, 0.0, 0.0 ), clamp( v, 0.0, 1.0 ) );
+        col = mix( col, vec3( luma( col ) ), P.danger * 0.18 * k );
+    }
+
+    // ---------------- out of breath: the picture closes in
+    if( P.breathless > 0.0 )
+    {
+        const float o = clamp( P.breathless, 0.0, 1.0 ) * k;
+        const float gasp = 0.5 + 0.5 * sin( t * 6.2831853 * 0.55 );
+        const float radius = mix( 1.25, 0.18, o ) + 0.07 * gasp * o;
+        const float dim = smoothstep( radius - 0.05, radius + 0.55, r );
+        // the dark edge is also soft and smeared
+        if( dim > 0.0 )
+        {
+            const vec2 toC = -c / max( r, 1e-4 );
+            vec3 acc = vec3( 0.0 );
+            for( int i = 0; i < 5; i++ )
+                acc += fetch( vec2( pix ) + 0.5 + toC * dim * o * 0.03 * size.y * float( i ) / 4.0 );
+            col = mix( col, acc / 5.0, dim );
+        }
+        col = mix( col, vec3( luma( col ) ), o * 0.25 );
+        col *= 1.0 - dim * mix( 0.6, 0.97, o );
+    }
+
+    // ---------------- health restored: a soft bright wave rolls outwards, colour returns
+    if( P.heal > 0.0 )
+    {
+        const float h = clamp( P.heal, 0.0, 1.0 ) * k;
+        const float R = P.healAge * 1.1;
+        const float ring = exp( -pow( ( r - R ) / 0.28, 2.0 ) );
+        const float L = luma( col );
+        // a touch more colour, never pushed past the channel range
+        col = max( mix( vec3( L ), col, 1.0 + 0.25 * h ), vec3( 0.0 ) );
+        // warm, even lift: brightest in the travelling ring, a little everywhere
+        col *= 1.0 + h * ( 0.05 + 0.22 * ring );
+        col += vec3( 0.022, 0.018, 0.012 ) * ring * h;
+    }
+
+    effect_storeToTarget( max( col, vec3( 0.0 ) ), pix );
+}
