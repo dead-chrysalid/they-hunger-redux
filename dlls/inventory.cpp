@@ -1,0 +1,514 @@
+// They Hunger Redux inventory.
+//
+// The player's things stay where the game already keeps them (weapons as
+// player items, ammo in m_rgAmmo, consumables in m_rgQuickItems, key items in
+// m_rgKeyItems); this file presents them as one ordered inventory, keeps the
+// number-key bindings and answers the client's inventory commands.
+//
+// The order is pickup order: InventorySync appends items the player gained
+// since the last frame and drops the ones that ran out, so every way of
+// getting an item (pickups, give, level transitions, saves) is covered.
+
+#include "extdll.h"
+#include "util.h"
+#include "cbase.h"
+#include "monsters.h"
+#include "weapons.h"
+#include "player.h"
+#include "gamerules.h"
+#include "shake.h"
+
+extern int gmsgInventory;
+extern int gmsgInvPickup;
+extern int gmsgItemPickup;
+
+#define INVENTORY_SAVE_VERSION 1
+#define INVENTORY_HEAL_AMOUNT 30
+
+namespace
+{
+int KeyItemSlot( int item )
+{
+	int slot = 0;
+	for( int i = 1; i < item && i < INV_COUNT; ++i )
+	{
+		if( g_InventoryItems[i].kind == INV_KIND_KEY )
+			++slot;
+	}
+	return slot < INV_MAX_KEY_ITEMS ? slot : -1;
+}
+
+unsigned int HashBytes( const unsigned char *data, int length )
+{
+	unsigned int hash = 2166136261u;
+	for( int i = 0; i < length; ++i )
+		hash = ( hash ^ data[i] ) * 16777619u;
+	return hash ? hash : 1u;
+}
+
+bool IsWeapon( int item )
+{
+	const InventoryItemDef *def = InventoryItem( item );
+	return def && def->kind == INV_KIND_WEAPON;
+}
+}
+
+int CBasePlayer::InventoryCount( int item )
+{
+	const InventoryItemDef *def = InventoryItem( item );
+	if( !def )
+		return 0;
+	switch( def->kind )
+	{
+	case INV_KIND_WEAPON:
+		return HasNamedPlayerItem( def->key ) ? 1 : 0;
+	case INV_KIND_AMMO:
+	{
+		const int index = GetAmmoIndex( def->key );
+		return index >= 0 ? AmmoInventory( index ) : 0;
+	}
+	case INV_KIND_CONSUMABLE:
+		return def->quickItem >= 0 && def->quickItem < QUICK_ITEM_COUNT ? m_rgQuickItems[def->quickItem] : 0;
+	case INV_KIND_KEY:
+	{
+		const int slot = KeyItemSlot( item );
+		return slot >= 0 ? m_rgKeyItems[slot] : 0;
+	}
+	}
+	return 0;
+}
+
+int CBasePlayer::InventoryActiveWeapon( void )
+{
+	if( !m_pActiveItem )
+		return INV_NONE;
+	return InventoryFindByKey( INV_KIND_WEAPON, STRING( m_pActiveItem->pev->classname ));
+}
+
+void CBasePlayer::InventoryAutoBind( int item )
+{
+	if( !IsWeapon( item ))
+		return;
+	for( int i = 0; i < INV_BIND_SLOTS; ++i )
+	{
+		if( m_rgInvBinds[i] == item )
+			return;
+	}
+	for( int i = 0; i < INV_BIND_SLOTS - 1; ++i ) // keys 1..9; 0 is left for the player
+	{
+		if( m_rgInvBinds[i] == INV_NONE )
+		{
+			m_rgInvBinds[i] = item;
+			return;
+		}
+	}
+}
+
+void CBasePlayer::InventorySync( BOOL fForce )
+{
+	if( m_iInvSaveVersion < INVENTORY_SAVE_VERSION )
+	{
+		// first run (or a save from before the inventory): bind weapons already held
+		m_iInvSaveVersion = INVENTORY_SAVE_VERSION;
+		m_iInvOrderCount = 0;
+		for( int i = 0; i < INV_BIND_SLOTS; ++i )
+			m_rgInvBinds[i] = INV_NONE;
+	}
+
+	// drop what ran out, keep the rest in order
+	int write = 0;
+	for( int i = 0; i < m_iInvOrderCount; ++i )
+	{
+		const int item = m_rgInvOrder[i];
+		if( InventoryItem( item ) && InventoryCount( item ) > 0 )
+			m_rgInvOrder[write++] = item;
+	}
+	m_iInvOrderCount = write;
+
+	// append new arrivals
+	for( int item = 1; item < INV_COUNT && m_iInvOrderCount < INV_MAX_ORDER; ++item )
+	{
+		if( InventoryCount( item ) <= 0 )
+			continue;
+		bool listed = false;
+		for( int i = 0; i < m_iInvOrderCount && !listed; ++i )
+			listed = m_rgInvOrder[i] == item;
+		if( listed )
+			continue;
+		m_rgInvOrder[m_iInvOrderCount++] = item;
+		InventoryAutoBind( item );
+	}
+
+	// bindings of consumables that ran out stay: they come back with the next pickup
+
+	// pickup notices: anything that grew since the last frame (not after a load)
+	for( int item = 1; item < INV_COUNT; ++item )
+	{
+		const int count = InventoryCount( item );
+		if( m_fInvCountsPrimed && count > m_rgInvLastCount[item] && gmsgInvPickup )
+		{
+			MESSAGE_BEGIN( MSG_ONE, gmsgInvPickup, NULL, pev );
+				WRITE_BYTE( item );
+				WRITE_SHORT( Q_min( 32767, count - m_rgInvLastCount[item] ));
+			MESSAGE_END();
+		}
+		m_rgInvLastCount[item] = count;
+	}
+	m_fInvCountsPrimed = TRUE;
+
+	if( fForce )
+		m_iInvClientHash = 0;
+	InventorySend();
+}
+
+void CBasePlayer::InventorySend( void )
+{
+	if( !gmsgInventory )
+		return;
+
+	unsigned char payload[4 + INV_MAX_ORDER * 3 + INV_BIND_SLOTS + 8];
+	int length = 0;
+	payload[length++] = (unsigned char)m_iInvOrderCount;
+	for( int i = 0; i < m_iInvOrderCount; ++i )
+	{
+		const int count = Q_max( 0, Q_min( 32767, InventoryCount( m_rgInvOrder[i] )));
+		payload[length++] = (unsigned char)m_rgInvOrder[i];
+		payload[length++] = (unsigned char)( count & 0xFF );
+		payload[length++] = (unsigned char)( count >> 8 );
+	}
+	for( int i = 0; i < INV_BIND_SLOTS; ++i )
+		payload[length++] = (unsigned char)m_rgInvBinds[i];
+	payload[length++] = (unsigned char)InventoryActiveWeapon();
+	const int armed = m_iSelectedQuickItem >= 0 && m_iSelectedQuickItem < QUICK_ITEM_COUNT &&
+		m_rgQuickItems[m_iSelectedQuickItem] > 0 ? InventoryFindByQuickItem( m_iSelectedQuickItem ) : INV_NONE;
+	payload[length++] = (unsigned char)armed;
+	payload[length++] = (unsigned char)Q_max( 0, Q_min( 255, (int)ceilf( pev->health )));
+	payload[length++] = (unsigned char)Q_max( 1, Q_min( 255, (int)pev->max_health ));
+
+	const unsigned int hash = HashBytes( payload, length );
+	if( hash == m_iInvClientHash )
+		return;
+	m_iInvClientHash = hash;
+
+	MESSAGE_BEGIN( MSG_ONE, gmsgInventory, NULL, pev );
+		WRITE_BYTE( payload[0] );
+		int read = 1;
+		for( int i = 0; i < m_iInvOrderCount; ++i )
+		{
+			WRITE_BYTE( payload[read] );
+			WRITE_SHORT( payload[read + 1] | ( payload[read + 2] << 8 ));
+			read += 3;
+		}
+		for( ; read < length; ++read )
+			WRITE_BYTE( payload[read] );
+	MESSAGE_END();
+}
+
+void CBasePlayer::InventoryEquip( int item )
+{
+	const InventoryItemDef *def = InventoryItem( item );
+	if( !def || !IsAlive() || InventoryCount( item ) <= 0 )
+		return;
+	if( def->kind == INV_KIND_WEAPON )
+	{
+		if( InventoryActiveWeapon() != item )
+			SelectItem( def->key );
+	}
+	else if( def->kind == INV_KIND_CONSUMABLE && item != INV_ADRENALINE && m_flQuickItemEnd <= 0.0f )
+	{
+		// arm the throwable for the quick-throw key
+		m_iSelectedQuickItem = def->quickItem;
+		SendQuickItemUpdate( TRUE );
+	}
+	InventorySend();
+}
+
+// put the weapon in hand away (empty hands)
+void CBasePlayer::InventoryHolster( void )
+{
+	if( !IsAlive() || !m_pActiveItem || IsChainsawMassacreRunning() )
+		return;
+	ResetAutoaim();
+	m_pActiveItem->Holster();
+	m_pLastItem = m_pActiveItem;
+	m_pActiveItem = NULL;
+	pev->viewmodel = iStringNull;
+	pev->weaponmodel = iStringNull;
+	InventorySend();
+}
+
+void CBasePlayer::InventoryUse( int item, BOOL fromMenu )
+{
+	const InventoryItemDef *def = InventoryItem( item );
+	if( !def || !IsAlive() || InventoryCount( item ) <= 0 )
+		return;
+	if( def->kind != INV_KIND_CONSUMABLE )
+	{
+		InventoryEquip( item );
+		return;
+	}
+	if( item == INV_ADRENALINE )
+	{
+		if( pev->health >= pev->max_health )
+			return;
+		// medkits work at once, in the screen or from the key: no animation.
+		// The client plays the sound and the screen effect (after the pause).
+		m_rgQuickItems[def->quickItem]--;
+		TakeHealth( INVENTORY_HEAL_AMOUNT, DMG_GENERIC );
+		SendQuickItemUpdate( TRUE );
+		InventorySync( FALSE );
+		return;
+	}
+	// throwables: from a number key throw at once, from the menu arm them
+	if( fromMenu )
+	{
+		InventoryEquip( item );
+		return;
+	}
+	if( m_flQuickItemEnd > 0.0f )
+		return;
+	m_iSelectedQuickItem = def->quickItem;
+	m_bQuickItemHeld = FALSE;
+	UseSelectedQuickItem();
+}
+
+void CBasePlayer::InventoryBind( int item, int slot )
+{
+	const InventoryItemDef *def = InventoryItem( item );
+	if( !def || !def->bindable || slot < 0 || slot >= INV_BIND_SLOTS || InventoryCount( item ) <= 0 )
+		return;
+	if( m_rgInvBinds[slot] == item )
+	{
+		m_rgInvBinds[slot] = INV_NONE; // pressing the same key again unbinds
+	}
+	else
+	{
+		for( int i = 0; i < INV_BIND_SLOTS; ++i )
+		{
+			if( m_rgInvBinds[i] == item )
+				m_rgInvBinds[i] = INV_NONE;
+		}
+		m_rgInvBinds[slot] = item;
+	}
+	InventorySend();
+}
+
+void CBasePlayer::InventorySlot( int slot )
+{
+	if( slot < 0 || slot >= INV_BIND_SLOTS )
+		return;
+	const int item = m_rgInvBinds[slot];
+	if( item == INV_NONE || InventoryCount( item ) <= 0 )
+		return;
+	InventoryUse( item, FALSE );
+}
+
+void CBasePlayer::InventoryCycleWeapon( int direction )
+{
+	if( !IsAlive() || m_iInvOrderCount <= 0 )
+		return;
+	const int active = InventoryActiveWeapon();
+	int start = -1;
+	for( int i = 0; i < m_iInvOrderCount; ++i )
+	{
+		if( m_rgInvOrder[i] == active )
+			start = i;
+	}
+	for( int step = 1; step <= m_iInvOrderCount; ++step )
+	{
+		int index = ( start < 0 ? ( direction > 0 ? -1 : 0 ) : start ) + step * ( direction > 0 ? 1 : -1 );
+		index = ( index % m_iInvOrderCount + m_iInvOrderCount ) % m_iInvOrderCount;
+		const int item = m_rgInvOrder[index];
+		if( IsWeapon( item ) && item != active )
+		{
+			InventoryEquip( item );
+			return;
+		}
+	}
+}
+
+// Client commands; returns TRUE when handled.
+BOOL InventoryClientCommand( CBasePlayer *player, const char *cmd )
+{
+	if( !player )
+		return FALSE;
+	if( FStrEq( cmd, "inv_equip" ))
+		player->InventoryEquip( atoi( CMD_ARGV( 1 )));
+	else if( FStrEq( cmd, "inv_use" ))
+		player->InventoryUse( atoi( CMD_ARGV( 1 )), TRUE );
+	else if( FStrEq( cmd, "inv_bind" ))
+		player->InventoryBind( atoi( CMD_ARGV( 1 )), atoi( CMD_ARGV( 2 )));
+	else if( FStrEq( cmd, "inv_slot" ))
+		player->InventorySlot( atoi( CMD_ARGV( 1 )));
+	else if( FStrEq( cmd, "inv_holster" ))
+		player->InventoryHolster();
+	else if( FStrEq( cmd, "inv_heal" ))
+		player->InventoryUse( INV_ADRENALINE, FALSE );
+	else if( FStrEq( cmd, "inv_next" ))
+		player->InventoryCycleWeapon( 1 );
+	else if( FStrEq( cmd, "inv_prev" ))
+		player->InventoryCycleWeapon( -1 );
+	else if( FStrEq( cmd, "inv_sethealth" ) && CVAR_GET_FLOAT( "sv_cheats" ) != 0.0f )
+		player->pev->health = Q_max( 1, atoi( CMD_ARGV( 1 )));
+	else if( FStrEq( cmd, "inv_refresh" ))
+		player->InventorySync( TRUE );
+	else
+		return FALSE;
+	return TRUE;
+}
+
+// --- key items ---------------------------------------------------------------
+//
+// item_inventory: a pickup that gives one key item ("item" = its table key),
+//   fires "target" when taken.
+// trigger_inventory: fired by anything; when the activator holds "item" it
+//   fires "target" (and takes the item when spawnflag 1 is set), otherwise it
+//   fires "failtarget" and shows "message".
+
+static int FindKeyItem( const char *key )
+{
+	return InventoryFindByKey( INV_KIND_KEY, key );
+}
+
+BOOL CBasePlayer_GiveKeyItem( CBasePlayer *player, int item, int count )
+{
+	const int slot = KeyItemSlot( item );
+	if( !player || slot < 0 || count == 0 )
+		return FALSE;
+	player->m_rgKeyItems[slot] = Q_max( 0, player->m_rgKeyItems[slot] + count );
+	if( count > 0 && gmsgItemPickup )
+	{
+		MESSAGE_BEGIN( MSG_ONE, gmsgItemPickup, NULL, player->pev );
+			WRITE_STRING( g_InventoryItems[item].key );
+		MESSAGE_END();
+	}
+	player->InventorySync( FALSE );
+	return TRUE;
+}
+
+class CItemInventory : public CBaseEntity
+{
+public:
+	void Spawn( void );
+	void Precache( void );
+	void KeyValue( KeyValueData *pkvd );
+	void EXPORT ItemTouch( CBaseEntity *pOther );
+	int ObjectCaps( void ) { return CBaseEntity::ObjectCaps() | FCAP_IMPULSE_USE; }
+	void Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE useType, float value );
+	virtual int Save( CSave &save );
+	virtual int Restore( CRestore &restore );
+	static TYPEDESCRIPTION m_SaveData[];
+
+	string_t m_iszItem;
+};
+
+TYPEDESCRIPTION CItemInventory::m_SaveData[] =
+{
+	DEFINE_FIELD( CItemInventory, m_iszItem, FIELD_STRING ),
+};
+IMPLEMENT_SAVERESTORE( CItemInventory, CBaseEntity )
+LINK_ENTITY_TO_CLASS( item_inventory, CItemInventory )
+
+void CItemInventory::KeyValue( KeyValueData *pkvd )
+{
+	if( FStrEq( pkvd->szKeyName, "item" ))
+	{
+		m_iszItem = ALLOC_STRING( pkvd->szValue );
+		pkvd->fHandled = TRUE;
+	}
+	else
+		CBaseEntity::KeyValue( pkvd );
+}
+
+void CItemInventory::Precache( void )
+{
+	if( pev->model )
+		PRECACHE_MODEL( (char *)STRING( pev->model ));
+	PRECACHE_SOUND( "items/gunpickup2.wav" );
+}
+
+void CItemInventory::Spawn( void )
+{
+	Precache();
+	pev->movetype = MOVETYPE_TOSS;
+	pev->solid = SOLID_TRIGGER;
+	if( pev->model )
+		SET_MODEL( ENT( pev ), STRING( pev->model ));
+	UTIL_SetSize( pev, Vector( -8, -8, 0 ), Vector( 8, 8, 8 ));
+	SetTouch( &CItemInventory::ItemTouch );
+	if( !FindKeyItem( STRING( m_iszItem )))
+		ALERT( at_error, "item_inventory: unknown item \"%s\"\n", STRING( m_iszItem ));
+}
+
+void CItemInventory::ItemTouch( CBaseEntity *pOther )
+{
+	if( !pOther || !pOther->IsPlayer() || !pOther->IsAlive() )
+		return;
+	const int item = FindKeyItem( STRING( m_iszItem ));
+	if( !item || !CBasePlayer_GiveKeyItem( (CBasePlayer *)pOther, item, 1 ))
+		return;
+	EMIT_SOUND( ENT( pOther->pev ), CHAN_ITEM, "items/gunpickup2.wav", 1.0f, ATTN_NORM );
+	SUB_UseTargets( pOther, USE_TOGGLE, 0 );
+	SetTouch( NULL );
+	UTIL_Remove( this );
+}
+
+void CItemInventory::Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE useType, float value )
+{
+	ItemTouch( pActivator );
+}
+
+class CTriggerInventory : public CPointEntity
+{
+public:
+	void KeyValue( KeyValueData *pkvd );
+	void Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE useType, float value );
+	virtual int Save( CSave &save );
+	virtual int Restore( CRestore &restore );
+	static TYPEDESCRIPTION m_SaveData[];
+
+	string_t m_iszItem;
+	string_t m_iszFailTarget;
+};
+
+TYPEDESCRIPTION CTriggerInventory::m_SaveData[] =
+{
+	DEFINE_FIELD( CTriggerInventory, m_iszItem, FIELD_STRING ),
+	DEFINE_FIELD( CTriggerInventory, m_iszFailTarget, FIELD_STRING ),
+};
+IMPLEMENT_SAVERESTORE( CTriggerInventory, CPointEntity )
+LINK_ENTITY_TO_CLASS( trigger_inventory, CTriggerInventory )
+
+void CTriggerInventory::KeyValue( KeyValueData *pkvd )
+{
+	if( FStrEq( pkvd->szKeyName, "item" ))
+	{
+		m_iszItem = ALLOC_STRING( pkvd->szValue );
+		pkvd->fHandled = TRUE;
+	}
+	else if( FStrEq( pkvd->szKeyName, "failtarget" ))
+	{
+		m_iszFailTarget = ALLOC_STRING( pkvd->szValue );
+		pkvd->fHandled = TRUE;
+	}
+	else
+		CPointEntity::KeyValue( pkvd );
+}
+
+void CTriggerInventory::Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE useType, float value )
+{
+	CBasePlayer *player = pActivator && pActivator->IsPlayer() ? (CBasePlayer *)pActivator
+		: (CBasePlayer *)UTIL_PlayerByIndex( 1 );
+	const int item = FindKeyItem( STRING( m_iszItem ));
+	if( player && item && player->InventoryCount( item ) > 0 )
+	{
+		if( pev->spawnflags & 1 )
+			CBasePlayer_GiveKeyItem( player, item, -1 );
+		SUB_UseTargets( player, USE_TOGGLE, 0 );
+		return;
+	}
+	if( m_iszFailTarget )
+		FireTargets( STRING( m_iszFailTarget ), player, this, USE_TOGGLE, 0 );
+	if( pev->message && player )
+		UTIL_ShowMessage( STRING( pev->message ), player );
+}

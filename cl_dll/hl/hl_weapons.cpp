@@ -164,6 +164,11 @@ BOOL CBasePlayerWeapon::CanDeploy( void )
 {
 	BOOL bHasAmmo = 0;
 
+	// They Hunger Redux: guns can be held empty (they dry-fire); only things that are
+	// used up (grenades, rats) need something left to be taken out
+	if( !( iFlags() & ITEM_FLAG_EXHAUSTIBLE ))
+		return TRUE;
+
 	if( !pszAmmo1() )
 	{
 		// this weapon doesn't use ammo, can always deploy.

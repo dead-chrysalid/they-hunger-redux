@@ -498,6 +498,8 @@ static void Ragdoll_TestSettings( void )
 			shared && disabled && enabled ? "PASS" : "FAIL", shared, disabled, enabled);
 }
 
+BOOL InventoryClientCommand( CBasePlayer *player, const char *cmd );
+
 void ClientCommand( edict_t *pEntity )
 {
 	const char *pcmd = CMD_ARGV( 0 );
@@ -708,6 +710,9 @@ void ClientCommand( edict_t *pEntity )
 	else if( ( ( pstr = strstr( pcmd, "weapon_" ) ) != NULL ) && ( pstr == pcmd ) )
 	{
 		GetClassPtr( (CBasePlayer *)pev )->SelectItem( pcmd );
+	}
+	else if( InventoryClientCommand( GetClassPtr( (CBasePlayer *)pev ), pcmd ) )
+	{
 	}
 	else if( FStrEq( pcmd, "item_hold" ) || FStrEq( pcmd, "item_release" ) )
 	{

@@ -151,6 +151,8 @@ int CHudStamina::MsgFunc_Stamina( const char *pszName, int iSize, void *pbuf )
 
 int CHudStamina::Draw( float flTime )
 {
+	// stamina and oxygen are shown as screen effects, not a bar
+	return 1;
 	if( HudV6CvarFloat( "hud_stamina_enabled", 1.0f, 0.0f, 1.0f ) <= 0.0f )
 		return 1;
 

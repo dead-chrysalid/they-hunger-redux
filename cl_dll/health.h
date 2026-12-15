@@ -98,23 +98,6 @@ typedef struct
 	int iStackPosition;
 }DAMAGE_IMAGE;
 
-typedef struct
-{
-	int iSprite;
-	float fStartTime;
-	float fStartAlpha;
-	float fPeakAlpha;
-	int bActive;
-} INCOMING_DAMAGE_FADE;
-
-typedef struct
-{
-	int iSprite;
-	float fStartTime;
-	float fCenterX;
-	float fCenterY;
-	int bActive;
-} INCOMING_BULLET_HOLE;
 	
 //
 //-----------------------------------------------------
@@ -127,7 +110,6 @@ public:
 	virtual int Draw( float fTime );
 	virtual void Think( void );
 	virtual void Reset( void );
-	int DrawDamageEffects( float fTime );
 	int MsgFunc_Health( const char *pszName,  int iSize, void *pbuf );
 	int MsgFunc_Damage( const char *pszName,  int iSize, void *pbuf );
 	int MsgFunc_BossHealth( const char *pszName, int iSize, void *pbuf );
@@ -157,9 +139,6 @@ private:
 	
 	DAMAGE_IMAGE m_dmg[NUM_DMG_TYPES];
 	int m_bitsDamage;
-	int m_HUD_damageClaws[DAMAGE_SIDE_COUNT];
-	int m_HUD_damageBullets[DAMAGE_BULLET_VARIANT_COUNT];
-	int m_HUD_damageGeneral;
 	int m_HUD_healthBar;
 	int m_HUD_quickItems[3];
 	int m_iSelectedQuickItem;
@@ -184,19 +163,7 @@ private:
 	float m_flBossAlpha;
 	float m_flBossHideTime;
 	float m_flBossLastDrawTime;
-	INCOMING_DAMAGE_FADE m_ClawDamage[MAX_ACTIVE_CLAW_EFFECTS];
-	INCOMING_DAMAGE_FADE m_GeneralDamage;
-	INCOMING_BULLET_HOLE m_BulletHoles[MAX_ACTIVE_BULLET_HOLES];
 	int DrawDamage( float fTime );
-	int CalcDamageSide( vec3_t vecFrom, bool preferAvailableClawSide, float fTime );
-	int ChooseClawDamageSide( float fTime ) const;
-	void TriggerIncomingDamage( int damage, long bitsDamage, vec3_t vecFrom, float fTime );
-	void TriggerFadingEffect( INCOMING_DAMAGE_FADE& effect, int sprite, int targetAlpha, float fTime, bool onlyIfStronger );
-	void SpawnClawEffect( int side, float fTime );
-	void SpawnBulletHole( int side, float fTime );
-	float GetFadingEffectAlpha( const INCOMING_DAMAGE_FADE& effect, float fTime ) const;
-	void DrawFadingEffectFullscreen( INCOMING_DAMAGE_FADE& effect, float fTime );
-	void ResetIncomingDamageEffects( void );
 	void UpdateTiles( float fTime, long bits );
 	void DrawBossHealth( float fTime );
 };

@@ -408,6 +408,14 @@ void CBasePlayer::UpdateQuickItem( void )
 	}
 	if( m_flQuickItemEnd <= 0.0f )
 	{
+		if( m_iQuickItemAfterUse >= 0 )
+		{
+			// a heal from the inventory key ran with the adrenaline selected
+			if( m_rgQuickItems[m_iQuickItemAfterUse] > 0 )
+				m_iSelectedQuickItem = m_iQuickItemAfterUse;
+			m_iQuickItemAfterUse = -1;
+			SendQuickItemUpdate( TRUE );
+		}
 		if( m_iSelectedQuickItem < 0 || m_iSelectedQuickItem >= QUICK_ITEM_COUNT ||
 			m_rgQuickItems[m_iSelectedQuickItem] <= 0 )
 		{

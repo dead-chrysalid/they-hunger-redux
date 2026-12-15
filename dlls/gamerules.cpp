@@ -47,7 +47,7 @@ BOOL CGameRules::CanHaveAmmo( CBasePlayer *pPlayer, const char *pszAmmoName, int
 
 		if( iAmmoIndex > -1 )
 		{
-			if( pPlayer->AmmoInventory( iAmmoIndex ) < iMaxCarry )
+			if( pPlayer->AmmoInventory( iAmmoIndex ) < ( iMaxCarry > 0 ? AMMO_CARRY_LIMIT : iMaxCarry ))
 			{
 				// player has room for more of this type of ammo
 				return TRUE;

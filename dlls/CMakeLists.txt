@@ -144,6 +144,7 @@ set (SVDLL_SOURCES
 	weapon_arsenal.cpp
 	chainsaw.cpp
 	item_system.cpp
+	inventory.cpp
 	world.cpp
 	xen.cpp
 	zombie.cpp

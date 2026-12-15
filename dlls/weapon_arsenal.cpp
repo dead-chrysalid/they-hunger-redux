@@ -125,14 +125,14 @@ const ArsenalWeaponDef g_Arsenal[] =
 	// 9mm pistol: Colt 1902. Damage, spread and recoil tune as the former beretta slot.
 	{ "weapon_colt1902", WEAPON_COLT1902, 1, 0, ARSENAL_SEMI, "9MM", 150, 8, 8, 15,
 		&skilldata_t::plrDmgBeretta, 0.20f, 1, BULLET_PLAYER_9MM, 0.0f,
-		"models/weapons/view/v_colt1902.mdl", "models/weapons/world/w_beretta.mdl", "models/weapons/player/p_9mmhandgun.mdl",
+		"models/weapons/view/v_colt1902.mdl", "models/weapons/world/w_colt1902.mdl", "models/weapons/player/p_9mmhandgun.mdl",
 		"onehanded", "weapons/p228-1.wav", "weapons/dryfire_pistol.wav",
 		{ 0, { 1, 2, 3 }, 3, 4, 5, NO_EXTRA, 6, NO_MELEE, NO_SPRINT }, DURATIONS( g_Colt1902Durations ), NULL, 70 },
 
 	// Chapter 3 upgrade over the Colt, same 9mm ammo (unsuppressed sequences of the model).
 	{ "weapon_luger", WEAPON_LUGER, 1, 1, ARSENAL_SEMI, "9MM", 150, 8, 8, 16,
 		&skilldata_t::plrDmgFiveseven, 0.17f, 1, BULLET_PLAYER_9MM, 0.0f,
-		"models/weapons/view/v_luger.mdl", "models/weapons/world/w_deagle.mdl", "models/weapons/player/p_9mmhandgun.mdl",
+		"models/weapons/view/v_luger.mdl", "models/weapons/world/w_luger.mdl", "models/weapons/player/p_9mmhandgun.mdl",
 		"onehanded", "weapons/usp_unsil-1.wav", "weapons/dryfire_pistol.wav",
 		{ 8, { 9, 10, 11 }, 3, 12, 13, NO_EXTRA, 14, NO_MELEE, NO_SPRINT }, DURATIONS( g_LugerDurations ),
 		&g_LugerSilencer, 70 },
@@ -140,27 +140,27 @@ const ArsenalWeaponDef g_Arsenal[] =
 	// Magnum: Webley revolver.
 	{ "weapon_webley", WEAPON_WEBLEY, 1, 2, ARSENAL_SEMI, ".455 WEBLEY", 36, 6, 6, 18,
 		&skilldata_t::plrDmgDeagle, 0.45f, 1, BULLET_PLAYER_357, 0.0f,
-		"models/weapons/view/v_webley.mdl", "models/weapons/world/w_fiveseven.mdl", "models/weapons/player/p_taurus.mdl",
+		"models/weapons/view/v_webley.mdl", "models/weapons/world/w_webley.mdl", "models/weapons/player/p_taurus.mdl",
 		"python", "weapons/fiveseven-1.wav", "weapons/dryfire_pistol.wav",
 		{ 0, { 1, 2 }, 2, 3, 4, NO_EXTRA, 5, NO_MELEE, NO_SPRINT }, DURATIONS( g_WebleyDurations ), NULL, 70 },
 
 	{ "weapon_tommy", WEAPON_TOMMY, 2, 0, ARSENAL_AUTO, ".45 ACP", 200, 50, 50, 20,
 		&skilldata_t::plrDmgM4A1, 0.086f, 1, BULLET_PLAYER_MP5, 0.0f,
-		"models/weapons/view/v_tommy.mdl", "models/weapons/world/w_m4a1.mdl", "models/weapons/player/p_9mmar.mdl",
+		"models/weapons/view/v_tommy.mdl", "models/weapons/world/w_tommy.mdl", "models/weapons/player/p_9mmar.mdl",
 		"mp5", "weapons/ump45-1.wav", "weapons/dryfire_rifle.wav",
 		{ 0, { 3, 4, 5 }, 3, -1, 1, NO_EXTRA, 2, NO_MELEE, NO_SPRINT }, DURATIONS( g_TommyDurations ), NULL, 65 },
 
 	// Pump shotgun: the fire sequences include the pump.
 	{ "weapon_winchester", WEAPON_WINCHESTER, 2, 1, ARSENAL_PUMP, "12GA BUCKSHOT", 48, 6, 6, 15,
 		&skilldata_t::plrDmgMossberg, 0.95f, 8, BULLET_PLAYER_BUCKSHOT, 0.0f,
-		"models/weapons/view/v_winchester.mdl", "models/weapons/world/w_mossberg.mdl", "models/weapons/player/p_shotgun.mdl",
+		"models/weapons/view/v_winchester.mdl", "models/weapons/world/w_winchester.mdl", "models/weapons/player/p_shotgun.mdl",
 		"shotgun", "weapons/m3-1.wav", "weapons/dryfire_rifle.wav",
 		{ 0, { 1, 2 }, 2, -1, -1, 5, 3, 4, 6, NO_MELEE, NO_SPRINT }, DURATIONS( g_WinchesterDurations ), NULL, 70 },
 
 	// Sniper: semi-automatic Gewehr 43 (K43), iron sights only.
 	{ "weapon_k43", WEAPON_K43, 2, 2, ARSENAL_SEMI, "7.92 MAUSER", 50, 10, 10, 22,
 		&skilldata_t::plrDmgAWP, 0.35f, 1, BULLET_PLAYER_357, 0.0f,
-		"models/weapons/view/v_k43.mdl", "models/weapons/world/w_awp.mdl", "models/weapons/player/p_sniper.mdl",
+		"models/weapons/view/v_k43.mdl", "models/weapons/world/w_k43.mdl", "models/weapons/player/p_sniper.mdl",
 		"mp5", "weapons/sg550-1.wav", "weapons/dryfire_rifle.wav",
 		{ 0, { 1, 2 }, 2, -1, 3, NO_EXTRA, 4, NO_MELEE, NO_SPRINT }, DURATIONS( g_K43Durations ), NULL, 55 },
 };
@@ -833,12 +833,12 @@ struct ArsenalAmmoDef
 
 const ArsenalAmmoDef g_ArsenalAmmo[] =
 {
-	{ "ammo_9mm", "9MM", 16, 150, "models/weapons/ammo/w_9mmclip.mdl" },
-	{ "ammo_9mm_box", "9MM", 32, 150, "models/weapons/ammo/w_9mmarclip.mdl" },
+	{ "ammo_9mm", "9MM", 16, 150, "models/weapons/ammo/w_9mm_mag.mdl" },
+	{ "ammo_9mm_box", "9MM", 32, 150, "models/weapons/ammo/w_9mm_box.mdl" },
 	{ "ammo_455", ".455 WEBLEY", 6, 36, "models/weapons/ammo/w_357ammobox.mdl" },
-	{ "ammo_45acp", ".45 ACP", 25, 200, "models/weapons/ammo/w_9mmarclip.mdl" },
-	{ "ammo_12ga", "12GA BUCKSHOT", 6, 48, "models/weapons/ammo/w_shotbox.mdl" },
-	{ "ammo_792mm", "7.92 MAUSER", 5, 50, "models/weapons/ammo/ammo_rifle.mdl" },
+	{ "ammo_45acp", ".45 ACP", 25, 200, "models/weapons/ammo/w_45acp_mag.mdl" },
+	{ "ammo_12ga", "12GA BUCKSHOT", 6, 48, "models/weapons/ammo/w_12ga_shells.mdl" },
+	{ "ammo_792mm", "7.92 MAUSER", 5, 50, "models/weapons/ammo/w_792_mag.mdl" },
 	{ "ammo_fuel", "FUEL", 20, 100, "models/weapons/ammo/w_gas.mdl" }
 };
 

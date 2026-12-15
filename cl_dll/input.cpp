@@ -391,6 +391,9 @@ Return 1 to allow engine to process the key, otherwise, act on it as needed
 */
 int DLLEXPORT HUD_Key_Event( int down, int keynum, const char *pszCurrentBinding )
 {
+	if( gHUD.m_Inventory.KeyEvent( down, keynum, pszCurrentBinding ))
+		return 0;
+
 	// Preserve the user's existing item-use binding while observing its release.
 	static int itemKey = -1;
 	if( !down && keynum == itemKey )

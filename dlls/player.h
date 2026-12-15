@@ -85,6 +85,8 @@ enum sbar_data
 
 #define CHAT_INTERVAL 1.0f
 
+#include "inventory_shared.h"
+
 enum QuickItemType
 {
 	QUICK_ITEM_ADRENALINE = 0,
@@ -92,6 +94,8 @@ enum QuickItemType
 	QUICK_ITEM_EVIL_RAT,
 	QUICK_ITEM_COUNT
 };
+
+#define AMMO_CARRY_LIMIT 9999 // no real limit: you keep whatever you find
 
 class CBasePlayer : public CBaseMonster
 {
@@ -308,6 +312,28 @@ public:
 	void SendGrenadeCook( float remaining );
 	void UpdateQuickItem( void );
 	void SendQuickItemUpdate( BOOL fForce = FALSE );
+
+	// Inventory (inventory.cpp): every carried thing as an item, in pickup order.
+	int					m_rgInvOrder[INV_MAX_ORDER];
+	int					m_iInvOrderCount;
+	int					m_rgInvBinds[INV_BIND_SLOTS];
+	int					m_rgKeyItems[INV_MAX_KEY_ITEMS]; // counts of INV_KIND_KEY rows, in table order
+	int					m_iQuickItemAfterUse; // quick item to re-select when a heal animation ends
+	int					m_iInvSaveVersion;
+	unsigned int		m_iInvClientHash; // not saved: forces a resend after load
+	int					m_rgInvLastCount[INV_COUNT]; // not saved: pickup notices
+	BOOL				m_fInvCountsPrimed; // not saved
+	int InventoryCount( int item );
+	void InventorySync( BOOL fForce );
+	void InventorySend( void );
+	void InventoryEquip( int item );
+	void InventoryHolster( void );
+	void InventoryUse( int item, BOOL fromMenu );
+	void InventoryBind( int item, int slot );
+	void InventorySlot( int slot );
+	void InventoryCycleWeapon( int direction );
+	int InventoryActiveWeapon( void );
+	void InventoryAutoBind( int item );
 
 	int Classify ( void );
 	void SetAnimation( PLAYER_ANIM playerAnim );

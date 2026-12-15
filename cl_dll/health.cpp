@@ -23,6 +23,7 @@
 #include <cmath>
 
 #include "hud.h"
+#include "screen_fx.h"
 #include "ammohistory.h"
 #include "cl_util.h"
 #include "hud_text.h"
@@ -50,24 +51,6 @@ DECLARE_MESSAGE( m_Health, ItemSlot )
 DECLARE_MESSAGE( m_Health, WpnAbility )
 DECLARE_MESSAGE( m_Health, GrenadeCook )
 
-#define INCOMING_DAMAGE_FADE_IN_TIME 0.08f
-#define INCOMING_DAMAGE_FADE_OUT_TIME 1.4f
-#define INCOMING_CLAW_ALPHA 204
-#define INCOMING_BULLET_ALPHA 255
-#define INCOMING_DAMAGE_GENERAL_MIN_ALPHA 153
-#define INCOMING_DAMAGE_GENERAL_HIGH_ALPHA 230
-#define INCOMING_DAMAGE_GENERAL_MAX_ALPHA 255
-#define INCOMING_DAMAGE_GENERAL_HIGH_DAMAGE 20.0f
-#define INCOMING_DAMAGE_GENERAL_FULL_DAMAGE 30.0f
-#define INCOMING_BULLET_SCREEN_HEIGHT_SCALE ( 400.0f / 941.0f )
-#define INCOMING_BULLET_PLACEMENT_ATTEMPTS 12
-#define INCOMING_BULLET_MIN_SPACING_SCALE 0.55f
-#define INCOMING_BULLET_MIN_Y 0.18f
-#define INCOMING_BULLET_MAX_Y 0.82f
-#define INCOMING_BULLET_LEFT_MIN_X 0.10f
-#define INCOMING_BULLET_LEFT_MAX_X 0.40f
-#define INCOMING_BULLET_RIGHT_MIN_X 0.60f
-#define INCOMING_BULLET_RIGHT_MAX_X 0.90f
 
 extern int giDmgFlags[NUM_DMG_TYPES];
 
@@ -248,15 +231,6 @@ int CHudHealth::Init( void )
 	m_iHealth = 100;
 	m_iFlags = 0;
 	m_bitsDamage = 0;
-	for( int i = 0; i < DAMAGE_SIDE_COUNT; ++i )
-	{
-		m_HUD_damageClaws[i] = -1;
-	}
-	for( int i = 0; i < DAMAGE_BULLET_VARIANT_COUNT; ++i )
-	{
-		m_HUD_damageBullets[i] = -1;
-	}
-	m_HUD_damageGeneral = -1;
 	m_HUD_healthBar = -1;
 	for( int i = 0; i < 3; ++i )
 	{
@@ -280,7 +254,6 @@ int CHudHealth::Init( void )
 		m_HUD_hazards[i] = -1;
 
 	memset( m_dmg, 0, sizeof(DAMAGE_IMAGE) * NUM_DMG_TYPES );
-	ResetIncomingDamageEffects();
 	m_iBossKind = BOSS_HEALTH_NONE;
 	m_flBossTargetHealth = 0.0f;
 	m_flBossDisplayedHealth = 0.0f;
@@ -311,7 +284,6 @@ void CHudHealth::Reset( void )
 	m_flStealthChromaticIntensity = 0.0f;
 	m_bitsDamage = 0;
 	memset( m_dmg, 0, sizeof(DAMAGE_IMAGE) * NUM_DMG_TYPES );
-	ResetIncomingDamageEffects();
 	m_iBossKind = BOSS_HEALTH_NONE;
 	m_flBossTargetHealth = 0.0f;
 	m_flBossDisplayedHealth = 0.0f;
@@ -326,15 +298,6 @@ int CHudHealth::VidInit( void )
 	m_flGrenadeCookEnd = m_flTutorialEnd = 0.0f;
 	m_iTutorialPending = m_iTutorialKind = 0;
 	m_flItemHintsLastTime = -1.0f;
-	m_HUD_damageClaws[DAMAGE_SIDE_LEFT] = gHUD.GetSpriteIndex( "damage_effect/claws_left" );
-	m_HUD_damageClaws[DAMAGE_SIDE_RIGHT] = gHUD.GetSpriteIndex( "damage_effect/claws_right" );
-	for( int i = 0; i < DAMAGE_BULLET_VARIANT_COUNT; ++i )
-	{
-		char spriteName[64];
-		sprintf( spriteName, "damage_effect/bullet_%d", i + 1 );
-		m_HUD_damageBullets[i] = gHUD.GetSpriteIndex( spriteName );
-	}
-	m_HUD_damageGeneral = gHUD.GetSpriteIndex( "damage_effect/general" );
 	m_HUD_healthBar = gHUD.GetSpriteIndex( "hud_v7/healthbar" );
 	m_HUD_quickItems[0] = gHUD.GetSpriteIndex( "item/adrenaline" );
 	m_HUD_quickItems[1] = gHUD.GetSpriteIndex( "item/grenade" );
@@ -355,7 +318,6 @@ int CHudHealth::VidInit( void )
 	m_HUD_bossPortraits[BOSS_HEALTH_SHERIFF] = gHUD.GetSpriteIndex( "boss/sheriff" );
 	for( int i = 0; i < NUM_DMG_TYPES; ++i )
 		m_HUD_hazards[i] = gHUD.GetSpriteIndex( GetHazardSpriteName( i ));
-	ResetIncomingDamageEffects();
 
 	return 1;
 }
@@ -397,7 +359,8 @@ int CHudHealth::MsgFunc_Damage( const char *pszName, int iSize, void *pbuf )
 	// Actually took damage?
 	if( damageTaken > 0 || armor > 0 )
 	{
-		TriggerIncomingDamage( damageTaken + armor, bitsDamage, vecFrom, gHUD.m_flTime );
+		// blood on the lens and the tape's pain pulse are drawn by the renderer (screen_fx.cpp)
+		ScreenFx_Damage( damageTaken + armor, bitsDamage, vecFrom );
 
                 if( gMobileEngfuncs && damageTaken > 0 )
                 {
@@ -487,7 +450,7 @@ void CHudHealth::DrawItemHints( float time )
 		m_iTutorialKind = 0;
 	}
 	m_flItemHintsLastTime = time;
-	if( m_iHealth <= 0 ) return;
+	if( m_iHealth <= 0 || gHUD.m_Inventory.IsOpen() ) return;
 	const unsigned int style = HudV6FontStyle( "hud_tutorial_font_size", 28 );
 	const float remaining = m_flGrenadeCookEnd - time;
 	if( remaining > 0.0f )
@@ -523,17 +486,16 @@ void CHudHealth::DrawItemHints( float time )
 	}
 	if( time >= m_flTutorialEnd ) return;
 	char text[256], useKey[64], cycleKey[64], abilityKey[64];
-	const char *binding = gEngfuncs.Key_LookupBinding( "lastinv" );
+	const char *binding = gEngfuncs.Key_LookupBinding( "inventory" );
 	snprintf( useKey, sizeof( useKey ), "%s", binding && binding[0] && binding[0] != '<' ? binding : "unbound" );
-	binding = gEngfuncs.Key_LookupBinding( "slot5" );
-	if( !binding || !binding[0] || binding[0] == '<' ) binding = gEngfuncs.Key_LookupBinding( "cycleitem" );
+	binding = gEngfuncs.Key_LookupBinding( "inv_heal" );
 	snprintf( cycleKey, sizeof( cycleKey ), "%s", binding && binding[0] && binding[0] != '<' ? binding : "unbound" );
 	binding = gEngfuncs.Key_LookupBinding( "weaponability" );
 	if( !binding || !binding[0] || binding[0] == '<' ) binding = gEngfuncs.Key_LookupBinding( "alt1" );
 	snprintf( abilityKey, sizeof( abilityKey ), "%s", binding && binding[0] && binding[0] != '<' ? binding : "unbound" );
 	const char *abilities[] = { "", "Toggle suppressor", "Toggle laser", "Toggle stealth", "Toggle Hunter's sight", "Activate Chainsaw Massacre (full stamina)" };
 	if( m_iTutorialKind == 0 )
-		snprintf( text, sizeof( text ), "[%s] Use item   |   [%s] Change item", useKey, cycleKey );
+		snprintf( text, sizeof( text ), "[%s] Inventory   |   [%s] Medkit", useKey, cycleKey );
 	else
 		snprintf( text, sizeof( text ), "[%s] %s", abilityKey, abilities[m_iTutorialKind] );
 	const float fade = Q_max( 0.0f, Q_min( 1.0f, Q_min( ( m_flTutorialEnd - time ) / 0.7f, ( time - ( m_flTutorialEnd - 7.0f ) ) / 0.35f ) ) );
@@ -687,6 +649,9 @@ int CHudHealth::Draw( float flTime )
 	DrawBossHealth( flTime );
 	DrawItemHints( flTime );
 
+	// health is shown by CHudInventory (heart monitor at Danger only)
+	return 1;
+
 	if( !( gHUD.m_iWeaponBits & ( 1 << ( WEAPON_SUIT ) ) ) )
 		return 1;
 
@@ -812,290 +777,6 @@ int CHudHealth::Draw( float flTime )
 	return 1;
 }
 
-int CHudHealth::ChooseClawDamageSide( float fTime ) const
-{
-	int activeCount[DAMAGE_SIDE_COUNT] = { 0, 0 };
-	for( int i = 0; i < MAX_ACTIVE_CLAW_EFFECTS; ++i )
-	{
-		const INCOMING_DAMAGE_FADE& effect = m_ClawDamage[i];
-		if( !effect.bActive || GetFadingEffectAlpha( effect, fTime ) <= 0.0f )
-			continue;
-
-		if( effect.iSprite == m_HUD_damageClaws[DAMAGE_SIDE_LEFT] )
-			activeCount[DAMAGE_SIDE_LEFT]++;
-		else if( effect.iSprite == m_HUD_damageClaws[DAMAGE_SIDE_RIGHT] )
-			activeCount[DAMAGE_SIDE_RIGHT]++;
-	}
-
-	if( activeCount[DAMAGE_SIDE_LEFT] < activeCount[DAMAGE_SIDE_RIGHT] )
-		return DAMAGE_SIDE_LEFT;
-	if( activeCount[DAMAGE_SIDE_RIGHT] < activeCount[DAMAGE_SIDE_LEFT] )
-		return DAMAGE_SIDE_RIGHT;
-
-	return gEngfuncs.pfnRandomLong( DAMAGE_SIDE_LEFT, DAMAGE_SIDE_RIGHT );
-}
-
-int CHudHealth::CalcDamageSide( vec3_t vecFrom, bool preferAvailableClawSide, float fTime )
-{
-	vec3_t forward, right, up;
-	vec3_t vecOrigin, vecAngles;
-
-	if( !vecFrom[0] && !vecFrom[1] && !vecFrom[2] )
-	{
-		return preferAvailableClawSide ? ChooseClawDamageSide( fTime ) : gEngfuncs.pfnRandomLong( DAMAGE_SIDE_LEFT, DAMAGE_SIDE_RIGHT );
-	}
-
-	memcpy( vecOrigin, gHUD.m_vecOrigin, sizeof(vec3_t) );
-	memcpy( vecAngles, gHUD.m_vecAngles, sizeof(vec3_t) );
-
-	VectorSubtract( vecFrom, vecOrigin, vecFrom );
-
-	if( vecFrom.Length() <= 0.001f )
-	{
-		return preferAvailableClawSide ? ChooseClawDamageSide( fTime ) : gEngfuncs.pfnRandomLong( DAMAGE_SIDE_LEFT, DAMAGE_SIDE_RIGHT );
-	}
-
-	vecFrom = vecFrom.Normalize();
-	AngleVectors( vecAngles, forward, right, up );
-
-	const float side = DotProduct( vecFrom, right );
-	if( side > 0.3f )
-		return DAMAGE_SIDE_RIGHT;
-	if( side < -0.3f )
-		return DAMAGE_SIDE_LEFT;
-
-	// Hits centered in the front or rear hemisphere have no useful lateral side.
-	return preferAvailableClawSide ? ChooseClawDamageSide( fTime ) : gEngfuncs.pfnRandomLong( DAMAGE_SIDE_LEFT, DAMAGE_SIDE_RIGHT );
-}
-
-float CHudHealth::GetFadingEffectAlpha( const INCOMING_DAMAGE_FADE& effect, float fTime ) const
-{
-	if( !effect.bActive )
-		return 0.0f;
-
-	const float age = fTime - effect.fStartTime;
-	if( age <= 0.0f )
-		return effect.fStartAlpha;
-
-	if( age < INCOMING_DAMAGE_FADE_IN_TIME )
-	{
-		const float fraction = age / INCOMING_DAMAGE_FADE_IN_TIME;
-		return effect.fStartAlpha + ( effect.fPeakAlpha - effect.fStartAlpha ) * fraction;
-	}
-
-	const float fadeOutAge = age - INCOMING_DAMAGE_FADE_IN_TIME;
-	if( fadeOutAge < INCOMING_DAMAGE_FADE_OUT_TIME )
-	{
-		return effect.fPeakAlpha * ( 1.0f - fadeOutAge / INCOMING_DAMAGE_FADE_OUT_TIME );
-	}
-
-	return 0.0f;
-}
-
-void CHudHealth::TriggerFadingEffect( INCOMING_DAMAGE_FADE& effect, int sprite, int targetAlpha, float fTime, bool onlyIfStronger )
-{
-	if( sprite < 0 || targetAlpha <= 0 )
-		return;
-
-	const float currentAlpha = GetFadingEffectAlpha( effect, fTime );
-	if( onlyIfStronger && effect.bActive && currentAlpha >= (float)targetAlpha )
-		return;
-
-	effect.iSprite = sprite;
-	effect.fStartTime = fTime;
-	effect.fStartAlpha = currentAlpha;
-	effect.fPeakAlpha = (float)Q_max( 0, Q_min( targetAlpha, 255 ) );
-	effect.bActive = true;
-}
-
-void CHudHealth::SpawnClawEffect( int side, float fTime )
-{
-	int slot = -1;
-	for( int i = 0; i < MAX_ACTIVE_CLAW_EFFECTS; ++i )
-	{
-		if( !m_ClawDamage[i].bActive || GetFadingEffectAlpha( m_ClawDamage[i], fTime ) <= 0.0f )
-		{
-			slot = i;
-			break;
-		}
-	}
-
-	if( slot < 0 )
-	{
-		slot = 0;
-		for( int i = 1; i < MAX_ACTIVE_CLAW_EFFECTS; ++i )
-		{
-			if( m_ClawDamage[i].fStartTime < m_ClawDamage[slot].fStartTime )
-				slot = i;
-		}
-	}
-
-	// A free slot starts a distinct fade. Recycle the oldest only when all slots are busy.
-	m_ClawDamage[slot].bActive = false;
-	TriggerFadingEffect( m_ClawDamage[slot], m_HUD_damageClaws[side], INCOMING_CLAW_ALPHA, fTime, false );
-}
-
-void CHudHealth::SpawnBulletHole( int side, float fTime )
-{
-	int slot = -1;
-	for( int i = 0; i < MAX_ACTIVE_BULLET_HOLES; ++i )
-	{
-		if( !m_BulletHoles[i].bActive || fTime >= m_BulletHoles[i].fStartTime + INCOMING_DAMAGE_FADE_IN_TIME + INCOMING_DAMAGE_FADE_OUT_TIME )
-		{
-			slot = i;
-			break;
-		}
-	}
-
-	if( slot < 0 )
-	{
-		slot = 0;
-		for( int i = 1; i < MAX_ACTIVE_BULLET_HOLES; ++i )
-		{
-			if( m_BulletHoles[i].fStartTime < m_BulletHoles[slot].fStartTime )
-				slot = i;
-		}
-	}
-
-	const int variant = gEngfuncs.pfnRandomLong( 0, DAMAGE_BULLET_VARIANT_COUNT - 1 );
-	INCOMING_BULLET_HOLE& bullet = m_BulletHoles[slot];
-	bullet.iSprite = m_HUD_damageBullets[variant];
-	bullet.fStartTime = fTime;
-
-	const float minX = side == DAMAGE_SIDE_LEFT ? INCOMING_BULLET_LEFT_MIN_X : INCOMING_BULLET_RIGHT_MIN_X;
-	const float maxX = side == DAMAGE_SIDE_LEFT ? INCOMING_BULLET_LEFT_MAX_X : INCOMING_BULLET_RIGHT_MAX_X;
-	const float minSpacing = (float)ScreenHeight * INCOMING_BULLET_SCREEN_HEIGHT_SCALE * INCOMING_BULLET_MIN_SPACING_SCALE;
-
-	for( int attempt = 0; attempt < INCOMING_BULLET_PLACEMENT_ATTEMPTS; ++attempt )
-	{
-		const float candidateX = gEngfuncs.pfnRandomFloat( minX, maxX );
-		const float candidateY = gEngfuncs.pfnRandomFloat( INCOMING_BULLET_MIN_Y, INCOMING_BULLET_MAX_Y );
-		bool positionAvailable = true;
-
-		for( int i = 0; i < MAX_ACTIVE_BULLET_HOLES; ++i )
-		{
-			if( i == slot || !m_BulletHoles[i].bActive || fTime >= m_BulletHoles[i].fStartTime + INCOMING_DAMAGE_FADE_IN_TIME + INCOMING_DAMAGE_FADE_OUT_TIME )
-				continue;
-
-			const float dx = ( candidateX - m_BulletHoles[i].fCenterX ) * (float)ScreenWidth;
-			const float dy = ( candidateY - m_BulletHoles[i].fCenterY ) * (float)ScreenHeight;
-			if( dx * dx + dy * dy < minSpacing * minSpacing )
-			{
-				positionAvailable = false;
-				break;
-			}
-		}
-
-		bullet.fCenterX = candidateX;
-		bullet.fCenterY = candidateY;
-		if( positionAvailable )
-			break;
-	}
-
-	bullet.bActive = bullet.iSprite >= 0;
-}
-
-void CHudHealth::TriggerIncomingDamage( int damage, long bitsDamage, vec3_t vecFrom, float fTime )
-{
-	if( bitsDamage & DMG_BULLET )
-	{
-		SpawnBulletHole( CalcDamageSide( vecFrom, false, fTime ), fTime );
-		return;
-	}
-
-	if( bitsDamage & ( DMG_SLASH | DMG_CLUB ) )
-	{
-		const int side = CalcDamageSide( vecFrom, true, fTime );
-		SpawnClawEffect( side, fTime );
-		return;
-	}
-
-	int targetAlpha = INCOMING_DAMAGE_GENERAL_MAX_ALPHA;
-	if( damage < INCOMING_DAMAGE_GENERAL_HIGH_DAMAGE )
-	{
-		const float damageScale = Q_max( 0.0f, (float)damage / INCOMING_DAMAGE_GENERAL_HIGH_DAMAGE );
-		targetAlpha = INCOMING_DAMAGE_GENERAL_MIN_ALPHA + (int)( ( INCOMING_DAMAGE_GENERAL_HIGH_ALPHA - INCOMING_DAMAGE_GENERAL_MIN_ALPHA ) * damageScale + 0.5f );
-	}
-	else if( damage < INCOMING_DAMAGE_GENERAL_FULL_DAMAGE )
-	{
-		const float damageScale = ( (float)damage - INCOMING_DAMAGE_GENERAL_HIGH_DAMAGE ) / ( INCOMING_DAMAGE_GENERAL_FULL_DAMAGE - INCOMING_DAMAGE_GENERAL_HIGH_DAMAGE );
-		targetAlpha = INCOMING_DAMAGE_GENERAL_HIGH_ALPHA + (int)( ( INCOMING_DAMAGE_GENERAL_MAX_ALPHA - INCOMING_DAMAGE_GENERAL_HIGH_ALPHA ) * damageScale + 0.5f );
-	}
-	TriggerFadingEffect( m_GeneralDamage, m_HUD_damageGeneral, targetAlpha, fTime, true );
-}
-
-void CHudHealth::DrawFadingEffectFullscreen( INCOMING_DAMAGE_FADE& effect, float fTime )
-{
-	if( !effect.bActive )
-		return;
-
-	const float alpha = GetFadingEffectAlpha( effect, fTime );
-	if( alpha <= 0.0f )
-	{
-		if( fTime >= effect.fStartTime + INCOMING_DAMAGE_FADE_IN_TIME + INCOMING_DAMAGE_FADE_OUT_TIME )
-			effect.bActive = false;
-		return;
-	}
-
-	gHUD.DrawSpriteScaled( effect.iSprite, 0, 0, ScreenWidth, ScreenHeight, 255, 255, 255, (int)( alpha + 0.5f ) );
-}
-
-int CHudHealth::DrawDamageEffects( float fTime )
-{
-	if( ( gHUD.m_iHideHUDDisplay & ( HIDEHUD_HEALTH | HIDEHUD_ALL ) ) || gEngfuncs.IsSpectateOnly() )
-		return 1;
-
-	DrawFadingEffectFullscreen( m_GeneralDamage, fTime );
-	for( int i = 0; i < MAX_ACTIVE_CLAW_EFFECTS; ++i )
-	{
-		DrawFadingEffectFullscreen( m_ClawDamage[i], fTime );
-	}
-
-	const int bulletSize = Q_max( 1, (int)( (float)ScreenHeight * INCOMING_BULLET_SCREEN_HEIGHT_SCALE + 0.5f ) );
-	for( int i = 0; i < MAX_ACTIVE_BULLET_HOLES; ++i )
-	{
-		INCOMING_BULLET_HOLE& bullet = m_BulletHoles[i];
-		if( !bullet.bActive )
-			continue;
-
-		const float age = fTime - bullet.fStartTime;
-		float alpha = 0.0f;
-		if( age < 0.0f )
-		{
-			continue;
-		}
-		else if( age < INCOMING_DAMAGE_FADE_IN_TIME )
-		{
-			alpha = (float)INCOMING_BULLET_ALPHA * age / INCOMING_DAMAGE_FADE_IN_TIME;
-		}
-		else if( age < INCOMING_DAMAGE_FADE_IN_TIME + INCOMING_DAMAGE_FADE_OUT_TIME )
-		{
-			const float fadeOutAge = age - INCOMING_DAMAGE_FADE_IN_TIME;
-			alpha = (float)INCOMING_BULLET_ALPHA * ( 1.0f - fadeOutAge / INCOMING_DAMAGE_FADE_OUT_TIME );
-		}
-		else
-		{
-			bullet.bActive = false;
-			continue;
-		}
-
-		if( alpha <= 0.0f )
-			continue;
-
-		const int x = (int)( bullet.fCenterX * (float)ScreenWidth + 0.5f ) - bulletSize / 2;
-		const int y = (int)( bullet.fCenterY * (float)ScreenHeight + 0.5f ) - bulletSize / 2;
-		gHUD.DrawSpriteScaled( bullet.iSprite, x, y, bulletSize, bulletSize, 255, 255, 255, (int)( alpha + 0.5f ) );
-	}
-
-	return 1;
-}
-
-void CHudHealth::ResetIncomingDamageEffects( void )
-{
-	memset( m_ClawDamage, 0, sizeof( m_ClawDamage ) );
-	memset( &m_GeneralDamage, 0, sizeof( m_GeneralDamage ) );
-	memset( m_BulletHoles, 0, sizeof( m_BulletHoles ) );
-}
 
 int CHudHealth::DrawDamage( float flTime )
 {

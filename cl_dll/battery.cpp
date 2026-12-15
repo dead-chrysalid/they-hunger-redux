@@ -67,6 +67,7 @@ int CHudBattery::MsgFunc_Battery( const char *pszName,  int iSize, void *pbuf )
 
 int CHudBattery::Draw( float flTime )
 {
+	return 1; // no armour display in the inventory HUD
 	// Armor mechanics and messages remain active, but HUD v6 has no armor indicator.
 	return 1;
 }

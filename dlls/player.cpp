@@ -84,6 +84,11 @@ TYPEDESCRIPTION	CBasePlayer::m_playerSaveData[] =
 	DEFINE_FIELD( CBasePlayer, m_iStaminaSaveVersion, FIELD_INTEGER ),
 	DEFINE_ARRAY( CBasePlayer, m_rgQuickItems, FIELD_INTEGER, QUICK_ITEM_COUNT ),
 	DEFINE_FIELD( CBasePlayer, m_iSelectedQuickItem, FIELD_INTEGER ),
+	DEFINE_ARRAY( CBasePlayer, m_rgInvOrder, FIELD_INTEGER, INV_MAX_ORDER ),
+	DEFINE_FIELD( CBasePlayer, m_iInvOrderCount, FIELD_INTEGER ),
+	DEFINE_ARRAY( CBasePlayer, m_rgInvBinds, FIELD_INTEGER, INV_BIND_SLOTS ),
+	DEFINE_ARRAY( CBasePlayer, m_rgKeyItems, FIELD_INTEGER, INV_MAX_KEY_ITEMS ),
+	DEFINE_FIELD( CBasePlayer, m_iInvSaveVersion, FIELD_INTEGER ),
 	DEFINE_FIELD( CBasePlayer, m_iGrenadeStage, FIELD_INTEGER ),
 	DEFINE_FIELD( CBasePlayer, m_flGrenadeFuseEnd, FIELD_TIME ),
 	DEFINE_FIELD( CBasePlayer, m_flQuickItemEnd, FIELD_TIME ),
@@ -210,6 +215,8 @@ int gmsgInteraction = 0;
 int gmsgBodyCarry = 0;
 int gmsgBossHealth = 0;
 int gmsgItemSlot = 0;
+int gmsgInventory = 0;
+int gmsgInvPickup = 0;
 int gmsgGrenadeCook = 0;
 int gmsgRosterTrail = 0;
 int gmsgTeslaShot = 0;
@@ -386,7 +393,7 @@ void LinkUserMessages( void )
 	gmsgGameMode = REG_USER_MSG( "GameMode", 1 );
 	gmsgMOTD = REG_USER_MSG( "MOTD", -1 );
 	gmsgServerName = REG_USER_MSG( "ServerName", -1 );
-	gmsgAmmoPickup = REG_USER_MSG( "AmmoPickup", 2 );
+	gmsgAmmoPickup = REG_USER_MSG( "AmmoPickup", 3 );
 	gmsgWeapPickup = REG_USER_MSG( "WeapPickup", 1 );
 	gmsgItemPickup = REG_USER_MSG( "ItemPickup", -1 );
 	gmsgPickupFx = REG_USER_MSG( "PickupFx", 1 );
@@ -395,7 +402,7 @@ void LinkUserMessages( void )
 	gmsgShowMenu = REG_USER_MSG( "ShowMenu", -1 );
 	gmsgShake = REG_USER_MSG( "ScreenShake", sizeof(ScreenShake) );
 	gmsgFade = REG_USER_MSG( "ScreenFade", sizeof(ScreenFade) );
-	gmsgAmmoX = REG_USER_MSG( "AmmoX", 2 );
+	gmsgAmmoX = REG_USER_MSG( "AmmoX", 3 );
 	gmsgTeamNames = REG_USER_MSG( "TeamNames", -1 );
 	gmsgHitMarker = REG_USER_MSG( "HitMarker", 3 );
 	gmsgScreenOverlay = REG_USER_MSG( "ScreenOverlay", 16 );
@@ -405,6 +412,8 @@ void LinkUserMessages( void )
     gmsgBodyCarry = REG_USER_MSG("BodyCarry",1);
 	gmsgBossHealth = REG_USER_MSG( "BossHealth", BOSS_HEALTH_MESSAGE_SIZE );
 	gmsgItemSlot = REG_USER_MSG( "ItemSlot", QUICK_ITEM_COUNT + 1 );
+	gmsgInventory = REG_USER_MSG( "Inventory", -1 );
+	gmsgInvPickup = REG_USER_MSG( "InvPickup", 3 );
 	gmsgGrenadeCook = REG_USER_MSG( "GrenadeCook", 2 );
 	gmsgRosterTrail = REG_USER_MSG( "RosterTrail", 14 ); // shooter + six coordinates + bullet type
 	gmsgTeslaShot = REG_USER_MSG( "TeslaShot", 13 );
@@ -3780,6 +3789,15 @@ void CBasePlayer::Spawn( void )
 		m_rgClientQuickItems[i] = -1;
 	}
 	m_iSelectedQuickItem = QUICK_ITEM_ADRENALINE;
+	m_iQuickItemAfterUse = -1;
+	m_iInvOrderCount = 0;
+	m_iInvClientHash = 0;
+	m_fInvCountsPrimed = FALSE;
+	m_iInvSaveVersion = 0;
+	for( int i = 0; i < INV_BIND_SLOTS; ++i )
+		m_rgInvBinds[i] = INV_NONE;
+	for( int i = 0; i < INV_MAX_KEY_ITEMS; ++i )
+		m_rgKeyItems[i] = 0;
 	m_bQuickItemHeld = FALSE;
 	m_iGrenadeStage = 0;
 	m_flGrenadeFuseEnd = 0.0f;
@@ -4734,6 +4752,10 @@ int CBasePlayer::GiveAmmo( int iCount, const char *szName, int iMax )
 		return -1;
 	}
 
+	// They Hunger Redux: no carry limits, you keep whatever you find
+	if( iMax > 0 )
+		iMax = AMMO_CARRY_LIMIT;
+
 	if( !g_pGameRules->CanHaveAmmo( this, szName, iMax ) )
 	{
 		// game rules say I can't have any more of this ammo type.
@@ -4758,7 +4780,7 @@ int CBasePlayer::GiveAmmo( int iCount, const char *szName, int iMax )
 		// Send the message that ammo has been picked up
 		MESSAGE_BEGIN( MSG_ONE, gmsgAmmoPickup, NULL, pev );
 			WRITE_BYTE( GetAmmoIndex( szName ) );		// ammo ID
-			WRITE_BYTE( iAdd );		// amount
+			WRITE_SHORT( iAdd );		// amount
 		MESSAGE_END();
 	}
 
@@ -4900,12 +4922,11 @@ void CBasePlayer::SendAmmoUpdate( void )
 			m_rgAmmoLast[i] = m_rgAmmo[i];
 
 			ASSERT( m_rgAmmo[i] >= 0 );
-			ASSERT( m_rgAmmo[i] < 255 );
 
 			// send "Ammo" update message
 			MESSAGE_BEGIN( MSG_ONE, gmsgAmmoX, NULL, pev );
 				WRITE_BYTE( i );
-				WRITE_BYTE( Q_max( Q_min( m_rgAmmo[i], 254 ), 0 ) );  // clamp the value to one byte
+				WRITE_SHORT( Q_max( Q_min( m_rgAmmo[i], AMMO_CARRY_LIMIT ), 0 ));
 			MESSAGE_END();
 		}
 	}
@@ -4975,6 +4996,7 @@ void CBasePlayer::UpdateClientData( void )
 	SendStaminaUpdate( fForceStamina );
 	UpdateBossHealth( fForceBossHealth );
 	SendQuickItemUpdate( fForceQuickItems );
+	InventorySync( m_fInitHUD );
 	SendWeaponAbilityUpdate( m_fInitHUD || m_iClientWeaponAbilityKind < 0 );
 
 	if( m_iHideHUD != m_iClientHideHUD )

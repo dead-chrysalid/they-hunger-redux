@@ -23,6 +23,7 @@
 //
 
 #include "hud.h"
+#include "screen_fx.h"
 #include "weapon_fx.h"
 #include "hud_asset_manifest.h"
 #include "hud_v6_cvars.h"
@@ -553,6 +554,7 @@ void CHud::Init( void )
 	m_Train.Init();
 	m_Battery.Init();
 	m_Stamina.Init();
+	m_Inventory.Init();
 	m_Interaction.Init();
 	m_Flash.Init();
 	m_Message.Init();
@@ -562,6 +564,7 @@ void CHud::Init( void )
 	m_TextMessage.Init();
 	m_StatusIcons.Init();
 	m_ScreenOverlays.Init();
+	ScreenFx_Init();
 #if USE_VGUI
 	GetClientVoiceMgr()->Init(&g_VoiceStatusHelper, (vgui::Panel**)&gViewPort);
 #endif
@@ -714,6 +717,7 @@ void CHud::VidInit( void )
 	m_Train.VidInit();
 	m_Battery.VidInit();
 	m_Stamina.VidInit();
+	m_Inventory.VidInit();
 	m_Interaction.VidInit();
 	m_Flash.VidInit();
 	m_Message.VidInit();

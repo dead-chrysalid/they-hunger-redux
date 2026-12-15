@@ -1170,8 +1170,8 @@ void CBasePlayerWeapon::ItemPostFrame( void )
 
 		if( !IsUseable() && m_flNextPrimaryAttack < ( UseDecrement() ? 0.0f : gpGlobals->time ) ) 
 		{
-			// weapon isn't useable, switch.
-			if( !( iFlags() & ITEM_FLAG_NOAUTOSWITCHEMPTY ) && g_pGameRules->GetNextBestWeapon( m_pPlayer, this ) )
+			// weapon isn't useable, switch (only things that are used up: an empty gun stays in hand)
+			if( ( iFlags() & ITEM_FLAG_EXHAUSTIBLE ) && !( iFlags() & ITEM_FLAG_NOAUTOSWITCHEMPTY ) && g_pGameRules->GetNextBestWeapon( m_pPlayer, this ) )
 			{
 				m_flNextPrimaryAttack = ( UseDecrement() ? 0.0f : gpGlobals->time ) + 0.3f;
 				return;
@@ -1458,6 +1458,11 @@ BOOL CBasePlayerWeapon::IsUseable( void )
 BOOL CBasePlayerWeapon::CanDeploy( void )
 {
 	BOOL bHasAmmo = 0;
+
+	// They Hunger Redux: guns can be held empty (they dry-fire); only things that are
+	// used up (grenades, rats) need something left to be taken out
+	if( !( iFlags() & ITEM_FLAG_EXHAUSTIBLE ))
+		return TRUE;
 
 	if( !pszAmmo1() )
 	{

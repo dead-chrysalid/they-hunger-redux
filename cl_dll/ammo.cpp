@@ -2005,7 +2005,7 @@ int CHudAmmo::MsgFunc_AmmoX( const char *pszName, int iSize, void *pbuf )
 	BEGIN_READ( pbuf, iSize );
 
 	int iIndex = READ_BYTE();
-	int iCount = READ_BYTE();
+	int iCount = READ_SHORT();
 
 	gWR.SetAmmo( iIndex, abs( iCount ) );
 
@@ -2016,7 +2016,7 @@ int CHudAmmo::MsgFunc_AmmoPickup( const char *pszName, int iSize, void *pbuf )
 {
 	BEGIN_READ( pbuf, iSize );
 	int iIndex = READ_BYTE();
-	int iCount = READ_BYTE();
+	int iCount = READ_SHORT();
 
 	// Add ammo to the history
 	gHR.AddToHistory( HISTSLOT_AMMO, iIndex, abs( iCount ) );
@@ -2192,7 +2192,8 @@ void CHudAmmo::SlotInput( int iSlot )
 	if( gViewPort && gViewPort->SlotInput( iSlot ) )
 		return;
 #endif
-	gWR.SelectSlot(iSlot, FALSE, 1);
+	// number keys run inventory bindings (bind them on the inventory screen)
+	gHUD.m_Inventory.SlotKey( iSlot );
 }
 
 void CHudAmmo::UserCmd_Slot1( void )
@@ -2219,8 +2220,7 @@ void CHudAmmo::UserCmd_Slot5( void )
 {
 	// Update immediately, then let the authoritative ItemSlot message reconcile
 	// counts and selection. This prevents a stale item icon on the HUD.
-	gHUD.m_Health.CycleQuickItemPrediction();
-	ServerCmd( "cycleitem\n" );
+	SlotInput( 4 );
 }
 
 void CHudAmmo::UserCmd_Slot6( void )
@@ -2265,6 +2265,8 @@ void CHudAmmo::UserCmd_Close( void )
 // Selects the next item in the weapon menu
 void CHudAmmo::UserCmd_NextWeapon( void )
 {
+	gHUD.m_Inventory.CycleWeapon( 1 );
+	return;
 	if( gHUD.m_fPlayerDead || ( gHUD.m_iHideHUDDisplay & ( HIDEHUD_WEAPONS | HIDEHUD_ALL ) ) )
 		return;
 
@@ -2311,6 +2313,8 @@ void CHudAmmo::UserCmd_NextWeapon( void )
 // Selects the previous item in the menu
 void CHudAmmo::UserCmd_PrevWeapon( void )
 {
+	gHUD.m_Inventory.CycleWeapon( -1 );
+	return;
 	if( gHUD.m_fPlayerDead || ( gHUD.m_iHideHUDDisplay & ( HIDEHUD_WEAPONS | HIDEHUD_ALL ) ) )
 		return;
 
@@ -2654,8 +2658,9 @@ void CHudAmmo::DrawPickupFx( float flTime )
 
 int CHudAmmo::Draw( float flTime )
 {
-	gHR.DrawAmmoHistory( flTime );
-	DrawPickupFx( flTime );
+	// ammo, pickups and weapon selection are drawn by CHudInventory now;
+	// this element only keeps the crosshair state (DrawCrosshairOverlay)
+	return 1;
 
 	if( !( gHUD.m_iWeaponBits & ( 1 << ( WEAPON_SUIT ) ) ) )
 		return 1;

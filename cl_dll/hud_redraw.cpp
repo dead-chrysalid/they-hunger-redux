@@ -19,6 +19,7 @@
 #include <cmath>
 
 #include "hud.h"
+#include "screen_fx.h"
 #include "cl_util.h"
 #include "const.h"
 #include "pm_shared.h"
@@ -113,9 +114,6 @@ extern float g_flSniperAdsBlend;
 
 CHudScreenOverlays::CHudScreenOverlays()
 {
-	m_iBloodOverlay = -1;
-	m_iVeinsOverlay = -1;
-	m_iMassacreOverlay = -1;
 	Reset();
 }
 
@@ -127,9 +125,7 @@ int CHudScreenOverlays::Init( void )
 
 int CHudScreenOverlays::VidInit( void )
 {
-	m_iBloodOverlay = gHUD.GetSpriteIndex( "screen_overlay/blood" );
-	m_iVeinsOverlay = gHUD.GetSpriteIndex( "screen_overlay/veins" );
-	m_iMassacreOverlay = gHUD.GetSpriteIndex( "screen_overlay/massacre" );
+	// no overlay pictures any more: the renderer draws these (screen_fx)
 	Reset();
 	return 1;
 }
@@ -161,24 +157,18 @@ bool CHudScreenOverlays::IsOverlayActive( const screen_overlay_t& overlay, float
 	return flTime < overlay.startTime + flDuration;
 }
 
-int CHudScreenOverlays::GetSpriteForEffect( int effectId ) const
-{
-	switch( effectId )
-	{
-	case HUD_SCREEN_OVERLAY_BLOOD:
-		return m_iBloodOverlay;
-	case HUD_SCREEN_OVERLAY_VEINS:
-		return m_iVeinsOverlay;
-	case HUD_SCREEN_OVERLAY_MASSACRE:
-		return m_iMassacreOverlay;
-	default:
-		return -1;
-	}
-}
-
 void CHudScreenOverlays::TriggerOverlay( int effectId, int alpha, float fadeInTime, float holdTime, float fadeOutTime, int pulseAlpha, int pulseCount, float pulse1Time, float pulse2Time, float pulseDuration )
 {
     if( effectId == HUD_SCREEN_OVERLAY_NONE ) return;
+    // a chainsaw kill throws blood on the lens; there is no veins picture any more
+    if( effectId == HUD_SCREEN_OVERLAY_BLOOD )
+    {
+        if( alpha > 0 )
+            ScreenFx_Splash( Q_min( 1.0f, alpha / 90.0f ));
+        return;
+    }
+    if( effectId == HUD_SCREEN_OVERLAY_VEINS )
+        return;
     if( alpha <= 0 )
     {
         for( int i = 0; i < MAX_ACTIVE_OVERLAYS; ++i )
@@ -255,6 +245,7 @@ void CHudScreenOverlays::TriggerOverlay( int effectId, int alpha, float fadeInTi
 
 int CHudScreenOverlays::DrawTopmost( float flTime )
 {
+	float rage = 0.0f;
 	for( int i = 0; i < MAX_ACTIVE_OVERLAYS; ++i )
 	{
 		screen_overlay_t& overlay = m_Overlays[i];
@@ -264,9 +255,6 @@ int CHudScreenOverlays::DrawTopmost( float flTime )
 			continue;
 		}
 
-		const int sprite = GetSpriteForEffect( overlay.effectId );
-		if( sprite < 0 )
-			continue;
 
 		const float flAge = flTime - overlay.startTime;
 		float flAlphaScale = 1.0f;
@@ -307,12 +295,12 @@ int CHudScreenOverlays::DrawTopmost( float flTime )
 				alpha += (int)( (float)( overlay.pulseAlpha - alpha ) * flPulseScale + 0.5f );
 		}
 
-		if( alpha <= 0 )
-			continue;
-
-		gHUD.DrawSpriteScaled( sprite, 0, 0, ScreenWidth, ScreenHeight, 255, 255, 255, alpha );
+		// Chainsaw Massacre: the renderer's heartbeat vignette at full red
+		if( overlay.effectId == HUD_SCREEN_OVERLAY_MASSACRE )
+			rage = Q_max( rage, alpha / 255.0f );
 	}
 
+	ScreenFx_SetRage( rage );
 	return 1;
 }
 
@@ -499,8 +487,8 @@ int CHud::Redraw( float flTime, int intermission )
 
 	m_iHudNumbersYOffset = IsHL25() ? m_iFontHeight * 0.2 : 0;
 
-	if( m_pCvarDraw->value && !intermission )
-		m_Health.DrawDamageEffects( flTime );
+	// screen effects (blood, body states, VHS) go to the renderer once a frame
+	ScreenFx_Frame();
 
 	if( m_pCvarDraw->value )
 	{
@@ -656,6 +644,7 @@ int CHud::Redraw( float flTime, int intermission )
 	m_ScreenOverlays.DrawTopmost( flTime );
 	PlayPendingKillEffectSound( flTime );
 	DrawKillEffectVignette( flTime );
+	m_Inventory.DrawScreen();
 	if( !m_fPlayerDead && !intermission && g_iUser1 == OBS_NONE && g_flScopeEntryFade > 0.0f )
 		gEngfuncs.pfnFillRGBABlend( 0, 0, ScreenWidth, ScreenHeight, 0, 0, 0,
 			(int)(255.0f * g_flScopeEntryFade) );

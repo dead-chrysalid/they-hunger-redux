@@ -156,6 +156,9 @@ private:
 	float m_fFade;
 	RGBA  m_rgba;
 	WEAPON *m_pWeapon;
+public:
+	WEAPON *CurrentWeapon( void ) const { return m_pWeapon; }
+private:
 	int m_HUD_crosshairLeaf;
 	int m_HUD_crosshairDot;
 	int m_HUD_weaponCardBackground;
@@ -465,6 +468,9 @@ private:
 	float m_flVisibility;
 	float m_flLastDrawTime;
 	int m_iOxygenMode;
+public:
+	float Fraction( void ) const { return m_flTargetFraction; }
+	int Mode( void ) const { return m_iOxygenMode; } // 0 stamina, 1 oxygen, others: weapon gauges
 };
 
 class CHudInteraction : public CHudBase
@@ -643,17 +649,15 @@ private:
 	} screen_overlay_t;
 
 	bool IsOverlayActive( const screen_overlay_t& overlay, float flTime ) const;
-	int GetSpriteForEffect( int effectId ) const;
 
 	screen_overlay_t m_Overlays[MAX_ACTIVE_OVERLAYS];
-	int m_iBloodOverlay;
-	int m_iVeinsOverlay;
-	int m_iMassacreOverlay;
 };
 
 //
 //-----------------------------------------------------
 //
+#include "hud_inventory.h"
+
 class CHud
 {
 private:
@@ -794,6 +798,7 @@ public:
 	CHudTextMessage m_TextMessage;
 	CHudStatusIcons m_StatusIcons;
 	CHudScreenOverlays m_ScreenOverlays;
+	CHudInventory	m_Inventory;
 #if !USE_VGUI || USE_NOVGUI_SCOREBOARD
 	CHudScoreboard	m_Scoreboard;
 #endif

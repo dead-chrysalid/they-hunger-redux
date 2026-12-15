@@ -23,11 +23,22 @@ extern "C"  void DLLEXPORT IN_ClientMoveEvent( float forwardmove, float sidemove
 
 extern "C" void DLLEXPORT IN_ClientLookEvent( float relyaw, float relpitch )
 {
+	if( gHUD.m_Inventory.MouseLook( relyaw, relpitch ))
+		return; // the open inventory screen moves its cursor instead
 	currentInput->IN_ClientLookEvent(relyaw, relpitch);
 }
 
 void IN_Move( float frametime, usercmd_t *cmd )
 {
+	if( gHUD.m_Inventory.IsOpen() )
+	{
+		// the inventory screen holds the view still
+		Vector angles;
+		gEngfuncs.GetViewAngles( angles );
+		currentInput->IN_Move( frametime, cmd );
+		gEngfuncs.SetViewAngles( angles );
+		return;
+	}
 	currentInput->IN_Move(frametime, cmd);
 }
 

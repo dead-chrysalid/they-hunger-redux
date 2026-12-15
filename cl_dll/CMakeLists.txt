@@ -111,6 +111,9 @@ set (CLDLL_SOURCES
 	status_icons.cpp
 	statusbar.cpp
 	stamina.cpp
+	crt.cpp
+	screen_fx.cpp
+	hud_inventory.cpp
 	interaction.cpp
 	studio_util.cpp
 	StudioModelRenderer.cpp
