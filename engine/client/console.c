@@ -178,23 +178,22 @@ static void Con_SourceLayout( con_source_layout_t *layout )
 	memset( layout, 0, sizeof( *layout ));
 	layout->scale = (float)refState.height / 1080.0f;
 	layout->scale = Q_max( 0.70f, Q_min( 1.45f, layout->scale ));
-	margin = Q_max( 20, (int)( 34.0f * layout->scale ));
-	maximumWidth = (int)( 1560.0f * layout->scale );
-	maximumHeight = (int)( 850.0f * layout->scale );
+	// the whole screen, no window: a plain text layer over the running game
+	(void)margin; (void)maximumWidth; (void)maximumHeight;
+	layout->width = refState.width;
+	layout->height = refState.height;
+	layout->x = 0;
+	layout->y = 0;
+	layout->border = Q_max( 1, (int)( 1.0f * layout->scale ));
+	layout->padding = Q_max( 8, (int)( 14.0f * layout->scale ));
+	layout->titleHeight = fontHeight + layout->padding;
+	layout->inputHeight = fontHeight + Q_max( 8, (int)( 12.0f * layout->scale ));
+	layout->footerHeight = fontHeight + 4;
 
-	layout->width = Q_max( 320, Q_min( refState.width - margin * 2, maximumWidth ));
-	layout->height = Q_max( 260, Q_min( refState.height - margin * 2, maximumHeight ));
-	layout->x = ( refState.width - layout->width ) / 2;
-	layout->y = ( refState.height - layout->height ) / 2;
-	layout->border = Q_max( 1, (int)( 2.0f * layout->scale ));
-	layout->padding = Q_max( 10, (int)( 18.0f * layout->scale ));
-	layout->titleHeight = Q_max( 40, (int)( 52.0f * layout->scale ));
-	layout->inputHeight = Q_max( fontHeight + 16, (int)( 44.0f * layout->scale ));
-	layout->footerHeight = Q_max( fontHeight + 8, (int)( 26.0f * layout->scale ));
-
-	layout->closeSize = Q_max( 26, layout->titleHeight - Q_max( 10, (int)( 14.0f * layout->scale )) );
-	layout->closeX = layout->x + layout->width - layout->padding - layout->closeSize;
-	layout->closeY = layout->y + ( layout->titleHeight - layout->closeSize ) / 2;
+	// no close box (the console key and Esc close it)
+	layout->closeSize = 0;
+	layout->closeX = -10000;
+	layout->closeY = -10000;
 
 	layout->inputX = layout->x + layout->padding;
 	layout->inputY = layout->y + layout->height - layout->padding - layout->footerHeight - layout->inputHeight;
@@ -2779,47 +2778,15 @@ void Con_DrawSolidConsole( int lines )
 	ref.dllFuncs.GL_SetRenderMode( kRenderTransTexture );
 	ref.dllFuncs.Color4ub( 255, 255, 255, 255 );
 
-	// Keep the treatment consistent with the rest of the Source-style menu UI.
-	Con_SourceFill( 0, 0, refState.width, refState.height, 0, 0, 0, 76 );
-	Con_SourceFill( layout.x, layout.y, layout.width, layout.height, 7, 7, 7, 230 );
-	Con_SourceBorder( layout.x, layout.y, layout.width, layout.height, layout.border, 225 );
-	Con_SourceFill( layout.x + layout.border, layout.y + layout.border,
-		layout.width - layout.border * 2, layout.titleHeight - layout.border, 19, 19, 19, 220 );
-	Con_SourceFill( layout.x + layout.border, layout.y + layout.titleHeight - layout.border,
-		layout.width - layout.border * 2, layout.border, 255, 255, 255, 92 );
-
-	titleHeight = CL_HudTextStyleReady( HUD_TEXT_STYLE_COMPACT ) ?
-		CL_HudTextGetHeight( HUD_TEXT_STYLE_COMPACT ) : con.curFont->charHeight;
-	titleY = layout.y + ( layout.titleHeight - titleHeight ) / 2;
-	titleWidth = Con_SourceDrawHudText( HUD_TEXT_STYLE_COMPACT,
-		layout.x + layout.padding, titleY, "DEVELOPER CONSOLE", 238, 238, 234, 255 );
-
-	// draw current version
-	Q_snprintf( curbuild, MAX_STRING, "%s %i/%s (%s-%s build %i)", XASH_ENGINE_NAME, PROTOCOL_VERSION, XASH_VERSION, Q_buildos(), Q_buildarch(), Q_buildnum( ));
-	buildMaximumWidth = Q_max( 0, layout.closeX - Q_max( 14, (int)( 20.0f * layout.scale )) -
-		( layout.x + layout.padding + titleWidth ));
-	Con_DrawStringLen( curbuild, &buildWidth, NULL );
-	if( buildWidth <= buildMaximumWidth )
-		Con_SourceDrawConsoleString( layout.closeX - Q_max( 14, (int)( 20.0f * layout.scale )) - buildWidth,
-			layout.y + ( layout.titleHeight - con.curFont->charHeight ) / 2, buildMaximumWidth, curbuild, 125 );
-
-	Con_SourceFill( layout.closeX, layout.closeY, layout.closeSize, layout.closeSize,
-		closeHovered ? 40 : 10, closeHovered ? 40 : 10, closeHovered ? 40 : 10, closeHovered ? 245 : 215 );
-	Con_SourceBorder( layout.closeX, layout.closeY, layout.closeSize, layout.closeSize,
-		layout.border, closeHovered ? 255 : 150 );
-	closeTextWidth = Con_SourceHudTextWidth( HUD_TEXT_STYLE_COMPACT, "X" );
-	closeTextHeight = CL_HudTextStyleReady( HUD_TEXT_STYLE_COMPACT ) ?
-		CL_HudTextGetHeight( HUD_TEXT_STYLE_COMPACT ) : con.curFont->charHeight;
-	Con_SourceDrawHudText( HUD_TEXT_STYLE_COMPACT,
-		layout.closeX + ( layout.closeSize - closeTextWidth ) / 2,
-		layout.closeY + ( layout.closeSize - closeTextHeight ) / 2,
-		"X", 245, 245, 241, closeHovered ? 255 : 205 );
-
-	// Output and input are separate, lightly framed panes.
-	Con_SourceFill( layout.textX, layout.textY, layout.textWidth, layout.textHeight, 0, 0, 0, 155 );
-	Con_SourceBorder( layout.textX, layout.textY, layout.textWidth, layout.textHeight, layout.border, 76 );
-	Con_SourceFill( layout.inputX, layout.inputY, layout.inputWidth, layout.inputHeight, 0, 0, 0, 195 );
-	Con_SourceBorder( layout.inputX, layout.inputY, layout.inputWidth, layout.inputHeight, layout.border, 125 );
+	// one translucent sheet over the game, a dim header line, a rule above the input
+	Con_SourceFill( 0, 0, refState.width, refState.height, 0, 0, 0, 165 );
+	titleY = layout.y + ( layout.titleHeight - con.curFont->charHeight ) / 2;
+	Q_snprintf( curbuild, MAX_STRING, "CONSOLE   %s %i/%s (%s-%s build %i)", XASH_ENGINE_NAME, PROTOCOL_VERSION, XASH_VERSION, Q_buildos(), Q_buildarch(), Q_buildnum( ));
+	Con_SourceDrawConsoleString( layout.padding, titleY, layout.width - layout.padding * 2, curbuild, 110 );
+	Con_SourceFill( layout.padding, layout.titleHeight - layout.border, layout.width - layout.padding * 2, layout.border, 255, 255, 255, 40 );
+	Con_SourceFill( layout.inputX, layout.inputY, layout.inputWidth, layout.border, 255, 255, 255, 70 );
+	(void)titleHeight; (void)titleWidth; (void)closeTextWidth; (void)closeTextHeight;
+	(void)buildWidth; (void)buildMaximumWidth; (void)closeHovered;
 
 	// draw the text
 	if( CON_LINES_COUNT > 0 )
@@ -2850,10 +2817,9 @@ void Con_DrawSolidConsole( int lines )
 	thumbY = layout.scrollbarY + thumbTravel;
 	if( scrollRange > 0 )
 		thumbY -= thumbTravel * Q_min( con.backscroll, scrollRange ) / scrollRange;
-	Con_SourceFill( layout.scrollbarX, layout.scrollbarY, layout.scrollbarWidth,
-		layout.scrollbarHeight, 255, 255, 255, 28 );
-	Con_SourceFill( layout.scrollbarX, thumbY, layout.scrollbarWidth,
-		thumbHeight, 255, 255, 255, con.backscroll ? 190 : 118 );
+	if( scrollRange > 0 )
+		Con_SourceFill( layout.scrollbarX, thumbY, Q_max( 2, layout.scrollbarWidth / 2 ),
+			thumbHeight, 255, 255, 255, con.backscroll ? 150 : 50 );
 
 	// draw the input prompt, user text, and cursor if desired
 	Con_DrawInput( &layout );
@@ -2861,9 +2827,9 @@ void Con_DrawSolidConsole( int lines )
 	if( con.backscroll )
 		Q_snprintf( footer, MAX_STRING, "SCROLLBACK: %i LINES  |  MOUSE WHEEL / PGUP / PGDN", con.backscroll );
 	else
-		Q_strncpy( footer, "ENTER EXECUTE  |  TAB COMPLETE  |  DRAG TO SELECT  |  CTRL+C COPY", sizeof( footer ));
+		Q_strncpy( footer, "ENTER run   TAB complete   drag select   CTRL+C copy   PGUP/PGDN scroll", sizeof( footer ));
 	footerY = layout.footerY + ( layout.footerHeight - con.curFont->charHeight ) / 2;
-	Con_SourceDrawConsoleString( layout.inputX, footerY, layout.inputWidth, footer, 145 );
+	Con_SourceDrawConsoleString( layout.inputX, footerY, layout.inputWidth, footer, 90 );
 
 	SCR_DrawFPS( Q_max( layout.y + layout.titleHeight, 4 ));
 
@@ -3004,12 +2970,8 @@ void Con_RunConsole( void )
 	con.vislines = con.showlines;
 #if XASH_RAYTRACING
 	Cvar_SetValue( "_rt_console_active", sourceVisible ? 1.0f : 0.0f );
-	if( sourceVisible )
-	{
-		Cvar_SetValue( "_rt_menu_blur", 1.0f );
-		con_source_blur_active = true;
-	}
-	else if( con_source_blur_active )
+	// the console never blurs the game: it is for looking at the game while debugging
+	if( con_source_blur_active )
 	{
 		Cvar_SetValue( "_rt_menu_blur", 0.0f );
 		con_source_blur_active = false;

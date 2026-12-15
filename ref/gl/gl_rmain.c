@@ -2049,6 +2049,225 @@ static void UpscaleCvarsToRtgl( RgDrawFrameRenderResolutionParams* pDst )
         pDst->sharpenTechnique = GetSharpenTechniqueFromCvar();
     }
 }
+
+/*
+==============================
+They Hunger Redux screen effects
+
+The client writes its live state into _rt_fx once per frame:
+  inventory pulseAge pulseStrength breathless exhaustion danger healAge
+  then four hits: age code strength, then inventoryDim heartbeat
+mainui writes _rt_menu_fx (1 main menu, 2 pause menu). All tuning lives in the
+rt_vhs_* / rt_fx_* cvars (Game tuning > Screen effects).
+==============================
+*/
+#define RT_VHS_PARAMS 28
+#define RT_FX_STATE 21
+#define RT_VHS_LOAD( v, key ) do { \
+	(v)[0] = RT_CVAR_TO_FLOAT( rt_vhs_##key##_intensity ); \
+	(v)[1] = RT_CVAR_TO_FLOAT( rt_vhs_##key##_scanlines ); \
+	(v)[2] = RT_CVAR_TO_FLOAT( rt_vhs_##key##_lines ); \
+	(v)[3] = RT_CVAR_TO_FLOAT( rt_vhs_##key##_noise ); \
+	(v)[4] = RT_CVAR_TO_FLOAT( rt_vhs_##key##_noise_edge ); \
+	(v)[5] = RT_CVAR_TO_FLOAT( rt_vhs_##key##_noise_size ); \
+	(v)[6] = RT_CVAR_TO_FLOAT( rt_vhs_##key##_tracking ); \
+	(v)[7] = RT_CVAR_TO_FLOAT( rt_vhs_##key##_tracking_speed ); \
+	(v)[8] = RT_CVAR_TO_FLOAT( rt_vhs_##key##_tracking_height ); \
+	(v)[9] = RT_CVAR_TO_FLOAT( rt_vhs_##key##_jitter ); \
+	(v)[10] = RT_CVAR_TO_FLOAT( rt_vhs_##key##_distortion ); \
+	(v)[11] = RT_CVAR_TO_FLOAT( rt_vhs_##key##_chroma ); \
+	(v)[12] = RT_CVAR_TO_FLOAT( rt_vhs_##key##_bleed ); \
+	(v)[13] = RT_CVAR_TO_FLOAT( rt_vhs_##key##_vignette ); \
+	(v)[14] = RT_CVAR_TO_FLOAT( rt_vhs_##key##_vignette_radius ); \
+	(v)[15] = RT_CVAR_TO_FLOAT( rt_vhs_##key##_desaturate ); \
+	(v)[16] = RT_CVAR_TO_FLOAT( rt_vhs_##key##_brightness ); \
+	(v)[17] = RT_CVAR_TO_FLOAT( rt_vhs_##key##_blur ); \
+	(v)[18] = RT_CVAR_TO_FLOAT( rt_vhs_##key##_head_switch ); \
+	(v)[19] = RT_CVAR_TO_FLOAT( rt_vhs_##key##_center ); \
+	(v)[20] = RT_CVAR_TO_FLOAT( rt_vhs_##key##_center_radius ); \
+	(v)[21] = RT_CVAR_TO_FLOAT( rt_vhs_##key##_dropouts ); \
+	(v)[22] = RT_CVAR_TO_FLOAT( rt_vhs_##key##_tear ); \
+	(v)[23] = RT_CVAR_TO_FLOAT( rt_vhs_##key##_tear_speed ); \
+	(v)[24] = RT_CVAR_TO_FLOAT( rt_vhs_##key##_ringing ); \
+	(v)[25] = RT_CVAR_TO_FLOAT( rt_vhs_##key##_flagging ); \
+	(v)[26] = RT_CVAR_TO_FLOAT( rt_vhs_##key##_roll ); \
+	(v)[27] = RT_CVAR_TO_FLOAT( rt_vhs_##key##_hum ); \
+} while( 0 )
+
+static void RT_VhsStore( RgPostEffectVhs *o, const float *v )
+{
+	o->intensity = v[0];
+	o->scanlines = v[1];
+	o->lineCount = v[2];
+	o->noise = v[3];
+	o->noiseEdge = v[4];
+	o->noiseSize = v[5];
+	o->tracking = v[6];
+	o->trackingSpeed = v[7];
+	o->trackingHeight = v[8];
+	o->jitter = v[9];
+	o->distortion = v[10];
+	o->chroma = v[11];
+	o->bleed = v[12];
+	o->vignette = v[13];
+	o->vignetteRadius = v[14];
+	o->desaturate = v[15];
+	o->brightness = v[16];
+	o->blur = v[17];
+	o->headSwitch = v[18];
+	o->center = v[19];
+	o->centerRadius = v[20];
+	o->dropouts = v[21];
+	o->tear = v[22];
+	o->tearSpeed = v[23];
+	o->ringing = v[24];
+	o->flagging = v[25];
+	o->roll = v[26];
+	o->hum = v[27];
+}
+
+static void RT_VhsMix( float *dst, const float *a, const float *b, float t )
+{
+	int i;
+	for( i = 0; i < RT_VHS_PARAMS; i++ )
+		dst[i] = a[i] + ( b[i] - a[i] ) * t;
+}
+
+static const float *RT_FxState( void )
+{
+	static char last[512];
+	static float state[RT_FX_STATE];
+	const char *s = rt_cvars._rt_fx ? rt_cvars._rt_fx->string : "";
+	if( Q_strncmp( s, last, sizeof( last )))
+	{
+		int i;
+		const char *c = s;
+		Q_strncpy( last, s, sizeof( last ));
+		for( i = 0; i < RT_FX_STATE; i++ )
+		{
+			char *end;
+			state[i] = ( i >= 7 && i < 19 && ( i - 7 ) % 3 == 0 ) ? -1.0f : 0.0f; // hit ages default to "unused"
+			if( !c || !*c ) continue;
+			state[i] = strtod( c, &end );
+			c = ( end == c ) ? NULL : end;
+		}
+	}
+	return state;
+}
+
+static void RT_ScreenEffects( RgPostEffectHorror *horror, RgPostEffectVhs *scene, RgPostEffectVhs *menu )
+{
+	const qboolean connected = ENGINE_GET_PARM( PARM_CONNSTATE ) == ca_active;
+	const float *liveState = RT_FxState();
+	float st[RT_FX_STATE];
+	const float now = (float)gpGlobals->realtime;
+	float game[RT_VHS_PARAMS], other[RT_VHS_PARAMS], mixed[RT_VHS_PARAMS];
+	float pulse = 0.0f;
+	int menuFx, i;
+
+	memcpy( st, liveState, sizeof( st ));
+
+	// Debug: force each effect on (Game tuning > Screen effects > Debug: force on)
+	if( RT_CVAR_TO_BOOL( _rt_fx_force_inventory )) st[0] = 1.0f;
+	if( RT_CVAR_TO_BOOL( _rt_fx_force_pulse )) { st[1] = fmodf( now, 1.5f ); st[2] = 1.0f; }
+	if( RT_CVAR_TO_BOOL( _rt_fx_force_breath )) st[3] = 1.0f;
+	if( RT_CVAR_TO_BOOL( _rt_fx_force_heartbeat ))
+	{
+		const float beatT = fmodf( now, 1.0f / 1.4f ); // ~84 bpm
+		const float lub = ( beatT - 0.04f ) / 0.055f, dub = ( beatT - 0.21f ) / 0.05f;
+		st[4] = 1.0f;
+		st[20] = RT_CLAMP( expf( -lub * lub ) + 0.55f * expf( -dub * dub ), 0.0f, 1.0f );
+	}
+	if( RT_CVAR_TO_BOOL( _rt_fx_force_danger )) st[5] = 1.0f;
+	if( RT_CVAR_TO_BOOL( _rt_fx_force_heal )) st[6] = fmodf( now, Q_max( RT_CVAR_TO_FLOAT( rt_fx_heal_time ), 0.1f ) + 0.6f );
+	if( RT_CVAR_TO_BOOL( _rt_fx_force_blood ))
+	{
+		// a general hit from the left, claws from the right, a bullet from the front; every 6 s
+		static const int kinds[3] = { 0, 1, 2 }, dirs[3] = { 48, 12, 0 };
+		const int loop = (int)( now / 6.0f );
+		for( i = 0; i < 3; i++ )
+		{
+			st[7 + i * 3] = fmodf( now, 6.0f ) - 0.4f * i;
+			st[8 + i * 3] = (float)( kinds[i] + 4 * dirs[i] + 256 * (( loop * 3 + i ) % 250 + 1 ));
+			st[9 + i * 3] = 1.0f;
+		}
+	}
+
+	memset( horror, 0, sizeof( *horror ));
+	memset( scene, 0, sizeof( *scene ));
+	memset( menu, 0, sizeof( *menu ));
+
+	if( connected )
+	{
+		// scene channel: the base look, the inventory look, a hit's pulse
+		RT_VHS_LOAD( game, game );
+		RT_VHS_LOAD( other, inv );
+		RT_VhsMix( mixed, game, other, RT_CLAMP( st[0], 0.0f, 1.0f ));
+		{
+			const float len = Q_max( RT_CVAR_TO_FLOAT( rt_vhs_pulse_time ), 0.01f );
+			const float age = st[1];
+			if( age >= 0.0f && age < len && st[2] > 0.0f )
+			{
+				const float k = 1.0f - age / len;
+				pulse = RT_CLAMP( st[2], 0.0f, 1.0f ) * k * k;
+				RT_VHS_LOAD( other, pulse );
+				other[0] = Q_max( other[0], mixed[0] );
+				RT_VhsMix( mixed, mixed, other, pulse );
+			}
+		}
+		RT_VhsStore( scene, mixed );
+		scene->dim = RT_CLAMP( st[19], 0.0f, 1.0f ); // the inventory darkens the picture under the signal
+		scene->isActive = scene->intensity > 0.001f || scene->dim > 0.001f;
+		scene->pulse = pulse * RT_CVAR_TO_FLOAT( rt_vhs_pulse_glitch );
+		scene->seed = 0.37f;
+
+		// blood and body
+		horror->isActive = true;
+		for( i = 0; i < 4; i++ )
+		{
+			const float age = st[7 + i * 3], code = st[8 + i * 3];
+			const int kind = (int)code & 3;
+			const float scale = kind == 1 ? RT_CVAR_TO_FLOAT( rt_fx_blood_claw ) :
+				kind == 2 ? RT_CVAR_TO_FLOAT( rt_fx_blood_bullet ) : RT_CVAR_TO_FLOAT( rt_fx_blood_general );
+			horror->hitAge[i] = age;
+			horror->hitCode[i] = code;
+			horror->hitStrength[i] = RT_CLAMP( st[9 + i * 3] * scale * RT_CVAR_TO_FLOAT( rt_fx_blood ), 0.0f, 1.5f );
+		}
+		horror->bloodOpacity = RT_CLAMP( RT_CVAR_TO_FLOAT( rt_fx_blood_opacity ), 0.0f, 1.0f );
+		horror->dripSpeed = RT_CVAR_TO_FLOAT( rt_fx_blood_drip );
+		horror->bloodSize = RT_CLAMP( RT_CVAR_TO_FLOAT( rt_fx_blood_size ), 0.3f, 3.0f );
+		horror->beat = RT_CLAMP( st[20], 0.0f, 1.0f );
+		horror->breathless = RT_CLAMP( st[3] * RT_CVAR_TO_FLOAT( rt_fx_breath ), 0.0f, 1.0f );
+		horror->exhaustion = RT_CLAMP( st[4] * RT_CVAR_TO_FLOAT( rt_fx_exhaust ), 0.0f, 1.0f );
+		horror->danger = RT_CLAMP( st[5] * RT_CVAR_TO_FLOAT( rt_fx_danger ), 0.0f, 1.5f );
+		horror->dangerRate = RT_CVAR_TO_FLOAT( rt_fx_danger_rate );
+		{
+			const float len = Q_max( RT_CVAR_TO_FLOAT( rt_fx_heal_time ), 0.1f );
+			const float age = st[6];
+			if( age > 0.0f && age < len )
+			{
+				const float up = RT_CLAMP( age / 0.12f, 0.0f, 1.0f );
+				const float down = 1.0f - RT_CLAMP(( age - len * 0.3f ) / ( len * 0.7f ), 0.0f, 1.0f );
+				horror->heal = up * down * down * RT_CVAR_TO_FLOAT( rt_fx_heal );
+				horror->healAge = age;
+			}
+		}
+	}
+
+	// menu channel, over the blurred picture and under the menu windows
+	menuFx = RT_CVAR_TO_INT32( _rt_menu_fx );
+	if( RT_CVAR_TO_BOOL( _rt_fx_force_pause )) menuFx = 2;
+	if( RT_CVAR_TO_BOOL( _rt_fx_force_main )) menuFx = 1;
+	if( menuFx == 1 || menuFx == 2 )
+	{
+		if( menuFx == 1 ) RT_VHS_LOAD( mixed, main );
+		else RT_VHS_LOAD( mixed, pause );
+		RT_VhsStore( menu, mixed );
+		menu->isActive = menu->intensity > 0.001f;
+		menu->seed = menuFx == 1 ? 0.71f : 0.13f;
+	}
+}
+
 #endif
 
 /*
@@ -2499,6 +2718,10 @@ void R_EndFrame( void )
 			RT_CVAR_TO_INT32( rt_interact_outline_diagnostic_view ), 5 ),
 	};
 
+	RgPostEffectHorror horror_effect;
+	RgPostEffectVhs vhs_scene_effect, vhs_menu_effect;
+	RT_ScreenEffects( &horror_effect, &vhs_scene_effect, &vhs_menu_effect );
+
 	RgDrawFramePostEffectsParams posteffect_params = {
 		.sType                = RG_STRUCTURE_TYPE_POSTEFFECTS,
 		.pNext                = &interaction_outline_params,
@@ -2509,6 +2732,9 @@ void R_EndFrame( void )
         .pTeleport            = RT_IsPortalPosteffectActive() ? &teleport_effect : NULL,
         .pWaves = ENGINE_GET_PARM( PARM_CONNSTATE ) == ca_active ? &waves_effect : NULL,
         .pCRT   = &crt_effect,
+		.pHorror   = &horror_effect,
+		.pVhsScene = &vhs_scene_effect,
+		.pVhsMenu  = &vhs_menu_effect,
     };
 
     RgDrawFrameInfo info = {

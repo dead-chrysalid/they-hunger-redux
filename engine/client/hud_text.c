@@ -40,6 +40,7 @@ typedef struct hud_text_font_s
 	float scale;
 	int designSize;
 	int pixelSize;
+	int pixel;        // raster cell: glyphs are drawn this many screen pixels per texel
 	int height;
 	int ascent;
 	unsigned int skippedGlyphs;
@@ -84,6 +85,9 @@ typedef struct hud_text_atlas_page_s
 } hud_text_atlas_page_t;
 
 static hud_text_font_t hudTextFonts[HUD_TEXT_STYLE_COUNT];
+// Old-TV text: rasterize as if the screen had this many lines, then blow the
+// glyphs up with nearest filtering so they keep a coarse, blocky edge. 0 = off.
+CVAR_DEFINE_AUTO( hud_text_lines, "0", FCVAR_ARCHIVE, "HUD text raster height in lines (0 = native resolution)" );
 static hud_text_glyph_t hudTextGlyphs[HUD_TEXT_GLYPH_CACHE_SIZE];
 static hud_text_atlas_page_t hudTextAtlasPages[HUD_TEXT_MAX_ATLAS_PAGES];
 static unsigned int hudTextGeneration;
@@ -478,7 +482,10 @@ static qboolean CL_HudTextLoadFont( hud_text_font_t *font )
 	fs_offset_t length = 0;
 	float screenScale = refState.height > 0 ? refState.height / HUD_TEXT_REFERENCE_HEIGHT : 1.0f;
 
-	font->pixelSize = bound( HUD_TEXT_MIN_SIZE, (int)( font->designSize * screenScale + 0.5f ), 256 );
+	font->pixel = 1;
+	if( hud_text_lines.value >= 120.0f && refState.height > 0 )
+		font->pixel = Q_max( 1, (int)( refState.height / hud_text_lines.value + 0.5f ));
+	font->pixelSize = bound( HUD_TEXT_MIN_SIZE, (int)( font->designSize * screenScale / font->pixel + 0.5f ), 256 );
 	font->data = g_fsapi.LoadFile( font->path, &length, false );
 	if( !font->data )
 	{
@@ -521,6 +528,7 @@ void CL_HudTextVidInit( void )
 	double started = Sys_DoubleTime();
 	double prewarmStarted;
 
+	ClearBits( hud_text_lines.flags, FCVAR_CHANGED );
 	CL_HudTextClearGlyphs();
 	CL_HudTextFreeFonts();
 	memset( hudTextFonts, 0, sizeof( hudTextFonts ));
@@ -860,6 +868,9 @@ static qboolean CL_HudTextPlaceGlyphInAtlas( hud_text_glyph_t *glyph,
 static qboolean CL_HudTextUploadAtlasPage( hud_text_atlas_page_t *page )
 {
 	int flags = TF_IMAGE | TF_NOMIPMAP | TF_HAS_ALPHA;
+
+	if( page->style >= 0 && page->style < HUD_TEXT_STYLE_COUNT && hudTextFonts[page->style].pixel > 1 )
+		SetBits( flags, TF_NEAREST );
 	int texture;
 
 	if( !page || !page->occupied )
@@ -1069,13 +1080,13 @@ void CL_HudTextDrawTest( void )
 int CL_HudTextGetHeight( hud_text_style_t style )
 {
 	style = CL_HudTextNormalizeStyle( style );
-	return hudTextFonts[style].ready ? hudTextFonts[style].height : 0;
+	return hudTextFonts[style].ready ? hudTextFonts[style].height * hudTextFonts[style].pixel : 0;
 }
 
 int CL_HudTextGetCharWidth( hud_text_style_t style, int ch )
 {
 	hud_text_glyph_t *glyph = CL_HudTextFindGlyph( style, ch, true );
-	return glyph ? glyph->advance : 0;
+	return glyph ? glyph->advance * hudTextFonts[CL_HudTextNormalizeStyle( style )].pixel : 0;
 }
 
 int CL_HudTextDrawCharacter( hud_text_style_t style, int x, int y, int ch, int r, int g, int b, int a )
@@ -1088,6 +1099,9 @@ int CL_HudTextDrawCharacter( hud_text_style_t style, int x, int y, int ch, int r
 	float s2;
 	float t2;
 
+	if( FBitSet( hud_text_lines.flags, FCVAR_CHANGED ))
+		CL_HudTextVidInit(); // new raster size: rebuild the fonts
+
 	style = CL_HudTextNormalizeStyle( style );
 	font = &hudTextFonts[style];
 	glyph = CL_HudTextFindGlyph( style, ch, true );
@@ -1095,16 +1109,16 @@ int CL_HudTextDrawCharacter( hud_text_style_t style, int x, int y, int ch, int r
 		return 0;
 
 	if( ch == ' ' || ch == '\t' )
-		return glyph->advance;
+		return glyph->advance * font->pixel;
 
 	if( !glyph->uploaded && !CL_HudTextUploadGlyph( font, glyph ))
-		return glyph->advance;
+		return glyph->advance * font->pixel;
 
 	if( glyph->atlasPage >= 0 && glyph->atlasPage < HUD_TEXT_MAX_ATLAS_PAGES )
 	{
 		page = &hudTextAtlasPages[glyph->atlasPage];
 		if( !CL_HudTextUploadAtlasPage( page ))
-			return glyph->advance;
+			return glyph->advance * font->pixel;
 
 		s1 = glyph->atlasX / (float)HUD_TEXT_ATLAS_SIZE;
 		t1 = glyph->atlasY / (float)HUD_TEXT_ATLAS_SIZE;
@@ -1113,10 +1127,11 @@ int CL_HudTextDrawCharacter( hud_text_style_t style, int x, int y, int ch, int r
 		ref.dllFuncs.GL_SetRenderMode( kRenderTransTexture );
 		ref.dllFuncs.Color4ub( bound( 0, r, 255 ), bound( 0, g, 255 ),
 			bound( 0, b, 255 ), bound( 0, a, 255 ));
-		ref.dllFuncs.R_DrawStretchPic((float)( x + glyph->xOffset ),
-			(float)( y + font->ascent + glyph->yOffset ),
-			(float)glyph->width, (float)glyph->height, s1, t1, s2, t2, page->texture );
+		ref.dllFuncs.R_DrawStretchPic((float)( x + glyph->xOffset * font->pixel ),
+			(float)( y + ( font->ascent + glyph->yOffset ) * font->pixel ),
+			(float)( glyph->width * font->pixel ), (float)( glyph->height * font->pixel ),
+			s1, t1, s2, t2, page->texture );
 	}
 
-	return glyph->advance;
+	return glyph->advance * font->pixel;
 }

@@ -913,10 +913,18 @@ static RgLightExtraInfo FlashLightExtra( void )
     return extra;
 }
 
+// the flashlight dlight seen last: while the game is paused the engine stops marking
+// it (_rt_flsh_key), but the same dlight stays alive; without this it was drawn as a
+// very bright point light where the flashlight ray hits (opening the inventory)
+static int   rt_lastFlashKey = -1;
+static float rt_lastFlashDie = -1.0f;
+
 static qboolean IsPlayerFlashlight( const dlight_t* l )
 {
     int flashlight_key = RT_CVAR_TO_INT32( _rt_flsh_key );
-    return l->key == flashlight_key;
+    if( l->key == flashlight_key )
+        return true;
+    return rt_lastFlashKey >= 0 && l->key == rt_lastFlashKey && l->die == rt_lastFlashDie;
 }
 
 
@@ -1138,6 +1146,8 @@ void RT_UploadAllLights()
                 RG_CHECK( r );
 
                 // uploaded flashlight, reset the index, for future reuse
+                rt_lastFlashKey = l->key;
+                rt_lastFlashDie = l->die;
                 rt_cvars._rt_flsh_key->value = -1;
                 rt_state.flashlight_uniqueid = info.uniqueID;
             }

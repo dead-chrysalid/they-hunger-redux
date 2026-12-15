@@ -89,6 +89,7 @@ static cvar_t *r_flinch_min;
 static cvar_t *r_flinch_max;
 static cvar_t *r_flinch_body;
 static cvar_t *r_flinch_time;
+static cvar_t *r_flinch_stack;
 static cvar_t *r_wound_debug;
 static cvar_t *r_wound_depth;
 static cvar_t *r_wound_bright;
@@ -224,6 +225,21 @@ static void R_WoundsImpact_f( void )
 			}
 		}
 	}
+	// rapid fire: a hit landing while earlier kicks still play kicks less, so a burst
+	// reads as a shudder instead of full kicks piling up
+	if( r_flinch->value > 0.0f && degrees > 0.01f )
+	{
+		const float tau = Q_max( 0.01f, r_flinch_time->value );
+		float overlap = 0.0f;
+		for( i = 0; i < WOUND_FLINCH; i++ )
+		{
+			const wound_flinch_t *g = &r->flinch[i];
+			const float age = gpGlobals->time - g->start;
+			if( g->active && age >= 0.0f && age < tau * 7.0f )
+				overlap += expf( -age / ( tau * 2.5f ));
+		}
+		degrees /= 1.0f + 0.8f * overlap;
+	}
 	if( r_flinch->value > 0.0f && degrees > 0.01f )
 	{
 		wound_flinch_t *f = &r->flinch[0];
@@ -263,6 +279,7 @@ void R_WoundsInit( void )
 	r_flinch_max = gEngfuncs.Cvar_Get( "r_flinch_max", "40", FCVAR_ARCHIVE, "Flinch of the heaviest hit, degrees" );
 	r_flinch_body = gEngfuncs.Cvar_Get( "r_flinch_body", "0.6", FCVAR_ARCHIVE, "How much the whole upper body leans with a hit" );
 	r_flinch_time = gEngfuncs.Cvar_Get( "r_flinch_time", "0.1", FCVAR_ARCHIVE, "Seconds from a hit to the flinch peak" );
+	r_flinch_stack = gEngfuncs.Cvar_Get( "r_flinch_stack", "45", FCVAR_ARCHIVE, "Most degrees overlapping hits can bend a monster together (rapid fire)" );
 	r_wound_debug = gEngfuncs.Cvar_Get( "r_wound_debug", "0", 0, "Log impacts, placed wounds and flinches" );
 	r_wound_depth = gEngfuncs.Cvar_Get( "r_wound_depth", "1.6", FCVAR_ARCHIVE, "How deep a wound sinks into the model, units" );
 	r_wound_bright = gEngfuncs.Cvar_Get( "r_wound_bright", "1", FCVAR_ARCHIVE, "Flesh brightness" );
@@ -403,7 +420,7 @@ void R_WoundsFlinch( cl_entity_t *e, studiohdr_t *header, matrix3x4 *pose )
 	static const float chainWeight[3] = { 1.0f, 0.7f, 0.45f };
 	const mstudiobone_t *bones;
 	wound_record_t *r;
-	float tau;
+	float tau, stackScale;
 	int i;
 
 	if( !e || !header || !r_flinch || r_flinch->value <= 0.0f || e->player || e->curstate.iuser3 )
@@ -414,6 +431,24 @@ void R_WoundsFlinch( cl_entity_t *e, studiohdr_t *header, matrix3x4 *pose )
 
 	bones = (const mstudiobone_t *)((const byte *)header + header->boneindex );
 	tau = Q_max( 0.01f, r_flinch_time->value );
+
+	// overlapping kicks share one budget: their sum never bends past r_flinch_stack
+	{
+		float total = 0.0f;
+		for( i = 0; i < WOUND_FLINCH; i++ )
+		{
+			const wound_flinch_t *f = &r->flinch[i];
+			const float age = gpGlobals->time - f->start;
+			if( f->active && age >= 0.0f && age <= tau * 7.0f )
+			{
+				const float x = age / tau;
+				total += f->degrees * x * expf( 1.0f - x );
+			}
+		}
+		stackScale = 1.0f;
+		if( r_flinch_stack->value > 0.0f && total > r_flinch_stack->value )
+			stackScale = r_flinch_stack->value / total;
+	}
 
 	for( i = 0; i < WOUND_FLINCH; i++ )
 	{
@@ -444,7 +479,7 @@ void R_WoundsFlinch( cl_entity_t *e, studiohdr_t *header, matrix3x4 *pose )
 
 		// a fast kick that peaks at tau and settles: (t/tau) e^(1 - t/tau)
 		x = age / tau;
-		amount = DEG2RAD( f->degrees ) * x * expf( 1.0f - x );
+		amount = DEG2RAD( f->degrees ) * x * expf( 1.0f - x ) * stackScale;
 
 		// the hit bone turns about its joint, its parents follow less; the root stays
 		for( bone = f->bone; bone >= 0 && count < 3 && bones[bone].parent >= 0; bone = bones[bone].parent )

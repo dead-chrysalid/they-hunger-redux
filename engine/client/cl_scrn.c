@@ -842,6 +842,7 @@ void SCR_Init( void )
 	Cmd_AddCommand( "viewpos", SCR_Viewpos_f, "prints current player origin" );
 	Cmd_AddCommand( "sizeup", SCR_SizeUp_f, "screen size up to 10 points" );
 	Cmd_AddCommand( "sizedown", SCR_SizeDown_f, "screen size down to 10 points" );
+	Cvar_RegisterVariable( &hud_text_lines );
 	Cmd_AddCommand( "hud_text_info", CL_HudTextInfo_f, "show the active HUD TrueType rasterizer and atlas state" );
 	Cmd_AddCommand( "hud_text_test", CL_HudTextTest_f, "toggle a HUD TrueType style and tint test overlay" );
 

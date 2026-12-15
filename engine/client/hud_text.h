@@ -6,6 +6,7 @@ hud_text.h - engine-owned TrueType rendering for classic HUD text
 
 typedef unsigned int hud_text_style_t;
 
+extern convar_t hud_text_lines;
 void CL_HudTextVidInit( void );
 void CL_HudTextShutdown( void );
 void CL_HudTextInfo_f( void );
