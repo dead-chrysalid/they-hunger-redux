@@ -3,6 +3,7 @@ SourceMenus.cpp -- modal campaign and settings windows for They Hunger Redux
 */
 
 #include "SourceUI.h"
+#include "Crt.h"
 #include "Table.h"
 #include "Utils.h"
 #include "keydefs.h"
@@ -46,24 +47,22 @@ private:
 
 void CSourceCampaignWindow::_Init()
 {
-	Configure( "CAMPAIGN", 850, 550 );
+	Configure( "NEW GAME", 760, 520 );
 	AddChrome();
+	BeginRows( 0, 84, 760, 46 );
 
 	m_episodeOne.SetNameAndStatus( "EPISODE 1", "" );
-	m_episodeOne.SetPicture( SOURCE_UI_EPISODE1 );
-	m_episodeOne.SetRect( 34, 86, 250, 250 );
+	Row( m_episodeOne );
 	m_episodeOne.onReleased = VoidCb( &CSourceCampaignWindow::EpisodeOne );
 	AddItem( m_episodeOne );
 
 	m_episodeTwo.SetNameAndStatus( "EPISODE 2", "" );
-	m_episodeTwo.SetPicture( SOURCE_UI_EPISODE2 );
-	m_episodeTwo.SetRect( 300, 86, 250, 250 );
+	Row( m_episodeTwo );
 	m_episodeTwo.onReleased = VoidCb( &CSourceCampaignWindow::EpisodeTwo );
 	AddItem( m_episodeTwo );
 
 	m_episodeThree.SetNameAndStatus( "EPISODE 3", "" );
-	m_episodeThree.SetPicture( SOURCE_UI_EPISODE3 );
-	m_episodeThree.SetRect( 566, 86, 250, 250 );
+	Row( m_episodeThree );
 	m_episodeThree.onReleased = VoidCb( &CSourceCampaignWindow::EpisodeThree );
 	AddItem( m_episodeThree );
 
@@ -72,11 +71,13 @@ void CSourceCampaignWindow::_Init()
 	m_difficulty.SetNameAndStatus( "DIFFICULTY", "" );
 	m_difficulty.Setup( difficultyLabels, difficultyValues, 3 );
 	m_difficulty.LinkCvar( "skill" );
-	m_difficulty.SetRect( 34, 388, 250, 0 );
+	Gap( 24 );
+	Row( m_difficulty );
 	AddItem( m_difficulty );
 
 	m_start.SetNameAndStatus( "START EPISODE", "" );
-	m_start.SetRect( 566, 413, 250, 46 );
+	Gap( 24 );
+	Row( m_start );
 	m_start.onReleased = VoidCb( &CSourceCampaignWindow::StartSelected );
 	AddItem( m_start );
 }
@@ -84,17 +85,15 @@ void CSourceCampaignWindow::_Init()
 void CSourceCampaignWindow::Draw()
 {
 	CSourceWindow::Draw();
+	// the chosen episode carries a mark at the right end of its row
 	CSourceImageButton *cards[] = { &m_episodeOne, &m_episodeTwo, &m_episodeThree };
 	const Point pos = cards[m_episode]->GetRenderPosition();
 	const Size size = cards[m_episode]->GetRenderSize();
-	UI_DrawRectangleExt( pos, size, SourceUIColor( 165, 48, 40 ), Q_max( 2, (int)( 3 * uiStatic.scaleY ) ) );
-	if( !m_difficulty.IsOpen() )
-	{
-		Point caption( m_scPos.x + 34 * uiStatic.scaleX, m_scPos.y + 482 * uiStatic.scaleY );
-		UI_DrawString( uiStatic.hDefaultFont, caption, Size( 782 * uiStatic.scaleX, 32 * uiStatic.scaleY ),
-			CL_IsActive() ? "Starting an episode replaces your current session. Save your progress first." : "Choose an episode and difficulty, then start your journey.",
-			SourceUIColor( 180, 180, 176 ), uiSmallFontSize * uiStatic.scaleY, QM_LEFT, ETF_FORCECOL );
-	}
+	CrtString( uiStatic.hDefaultFont, pos, size, "SELECTED", CRT_COL_WHITE, (int)( uiMediumFontSize * uiStatic.scaleY ), QM_RIGHT );
+	Point caption( m_scPos.x, m_scPos.y + 410 * uiStatic.scaleY );
+	CrtString( uiStatic.hSmallFont, caption, Size( m_scSize.w, 32 * uiStatic.scaleY ),
+		CL_IsActive() ? "Starting an episode ends the current session. Save first." : "Pick an episode and a difficulty, then start.",
+		CRT_COL_FAINT, uiSmallFontSize * uiStatic.scaleY, QM_LEFT );
 }
 
 void CSourceCampaignWindow::StartSelected()
@@ -149,8 +148,9 @@ private:
 
 void CSourceGraphicsWindow::_Init()
 {
-	Configure( "GRAPHICS", 1050, 700 );
+	Configure( "PICTURE", 820, 660 );
 	AddChrome();
+	BeginRows( 0, 74, 820, 42 );
 
 	for( int i = 0; i < 64; ++i )
 	{
@@ -164,7 +164,7 @@ void CSourceGraphicsWindow::_Init()
 	}
 	m_resolution.SetNameAndStatus( "RESOLUTION", "" );
 	m_resolution.Setup( m_modeLabelPtrs, m_modeValues, m_modeCount );
-	m_resolution.SetRect( 38, 88, 440, 0 );
+	Row( m_resolution );
 	m_resolution.onChanged = VoidCb( &CSourceGraphicsWindow::ResolutionChanged );
 	AddItem( m_resolution );
 
@@ -173,7 +173,7 @@ void CSourceGraphicsWindow::_Init()
 	m_displayMode.SetNameAndStatus( "DISPLAY MODE", "" );
 	m_displayMode.Setup( displayLabels, displayValues, 2 );
 	m_displayMode.LinkCvar( "fullscreen" );
-	m_displayMode.SetRect( 548, 88, 440, 0 );
+	Row( m_displayMode );
 	m_displayMode.onChanged = VoidCb( &CSourceGraphicsWindow::DisplayChanged );
 	AddItem( m_displayMode );
 
@@ -184,7 +184,7 @@ void CSourceGraphicsWindow::_Init()
 	static const float upscaleValues[] = { 0, 1, 2, 3, 5, 6, 7, 8 };
 	m_upscaler.SetNameAndStatus( "UPSCALER", "" );
 	m_upscaler.Setup( upscaleLabels, upscaleValues, 8 );
-	m_upscaler.SetRect( 38, 180, 440, 0 );
+	Row( m_upscaler );
 	m_upscaler.onChanged = VoidCb( &CSourceGraphicsWindow::UpscalerChanged );
 	AddItem( m_upscaler );
 
@@ -193,7 +193,7 @@ void CSourceGraphicsWindow::_Init()
 	m_volumetrics.SetNameAndStatus( "VOLUMETRICS", "" );
 	m_volumetrics.Setup( volumeLabels, volumeValues, 3 );
 	m_volumetrics.LinkCvar( "rt_volume_type" );
-	m_volumetrics.SetRect( 548, 180, 440, 0 );
+	Row( m_volumetrics );
 	AddItem( m_volumetrics );
 
 	m_gamma.SetNameAndStatus( "GAMMA", "" );
@@ -201,13 +201,13 @@ void CSourceGraphicsWindow::_Init()
 	// baseline as 100% and convert only at the control/cvar boundary.
 	m_gamma.SetupPercentage( 100.0f / 2.74f, 300.0f / 2.74f, 1.0f, 2.74f );
 	m_gamma.LinkCvar( "gamma" );
-	m_gamma.SetRect( 38, 286, 440, 56 );
+	Row( m_gamma );
 	AddItem( m_gamma );
 
 	m_brightness.SetNameAndStatus( "BRIGHTNESS", "" );
 	m_brightness.SetupPercentage( 0.0f, 200.0f / 0.60f, 5.0f, 0.60f );
 	m_brightness.LinkCvar( "brightness" );
-	m_brightness.SetRect( 548, 286, 440, 56 );
+	Row( m_brightness );
 	AddItem( m_brightness );
 
 	static const char *uiScaleLabels[] = { "70%", "80%", "90%", "100%", "110%", "125%", "140%" };
@@ -215,7 +215,7 @@ void CSourceGraphicsWindow::_Init()
 	m_uiScale.SetNameAndStatus( "MENU UI SCALE", "" );
 	m_uiScale.Setup( uiScaleLabels, uiScaleValues, 7 );
 	m_uiScale.LinkCvar( "ui_scale" );
-	m_uiScale.SetRect( 38, 390, 440, 0 );
+	Row( m_uiScale );
 	m_uiScale.onChanged = VoidCb( &CSourceGraphicsWindow::UIScaleChanged );
 	AddItem( m_uiScale );
 
@@ -226,13 +226,13 @@ void CSourceGraphicsWindow::_Init()
 	{
 		checks[i]->SetNameAndStatus( names[i], "" );
 		checks[i]->LinkCvar( cvars[i] );
-		checks[i]->SetCoord( i < 3 ? 38 : 548, 500 + ( i < 3 ? i : i - 3 ) * 55 );
+		Row( *checks[i] );
 		AddItem( *checks[i] );
 	}
 	m_muzzleFlashIntensity.SetNameAndStatus( "MUZZLE FLASH INTENSITY", "0 disables the RT muzzle flash light" );
 	m_muzzleFlashIntensity.Setup( 0.0f, 4.0f, 0.05f, 2 );
 	m_muzzleFlashIntensity.LinkCvar( "rt_mzlflash" );
-	m_muzzleFlashIntensity.SetRect( 548, 555, 440, 56 );
+	Row( m_muzzleFlashIntensity );
 	AddItem( m_muzzleFlashIntensity );
 }
 
@@ -411,23 +411,24 @@ void CSourceKeysModel::Update()
 
 void CSourceControlsWindow::_Init()
 {
-	Configure( "CONTROLS", 1120, 680 );
+	Configure( "CONTROLS", 1120, 660 );
 	AddChrome();
-	m_keys.SetRect( 28, 82, 690, 548 );
+	m_keys.SetRect( 450, 74, 670, 530 );
 	m_keys.SetModel( m_model );
-	m_keys.SetupColumn( 0, "ACTION", 0.54f );
-	m_keys.SetupColumn( 1, "KEY", 0.23f );
-	m_keys.SetupColumn( 2, "ALTERNATE", 0.23f );
+	m_keys.SetupColumn( 0, "ACTION", 0.46f );
+	m_keys.SetupColumn( 1, "KEY", 0.27f );
+	m_keys.SetupColumn( 2, "ALTERNATE", 0.27f );
 	m_keys.SetModernStyle( true, 29 );
 	m_keys.bShowScrollBar = false;
-	m_keys.iBackgroundColor = SourceUIColor( 5, 5, 6, 180 );
-	m_keys.iHeaderColor = SourceUIColor( 255, 255, 255, 22 );
+	m_keys.iBackgroundColor = SourceUIColor( 0, 0, 0, 0 );
+	m_keys.iHeaderColor = SourceUIColor( 236, 234, 222, 18 );
+	BeginRows( 0, 74, 410, 42 );
 	AddItem( m_keys );
 
 	m_sensitivity.SetNameAndStatus( "MOUSE SENSITIVITY", "" );
 	m_sensitivity.Setup( 0.2f, 20.0f, 0.1f, 1 );
 	m_sensitivity.LinkCvar( "sensitivity" );
-	m_sensitivity.SetRect( 752, 92, 330, 56 );
+	Row( m_sensitivity );
 	AddItem( m_sensitivity );
 
 	CSourceCheckBox *checks[] = { &m_invert, &m_rawInput, &m_mouseFilter, &m_autoAim };
@@ -437,18 +438,19 @@ void CSourceControlsWindow::_Init()
 	{
 		checks[i]->SetNameAndStatus( names[i], "" );
 		if( cvars[i] ) checks[i]->LinkCvar( cvars[i] );
-		checks[i]->SetCoord( 752, 185 + i * 55 );
+		Row( *checks[i] );
 		AddItem( *checks[i] );
 	}
 	m_invert.onChanged = VoidCb( &CSourceControlsWindow::ToggleInvert );
 
-	m_unbind.SetNameAndStatus( "CLEAR SELECTED BINDING", "" );
-	m_unbind.SetRect( 752, 488, 330, 44 );
+	m_unbind.SetNameAndStatus( "CLEAR KEY", "" );
+	Gap( 30 );
+	Row( m_unbind );
 	m_unbind.onReleased = VoidCb( &CSourceControlsWindow::UnbindCurrent );
 	AddItem( m_unbind );
 
-	m_defaults.SetNameAndStatus( "RESTORE DEFAULT BINDINGS", "" );
-	m_defaults.SetRect( 752, 542, 330, 44 );
+	m_defaults.SetNameAndStatus( "DEFAULT KEYS", "" );
+	Row( m_defaults );
 	m_defaults.onReleased = VoidCb( &CSourceControlsWindow::ResetBindings );
 	AddItem( m_defaults );
 }
@@ -522,8 +524,8 @@ void CSourceControlsWindow::Draw()
 		Point pos( m_scPos.x + 245 * uiStatic.scaleX, m_scPos.y + 270 * uiStatic.scaleY );
 		Size size( 630 * uiStatic.scaleX, 100 * uiStatic.scaleY );
 		SourceUIDrawPanel( pos, size, 248 );
-		UI_DrawString( uiStatic.hBigFont, pos, size, "PRESS A KEY OR MOUSE BUTTON",
-			uiColorWhite, uiLargeFontSize * uiStatic.scaleY, QM_CENTER, ETF_FORCECOL | ETF_SHADOW );
+		CrtString( uiStatic.hBigFont, pos, size, "PRESS A KEY",
+			CRT_COL_WHITE, uiLargeFontSize * uiStatic.scaleY, QM_CENTER );
 	}
 }
 
@@ -550,8 +552,9 @@ private:
 
 void CSourceAudioWindow::_Init()
 {
-	Configure( "AUDIO", 930, 560 );
+	Configure( "SOUND", 820, 480 );
 	AddChrome();
+	BeginRows( 0, 74, 820, 42 );
 	CSourceSlider *sliders[] = { &m_master, &m_music, &m_suit };
 	const char *names[] = { "MASTER VOLUME", "MUSIC VOLUME", "SUIT VOICE VOLUME" };
 	const char *cvars[] = { "volume", "MP3Volume", "suitvolume" };
@@ -560,7 +563,7 @@ void CSourceAudioWindow::_Init()
 		sliders[i]->SetNameAndStatus( names[i], "" );
 		sliders[i]->Setup( 0.0f, 1.0f, 0.05f, 2 );
 		sliders[i]->LinkCvar( cvars[i] );
-		sliders[i]->SetRect( 42, 94 + i * 105, 390, 56 );
+		Row( *sliders[i] );
 		AddItem( *sliders[i] );
 	}
 	static const char *labels[] = { "OFF", "BALANCED", "QUALITY" };
@@ -568,7 +571,7 @@ void CSourceAudioWindow::_Init()
 	m_interpolation.SetNameAndStatus( "SOUND INTERPOLATION", "" );
 	m_interpolation.Setup( labels, values, 3 );
 	m_interpolation.LinkCvar( "s_lerping" );
-	m_interpolation.SetRect( 496, 94, 390, 0 );
+	Row( m_interpolation );
 	AddItem( m_interpolation );
 	CSourceCheckBox *checks[] = { &m_disableDsp, &m_muteInactive, &m_reverse };
 	const char *checkNames[] = { "DISABLE DSP EFFECTS", "MUTE WHEN INACTIVE", "REVERSE AUDIO CHANNELS" };
@@ -577,7 +580,7 @@ void CSourceAudioWindow::_Init()
 	{
 		checks[i]->SetNameAndStatus( checkNames[i], "" );
 		checks[i]->LinkCvar( checkCvars[i] );
-		checks[i]->SetCoord( 496, 210 + i * 68 );
+		Row( *checks[i] );
 		AddItem( *checks[i] );
 	}
 }
@@ -592,6 +595,7 @@ private:
 	void RagdollsChanged();
 	void DismembermentChanged();
 	CSourceCheckBox m_crosshair, m_hitMarkers, m_physicalBullets, m_ignoreCorpseFade, m_ragdolls, m_dismemberment, m_outlines;
+	CSourceCheckBox m_crt, m_ammoAlways;
 	CSourceSlider m_outlineSliders[6];
 };
 
@@ -604,21 +608,7 @@ void CSourceModSettingsWindow::Draw()
 	m_ragdolls.SetChecked( EngFuncs::GetCvarFloat("sv_ragdolls") != 0 && EngFuncs::GetCvarFloat("cl_ragdolls") != 0 );
 	m_dismemberment.SetChecked( m_ragdolls.IsChecked() && EngFuncs::GetCvarFloat("sv_dismemberment") != 0 );
 	CSourceWindow::Draw();
-	struct Section { const char *name; int x, y; };
-	const Section sections[] = {
-		{ "HUD", 38, 84 }, { "GAMEPLAY", 38, 268 },
-		{ "INTERACTION OUTLINES", 565, 84 }
-	};
-	for( int i = 0; i < 3; ++i )
-	{
-		UI_DrawString( uiStatic.hDefaultFont,
-			m_scPos.x + sections[i].x * uiStatic.scaleX, m_scPos.y + sections[i].y * uiStatic.scaleY,
-			440 * uiStatic.scaleX, 22 * uiStatic.scaleY, sections[i].name,
-			SourceUIColor( 160, 160, 156, 255 ), uiSmallFontSize * uiStatic.scaleY,
-			QM_LEFT, ETF_FORCECOL );
-	}
-	UI_FillRect( m_scPos.x + 525 * uiStatic.scaleX, m_scPos.y + 84 * uiStatic.scaleY,
-		Q_max( 1, (int)uiStatic.scaleX ), 550 * uiStatic.scaleY, SourceUIColor( 80, 80, 76, 150 ) );
+	// two columns of rows; the outline group on the right
 }
 
 void CSourceModSettingsWindow::RagdollsChanged()
@@ -637,13 +627,12 @@ void CSourceModSettingsWindow::DismembermentChanged()
 
 void CSourceModSettingsWindow::_Init()
 {
-	Configure( "MOD SETTINGS", 1080, 690 );
+	Configure( "OPTIONS", 1000, 640 );
 	AddChrome();
+	BeginRows( 0, 74, 470, 42 );
 	CSourceCheckBox *checks[] = { &m_crosshair, &m_hitMarkers, &m_physicalBullets, &m_ignoreCorpseFade, &m_ragdolls, &m_dismemberment, &m_outlines };
-	const char *names[] = { "CROSSHAIR", "HIT MARKERS", "PHYSICAL BULLETS (EXPERIMENTAL)", "IGNORE CORPSE FADE", "ENEMY RAGDOLLS", "DISMEMBERMENT", "ENABLE OUTLINES" };
+	const char *names[] = { "CROSSHAIR", "HIT MARKERS", "PHYSICAL BULLETS", "IGNORE CORPSE FADE", "ENEMY RAGDOLLS", "DISMEMBERMENT", "ITEM OUTLINES" };
 	const char *cvars[] = { "crosshair", "hit_markers", "sv_physical_bullets", "sv_ignore_monster_fade_corpse", "sv_ragdolls", "sv_dismemberment", "rt_interact_outline_enabled" };
-	const int x[] = { 38, 38, 38, 38, 38, 38, 565 };
-	const int y[] = { 125, 180, 309, 364, 419, 474, 125 };
 	for( int i = 0; i < 7; ++i )
 	{
 		checks[i]->SetNameAndStatus( names[i], i == 2 ? "Experimental projectile simulation; hitscan is the default" :
@@ -651,8 +640,23 @@ void CSourceModSettingsWindow::_Init()
 			i == 4 ? "Enable physics for new enemy deaths; existing corpses keep their behavior" :
 			i == 5 ? "Enable limb cuts and skeleton breakup; also enables required ragdolls" : "" );
 		checks[i]->LinkCvar( cvars[i] );
-		checks[i]->SetCoord( x[i], y[i] );
+		if( i == 6 )
+			BeginRows( 530, 74, 470, 42 );
+		Row( *checks[i] );
 		AddItem( *checks[i] );
+		if( i == 1 )
+		{
+			// the TV look and the ammo counter (client cvars)
+			m_crt.SetNameAndStatus( "TV SCREEN EFFECT", "Scanlines and colour fringing on the interface" );
+			m_crt.LinkCvar( "hud_crt" );
+			Row( m_crt );
+			AddItem( m_crt );
+			m_ammoAlways.SetNameAndStatus( "ALWAYS SHOW AMMO", "Off: the counter fades out a few seconds after it changes" );
+			m_ammoAlways.LinkCvar( "hud_ammo_always" );
+			Row( m_ammoAlways );
+			AddItem( m_ammoAlways );
+			Gap( 20 );
+		}
 	}
 	m_ragdolls.onChanged = VoidCb( &CSourceModSettingsWindow::RagdollsChanged );
 	m_dismemberment.onChanged = VoidCb( &CSourceModSettingsWindow::DismembermentChanged );
@@ -664,12 +668,12 @@ void CSourceModSettingsWindow::_Init()
 		int precision;
 	};
 	const OutlineSetting settings[] = {
-		{ "OUTLINE RANGE", "sv_interact_outline_radius", "Maximum distance for nearby item outlines, in world units", 96, 640, 8, 0 },
-		{ "NEARBY THICKNESS", "rt_interact_outline_width", "Nearby outline thickness in pixels", 0, 32, 0.5f, 1 },
-		{ "TARGETED THICKNESS", "rt_interact_outline_selected_width", "Outline thickness for the object you are aiming at, in pixels", 0, 32, 0.5f, 1 },
-		{ "NEARBY OPACITY", "rt_interact_outline_opacity", "Nearby outline opacity: 0 is invisible, 1 is fully opaque", 0, 1, 0.05f, 2 },
-		{ "TARGETED OPACITY", "rt_interact_outline_selected_opacity", "Targeted outline opacity: 0 is invisible, 1 is fully opaque", 0, 1, 0.05f, 2 },
-		{ "PULSE STRENGTH", "rt_interact_outline_pulse_amount", "Set to 0 for steady outlines", 0, 1, 0.05f, 2 }
+		{ "RANGE", "sv_interact_outline_radius", "Maximum distance for nearby item outlines, in world units", 96, 640, 8, 0 },
+		{ "NEAR WIDTH", "rt_interact_outline_width", "Nearby outline thickness in pixels", 0, 32, 0.5f, 1 },
+		{ "AIMED WIDTH", "rt_interact_outline_selected_width", "Outline thickness for the object you are aiming at, in pixels", 0, 32, 0.5f, 1 },
+		{ "NEAR OPACITY", "rt_interact_outline_opacity", "Nearby outline opacity: 0 is invisible, 1 is fully opaque", 0, 1, 0.05f, 2 },
+		{ "AIMED OPACITY", "rt_interact_outline_selected_opacity", "Targeted outline opacity: 0 is invisible, 1 is fully opaque", 0, 1, 0.05f, 2 },
+		{ "PULSE", "rt_interact_outline_pulse_amount", "Set to 0 for steady outlines", 0, 1, 0.05f, 2 }
 	};
 	for( int i = 0; i < 6; ++i )
 	{
@@ -677,7 +681,7 @@ void CSourceModSettingsWindow::_Init()
 		m_outlineSliders[i].SetNameAndStatus( setting.name, setting.help );
 		m_outlineSliders[i].Setup( setting.minimum, setting.maximum, setting.step, setting.precision );
 		m_outlineSliders[i].LinkCvar( setting.cvar );
-		m_outlineSliders[i].SetRect( 565, 190 + i * 78, 440, 52 );
+		Row( m_outlineSliders[i] );
 		AddItem( m_outlineSliders[i] );
 	}
 }
@@ -697,12 +701,14 @@ private:
 
 void CSourceConfirmWindow::_Init()
 {
-	Configure( m_quitToTitle ? "QUIT TO TITLE" : "QUIT GAME", 580, 270 );
+	Configure( m_quitToTitle ? "QUIT TO TITLE" : "QUIT GAME", 600, 300 );
 	AddChrome();
-	m_yes.SetNameAndStatus( "YES", "" ); m_yes.SetRect( 68, 178, 190, 44 );
-	m_yes.onReleased = VoidCb( &CSourceConfirmWindow::Confirm ); AddItem( m_yes );
-	m_no.SetNameAndStatus( "NO", "" ); m_no.SetRect( 322, 178, 190, 44 );
+	BeginRows( 0, 150, 300, 44 );
+	// NO first: the safe answer is under the cursor
+	m_no.SetNameAndStatus( "NO", "" ); Row( m_no );
 	m_no.onReleased = VoidCb( &CSourceWindow::CloseWindow ); AddItem( m_no );
+	m_yes.SetNameAndStatus( "YES", "" ); Row( m_yes );
+	m_yes.onReleased = VoidCb( &CSourceConfirmWindow::Confirm ); AddItem( m_yes );
 }
 
 void CSourceConfirmWindow::Draw()
@@ -710,9 +716,9 @@ void CSourceConfirmWindow::Draw()
 	CSourceWindow::Draw();
 	Point pos( m_scPos.x + 34 * uiStatic.scaleX, m_scPos.y + 78 * uiStatic.scaleY );
 	Size size( m_scSize.w - 68 * uiStatic.scaleX, 78 * uiStatic.scaleY );
-	UI_DrawString( uiStatic.hDefaultFont, pos, size,
-		m_quitToTitle ? "Leave the current game and return to the title screen?" : "Exit They Hunger Redux?",
-		uiColorWhite, uiMediumFontSize * uiStatic.scaleY, QM_CENTER, ETF_FORCECOL );
+	CrtString( uiStatic.hDefaultFont, Point( m_scPos.x, pos.y ), size,
+		m_quitToTitle ? "Leave this game and go back to the title?" : "Turn off They Hunger?",
+		CRT_COL_WHITE, uiMediumFontSize * uiStatic.scaleY, QM_LEFT );
 }
 
 void CSourceConfirmWindow::Confirm()

@@ -164,6 +164,11 @@ public:
 	void CloseWindow();
 
 protected:
+	// single-column TV layout: BeginRows, then Row() per control in order
+	void BeginRows( int x, int y, int w, int rowHeight );
+	void Row( CMenuBaseItem &item );
+	void Gap( int pixels );
+	int m_rowX = 0, m_rowY = 0, m_rowW = 0, m_rowH = 40;
 	const char *m_title;
 	int m_windowWidth;
 	int m_windowHeight;

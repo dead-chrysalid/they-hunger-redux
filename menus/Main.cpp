@@ -4,6 +4,7 @@ Main.cpp -- They Hunger Redux Source-style main and pause menu
 
 #include "Framework.h"
 #include "SourceUI.h"
+#include "Crt.h"
 #include "keydefs.h"
 
 #include <math.h>
@@ -36,13 +37,13 @@ public:
 		}
 		Point p = GetRenderPosition();
 		const Point offset = SourceUIRenderOffset();
-		p.x += offset.x + 12 * uiStatic.scaleX;
+		// same text column as the other entries (after the ">" marker)
+		p.x += offset.x + 40 * uiStatic.scaleX;
 		p.y += offset.y;
 		Size s = GetRenderSize();
-		s.w -= 24 * uiStatic.scaleX;
-		UI_DrawString( font, p, s, szName,
-			SourceUIColor( 180, 180, 176 ),
-			m_scChSize, QM_LEFT, ETF_FORCECOL | ETF_SHADOW );
+		s.w -= 40 * uiStatic.scaleX;
+		// open group: its heading stays as a quiet label above the entries
+		CrtString( font, p, s, szName, CRT_COL_FAINT, m_scChSize, QM_LEFT );
 	}
 private:
 	bool m_expanded;
@@ -52,13 +53,14 @@ class CMenuMain : public CMenuFramework
 {
 public:
 	CMenuMain() : CMenuFramework( "CMenuMain" ),
-		m_wallpaper( SOURCE_UI_WALLPAPER ), m_logo( SOURCE_UI_LOGO ),
+		m_wallpaper( SOURCE_UI_WALLPAPER ), m_logo( "gfx/shell/tv/logo.png" ),
 		m_menuPanel( SOURCE_UI_MENU_PANEL ), m_skull( SOURCE_UI_SKULL ), m_notice( SOURCE_UI_NOTIFICATION ),
 		m_connected( false ), m_skullReady( false ), m_skullX( 0 ), m_skullY( 0.0f ),
 		m_lastDrawTime( 0 ), m_panelX( 0 ), m_panelY( 0 ), m_panelWidth( 340 ),
-		m_pendingGuide( GUIDE_NONE ), m_blackFrameDrawn( false ), m_group( 0 ), m_rows( 0 ), m_groupY( 0 ) {}
+		m_group( 0 ), m_rows( 0 ), m_groupY( 0 ) {}
 
 	bool KeyDown( int key ) override;
+	bool KeyUp( int key ) override;
 	void Draw() override;
 
 private:
@@ -69,22 +71,10 @@ private:
 	void UpdateSkull();
 	void DrawSkull( int offsetX = 0, int offsetY = 0 );
 	void DrawRootLayer( int offsetX, int offsetY, float alpha );
-	void OpenWeaponGuide();
-	void OpenBestiary();
-	void BeginGuideTransition( int guide );
-	bool DrawGuideTransition();
 	void OpenGroup( int group );
-	void Guides() { OpenGroup( 1 ); }
 	void Settings() { OpenGroup( 2 ); }
 	void Exit() { OpenGroup( 3 ); }
 	int GroupForItem( CMenuBaseItem *item ) const;
-
-	enum PendingGuide
-	{
-		GUIDE_NONE = 0,
-		GUIDE_WEAPONS,
-		GUIDE_BESTIARY
-	};
 
 	CImage m_wallpaper;
 	CImage m_logo;
@@ -95,9 +85,7 @@ private:
 	CSourceButton m_resume;
 	CSourceButton m_campaign;
 	CSourceButton m_load, m_save;
-	CSourceMenuGroup m_guides, m_settings, m_exit;
-	CSourceButton m_weaponGuide;
-	CSourceButton m_bestiary;
+	CSourceMenuGroup m_settings, m_exit;
 	CSourceButton m_graphics;
 	CSourceButton m_controls;
 	CSourceButton m_audio;
@@ -113,8 +101,6 @@ private:
 	int m_panelX;
 	int m_panelY;
 	int m_panelWidth;
-	int m_pendingGuide;
-	bool m_blackFrameDrawn;
 	int m_group, m_rows, m_groupY;
 };
 
@@ -132,19 +118,14 @@ void CMenuMain::ConfigureButton( CSourceButton &button, const char *name, CEvent
 void CMenuMain::_Init()
 {
 	ConfigureButton( m_resume, "RESUME", UI_CloseMenu );
-	ConfigureButton( m_campaign, "CAMPAIGN", UI_SourceCampaign_Menu );
+	ConfigureButton( m_campaign, "NEW GAME", UI_SourceCampaign_Menu );
 	ConfigureButton( m_load, "LOAD GAME", UI_LoadGame_Menu );
 	ConfigureButton( m_save, "SAVE GAME", UI_SaveGame_Menu );
-	ConfigureButton( m_guides, "EXTRAS", VoidCb( &CMenuMain::Guides ) );
-	ConfigureButton( m_weaponGuide, "WEAPON GUIDE", VoidCb( &CMenuMain::OpenWeaponGuide ) );
-	m_weaponGuide.SetNotificationCvar( "sh_guide_weapons_notice" );
-	ConfigureButton( m_bestiary, "BESTIARY", VoidCb( &CMenuMain::OpenBestiary ) );
-	m_bestiary.SetNotificationCvar( "sh_bestiary_notice" );
 	ConfigureButton( m_settings, "SETTINGS", VoidCb( &CMenuMain::Settings ) );
-	ConfigureButton( m_graphics, "GRAPHICS", UI_SourceGraphics_Menu );
+	ConfigureButton( m_graphics, "PICTURE", UI_SourceGraphics_Menu );
 	ConfigureButton( m_controls, "CONTROLS", UI_SourceControls_Menu );
-	ConfigureButton( m_audio, "AUDIO", UI_SourceAudio_Menu );
-	ConfigureButton( m_modSettings, "MOD SETTINGS", UI_SourceModSettings_Menu );
+	ConfigureButton( m_audio, "SOUND", UI_SourceAudio_Menu );
+	ConfigureButton( m_modSettings, "OPTIONS", UI_SourceModSettings_Menu );
 	ConfigureButton( m_exit, "EXIT", VoidCb( &CMenuMain::Exit ) );
 	ConfigureButton( m_quitToTitle, "QUIT TO TITLE", UI_SourceQuitToTitle_Menu );
 	ConfigureButton( m_quit, "QUIT GAME", UI_SourceQuit_Menu );
@@ -152,7 +133,7 @@ void CMenuMain::_Init()
 
 int CMenuMain::GroupForItem( CMenuBaseItem *item ) const
 {
-	return item == &m_guides ? 1 : item == &m_settings ? 2 : item == &m_exit && m_connected ? 3 : 0;
+	return item == &m_settings ? 2 : item == &m_exit && m_connected ? 3 : 0;
 }
 
 void CMenuMain::OpenGroup( int group )
@@ -164,69 +145,13 @@ void CMenuMain::OpenGroup( int group )
 	CalcItemsSizes();
 }
 
-void CMenuMain::BeginGuideTransition( int guide )
-{
-	if( !CL_IsActive() )
-	{
-		if( guide == GUIDE_WEAPONS )
-			UI_WeaponGuide_Menu();
-		else
-			UI_Bestiary_Menu();
-		return;
-	}
-
-	m_pendingGuide = guide;
-	m_blackFrameDrawn = false;
-#if XASH_RAYTRACING
-	EngFuncs::CvarSetValue( "_rt_menu_blur", 0.0f );
-#endif
-}
-
-void CMenuMain::OpenWeaponGuide()
-{
-	BeginGuideTransition( GUIDE_WEAPONS );
-}
-
-void CMenuMain::OpenBestiary()
-{
-	BeginGuideTransition( GUIDE_BESTIARY );
-}
-
-bool CMenuMain::DrawGuideTransition()
-{
-	if( m_pendingGuide == GUIDE_NONE )
-		return false;
-
-#if XASH_RAYTRACING
-	EngFuncs::CvarSetValue( "_rt_menu_blur", 0.0f );
-#endif
-	UI_FillRect( 0, 0, ScreenWidth, ScreenHeight,
-		SourceUIColor( 0, 0, 0, 255 ) );
-
-	if( !m_blackFrameDrawn )
-	{
-		m_blackFrameDrawn = true;
-		return true;
-	}
-
-	const int guide = m_pendingGuide;
-	m_pendingGuide = GUIDE_NONE;
-	m_blackFrameDrawn = false;
-	if( guide == GUIDE_WEAPONS )
-		UI_WeaponGuide_Menu();
-	else
-		UI_Bestiary_Menu();
-	return true;
-}
-
 void CMenuMain::Layout( bool connected )
 {
 	m_connected = connected;
-	m_guides.SetExpanded( m_group == 1 );
 	m_settings.SetExpanded( m_group == 2 );
 	m_exit.SetExpanded( m_group == 3 );
 	m_quit.SetNameAndStatus( connected ? "QUIT GAME" : "EXIT", "" );
-	m_panelWidth = 380;
+	m_panelWidth = 560;
 	m_panelX = Q_max( 72, (int)( uiStatic.width * 0.15f ) );
 	// Keep the logo and its menu block together, but let the composition sit
 	// lower in the frame than the first pass of the redesign.
@@ -251,10 +176,6 @@ void CMenuMain::Layout( bool connected )
 	place( m_load, true );
 	place( m_save, connected );
 	m_save.SetGrayed( !connected || gpGlobals->maxClients > 1 );
-	place( m_guides, true );
-	if( m_group == 1 ) m_groupY = m_panelY + 14 + row * 40;
-	place( m_weaponGuide, m_group == 1, true );
-	place( m_bestiary, m_group == 1, true );
 	place( m_settings, true );
 	if( m_group == 2 ) m_groupY = m_panelY + 14 + row * 40;
 	place( m_graphics, m_group == 2, true );
@@ -318,59 +239,32 @@ void CMenuMain::DrawRootLayer( int offsetX, int offsetY, float alpha )
 {
 	if( alpha < 0.999f )
 		UI_EnableAlphaFactor( alpha );
-
-	const int logoWidth = 650;
-	const int logoHeight = 234;
-	const int logoY = Q_max( 24, m_panelY - logoHeight - 16 );
+	const int logoWidth = 560;
+	const int logoHeight = 196; // gfx/shell/tv/logo.png is 2.86:1
+	const int logoY = Q_max( 24, m_panelY - logoHeight - 28 );
 	const Point rootPos = m_scPos;
-	UI_DrawPic( rootPos.x + (int)( m_panelX * uiStatic.scaleX ) + offsetX,
+	UI_DrawPic( rootPos.x + (int)( ( m_panelX + 20 ) * uiStatic.scaleX ) + offsetX,
 		rootPos.y + (int)( logoY * uiStatic.scaleY ) + offsetY,
 		(int)( logoWidth * uiStatic.scaleX ), (int)( logoHeight * uiStatic.scaleY ),
 		uiColorWhite, m_logo, QM_DRAWTRANS );
-
-	const int visibleRows = m_rows;
-	Point panelPos( rootPos.x + (int)( m_panelX * uiStatic.scaleX ) + offsetX,
-		rootPos.y + (int)( m_panelY * uiStatic.scaleY ) + offsetY );
-	Size panelSize( (int)( m_panelWidth * uiStatic.scaleX ),
-		(int)( ( 28 + visibleRows * 40 ) * uiStatic.scaleY ) );
-	if( m_menuPanel.IsValid() )
-		UI_DrawPic( panelPos, panelSize, SourceUIColor( 255, 255, 255, 225 ), m_menuPanel, QM_DRAWTRANS );
-	else
-		SourceUIDrawPanel( panelPos, panelSize, 205 );
-
 	if( m_group )
 	{
+		// a thin rule beside the entries of the open group
 		const int count = m_group == 2 ? 4 : 2;
-		Point line( rootPos.x + (int)( ( m_panelX + 54 ) * uiStatic.scaleX ) + offsetX,
-			rootPos.y + (int)( m_groupY * uiStatic.scaleY ) + offsetY );
-		UI_FillRect( line, Size( Q_max( 2, (int)( 3 * uiStatic.scaleX ) ), count * 40 * uiStatic.scaleY ),
-			SourceUIColor( 130, 37, 32, 230 ) );
+		Point line( rootPos.x + (int)( ( m_panelX + 84 ) * uiStatic.scaleX ) + offsetX,
+			rootPos.y + (int)( ( m_groupY + 6 ) * uiStatic.scaleY ) + offsetY );
+		CrtFillRect( line.x, line.y, Q_max( 1, (int)( 2 * uiStatic.scaleX ) ), ( count * 40 - 12 ) * uiStatic.scaleY,
+			SourceUIColor( 236, 234, 222, 90 ) );
 	}
-
 	SourceUISetRenderOffset( offsetX, offsetY );
 	CMenuFramework::Draw();
 	SourceUISetRenderOffset( 0, 0 );
-	DrawSkull( offsetX, offsetY );
-	// Keep the same yellow guide notice on the collapsed heading.
-	if( m_group != 1 && ( EngFuncs::GetCvarFloat( "sh_guide_weapons_notice" ) > 0 ||
-		EngFuncs::GetCvarFloat( "sh_bestiary_notice" ) > 0 ) )
-	{
-		Point notice = m_guides.GetRenderPosition();
-		const int size = Q_max( 14, (int)( 18 * uiStatic.scaleY ) );
-		notice.x += m_guides.GetRenderSize().w - size - 6 * uiStatic.scaleX + offsetX;
-		notice.y += ( m_guides.GetRenderSize().h - size ) / 2 + offsetY;
-		UI_DrawPic( notice, Size( size, size ), uiColorWhite, m_notice, QM_DRAWTRANS );
-	}
-
 	if( alpha < 0.999f )
 		UI_DisableAlphaFactor();
 }
 
 void CMenuMain::Draw()
 {
-	if( DrawGuideTransition() )
-		return;
-
 	const bool connected = CL_IsActive();
 	if( connected != m_connected )
 	{
@@ -388,14 +282,31 @@ void CMenuMain::Draw()
 	// Keep blur active through child-window closing animations, while ignoring
 	// hidden/stale stack entries left by unrelated menus.
 	const bool modalOpen = WindowStack()->HasVisibleNonRootWindow();
-	const bool consoleOpen = EngFuncs::GetCvarFloat( "_rt_console_active" ) > 0.5f;
 	EngFuncs::CvarSetValue( "_rt_menu_blur",
-		connected || modalOpen || consoleOpen ? 1.0f : 0.0f );
+		connected || modalOpen ? 1.0f : 0.0f ); // the console never blurs
+#if XASH_RAYTRACING
+	// the renderer's menu channel: snow, tracking and scanlines over the picture
+	// behind the menu (tuning: Game tuning > Screen effects > VHS main/pause menu)
+	EngFuncs::CvarSetValue( "_rt_menu_fx", connected ? 2.0f : 1.0f );
+#endif
 	if( !connected )
-		SourceUIDrawImageCover( m_wallpaper );
-
-	UpdateSkull();
+	{
+		// no tape in: a dark channel; it sits under the renderer's snow
+#if XASH_RAYTRACING
+		EngFuncs::CvarSetValue( "_rt_menu_overlay", 0.0f );
+#endif
+		UI_FillRect( 0, 0, ScreenWidth, ScreenHeight, SourceUIColor( 6, 7, 8, 255 ) );
+#if XASH_RAYTRACING
+		EngFuncs::CvarSetValue( "_rt_menu_overlay", 1.0f );
+#else
+		CrtStatic( 0.8f );
+#endif
+	}
+	else
+		UI_FillRect( 0, 0, ScreenWidth, ScreenHeight, SourceUIColor( 0, 0, 0, 150 ) );
 	DrawRootLayer( 0, 0, 1.0f );
+	if( !modalOpen )
+		CrtVcrOsd( connected );
 	m_lastDrawTime = uiStatic.realTime;
 
 #if XASH_RAYTRACING
@@ -403,13 +314,33 @@ void CMenuMain::Draw()
 #endif
 }
 
+// WASD walks the list and Space selects, like the arrows and Enter (main and pause menu)
+static int MainMenuKey( int key )
+{
+	switch( key )
+	{
+	case 'w': return K_UPARROW;
+	case 's': return K_DOWNARROW;
+	case 'a': return K_LEFTARROW;
+	case 'd': return K_RIGHTARROW;
+	case K_SPACE: return K_ENTER;
+	}
+	return key;
+}
+
+bool CMenuMain::KeyUp( int key )
+{
+	return CMenuFramework::KeyUp( MainMenuKey( key ));
+}
+
 bool CMenuMain::KeyDown( int key )
 {
+	key = MainMenuKey( key );
 	if( m_group && ( UI::Key::IsEscape( key ) || UI::Key::IsLeftArrow( key ) ) )
 	{
 		const int previous = m_group;
 		OpenGroup( 0 );
-		SetCursorToItem( previous == 1 ? m_guides : previous == 2 ? m_settings : m_exit, false );
+		SetCursorToItem( previous == 2 ? m_settings : m_exit, false );
 		return true;
 	}
 	if( UI::Key::IsRightArrow( key ) || UI::Key::IsEnter( key ) )
@@ -418,7 +349,7 @@ bool CMenuMain::KeyDown( int key )
 		if( group )
 		{
 			OpenGroup( group );
-			SetCursorToItem( group == 1 ? m_weaponGuide : group == 2 ? m_graphics : m_quitToTitle );
+			SetCursorToItem( group == 2 ? m_graphics : m_quitToTitle );
 			return true;
 		}
 	}

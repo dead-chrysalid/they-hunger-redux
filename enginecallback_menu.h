@@ -214,7 +214,8 @@ public:
 	// sound handlers
 	static inline void PlayLocalSound( const char *szSound )
 	{
-		engfuncs.pfnPlayLocalSound( szSound );
+		if( szSound && szSound[0] ) // an empty entry in the sound table means silence
+			engfuncs.pfnPlayLocalSound( szSound );
 	}
 
 	// cinematic handlers

@@ -2,6 +2,7 @@
 #include "BaseMenu.h"
 #include "SourceUI.h"
 #include "Utils.h"
+#include "Crt.h"
 
 #include <math.h>
 
@@ -24,9 +25,24 @@ unsigned int SourceUIColor( int r, int g, int b, int a )
 
 void SourceUIDrawPanel( Point pos, Size size, int alpha )
 {
-	UI_FillRect( pos, size, SourceUIColor( 5, 5, 6, alpha ) );
-	UI_DrawRectangleExt( pos, size, SourceUIColor( 190, 190, 184, 105 ),
-		Q_max( 1, (int)( 1.0f * uiStatic.scaleY ) ) );
+	UI_FillRect( pos, size, SourceUIColor( 0, 0, 0, alpha ) );
+	UI_DrawRectangleExt( pos, size, SourceUIColor( 236, 234, 222, 150 ),
+		Q_max( 1, (int)( 2.0f * uiStatic.scaleY ) ) );
+}
+
+// One settings row: ">" marks the focused row, the label sits left, the value
+// area (returned) takes the right part. Every control draws through this so
+// the menus read like a TV's setup screen.
+static void SourceUIDrawRow( HFont font, Point pos, Size size, const char *label, bool focused, bool disabled,
+	int charH, int &valueX, int &valueW )
+{
+	const int marker = (int)( 30 * uiStatic.scaleX );
+	if( focused && !disabled )
+		CrtString( font, pos, Size( marker, size.h ), ">", CRT_COL_WHITE, charH, QM_LEFT );
+	CrtString( font, Point( pos.x + marker, pos.y ), Size( size.w - marker, size.h ), label,
+		disabled ? CRT_COL_DISABLED : focused ? CRT_COL_WHITE : CRT_COL_DIM, charH, QM_LEFT );
+	valueX = pos.x + (int)( size.w * 0.56f );
+	valueW = size.w - ( valueX - pos.x );
 }
 
 void SourceUIDrawImageCover( CImage &image, int alpha, int offsetX, int offsetY )
@@ -111,28 +127,36 @@ void CSourceButton::Draw()
 	const bool disabled = ( iFlags & QMF_GRAYED ) != 0;
 	const Point renderOffset = SourceUIRenderOffset();
 	Point drawPos( m_scPos.x + renderOffset.x, m_scPos.y + renderOffset.y );
-	if( focused && !disabled )
-		UI_FillRect( drawPos, m_scSize, SourceUIColor( 255, 255, 255, 18 ) );
 
-	const int inset = (int)( ( m_compact ? 8.0f : 12.0f ) * uiStatic.scaleX );
-	Point textPos( drawPos.x + inset, drawPos.y );
-	Size textSize( m_scSize.w - inset * 2, m_scSize.h );
-	UI_DrawString( font, textPos, textSize, szName,
-		disabled ? SourceUIColor( 115, 115, 112 ) : focused ? colorFocus : colorBase, m_scChSize, eTextAlignment,
-		ETF_FORCECOL | ( iFlags & QMF_DROPSHADOW ? ETF_SHADOW : 0 ) );
+	// "> LABEL": the cursor of an old TV menu, no boxes
+	const int marker = (int)( ( m_compact ? 30.0f : 40.0f ) * uiStatic.scaleX );
+	const bool centered = eTextAlignment & QM_CENTER;
+	Point textPos( drawPos.x + ( centered ? 0 : marker ), drawPos.y );
+	Size textSize( m_scSize.w - ( centered ? 0 : marker ), m_scSize.h );
+	if( focused && !disabled )
+	{
+		if( centered )
+		{
+			const int textW = g_FontMgr->GetTextWideScaled( font, szName, m_scChSize );
+			CrtString( font, Point( drawPos.x + ( m_scSize.w - textW ) / 2 - marker, drawPos.y ), Size( marker, m_scSize.h ),
+				">", CRT_COL_WHITE, m_scChSize, QM_LEFT );
+		}
+		else
+			CrtString( font, drawPos, Size( marker, m_scSize.h ), ">", CRT_COL_WHITE, m_scChSize, QM_LEFT );
+	}
+	CrtString( font, textPos, textSize, szName,
+		disabled ? CRT_COL_DISABLED : focused ? CRT_COL_WHITE : CRT_COL_DIM, m_scChSize, eTextAlignment );
 
 	if( m_notificationCvar && EngFuncs::GetCvarFloat( m_notificationCvar ) > 0.0f )
 	{
 		if( focused )
-		{
 			EngFuncs::CvarSetValue( m_notificationCvar, 0.0f );
-		}
-		else if( m_notification.IsValid() )
+		else
 		{
-			const int size = Q_max( 14, (int)( 18.0f * uiStatic.scaleY ) );
-			UI_DrawPic( drawPos.x + m_scSize.w - size - Q_max( 4, inset / 2 ),
-				drawPos.y + Q_max( 2, ( m_scSize.h - size ) / 2 ), size, size,
-				uiColorWhite, m_notification, QM_DRAWTRANS );
+			// "NEW" tag instead of an icon
+			const int tagW = (int)( 60 * uiStatic.scaleX );
+			CrtString( uiStatic.hSmallFont, Point( drawPos.x + m_scSize.w - tagW, drawPos.y ), Size( tagW, m_scSize.h ),
+				"NEW", CRT_COL_RED, uiSmallFontSize * uiStatic.scaleY, QM_RIGHT );
 		}
 	}
 }
@@ -169,30 +193,24 @@ bool CSourceImageButton::KeyUp( int key )
 
 void CSourceImageButton::Draw()
 {
-	if( m_image.IsValid() )
-		UI_DrawPic( m_scPos, m_scSize, uiColorWhite, m_image, QM_DRAWTRANS );
-
 	const bool focused = this == m_pParent->ItemAtCursor();
+	if( !m_image.IsValid() )
+	{
+		// pictureless: a plain row (window close "X", episode rows)
+		const bool closeBox = !szName || !szName[0];
+		if( closeBox )
+		{
+			CrtString( uiStatic.hBigFont, m_scPos, m_scSize, "X", focused ? CRT_COL_WHITE : CRT_COL_DIM,
+				uiLargeFontSize * uiStatic.scaleY, QM_CENTER );
+			return;
+		}
+		int vx, vw;
+		SourceUIDrawRow( font, m_scPos, m_scSize, szName, focused, ( iFlags & QMF_GRAYED ) != 0, m_scChSize, vx, vw );
+		return;
+	}
+	UI_DrawPic( m_scPos, m_scSize, focused ? uiColorWhite : SourceUIColor( 200, 200, 196, 255 ), m_image );
 	if( focused )
-	{
-		UI_FillRect( m_scPos, m_scSize, SourceUIColor( 255, 255, 255, 20 ) );
-		UI_DrawRectangleExt( m_scPos, m_scSize, SourceUIColor( 255, 255, 255, 255 ),
-			Q_max( 2, (int)( 2.0f * uiStatic.scaleY ) ) );
-	}
-
-	if( szName && szName[0] )
-	{
-		// The supplied episode placeholders contain baked-in labels. A deeper
-		// caption band lets every card present its actual episode name cleanly.
-		const int bandHeight = Q_max( m_scChSize + 18, (int)( 70.0f * uiStatic.scaleY ) );
-		Point bandPos( m_scPos.x, m_scPos.y + m_scSize.h - bandHeight );
-		Size bandSize( m_scSize.w, bandHeight );
-		UI_FillRect( bandPos, bandSize, SourceUIColor( 0, 0, 0, 245 ) );
-		bandPos.x += 10 * uiStatic.scaleX;
-		bandSize.w -= 20 * uiStatic.scaleX;
-		UI_DrawString( font, bandPos, bandSize, szName, uiColorWhite, m_scChSize,
-			QM_LEFT, ETF_FORCECOL | ETF_SHADOW );
-	}
+		UI_DrawRectangleExt( m_scPos, m_scSize, CRT_COL_WHITE, Q_max( 1, (int)( 2 * uiStatic.scaleY ) ) );
 }
 
 CSourceCheckBox::CSourceCheckBox() : CMenuEditable(), m_checked( false ), m_invert( false ),
@@ -257,21 +275,10 @@ void CSourceCheckBox::Toggle()
 void CSourceCheckBox::Draw()
 {
 	const bool focused = this == m_pParent->ItemAtCursor();
-	if( m_box.IsValid() )
-		UI_DrawPic( m_scPos, m_scSize, focused ? uiColorWhite : SourceUIColor( 215, 215, 210, 255 ), m_box );
-	else
-		UI_DrawRectangleExt( m_scPos, m_scSize, uiColorWhite, Q_max( 1, (int)uiStatic.scaleY ) );
-
-	if( m_checked )
-	{
-		const int inset = Q_max( 3, (int)( 4.0f * uiStatic.scaleY ) );
-		UI_DrawPic( m_scPos.x + inset, m_scPos.y + inset,
-			m_scSize.w - inset * 2, m_scSize.h - inset * 2, uiColorWhite, m_skull, QM_DRAWTRANS );
-	}
-
-	UI_DrawString( font, m_textPos, m_textSize, szName,
-		focused ? uiColorWhite : SourceUIColor( 218, 218, 214, 255 ),
-		m_scChSize, QM_LEFT, ETF_FORCECOL );
+	int vx, vw;
+	SourceUIDrawRow( font, m_scPos, m_scSize, szName, focused, ( iFlags & QMF_GRAYED ) != 0, m_scChSize, vx, vw );
+	CrtString( font, Point( vx, m_scPos.y ), Size( vw, m_scSize.h ), m_checked ? "ON" : "OFF",
+		m_checked ? CRT_COL_WHITE : CRT_COL_FAINT, m_scChSize, QM_RIGHT );
 }
 
 void CSourceCheckBox::UpdateEditable()
@@ -324,8 +331,8 @@ void CSourceSlider::ChangeBy( float amount )
 
 void CSourceSlider::SetFromCursor()
 {
-	const int railStart = m_scPos.x;
-	const int railWidth = Q_max( 1, m_scSize.w );
+	const int railStart = m_scPos.x + (int)( m_scSize.w * 0.56f );
+	const int railWidth = Q_max( 1, (int)( m_scSize.w * 0.44f ) - (int)( 92 * uiStatic.scaleX ) );
 	const float fraction = bound( 0.0f, (float)( uiStatic.cursorX - railStart ) / railWidth, 1.0f );
 	m_value = m_minimum + ( m_maximum - m_minimum ) * fraction;
 	if( m_step > 0.0f )
@@ -382,24 +389,19 @@ bool CSourceSlider::MouseMove( int x, int y )
 
 void CSourceSlider::Draw()
 {
+	const bool focused = this == m_pParent->ItemAtCursor();
+	int vx, vw;
+	SourceUIDrawRow( font, m_scPos, m_scSize, szName, focused, ( iFlags & QMF_GRAYED ) != 0, m_scChSize, vx, vw );
 	char valueText[64];
 	snprintf( valueText, sizeof( valueText ), "%.*f%s", m_precision, m_value, m_percentage ? "%" : "" );
-	UI_DrawString( font, m_scPos.x, m_scPos.y, m_scSize.w, m_scChSize, szName,
-		SourceUIColor( 218, 218, 214, 255 ), m_scChSize, QM_LEFT, ETF_FORCECOL );
-	UI_DrawString( font, m_scPos.x, m_scPos.y, m_scSize.w, m_scChSize, valueText,
-		uiColorWhite, m_scChSize, QM_RIGHT, ETF_FORCECOL );
-
-	const int railY = m_scPos.y + m_scSize.h - Q_max( 7, (int)( 8 * uiStatic.scaleY ) );
-	const int railH = Q_max( 2, (int)( 2 * uiStatic.scaleY ) );
-	UI_FillRect( m_scPos.x, railY, m_scSize.w, railH, SourceUIColor( 120, 120, 118, 220 ) );
+	const int numberW = (int)( 92 * uiStatic.scaleX );
+	CrtString( font, Point( vx, m_scPos.y ), Size( vw, m_scSize.h ), valueText,
+		focused ? CRT_COL_WHITE : CRT_COL_DIM, m_scChSize, QM_RIGHT );
 	const float fraction = m_maximum > m_minimum ?
 		bound( 0.0f, ( m_value - m_minimum ) / ( m_maximum - m_minimum ), 1.0f ) : 0.0f;
-	const int knobX = m_scPos.x + (int)( fraction * m_scSize.w );
-	const int knob = Q_max( 8, (int)( 10 * uiStatic.scaleY ) );
-	UI_FillRect( knobX - knob / 2, railY - knob / 2, knob, knob, uiColorWhite );
-	if( this == m_pParent->ItemAtCursor() )
-		UI_DrawRectangleExt( m_scPos.x, railY - knob, m_scSize.w, knob * 2,
-			SourceUIColor( 255, 255, 255, 100 ), Q_max( 1, (int)uiStatic.scaleY ) );
+	const int barH = Q_max( 6, (int)( m_scSize.h * 0.40f ));
+	CrtSegmentBar( vx, m_scPos.y + ( m_scSize.h - barH ) / 2, vw - numberW, barH, 20, fraction,
+		focused ? CRT_COL_WHITE : CRT_COL_DIM );
 }
 
 void CSourceSlider::UpdateEditable()
@@ -492,126 +494,65 @@ int CSourceDropdown::SelectionAtCursor() const
 
 bool CSourceDropdown::MouseMove( int x, int y )
 {
-	return CursorInClosedBox() || CursorInPopup();
+	return true; // the whole row takes the pointer, like the other rows
 }
 
 bool CSourceDropdown::KeyDown( int key )
 {
-	if( UI::Key::IsEnter( key ) )
-	{
-		if( s_openDropdown && s_openDropdown != this )
-			s_openDropdown->Close();
-		m_open = !m_open;
-		s_openDropdown = m_open ? this : NULL;
-		return true;
-	}
-	if( m_open && UI::Key::IsUpArrow( key ) )
-	{
-		SetSelection( m_selection - 1, true );
-		PlayLocalSound( uiStatic.sounds[SND_MOVE] );
-		return true;
-	}
-	if( m_open && UI::Key::IsDownArrow( key ) )
-	{
-		SetSelection( m_selection + 1, true );
-		PlayLocalSound( uiStatic.sounds[SND_MOVE] );
-		return true;
-	}
-	if( UI::Key::IsEscape( key ) && m_open )
-	{
-		Close();
-		return true;
-	}
-	if( UI::Key::IsLeftMouse( key ) && ( CursorInClosedBox() || CursorInPopup() ) )
-		return true;
-	return false;
+	if( m_count <= 0 )
+		return false;
+	int step = 0;
+	if( UI::Key::IsLeftArrow( key ) )
+		step = -1;
+	else if( UI::Key::IsRightArrow( key ) || UI::Key::IsEnter( key ) )
+		step = 1;
+	else if( UI::Key::IsLeftMouse( key ) && FBitSet( iFlags, QMF_HASMOUSEFOCUS ) )
+		step = uiStatic.cursorX < m_scPos.x + (int)( m_scSize.w * 0.78f ) ? -1 : 1;
+	if( !step )
+		return false;
+	SetSelection( ( m_selection + step + m_count ) % m_count, true );
+	PlayLocalSound( uiStatic.sounds[SND_MOVE] );
+	return true;
 }
 
 bool CSourceDropdown::KeyUp( int key )
 {
-	if( UI::Key::IsLeftMouse( key ) )
-	{
-		if( CursorInClosedBox() )
-		{
-			if( s_openDropdown && s_openDropdown != this )
-				s_openDropdown->Close();
-			m_open = !m_open;
-			s_openDropdown = m_open ? this : NULL;
-			PlayLocalSound( uiStatic.sounds[SND_LAUNCH] );
-			return true;
-		}
-		const int choice = SelectionAtCursor();
-		if( choice >= 0 )
-		{
-			SetSelection( choice, true );
-			Close();
-			PlayLocalSound( uiStatic.sounds[SND_LAUNCH] );
-			return true;
-		}
-	}
-	return false;
+	return UI::Key::IsLeftMouse( key ) && FBitSet( iFlags, QMF_HASMOUSEFOCUS );
 }
 
 void CSourceDropdown::Think()
 {
-	if( m_open && m_pParent && m_pParent->ItemAtCursor() != this && !CursorInPopup() )
-		Close();
+	m_open = false;
 }
 
 void CSourceDropdown::VidInit()
 {
-	// Callers use a zero logical height so the popup does not affect layout.
-	// Restore a real closed-control hitbox before calculating screen bounds.
 	if( size.h <= 0 )
-		size.h = 22 + m_rowHeight;
+		size.h = 40;
 	CMenuEditable::VidInit();
-	m_scRowHeight = Q_max( 24, (int)( m_rowHeight * uiStatic.scaleY ) );
-	m_scLabelHeight = Q_max( m_scChSize + 3, (int)( 20 * uiStatic.scaleY ) );
+	m_scRowHeight = m_scSize.h;
+	m_scLabelHeight = 0;
 }
 
 void CSourceDropdown::Draw()
 {
-	UI_DrawString( font, m_scPos.x, m_scPos.y, m_scSize.w, m_scLabelHeight,
-		szName, SourceUIColor( 218, 218, 214, 255 ), m_scChSize, QM_LEFT, ETF_FORCECOL );
-	Point boxPos( m_scPos.x, m_scPos.y + m_scLabelHeight );
-	Size boxSize( m_scSize.w, m_scRowHeight );
-	if( m_background.IsValid() )
-		UI_DrawPic( boxPos, boxSize, uiColorWhite, m_background, QM_DRAWTRANS );
-	else
-		SourceUIDrawPanel( boxPos, boxSize, 225 );
-
-	Point textPos( boxPos.x + 10 * uiStatic.scaleX, boxPos.y );
-	Size textSize( boxSize.w - boxSize.h - 12 * uiStatic.scaleX, boxSize.h );
-	UI_DrawString( font, textPos, textSize, GetSelectedLabel(), uiColorWhite,
-		m_scChSize, QM_LEFT, ETF_FORCECOL );
-	const int arrowInset = Q_max( 7, (int)( 8 * uiStatic.scaleY ) );
-	UI_DrawPic( boxPos.x + boxSize.w - boxSize.h + arrowInset,
-		boxPos.y + arrowInset, boxSize.h - arrowInset * 2, boxSize.h - arrowInset * 2,
-		uiColorWhite, m_arrow, QM_DRAWTRANS );
-	if( this == m_pParent->ItemAtCursor() )
-		UI_DrawRectangleExt( boxPos, boxSize, uiColorWhite, Q_max( 1, (int)uiStatic.scaleY ) );
+	const bool focused = this == m_pParent->ItemAtCursor();
+	int vx, vw;
+	SourceUIDrawRow( font, m_scPos, m_scSize, szName, focused, ( iFlags & QMF_GRAYED ) != 0, m_scChSize, vx, vw );
+	// < VALUE >
+	const int tri = Q_max( 8, (int)( m_scSize.h * 0.34f ));
+	const unsigned int c = focused ? CRT_COL_WHITE : CRT_COL_DIM;
+	if( focused && m_count > 1 )
+	{
+		CrtTriangle( vx + tri / 2, m_scPos.y + m_scSize.h / 2, tri, CRT_TRI_LEFT, c, true );
+		CrtTriangle( vx + vw - tri / 2, m_scPos.y + m_scSize.h / 2, tri, CRT_TRI_RIGHT, c, true );
+	}
+	CrtString( font, Point( vx + tri * 2, m_scPos.y ), Size( vw - tri * 4, m_scSize.h ), GetSelectedLabel(),
+		c, m_scChSize, QM_CENTER );
 }
 
 void CSourceDropdown::DrawPopup()
 {
-	if( !m_open || m_count <= 0 )
-		return;
-
-	Point popupPos( m_scPos.x, m_scPos.y + m_scLabelHeight + m_scRowHeight );
-	Size popupSize( m_scSize.w, m_scRowHeight * m_count );
-	SourceUIDrawPanel( popupPos, popupSize, 245 );
-	const int hover = SelectionAtCursor();
-	for( int i = 0; i < m_count; ++i )
-	{
-		Point rowPos( popupPos.x, popupPos.y + i * m_scRowHeight );
-		Size rowSize( popupSize.w, m_scRowHeight );
-		if( i == hover || i == m_selection )
-			UI_FillRect( rowPos, rowSize, SourceUIColor( 255, 255, 255, i == hover ? 30 : 16 ) );
-		rowPos.x += 10 * uiStatic.scaleX;
-		rowSize.w -= 20 * uiStatic.scaleX;
-		UI_DrawString( font, rowPos, rowSize, m_labels[i], uiColorWhite,
-			m_scChSize, QM_LEFT, ETF_FORCECOL );
-	}
 }
 
 void CSourceDropdown::UpdateEditable()
@@ -655,15 +596,34 @@ void CSourceWindow::CenterWindow()
 	// the ordinary half-difference or they sit above the physical screen center.
 	SetRect( ( uiStatic.width - width ) / 2,
 		uiStatic.yOffset + ( 768 - height ) / 2, width, height );
-	m_close.SetRect( width - 42, 12, 28, 28 );
+	m_close.SetRect( width - 44, 6, 40, 40 );
+}
+
+void CSourceWindow::BeginRows( int x, int y, int w, int rowHeight )
+{
+	m_rowX = x;
+	m_rowY = y;
+	m_rowW = w;
+	m_rowH = rowHeight;
+}
+
+void CSourceWindow::Row( CMenuBaseItem &item )
+{
+	// one type size for every row, whatever the control's default
+	item.SetCharSize( QM_DEFAULTFONT );
+	item.SetRect( m_rowX, m_rowY, m_rowW, m_rowH );
+	m_rowY += m_rowH;
+}
+
+void CSourceWindow::Gap( int pixels )
+{
+	m_rowY += pixels;
 }
 
 void CSourceWindow::AddChrome()
 {
 	m_close.SetNameAndStatus( "", "" );
-	m_close.SetPicture( SOURCE_UI_CLOSE );
-	// Closing the window already emits SND_OUT from CMenuBaseWindow::Hide.
-	// Suppress the image button's generic release click to avoid doubling it.
+	// no picture: draws as a plain "X"
 	m_close.SetClickSoundEnabled( false );
 	m_close.onReleased = VoidCb( &CSourceWindow::CloseWindow );
 	AddItem( m_close );
@@ -685,24 +645,23 @@ void CSourceWindow::Draw()
 	// per-window sharp/blur layer selection so transitions cannot invert it.
 	EngFuncs::CvarSetValue( "_rt_menu_blur", 1.0f );
 #endif
-	UI_FillRect( 0, 0, ScreenWidth, ScreenHeight,
-		SourceUIColor( 0, 0, 0, 116 ) );
-	SourceUIDrawPanel( m_scPos, m_scSize, 225 );
-	UI_FillRect( m_scPos.x, m_scPos.y, m_scSize.w, Q_max( 2, (int)( 3 * uiStatic.scaleY ) ),
-		SourceUIColor( 130, 37, 32, 230 ) );
-	Point titlePos( m_scPos.x + 22 * uiStatic.scaleX, m_scPos.y + 12 * uiStatic.scaleY );
-	Size titleSize( m_scSize.w - 76 * uiStatic.scaleX, 34 * uiStatic.scaleY );
-	UI_DrawString( uiStatic.hBigFont, titlePos, titleSize, m_title, uiColorWhite,
-		uiLargeFontSize * uiStatic.scaleY, QM_LEFT, ETF_FORCECOL | ETF_SHADOW );
-	UI_FillRect( m_scPos.x + 20 * uiStatic.scaleX, m_scPos.y + 54 * uiStatic.scaleY,
-		m_scSize.w - 40 * uiStatic.scaleX, Q_max( 1, (int)uiStatic.scaleY ),
-		SourceUIColor( 255, 255, 255, 38 ) );
+	// a full TV setup page: black, title, thin rule, hints at the bottom
+	UI_FillRect( 0, 0, ScreenWidth, ScreenHeight, SourceUIColor( 0, 0, 0, 244 ) );
+	HFont titleFont = uiStatic.hMenuFont ? uiStatic.hMenuFont : uiStatic.hBigFont;
+	Point titlePos( m_scPos.x, m_scPos.y );
+	Size titleSize( m_scSize.w - 60 * uiStatic.scaleX, 46 * uiStatic.scaleY );
+	CrtString( titleFont, titlePos, titleSize, m_title, CRT_COL_WHITE, (int)( 44 * uiStatic.scaleY ), QM_LEFT );
+	CrtFillRect( m_scPos.x, m_scPos.y + 54 * uiStatic.scaleY, m_scSize.w, Q_max( 1, (int)( 2 * uiStatic.scaleY ) ),
+		SourceUIColor( 236, 234, 222, 140 ) );
+	CrtFillRect( m_scPos.x, m_scPos.y + m_scSize.h - 40 * uiStatic.scaleY, m_scSize.w, Q_max( 1, (int)( 2 * uiStatic.scaleY ) ),
+		SourceUIColor( 236, 234, 222, 70 ) );
+	CMenuBaseItem *focusedItem = ItemAtCursor();
+	const char *hint = focusedItem && focusedItem->szStatusText && focusedItem->szStatusText[0] ? focusedItem->szStatusText :
+		"UP/DOWN  SELECT     LEFT/RIGHT  ADJUST     ENTER  CONFIRM     ESC  BACK";
+	CrtString( uiStatic.hSmallFont, Point( m_scPos.x, m_scPos.y + m_scSize.h - 34 * uiStatic.scaleY ),
+		Size( m_scSize.w, 30 * uiStatic.scaleY ), hint,
+		CRT_COL_FAINT, (int)( uiSmallFontSize * uiStatic.scaleY ), QM_LEFT );
 	CMenuBaseWindow::Draw();
-	if( CSourceDropdown::OpenDropdown() &&
-		CSourceDropdown::OpenDropdown()->Parent() == this )
-	{
-		CSourceDropdown::OpenDropdown()->DrawPopup();
-	}
 }
 
 bool CSourceWindow::MouseMove( int x, int y )

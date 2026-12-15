@@ -21,6 +21,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 */
 #include "extdll_menu.h"
 #include "BaseMenu.h"
+#include "Crt.h"
 #include "GuideProgress.h"
 #include "PicButton.h"
 #include "keydefs.h"
@@ -56,16 +57,17 @@ const char	*uiSounds[] = {
 	"sound/UI/buttonclickrelease.wav",
 	"sound/UI/buttonrollover.wav",
 #else
-	"sound/ui/menu_click.wav",
-	"sound/ui/menu_click.wav",
-	"sound/ui/menu_click.wav",
-	"sound/ui/menu_hover.wav",
+	// the same set as the inventory (sound/ui)
+	"",                             // SND_IN: opening the pause menu is silent (Esc is not a choice)
+	"sound/ui/cancel_back.wav",     // SND_OUT: back / close
+	"sound/ui/select_confirm.wav",  // SND_LAUNCH: an entry is chosen
+	"sound/ui/cursor_tick.wav",     // SND_ROLLOVER: the mouse moves onto an entry
 #endif
-	"sound/ui/menu_checkbox_click.wav",
-	"sound/ui/menu_click.wav",
-	"sound/ui/menu_click.wav",
-	"sound/ui/menu_click.wav",
-	"sound/ui/menu_hover.wav",
+	"sound/ui/select_confirm.wav",  // SND_GLOW: an ON/OFF switch
+	"sound/ui/error_buzz.wav",      // SND_BUZZ: can't go further / not allowed
+	"sound/ui/cursor_tick.wav",     // SND_KEY: a value steps left / right
+	"sound/ui/cancel_back.wav",     // SND_REMOVEKEY: a key binding cleared
+	"sound/ui/cursor_tick.wav",     // SND_MOVE: the cursor moves
 	""
 };
 
@@ -625,6 +627,7 @@ UI_CloseMenu
 void UI_CloseMenu( void )
 {
 	EngFuncs::CvarSetValue( "_rt_menu_blur", 0.0f );
+	EngFuncs::CvarSetValue( "_rt_menu_fx", 0.0f );
 	uiStatic.menu.Clean();
 
 //	EngFuncs::KEY_ClearStates ();
@@ -718,6 +721,9 @@ void UI_UpdateMenu( float flTime )
 	}
 
 	uiStatic.menu.Update();
+
+	// the tube goes over every menu
+	CrtOverlay();
 }
 
 /*

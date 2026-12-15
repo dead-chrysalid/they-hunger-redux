@@ -18,6 +18,8 @@ GNU General Public License for more details.
 #include "Utils.h"
 #include "miniutl/utlbuffer.h"
 
+extern int g_iFontPixel; // FontManager.cpp: glyph pixel size for old-TV text
+
 CBaseFont::CBaseFont()
 	: m_iTall(), m_iWeight(), m_iFlags(),
 	m_iHeight(), m_iMaxCharWidth(), m_iAscent(),
@@ -222,7 +224,7 @@ void CBaseFont::UploadGlyphsForRanges(charRange_t *range, int rangeSize)
 		}
 	}
 
-	HIMAGE hImage = EngFuncs::PIC_Load( name, bmp.GetBitmap(), bmp.GetBitmapHdr()->fileSize, 0 );
+	HIMAGE hImage = EngFuncs::PIC_Load( name, bmp.GetBitmap(), bmp.GetBitmapHdr()->fileSize, g_iFontPixel > 1 ? PIC_NEAREST : 0 );
 	if( !hImage || !m_glyphs.Count() )
 	{
 		delete[] temp;

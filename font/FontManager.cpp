@@ -60,6 +60,8 @@ CFontManager::~CFontManager()
 #endif
 }
 
+int g_iFontPixel = 1;
+
 void CFontManager::VidInit( void )
 {
 	const char *menuFont = uiMenuFont[0] ? uiMenuFont : DEFAULT_MENUFONT;
@@ -72,6 +74,11 @@ void CFontManager::VidInit( void )
 	float scale = uiStatic.scaleY;
 	float menuScale = scale * ( uiFontSchemeLoaded ? 1.0f : uiMenuFontScale );
 	float consoleScale = scale * uiConsoleFontScale;
+
+	// Menu fonts are always built at full resolution. (Building them coarse for the
+	// old-TV look depended on hud_text_lines, which is not loaded yet at startup,
+	// so the menus changed size after any video mode change.)
+	g_iFontPixel = 1;
 
 	DeleteAllFonts();
 	uiStatic.hDefaultFont = CFontBuilder( mediumFont, uiMediumFontSize * menuScale, DEFAULT_WEIGHT )
