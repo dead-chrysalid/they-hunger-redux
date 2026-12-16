@@ -708,10 +708,10 @@ void CBarney::Killed( entvars_t *pevAttacker, int iGib )
 
 		GetAttachment( 0, vecGunPos, vecGunAngles );
 
-		CBasePlayerWeapon *pDroppedPistol = dynamic_cast<CBasePlayerWeapon *>(
-			DropItem( "weapon_colt1902", vecGunPos, vecGunAngles ) );
-		if( pDroppedPistol && FBitSet( pev->spawnflags, SF_MONSTER_ZOMBIECOP ) )
-			pDroppedPistol->m_iDefaultAmmo = 4;
+		// cops drop rounds, never the pistol itself: guns come from the map's
+		// progression. A zombie cop has a few loose ones left, a fallen ally a magazine.
+		DropItem( FBitSet( pev->spawnflags, SF_MONSTER_ZOMBIECOP ) ? "ammo_9mm_loose" : "ammo_9mm",
+			pev->origin + Vector( 0, 0, 8 ), Vector( 0, vecGunAngles.y, 0 ));
 	}
 
     if(parts) {

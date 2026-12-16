@@ -16,10 +16,19 @@
 #include "player.h"
 #include "gamerules.h"
 #include "game.h"
+#include "skill.h"
 #include "melee_impact_shared.h"
 #include "pm_shared.h"
 
 #include <string.h>
+#include <math.h>
+
+// Rounds in a pickup or a found gun: Normal as authored, Easy more (skill.cfg sk_ammo_pickup_scale).
+static int ArsenalScaledAmmo( int rounds )
+{
+	const float scale = gSkillData.ammoPickupScale > 0.0f ? gSkillData.ammoPickupScale : 1.0f;
+	return Q_max( 1, (int)ceilf( rounds * scale - 0.01f ));
+}
 
 namespace
 {
@@ -127,7 +136,7 @@ const ArsenalCharge g_FireaxeCharge =
 {
 	{ 2, 4 }, { 3, 5 },
 	{ 0.11f, 0.33f }, { 0.55f, 1.00f },
-	{ 26.0f, 42.0f }, { 0.0f, 200.0f },
+	{ 30.0f, 50.0f }, { 0.0f, 200.0f },
 	0.8f, 0.8f, 84.0f, { 70.0f, 30.0f }, 88.0f, { 2.0f, 4.0f }
 };
 
@@ -135,7 +144,7 @@ const ArsenalCharge g_PyramidaxeCharge =
 {
 	{ 2, 4 }, { 3, 5 },
 	{ 0.17f, 0.50f }, { 1.20f, 1.90f },
-	{ 85.0f, 140.0f }, { 120.0f, 260.0f },
+	{ 90.0f, 150.0f }, { 120.0f, 260.0f },
 	1.2f, 1.0f, 96.0f, { 90.0f, 40.0f }, 68.0f, { 4.0f, 8.0f }
 };
 
@@ -176,14 +185,14 @@ const ArsenalWeaponDef g_Arsenal[] =
 		{ 0, { 3 }, 1, -1, -1, NO_EXTRA, 1, 5, 5, NO_SPRINT }, DURATIONS( g_PyramidaxeDurations ), NULL, 0, &g_PyramidaxeCharge },
 
 	// 9mm pistol: Colt 1902. Damage, spread and recoil tune as the former beretta slot.
-	{ "weapon_colt1902", WEAPON_COLT1902, 1, 0, ARSENAL_SEMI, "9MM", 150, 8, 8, 15,
+	{ "weapon_colt1902", WEAPON_COLT1902, 1, 0, ARSENAL_SEMI, "9MM", 150, 10, 10, 15,
 		&skilldata_t::plrDmgBeretta, 0.20f, 1, BULLET_PLAYER_9MM, 0.0f,
 		"models/weapons/view/v_colt1902.mdl", "models/weapons/world/w_colt1902.mdl", "models/weapons/player/p_9mmhandgun.mdl",
 		"onehanded", "weapons/p228-1.wav", "weapons/dryfire_pistol.wav",
 		{ 0, { 1, 2, 3 }, 3, 4, 5, NO_EXTRA, 6, NO_MELEE, NO_SPRINT }, DURATIONS( g_Colt1902Durations ), NULL, 70 },
 
 	// Chapter 3 upgrade over the Colt, same 9mm ammo (unsuppressed sequences of the model).
-	{ "weapon_luger", WEAPON_LUGER, 1, 1, ARSENAL_SEMI, "9MM", 150, 8, 8, 16,
+	{ "weapon_luger", WEAPON_LUGER, 1, 1, ARSENAL_SEMI, "9MM", 150, 12, 12, 16,
 		&skilldata_t::plrDmgFiveseven, 0.17f, 1, BULLET_PLAYER_9MM, 0.0f,
 		"models/weapons/view/v_luger.mdl", "models/weapons/world/w_luger.mdl", "models/weapons/player/p_9mmhandgun.mdl",
 		"onehanded", "weapons/usp_unsil-1.wav", "weapons/dryfire_pistol.wav",
@@ -197,21 +206,21 @@ const ArsenalWeaponDef g_Arsenal[] =
 		"python", "weapons/fiveseven-1.wav", "weapons/dryfire_pistol.wav",
 		{ 0, { 1, 2 }, 2, 3, 4, NO_EXTRA, 5, NO_MELEE, NO_SPRINT }, DURATIONS( g_WebleyDurations ), NULL, 70 },
 
-	{ "weapon_tommy", WEAPON_TOMMY, 2, 0, ARSENAL_AUTO, ".45 ACP", 200, 50, 50, 20,
+	{ "weapon_tommy", WEAPON_TOMMY, 2, 0, ARSENAL_AUTO, ".45 ACP", 200, 50, 30, 20,
 		&skilldata_t::plrDmgM4A1, 0.086f, 1, BULLET_PLAYER_MP5, 0.0f,
 		"models/weapons/view/v_tommy.mdl", "models/weapons/world/w_tommy.mdl", "models/weapons/player/p_9mmar.mdl",
 		"mp5", "weapons/ump45-1.wav", "weapons/dryfire_rifle.wav",
 		{ 0, { 3, 4, 5 }, 3, -1, 1, NO_EXTRA, 2, NO_MELEE, NO_SPRINT }, DURATIONS( g_TommyDurations ), NULL, 65 },
 
 	// Pump shotgun: the fire sequences include the pump.
-	{ "weapon_winchester", WEAPON_WINCHESTER, 2, 1, ARSENAL_PUMP, "12GA BUCKSHOT", 48, 6, 6, 15,
+	{ "weapon_winchester", WEAPON_WINCHESTER, 2, 1, ARSENAL_PUMP, "12GA BUCKSHOT", 48, 7, 5, 15,
 		&skilldata_t::plrDmgMossberg, 0.95f, 8, BULLET_PLAYER_BUCKSHOT, 0.0f,
 		"models/weapons/view/v_winchester.mdl", "models/weapons/world/w_winchester.mdl", "models/weapons/player/p_shotgun.mdl",
 		"shotgun", "weapons/m3-1.wav", "weapons/dryfire_rifle.wav",
 		{ 0, { 1, 2 }, 2, -1, -1, 5, 3, 4, 6, NO_MELEE, NO_SPRINT }, DURATIONS( g_WinchesterDurations ), NULL, 70 },
 
 	// Sniper: semi-automatic Gewehr 43 (K43), iron sights only.
-	{ "weapon_k43", WEAPON_K43, 2, 2, ARSENAL_SEMI, "7.92 MAUSER", 50, 10, 10, 22,
+	{ "weapon_k43", WEAPON_K43, 2, 2, ARSENAL_SEMI, "7.92 MAUSER", 50, 10, 5, 22,
 		&skilldata_t::plrDmgAWP, 0.35f, 1, BULLET_PLAYER_357, 0.0f,
 		"models/weapons/view/v_k43.mdl", "models/weapons/world/w_k43.mdl", "models/weapons/player/p_sniper.mdl",
 		"mp5", "weapons/sg550-1.wav", "weapons/dryfire_rifle.wav",
@@ -406,7 +415,8 @@ void CArsenalWeapon::Spawn( void )
 	m_iChargeSwing = 0;
 	Precache();
 	SET_MODEL( ENT( pev ), def->worldModel );
-	m_iDefaultAmmo = def->defaultAmmo;
+	// a found gun carries a partial load; Easy scales it like ammo pickups
+	m_iDefaultAmmo = def->defaultAmmo > 0 ? ArsenalScaledAmmo( def->defaultAmmo ) : 0;
 	if( def->clip == WEAPON_NOCLIP )
 		m_iClip = WEAPON_NOCLIP;
 	FallInit();
@@ -1058,13 +1068,15 @@ struct ArsenalAmmoDef
 
 const ArsenalAmmoDef g_ArsenalAmmo[] =
 {
-	{ "ammo_9mm", "9MM", 16, 150, "models/weapons/ammo/w_9mm_mag.mdl" },
-	{ "ammo_9mm_box", "9MM", 32, 150, "models/weapons/ammo/w_9mm_box.mdl" },
-	{ "ammo_455", ".455 WEBLEY", 6, 36, "models/weapons/ammo/w_357ammobox.mdl" },
-	{ "ammo_45acp", ".45 ACP", 25, 200, "models/weapons/ammo/w_45acp_mag.mdl" },
-	{ "ammo_12ga", "12GA BUCKSHOT", 6, 48, "models/weapons/ammo/w_12ga_shells.mdl" },
+	// rounds on Normal; Easy multiplies by sk_ammo_pickup_scale
+	{ "ammo_9mm", "9MM", 10, 150, "models/weapons/ammo/w_9mm_mag.mdl" },
+	{ "ammo_9mm_loose", "9MM", 5, 150, "models/weapons/ammo/w_9mm_mag.mdl" }, // zombie cop drop
+	{ "ammo_9mm_box", "9MM", 20, 150, "models/weapons/ammo/w_9mm_box.mdl" },
+	{ "ammo_455", ".455 WEBLEY", 4, 36, "models/weapons/ammo/w_357ammobox.mdl" },
+	{ "ammo_45acp", ".45 ACP", 20, 200, "models/weapons/ammo/w_45acp_mag.mdl" },
+	{ "ammo_12ga", "12GA BUCKSHOT", 5, 48, "models/weapons/ammo/w_12ga_shells.mdl" },
 	{ "ammo_792mm", "7.92 MAUSER", 5, 50, "models/weapons/ammo/w_792_mag.mdl" },
-	{ "ammo_fuel", "FUEL", 20, 100, "models/weapons/ammo/w_gas.mdl" }
+	{ "ammo_fuel", "FUEL", 25, 100, "models/weapons/ammo/w_gas.mdl" }
 };
 
 const ArsenalAlias g_ArsenalAmmoAliases[] =
@@ -1136,7 +1148,7 @@ public:
 	BOOL AddAmmo( CBaseEntity *other )
 	{
 		const ArsenalAmmoDef *def = FindArsenalAmmo( STRING( pev->classname ));
-		if( !def || other->GiveAmmo( def->give, (char *)def->ammo, def->maximum ) == -1 )
+		if( !def || other->GiveAmmo( ArsenalScaledAmmo( def->give ), (char *)def->ammo, def->maximum ) == -1 )
 			return FALSE;
 		EMIT_SOUND( ENT( pev ), CHAN_ITEM, "items/9mmclip1.wav", 1.0f, ATTN_NORM );
 		return TRUE;
@@ -1145,6 +1157,7 @@ public:
 
 LINK_ENTITY_TO_CLASS( ammo_9mm, CArsenalAmmo )
 LINK_ENTITY_TO_CLASS( ammo_9mm_box, CArsenalAmmo )
+LINK_ENTITY_TO_CLASS( ammo_9mm_loose, CArsenalAmmo )
 LINK_ENTITY_TO_CLASS( ammo_455, CArsenalAmmo )
 LINK_ENTITY_TO_CLASS( ammo_45acp, CArsenalAmmo )
 LINK_ENTITY_TO_CLASS( ammo_12ga, CArsenalAmmo )

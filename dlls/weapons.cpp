@@ -812,6 +812,7 @@ void W_Precache( void )
 	// Canonical ammo pickups for the shared pools.
 	UTIL_PrecacheOther( "ammo_9mm" );
 	UTIL_PrecacheOther( "ammo_9mm_box" );
+	UTIL_PrecacheOther( "ammo_9mm_loose" );
 	UTIL_PrecacheOther( "ammo_455" );
 	UTIL_PrecacheOther( "ammo_45acp" );
 	UTIL_PrecacheOther( "ammo_12ga" );
@@ -1813,6 +1814,8 @@ void CBasePlayerAmmo::DefaultTouch( CBaseEntity *pOther )
 				? PICKUP_FX_CONSUMABLE
 				: PICKUP_FX_AMMO;
 		SendPickupFx( pPlayer, category );
+		// map scripts hang ambushes on pickups ("target"), medkits and ammo included
+		SUB_UseTargets( pOther, USE_TOGGLE, 0 );
 		if( g_pGameRules->AmmoShouldRespawn( this ) == GR_AMMO_RESPAWN_YES )
 		{
 			Respawn();

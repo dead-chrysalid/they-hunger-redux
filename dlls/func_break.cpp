@@ -22,6 +22,7 @@
 #include "extdll.h"
 #include "util.h"
 #include "cbase.h"
+#include "pickup_layout.h"
 #include "saverestore.h"
 #include "func_break.h"
 #include "decals.h"
@@ -156,6 +157,10 @@ IMPLEMENT_SAVERESTORE( CBreakable, CBaseDelay )
 
 void CBreakable::Spawn( void )
 {
+	// crate contents follow the map's pickup layout when it has one
+	string_t layoutObject;
+	if( pev->model && PickupLayout_CrateObject( STRING( pev->model ), &layoutObject ))
+		m_iszSpawnObject = layoutObject;
 	Precache();
 
 	if( FBitSet( pev->spawnflags, SF_BREAK_TRIGGER_ONLY ) )

@@ -132,6 +132,7 @@ set (SVDLL_SOURCES
 	squadmonster.cpp
 	squeakgrenade.cpp
 	tnt.cpp
+	pickup_layout.cpp
 	subs.cpp
 	talkmonster.cpp
 	teamplay_gamerules.cpp

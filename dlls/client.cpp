@@ -26,6 +26,7 @@
 #include "extdll.h"
 #include "util.h"
 #include "cbase.h"
+#include "pickup_layout.h"
 #include "saverestore.h"
 #include "player.h"
 #include "spectator.h"
@@ -893,6 +894,7 @@ void ServerActivate( edict_t *pEdictList, int edictCount, int clientMax )
 
 	// Every call to ServerActivate should be matched by a call to ServerDeactivate
 	g_serveractive = 1;
+	PickupLayout_EndMap();
 	WeaponSpreadResetAllRuntimeState();
 
 	// Clients have not been initialized yet
@@ -977,6 +979,7 @@ void ParmsChangeLevel( void )
 //
 void StartFrame( void )
 {
+	PickupLayout_Frame();
 	//ALERT( at_console, "SV_Physics( %g, frametime %g )\n", gpGlobals->time, gpGlobals->frametime );
 	struct EditorPlayerState
 	{

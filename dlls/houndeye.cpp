@@ -203,6 +203,9 @@ BOOL CHoundeye::CheckRangeAttack1( float flDot, float flDist )
 	else
 		flRadius = HOUNDEYE_MAX_ATTACK_RADIUS;
 
+	if( FBitSet( pev->spawnflags, SF_SQUADMONSTER_NOZAP ))
+		return flDist <= 76.0f && flDot >= 0.5f; // close enough to bite
+
 	if( flDist <= ( flRadius * 0.5f ) && flDot >= 0.3f )
 	{
 		return TRUE;
@@ -272,6 +275,9 @@ void CHoundeye::SetActivity( Activity NewActivity )
 	else
 	{
 		CSquadMonster::SetActivity( NewActivity );
+		// zombie dogs run down the player: faster than any zombie
+		if( NewActivity == ACT_RUN && FBitSet( pev->spawnflags, SF_SQUADMONSTER_NOZAP ))
+			m_flGroundSpeed *= 1.3f;
 	}
 }
 
@@ -455,7 +461,8 @@ void CHoundeye::WarmUpSound( void )
 	{
 		Vector vecMouthPos, vecMouthAng;
 		CBaseEntity *pHurt = 0;
-		pHurt = CheckTraceHullAttack( 80, gSkillData.houndeyeDmgBlast * 0.4f, DMG_SLASH );
+		// They Hunger dogs bite (every map sets NOZAP): a real bite, skill.cfg sk_th_hound_dmg_bite
+		pHurt = CheckTraceHullAttack( 90, gSkillData.houndDmgBite > 0.0f ? gSkillData.houndDmgBite : 15.0f, DMG_SLASH );
 
 		if( pHurt )
 		{
@@ -1368,7 +1375,19 @@ Schedule_t *CHoundeye::GetSchedule( void )
 				return CBaseMonster::GetSchedule();
 			}
 
-			if( HasConditions( bits_COND_LIGHT_DAMAGE | bits_COND_HEAVY_DAMAGE ) )
+			// biting dogs press the attack; only a heavy hit sometimes makes one hop back
+			if( FBitSet( pev->spawnflags, SF_SQUADMONSTER_NOZAP ) && HasConditions( bits_COND_LIGHT_DAMAGE | bits_COND_HEAVY_DAMAGE ))
+			{
+				if( HasConditions( bits_COND_HEAVY_DAMAGE ) && RANDOM_FLOAT( 0.0f, 1.0f ) <= 0.2f )
+				{
+					TraceResult tr;
+					UTIL_MakeVectors( pev->angles );
+					UTIL_TraceHull( pev->origin, pev->origin + gpGlobals->v_forward * -128, dont_ignore_monsters, head_hull, ENT( pev ), &tr );
+					if( tr.flFraction == 1.0f )
+						return GetScheduleOfType( SCHED_HOUND_HOP_RETREAT );
+				}
+			}
+			else if( HasConditions( bits_COND_LIGHT_DAMAGE | bits_COND_HEAVY_DAMAGE ) )
 			{
 				if( RANDOM_FLOAT( 0.0f, 1.0f ) <= 0.4f )
 				{
@@ -1388,7 +1407,8 @@ Schedule_t *CHoundeye::GetSchedule( void )
 
 			if( HasConditions( bits_COND_CAN_RANGE_ATTACK1 ) )
 			{
-				if( OccupySlot( bits_SLOTS_HOUND_ATTACK ) )
+				// biting dogs all attack at once; the sonic pack takes turns
+				if( FBitSet( pev->spawnflags, SF_SQUADMONSTER_NOZAP ) || OccupySlot( bits_SLOTS_HOUND_ATTACK ) )
 				{
 					return GetScheduleOfType( SCHED_RANGE_ATTACK1 );
 				}

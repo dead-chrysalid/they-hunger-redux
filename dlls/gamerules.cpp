@@ -121,9 +121,10 @@ void CGameRules::RefreshSkillData ( void )
 	{
 		iSkill = 1;
 	}
-	else if( iSkill > 3 )
+	else if( iSkill > 2 )
 	{
-		iSkill = 3; 
+		// two difficulties: Easy and Normal; old Hard saves play as Normal
+		iSkill = 2;
 	}
 
 	gSkillData.iSkillLevel = iSkill;
@@ -310,6 +311,12 @@ void CGameRules::RefreshSkillData ( void )
 	gSkillData.monStomach = GetSkillCvar( "sk_th_hitgroup_stomach" );
 	gSkillData.monLeg = GetSkillCvar( "sk_th_hitgroup_leg" );
 	gSkillData.monArm = GetSkillCvar( "sk_th_hitgroup_arm" );
+
+	gSkillData.ammoPickupScale = GetSkillCvar( "sk_ammo_pickup_scale" );
+	gSkillData.medkitHeal = GetSkillCvar( "sk_medkit_heal" );
+	gSkillData.zorkHeartExpose = GetSkillCvar( "sk_th_zork_heart_expose" );
+	gSkillData.zorkHeartMult = GetSkillCvar( "sk_th_zork_heart_mult" );
+	gSkillData.houndDmgBite = GetSkillCvar( "sk_th_hound_dmg_bite" );
 
 	// player damage adj
 	gSkillData.plrHead = GetSkillCvar( "sk_player_head" );

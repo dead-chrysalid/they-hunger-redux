@@ -209,7 +209,8 @@ void CAGrunt::TraceAttack( entvars_t *pevAttacker, float flDamage, Vector vecDir
 
 	m_fHeartDamagePending = TRUE;
 	m_LastHitGroup = HITGROUP_HEAD;
-	flDamage *= sv_zork_heart_damage_scale.value > 0.0f ? sv_zork_heart_damage_scale.value : 0.0f;
+	// the exposed heart is a bonus, not the only way to kill a Zork (skill.cfg sk_th_zork_heart_mult)
+	flDamage *= gSkillData.zorkHeartMult > 0.0f ? gSkillData.zorkHeartMult : 1.0f;
 	SpawnBlood( ptr->vecEndPos, BloodColor(), flDamage );
 	TraceBleed( flDamage, vecDir, ptr, bitsDamageType );
 	AddMultiDamage( pevAttacker, this, flDamage, bitsDamageType );
@@ -217,7 +218,8 @@ void CAGrunt::TraceAttack( entvars_t *pevAttacker, float flDamage, Vector vecDir
 
 int CAGrunt::TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, float flDamage, int bitsDamageType )
 {
-	float flHurtFraction = sv_zork_heart_expose_fraction.value;
+	// the heart shows at half health (skill.cfg sk_th_zork_heart_expose)
+	float flHurtFraction = gSkillData.zorkHeartExpose > 0.0f ? gSkillData.zorkHeartExpose : 0.5f;
 	if( flHurtFraction < 0.05f )
 		flHurtFraction = 0.05f;
 	else if( flHurtFraction > 0.95f )

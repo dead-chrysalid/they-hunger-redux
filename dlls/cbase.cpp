@@ -22,6 +22,7 @@
 #include	"gamerules.h"
 #include	"game.h"
 #include	"guide_progress.h"
+#include	"pickup_layout.h"
 
 bool g_fIsXash3D = false;
 
@@ -146,6 +147,10 @@ int DispatchSpawn( edict_t *pent )
 		// Initialize these or entities who don't link to the world won't have anything in here
 		pEntity->pev->absmin = pEntity->pev->origin - Vector( 1.0f, 1.0f, 1.0f );
 		pEntity->pev->absmax = pEntity->pev->origin + Vector( 1.0f, 1.0f, 1.0f );
+
+		// the map's pickups/<map>.txt replaces the pickups compiled into the BSP
+		if( PickupLayout_ReplacesMapEntity( pEntity ))
+			return -1;
 
 		pEntity->Spawn();
 

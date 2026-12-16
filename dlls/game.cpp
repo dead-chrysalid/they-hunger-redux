@@ -16,6 +16,7 @@
 #include "eiface.h"
 #include "util.h"
 #include "game.h"
+#include "pickup_layout.h"
 #include "vcs_info.h"
 
 static cvar_t build_commit = { "sv_game_build_commit", g_VCSInfo_Commit };
@@ -54,8 +55,6 @@ cvar_t sv_kill_push_max = { "sv_kill_push_max", "520", FCVAR_SERVER | FCVAR_ARCH
 cvar_t sv_kill_push_damage = { "sv_kill_push_damage", "4", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_ragdoll_death_speed = { "sv_ragdoll_death_speed", "105", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_ragdoll_death_lift = { "sv_ragdoll_death_lift", "20", FCVAR_SERVER | FCVAR_ARCHIVE };
-cvar_t sv_zork_heart_expose_fraction = { "sv_zork_heart_expose_fraction", "0.90", FCVAR_SERVER | FCVAR_ARCHIVE };
-cvar_t sv_zork_heart_damage_scale = { "sv_zork_heart_damage_scale", "10", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_zork_heart_hit_radius = { "sv_zork_heart_hit_radius", "5", FCVAR_SERVER | FCVAR_ARCHIVE };
 static cvar_t sv_physical_bullets_storage = { "sv_physical_bullets", "0", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t *sv_physical_bullets = &sv_physical_bullets_storage;
@@ -161,6 +160,18 @@ cvar_t sk_th_cyberfranklin_health3 = { "sk_th_cyberfranklin_health3", "2200" };
 cvar_t sk_th_chester_rockwood_health1 = { "sk_th_chester_rockwood_health1", "2600" };
 cvar_t sk_th_chester_rockwood_health2 = { "sk_th_chester_rockwood_health2", "3000" };
 cvar_t sk_th_chester_rockwood_health3 = { "sk_th_chester_rockwood_health3", "3500" };
+cvar_t sk_ammo_pickup_scale1 = { "sk_ammo_pickup_scale1", "1.5" };
+cvar_t sk_ammo_pickup_scale2 = { "sk_ammo_pickup_scale2", "1" };
+cvar_t sk_ammo_pickup_scale3 = { "sk_ammo_pickup_scale3", "1" };
+cvar_t sk_medkit_heal1 = { "sk_medkit_heal1", "70" };
+cvar_t sk_medkit_heal2 = { "sk_medkit_heal2", "45" };
+cvar_t sk_medkit_heal3 = { "sk_medkit_heal3", "45" };
+cvar_t sk_th_zork_heart_expose1 = { "sk_th_zork_heart_expose1", "0.5" };
+cvar_t sk_th_zork_heart_expose2 = { "sk_th_zork_heart_expose2", "0.5" };
+cvar_t sk_th_zork_heart_expose3 = { "sk_th_zork_heart_expose3", "0.5" };
+cvar_t sk_th_zork_heart_mult1 = { "sk_th_zork_heart_mult1", "3" };
+cvar_t sk_th_zork_heart_mult2 = { "sk_th_zork_heart_mult2", "3" };
+cvar_t sk_th_zork_heart_mult3 = { "sk_th_zork_heart_mult3", "3" };
 cvar_t sk_th_zombie_fresh_health1 = { "sk_th_zombie_fresh_health1", "68" };
 cvar_t sk_th_zombie_fresh_health2 = { "sk_th_zombie_fresh_health2", "85" };
 cvar_t sk_th_zombie_fresh_health3 = { "sk_th_zombie_fresh_health3", "105" };
@@ -619,6 +630,7 @@ void GameDLLInit( void )
 {
 	TreeColliders_Init();
 	g_engfuncs.pfnAddServerCommand("ragdoll_checksettings", Ragdoll_QueueSettingsCheck);
+	PickupLayout_RegisterCommands();
 	g_psv_gravity = CVAR_GET_POINTER( "sv_gravity" );
 	g_psv_aim = CVAR_GET_POINTER( "sv_aim" );
 	g_psv_allow_autoaim = CVAR_GET_POINTER( "sv_allow_autoaim" );
@@ -665,8 +677,6 @@ void GameDLLInit( void )
 	CVAR_REGISTER( &killfx_human_head_gibs );
 	if( cvar_t *existing = CVAR_GET_POINTER(sv_dismemberment_storage.name) ) sv_dismemberment=existing;
 	else CVAR_REGISTER(&sv_dismemberment_storage);
-	CVAR_REGISTER( &sv_zork_heart_expose_fraction );
-	CVAR_REGISTER( &sv_zork_heart_damage_scale );
 	CVAR_REGISTER( &sv_zork_heart_hit_radius );
 	if( cvar_t *existing = CVAR_GET_POINTER( sv_physical_bullets_storage.name ))
 		sv_physical_bullets = existing;
@@ -770,6 +780,18 @@ void GameDLLInit( void )
 	CVAR_REGISTER( &sk_th_chester_rockwood_health1 );
 	CVAR_REGISTER( &sk_th_chester_rockwood_health2 );
 	CVAR_REGISTER( &sk_th_chester_rockwood_health3 );
+	CVAR_REGISTER( &sk_ammo_pickup_scale1 );
+	CVAR_REGISTER( &sk_ammo_pickup_scale2 );
+	CVAR_REGISTER( &sk_ammo_pickup_scale3 );
+	CVAR_REGISTER( &sk_medkit_heal1 );
+	CVAR_REGISTER( &sk_medkit_heal2 );
+	CVAR_REGISTER( &sk_medkit_heal3 );
+	CVAR_REGISTER( &sk_th_zork_heart_expose1 );
+	CVAR_REGISTER( &sk_th_zork_heart_expose2 );
+	CVAR_REGISTER( &sk_th_zork_heart_expose3 );
+	CVAR_REGISTER( &sk_th_zork_heart_mult1 );
+	CVAR_REGISTER( &sk_th_zork_heart_mult2 );
+	CVAR_REGISTER( &sk_th_zork_heart_mult3 );
 	CVAR_REGISTER( &sk_th_zombie_fresh_health1 );
 	CVAR_REGISTER( &sk_th_zombie_fresh_health2 );
 	CVAR_REGISTER( &sk_th_zombie_fresh_health3 );

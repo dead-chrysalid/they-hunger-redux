@@ -23,6 +23,7 @@
 #include "extdll.h"
 #include "util.h"
 #include "cbase.h"
+#include "pickup_layout.h"
 #include "nodes.h"
 #include "soundent.h"
 #include "client.h"
@@ -454,6 +455,8 @@ void CWorld::Spawn( void )
 {
 	g_fGameOver = FALSE;
 	Precache();
+	// a fresh load (never a restore): place this map's pickups
+	PickupLayout_BeginMap();
 }
 
 void CWorld::Precache( void )

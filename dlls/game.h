@@ -37,8 +37,6 @@ extern cvar_t corpsephysics;
 extern cvar_t *sv_ragdolls;
 extern cvar_t sv_ignore_monster_fade_corpse;
 extern cvar_t killfx_human_head_gibs;
-extern cvar_t sv_zork_heart_expose_fraction;
-extern cvar_t sv_zork_heart_damage_scale;
 extern cvar_t sv_zork_heart_hit_radius;
 extern cvar_t *sv_physical_bullets;
 extern cvar_t sv_bullet_speed;

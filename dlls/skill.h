@@ -148,6 +148,13 @@ struct skilldata_t
 	float monLeg;
 	float monArm;
 
+	// They Hunger Redux balance (skill.cfg; Easy = 1, Normal = 2, 3 plays as Normal)
+	float ammoPickupScale;	// ammo pickups and the rounds a found weapon carries
+	float medkitHeal;
+	float zorkHeartExpose;	// fraction of health left when the heart shows
+	float zorkHeartMult;	// damage multiplier on the exposed heart
+	float houndDmgBite;
+
 	// player damage adj
 	float plrHead;
 	float plrChest;

@@ -1558,16 +1558,11 @@ void CBaseMonster::TraceAttack( entvars_t *pevAttacker, float flDamage, Vector v
     }
 	if( pev->takedamage )
 	{
-		CBasePlayer *attackingPlayer = NULL;
-		CBasePlayerWeapon *attackingWeapon = NULL;
-		if( pevAttacker && ( pevAttacker->flags & FL_CLIENT ) )
-		{
-			attackingPlayer = (CBasePlayer *)CBaseEntity::Instance( ENT( pevAttacker ) );
-			if( attackingPlayer && attackingPlayer->m_pActiveItem )
-				attackingWeapon = (CBasePlayerWeapon *)attackingPlayer->m_pActiveItem;
-		}
+		const BOOL attackingPlayer = pevAttacker && ( pevAttacker->flags & FL_CLIENT );
 		int hitGroup = ptr->iHitgroup;
-		if( attackingWeapon && hitGroup == HITGROUP_HEAD && attackingWeapon->m_iId == WEAPON_UMBRELLA )
+		// melee (umbrella, axes, chainsaw) gets no headshot bonus: only bullets do
+		if( attackingPlayer && hitGroup == HITGROUP_HEAD &&
+			( bitsDamageType & ( DMG_CLUB | DMG_SLASH )) && !( bitsDamageType & DMG_BULLET ))
 			hitGroup = HITGROUP_GENERIC;
 		m_LastHitGroup = hitGroup;
 
