@@ -25,7 +25,10 @@ $Maps = @($Maps | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
 
 $lines = [Collections.Generic.List[string]]::new()
 foreach ($l in 'sv_cheats 1', 'rt_vsync 0', 'fps_max 1000', 'rt_hybrid 1', 'rt_hybrid_indirect 2',
-                'rt_lightmap_bake 0', "rt_lightmap_samples $Samples", 'hud_draw 0') { $lines.Add($l) }
+                'rt_lightmap_bake 0', "rt_lightmap_samples $Samples", 'hud_draw 0',
+                # every brush entity in the scene, not only those the player sees: otherwise bake
+                # rays leak through missing walls and roofs and pick up sky light
+                'sv_novis 1') { $lines.Add($l) }
 foreach ($m in $Maps) {
     $lines.Add("map $m")
     $lines.Add("@waitmap $m")
@@ -37,6 +40,7 @@ foreach ($m in $Maps) {
     $lines.Add('rt_lightmap_bake 0')
     $lines.Add('@wait 5')
 }
+$lines.Add('sv_novis 0')
 $lines.Add('quit')
 
 $script = Join-Path $Runtime 'HungerRedux\bake_script.txt'

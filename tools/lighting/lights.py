@@ -36,6 +36,14 @@ INVISIBLE = {'aaatrigger', 'clip', 'null', 'origin', 'sky', 'hint', 'skip', 'bev
 FIXTURE_NAME = 'Fixture '
 
 
+GENERATED_IDS: set = set()  # ids this tool placed (tools/lighting/state.json), filled in main()
+
+
+def is_fixture_light(l: dict) -> bool:
+    # by id: F10 renames lights on save, the id survives
+    return l.get('rt_editor_id') in GENERATED_IDS
+
+
 # ---------------------------------------------------------------- BSP
 
 @dataclass
@@ -98,6 +106,11 @@ class Bsp:
             first, num = struct.unpack_from('<ii', models, m * 64 + 56)
             for f in range(first, first + num):
                 face_model[f] = m
+        self.planes = planes
+        self.nodes = [struct.unpack_from('<ihh', lump(5), i * 24) for i in range(len(lump(5)) // 24)]
+        self.leaf_contents = [struct.unpack_from('<i', lump(10), i * 28)[0] for i in range(len(lump(10)) // 28)]
+        self.plane_d = np.frombuffer(lump(1), dtype=np.dtype([('n', '<f4', 3), ('d', '<f4'), ('t', '<i4')]))['d'].astype(np.float64)
+        self.head = struct.unpack_from('<i', models, 36)[0]
         self.faces: list[Face] = []
         for i in range(len(faces) // 20):
             pl, side, fe, ne, ti = struct.unpack_from('<HHiHH', faces, i * 20)
@@ -119,6 +132,19 @@ class Bsp:
             if m.startswith('*'):
                 self.model_class[int(m[1:])] = e.get('classname', '')
                 self.model_entity[int(m[1:])] = e
+
+    def solid(self, p) -> bool:
+        """Is the point inside world solid (hull 0 of the world model)?"""
+        n = self.head
+        while n >= 0:
+            pl, c0, c1 = self.nodes[n]
+            n = c0 if np.dot(self.planes[pl], p) - self.plane_d[pl] >= 0 else c1
+        return self.leaf_contents[-n - 1] == -2
+
+    def clear_path(self, a, b, step: float = 2.0) -> bool:
+        a, b = np.asarray(a, float), np.asarray(b, float)
+        n = max(int(np.linalg.norm(b - a) / step), 1)
+        return not any(self.solid(a + (b - a) * (i / n)) for i in range(n + 1))
 
     def texture_pixels(self, name: str, wads: list[Path]):
         """RGB texels of a texture, from the BSP or the WADs (None if unknown)."""
@@ -479,7 +505,7 @@ class MapContext:
         d, f = self.visible.nearest(p, FILL_DISTANCE)
         if amb in (None, 0) and f is None:
             return 'fill', None
-        if l['name'].startswith(FIXTURE_NAME):
+        if is_fixture_light(l):
             return 'fixture', None
         dn, fn = self.allfaces.nearest(p, NEAR_FIXTURE, skip=lambda f: not table.is_fixture(f.tex))
         if fn is not None:
@@ -570,6 +596,11 @@ def cmd_normalize(args, table):
 
 
 def cmd_fixtures(args, table):
+    """One light per fixture. A fixture that one of your lights sits on keeps that light: its colour,
+    intensity, style, radius and volumetric flag stay; only its position moves onto the fixture, and
+    only if the way there is clear of world solid (otherwise it stays where you put it). Your spot
+    lights are never touched. Fixtures nobody lit get the class default if the class says so
+    ('lightUnlit' in fixtures.json)."""
     st = load_state(args)
     wads = sorted(Path(args.wads).glob('*.wad')) + sorted(Path(args.valve_wads).glob('*.wad'))
     report = []
@@ -579,64 +610,92 @@ def cmd_fixtures(args, table):
         if not ctx.scene.editor_owned:
             print(f'{m}: skipped, its lights are not editor-owned (open it in F10 and save once)')
             continue
-        fixtures = cluster_fixtures(ctx.bsp, table)
-        prev = {l['rt_editor_id']: l for l in ctx.scene.lights if l['name'].startswith(FIXTURE_NAME)}
+        bsp = ctx.bsp
+        fixtures = cluster_fixtures(bsp, table)
+        prev = {l['rt_editor_id']: l for l in ctx.scene.lights if is_fixture_light(l)}
         made = st['fixtures'].get(m, {})
-        keep, removed, styles = [], [], {}
+        keep, authored = [], {}
         for l in ctx.scene.lights:
-            if l['name'].startswith(FIXTURE_NAME):
+            if is_fixture_light(l):
                 continue
             k, tex = ctx.kind(l, table)
-            p = np.array(l.get('position', [0, 0, 0]), dtype=float)
             hit = None
-            if k in ('lamp',) or (k == 'other' and l['type'] != 'directional'):
+            if k == 'lamp' and l['type'] == 'point':
+                p = np.array(l['position'], dtype=float)
                 for fx in fixtures:
                     if np.all(p >= fx.bmin - args.match) and np.all(p <= fx.bmax + args.match):
                         hit = fx
                         break
-            if hit is not None and k == 'lamp':
-                removed.append(l)
-                # the fixture takes the light style of the strongest light it replaces
-                if l['intensity'] > styles.get(id(hit), (-1, 0))[0]:
-                    styles[id(hit)] = (l['intensity'], l.get('lightstyle', 0))
-                report.append((m, l['name'], 'removed', hit.tex, round(l['intensity']), '', 'on a fixture'))
-            else:
+            if hit is None:
+                if k == 'lamp' and l['type'] == 'spot':
+                    for fx in fixtures:  # an aimed spot on a fixture: the fixture counts as lit
+                        p = np.array(l['position'], dtype=float)
+                        if np.all(p >= fx.bmin - args.match) and np.all(p <= fx.bmax + args.match):
+                            authored.setdefault(id(fx), [])
                 keep.append(l)
+                continue
+            authored.setdefault(id(hit), []).append(l)
         new_lights, gen = [], {}
+        moved = stayed = unlit = 0
         for i, fx in enumerate(fixtures):
             spec = table.textures.get(fx.tex, {})
             cls = table.classes[fx.klass]
             lid = fixture_id(m, fx)
-            light = {
-                'rt_editor_id': lid,
-                'name': f'{FIXTURE_NAME}{fx.tex} {i + 1}',
-                'type': 'point',
-                'position': [round(float(x), 2) for x in fx.position],
-                'direction': [round(float(x), 4) for x in fx.direction],
-                'color': spec.get('color') or texture_color(ctx.bsp, fx.tex, wads, colors),
-                'intensity': float(spec.get('intensity', cls['intensity'])),
-                'innerConeAngle': 0, 'outerConeAngle': 0.7853982,
-                'rt_source_radius': spec.get('radius', cls.get('radius', 2)),
-                'rt_angular_diameter_degrees': 0.5, 'lightstyle': styles.get(id(fx), (0, 0))[1], 'isVolumetric': False, 'ambient': -1,
-            }
+            mine = authored.get(id(fx))
+            if mine is not None and not mine:
+                continue  # lit by one of your spot lights
+            pos = [round(float(x), 2) for x in fx.position]
+            if mine:
+                src = max(mine, key=lambda l: l['intensity'])
+                start = fx.position - fx.direction * min(args.match, 6.0)
+                safe = not bsp.solid(fx.position) and bsp.clear_path(src['position'], fx.position)
+                light = dict(src)
+                light['rt_editor_id'] = lid
+                light['name'] = f'{FIXTURE_NAME}{fx.tex} {i + 1}'
+                if safe:
+                    light['position'] = pos
+                    moved += 1
+                else:
+                    stayed += 1
+                report.append((m, src['name'], 'became fixture light', fx.tex, round(src['intensity']),
+                               round(light['intensity']), 'moved onto fixture' if safe else 'kept in place (path blocked)'))
+                for other in mine:
+                    if other is not src:
+                        new_lights.append(other)  # a second light of yours on the same fixture stays as it is
+                        report.append((m, other['name'], 'kept', fx.tex, round(other['intensity']), '', 'second light on fixture'))
+            else:
+                if not cls.get('lightUnlit', False) or bsp.solid(fx.position):
+                    continue
+                unlit += 1
+                light = {
+                    'rt_editor_id': lid,
+                    'name': f'{FIXTURE_NAME}{fx.tex} {i + 1}',
+                    'type': 'point',
+                    'position': pos,
+                    'direction': [0, 0, -1],
+                    'color': spec.get('color') or texture_color(bsp, fx.tex, wads, colors),
+                    'intensity': float(spec.get('intensity', cls['intensity'])),
+                    'innerConeAngle': 0, 'outerConeAngle': 0.7853982,
+                    'rt_source_radius': spec.get('radius', cls.get('radius', 2)),
+                    'rt_angular_diameter_degrees': 0.5, 'lightstyle': 0, 'isVolumetric': False, 'ambient': -1,
+                }
+                report.append((m, light['name'], 'new (unlit fixture)', fx.tex, '', round(light['intensity']), fx.klass))
             # a fixture light edited in F10 since it was placed stays as the editor left it
             old = prev.get(lid)
             if old is not None and made.get(lid) and _sig(old) != made[lid]:
                 light = old
-                report.append((m, old['name'], 'fixture kept', fx.tex, round(old['intensity']), '', 'edited in F10'))
             gen[lid] = _sig(light)
             new_lights.append(light)
-            report.append((m, light['name'], fx.klass, fx.tex, '', round(light['intensity']),
-                           f'area {fx.area:.0f}'))
         ctx.scene.lights[:] = keep + new_lights
-        print(f'{m}: {len(fixtures)} fixture lights, removed {len(removed)} hand-placed lights on fixtures, '
-              f'{len(keep)} other lights kept')
+        n_auth = sum(len(v) for v in authored.values())
+        print(f'{m}: {n_auth} of your lights on fixtures ({moved} moved onto the fixture, {stayed} kept in place), '
+              f'{unlit} new lights on unlit fixtures, {len(keep)} other lights untouched')
         if not args.dry_run:
             ctx.scene.save()
             st['fixtures'][m] = gen
     if not args.dry_run:
         save_state(args, st)
-    write_report(args.report, ['map', 'light', 'action/class', 'texture', 'before', 'after', 'note'], report)
+    write_report(args.report, ['map', 'light', 'action', 'texture', 'before', 'after', 'note'], report)
 
 
 def _sig(l):
@@ -678,6 +737,8 @@ def main():
     ap.add_argument('--force', action='store_true')
     args = ap.parse_args()
     table = FixtureTable(Path(args.table))
+    for ids in load_state(args).get('fixtures', {}).values():
+        GENERATED_IDS.update(ids)
     {'audit': cmd_audit, 'normalize': cmd_normalize, 'fixtures': cmd_fixtures}[args.command](args, table)
 
 

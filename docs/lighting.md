@@ -22,14 +22,18 @@ commit `a04d276^`). `tools/lighting/state.json` records which maps were normaliz
 
 A *fixture* is a connected patch of a light texture in the BSP. Light textures are any texture whose name
 contains `~` (the GoldSrc light-texture convention), plus the ones listed in `tools/lighting/fixtures.json`.
-`lights.py fixtures --only <maps>` places one light per fixture (long tubes get one light every 128 units).
-Each light is named `Fixture <texture> N`, so it shows up in F10 and can be tweaked there.
-- **Class:** `lamp`, `panel`, `indicator` or `ember`, picked from the table, or by size when the texture isn't listed.
-- **Intensity:** from the class, or overridden per texture in the table.
-- **Color:** the average of the texture's bright texels.
+`lights.py fixtures --only <maps>` gives each fixture one light (long tubes get one light every 128 units):
 
-The command also removes hand-placed lights that sit on a fixture. A removed light's light style (flicker,
-switch) passes on to the fixture light that replaces it. Fixture lights edited in F10 survive a re-run.
+- **Your light wins.** A fixture that one of your point lights sits on keeps that light: its colour,
+  intensity, style, radius and volumetric flag. Only its position moves onto the fixture, and only if the
+  way there doesn't cross world solid; otherwise it stays where you put it. A second light of yours on the
+  same fixture is left as it is.
+- **Your spot lights are never touched.** A fixture with one of your spots counts as lit.
+- **Fixtures nobody lit** get the class default (lamp 80k, panel 110k), and the texture's colour, if the
+  class has `lightUnlit`. Indicators and embers stay dark and only glow through baked emission.
+
+Fixture lights are recognised by the ids the tool recorded in `tools/lighting/state.json`, not by name:
+F10 renames lights when it saves. A fixture light you edited in F10 survives a re-run.
 `+a…` texture frames (a toggled light's "off" look) are grouped with their `+0…` frame and never get a light of their own.
 
 Converted maps: they4, they17, they30a, they31.
@@ -49,6 +53,9 @@ python tools\lighting\lights.py fixtures --only they4 --report fx.csv
 .\tools\lighting\Bake-Lightmaps.ps1 -Runtime work\lighting -Maps they4,they17
 .\tools\Bench.ps1 -Runtime work\lighting -Label x -Spots bench\spots-lighting.json
 ```
+
+The bake runs with `sv_novis 1`. Without it, brush entities out of the player's view are missing
+from the scene, and bake rays leak sky light through them.
 
 Defaults point at `work/lighting` (the test runtime). Copy changed scenes and lightmaps to `repos/content`
 to keep them.
