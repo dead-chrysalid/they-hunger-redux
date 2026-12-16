@@ -66,10 +66,14 @@ void CSourceCampaignWindow::_Init()
 	m_episodeThree.onReleased = VoidCb( &CSourceCampaignWindow::EpisodeThree );
 	AddItem( m_episodeThree );
 
-	static const char *difficultyLabels[] = { "EASY", "NORMAL", "HARD" };
-	static const float difficultyValues[] = { 1.0f, 2.0f, 3.0f };
+	// two difficulties: Normal is the survival-horror balance, Easy is for the story
+	// and more of everything (ammo, medkits, weaker enemies). Old Hard plays as Normal.
+	static const char *difficultyLabels[] = { "EASY", "NORMAL" };
+	static const float difficultyValues[] = { 1.0f, 2.0f };
+	if( EngFuncs::GetCvarFloat( "skill" ) > 2.0f || EngFuncs::GetCvarFloat( "skill" ) < 1.0f )
+		EngFuncs::CvarSetValue( "skill", 2.0f );
 	m_difficulty.SetNameAndStatus( "DIFFICULTY", "" );
-	m_difficulty.Setup( difficultyLabels, difficultyValues, 3 );
+	m_difficulty.Setup( difficultyLabels, difficultyValues, 2 );
 	m_difficulty.LinkCvar( "skill" );
 	Gap( 24 );
 	Row( m_difficulty );

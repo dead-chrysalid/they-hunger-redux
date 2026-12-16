@@ -51,7 +51,6 @@ private:
 
 	CEventCallback easyCallback;
 	CEventCallback normCallback;
-	CEventCallback hardCallback;
 #if XASH_RAYTRACING
 	static void HazardCourseDialogCb( CMenuBaseItem *pSelf, void *pExtra );
 	void TryAddHazardCourse();
@@ -136,22 +135,19 @@ void CMenuNewGame::_Init( void )
 
 	SET_EVENT( easyCallback, CMenuNewGame::StartGameCb( 1.0f ) );
 	SET_EVENT( normCallback, CMenuNewGame::StartGameCb( 2.0f ) );
-	SET_EVENT( hardCallback, CMenuNewGame::StartGameCb( 3.0f ) );
 
 #if XASH_RAYTRACING
 	TryAddHazardCourse();
 #endif
 
 	CMenuPicButton *easy = AddButton( L( "GameUI_Easy" ), L( "StringsList_200" ), PC_EASY, easyCallback, QMF_NOTIFY );
-	CMenuPicButton *norm = AddButton( L( "GameUI_Medium" ), L( "StringsList_201" ), PC_MEDIUM, normCallback, QMF_NOTIFY );
-	CMenuPicButton *hard = AddButton( L( "GameUI_Hard" ), L( "StringsList_202" ), PC_DIFFICULT, hardCallback, QMF_NOTIFY );
+	// They Hunger Redux has two difficulties: Easy and Normal
+	CMenuPicButton *norm = AddButton( L( "Normal" ), L( "StringsList_201" ), PC_MEDIUM, normCallback, QMF_NOTIFY );
 
 	easy->onReleasedClActive =
-		norm->onReleasedClActive =
-		hard->onReleasedClActive = ShowDialogCb;
+		norm->onReleasedClActive = ShowDialogCb;
 	easy->onReleasedClActive.pExtra = &easyCallback;
 	norm->onReleasedClActive.pExtra = &normCallback;
-	hard->onReleasedClActive.pExtra = &hardCallback;
 
 #if !XASH_RAYTRACING
 	AddButton( L( "GameUI_Cancel" ), L( "Go back to the Main menu" ), PC_CANCEL, VoidCb( &CMenuNewGame::Hide ), QMF_NOTIFY );
@@ -162,7 +158,6 @@ void CMenuNewGame::_Init( void )
 
 	easy->pos.y += 15;
     norm->pos.y += 15;
-    hard->pos.y += 15;
     back->pos.y += 30;
 #endif
 
