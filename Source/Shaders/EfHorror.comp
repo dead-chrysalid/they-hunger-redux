@@ -270,11 +270,19 @@ float bloodField( vec2 p, out float dry )
     return m;
 }
 
+// the blood film is evaluated on a grid every BLOOD_STEP pixels over the work group
+// (one point past its edge) and interpolated; the film is soft, this is a third of the work
+#define BLOOD_STEP 2
+#define BLOOD_GX ( COMPUTE_EFFECT_GROUP_SIZE_X / BLOOD_STEP + 1 )
+#define BLOOD_GY ( COMPUTE_EFFECT_GROUP_SIZE_Y / BLOOD_STEP + 1 )
+shared float s_blood[ BLOOD_GY ][ BLOOD_GX ];
+shared float s_dry[ BLOOD_GY ][ BLOOD_GX ];
+shared uint  s_anyBlood;
+
 void main()
 {
     const ivec2 pix = ivec2( gl_GlobalInvocationID.xy );
-    if( !effect_isPixValid( pix ) )
-        return;
+    const bool  valid = effect_isPixValid( pix );
 
     const EffectHorror_PushConst P = push.custom;
     const vec2  size = vec2( effect_getFramebufSize() );
@@ -286,7 +294,7 @@ void main()
     const float t  = globalUniform.time;
     const float k  = getProgress();
 
-    vec3 col = effect_loadFromSource( pix );
+    vec3 col = valid ? effect_loadFromSource( pix ) : vec3( 0.0 );
 
     // ---------------- exhaustion: the heartbeat. Every beat thumps the picture
     // inwards and darkens the edges; faster and harder as stamina runs out.
@@ -309,17 +317,41 @@ void main()
     }
 
     // ---------------- blood on the lens
+    // (the condition is the same for the whole dispatch, so the barriers are uniform)
     if( P.bloodOpacity > 0.0 && max( max( P.hitAge[0], P.hitAge[1] ), max( P.hitAge[2], P.hitAge[3] ) ) >= 0.0 )
     {
-        float dry;
-        const float m = bloodField( p, dry );
-        if( m > 0.002 )
+        const uvec2 l = gl_LocalInvocationID.xy;
+        const uint  li = l.y * COMPUTE_EFFECT_GROUP_SIZE_X + l.x;
+        if( li == 0 )
+            s_anyBlood = 0;
+        barrier();
+        const ivec2 origin = ivec2( gl_WorkGroupID.xy ) * ivec2( COMPUTE_EFFECT_GROUP_SIZE_X, COMPUTE_EFFECT_GROUP_SIZE_Y );
+        for( uint gi = li; gi < BLOOD_GX * BLOOD_GY; gi += COMPUTE_EFFECT_GROUP_SIZE_X * COMPUTE_EFFECT_GROUP_SIZE_Y )
         {
-            const float e = 1.5 / size.y;
-            float d1, d2;
-            const float mx = bloodField( p + vec2( e, 0.0 ), d1 );
-            const float my = bloodField( p + vec2( 0.0, e ), d2 );
-            const vec2  grad = vec2( mx - m, my - m ) / e; // per screen height
+            const uvec2 gp = uvec2( gi % BLOOD_GX, gi / BLOOD_GX );
+            const vec2  gpix = vec2( origin + ivec2( gp ) * BLOOD_STEP ) + 0.5;
+            float gd = 0.0;
+            const float gm = bloodField( vec2( gpix.x / size.y, gpix.y / size.y ), gd );
+            s_blood[ gp.y ][ gp.x ] = gm;
+            s_dry[ gp.y ][ gp.x ] = gd;
+            if( gm > 0.0 )
+                atomicOr( s_anyBlood, 1u );
+        }
+        barrier();
+        // (a group with no blood at all is done)
+        const vec2  gf = vec2( l ) / float( BLOOD_STEP );
+        const uvec2 g0 = uvec2( gf );
+        const vec2  ff = gf - vec2( g0 );
+        const float b00 = s_blood[ g0.y ][ g0.x ], b10 = s_blood[ g0.y ][ g0.x + 1 ];
+        const float b01 = s_blood[ g0.y + 1 ][ g0.x ], b11 = s_blood[ g0.y + 1 ][ g0.x + 1 ];
+        const float m = s_anyBlood != 0u ? mix( mix( b00, b10, ff.x ), mix( b01, b11, ff.x ), ff.y ) : 0.0;
+        if( valid && m > 0.002 )
+        {
+            const float dry = mix( mix( s_dry[ g0.y ][ g0.x ], s_dry[ g0.y ][ g0.x + 1 ], ff.x ),
+                                   mix( s_dry[ g0.y + 1 ][ g0.x ], s_dry[ g0.y + 1 ][ g0.x + 1 ], ff.x ), ff.y );
+            // slope of the cell, per screen height
+            const vec2 grad = vec2( mix( b10 - b00, b11 - b01, ff.y ), mix( b01 - b00, b11 - b10, ff.x ) )
+                              / ( float( BLOOD_STEP ) / size.y );
 
             // the film acts like a lens: edges bend the picture behind it
             const vec2 refr = -grad * 0.0009 * size.y;
@@ -402,5 +434,6 @@ void main()
         col += vec3( 0.022, 0.018, 0.012 ) * ring * h;
     }
 
-    effect_storeToTarget( max( col, vec3( 0.0 ) ), pix );
+    if( valid )
+        effect_storeToTarget( max( col, vec3( 0.0 ) ), pix );
 }
