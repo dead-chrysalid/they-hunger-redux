@@ -1,0 +1,685 @@
+"""Scene light maintenance for the hybrid renderer.
+
+Scene lights live in rt/scenes/<map>/<map>.gltf: extras.rt_editor_lights is what the game and the
+F10 editor use (intensity in lumens); KHR_lights_punctual mirrors it (candela = lumens / 4pi).
+
+  audit       classify every light (sun, fill, fixture, other) and show the intensity spread
+  normalize   scale lamp/other lights once (fill lights, sun and the lights you retuned stay)
+  fixtures    place one light per fixture (connected patch of a light texture, see fixtures.json)
+              and drop the hand-placed lights sitting on those fixtures
+
+Fill light = 'ambient' 1, or 'ambient' unset and more than 40 units from visible geometry
+(same rule as the RTGL1 importer). Retuned light = new, or intensity changed, since the
+path-traced era (content commit --base). Both 'normalize' and 'fixtures' write a report.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import math
+import os
+import struct
+import subprocess
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import numpy as np
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent.parent
+FOURPI = 4.0 * math.pi
+FILL_DISTANCE = 40.0
+NEAR_FIXTURE = 16.0
+INVISIBLE = {'aaatrigger', 'clip', 'null', 'origin', 'sky', 'hint', 'skip', 'bevel', 'nodraw'}
+FIXTURE_NAME = 'Fixture '
+
+
+# ---------------------------------------------------------------- BSP
+
+@dataclass
+class Face:
+    tex: str
+    verts: np.ndarray
+    model: int
+    normal: np.ndarray = field(default=None)
+    area: float = 0.0
+    center: np.ndarray = field(default=None)
+
+    def __post_init__(self):
+        v = self.verts
+        n = np.zeros(3)
+        for i in range(1, len(v) - 1):
+            n += np.cross(v[i] - v[0], v[i + 1] - v[0])
+        a = np.linalg.norm(n)
+        self.area = 0.5 * a
+        self.normal = n / a if a > 1e-6 else np.zeros(3)
+        self.center = v.mean(0)
+
+
+def parse_entities(text: str) -> list[dict]:
+    ents, cur = [], None
+    for line in text.splitlines():
+        line = line.strip()
+        if line == '{':
+            cur = {}
+        elif line == '}':
+            if cur is not None:
+                ents.append(cur)
+            cur = None
+        elif cur is not None and line.startswith('"'):
+            parts = line.split('"')
+            if len(parts) >= 4:
+                cur[parts[1]] = parts[3]
+    return ents
+
+
+class Bsp:
+    def __init__(self, path: Path):
+        d = path.read_bytes()
+        self.data = d
+        lumps = [struct.unpack_from('<ii', d, 4 + 8 * i) for i in range(15)]
+        lump = lambda i: d[lumps[i][0]:lumps[i][0] + lumps[i][1]]
+        self.entities = parse_entities(lump(0).split(b'\0')[0].decode('latin1'))
+        verts = np.frombuffer(lump(3), dtype='<f4').reshape(-1, 3).astype(np.float64)
+        edges = np.frombuffer(lump(12), dtype='<u2').reshape(-1, 2)
+        sedges = np.frombuffer(lump(13), dtype='<i4')
+        texinfo, tex = lump(6), lump(2)
+        self.tex_lump_offset = lumps[2][0]
+        nt = struct.unpack_from('<i', tex, 0)[0]
+        self.tex_offsets = struct.unpack_from('<%di' % nt, tex, 4)
+        names = [tex[o:o + 16].split(b'\0')[0].decode('latin1').lower() if o >= 0 else '?' for o in self.tex_offsets]
+        faces = lump(7)
+        planes = np.frombuffer(lump(1), dtype=np.dtype([('n', '<f4', 3), ('d', '<f4'), ('t', '<i4')]))['n'].astype(np.float64)
+        models = lump(14)
+        face_model = {}
+        for m in range(len(models) // 64):
+            first, num = struct.unpack_from('<ii', models, m * 64 + 56)
+            for f in range(first, first + num):
+                face_model[f] = m
+        self.faces: list[Face] = []
+        for i in range(len(faces) // 20):
+            pl, side, fe, ne, ti = struct.unpack_from('<HHiHH', faces, i * 20)
+            mip = struct.unpack_from('<i', texinfo, ti * 40 + 32)[0]
+            vs = []
+            for k in range(fe, fe + ne):
+                e = sedges[k]
+                vs.append(verts[edges[e][0]] if e >= 0 else verts[edges[-e][1]])
+            face = Face(names[mip], np.array(vs), face_model.get(i, 0))
+            # the winding is clockwise seen from the front: take the facing from the plane
+            pn = planes[pl] * (-1.0 if side else 1.0)
+            if face.normal.any() and np.dot(face.normal, pn) < 0:
+                face.normal = -face.normal
+            self.faces.append(face)
+        self.model_class = {0: 'worldspawn'}
+        self.model_entity = {0: {}}
+        for e in self.entities:
+            m = e.get('model', '')
+            if m.startswith('*'):
+                self.model_class[int(m[1:])] = e.get('classname', '')
+                self.model_entity[int(m[1:])] = e
+
+    def texture_pixels(self, name: str, wads: list[Path]):
+        """RGB texels of a texture, from the BSP or the WADs (None if unknown)."""
+        for off in self.tex_offsets:
+            if off < 0:
+                continue
+            n, px = _miptex(self.data, self.tex_lump_offset + off)
+            if n == name and px is not None:
+                return px  # embedded in the BSP; otherwise the BSP only names it and a WAD has it
+        for w in wads:
+            for n, px in _wad_textures(w):
+                if n == name:
+                    return px
+        return None
+
+
+def _miptex(d: bytes, o: int):
+    name = d[o:o + 16].split(b'\0')[0].decode('latin1').lower()
+    w, h = struct.unpack_from('<II', d, o + 16)
+    off0 = struct.unpack_from('<I', d, o + 24)[0]
+    if off0 == 0 or w == 0 or h == 0:
+        return name, None
+    px = np.frombuffer(d, dtype=np.uint8, count=w * h, offset=o + off0)
+    po = o + off0 + w * h + (w // 2) * (h // 2) + (w // 4) * (h // 4) + (w // 8) * (h // 8) + 2
+    pal = np.frombuffer(d, dtype=np.uint8, count=768, offset=po).reshape(256, 3)
+    rgb = pal[px].astype(np.float64)
+    if name.startswith('{'):
+        rgb = rgb[px != 255]
+    return name, rgb
+
+
+_wad_cache: dict[Path, list] = {}
+
+
+def _wad_textures(path: Path):
+    if path not in _wad_cache:
+        d = path.read_bytes()
+        n, o = struct.unpack_from('<4xii', d, 0)
+        out = []
+        for i in range(n):
+            fo, _, _, t = struct.unpack_from('<iiiB', d, o + i * 32)
+            if t == 0x43:
+                name, px = _miptex(d, fo)
+                if px is not None:
+                    out.append((name, px))
+        _wad_cache[path] = out
+    return _wad_cache[path]
+
+
+def point_poly_distance(p: np.ndarray, f: Face) -> float:
+    vs, n = f.verts, f.normal
+    if not n.any():
+        return float(np.linalg.norm(p - f.center))
+    h = np.dot(p - f.center, n)
+    q = p - h * n
+    inside = all(np.dot(np.cross(vs[(i + 1) % len(vs)] - vs[i], q - vs[i]), n) >= -1e-3 for i in range(len(vs)))
+    if inside:
+        return abs(h)
+    best = 1e18
+    for i in range(len(vs)):
+        a, b = vs[i], vs[(i + 1) % len(vs)]
+        ab = b - a
+        t = np.clip(np.dot(p - a, ab) / max(np.dot(ab, ab), 1e-9), 0, 1)
+        best = min(best, float(np.linalg.norm(p - (a + t * ab))))
+    return best
+
+
+class FaceIndex:
+    def __init__(self, faces: list[Face]):
+        self.faces = faces
+        self.centers = np.array([f.center for f in faces])
+        self.radii = np.array([np.linalg.norm(f.verts - f.center, axis=1).max() for f in faces])
+
+    def nearest(self, p, limit: float, skip=lambda f: False):
+        cand = np.where(np.linalg.norm(self.centers - p, axis=1) < self.radii + limit)[0]
+        best = (1e18, None)
+        for c in cand:
+            f = self.faces[c]
+            if skip(f):
+                continue
+            d = point_poly_distance(p, f)
+            if d < best[0]:
+                best = (d, f)
+        return best
+
+
+# ---------------------------------------------------------------- scenes
+
+class Scene:
+    def __init__(self, path: Path):
+        self.path = path
+        self.gltf = json.loads(path.read_text(encoding='utf-8'))
+        self.lights: list[dict] = self.gltf.setdefault('extras', {}).setdefault('rt_editor_lights', [])
+
+    @property
+    def editor_owned(self) -> bool:
+        """Lights are in extras.rt_editor_lights (the importer then ignores the KHR nodes)."""
+        e = self.gltf.get('extras', {})
+        return bool(e.get('rt_suppress_original_lights')) and 'rt_editor_lights' in e
+
+    def save(self):
+        """Writes extras.rt_editor_lights and brings the KHR_lights_punctual mirror in line, in place:
+        matching lights get the new intensity/colour/name, removed ones go, new ones are appended.
+        Every other node is left as it is."""
+        if not self.editor_owned:
+            raise RuntimeError(f'{self.path}: lights are not editor-owned; not writing')
+        g = self.gltf
+        khr = g.setdefault('extensions', {}).setdefault('KHR_lights_punctual', {}).setdefault('lights', [])
+        nodes = g['nodes']
+        wanted = {l['rt_editor_id']: l for l in self.lights}
+
+        def khr_entry(l, old=None):
+            e = dict(old) if old else {'name': l['name']}
+            e['name'] = l['name']
+            new_color = [c / 255.0 for c in l['color']]
+            if not old or [round(c * 255) for c in old.get('color', [])] != list(l['color']):
+                e['color'] = new_color
+            new_i = l['intensity'] if l['type'] == 'directional' else l['intensity'] / FOURPI
+            if not old or abs(old.get('intensity', 0) - new_i) > 1e-4 * max(new_i, 1):
+                e['intensity'] = new_i
+            e['type'] = l['type']
+            ex = dict(e.get('extras', {}))
+            for k in ('rt_editor_id', 'rt_source_radius', 'rt_angular_diameter_degrees', 'lightstyle', 'isVolumetric', 'ambient'):
+                if k in l:
+                    ex[k] = l[k]
+            e['extras'] = ex
+            return e
+
+        # light nodes by editor id
+        light_nodes = {}
+        for ni, n in enumerate(nodes):
+            ext = n.get('extensions', {}).get('KHR_lights_punctual')
+            if ext is not None:
+                lid = n.get('extras', {}).get('rt_editor_id') or khr[ext['light']].get('extras', {}).get('rt_editor_id')
+                light_nodes[lid] = ni
+        # drop nodes (and their KHR lights) that are no longer wanted
+        drop_nodes = {ni for lid, ni in light_nodes.items() if lid not in wanted}
+        drop_lights = {nodes[ni]['extensions']['KHR_lights_punctual']['light'] for ni in drop_nodes}
+        light_remap, kept = {}, []
+        for li, l in enumerate(khr):
+            if li not in drop_lights:
+                light_remap[li] = len(kept)
+                kept.append(l)
+        node_remap, new_nodes = {}, []
+        for ni, n in enumerate(nodes):
+            if ni in drop_nodes:
+                continue
+            node_remap[ni] = len(new_nodes)
+            ext = n.get('extensions', {}).get('KHR_lights_punctual')
+            if ext is not None:
+                ext['light'] = light_remap[ext['light']]
+            new_nodes.append(n)
+        for n in new_nodes:
+            if 'children' in n:
+                n['children'] = [node_remap[c] for c in n['children'] if c in node_remap]
+        for sc in g.get('scenes', []):
+            sc['nodes'] = [node_remap[c] for c in sc['nodes'] if c in node_remap]
+        khr[:] = kept
+        g['nodes'] = new_nodes
+        # update or append
+        present = {}
+        for ni, n in enumerate(new_nodes):
+            ext = n.get('extensions', {}).get('KHR_lights_punctual')
+            if ext is not None:
+                present[n.get('extras', {}).get('rt_editor_id') or khr[ext['light']].get('extras', {}).get('rt_editor_id')] = (ni, ext['light'])
+        root = next((ni for ni, n in enumerate(new_nodes) if n.get('name') == 'rtgl1_main_root'), None)
+        for l in self.lights:
+            if l['rt_editor_id'] in present:
+                ni, li = present[l['rt_editor_id']]
+                khr[li] = khr_entry(l, khr[li])
+                new_nodes[ni]['name'] = l['name']
+                continue
+            khr.append(khr_entry(l))
+            node = {'extensions': {'KHR_lights_punctual': {'light': len(khr) - 1}}, 'name': l['name']}
+            if l['type'] != 'directional':
+                node['translation'] = l['position']
+            node['extras'] = {'rt_editor_id': l['rt_editor_id']}
+            new_nodes.append(node)
+            if root is not None:
+                new_nodes[root].setdefault('children', []).append(len(new_nodes) - 1)
+        tmp = self.path.with_suffix('.gltf.tmp')
+        tmp.write_bytes(json.dumps(g).encode('utf-8'))  # the format the editor and Blender export write
+        os.replace(tmp, self.path)
+
+
+def _rotation_to(d):
+    # quaternion turning glTF's -Z light axis onto d
+    a = np.array([0.0, 0.0, -1.0])
+    b = np.array(d, dtype=float)
+    b /= max(np.linalg.norm(b), 1e-9)
+    c = np.dot(a, b)
+    if c < -0.999999:
+        return [1.0, 0.0, 0.0, 0.0]
+    axis = np.cross(a, b)
+    q = np.array([axis[0], axis[1], axis[2], 1.0 + c])
+    q /= np.linalg.norm(q)
+    return [float(x) for x in q]
+
+
+def git_base_lights(content: Path, base: str, m: str) -> dict | None:
+    try:
+        text = subprocess.run(['git', '-C', str(content), 'show', f'{base}:rt/scenes/{m}/{m}.gltf'],
+                              capture_output=True, check=True).stdout
+    except subprocess.CalledProcessError:
+        return None
+    g = json.loads(text)
+    return {l['rt_editor_id']: l for l in g.get('extras', {}).get('rt_editor_lights', [])}
+
+
+# ---------------------------------------------------------------- fixtures
+
+class FixtureTable:
+    def __init__(self, path: Path):
+        t = json.loads(path.read_text(encoding='utf-8'))
+        self.classes = t['classes']
+        self.textures = {k.lower(): v for k, v in t['textures'].items()}
+        self.exclude = {x.lower() for x in t.get('exclude', [])}
+        self.brush_entities = set(t.get('brushEntities', []))
+
+    def is_fixture(self, tex: str) -> bool:
+        return tex not in self.exclude and (tex in self.textures or '~' in tex)
+
+
+def _base(tex: str) -> str:
+    # '+0name' .. '+9name' animate, '+aname' .. '+jname' are the toggled ('off') frames
+    return tex[2:] if len(tex) > 2 and tex[0] == '+' else tex
+
+
+def _off_frame(tex: str) -> bool:
+    return len(tex) > 2 and tex[0] == '+' and tex[1] in 'abcdefghij'
+
+
+@dataclass
+class Fixture:
+    tex: str
+    faces: list
+    klass: str = ''
+    position: np.ndarray = None
+    direction: np.ndarray = None
+    area: float = 0.0
+    bmin: np.ndarray = None
+    bmax: np.ndarray = None
+
+
+def cluster_fixtures(bsp: Bsp, table: FixtureTable) -> list[Fixture]:
+    faces = [f for f in bsp.faces if table.is_fixture(f.tex) and f.area > 0.5 and
+             (f.model == 0 or bsp.model_class.get(f.model) in table.brush_entities)]
+    faces = [f for f in faces if bsp.model_entity.get(f.model, {}).get('rendermode', '0') in ('0', '4', '5')
+             or f.model == 0]
+    lo = np.array([f.verts.min(0) for f in faces]) if faces else np.zeros((0, 3))
+    hi = np.array([f.verts.max(0) for f in faces]) if faces else np.zeros((0, 3))
+    parent = list(range(len(faces)))
+
+    def find(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+    gap = 2.0
+    for i in range(len(faces)):
+        touch = np.all((lo <= hi[i] + gap) & (hi >= lo[i] - gap), axis=1)
+        for j in np.where(touch)[0]:
+            if j > i and _base(faces[j].tex) == _base(faces[i].tex):
+                parent[find(i)] = find(j)
+    groups: dict[int, list] = {}
+    for i in range(len(faces)):
+        groups.setdefault(find(i), []).append(faces[i])
+
+    out = []
+    for fs in groups.values():
+        on = [f for f in fs if not _off_frame(f.tex)]
+        if not on:
+            continue  # only the 'off' frames of a toggled light texture
+        out.extend(_split(Fixture(on[0].tex, fs), table))
+    for fx in out:
+        _place(fx, table)
+    return out
+
+
+def _split(fx: Fixture, table: FixtureTable) -> list[Fixture]:
+    """Long fixtures (tubes, light strips) get one light per segment."""
+    seg = table.classes['panel'].get('segment', 128)
+    pts = np.vstack([f.verts for f in fx.faces])
+    ext = pts.max(0) - pts.min(0)
+    axis = int(np.argmax(ext))
+    n = int(math.ceil(ext[axis] / seg - 0.25)) if ext[axis] > seg * 1.25 else 1
+    if n <= 1:
+        return [fx]
+    start = pts.min(0)[axis]
+    parts = [[] for _ in range(n)]
+    for f in fx.faces:
+        k = min(int((f.center[axis] - start) / (ext[axis] / n)), n - 1)
+        parts[k].append(f)
+    return [Fixture(fx.tex, p) for p in parts if p]
+
+
+def _place(fx: Fixture, table: FixtureTable):
+    area = sum(f.area for f in fx.faces)
+    nsum = sum(f.normal * f.area for f in fx.faces)
+    center = sum(f.center * f.area for f in fx.faces) / area
+    pts = np.vstack([f.verts for f in fx.faces])
+    fx.bmin, fx.bmax, fx.area = pts.min(0), pts.max(0), area
+    spec = table.textures.get(fx.tex, {})
+    k = spec.get('class')
+    if not k:
+        k = 'lamp' if area <= table.classes['lamp'].get('maxArea', 1200) else 'panel'
+    fx.klass = k
+    flatness = np.linalg.norm(nsum) / area
+    offset = spec.get('offset', table.classes[k].get('offset', 6))
+    if flatness > 0.6:
+        # a flat light (panel, sign, tube face): just in front of it
+        fx.direction = nsum / np.linalg.norm(nsum)
+        fx.position = center + fx.direction * offset
+    else:
+        # a closed shape (lantern, bulb cage): below its centre, out of its own glass
+        fx.direction = np.array([0.0, 0.0, -1.0])
+        fx.position = np.array([center[0], center[1], pts.min(0)[2] - offset * 0.5])
+
+
+def texture_color(bsp: Bsp, tex: str, wads, cache: dict):
+    if tex not in cache:
+        px = bsp.texture_pixels(tex, wads)
+        if px is None or len(px) == 0:
+            cache[tex] = [255, 236, 200]
+        else:
+            lum = px @ np.array([0.2126, 0.7152, 0.0722])
+            bright = px[lum >= np.quantile(lum, 0.75)]
+            c = bright.mean(0)
+            c = c / max(c.max(), 1e-6) * 255
+            cache[tex] = [int(round(x)) for x in c]
+    return cache[tex]
+
+
+def fixture_id(m: str, fx: Fixture) -> str:
+    key = f'{m}|{fx.tex}|' + '|'.join(f'{v:.0f}' for v in np.round(fx.position / 4) * 4)
+    h = int.from_bytes(hashlib.sha1(key.encode()).digest()[:8], 'little')
+    # the editor's own lights count down from UINT64_MAX; keep fixtures in the lower half
+    return str(h & 0x7FFFFFFFFFFFFFFF)
+
+
+# ---------------------------------------------------------------- classification
+
+class MapContext:
+    def __init__(self, args, m: str):
+        self.m = m
+        self.scene = Scene(Path(args.scenes) / m / f'{m}.gltf')
+        self.bsp = Bsp(Path(args.maps) / f'{m}.bsp')
+        self.visible = FaceIndex([f for f in self.bsp.faces if f.tex not in INVISIBLE])
+        self.allfaces = FaceIndex(self.bsp.faces)
+
+    def kind(self, l: dict, table: FixtureTable) -> tuple[str, str | None]:
+        if l['type'] == 'directional':
+            return 'sun', None
+        p = np.array(l['position'], dtype=float)
+        amb = l.get('ambient')
+        if amb == 1:
+            return 'fill', None
+        d, f = self.visible.nearest(p, FILL_DISTANCE)
+        if amb in (None, 0) and f is None:
+            return 'fill', None
+        if l['name'].startswith(FIXTURE_NAME):
+            return 'fixture', None
+        dn, fn = self.allfaces.nearest(p, NEAR_FIXTURE, skip=lambda f: not table.is_fixture(f.tex))
+        if fn is not None:
+            return 'lamp', fn.tex
+        return 'other', f.tex if f else None
+
+
+def maps_of(args) -> list[str]:
+    if args.maps_list:
+        return args.maps_list.split(',')
+    return sorted(p.name for p in Path(args.scenes).iterdir()
+                  if (p / f'{p.name}.gltf').exists() and (Path(args.maps) / f'{p.name}.bsp').exists())
+
+
+def load_state(args) -> dict:
+    p = Path(args.state)
+    return json.loads(p.read_text(encoding='utf-8')) if p.exists() else {'normalized': {}, 'fixtures': {}}
+
+
+def save_state(args, st):
+    Path(args.state).write_text(json.dumps(st, indent=1, sort_keys=True), encoding='utf-8')
+
+
+def cmd_audit(args, table):
+    tot = {}
+    for m in maps_of(args):
+        ctx = MapContext(args, m)
+        if not ctx.scene.editor_owned:
+            print(f'{m}: skipped, its lights are not editor-owned (open it in F10 and save once)')
+            continue
+        counts = {}
+        for l in ctx.scene.lights:
+            k, _ = ctx.kind(l, table)
+            counts.setdefault(k, []).append(round(l['intensity']))
+        fx = cluster_fixtures(ctx.bsp, table)
+        line = '  '.join(f'{k}={len(v)} (med {sorted(v)[len(v) // 2]:,})' for k, v in sorted(counts.items()))
+        print(f'{m:8s} {line}  | fixtures in BSP: {len(fx)}')
+        for k, v in counts.items():
+            tot.setdefault(k, []).extend(v)
+    print('total', {k: len(v) for k, v in tot.items()})
+
+
+def cmd_normalize(args, table):
+    st = load_state(args)
+    report = []
+    for m in maps_of(args):
+        if m in st['normalized'] and not args.force:
+            print(f'{m}: already normalized (x{st["normalized"][m]["factor"]}), skipped')
+            continue
+        ctx = MapContext(args, m)
+        if not ctx.scene.editor_owned:
+            print(f'{m}: skipped, its lights are not editor-owned (open it in F10 and save once)')
+            continue
+        base = git_base_lights(Path(args.content), args.base, m) or {}
+        changed = 0
+        protected = []
+        for l in ctx.scene.lights:
+            k, tex = ctx.kind(l, table)
+            old = l['intensity']
+            b = base.get(l['rt_editor_id'])
+            if k in ('sun', 'fill', 'fixture'):
+                continue
+            if b is None or abs(b['intensity'] - old) > 0.01 * max(old, 1):
+                protected.append(l['rt_editor_id'])
+                report.append((m, l['name'], k, tex, old, old, 'kept: retuned since PT'))
+                continue
+            new = old * args.factor
+            # far above lamp level on purpose (fires, streetlights): only the overall scale
+            if k == 'lamp' and old <= args.big:
+                spec = table.textures.get(tex, {})
+                klass = spec.get('class') or 'lamp'
+                cap = {'lamp': args.lamp_max, 'panel': args.panel_max, 'indicator': args.indicator_max,
+                       'ember': args.lamp_max}[klass]
+                floor = min(old, {'lamp': args.lamp_min, 'panel': args.lamp_min}.get(klass, 0))
+                new = min(max(new, floor), cap)
+            new = float(round(new / 100) * 100) if new >= 1000 else float(round(new))
+            if new != old:
+                changed += 1
+                l['intensity'] = new
+            report.append((m, l['name'], k, tex, old, new, ''))
+        if not args.dry_run:
+            ctx.scene.save()
+            st['normalized'][m] = {'factor': args.factor, 'protected': protected}
+        print(f'{m}: {changed} lights rescaled, {len(protected)} kept (retuned since PT)')
+    if not args.dry_run:
+        save_state(args, st)
+    write_report(args.report, ['map', 'light', 'kind', 'near texture', 'before', 'after', 'note'], report)
+
+
+def cmd_fixtures(args, table):
+    st = load_state(args)
+    wads = sorted(Path(args.wads).glob('*.wad')) + sorted(Path(args.valve_wads).glob('*.wad'))
+    report = []
+    colors = {}
+    for m in maps_of(args):
+        ctx = MapContext(args, m)
+        if not ctx.scene.editor_owned:
+            print(f'{m}: skipped, its lights are not editor-owned (open it in F10 and save once)')
+            continue
+        fixtures = cluster_fixtures(ctx.bsp, table)
+        prev = {l['rt_editor_id']: l for l in ctx.scene.lights if l['name'].startswith(FIXTURE_NAME)}
+        made = st['fixtures'].get(m, {})
+        keep, removed, styles = [], [], {}
+        for l in ctx.scene.lights:
+            if l['name'].startswith(FIXTURE_NAME):
+                continue
+            k, tex = ctx.kind(l, table)
+            p = np.array(l.get('position', [0, 0, 0]), dtype=float)
+            hit = None
+            if k in ('lamp',) or (k == 'other' and l['type'] != 'directional'):
+                for fx in fixtures:
+                    if np.all(p >= fx.bmin - args.match) and np.all(p <= fx.bmax + args.match):
+                        hit = fx
+                        break
+            if hit is not None and k == 'lamp':
+                removed.append(l)
+                # the fixture takes the light style of the strongest light it replaces
+                if l['intensity'] > styles.get(id(hit), (-1, 0))[0]:
+                    styles[id(hit)] = (l['intensity'], l.get('lightstyle', 0))
+                report.append((m, l['name'], 'removed', hit.tex, round(l['intensity']), '', 'on a fixture'))
+            else:
+                keep.append(l)
+        new_lights, gen = [], {}
+        for i, fx in enumerate(fixtures):
+            spec = table.textures.get(fx.tex, {})
+            cls = table.classes[fx.klass]
+            lid = fixture_id(m, fx)
+            light = {
+                'rt_editor_id': lid,
+                'name': f'{FIXTURE_NAME}{fx.tex} {i + 1}',
+                'type': 'point',
+                'position': [round(float(x), 2) for x in fx.position],
+                'direction': [round(float(x), 4) for x in fx.direction],
+                'color': spec.get('color') or texture_color(ctx.bsp, fx.tex, wads, colors),
+                'intensity': float(spec.get('intensity', cls['intensity'])),
+                'innerConeAngle': 0, 'outerConeAngle': 0.7853982,
+                'rt_source_radius': spec.get('radius', cls.get('radius', 2)),
+                'rt_angular_diameter_degrees': 0.5, 'lightstyle': styles.get(id(fx), (0, 0))[1], 'isVolumetric': False, 'ambient': -1,
+            }
+            # a fixture light edited in F10 since it was placed stays as the editor left it
+            old = prev.get(lid)
+            if old is not None and made.get(lid) and _sig(old) != made[lid]:
+                light = old
+                report.append((m, old['name'], 'fixture kept', fx.tex, round(old['intensity']), '', 'edited in F10'))
+            gen[lid] = _sig(light)
+            new_lights.append(light)
+            report.append((m, light['name'], fx.klass, fx.tex, '', round(light['intensity']),
+                           f'area {fx.area:.0f}'))
+        ctx.scene.lights[:] = keep + new_lights
+        print(f'{m}: {len(fixtures)} fixture lights, removed {len(removed)} hand-placed lights on fixtures, '
+              f'{len(keep)} other lights kept')
+        if not args.dry_run:
+            ctx.scene.save()
+            st['fixtures'][m] = gen
+    if not args.dry_run:
+        save_state(args, st)
+    write_report(args.report, ['map', 'light', 'action/class', 'texture', 'before', 'after', 'note'], report)
+
+
+def _sig(l):
+    return [round(x, 1) for x in l['position']] + list(l['color']) + [round(l['intensity'])]
+
+
+def write_report(path, header, rows):
+    if not path:
+        return
+    import csv
+    with open(path, 'w', newline='', encoding='utf-8') as f:
+        w = csv.writer(f)
+        w.writerow(header)
+        w.writerows(rows)
+    print('report:', path)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('command', choices=['audit', 'normalize', 'fixtures'])
+    ap.add_argument('--scenes', default=str(ROOT / 'work/lighting/rt/scenes'))
+    ap.add_argument('--maps', default=str(ROOT / 'work/lighting/HungerRedux/maps'))
+    ap.add_argument('--wads', default=str(ROOT / 'work/lighting/HungerRedux'))
+    ap.add_argument('--valve-wads', default=str(ROOT / 'work/lighting/valve'))
+    ap.add_argument('--content', default=str(ROOT / 'repos/content'))
+    ap.add_argument('--base', default='a04d276^', help='content commit of the path-traced era')
+    ap.add_argument('--table', default=str(HERE / 'fixtures.json'))
+    ap.add_argument('--state', default=str(HERE / 'state.json'))
+    ap.add_argument('--only', dest='maps_list', default='', help='comma-separated maps (default: all)')
+    ap.add_argument('--factor', type=float, default=0.4)
+    ap.add_argument('--lamp-min', type=float, default=60000)
+    ap.add_argument('--lamp-max', type=float, default=100000)
+    ap.add_argument('--panel-max', type=float, default=140000)
+    ap.add_argument('--big', type=float, default=500000, help='lamps above this only get --factor')
+    ap.add_argument('--indicator-max', type=float, default=30000)
+    ap.add_argument('--match', type=float, default=24.0, help='units around a fixture that count as on it')
+    ap.add_argument('--report', default='')
+    ap.add_argument('--dry-run', action='store_true')
+    ap.add_argument('--force', action='store_true')
+    args = ap.parse_args()
+    table = FixtureTable(Path(args.table))
+    {'audit': cmd_audit, 'normalize': cmd_normalize, 'fixtures': cmd_fixtures}[args.command](args, table)
+
+
+if __name__ == '__main__':
+    main()

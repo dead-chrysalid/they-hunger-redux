@@ -1,0 +1,33 @@
+{
+  "comment": [
+    "Fixture lights: tools/lighting/lights.py places one light per fixture (a connected patch of these textures in the BSP) into the scene glTF.",
+    "Intensity is in F10 editor units (lumens). Textures whose name contains '~' (GoldSrc light textures) are fixtures unless listed in 'exclude'.",
+    "Per-texture keys: class, intensity, color [r,g,b] (default: average of the texture's bright texels), radius, offset (units off the surface)."
+  ],
+  "classes": {
+    "lamp":      { "intensity": 80000,  "radius": 2, "offset": 6,  "maxArea": 1200 },
+    "panel":     { "intensity": 110000, "radius": 4, "offset": 8,  "segment": 128 },
+    "indicator": { "intensity": 15000,  "radius": 1, "offset": 4 },
+    "ember":     { "intensity": 30000,  "radius": 6, "offset": 8 }
+  },
+  "textures": {
+    "nm_glass5":   { "class": "lamp" },
+    "nm_glass4":   { "class": "lamp" },
+    "nm_glass2":   { "class": "lamp" },
+    "nm_gen65":    { "class": "lamp" },
+    "nm_drkred":   { "class": "lamp" },
+    "nm_lit1drk":  { "class": "lamp" },
+    "nm_exit":     { "class": "indicator" },
+    "nm_exitb2":   { "class": "indicator" },
+    "+0nm_coal":   { "class": "ember" },
+    "+0~fuse":     { "class": "indicator" },
+    "~nm_blue":    { "class": "indicator" },
+    "~nm_green":   { "class": "indicator" },
+    "~spotred":    { "class": "indicator" },
+    "~spotgreen":  { "class": "indicator" },
+    "~spotblue":   { "class": "indicator" },
+    "~spotyellow": { "class": "lamp" }
+  },
+  "exclude": [],
+  "brushEntities": ["func_wall", "func_illusionary", "func_detail", "func_wall_toggle"]
+}

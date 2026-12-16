@@ -1,0 +1,125 @@
+{
+ "comment": "Lighting cleanup test maps (they4, they17, they30a, they31): fixture spots look up at a ceiling fixture. Generated from fixture lights; recapture with rt_bench_where.",
+ "spots": [
+  {
+   "name": "they4_fx1",
+   "map": "they4",
+   "camera": [
+    -960,
+    -2003,
+    117,
+    -23.6,
+    -90.0,
+    0
+   ]
+  },
+  {
+   "name": "they4_fx2",
+   "map": "they4",
+   "camera": [
+    456,
+    -736,
+    -44,
+    -23.6,
+    180.0,
+    0
+   ]
+  },
+  {
+   "name": "they17_fx1",
+   "map": "they17",
+   "camera": [
+    191,
+    -954,
+    -104,
+    -23.6,
+    45.0,
+    0
+   ]
+  },
+  {
+   "name": "they17_fx2",
+   "map": "they17",
+   "camera": [
+    556,
+    -2575,
+    153,
+    -23.6,
+    180.0,
+    0
+   ]
+  },
+  {
+   "name": "they30a_start",
+   "map": "they30a",
+   "camera": [
+    580,
+    -170,
+    1652,
+    5,
+    180,
+    0
+   ]
+  },
+  {
+   "name": "they30a_gloss",
+   "map": "they30a",
+   "camera": [
+    358.9,
+    -816.0,
+    1648.1,
+    41.1,
+    88.6,
+    0.0
+   ]
+  },
+  {
+   "name": "they30a_fx1",
+   "map": "they30a",
+   "camera": [
+    504,
+    -142,
+    1619,
+    -23.6,
+    -90.0,
+    0
+   ]
+  },
+  {
+   "name": "they30a_fx2",
+   "map": "they30a",
+   "camera": [
+    -522,
+    -182,
+    1461,
+    -23.6,
+    -45.0,
+    0
+   ]
+  },
+  {
+   "name": "they31_fx1",
+   "map": "they31",
+   "camera": [
+    586,
+    284,
+    1817,
+    -23.6,
+    -90.0,
+    0
+   ]
+  },
+  {
+   "name": "they31_fx2",
+   "map": "they31",
+   "camera": [
+    234,
+    964,
+    1388,
+    -23.6,
+    -135.0,
+    0
+   ]
+  }
+ ]
+}
