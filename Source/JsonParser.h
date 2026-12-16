@@ -212,6 +212,9 @@ struct SceneMeta
     std::optional< float > dofSampleCount;
 
     std::optional< float > chromaticAberrationIntensity;
+
+    // how much emissive surfaces light the baked lightmap directly (hybrid renderer)
+    std::optional< float > lightmapEmission;
 };
 
 struct SceneMetaArray

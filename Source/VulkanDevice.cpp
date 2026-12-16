@@ -466,6 +466,11 @@ void RTGL1::VulkanDevice::FillUniform( RTGL1::ShGlobalUniform* gu,
         }
 
         lightmap->FillUniform( *gu );
+        {
+            const auto meta = sceneMetaManager->Access( sceneImportExport->GetImportMapName() );
+            gu->lightmapBakeEmission =
+                meta && meta->lightmapEmission ? std::max( *meta->lightmapEmission, 0.0f ) : 0.0f;
+        }
     }
 
     {

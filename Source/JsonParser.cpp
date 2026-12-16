@@ -333,6 +333,7 @@ JSON_TYPE( RTGL1::SceneMeta )
     , "dofMaxBlurPixels", &T::dofMaxBlurPixels
     , "dofSampleCount", &T::dofSampleCount
     , "chromaticAberrationIntensity", &T::chromaticAberrationIntensity
+    , "lightmapEmission", &T::lightmapEmission
 JSON_TYPE_END;
 JSON_TYPE( RTGL1::SceneMetaArray )
       "defaults", &T::defaults

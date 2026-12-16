@@ -24,7 +24,7 @@ namespace RTGL1
     F( filmGrainSize ) F( filmGrainColorAmount ) F( filmGrainAnimationSpeed ) \
     F( dofEnabled ) F( dofFocusDistance ) F( dofFocusRange ) F( dofNearStrength ) \
     F( dofFarStrength ) F( dofMaxBlurPixels ) F( dofSampleCount ) \
-    F( chromaticAberrationIntensity )
+    F( chromaticAberrationIntensity ) F( lightmapEmission )
 
 inline void MergeSceneMetaPatch( SceneMeta& dst, const SceneMeta& src )
 {

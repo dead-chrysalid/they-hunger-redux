@@ -440,7 +440,7 @@ struct ShGlobalUniform
     vec4 grassActors[8];
     uint grassActorCount;
     float grassPush;
-    float _grassPad0;
+    float lightmapBakeEmission;
     float _grassPad1;
     ivec4 instanceGeomInfoOffset[12];
     ivec4 instanceGeomInfoOffsetPrev[12];

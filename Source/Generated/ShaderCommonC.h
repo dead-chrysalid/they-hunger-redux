@@ -445,7 +445,7 @@ struct ShGlobalUniform
     float grassActors[32];
     uint32_t grassActorCount;
     float grassPush;
-    float _grassPad0;
+    float lightmapBakeEmission;
     float _grassPad1;
     int32_t instanceGeomInfoOffset[48];
     int32_t instanceGeomInfoOffsetPrev[48];

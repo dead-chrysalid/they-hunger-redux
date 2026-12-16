@@ -669,10 +669,9 @@ vec3 lightmapBakePath( const ivec2 t, vec3 origin, vec3 normal, out bool backfac
             hit.normal = -hit.normal;
         }
 
-        if( bounce > 0 )
-        {
-            radiance += throughput * emis * globalUniform.emissionMapBoost;
-        }
+        // the first hit's emission is the light sources' job, unless the map bakes emitters too
+        radiance += throughput * emis * globalUniform.emissionMapBoost *
+                    ( bounce > 0 ? 1.0 : globalUniform.lightmapBakeEmission );
 
         // cosine-weighted sampling: Lambert BRDF * cos / pdf == albedo
         const vec3 direct = processDirectIllumination( seed, hit, 1 );

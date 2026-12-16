@@ -808,7 +808,8 @@ GLOBAL_UNIFORM_STRUCT = [
     (TYPE_FLOAT32,    4,      "grassActors",                       8),
     (TYPE_UINT32,     1,      "grassActorCount",                   1),
     (TYPE_FLOAT32,    1,      "grassPush",                         1),
-    (TYPE_FLOAT32,    1,      "_grassPad0",                        1),
+    # first-hit emission in the lightmap bake (scenes.json "lightmapEmission"; 0: emitters only light after a bounce)
+    (TYPE_FLOAT32,    1,      "lightmapBakeEmission",              1),
     (TYPE_FLOAT32,    1,      "_grassPad1",                        1),
 
     # for std140
