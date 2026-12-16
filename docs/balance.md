@@ -26,9 +26,10 @@ The menu offers **Easy** (skill 1) and **Normal** (skill 2). Skill 3 (old saves,
 console) plays as Normal.
 
 - Normal: zombie 100 HP, scarce ammo (about 45% of the enemies' total health
-  per map), one medkit per ~1500 enemy HP, medkit heals 45.
+  per map), one medkit per ~1500 enemy HP.
 - Easy: enemies about 70% health and weaker hits, every pickup and found gun
-  carries 1.5x rounds, easy-only extra pickups on spare spots, medkit heals 70.
+  carries 1.5x rounds, easy-only extra pickups on spare spots.
+- A medkit heals 75 on both difficulties (Normal was 45 before the first playtest).
 
 ## Weapons (Normal and Easy alike)
 
