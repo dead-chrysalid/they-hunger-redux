@@ -11,8 +11,10 @@ roster.json (paths relative to its own folder):
   "weapons": [ { "source": "source/v_p228.mdl", "output": "v_colt1902.mdl", "mirror": true }, ... ]
 }
 
+Steps (edits, sequences, events, attachments) are described in steps.py.
 "mirror" flips a left-handed source to right-handed (the arms keep their own handedness).
 "muzzle_shift": {"0": 3.4} moves attachment 0 forward to the barrel end.
+"rig": {"L": {"forearm": "Bone_Lefthand"}} overrides hand-rig bone names (rig_arms.HAND_BONES).
 
 Each weapon gets the arms_* bones and loses its own hands; the arms model is
 merged on at runtime by the renderer (r_viewmodel_arms). Intermediate SMD/QC
@@ -29,7 +31,11 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import goldsrc_mdl as g  # noqa: E402
 import rig_arms  # noqa: E402
+import steps
+import animate_axe  # noqa: E402
+import bake_arms  # noqa: E402
 
 
 def main() -> int:
@@ -57,10 +63,22 @@ def main() -> int:
         if args.only and w["output"] not in args.only:
             continue
         work = os.path.join(build_dir, os.path.splitext(w["output"])[0])
-        r = rig_arms.convert_weapon(canon, rel(w["source"]), work, w["output"], studiomdl,
+        source = rel(w["source"])
+        if any(k in w for k in ("edits", "drop_events", "events", "attachments", "sequences")):
+            source = steps.apply(g.read_mdl(source), w)  # see steps.py
+        r = rig_arms.convert_weapon(canon, source, work, w["output"], studiomdl,
                                     scale=w.get("scale"), mirror=w.get("mirror", False),
-                                    muzzle_shift=w.get("muzzle_shift"))
-        shutil.copy2(os.path.join(work, w["output"]), os.path.join(out_dir, w["output"]))
+                                    muzzle_shift=w.get("muzzle_shift"), rig_override=w.get("rig"),
+                                    arm_overrides=w.get("arm_overrides"),
+                                    elbow_follow=w.get("elbow_follow", True))
+        built = os.path.join(work, w["output"])
+        if w.get("animate") == "axe":  # hand-keyed animations replace the source ones, see animate_axe.py
+            built = animate_axe.build(built, work + "_anim", studiomdl, w["output"],
+                                     rel(w["motion"]) if "motion" in w else None)
+        if w.get("baked_arms") and os.path.exists(rel(w["baked_arms"])):  # hand-fitted arms, see blend_baked.py
+            built = bake_arms.bake(built, rel(w["baked_arms"]), os.path.join(out_dir, cfg["arms"]),
+                                   work + "_baked", w["output"], studiomdl)
+        shutil.copy2(built, os.path.join(out_dir, w["output"]))
         print(f"{w['output']}: from {r.name}, scale {r.scale:.3f}, {r.bones} bones, "
               f"hands removed {r.removed_textures}"
               + (f", mirrored {r.mirrored}" if any(r.mirrored.values()) else ""))

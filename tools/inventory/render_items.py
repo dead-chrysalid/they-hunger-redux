@@ -16,7 +16,7 @@ profile: long axis to screen right, side facing the camera; "rot" adds degrees
 in the picture plane, Z spins about the vertical axis). "icon_roll" tilts the
 icon only (degrees in the picture plane); "flip" [x, y, z] degrees turns the
 model in place for both icon and turntable; "spin_rot" [x, y, z] degrees turns the
-model for the turntable only, "icon_yaw" turns it (default -32).
+model for the turntable only, "icon_yaw" turns it (default -32). "spin_fov" widens the turntable lens (default 28).
 
 Writes <output>/<name>.png (icon: three-quarter view, transparent) and
 <output>/<name>_spin.png (frames x frame_size squares, columns wide; frame i
@@ -113,6 +113,18 @@ def import_mesh(path, metal):
             continue
         bsdf.inputs["Roughness"].default_value = 0.55
         bsdf.inputs["Metallic"].default_value = metal
+        if tex is not None and tex.image is not None and "chrome" in tex.image.name.lower():
+            # GoldSrc chrome textures are reflection maps (the game sweeps them with the
+            # view, the UVs mean nothing): use their average colour as polished metal
+            px = list(tex.image.pixels)
+            n = max(len(px) // 4, 1)
+            avg = [sum(px[c::4]) / n for c in range(3)]
+            for link in list(bsdf.inputs["Base Color"].links):
+                mat.node_tree.links.remove(link)
+            bsdf.inputs["Base Color"].default_value = (*[min(1.0, c * 1.6) for c in avg], 1.0)
+            bsdf.inputs["Metallic"].default_value = 0.85
+            bsdf.inputs["Roughness"].default_value = 0.3
+            continue
         if tex is not None:
             tex.interpolation = "Linear"
             mat.node_tree.links.new(tex.outputs["Alpha"], bsdf.inputs["Alpha"])
@@ -282,7 +294,7 @@ for item in cfg["items"]:
         bpy.context.view_layer.update()
         obj.matrix_basis = Euler([math.radians(a) for a in item["spin_rot"]], "XYZ").to_matrix().to_4x4() @ obj.matrix_basis
     sets = [object_points(obj, pivot, 2 * math.pi * f / 12) for f in range(12)]
-    cam, dist = setup_camera(FRAME, elevation, 28.0, sets, margin=item.get("spin_margin", 0.08), center=False)
+    cam, dist = setup_camera(FRAME, elevation, item.get("spin_fov", 28.0), sets, margin=item.get("spin_margin", 0.08), center=False)
     frames = []
     for f in range(FRAMES):
         pivot.rotation_euler = (0, 0, 2 * math.pi * f / FRAMES)
