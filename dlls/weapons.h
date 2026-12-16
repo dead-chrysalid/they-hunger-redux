@@ -129,7 +129,9 @@ public:
 #define WEAPON_TOMMY			WEAPON_M4A1
 #define WEAPON_WINCHESTER		WEAPON_MOSSBERG
 #define WEAPON_K43				WEAPON_AWP
-#define WEAPON_AXE				WEAPON_VALVEBAT	// reserved
+#define WEAPON_AXE				WEAPON_VALVEBAT	// fire axe
+#define WEAPON_PYRAMIDAXE		WEAPON_KNIFE	// great cleaver
+#define WEAPON_TNT				WEAPON_HANDGRENADE
 
 enum RosterWeaponState
 {
@@ -360,7 +362,6 @@ public:
 	virtual void InteractionUse( CBasePlayer *pPlayer ) { DefaultTouch( (CBaseEntity *)pPlayer ); }
 
 	virtual CBasePlayerItem *GetWeaponPtr( void ) { return NULL; };
-	virtual void PrepareQuickItemUse( void ) {}
 	virtual BOOL IsReloading( void ) const { return FALSE; }
 
 	static ItemInfo ItemInfoArray[ MAX_WEAPONS ];
@@ -987,7 +988,6 @@ public:
 	void EXPORT DeploySoundThink( void );
 	BOOL CanHolster( void );
 	void Holster( int skiplocal = 0 );
-	void PrepareQuickItemUse( void );
 
 	void EndAttack( BOOL fSendAnim = TRUE );
 	void ItemPostFrame( void );

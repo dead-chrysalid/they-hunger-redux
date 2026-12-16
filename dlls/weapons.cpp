@@ -795,6 +795,9 @@ void W_Precache( void )
 	// Complete weapon roster. Legacy map names resolve to these classes, but the
 	// registered ItemInfo/HUD names remain canonical.
 	UTIL_PrecacheOtherWeapon( "weapon_umbrella" );
+	UTIL_PrecacheOtherWeapon( "weapon_fireaxe" );
+	UTIL_PrecacheOtherWeapon( "weapon_pyramidaxe" );
+	UTIL_PrecacheOtherWeapon( "weapon_tnt" );
 	UTIL_PrecacheOtherWeapon( "weapon_chainsaw" );
 	UTIL_PrecacheOtherWeapon( "weapon_colt1902" );
 	UTIL_PrecacheOtherWeapon( "weapon_luger" );
@@ -804,9 +807,7 @@ void W_Precache( void )
 	UTIL_PrecacheOtherWeapon( "weapon_k43" );
 
 	// Item-slot inventory and the existing map pickup classes that feed it.
-	UTIL_PrecacheOther( "item_adrenaline" );
-	UTIL_PrecacheOther( "item_grenade" );
-	UTIL_PrecacheOther( "item_evilrat" );
+	UTIL_PrecacheOther( "item_medkit" );
 
 	// Canonical ammo pickups for the shared pools.
 	UTIL_PrecacheOther( "ammo_9mm" );

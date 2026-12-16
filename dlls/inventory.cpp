@@ -22,7 +22,7 @@ extern int gmsgInventory;
 extern int gmsgInvPickup;
 extern int gmsgItemPickup;
 
-#define INVENTORY_SAVE_VERSION 1
+#define INVENTORY_SAVE_VERSION 2 // 2: axes, TNT and the medkit replaced grenades and rats
 #define INVENTORY_HEAL_AMOUNT 30
 
 namespace
@@ -61,7 +61,14 @@ int CBasePlayer::InventoryCount( int item )
 	switch( def->kind )
 	{
 	case INV_KIND_WEAPON:
-		return HasNamedPlayerItem( def->key ) ? 1 : 0;
+		if( !HasNamedPlayerItem( def->key ))
+			return 0;
+		if( def->stackAmmo )
+		{
+			const int index = GetAmmoIndex( def->stackAmmo );
+			return index >= 0 ? AmmoInventory( index ) : 0;
+		}
+		return 1;
 	case INV_KIND_AMMO:
 	{
 		const int index = GetAmmoIndex( def->key );
@@ -179,9 +186,7 @@ void CBasePlayer::InventorySend( void )
 	for( int i = 0; i < INV_BIND_SLOTS; ++i )
 		payload[length++] = (unsigned char)m_rgInvBinds[i];
 	payload[length++] = (unsigned char)InventoryActiveWeapon();
-	const int armed = m_iSelectedQuickItem >= 0 && m_iSelectedQuickItem < QUICK_ITEM_COUNT &&
-		m_rgQuickItems[m_iSelectedQuickItem] > 0 ? InventoryFindByQuickItem( m_iSelectedQuickItem ) : INV_NONE;
-	payload[length++] = (unsigned char)armed;
+	payload[length++] = (unsigned char)INV_NONE; // armed throwable: unused since thrown weapons are weapons
 	payload[length++] = (unsigned char)Q_max( 0, Q_min( 255, (int)ceilf( pev->health )));
 	payload[length++] = (unsigned char)Q_max( 1, Q_min( 255, (int)pev->max_health ));
 
@@ -209,17 +214,8 @@ void CBasePlayer::InventoryEquip( int item )
 	const InventoryItemDef *def = InventoryItem( item );
 	if( !def || !IsAlive() || InventoryCount( item ) <= 0 )
 		return;
-	if( def->kind == INV_KIND_WEAPON )
-	{
-		if( InventoryActiveWeapon() != item )
-			SelectItem( def->key );
-	}
-	else if( def->kind == INV_KIND_CONSUMABLE && item != INV_ADRENALINE && m_flQuickItemEnd <= 0.0f )
-	{
-		// arm the throwable for the quick-throw key
-		m_iSelectedQuickItem = def->quickItem;
-		SendQuickItemUpdate( TRUE );
-	}
+	if( def->kind == INV_KIND_WEAPON && InventoryActiveWeapon() != item )
+		SelectItem( def->key );
 	InventorySend();
 }
 
@@ -247,29 +243,15 @@ void CBasePlayer::InventoryUse( int item, BOOL fromMenu )
 		InventoryEquip( item );
 		return;
 	}
-	if( item == INV_ADRENALINE )
-	{
-		if( pev->health >= pev->max_health )
-			return;
-		// medkits work at once, in the screen or from the key: no animation.
-		// The client plays the sound and the screen effect (after the pause).
-		m_rgQuickItems[def->quickItem]--;
-		TakeHealth( INVENTORY_HEAL_AMOUNT, DMG_GENERIC );
-		SendQuickItemUpdate( TRUE );
-		InventorySync( FALSE );
+	(void)fromMenu;
+	if( item != INV_MEDKIT || pev->health >= pev->max_health )
 		return;
-	}
-	// throwables: from a number key throw at once, from the menu arm them
-	if( fromMenu )
-	{
-		InventoryEquip( item );
-		return;
-	}
-	if( m_flQuickItemEnd > 0.0f )
-		return;
-	m_iSelectedQuickItem = def->quickItem;
-	m_bQuickItemHeld = FALSE;
-	UseSelectedQuickItem();
+	// medkits work at once, in the screen or from the key: no animation.
+	// The client plays the sound and the screen effect (after the pause).
+	m_rgQuickItems[def->quickItem]--;
+	TakeHealth( INVENTORY_HEAL_AMOUNT, DMG_GENERIC );
+	SendQuickItemUpdate( TRUE );
+	InventorySync( FALSE );
 }
 
 void CBasePlayer::InventoryBind( int item, int slot )
@@ -303,28 +285,36 @@ void CBasePlayer::InventorySlot( int slot )
 	InventoryUse( item, FALSE );
 }
 
+// The mouse wheel steps through the weapons bound to number keys, in key
+// order (1..9, then 0); unbound weapons are only reached from the screen.
 void CBasePlayer::InventoryCycleWeapon( int direction )
 {
-	if( !IsAlive() || m_iInvOrderCount <= 0 )
+	if( !IsAlive() )
+		return;
+	int ring[INV_BIND_SLOTS];
+	int count = 0;
+	for( int slot = 0; slot < INV_BIND_SLOTS; ++slot )
+	{
+		const int item = m_rgInvBinds[slot];
+		if( IsWeapon( item ) && InventoryCount( item ) > 0 )
+			ring[count++] = item;
+	}
+	if( count == 0 )
 		return;
 	const int active = InventoryActiveWeapon();
-	int start = -1;
-	for( int i = 0; i < m_iInvOrderCount; ++i )
+	int at = -1;
+	for( int i = 0; i < count; ++i )
 	{
-		if( m_rgInvOrder[i] == active )
-			start = i;
+		if( ring[i] == active )
+			at = i;
 	}
-	for( int step = 1; step <= m_iInvOrderCount; ++step )
-	{
-		int index = ( start < 0 ? ( direction > 0 ? -1 : 0 ) : start ) + step * ( direction > 0 ? 1 : -1 );
-		index = ( index % m_iInvOrderCount + m_iInvOrderCount ) % m_iInvOrderCount;
-		const int item = m_rgInvOrder[index];
-		if( IsWeapon( item ) && item != active )
-		{
-			InventoryEquip( item );
-			return;
-		}
-	}
+	int next;
+	if( at < 0 )
+		next = direction > 0 ? 0 : count - 1;
+	else
+		next = (( at + ( direction > 0 ? 1 : -1 )) % count + count ) % count;
+	if( ring[next] != active )
+		InventoryEquip( ring[next] );
 }
 
 // Client commands; returns TRUE when handled.
@@ -343,7 +333,7 @@ BOOL InventoryClientCommand( CBasePlayer *player, const char *cmd )
 	else if( FStrEq( cmd, "inv_holster" ))
 		player->InventoryHolster();
 	else if( FStrEq( cmd, "inv_heal" ))
-		player->InventoryUse( INV_ADRENALINE, FALSE );
+		player->InventoryUse( INV_MEDKIT, FALSE );
 	else if( FStrEq( cmd, "inv_next" ))
 		player->InventoryCycleWeapon( 1 );
 	else if( FStrEq( cmd, "inv_prev" ))

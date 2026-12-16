@@ -21,6 +21,8 @@ enum InventoryItemId
 	INV_NONE = 0,
 	// weapons
 	INV_UMBRELLA,
+	INV_FIREAXE,
+	INV_PYRAMIDAXE,
 	INV_CHAINSAW,
 	INV_COLT1902,
 	INV_LUGER,
@@ -28,6 +30,7 @@ enum InventoryItemId
 	INV_TOMMY,
 	INV_WINCHESTER,
 	INV_K43,
+	INV_TNT,
 	// ammunition
 	INV_AMMO_9MM,
 	INV_AMMO_455,
@@ -36,9 +39,7 @@ enum InventoryItemId
 	INV_AMMO_792,
 	INV_AMMO_FUEL,
 	// consumables (QuickItemType order)
-	INV_ADRENALINE,
-	INV_GRENADE,
-	INV_EVILRAT,
+	INV_MEDKIT,
 	// key items follow; give with item_inventory / "inv_give <key>"
 	INV_COUNT
 };
@@ -78,6 +79,7 @@ struct InventoryItemDef
 	const char *description;
 	const char *art;
 	bool bindable;
+	const char *stackAmmo; // INV_KIND_WEAPON thrown one at a time: the count is this ammo
 };
 
 static const InventoryItemDef g_InventoryItems[] =
@@ -86,6 +88,10 @@ static const InventoryItemDef g_InventoryItems[] =
 
 	{ INV_UMBRELLA, INV_CAT_WEAPON, INV_KIND_WEAPON, "weapon_umbrella", -1,
 		"Umbrella", "A sturdy umbrella. Keeps the rain off, mostly.", "umbrella", true },
+	{ INV_FIREAXE, INV_CAT_WEAPON, INV_KIND_WEAPON, "weapon_fireaxe", -1,
+		"Fire axe", "Off a station wall. Hold the swing back, then let it bite.", "fireaxe", true },
+	{ INV_PYRAMIDAXE, INV_CAT_WEAPON, INV_KIND_WEAPON, "weapon_pyramidaxe", -1,
+		"Great cleaver", "Far too heavy for a man. Swing it anyway.", "pyramidaxe", true },
 	{ INV_CHAINSAW, INV_CAT_WEAPON, INV_KIND_WEAPON, "weapon_chainsaw", -1,
 		"Chainsaw", "Loud, hungry, and runs on fuel.", "chainsaw", true },
 	{ INV_COLT1902, INV_CAT_WEAPON, INV_KIND_WEAPON, "weapon_colt1902", -1,
@@ -100,6 +106,8 @@ static const InventoryItemDef g_InventoryItems[] =
 		"Winchester", "Pump-action trench gun. 12 gauge.", "winchester", true },
 	{ INV_K43, INV_CAT_WEAPON, INV_KIND_WEAPON, "weapon_k43", -1,
 		"Gewehr 43", "Semi-automatic rifle, iron sights. 7.92mm.", "k43", true },
+	{ INV_TNT, INV_CAT_WEAPON, INV_KIND_WEAPON, "weapon_tnt", -1,
+		"Dynamite", "Light the fuse, hold it as long as you dare, throw.", "tnt", true, "TNT" },
 
 	{ INV_AMMO_9MM, INV_CAT_AMMO, INV_KIND_AMMO, "9MM", -1,
 		"9mm rounds", "Pistol ammunition for the Colt and the Luger.", "ammo_9mm", false },
@@ -114,13 +122,8 @@ static const InventoryItemDef g_InventoryItems[] =
 	{ INV_AMMO_FUEL, INV_CAT_AMMO, INV_KIND_AMMO, "FUEL", -1,
 		"Fuel", "Two-stroke mix for the chainsaw.", "ammo_fuel", false },
 
-	{ INV_ADRENALINE, INV_CAT_ITEM, INV_KIND_CONSUMABLE, "item_adrenaline", 0,
-		"Medkit", "Bandages, iodine and a shot of morphine. Restores health.", "adrenaline", true },
-	// throwables are weapons (thrown from a bind or readied from the screen)
-	{ INV_GRENADE, INV_CAT_WEAPON, INV_KIND_CONSUMABLE, "item_grenade", 1,
-		"Grenade", "Pull the pin, count to three, throw.", "grenade", true },
-	{ INV_EVILRAT, INV_CAT_WEAPON, INV_KIND_CONSUMABLE, "item_evilrat", 2,
-		"Evil rat", "Hungry, and not picky about who.", "evilrat", true },
+	{ INV_MEDKIT, INV_CAT_ITEM, INV_KIND_CONSUMABLE, "item_medkit", 0,
+		"First aid kit", "Bandages, iodine and a shot of morphine. Restores health.", "medkit", true },
 };
 
 static const char *const g_InventoryCategoryNames[INV_CAT_COUNT] =

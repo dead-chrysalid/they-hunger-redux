@@ -440,7 +440,7 @@ static cvar_t *cl_aimpose_weapon[POSE_WEAPON_COUNT][3];
 // index into g_PoseWeapons for "models/weapons/view/v_<name>.mdl", or -1
 // melee weapons get the sprint pose (own settings, fixed pivot) but no aim pose;
 // V_PoseWeaponIndex returns POSE_WEAPON_COUNT + their index
-static const char *const g_PoseMelee[] = { "umbrella", "chainsaw", "knife", "knife_glass", "valvebat" };
+static const char *const g_PoseMelee[] = { "umbrella", "chainsaw", "knife", "knife_glass", "valvebat", "fireaxe", "pyramidaxe" };
 #define POSE_MELEE_COUNT ( sizeof( g_PoseMelee ) / sizeof( g_PoseMelee[0] ))
 static cvar_t *cl_sprintpose_melee[6];
 static cvar_t *cl_sprintpose_melee_pivot[3];

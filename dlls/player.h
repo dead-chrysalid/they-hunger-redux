@@ -87,11 +87,10 @@ enum sbar_data
 
 #include "inventory_shared.h"
 
+// consumables counted on the player (thrown weapons such as TNT are weapons with ammo)
 enum QuickItemType
 {
-	QUICK_ITEM_ADRENALINE = 0,
-	QUICK_ITEM_GRENADE,
-	QUICK_ITEM_EVIL_RAT,
+	QUICK_ITEM_MEDKIT = 0,
 	QUICK_ITEM_COUNT
 };
 
@@ -143,15 +142,7 @@ public:
 	int					m_iClientWeaponAbilityActive;
 	void SendWeaponAbilityUpdate( BOOL fForce = FALSE );
 	int					m_rgQuickItems[QUICK_ITEM_COUNT];
-	int					m_iSelectedQuickItem;
 	int					m_rgClientQuickItems[QUICK_ITEM_COUNT];
-	int					m_iClientSelectedQuickItem;
-	float				m_flQuickItemEnd;
-	float				m_flQuickItemEffectTime;
-	int					m_iQuickItemPendingEffect;
-	string_t			m_iszQuickItemRestoreViewmodel;
-	string_t			m_iszQuickItemRestoreWeaponmodel;
-	int					m_iQuickItemRestoreAnim;
 
 	int					m_afButtonLast;
 	int					m_afButtonPressed;
@@ -304,13 +295,6 @@ public:
 	void UpdateInteractionCandidates( BOOL fForce = FALSE );
 	BOOL IsInteractionPickupAuthorized( void ) const { return m_fInteractionPickupAuthorized; }
 	BOOL GiveQuickItem( int iItem, int iCount = 1 );
-	void CycleQuickItem( void );
-	void UseSelectedQuickItem( void );
-	BOOL m_bQuickItemHeld;
-	int m_iGrenadeStage;
-	float m_flGrenadeFuseEnd;
-	void SendGrenadeCook( float remaining );
-	void UpdateQuickItem( void );
 	void SendQuickItemUpdate( BOOL fForce = FALSE );
 
 	// Inventory (inventory.cpp): every carried thing as an item, in pickup order.
@@ -318,7 +302,6 @@ public:
 	int					m_iInvOrderCount;
 	int					m_rgInvBinds[INV_BIND_SLOTS];
 	int					m_rgKeyItems[INV_MAX_KEY_ITEMS]; // counts of INV_KIND_KEY rows, in table order
-	int					m_iQuickItemAfterUse; // quick item to re-select when a heal animation ends
 	int					m_iInvSaveVersion;
 	unsigned int		m_iInvClientHash; // not saved: forces a resend after load
 	int					m_rgInvLastCount[INV_COUNT]; // not saved: pickup notices

@@ -714,19 +714,11 @@ void ClientCommand( edict_t *pEntity )
 	else if( InventoryClientCommand( GetClassPtr( (CBasePlayer *)pev ), pcmd ) )
 	{
 	}
-	else if( FStrEq( pcmd, "item_hold" ) || FStrEq( pcmd, "item_release" ) )
-	{
-		CBasePlayer *player = GetClassPtr( (CBasePlayer *)pev );
-		player->m_bQuickItemHeld = FStrEq( pcmd, "item_hold" );
-		if( player->m_bQuickItemHeld ) player->UseSelectedQuickItem();
-	}
 	else if( FStrEq( pcmd, "lastinv" ) )
 	{
-		GetClassPtr( (CBasePlayer *)pev )->UseSelectedQuickItem();
-	}
-	else if( FStrEq( pcmd, "cycleitem" ) )
-	{
-		GetClassPtr( (CBasePlayer *)pev )->CycleQuickItem();
+		CBasePlayer *player = GetClassPtr( (CBasePlayer *)pev );
+		if( player->m_pLastItem && player->m_pLastItem != player->m_pActiveItem )
+			player->SelectItem( STRING( player->m_pLastItem->pev->classname ));
 	}
 	else if( FStrEq( pcmd, "spectate" ) ) // clients wants to become a spectator
 	{

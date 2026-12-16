@@ -83,20 +83,11 @@ TYPEDESCRIPTION	CBasePlayer::m_playerSaveData[] =
 	DEFINE_FIELD( CBasePlayer, m_flSprintCooldownEnd, FIELD_TIME ),
 	DEFINE_FIELD( CBasePlayer, m_iStaminaSaveVersion, FIELD_INTEGER ),
 	DEFINE_ARRAY( CBasePlayer, m_rgQuickItems, FIELD_INTEGER, QUICK_ITEM_COUNT ),
-	DEFINE_FIELD( CBasePlayer, m_iSelectedQuickItem, FIELD_INTEGER ),
 	DEFINE_ARRAY( CBasePlayer, m_rgInvOrder, FIELD_INTEGER, INV_MAX_ORDER ),
 	DEFINE_FIELD( CBasePlayer, m_iInvOrderCount, FIELD_INTEGER ),
 	DEFINE_ARRAY( CBasePlayer, m_rgInvBinds, FIELD_INTEGER, INV_BIND_SLOTS ),
 	DEFINE_ARRAY( CBasePlayer, m_rgKeyItems, FIELD_INTEGER, INV_MAX_KEY_ITEMS ),
 	DEFINE_FIELD( CBasePlayer, m_iInvSaveVersion, FIELD_INTEGER ),
-	DEFINE_FIELD( CBasePlayer, m_iGrenadeStage, FIELD_INTEGER ),
-	DEFINE_FIELD( CBasePlayer, m_flGrenadeFuseEnd, FIELD_TIME ),
-	DEFINE_FIELD( CBasePlayer, m_flQuickItemEnd, FIELD_TIME ),
-	DEFINE_FIELD( CBasePlayer, m_flQuickItemEffectTime, FIELD_TIME ),
-	DEFINE_FIELD( CBasePlayer, m_iQuickItemPendingEffect, FIELD_INTEGER ),
-	DEFINE_FIELD( CBasePlayer, m_iszQuickItemRestoreViewmodel, FIELD_STRING ),
-	DEFINE_FIELD( CBasePlayer, m_iszQuickItemRestoreWeaponmodel, FIELD_STRING ),
-	DEFINE_FIELD( CBasePlayer, m_iQuickItemRestoreAnim, FIELD_INTEGER ),
 
 	DEFINE_FIELD( CBasePlayer, m_afButtonLast, FIELD_INTEGER ),
 	DEFINE_FIELD( CBasePlayer, m_afButtonPressed, FIELD_INTEGER ),
@@ -411,7 +402,7 @@ void LinkUserMessages( void )
 	gmsgInteraction = REG_USER_MSG( "Interaction", -1 );
     gmsgBodyCarry = REG_USER_MSG("BodyCarry",1);
 	gmsgBossHealth = REG_USER_MSG( "BossHealth", BOSS_HEALTH_MESSAGE_SIZE );
-	gmsgItemSlot = REG_USER_MSG( "ItemSlot", QUICK_ITEM_COUNT + 1 );
+	gmsgItemSlot = REG_USER_MSG( "ItemSlot", 4 );
 	gmsgInventory = REG_USER_MSG( "Inventory", -1 );
 	gmsgInvPickup = REG_USER_MSG( "InvPickup", 3 );
 	gmsgGrenadeCook = REG_USER_MSG( "GrenadeCook", 2 );
@@ -2674,7 +2665,6 @@ void CBasePlayer::PreThink( void )
 		pev->iuser4 |= PM_PLAYER_WEAPON_RELOADING;
 	else pev->iuser4 &= ~PM_PLAYER_WEAPON_RELOADING;
 	UpdateStamina();
-	UpdateQuickItem();
 	UpdateInteractionCandidates( m_fInitHUD );
 
 	if( g_pGameRules && g_pGameRules->FAllowFlashlight() )
@@ -3788,8 +3778,6 @@ void CBasePlayer::Spawn( void )
 		m_rgQuickItems[i] = 0;
 		m_rgClientQuickItems[i] = -1;
 	}
-	m_iSelectedQuickItem = QUICK_ITEM_ADRENALINE;
-	m_iQuickItemAfterUse = -1;
 	m_iInvOrderCount = 0;
 	m_iInvClientHash = 0;
 	m_fInvCountsPrimed = FALSE;
@@ -3798,16 +3786,6 @@ void CBasePlayer::Spawn( void )
 		m_rgInvBinds[i] = INV_NONE;
 	for( int i = 0; i < INV_MAX_KEY_ITEMS; ++i )
 		m_rgKeyItems[i] = 0;
-	m_bQuickItemHeld = FALSE;
-	m_iGrenadeStage = 0;
-	m_flGrenadeFuseEnd = 0.0f;
-	m_iClientSelectedQuickItem = -1;
-	m_flQuickItemEnd = 0.0f;
-	m_flQuickItemEffectTime = 0.0f;
-	m_iQuickItemPendingEffect = -1;
-	m_iszQuickItemRestoreViewmodel = 0;
-	m_iszQuickItemRestoreWeaponmodel = 0;
-	m_iQuickItemRestoreAnim = 0;
 
 	// reset all ammo values to 0
 	for( int i = 0; i < MAX_AMMO_SLOTS; i++ )
@@ -3942,17 +3920,6 @@ int CBasePlayer::Restore( CRestore &restore )
 	m_iClientWeaponAbilityActive = -1;
 	for( int i = 0; i < QUICK_ITEM_COUNT; ++i )
 		m_rgClientQuickItems[i] = -1;
-	m_iClientSelectedQuickItem = -1;
-	m_bQuickItemHeld = FALSE; // A restored grenade is released, never stranded by a lost key-up.
-	if( !m_iGrenadeStage )
-	{
-	m_flQuickItemEnd = 0.0f;
-	m_flQuickItemEffectTime = 0.0f;
-	m_iQuickItemPendingEffect = -1;
-	m_iszQuickItemRestoreViewmodel = 0;
-	m_iszQuickItemRestoreWeaponmodel = 0;
-
-	}
 	SAVERESTOREDATA *pSaveData = (SAVERESTOREDATA *)gpGlobals->pSaveData;
 	// landmark isn't present.
 	if( !pSaveData->fUseLandmark )
@@ -4518,9 +4485,11 @@ void CBasePlayer::CheatImpulseCommands( int iImpulse )
 		GiveAmmo( 48, "12GA BUCKSHOT", 48 );
 		GiveAmmo( 50, "7.92 MAUSER", 50 );
 		GiveAmmo( 100, "FUEL", 100 );
-		GiveQuickItem( QUICK_ITEM_ADRENALINE, 5 );
-		GiveQuickItem( QUICK_ITEM_GRENADE, 5 );
-		GiveQuickItem( QUICK_ITEM_EVIL_RAT, 5 );
+		GiveNamedItem( "weapon_fireaxe" );
+		GiveNamedItem( "weapon_pyramidaxe" );
+		GiveNamedItem( "weapon_tnt" );
+		GiveAmmo( 5, "TNT", AMMO_CARRY_LIMIT );
+		GiveQuickItem( QUICK_ITEM_MEDKIT, 5 );
 
 		gEvilImpulse101 = FALSE;
 		break;
@@ -4947,7 +4916,7 @@ void CBasePlayer::UpdateClientData( void )
 {
 	const BOOL fForceStamina = m_fInitHUD || m_iClientStamina < 0;
 	const BOOL fForceBossHealth = m_fInitHUD || m_iClientBossHealthKind < 0;
-	const BOOL fForceQuickItems = m_fInitHUD || m_iClientSelectedQuickItem < 0;
+	const BOOL fForceQuickItems = m_fInitHUD || m_rgClientQuickItems[0] < 0;
 	const BOOL fForceWeaponAbility = m_fInitHUD || m_iClientWeaponAbilityKind < 0;
 
 	if( m_fInitHUD )

@@ -9,6 +9,7 @@
 
 #include <memory.h>
 #include <string.h>
+#include <math.h>
 
 #include "hud.h"
 #include "cl_util.h"
@@ -51,6 +52,52 @@ static bool IsChainsawSoundEvent( const char *pszSound )
 	return pszSound && strncmp( pszSound, szChainsawSoundPath, sizeof( szChainsawSoundPath ) - 1 ) == 0;
 }
 
+// --- burning fuse ------------------------------------------------------------
+// A lit stick of dynamite (thrown: w_tnt with body 1; in hand: the light and
+// throw sequences of v_tnt) carries a small flickering orange light.
+
+#define TNT_FUSE_DLIGHT_KEY 0x7A7000
+
+static bool ModelNameEndsWith( const model_t *model, const char *suffix )
+{
+	if( !model )
+		return false;
+	const size_t n = strlen( model->name ), k = strlen( suffix );
+	return n >= k && !stricmp( model->name + n - k, suffix );
+}
+
+static void FuseLight( int key, const vec3_t origin, float scale, float intensity )
+{
+	const float t = gEngfuncs.GetClientTime();
+	// two detuned wobbles plus a random crackle: a fuse spits rather than glows
+	const float flicker = 0.62f + 0.18f * sinf( t * 31.0f + key ) + 0.12f * sinf( t * 53.0f + key * 0.7f ) +
+		gEngfuncs.pfnRandomFloat( 0.0f, 0.2f );
+	dlight_t *dl = gEngfuncs.pEfxAPI->CL_AllocDlight( TNT_FUSE_DLIGHT_KEY + key );
+	if( !dl )
+		return;
+	VectorCopy( origin, dl->origin );
+	dl->radius = ( 55.0f + 40.0f * flicker ) * scale;
+	dl->color.r = 255;
+	dl->color.g = (byte)( 120 + 50 * flicker );
+	dl->color.b = (byte)( 40 + 20 * flicker );
+	dl->die = t + 0.05f;
+	// ray-traced brightness: a spark, not a lamp (scales with radius, falls off with distance)
+	dl->intensity = intensity * ( 0.6f + 0.6f * flicker );
+}
+
+static void ViewmodelFuseLight( void )
+{
+	cl_entity_t *view = gEngfuncs.GetViewModel();
+	if( !view || !ModelNameEndsWith( view->model, "/v_tnt.mdl" ))
+		return;
+	const float t = gEngfuncs.GetClientTime() - view->curstate.animtime;
+	const int seq = view->curstate.sequence;
+	const bool lit = ( seq == 2 && t > 6.0f / 35.0f ) || ( seq >= 3 && seq <= 5 && t < 4.0f / 30.0f );
+	if( !lit )
+		return;
+	FuseLight( 0, view->attachment[0], 0.5f, 0.005f ); // inches from the sleeve and the camera
+}
+
 /*
 ========================
 HUD_AddEntity
@@ -60,6 +107,8 @@ HUD_AddEntity
 int DLLEXPORT HUD_AddEntity( int type, struct cl_entity_s *ent, const char *modelname )
 {
 	gHUD.m_Interaction.ApplyEntityGlow( ent );
+	if( type == ET_NORMAL && ent->curstate.body == 1 && ModelNameEndsWith( ent->model, "/w_tnt.mdl" ))
+		FuseLight( ent->index, ent->origin, 0.6f, 0.02f );
 
 	switch( type )
 	{
@@ -522,6 +571,7 @@ Gives us a chance to add additional entities to the render this frame
 void DLLEXPORT HUD_CreateEntities( void )
 {
 	gHUD.m_Interaction.ForceCandidateEntities();
+	ViewmodelFuseLight();
 	// e.g., create a persistent cl_entity_t somewhere.
 	// Load an appropriate model into it ( gEngfuncs.CL_LoadModel )
 	// Call gEngfuncs.CL_CreateVisibleEntity to add it to the visedicts list

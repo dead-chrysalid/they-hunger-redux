@@ -131,6 +131,7 @@ set (SVDLL_SOURCES
 	spectator.cpp
 	squadmonster.cpp
 	squeakgrenade.cpp
+	tnt.cpp
 	subs.cpp
 	talkmonster.cpp
 	teamplay_gamerules.cpp

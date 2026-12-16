@@ -15,6 +15,6 @@ inline bool SH_DismembermentWeapon(int weapon) {
 }
 inline int SH_DismembermentKillParts(bool enabled,int weapon,int available,bool blast=false) {
     if(!enabled || (!blast && !SH_DismembermentWeapon(weapon)) || available<=0)return 0;
-    return blast || weapon==24 ? (available<3 ? available : 3) : 1;
+    return blast || weapon==24 || weapon==5 ? (available<3 ? available : 3) : 1; // chainsaw, great cleaver
 }
 #endif

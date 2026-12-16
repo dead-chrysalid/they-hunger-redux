@@ -485,17 +485,16 @@ void CHudHealth::DrawItemHints( float time )
 		}
 	}
 	if( time >= m_flTutorialEnd ) return;
-	char text[256], useKey[64], cycleKey[64], abilityKey[64];
+	char text[256], useKey[64], abilityKey[64];
 	const char *binding = gEngfuncs.Key_LookupBinding( "inventory" );
 	snprintf( useKey, sizeof( useKey ), "%s", binding && binding[0] && binding[0] != '<' ? binding : "unbound" );
-	binding = gEngfuncs.Key_LookupBinding( "inv_heal" );
-	snprintf( cycleKey, sizeof( cycleKey ), "%s", binding && binding[0] && binding[0] != '<' ? binding : "unbound" );
+
 	binding = gEngfuncs.Key_LookupBinding( "weaponability" );
 	if( !binding || !binding[0] || binding[0] == '<' ) binding = gEngfuncs.Key_LookupBinding( "alt1" );
 	snprintf( abilityKey, sizeof( abilityKey ), "%s", binding && binding[0] && binding[0] != '<' ? binding : "unbound" );
 	const char *abilities[] = { "", "Toggle suppressor", "Toggle laser", "Toggle stealth", "Toggle Hunter's sight", "Activate Chainsaw Massacre (full stamina)" };
 	if( m_iTutorialKind == 0 )
-		snprintf( text, sizeof( text ), "[%s] Inventory   |   [%s] Medkit", useKey, cycleKey );
+		snprintf( text, sizeof( text ), "[%s] Inventory", useKey );
 	else
 		snprintf( text, sizeof( text ), "[%s] %s", abilityKey, abilities[m_iTutorialKind] );
 	const float fade = Q_max( 0.0f, Q_min( 1.0f, Q_min( ( m_flTutorialEnd - time ) / 0.7f, ( time - ( m_flTutorialEnd - 7.0f ) ) / 0.35f ) ) );

@@ -59,6 +59,25 @@ struct ArsenalSilencer
 	int detach;
 };
 
+// Hold-and-release melee (the axes): the attack button winds up and holds the
+// swing; letting go swings, and a longer hold hits harder. [0] is the primary
+// (sideways sweep), [1] the secondary (overhead chop).
+struct ArsenalCharge
+{
+	int windup[2];        // sequences; the last frame is held while the button is
+	int swing[2];
+	float impact[2];      // seconds from release to the hit
+	float recover[2];     // seconds from release to the next swing
+	float damage[2];
+	float stamina[2];     // cost when the swing starts
+	float chargeTime;     // seconds of holding past the wind-up for full power
+	float chargeBonus;    // full power multiplies damage by 1 + this
+	float range;
+	float arc[2];         // degrees covered by the hit traces (yaw sweep / pitch chop)
+	float swingPitch;     // pitch of the swing sound (100 = as recorded)
+	float punch[2];       // view kick on the hit
+};
+
 struct ArsenalWeaponDef
 {
 	const char *classname;
@@ -87,6 +106,7 @@ struct ArsenalWeaponDef
 	int durationCount;
 	const ArsenalSilencer *silencer; // toggled with +weaponability (IN_ALT1)
 	int aimFov; // FOV while aiming with +attack2; 0: cannot aim. The K43 adds its scope on top.
+	const ArsenalCharge *charge; // hold-and-release melee
 };
 
 // Sequence durations of the shipped view models; regenerate with
@@ -99,6 +119,25 @@ const float g_WebleyDurations[] = { 0.625f, 0.793f, 0.793f, 0.639f, 2.333f, 1.00
 const float g_TommyDurations[] = { 0.833f, 3.250f, 1.200f, 0.667f, 0.667f, 0.667f };
 const float g_WinchesterDurations[] = { 0.833f, 1.000f, 1.000f, 0.491f, 0.900f, 0.600f, 1.000f };
 const float g_K43Durations[] = { 9.688f, 1.286f, 1.286f, 3.786f, 1.000f };
+// idle, draw, slash wind-up, slash swing, chop wind-up, chop swing
+const float g_FireaxeDurations[] = { 4.000f, 0.900f, 0.267f, 0.806f, 0.438f, 1.087f };
+const float g_PyramidaxeDurations[] = { 4.000f, 1.500f, 0.750f, 1.208f, 0.958f, 1.667f };
+
+const ArsenalCharge g_FireaxeCharge =
+{
+	{ 2, 4 }, { 3, 5 },
+	{ 0.11f, 0.33f }, { 0.55f, 1.00f },
+	{ 26.0f, 42.0f }, { 0.0f, 200.0f },
+	0.8f, 0.8f, 84.0f, { 70.0f, 30.0f }, 88.0f, { 2.0f, 4.0f }
+};
+
+const ArsenalCharge g_PyramidaxeCharge =
+{
+	{ 2, 4 }, { 3, 5 },
+	{ 0.17f, 0.50f }, { 1.20f, 1.90f },
+	{ 85.0f, 140.0f }, { 120.0f, 260.0f },
+	1.2f, 1.0f, 96.0f, { 90.0f, 40.0f }, 68.0f, { 4.0f, 8.0f }
+};
 
 #define DURATIONS( a ) a, ARRAYSIZE( a )
 // seconds after sprinting before attacking again: the viewmodel leaves the sprint pose
@@ -121,6 +160,20 @@ const ArsenalWeaponDef g_Arsenal[] =
 		"models/weapons/view/v_umbrella.mdl", "models/weapons/world/w_umbrella.mdl", "models/weapons/player/p_crowbar.mdl",
 		"crowbar", "weapons/cbar_miss1.wav", NULL,
 		{ 0, { 1, 2, 6, 7 }, 4, -1, -1, NO_EXTRA, 3, 4, 5, NO_SPRINT }, DURATIONS( g_UmbrellaDurations ) },
+
+	// Fire axe: a slower, harder umbrella that cuts limbs off. Both swings are held and released.
+	{ "weapon_fireaxe", WEAPON_AXE, 0, 1, ARSENAL_MELEE, NULL, -1, WEAPON_NOCLIP, 0, 6,
+		&skilldata_t::plrDmgValvebat, 0.60f, 1, BULLET_NONE, 0.0f,
+		"models/weapons/view/v_fireaxe.mdl", "models/weapons/world/w_fireaxe.mdl", "models/weapons/player/p_crowbar.mdl",
+		"crowbar", "weapons/cbar_miss1.wav", NULL,
+		{ 0, { 3 }, 1, -1, -1, NO_EXTRA, 1, 5, 5, NO_SPRINT }, DURATIONS( g_FireaxeDurations ), NULL, 0, &g_FireaxeCharge },
+
+	// Great cleaver: very slow, enormous damage.
+	{ "weapon_pyramidaxe", WEAPON_PYRAMIDAXE, 0, 2, ARSENAL_MELEE, NULL, -1, WEAPON_NOCLIP, 0, 7,
+		&skilldata_t::plrDmgValvebat, 1.20f, 1, BULLET_NONE, 0.0f,
+		"models/weapons/view/v_pyramidaxe.mdl", "models/weapons/world/w_pyramidaxe.mdl", "models/weapons/player/p_crowbar.mdl",
+		"crowbar", "weapons/cbar_miss1.wav", NULL,
+		{ 0, { 3 }, 1, -1, -1, NO_EXTRA, 1, 5, 5, NO_SPRINT }, DURATIONS( g_PyramidaxeDurations ), NULL, 0, &g_PyramidaxeCharge },
 
 	// 9mm pistol: Colt 1902. Damage, spread and recoil tune as the former beretta slot.
 	{ "weapon_colt1902", WEAPON_COLT1902, 1, 0, ARSENAL_SEMI, "9MM", 150, 8, 8, 15,
@@ -176,8 +229,9 @@ struct ArsenalAlias
 const ArsenalAlias g_ArsenalAliases[] =
 {
 	{ "weapon_crowbar", "weapon_umbrella" },
-	{ "weapon_valvebat", "weapon_umbrella" },
-	{ "weapon_th_shovel", "weapon_umbrella" },
+	{ "weapon_valvebat", "weapon_fireaxe" },
+	{ "weapon_th_shovel", "weapon_fireaxe" },
+	{ "weapon_axe", "weapon_fireaxe" },
 	{ "weapon_knife", "weapon_umbrella" },
 	{ "weapon_beretta", "weapon_colt1902" },
 	{ "weapon_glock", "weapon_colt1902" },
@@ -260,7 +314,6 @@ public:
 	void SecondaryAttack( void );
 	void Reload( void );
 	void ItemPostFrame( void );
-	void PrepareQuickItemUse( void );
 	void WeaponIdle( void );
 	BOOL UseDecrement( void ) { return FALSE; }
 
@@ -279,13 +332,26 @@ private:
 	void BeginSprint( const ArsenalWeaponDef &def );
 	void EndSprint( const ArsenalWeaponDef &def );
 	BOOL CanAim( const ArsenalWeaponDef &def ) const;
+	void ChargedMeleeFrame( const ArsenalWeaponDef &def );
+	void ChargedMeleeHit( const ArsenalWeaponDef &def );
+	void CancelCharge( const ArsenalWeaponDef &def );
 	void SetAiming( const ArsenalWeaponDef *def, BOOL aiming );
 
 	float m_flAimLockUntil; // draw and suppressor sequences keep the weapon out of aim
 	float m_flSprintRecoverUntil; // the viewmodel is still leaving the sprint pose
+	// hold-and-release melee (not saved: a swing in progress is dropped on load)
+	int m_iChargeSwing;           // 0 none, 1 primary, 2 secondary
+	BOOL m_fChargeReleased;
+	float m_flChargeReady;        // wind-up done: releasing swings from here on
+	float m_flChargeRelease;
+	float m_flChargePower;        // 0..1
+	BOOL m_fChargeHit;
 };
 
 LINK_ENTITY_TO_CLASS( weapon_umbrella, CArsenalWeapon )
+LINK_ENTITY_TO_CLASS( weapon_fireaxe, CArsenalWeapon )
+LINK_ENTITY_TO_CLASS( weapon_pyramidaxe, CArsenalWeapon )
+LINK_ENTITY_TO_CLASS( weapon_axe, CArsenalWeapon )
 LINK_ENTITY_TO_CLASS( weapon_colt1902, CArsenalWeapon )
 LINK_ENTITY_TO_CLASS( weapon_luger, CArsenalWeapon )
 LINK_ENTITY_TO_CLASS( weapon_webley, CArsenalWeapon )
@@ -337,6 +403,7 @@ void CArsenalWeapon::Spawn( void )
 	pev->iuser1 = 0;
 	m_flAimLockUntil = 0.0f;
 	m_flSprintRecoverUntil = 0.0f;
+	m_iChargeSwing = 0;
 	Precache();
 	SET_MODEL( ENT( pev ), def->worldModel );
 	m_iDefaultAmmo = def->defaultAmmo;
@@ -451,6 +518,7 @@ BOOL CArsenalWeapon::Deploy( void )
 		return FALSE;
 	pev->iuser1 &= ROSTER_STATE_SILENCED; // the suppressor stays fitted while holstered
 	m_fInSpecialReload = 0;
+	m_iChargeSwing = 0;
 	const int draw = Anims( *def ).draw;
 	const BOOL deployed = DefaultDeploy( def->viewModel, def->playerModel, draw, def->playerAnim );
 	if( deployed )
@@ -469,6 +537,7 @@ void CArsenalWeapon::Holster( int skiplocal )
 {
 	SetAiming( Definition(), FALSE );
 	pev->iuser1 &= ROSTER_STATE_SILENCED;
+	m_iChargeSwing = 0;
 	m_fInReload = FALSE;
 	m_fInSpecialReload = 0;
 	if( m_pPlayer )
@@ -476,14 +545,6 @@ void CArsenalWeapon::Holster( int skiplocal )
 		m_pPlayer->m_flNextAttack = UTIL_WeaponTimeBase() + 0.35f;
 		m_pPlayer->pev->viewmodel = 0;
 	}
-}
-
-void CArsenalWeapon::PrepareQuickItemUse( void )
-{
-	const ArsenalWeaponDef *def = Definition();
-	SetAiming( def, FALSE );
-	if( def && Anims( *def ).idle >= 0 )
-		SendWeaponAnim( Anims( *def ).idle );
 }
 
 void CArsenalWeapon::BeginSprint( const ArsenalWeaponDef &def )
@@ -704,6 +765,16 @@ void CArsenalWeapon::ItemPostFrame( void )
 	const BOOL sprinting = m_pPlayer->m_fWasSprinting && !IsReloading();
 	if( sprinting )
 	{
+		if( def->charge && m_iChargeSwing )
+		{
+			// a swing already let go still lands; a held wind-up is dropped
+			if( m_fChargeReleased )
+			{
+				ChargedMeleeFrame( *def );
+				return;
+			}
+			CancelCharge( *def );
+		}
 		m_flSprintRecoverUntil = UTIL_WeaponTimeBase() + ARSENAL_SPRINT_RECOVER;
 		if( def->anims.sprintIn < 0 )
 			return;
@@ -719,6 +790,11 @@ void CArsenalWeapon::ItemPostFrame( void )
 	EndSprint( *def );
 	if( UTIL_WeaponTimeBase() < m_flSprintRecoverUntil )
 		return;
+	if( def->charge )
+	{
+		ChargedMeleeFrame( *def );
+		return;
+	}
 
 	if( def->silencer && ( m_pPlayer->m_afButtonPressed & IN_ALT1 ) && !IsReloading() &&
 		m_flNextPrimaryAttack <= UTIL_WeaponTimeBase() )
@@ -751,6 +827,155 @@ void CArsenalWeapon::ItemPostFrame( void )
 		m_pPlayer->pev->button |= IN_ATTACK2;
 	if( restoreHeldAttack )
 		m_pPlayer->pev->button |= IN_ATTACK;
+}
+
+void CArsenalWeapon::CancelCharge( const ArsenalWeaponDef &def )
+{
+	m_iChargeSwing = 0;
+	if( def.anims.idle >= 0 )
+		SendWeaponAnim( def.anims.idle );
+	m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + AnimDuration( def, def.anims.idle );
+}
+
+void CArsenalWeapon::ChargedMeleeFrame( const ArsenalWeaponDef &def )
+{
+	const ArsenalCharge &c = *def.charge;
+	const float now = UTIL_WeaponTimeBase();
+	const int buttons = m_pPlayer->pev->button;
+
+	if( !m_iChargeSwing )
+	{
+		if( now < m_flNextPrimaryAttack || m_pPlayer->m_flNextAttack > now )
+		{
+			WeaponIdle();
+			return;
+		}
+		int swing = 0;
+		if( buttons & IN_ATTACK )
+			swing = 1;
+		else if( buttons & IN_ATTACK2 )
+			swing = 2;
+		if( !swing )
+		{
+			WeaponIdle();
+			return;
+		}
+		const int k = swing - 1;
+		if( c.stamina[k] > 0.0f )
+		{
+			if( !m_pPlayer->ConsumeStamina( c.stamina[k], TRUE ))
+			{
+				m_flNextPrimaryAttack = now + 0.3f; // too tired to lift it
+				return;
+			}
+			m_pPlayer->SendStaminaUpdate( TRUE );
+		}
+		m_iChargeSwing = swing;
+		m_fChargeReleased = FALSE;
+		m_fChargeHit = FALSE;
+		m_flChargeReady = now + AnimDuration( def, c.windup[k] );
+		SendWeaponAnim( c.windup[k] );
+		m_flTimeWeaponIdle = now + 1000.0f; // the last wind-up frame holds
+		return;
+	}
+
+	const int k = m_iChargeSwing - 1;
+	if( !m_fChargeReleased )
+	{
+		// only the heavy swing holds; the light one just plays (holding repeats it)
+		const BOOL held = m_iChargeSwing == 2 && ( buttons & IN_ATTACK2 ) != 0;
+		if( held || now < m_flChargeReady )
+			return; // a tap still finishes the wind-up, then swings at no extra power
+		m_fChargeReleased = TRUE;
+		m_flChargeRelease = now;
+		m_flChargePower = c.chargeTime > 0.0f ? Q_min( 1.0f, ( now - m_flChargeReady ) / c.chargeTime ) : 0.0f;
+		SendWeaponAnim( c.swing[k] );
+		m_pPlayer->SetAnimation( PLAYER_ATTACK1 );
+		if( def.fireSound )
+			EMIT_SOUND_DYN( m_pPlayer->edict(), CHAN_WEAPON, def.fireSound, 0.9f, ATTN_NORM, 0,
+				(int)c.swingPitch + RANDOM_LONG( -4, 4 ));
+		m_flNextPrimaryAttack = m_flNextSecondaryAttack = now + c.recover[k];
+		m_flTimeWeaponIdle = now + AnimDuration( def, c.swing[k] );
+		return;
+	}
+
+	if( !m_fChargeHit && now >= m_flChargeRelease + c.impact[k] )
+	{
+		m_fChargeHit = TRUE;
+		ChargedMeleeHit( def );
+	}
+	if( m_fChargeHit )
+		m_iChargeSwing = 0;
+}
+
+// Several traces across the swing (sideways for the sweep, top to bottom for the
+// chop); every entity is hit once, the world once.
+void CArsenalWeapon::ChargedMeleeHit( const ArsenalWeaponDef &def )
+{
+	const ArsenalCharge &c = *def.charge;
+	const int k = m_iChargeSwing - 1;
+	const int rays = 7;
+	const Vector src = m_pPlayer->GetGunPosition();
+	const float damage = c.damage[k] * ( 1.0f + c.chargeBonus * m_flChargePower );
+	edict_t *hits[rays];
+	int hitCount = 0;
+	BOOL hitWorld = FALSE, hitAnything = FALSE;
+	ClearMultiDamage();
+	for( int r = 0; r < rays; ++r )
+	{
+		// centre first, so the world sound and decal come from where the player aims
+		const int order[rays] = { 3, 2, 4, 1, 5, 0, 6 };
+		const float t = order[r] / (float)( rays - 1 ) - 0.5f;
+		Vector angles = m_pPlayer->pev->v_angle;
+		if( k == 0 )
+			angles.y -= t * c.arc[0]; // the sweep runs right to left
+		else
+			angles.x += t * c.arc[1];
+		UTIL_MakeVectors( angles );
+		const Vector end = src + gpGlobals->v_forward * c.range;
+		TraceResult tr;
+		UTIL_TraceLine( src, end, dont_ignore_monsters, m_pPlayer->edict(), &tr );
+		if( tr.flFraction >= 1.0f && r == 0 )
+			UTIL_TraceHull( src, end, dont_ignore_monsters, head_hull, m_pPlayer->edict(), &tr );
+		if( tr.flFraction >= 1.0f || !tr.pHit )
+			continue;
+		CBaseEntity *hit = CBaseEntity::Instance( tr.pHit );
+		if( !hit )
+			continue;
+		BOOL seen = FALSE;
+		for( int i = 0; i < hitCount; ++i )
+			seen = seen || hits[i] == tr.pHit;
+		if( seen )
+			continue;
+		const BOOL flesh = hit->Classify() != CLASS_NONE && hit->Classify() != CLASS_MACHINE;
+		if( !flesh && hitWorld )
+			continue;
+		hits[hitCount++] = tr.pHit;
+		hitAnything = TRUE;
+		if( flesh )
+		{
+			static const char *bodySounds[] = { "weapons/cbar_hitbod1.wav", "weapons/cbar_hitbod2.wav", "weapons/cbar_hitbod3.wav" };
+			EMIT_SOUND_DYN( m_pPlayer->edict(), CHAN_ITEM, bodySounds[RANDOM_LONG( 0, 2 )], 1.0f, ATTN_NORM, 0,
+				(int)c.swingPitch + RANDOM_LONG( 0, 8 ));
+		}
+		else
+		{
+			hitWorld = TRUE;
+			const float volume = TEXTURETYPE_PlaySound( &tr, src, src + ( end - src ) * 2.0f, BULLET_PLAYER_MELEE );
+			if( volume > 0.0f )
+				EMIT_SOUND_DYN( m_pPlayer->edict(), CHAN_STATIC, RANDOM_LONG( 0, 1 ) ? "weapons/cbar_hit1.wav" : "weapons/cbar_hit2.wav",
+					volume, ATTN_NORM, 0, (int)c.swingPitch + RANDOM_LONG( 0, 6 ));
+			DecalGunshot( &tr, BULLET_PLAYER_MELEE );
+		}
+		hit->TraceAttack( m_pPlayer->pev, damage, gpGlobals->v_forward, &tr, DMG_SLASH | DMG_NEVERGIB );
+	}
+	ApplyMultiDamage( m_pPlayer->pev, m_pPlayer->pev );
+	if( hitAnything )
+	{
+		m_pPlayer->pev->punchangle.x += c.punch[k] * ( 0.6f + 0.4f * m_flChargePower );
+		if( k == 0 )
+			m_pPlayer->pev->punchangle.y += c.punch[k] * 0.5f;
+	}
 }
 
 BOOL CArsenalWeapon::CanAim( const ArsenalWeaponDef &def ) const

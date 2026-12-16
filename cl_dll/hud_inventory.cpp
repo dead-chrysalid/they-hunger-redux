@@ -233,7 +233,7 @@ int CHudInventory::MsgFunc_Inventory( const char *pszName, int iSize, void *pbuf
 	m_iMaxHealth = Q_max( 1, maxHealth );
 	BuildFilter();
 	// a medkit went into the player: show the effect once the world runs again
-	const int medkits = CountOf( INV_ADRENALINE );
+	const int medkits = CountOf( INV_MEDKIT );
 	if( m_iLastMedkits >= 0 && medkits < m_iLastMedkits && m_iHealth > m_iLastHealth )
 		m_bHealFxPending = true;
 	if( m_iLastHealth > 0 && m_iHealth < m_iLastHealth && m_iHealth > 0 )
@@ -448,7 +448,7 @@ static bool UseMedkit( CHudInventory *inv, int count, int health, int maxHealth,
 		return false;
 	}
 	char cmd[32];
-	snprintf( cmd, sizeof( cmd ), "inv_use %d\n", INV_ADRENALINE );
+	snprintf( cmd, sizeof( cmd ), "inv_use %d\n", INV_MEDKIT );
 	ServerCmd( cmd );
 	snprintf( feedback, size, "Used" );
 	return true;
@@ -459,7 +459,7 @@ void CHudInventory::QuickHeal( void )
 {
 	if( gHUD.m_fPlayerDead || m_iHealth <= 0 )
 		return;
-	const bool used = UseMedkit( this, CountOf( INV_ADRENALINE ), m_iHealth, m_iMaxHealth, m_szFeedback, sizeof( m_szFeedback ));
+	const bool used = UseMedkit( this, CountOf( INV_MEDKIT ), m_iHealth, m_iMaxHealth, m_szFeedback, sizeof( m_szFeedback ));
 	m_flFeedbackTime = CrtTime();
 	Sound( used ? INV_SND_HEAL : INV_SND_DENY );
 }
@@ -482,7 +482,7 @@ void CHudInventory::Activate( void )
 		snprintf( cmd, sizeof( cmd ), "inv_equip %d\n", id );
 		snprintf( m_szFeedback, sizeof( m_szFeedback ), "Equipped" );
 	}
-	else if( id == INV_ADRENALINE )
+	else if( id == INV_MEDKIT )
 	{
 		const bool used = UseMedkit( this, CountOf( id ), m_iHealth, m_iMaxHealth, m_szFeedback, sizeof( m_szFeedback ));
 		m_flFeedbackTime = CrtTime();
@@ -621,7 +621,7 @@ bool CHudInventory::KeyEvent( int down, int keynum, const char *binding )
 		Bind( 9 );
 	else if( !strcmp( b, "inv_heal" ) || !strcmp( b, "inv_heal_key" ))
 	{
-		const bool used = UseMedkit( this, CountOf( INV_ADRENALINE ), m_iHealth, m_iMaxHealth, m_szFeedback, sizeof( m_szFeedback ));
+		const bool used = UseMedkit( this, CountOf( INV_MEDKIT ), m_iHealth, m_iMaxHealth, m_szFeedback, sizeof( m_szFeedback ));
 		m_flFeedbackTime = CrtTime();
 		Sound( used ? INV_SND_HEAL : INV_SND_DENY );
 	}
@@ -711,7 +711,7 @@ void CHudInventory::Click( void )
 	case HIT_BOX: Activate(); break;
 	case HIT_HEAL:
 	{
-		const bool used = UseMedkit( this, CountOf( INV_ADRENALINE ), m_iHealth, m_iMaxHealth, m_szFeedback, sizeof( m_szFeedback ));
+		const bool used = UseMedkit( this, CountOf( INV_MEDKIT ), m_iHealth, m_iMaxHealth, m_szFeedback, sizeof( m_szFeedback ));
 		m_flFeedbackTime = CrtTime();
 		Sound( used ? INV_SND_HEAL : INV_SND_DENY );
 		break;
@@ -996,7 +996,7 @@ void CHudInventory::DrawSelectedBox( int cx, int cy, int w, int h, float alpha )
 		CrtText( CRT_FONT_LABEL, x + inset, y + inset / 2, text, CRT_WHITE, la );
 	}
 	// equipped / armed, bottom right
-	if( id == m_iEquipped || ( id == m_iArmed && id != INV_ADRENALINE ))
+	if( id == m_iEquipped || ( id == m_iArmed && id != INV_MEDKIT ))
 		CrtText( CRT_FONT_LABEL, x + w - inset, y + h - inset / 2 - CrtTextHeight( CRT_FONT_LABEL ), "E", CRT_WHITE, la, CRT_RIGHT );
 	// quantity, bottom left
 	if( def->kind != INV_KIND_WEAPON )
@@ -1008,12 +1008,12 @@ void CHudInventory::DrawSelectedBox( int cx, int cy, int w, int h, float alpha )
 
 void CHudInventory::DrawHealWidget( int right, int top, float alpha )
 {
-	const int count = CountOf( INV_ADRENALINE );
+	const int count = CountOf( INV_MEDKIT );
 	const int size = CrtPx( 150.0f );
 	const bool hover = Hovered( HIT_HEAL );
 	const float a = alpha * ( count > 0 ? 1.0f : 0.35f );
-	if( m_hIcon[INV_ADRENALINE] )
-		CrtImage( m_hIcon[INV_ADRENALINE], NULL, right - size, top, size, size, hover ? alpha : a * 0.9f );
+	if( m_hIcon[INV_MEDKIT] )
+		CrtImage( m_hIcon[INV_MEDKIT], NULL, right - size, top, size, size, hover ? alpha : a * 0.9f );
 	if( hover )
 		CrtBox( right - size, top, size, size, Q_max( 1, CrtPx( 2.0f )), CRT_WHITE, alpha * 0.35f );
 	AddHit( right - size, top, size, size, HIT_HEAL );
@@ -1036,7 +1036,7 @@ void CHudInventory::DrawHints( int y, float alpha )
 	KeyName( "inventory", close, sizeof( close ));
 	const InventoryItemDef *def = InventoryItem( SelectedId());
 	const char *verb = !def ? "" : ( def->kind == INV_KIND_WEAPON ? ( def->id == m_iEquipped ? "Put away" : "Equip" ) :
-		( def->id == INV_ADRENALINE ? "Use" : ( def->kind == INV_KIND_CONSUMABLE ? "Ready" : "" )));
+		( def->id == INV_MEDKIT ? "Use" : ( def->kind == INV_KIND_CONSUMABLE ? "Ready" : "" )));
 	if( verb[0] && def->bindable )
 		snprintf( text, sizeof( text ), "%s  %s      1-0  Bind      %s  Close", use, verb, close );
 	else if( verb[0] )
@@ -1252,6 +1252,7 @@ void CHudInventory::DrawHealFx( void )
 	{
 		m_bHealFxPending = false;
 		ScreenFx_Heal();
+		m_flHurtTime = CrtTime(); // the monitor shows the new state for a moment, as on a hit
 	}
 }
 

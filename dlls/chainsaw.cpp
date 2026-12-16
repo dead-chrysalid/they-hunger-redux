@@ -295,20 +295,6 @@ void CChainsaw::Holster( int skiplocal /* = 0 */ )
 	CBasePlayerWeapon::Holster( skiplocal );
 }
 
-void CChainsaw::PrepareQuickItemUse( void )
-{
-	// Cancel action audio/damage, but keep the background motor running like Tesla.
-	StopChainsawSounds( m_pPlayer, TRUE );
-	SetThink( NULL );
-	pev->nextthink = 0;
-	m_fInAttack = CHAINSAW_ATTACK_OFF;
-	m_fSecondaryTickPending = FALSE;
-	m_fDeploySoundPending = FALSE;
-	m_fInSprint = FALSE;
-	SendWeaponAnim( HasAmmo() && m_pPlayer->pev->waterlevel != 3 ? CHAINSAW_IDLE1 : CHAINSAW_EMPTY );
-	m_flTimeWeaponIdle = UTIL_WeaponTimeBase();
-}
-
 int CChainsaw::GetItemInfo( ItemInfo *p )
 {
 	p->pszName = "weapon_chainsaw";
@@ -368,7 +354,7 @@ float CChainsaw::MassacreRemaining( void ) const
 void CChainsaw::BeginMassacre( void )
 {
 	if( !m_pPlayer || !m_pPlayer->IsAlive() || IsMassacreRunning() || !HasAmmo() ||
-		m_pPlayer->pev->waterlevel == 3 || m_pPlayer->m_flQuickItemEnd > 0.0f ||
+		m_pPlayer->pev->waterlevel == 3 ||
 		!m_pPlayer->HasStamina( m_pPlayer->GetMaxStamina() ) ) return;
 	// Require a full bar, then drain it alongside the fixed ten-second timer.
 	// Additional costs such as jumping do not shorten the rage duration.
