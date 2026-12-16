@@ -249,7 +249,7 @@ void CBasePlayer::InventoryUse( int item, BOOL fromMenu )
 	// medkits work at once, in the screen or from the key: no animation.
 	// The client plays the sound and the screen effect (after the pause).
 	m_rgQuickItems[def->quickItem]--;
-	TakeHealth( gSkillData.medkitHeal > 0.0f ? gSkillData.medkitHeal : 45.0f, DMG_GENERIC ); // skill.cfg sk_medkit_heal
+	TakeHealth( gSkillData.medkitHeal > 0.0f ? gSkillData.medkitHeal : 75.0f, DMG_GENERIC ); // skill.cfg sk_medkit_heal
 	SendQuickItemUpdate( TRUE );
 	InventorySync( FALSE );
 }
