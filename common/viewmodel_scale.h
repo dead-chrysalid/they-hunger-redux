@@ -17,6 +17,9 @@ static float SH_ViewmodelScaleForReach( const char *name, float metres )
 		{ "models/weapons/view/v_tommy.mdl", 33.0f },
 		{ "models/weapons/view/v_winchester.mdl", 27.0f },
 		{ "models/weapons/view/v_k43.mdl", 46.0f },
+		{ "models/weapons/view/v_fireaxe.mdl", 54.0f },
+		{ "models/weapons/view/v_pyramidaxe.mdl", 54.0f },
+		{ "models/weapons/view/v_tnt.mdl", 43.0f },
 		// previous roster
 		{ "models/weapons/view/v_valvebat.mdl", 32.0f },
 		{ "models/weapons/view/v_knife.mdl", 20.0f },
