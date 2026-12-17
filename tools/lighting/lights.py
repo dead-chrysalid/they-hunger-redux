@@ -147,6 +147,59 @@ class Bsp:
         n = max(int(np.linalg.norm(b - a) / step), 1)
         return not any(self.solid(a + (b - a) * (i / n)) for i in range(n + 1))
 
+    INVISIBLE = ('aaatrigger', 'clip', 'null', 'origin', 'hint', 'skip', 'bevel')
+
+    def opaque(self, f: 'Face') -> bool:
+        """Does the face block light? World and solid-rendered brush entities do; additive and
+        texture-alpha brushes (glass, glows), triggers and tool textures do not."""
+        if f.tex.lower() in self.INVISIBLE:
+            return False
+        if f.model == 0:
+            return True
+        if self.model_class.get(f.model, '').startswith('trigger_'):
+            return False
+        return self.model_entity.get(f.model, {}).get('rendermode', '0') in ('0', '4')
+
+    def _face_arrays(self):
+        if getattr(self, '_fa', None) is None:
+            lo = np.array([f.verts.min(0) for f in self.faces])
+            hi = np.array([f.verts.max(0) for f in self.faces])
+            nn = np.array([f.normal for f in self.faces])
+            dd = np.array([float(np.dot(f.normal, f.verts[0])) for f in self.faces])
+            op = np.array([self.opaque(f) for f in self.faces])
+            # what stops light: not alpha-tested brushes either (grates, grilles, foliage cards)
+            lt = op & np.array([f.model == 0 or self.model_entity.get(f.model, {}).get('rendermode', '0') == '0'
+                                for f in self.faces])
+            self._fa = (lo, hi, nn, dd, op, lt)
+        return self._fa
+
+    def segment_hit(self, a, b, skip=frozenset(), light: bool = False) -> float | None:
+        """Fraction along a->b where the segment first hits an opaque face (not in skip, a set
+        of face ids), or None."""
+        a, b = np.asarray(a, float), np.asarray(b, float)
+        lo, hi, nn, dd, op, lt = self._face_arrays()
+        smin, smax = np.minimum(a, b) - 0.01, np.maximum(a, b) + 0.01
+        cand = np.where((lt if light else op) & np.all(lo <= smax, 1) & np.all(hi >= smin, 1))[0]
+        best = None
+        d = b - a
+        for c in cand:
+            f = self.faces[c]
+            if id(f) in skip:
+                continue
+            den = float(np.dot(nn[c], d))
+            if abs(den) < 1e-9:
+                continue
+            t = (dd[c] - float(np.dot(nn[c], a))) / den
+            if t < 0.0 or t > 1.0 or (best is not None and t >= best):
+                continue
+            q = a + d * t
+            v = f.verts
+            e = np.roll(v, -1, axis=0) - v
+            side = np.einsum('ij,j->i', np.cross(e, q - v), nn[c])
+            if np.all(side >= -1e-3) or np.all(side <= 1e-3):
+                best = t
+        return best
+
     def texture_pixels(self, name: str, wads: list[Path]):
         """RGB texels of a texture, from the BSP or the WADs (None if unknown)."""
         for off in self.tex_offsets:
@@ -360,6 +413,7 @@ def git_base_lights(content: Path, base: str, m: str) -> dict | None:
 class FixtureTable:
     def __init__(self, path: Path):
         t = json.loads(path.read_text(encoding='utf-8'))
+        self.raw = t
         self.classes = t['classes']
         self.textures = {k.lower(): v for k, v in t['textures'].items()}
         self.exclude = {x.lower() for x in t.get('exclude', [])}
@@ -412,6 +466,9 @@ class Fixture:
     bmax: np.ndarray = None
     center: np.ndarray = None
     flat: bool = False
+    mount: str = ''                 # closed shapes: wall / hanging / standing / free
+    id_position: np.ndarray = None  # the first placement rule: fixture ids are made from it
+    piece_positions: list = None    # merged fixture: the id positions of all its pieces
 
 
 def cluster_fixtures(bsp: Bsp, table: FixtureTable) -> list[Fixture]:
@@ -439,13 +496,42 @@ def cluster_fixtures(bsp: Bsp, table: FixtureTable) -> list[Fixture]:
         groups.setdefault(find(i), []).append(faces[i])
 
     out = []
+    min_area = float(table.raw.get('minArea', 4))
     for fs in groups.values():
         on = [f for f in fs if not _off_frame(f.tex)]
         if not on:
             continue  # only the 'off' frames of a toggled light texture
+        if sum(f.area for f in fs) < min_area:
+            continue  # a sliver (a glint on a prop), not a light
         out.extend(_split(Fixture(on[0].tex, fs), table))
     for fx in out:
         _place(fx, table)
+    # pieces of one lamp (a shade and its top, both glass) that do not touch: one fixture.
+    # The merged fixture keeps the id of its largest piece.
+    merge = float(table.raw.get('mergeGap', 10))
+    merged = True
+    while merged:
+        merged = False
+        for i in range(len(out)):
+            for j in range(i + 1, len(out)):
+                a, b = out[i], out[j]
+                if _base(a.tex) != _base(b.tex) or a.klass in ('panel', 'ember') or b.klass in ('panel', 'ember'):
+                    continue
+                if np.all(a.bmin <= b.bmax + merge) and np.all(b.bmin <= a.bmax + merge):
+                    keep = a if a.area >= b.area else b
+                    m = Fixture(keep.tex, a.faces + b.faces)
+                    _place(m, table)
+                    m.id_position = keep.id_position
+                    m.piece_positions = ((a.piece_positions or [a.id_position]) +
+                                         (b.piece_positions or [b.id_position]))
+                    out[i] = m
+                    del out[j]
+                    merged = True
+                    break
+            if merged:
+                break
+    for fx in out:
+        place_by_mount(fx, bsp, table)
     return out
 
 
@@ -482,13 +568,117 @@ def _place(fx: Fixture, table: FixtureTable):
     fx.center = center
     fx.flat = flatness > 0.6
     if fx.flat:
-        # a flat light (panel, sign, tube face): just in front of it
+        # a flat light (panel, sign, tube face): just in front of its outermost face
         fx.direction = nsum / np.linalg.norm(nsum)
-        fx.position = center + fx.direction * offset
+        fx.id_position = center + fx.direction * offset
+        outer = float((pts @ fx.direction).max() - center @ fx.direction)
+        fx.position = center + fx.direction * (outer + offset)
     else:
-        # a closed shape (lantern, bulb cage): below its centre, out of its own glass
         fx.direction = np.array([0.0, 0.0, -1.0])
         fx.position = np.array([center[0], center[1], pts.min(0)[2] - offset * 0.5])
+        fx.id_position = fx.position.copy()
+
+
+def place_by_mount(fx: Fixture, bsp: 'Bsp', table: 'FixtureTable'):
+    """A closed shape (lamp cylinder, lantern, bulb cage) gets its light by how it is mounted,
+    read from the geometry around it:
+      on a wall   -> out in front of it, away from the wall, at mid height
+      hanging / standing / free -> inside, if its surfaces let light through (additive or
+                     alpha-tested glass); otherwise just outside, on the side away from the mount
+    """
+    if fx.flat or fx.klass == 'ember':
+        # embers (coal heaps, often inside a furnace): not a lamp, the old placement works
+        settle(fx, bsp, table)
+        return
+    own = {id(f) for f in fx.faces}
+    c = (fx.bmin + fx.bmax) / 2
+    half = (fx.bmax - fx.bmin) / 2
+    reach = 6.0
+    support = {}
+    for axis in range(3):
+        for sgn in (-1.0, 1.0):
+            d = np.zeros(3)
+            d[axis] = sgn
+            # a few rays from inside the shape out past its side: a wall/ceiling/floor/bracket there
+            hits = 0
+            for o in ((0, 0), (0.5, 0), (-0.5, 0), (0, 0.5), (0, -0.5)):
+                u, v = [k for k in range(3) if k != axis]
+                p0 = c.copy()
+                p0[u] += o[0] * half[u]
+                p0[v] += o[1] * half[v]
+                p1 = p0 + d * (half[axis] + reach)
+                if bsp.segment_hit(p0 + d * half[axis] * 0.5, p1, own) is not None or bsp.solid(p1):
+                    hits += 1
+            support[(axis, sgn)] = hits >= 2
+    walls = [(a, s) for (a, s), hit in support.items() if a < 2 and hit]
+    see_through = not any(bsp.opaque(f) for f in fx.faces)
+    offset_wall = float(table.classes.get(fx.klass, {}).get('wallOffset', 12))
+    offset_out = float(table.classes.get(fx.klass, {}).get('offset', 6))
+    if len(walls) == 1:
+        a, s = walls[0]
+        n = np.zeros(3)
+        n[a] = -s
+        fx.mount = 'wall'
+        target = c + n * (half[a] + offset_wall)
+        fx.direction = n
+    else:
+        up, down = support[(2, 1.0)], support[(2, -1.0)]
+        fx.mount = 'hanging' if up and not down else 'standing' if down and not up else 'free'
+        if see_through:
+            target = c.copy()
+        elif fx.mount == 'standing':
+            target = np.array([c[0], c[1], fx.bmax[2] + offset_out])
+            fx.direction = np.array([0.0, 0.0, 1.0])
+        else:
+            target = np.array([c[0], c[1], fx.bmin[2] - offset_out])
+    # never into a wall: back off toward the centre until the spot is open
+    for k in np.linspace(1.0, 0.0, 9):
+        p = c + (target - c) * k
+        if not bsp.solid(p) and bsp.segment_hit(c, p, own) is None:
+            fx.position = p
+            break
+    else:
+        fx.position = c
+    settle(fx, bsp, table)
+
+
+_RAYS = [np.array(v, float) / np.linalg.norm(v) for v in
+         ([1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1],
+          [1, 1, 1], [-1, -1, 1], [1, -1, -1], [-1, 1, -1])]
+
+
+def openness(bsp: 'Bsp', p, own) -> int:
+    """Of 10 directions, how many are free for 32 units: a light that sees 0-1 lights nothing."""
+    if bsp.solid(p):
+        return -1
+    return sum(1 for d in _RAYS if bsp.segment_hit(p, p + d * 32, own, light=True) is None)
+
+
+def settle(fx: Fixture, bsp: 'Bsp', table: 'FixtureTable'):
+    """Common sense for placements that end up inside a wall or boxed in (a panel face that
+    points into the ceiling, a lamp sunk into a recess): try the spots just outside each side of
+    the fixture and its centre, take the most open one."""
+    own = {id(f) for f in fx.faces}
+    if openness(bsp, fx.position, own) >= 2:
+        return
+    c = (fx.bmin + fx.bmax) / 2
+    half = (fx.bmax - fx.bmin) / 2
+    off = float(table.classes.get(fx.klass, {}).get('offset', 6))
+    cands = [fx.position, c]
+    if fx.id_position is not None:
+        cands.append(fx.id_position)  # the first rule's spot: a new rule never does worse
+    for axis in range(3):
+        for sgn in (-1.0, 1.0):
+            for k in (1.0, 2.0, 4.0):  # flush-mounted strips: the open side can be a little further
+                q = c.copy()
+                q[axis] += sgn * (half[axis] + off * k)
+                cands.append(q)
+    best = max(cands, key=lambda q: (openness(bsp, q, own), q[2] <= c[2]))
+    if openness(bsp, best, own) > openness(bsp, fx.position, own):
+        d = best - c
+        if np.linalg.norm(d) > 1e-3:
+            fx.direction = d / np.linalg.norm(d)
+        fx.position = best
 
 
 def texture_color(bsp: Bsp, tex: str, wads, cache: dict):
@@ -505,8 +695,19 @@ def texture_color(bsp: Bsp, tex: str, wads, cache: dict):
     return cache[tex]
 
 
+def piece_ids(m: str, fx: Fixture) -> list[str]:
+    """Ids this fixture had before pieces of one lamp were merged (its own id first)."""
+    out = [fixture_id(m, fx)]
+    for p in fx.piece_positions or []:
+        i = fixture_id(m, Fixture(fx.tex, [], id_position=p))
+        if i not in out:
+            out.append(i)
+    return out
+
+
 def fixture_id(m: str, fx: Fixture) -> str:
-    key = f'{m}|{fx.tex}|' + '|'.join(f'{v:.0f}' for v in np.round(fx.position / 4) * 4)
+    pos = fx.id_position if fx.id_position is not None else fx.position  # stable across placement rules
+    key = f'{m}|{fx.tex}|' + '|'.join(f'{v:.0f}' for v in np.round(pos / 4) * 4)
     h = int.from_bytes(hashlib.sha1(key.encode()).digest()[:8], 'little')
     # the editor's own lights count down from UINT64_MAX; keep fixtures in the lower half
     return str(h & 0x7FFFFFFFFFFFFFFF)
@@ -716,6 +917,16 @@ def cmd_fixtures(args, table):
                 keep.append(l)
                 continue
             authored.setdefault(id(hit), []).append(l)
+        # your lights that you deleted (as duplicates of a fixture light) are not "already there"
+        gone = [np.array(d['position'], float) for d in st.get('edits', {}).get(m, {}).get('deleted', [])
+                if d.get('duplicate')]
+        unwanted = [np.array(d['position'], float) for d in st.get('edits', {}).get(m, {}).get('deleted', [])
+                    if not d.get('duplicate')]
+        present = [l for l in keep if l.get('type') != 'directional' and
+                   not any(np.linalg.norm(np.array(l['position'], float) - g) < args.match for g in gone)]
+        # and those lights go now (apply-edits would otherwise take the fixture light next to them)
+        keep = [l for l in keep if l.get('type') == 'directional' or l in present or
+                not any(np.linalg.norm(np.array(l['position'], float) - g) < args.match for g in gone)]
         new_lights, gen = [], {}
         global_tpl = {}
         moved = stayed = unlit = 0
@@ -734,33 +945,38 @@ def cmd_fixtures(args, table):
             if mine_fx:
                 src = max(mine_fx, key=lambda l: l['intensity'])
                 hang = float(np.dot(np.array(src['position'], float) - fx.center, fx.direction)) if fx.flat else None
-                by_tex.setdefault(_base(fx.tex), []).append((src, hang))
+                by_tex.setdefault(_base(fx.tex), []).append((src, hang, fx.area))
         for t, lst in by_tex.items():
             key = lambda l: (tuple(l['color']), round(l['intensity']), l.get('lightstyle', 0),
                              l.get('rt_source_radius', 2), bool(l.get('isVolumetric', False)))
-            common = collections.Counter(key(l) for l, _ in lst).most_common(1)[0][0]
-            hangs = sorted(h for _, h in lst if h is not None)
+            common = collections.Counter(key(l) for l, _, _ in lst).most_common(1)[0][0]
+            hangs = sorted(h for _, h, _ in lst if h is not None)
+            areas = sorted(a for _, _, a in lst)
             templates[t] = {'color': list(common[0]), 'intensity': float(common[1]), 'lightstyle': common[2],
                             'rt_source_radius': common[3], 'isVolumetric': common[4],
-                            'hang': hangs[len(hangs) // 2] if hangs else None, 'count': len(lst)}
+                            'hang': hangs[len(hangs) // 2] if hangs else None, 'count': len(lst),
+                            'area': areas[len(areas) // 2]}
         st.setdefault('templates', {})[m] = templates
         if args.collect:
             continue
-        # a texture you lit on another map only: your light from there (the one you used most)
+        # a texture you lit on another map only: your lights from there (picked per fixture by size)
         for other, tpls in st.get('templates', {}).items():
             if other == m:
                 continue
             for t, tpl in tpls.items():
-                if t not in templates and (t not in global_tpl or tpl['count'] > global_tpl[t]['count']):
-                    global_tpl[t] = tpl
+                if t not in templates:
+                    global_tpl.setdefault(t, []).append(tpl)
         for i, fx in enumerate(fixtures):
             spec = table.textures.get(fx.tex, {})
             cls = table.classes[fx.klass]
-            lid = fixture_id(m, fx)
+            ids = piece_ids(m, fx)
+            lid = ids[0]
+            for alias in ids[1:]:
+                st.setdefault('aliases', {}).setdefault(m, {})[alias] = lid
             mine = authored.get(id(fx))
             if mine is not None and not mine:
                 continue  # lit by one of your spot lights
-            if lid in suppressed:
+            if all(x in suppressed for x in ids):
                 continue  # you deleted this fixture's light in F10
             pos = [round(float(x), 2) for x in fx.position]
             if mine:
@@ -772,7 +988,11 @@ def cmd_fixtures(args, table):
                     target = fx.center + fx.direction * max(hang, float(np.dot(fx.position - fx.center, fx.direction)))
                     pos = [round(float(x), 2) for x in target]
                 start = fx.position - fx.direction * min(args.match, 6.0)
-                safe = not bsp.solid(np.array(pos)) and bsp.clear_path(src['position'], pos)
+                safe = (not bsp.solid(np.array(pos)) and bsp.clear_path(src['position'], pos) and
+                        np.linalg.norm(np.array(pos) - np.array(src['position'], float)) <= args.max_move and
+                        # never into a more closed-in spot than where you put it
+                        openness(bsp, np.array(pos, float), set()) >=
+                        min(openness(bsp, np.array(src['position'], float), set()), 2))
                 light = dict(src)
                 st.setdefault('sources', {}).setdefault(m, {})[src['rt_editor_id']] = lid
                 light['rt_editor_id'] = lid
@@ -783,18 +1003,39 @@ def cmd_fixtures(args, table):
                 else:
                     stayed += 1
                 report.append((m, src['name'], 'became fixture light', fx.tex, round(src['intensity']),
-                               round(light['intensity']), 'moved onto fixture' if safe else 'kept in place (path blocked)'))
+                               round(light['intensity']), 'moved onto fixture' if safe else 'kept in place (blocked or too far)'))
                 for other in mine:
                     if other is not src:
                         new_lights.append(other)  # a second light of yours on the same fixture stays as it is
                         report.append((m, other['name'], 'kept', fx.tex, round(other['intensity']), '', 'second light on fixture'))
             elif _base(fx.tex) in templates or _base(fx.tex) in global_tpl or _base(fx.tex) in attached:
-                tpl = templates.get(_base(fx.tex)) or global_tpl.get(_base(fx.tex))
+                if any(np.all(g >= fx.bmin - args.match) and np.all(g <= fx.bmax + args.match) for g in unwanted):
+                    continue  # you deleted the light that was here: no copy either
+                if any(np.all(np.array(l['position'], float) >= fx.bmin - args.match) and
+                       np.all(np.array(l['position'], float) <= fx.bmax + args.match) for l in present):
+                    report.append((m, f'{FIXTURE_NAME}{fx.tex} {i + 1}', 'skipped', fx.tex, '', '',
+                                   'one of your lights is already there'))
+                    continue
+                tpl = templates.get(_base(fx.tex))
+                if not tpl and global_tpl.get(_base(fx.tex)):
+                    # the variant closest in size (a 96-unit tube is not lit like a 512-unit one)
+                    tpl = min(global_tpl[_base(fx.tex)],
+                              key=lambda x: (abs(math.log(max(fx.area, 1) / max(x.get('area', 1), 1))), -x['count']))
+                if tpl and fx.area < 0.25 * tpl.get('area', 0):
+                    report.append((m, f'{FIXTURE_NAME}{fx.tex} {i + 1}', 'skipped', fx.tex, '', '',
+                                   'much smaller than the ones you lit (an indicator dot, not a lamp)'))
+                    continue
                 if tpl and tpl['hang'] is not None and fx.flat:
                     target = fx.center + fx.direction * max(tpl['hang'], float(np.dot(fx.position - fx.center, fx.direction)))
                     pos = [round(float(x), 2) for x in target]
-                if bsp.solid(np.array(pos)):
-                    continue
+                if openness(bsp, np.array(pos, float), set()) <= 1:
+                    alts = [fx.position] + ([fx.id_position] if fx.id_position is not None else [])
+                    alt = [round(float(x), 2) for x in max(alts, key=lambda q: openness(bsp, q, set()))]
+                    if openness(bsp, np.array(alt, float), set()) <= 1:
+                        report.append((m, f'{FIXTURE_NAME}{fx.tex} {i + 1}', 'skipped', fx.tex, '', '',
+                                       'boxed in: a light there would light nothing'))
+                        continue
+                    pos = alt
                 unlit += 1
                 light = {
                     'rt_editor_id': lid, 'name': f'{FIXTURE_NAME}{fx.tex} {i + 1}', 'type': 'point',
@@ -891,11 +1132,18 @@ def cmd_remember(args, table):
         e = edits.setdefault(m, {'deleted': [], 'changed': {}})
         for i, l in old.items():
             if i not in cur and l.get('type') != 'directional':
-                if is_fixture_light(l) or l['name'].startswith(FIXTURE_NAME):
-                    # fixture lights come back on every run; to darken one, set its intensity to 0
-                    print(f'{m}: deleted fixture light {l["name"]} not remembered (set intensity 0 instead)')
+                if i in st.get('fixtures', {}).get(m, {}):
+                    # a fixture light: the fixture stays dark on later runs
+                    sup = st.setdefault('suppressed', {}).setdefault(m, [])
+                    if i not in sup:
+                        sup.append(i)
+                    print(f'{m}: fixture light {l["name"]} deleted, fixture stays dark')
                     continue
-                e['deleted'].append({'position': l['position'], 'name': l['name']})
+                p = np.array(l['position'], float)
+                dup = any(j in st.get('fixtures', {}).get(m, {}) and
+                          np.linalg.norm(np.array(x['position'], float) - p) < args.match
+                          for j, x in cur.items())
+                e['deleted'].append({'position': l['position'], 'name': l['name'], 'duplicate': dup})
                 print(f'{m}: deleted {l["name"]}')
         for i, l in cur.items():
             if i in old:
@@ -933,6 +1181,8 @@ def cmd_apply_edits(args, table):
         scene = Scene(path)
         n = 0
         for d in e.get('deleted', []):
+            if d.get('duplicate'):
+                continue  # done by the fixtures pass (the fixture light there stays)
             p = np.array(d['position'], float)
             near = [l for l in scene.lights if l.get('type') != 'directional' and
                     np.linalg.norm(np.array(l['position'], float) - p) < args.match]
@@ -942,8 +1192,10 @@ def cmd_apply_edits(args, table):
                 n += 1
         by_id = {l['rt_editor_id']: l for l in scene.lights}
         sources = st.get('sources', {}).get(m, {})
+        aliases = st.get('aliases', {}).get(m, {})
         for i, ch in e.get('changed', {}).items():
             i = i if i in by_id else sources.get(i, i)  # your light became a fixture light
+            i = i if i in by_id else aliases.get(i, i)  # its fixture was merged with another piece
             if i in by_id:
                 by_id[i].update(ch)
                 n += 1
@@ -990,6 +1242,7 @@ def main():
     ap.add_argument('--big', type=float, default=500000, help='lamps above this only get --factor')
     ap.add_argument('--indicator-max', type=float, default=30000)
     ap.add_argument('--match', type=float, default=24.0, help='units around a fixture that count as on it')
+    ap.add_argument('--max-move', type=float, default=32.0, help='your lights move onto a fixture at most this far')
     ap.add_argument('--report', default='')
     ap.add_argument('--dry-run', action='store_true')
     ap.add_argument('--force', action='store_true')

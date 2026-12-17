@@ -91,3 +91,20 @@ Lights panel -> "Fixture brightness (this map)": one slider per fixture texture.
 at once; on a map with a lightmap press "Rebake lightmap" for the bounce light (about 10 s, saved).
 The values are stored in the map's glTF (`extras.rt_fixture_brightness`). `lights.py remember` copies
 them into fixtures.json `brightness`, so a rebuild applies them again.
+
+## Where a fixture's light goes (2026-12-17)
+
+- Flat fixtures (panels, signs, tube faces): in front of the outermost face.
+- Closed shapes (lamp cylinders, lanterns, cages), read from the geometry around them:
+  - on a wall: out in front, away from the wall (`wallOffset`, 12 units), at mid height;
+  - standing / hanging / free: inside if the lamp's surfaces let light through (additive or
+    alpha-tested brush), otherwise just outside, on the side away from the mount.
+- Embers (coal): the first rule (below the heap), it suits furnaces.
+- A spot boxed in by geometry (light would reach nothing) is replaced by the most open spot
+  around the fixture; a copied light that finds none is not placed.
+- Pieces of one lamp of the same texture within `mergeGap` (10) are one fixture; tiny pieces
+  (`minArea`, 4) are none. Fixture ids stay the same across these rules (merged pieces alias).
+- Your lights move onto a fixture only up to `--max-move` (32) and never into a more boxed-in spot.
+- A copied light needs a fixture at least a quarter the size of the ones you lit (no console dots).
+- F10 deletions: of a fixture light, the fixture stays dark; of your own light next to a fixture
+  light (a duplicate), the fixture light stays.

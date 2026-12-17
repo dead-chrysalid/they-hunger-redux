@@ -89,7 +89,11 @@
   ],
   "attachedScale": 2100,
   "brightness": {
-    "*": {}
+    "*": {},
+    "they18": {
+      "~nm_blue": 0.75,
+      "~nm_green": 0.15
+    }
   },
   "brushEntities": [
     "func_wall",
