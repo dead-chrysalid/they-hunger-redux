@@ -8,35 +8,93 @@
     "Per-texture keys: class, intensity, color [r,g,b] (default: average of the texture's bright texels), radius, offset (units off the surface)."
   ],
   "classes": {
-    "lamp":      { "intensity": 80000,  "radius": 2, "offset": 6,  "maxArea": 1200, "lightUnlit": false },
-    "panel":     { "intensity": 110000, "radius": 4, "offset": 8,  "segment": 128, "lightUnlit": false },
-    "indicator": { "intensity": 15000,  "radius": 1, "offset": 4 },
-    "ember":     { "intensity": 30000,  "radius": 6, "offset": 8 }
+    "lamp": {
+      "intensity": 80000,
+      "radius": 2,
+      "offset": 6,
+      "maxArea": 1200,
+      "lightUnlit": false
+    },
+    "panel": {
+      "intensity": 110000,
+      "radius": 4,
+      "offset": 8,
+      "segment": 128,
+      "lightUnlit": false
+    },
+    "indicator": {
+      "intensity": 15000,
+      "radius": 1,
+      "offset": 4
+    },
+    "ember": {
+      "intensity": 30000,
+      "radius": 6,
+      "offset": 8
+    }
   },
   "textures": {
-    "nm_glass5":   { "class": "lamp" },
-    "nm_glass4":   { "class": "lamp" },
-    "nm_glass2":   { "class": "lamp" },
-    "nm_gen65":    { "class": "lamp" },
-    "nm_drkred":   { "class": "lamp" },
-    "nm_lit1drk":  { "class": "lamp" },
-    "nm_exit":     { "class": "indicator" },
-    "nm_exitb2":   { "class": "indicator" },
-    "+0nm_coal":   { "class": "ember" },
-    "+0~fuse":     { "class": "indicator" },
-    "~nm_blue":    { "class": "indicator" },
-    "~nm_green":   { "class": "indicator" },
-    "~spotred":    { "class": "indicator" },
-    "~spotgreen":  { "class": "indicator" },
-    "~spotblue":   { "class": "indicator" },
-    "~spotyellow": { "class": "lamp" }
+    "nm_glass5": {
+      "class": "lamp"
+    },
+    "nm_glass4": {
+      "class": "lamp"
+    },
+    "nm_glass2": {
+      "class": "lamp"
+    },
+    "nm_gen65": {
+      "class": "lamp"
+    },
+    "nm_drkred": {
+      "class": "lamp"
+    },
+    "nm_lit1drk": {
+      "class": "lamp"
+    },
+    "nm_exit": {
+      "class": "indicator"
+    },
+    "nm_exitb2": {
+      "class": "indicator"
+    },
+    "+0nm_coal": {
+      "class": "ember"
+    },
+    "+0~fuse": {
+      "class": "indicator"
+    },
+    "~nm_blue": {
+      "class": "indicator"
+    },
+    "~nm_green": {
+      "class": "indicator"
+    },
+    "~spotred": {
+      "class": "indicator"
+    },
+    "~spotgreen": {
+      "class": "indicator"
+    },
+    "~spotblue": {
+      "class": "indicator"
+    },
+    "~spotyellow": {
+      "class": "lamp"
+    }
   },
-  "exclude": ["light3a", "light6a"],
+  "exclude": [
+    "light3a",
+    "light6a"
+  ],
   "attachedScale": 2100,
   "brightness": {
-    "*": {},
-    "they17": {"~nm_green": 1.0},
-    "they18": {"~nm_blue": 1.0, "~nm_green": 1.0, "~nm_bluedark": 1.0}
+    "*": {}
   },
-  "brushEntities": ["func_wall", "func_illusionary", "func_detail", "func_wall_toggle"]
+  "brushEntities": [
+    "func_wall",
+    "func_illusionary",
+    "func_detail",
+    "func_wall_toggle"
+  ]
 }

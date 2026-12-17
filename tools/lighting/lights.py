@@ -367,6 +367,10 @@ class FixtureTable:
         self.brush_entities = set(t.get('brushEntities', []))
         self.bright = {m.lower(): {k.lower(): float(v) for k, v in d.items()} for m, d in t.get('brightness', {}).items()}
 
+    def map_brightness(self, m: str) -> dict:
+        """The map's own multipliers, keyed as F10 shows them (texture without +0/+a)."""
+        return {k: v for k, v in self.bright.get(m.lower(), {}).items() if k != '*' and v != 1.0}
+
     def brightness(self, m: str, tex: str) -> float:
         """Multiplier for a map's fixture lights of one texture: "<map>" then "*" (all maps),
         each by texture name (with or without +0/~) then "*" (all textures)."""
@@ -846,6 +850,11 @@ def cmd_fixtures(args, table):
         print(f'{m}: {n_auth} of your lights on fixtures ({moved} moved onto the fixture, {stayed} kept in place), '
               f'{unlit} new lights on unlit fixtures, {len(keep)} other lights untouched')
         if not args.dry_run:
+            fb = table.map_brightness(m)
+            if fb:
+                ctx.scene.gltf['extras']['rt_fixture_brightness'] = fb
+            else:
+                ctx.scene.gltf['extras'].pop('rt_fixture_brightness', None)
             ctx.scene.save()
             st['fixtures'][m] = gen
     if not args.dry_run or args.collect:
@@ -868,8 +877,15 @@ def cmd_remember(args, table):
         r = subprocess.run(['git', '-C', args.content, 'show', f'HEAD:{rel}'], capture_output=True)
         if r.returncode or not path.exists():
             continue
-        old = {l['rt_editor_id']: l for l in json.loads(r.stdout).get('extras', {}).get('rt_editor_lights', [])}
-        cur = {l['rt_editor_id']: l for l in json.loads(path.read_bytes()).get('extras', {}).get('rt_editor_lights', [])}
+        old_g, cur_g = json.loads(r.stdout), json.loads(path.read_bytes())
+        old = {l['rt_editor_id']: l for l in old_g.get('extras', {}).get('rt_editor_lights', [])}
+        cur = {l['rt_editor_id']: l for l in cur_g.get('extras', {}).get('rt_editor_lights', [])}
+        ob = old_g.get('extras', {}).get('rt_fixture_brightness', {})
+        cb = cur_g.get('extras', {}).get('rt_fixture_brightness', {})
+        slid = {t for t in set(ob) | set(cb) if ob.get(t, 1.0) != cb.get(t, 1.0)}
+        if slid:
+            set_table_brightness(args, m, cb)
+            print(f'{m}: fixture brightness from F10: {cb}')
         if old == cur:
             continue
         e = edits.setdefault(m, {'deleted': [], 'changed': {}})
@@ -884,6 +900,9 @@ def cmd_remember(args, table):
         for i, l in cur.items():
             if i in old:
                 ch = {k: l.get(k) for k in EDIT_KEYS if l.get(k) != old[i].get(k)}
+                tex = l['name'][len(FIXTURE_NAME):].rsplit(' ', 1)[0] if l['name'].startswith(FIXTURE_NAME) else ''
+                if tex and _base(tex) in slid and set(ch) == {'intensity'}:
+                    continue  # moved by the brightness slider, rebuilt from fixtures.json
                 if ch:
                     e['changed'].setdefault(i, {}).update(ch)
                     print(f'{m}: changed {l["name"]} {ch}')
@@ -891,6 +910,17 @@ def cmd_remember(args, table):
                 e.setdefault('added', {})[i] = l
                 print(f'{m}: added {l["name"]}')
     save_state(args, st)
+
+
+def set_table_brightness(args, m: str, values: dict):
+    """Writes a map's fixture brightness (from the F10 sliders) into fixtures.json."""
+    p = Path(args.table)
+    t = json.loads(p.read_text(encoding='utf-8'))
+    b = t.setdefault('brightness', {})
+    b[m] = {k: round(float(v), 3) for k, v in sorted(values.items()) if abs(float(v) - 1.0) > 1e-3}
+    if not b[m]:
+        b.pop(m)
+    p.write_text(json.dumps(t, indent=2) + '\n', encoding='utf-8')
 
 
 def cmd_apply_edits(args, table):

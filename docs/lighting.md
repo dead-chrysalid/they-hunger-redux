@@ -84,3 +84,10 @@ sh tools/lighting/Rebuild-Lights.sh work/inventory/rt/scenes [map,map]   # origi
   Textures on a train/vehicle, and `light3a` / `light6a` (car lights, `exclude`), are never touched.
 - Your F10 edits are kept in state.json `edits`: deleted lights by position, changed values by id
   (followed onto the fixture light that replaced them).
+
+## Fixture brightness in F10
+
+Lights panel -> "Fixture brightness (this map)": one slider per fixture texture. Direct light changes
+at once; on a map with a lightmap press "Rebake lightmap" for the bounce light (about 10 s, saved).
+The values are stored in the map's glTF (`extras.rt_fixture_brightness`). `lights.py remember` copies
+them into fixtures.json `brightness`, so a rebuild applies them again.
