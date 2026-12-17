@@ -1314,6 +1314,24 @@ void RTGL1::LiveEditor::SeedLights( const Scene& scene )
         lights.push_back( std::move( editable ) );
         index++;
     }
+    // the scene keeps ids but not names: take the names saved with the map, by id
+    // (otherwise every editor session renamed the lights "Point N")
+    if( gltfDocument )
+    {
+        if( auto stored = json_parser::ReadEditorGltf( gltfDocument->Path() );
+            stored && stored->rt_suppress_original_lights )
+        {
+            std::map< std::string, std::string > names;
+            for( const EditorGltfLight& source : stored->rt_editor_lights )
+            {
+                if( !source.name.empty() ) names[ source.rt_editor_id ] = source.name;
+            }
+            for( EditableLight& l : lights )
+            {
+                if( auto it = names.find( l.id ); it != names.end() ) l.name = it->second;
+            }
+        }
+    }
     lightsSeeded = true;
     normalizeVolumetricOnNextFrame = true;
 }
