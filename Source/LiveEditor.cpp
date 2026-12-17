@@ -1085,12 +1085,14 @@ bool RTGL1::LiveEditor::LoadStoredLights()
             lights.push_back( FromEditorGltfLight( source ) );
         }
         lightsSeeded = true;
+        debug::Info( "Editor: {} saved lights from {}", lights.size(), gltfDocument->Path().string() );
         if( lightDataNeedsRepair )
         {
             statusMessage = "Ignored an extra Sun in the saved map lights; open the editor to repair the glTF";
         }
         return true;
     }
+    debug::Info( "Editor: no saved lights in {}; using the scene's", gltfDocument->Path().string() );
     return false;
 }
 
