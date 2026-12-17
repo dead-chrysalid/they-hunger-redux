@@ -387,6 +387,8 @@ class Fixture:
     area: float = 0.0
     bmin: np.ndarray = None
     bmax: np.ndarray = None
+    center: np.ndarray = None
+    flat: bool = False
 
 
 def cluster_fixtures(bsp: Bsp, table: FixtureTable) -> list[Fixture]:
@@ -454,7 +456,9 @@ def _place(fx: Fixture, table: FixtureTable):
     fx.klass = k
     flatness = np.linalg.norm(nsum) / area
     offset = spec.get('offset', table.classes[k].get('offset', 6))
-    if flatness > 0.6:
+    fx.center = center
+    fx.flat = flatness > 0.6
+    if fx.flat:
         # a flat light (panel, sign, tube face): just in front of it
         fx.direction = nsum / np.linalg.norm(nsum)
         fx.position = center + fx.direction * offset
@@ -572,15 +576,18 @@ def cmd_normalize(args, table):
                 protected.append(l['rt_editor_id'])
                 report.append((m, l['name'], k, tex, old, old, 'kept: retuned since PT'))
                 continue
-            new = old * args.factor
+            # lights at lamp level or dimmer stay as you set them; brighter ones come down by
+            # --factor, but not below lamp level (a dim mood light must not get dimmer)
+            if old <= args.lamp_min:
+                report.append((m, l['name'], k, tex, old, old, 'kept: already at or below lamp level'))
+                continue
+            new = max(old * args.factor, args.lamp_min)
             # far above lamp level on purpose (fires, streetlights): only the overall scale
             if k == 'lamp' and old <= args.big:
                 spec = table.textures.get(tex, {})
                 klass = spec.get('class') or 'lamp'
-                cap = {'lamp': args.lamp_max, 'panel': args.panel_max, 'indicator': args.indicator_max,
-                       'ember': args.lamp_max}[klass]
-                floor = min(old, {'lamp': args.lamp_min, 'panel': args.lamp_min}.get(klass, 0))
-                new = min(max(new, floor), cap)
+                cap = args.panel_max if klass == 'panel' else args.lamp_max
+                new = min(new, cap)
             new = float(round(new / 100) * 100) if new >= 1000 else float(round(new))
             if new != old:
                 changed += 1
@@ -647,8 +654,14 @@ def cmd_fixtures(args, table):
             pos = [round(float(x), 2) for x in fx.position]
             if mine:
                 src = max(mine, key=lambda l: l['intensity'])
+                if fx.flat:
+                    # centred on the fixture, but as far from its surface as you hung it: a light
+                    # moved up against a ceiling panel only grazes the ceiling around it
+                    hang = float(np.dot(np.array(src['position'], float) - fx.center, fx.direction))
+                    target = fx.center + fx.direction * max(hang, float(np.dot(fx.position - fx.center, fx.direction)))
+                    pos = [round(float(x), 2) for x in target]
                 start = fx.position - fx.direction * min(args.match, 6.0)
-                safe = not bsp.solid(fx.position) and bsp.clear_path(src['position'], fx.position)
+                safe = not bsp.solid(np.array(pos)) and bsp.clear_path(src['position'], pos)
                 light = dict(src)
                 light['rt_editor_id'] = lid
                 light['name'] = f'{FIXTURE_NAME}{fx.tex} {i + 1}'

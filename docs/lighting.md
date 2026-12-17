@@ -12,6 +12,7 @@ The baked lightmap (`<map>.lightmap`) is made from these lights, so rebake after
 | ceiling panels, tubes | up to 140k |
 | indicators, EXIT signs | about 15k |
 | fires, streetlights (set high on purpose) | the old value × 0.4 |
+| anything you set at 60k or less | unchanged |
 | fill lights (`ambient` 1, or floating more than 40 units from geometry), sun | unchanged |
 
 `tools/lighting/lights.py normalize` applied this once, on 2026-12-16, to every map. It left alone
@@ -37,6 +38,13 @@ F10 renames lights when it saves. A fixture light you edited in F10 survives a r
 `+a…` texture frames (a toggled light's "off" look) are grouped with their `+0…` frame and never get a light of their own.
 
 Converted maps: they4, they17, they30a, they31.
+
+## Which maps are baked
+
+Maps without a `<map>.lightmap` use the flat `rt_hybrid_ambient` fill, and were tuned around it. Baking one
+changes its look (often darker, closed spaces lose the even fill). The lighting work therefore only rebakes
+maps that already had a lightmap. On 2026-12-17 the unbaked maps were they8, they12-15, they17, they19, they20,
+they34, they36, they41, they42, they44-56 and thintro.
 
 ## Baked emission
 
