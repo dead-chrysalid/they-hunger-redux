@@ -1016,6 +1016,8 @@ void RTGL1::LiveEditor::OnMap( std::string_view mapName,
     lights.clear();
     lightUndo.clear();
     lightRedo.clear();
+    brightnessUndo.clear();
+    brightnessRedo.clear();
     lightsSeeded = false;
     lightDataNeedsRepair = false;
     normalizeVolumetricOnNextFrame = true;
@@ -1110,6 +1112,32 @@ void RTGL1::LiveEditor::ReadGltfLayout()
         if( data ) cgltf_free( data );
         return;
     }
+    fixtureBrightness.clear();
+    if( const char* extras = data->extras.data )
+    {
+        // "rt_fixture_brightness": { "<texture>": <multiplier>, ... }
+        if( const char* key = std::strstr( extras, "\"rt_fixture_brightness\"" ) )
+        {
+            const char* open  = std::strchr( key, '{' );
+            const char* close = open ? std::strchr( open, '}' ) : nullptr;
+            for( const char* p = open; p && close && p < close; )
+            {
+                const char* q0 = std::strchr( p, '"' );
+                if( !q0 || q0 > close ) break;
+                const char* q1 = std::strchr( q0 + 1, '"' );
+                if( !q1 || q1 > close ) break;
+                const char* colon = std::strchr( q1, ':' );
+                if( !colon || colon > close ) break;
+                char* end = nullptr;
+                const float v = std::strtof( colon + 1, &end );
+                if( end && end != colon + 1 && v > 0.0f )
+                {
+                    fixtureBrightness[ std::string( q0 + 1, q1 ) ] = v;
+                }
+                p = end ? end : colon + 1;
+            }
+        }
+    }
     gltfNodeCount = data->nodes_count;
     for( size_t i = 0; i < data->nodes_count; i++ )
     {
@@ -1190,6 +1218,8 @@ void RTGL1::LiveEditor::PollExternalChanges( SceneImportExport& sceneImportExpor
         lights.clear();
         lightUndo.clear();
         lightRedo.clear();
+        brightnessUndo.clear();
+        brightnessRedo.clear();
         lightsSeeded = false;
         normalizeVolumetricOnNextFrame = true;
         ReadGltfLayout();
@@ -1240,6 +1270,8 @@ void RTGL1::LiveEditor::DiscardConflictsAndReload( SceneImportExport& sceneImpor
     lights.clear();
     lightUndo.clear();
     lightRedo.clear();
+    brightnessUndo.clear();
+    brightnessRedo.clear();
     lightsSeeded = false;
     normalizeVolumetricOnNextFrame = true;
     ReadGltfLayout();
@@ -1428,6 +1460,7 @@ void RTGL1::LiveEditor::Draw( const RgDrawFrameInfo& drawInfo,
         currentMap = sceneImportExport.GetImportMapName();
         mapSerial++;
     }
+    TickLightmapRebake();
     if( !enabled || !imguiContext )
     {
         return;
@@ -2496,6 +2529,7 @@ void RTGL1::LiveEditor::BeginLightAction()
         return;
     }
     lightActionStart = lights;
+    brightnessActionStart = fixtureBrightness;
     lightAction = true;
     if( gltfDocument )
     {
@@ -2530,6 +2564,8 @@ void RTGL1::LiveEditor::EndLightAction( bool changed, Scene& scene )
     }
     lightUndo.push_back( std::move( lightActionStart ) );
     lightRedo.clear();
+    brightnessUndo.push_back( std::move( brightnessActionStart ) );
+    brightnessRedo.clear();
     ApplyLights( scene );
     SaveLights();
 }
@@ -2662,6 +2698,12 @@ void RTGL1::LiveEditor::UndoLights( Scene& scene )
     lightRedo.push_back( lights );
     lights = std::move( lightUndo.back() );
     lightUndo.pop_back();
+    if( !brightnessUndo.empty() )
+    {
+        brightnessRedo.push_back( fixtureBrightness );
+        fixtureBrightness = std::move( brightnessUndo.back() );
+        brightnessUndo.pop_back();
+    }
     selectedLight = std::min( selectedLight, static_cast< int >( lights.size() ) - 1 );
     NormalizeVolumetric();
     ApplyLights( scene );
@@ -2683,6 +2725,12 @@ void RTGL1::LiveEditor::RedoLights( Scene& scene )
     lightUndo.push_back( lights );
     lights = std::move( lightRedo.back() );
     lightRedo.pop_back();
+    if( !brightnessRedo.empty() )
+    {
+        brightnessUndo.push_back( fixtureBrightness );
+        fixtureBrightness = std::move( brightnessRedo.back() );
+        brightnessRedo.pop_back();
+    }
     selectedLight = std::min( selectedLight, static_cast< int >( lights.size() ) - 1 );
     NormalizeVolumetric();
     ApplyLights( scene );
@@ -3167,6 +3215,8 @@ void RTGL1::LiveEditor::DrawLightPanel( const RgDrawFrameInfo& drawInfo, Scene& 
     ImGui::BeginDisabled( lightRedo.empty() );
     if( ImGui::Button( "Redo" ) ) RedoLights( scene );
     ImGui::EndDisabled();
+
+    DrawFixtureBrightness( scene );
 
     if( selectedLight < 0 || selectedLight >= static_cast< int >( lights.size() ) )
     {
@@ -4974,8 +5024,17 @@ bool RTGL1::LiveEditor::SaveLights()
     if( !gltfDocument->IsInAction() ) gltfDocument->BeginAction();
     std::string error;
     const std::string serialized = SerializeLights( lights );
+    std::string brightness = "{";
+    for( const auto& [ texture, value ] : fixtureBrightness )
+    {
+        if( brightness.size() > 1 ) brightness += ", ";
+        brightness += LiveEditorDocument::Quote( texture ) + ": " + JsonFloat( value );
+    }
+    brightness += "}";
     if( !gltfDocument->SetRootObjectField( "extras", "rt_suppress_original_lights", "true", error ) ||
-        !gltfDocument->SetRootObjectField( "extras", "rt_editor_lights", serialized, error ) )
+        !gltfDocument->SetRootObjectField( "extras", "rt_editor_lights", serialized, error ) ||
+        ( !fixtureBrightness.empty() &&
+          !gltfDocument->SetRootObjectField( "extras", "rt_fixture_brightness", brightness, error ) ) )
     {
         statusMessage = error;
         hasUnsavedChanges = true;
@@ -5981,5 +6040,167 @@ void RTGL1::LiveEditor::DrawTreePanel( Scene& scene )
     else
     {
         ImGui::TextDisabled( "No tree selected" );
+    }
+}
+
+namespace
+{
+// "Fixture <texture> <n>" -> "<texture>"; empty for any other light
+std::string FixtureTexture( const std::string& name )
+{
+    constexpr std::string_view prefix = "Fixture ";
+    if( name.rfind( prefix, 0 ) != 0 )
+    {
+        return {};
+    }
+    const size_t space = name.rfind( ' ' );
+    if( space == std::string::npos || space <= prefix.size() )
+    {
+        return {};
+    }
+    std::string tex = name.substr( prefix.size(), space - prefix.size() );
+    // +0name / +aname are frames of one animated texture
+    if( tex.size() > 2 && tex[ 0 ] == '+' )
+    {
+        tex = tex.substr( 2 );
+    }
+    return tex;
+}
+}
+
+void RTGL1::LiveEditor::DrawFixtureBrightness( Scene& scene )
+{
+    std::map< std::string, int > groups;
+    for( const EditableLight& l : lights )
+    {
+        if( std::string tex = FixtureTexture( l.name ); !tex.empty() )
+        {
+            groups[ tex ]++;
+        }
+    }
+    if( groups.empty() )
+    {
+        return;
+    }
+    if( !ImGui::CollapsingHeader( "Fixture brightness (this map)" ) )
+    {
+        return;
+    }
+    ImGui::TextDisabled( "Scales every fixture light of a texture. Saved with the map;\n"
+                         "tools/lighting keeps it when it rebuilds the lights." );
+    for( const auto& [ tex, count ] : groups )
+    {
+        const float old = fixtureBrightness.count( tex ) ? fixtureBrightness[ tex ] : 1.0f;
+        float value = old;
+        const std::string label = tex + " (" + std::to_string( count ) + ")##fxb";
+        const bool changed = ImGui::SliderFloat(
+            label.c_str(), &value, 0.05f, 4.0f, "%.2f", ImGuiSliderFlags_Logarithmic );
+        if( ImGui::IsItemActivated() )
+        {
+            BeginLightAction();
+        }
+        if( changed && value > 0.0f && old > 0.0f )
+        {
+            const float ratio = value / old;
+            for( EditableLight& l : lights )
+            {
+                if( FixtureTexture( l.name ) == tex )
+                {
+                    LightIntensity( l.value ) *= ratio;
+                }
+            }
+            fixtureBrightness[ tex ] = value;
+            ApplyLights( scene ); // direct light follows at once
+        }
+        if( ImGui::IsItemDeactivated() )
+        {
+            const bool edited = ImGui::IsItemDeactivatedAfterEdit();
+            EndLightAction( edited, scene );
+            if( edited && lightmapState.hasLayout )
+            {
+                lightmapStale = true;
+            }
+        }
+    }
+
+    if( !lightmapState.hasLayout )
+    {
+        ImGui::TextDisabled( "This map has no baked lightmap: nothing to rebake." );
+        return;
+    }
+    if( rebakeStep != 0 )
+    {
+        ImGui::TextUnformatted( rebakeStep == 1 ? "Preparing the lightmap bake..."
+                                                : "Baking the lightmap..." );
+        return;
+    }
+    if( lightmapStale )
+    {
+        ImGui::TextColored( ImVec4( 1.0f, 0.8f, 0.3f, 1.0f ),
+                            "The baked bounce light still uses the old brightness." );
+    }
+    ImGui::BeginDisabled( !cvarHost.pfnSetValue );
+    if( ImGui::Button( lightmapStale ? "Rebake lightmap (needed)" : "Rebake lightmap" ) )
+    {
+        // every brush entity in the scene, not only the visible ones: otherwise bake rays
+        // pass through missing walls and pick up sky
+        if( cvarHost.pfnCommand )
+        {
+            cvarHost.pfnCommand( cvarHost.pUserData, "sv_novis 1" );
+        }
+        rebakeStep      = 1;
+        rebakeFrames    = 30;
+        rebakeSawBaking = false;
+        rebakeMapSerial = mapSerial;
+    }
+    ImGui::EndDisabled();
+}
+
+void RTGL1::LiveEditor::TickLightmapRebake()
+{
+    if( rebakeStep == 0 )
+    {
+        return;
+    }
+    auto finish = [ this ]( const char* message ) {
+        if( cvarHost.pfnSetValue )
+        {
+            cvarHost.pfnSetValue( cvarHost.pUserData, "rt_lightmap_bake", 0.0f );
+        }
+        if( cvarHost.pfnCommand )
+        {
+            cvarHost.pfnCommand( cvarHost.pUserData, "sv_novis 0" );
+        }
+        rebakeStep    = 0;
+        statusMessage = message;
+    };
+    if( rebakeMapSerial != mapSerial )
+    {
+        finish( "Lightmap bake cancelled: the map changed" );
+        return;
+    }
+    if( rebakeStep == 1 )
+    {
+        if( --rebakeFrames <= 0 )
+        {
+            cvarHost.pfnSetValue( cvarHost.pUserData, "rt_lightmap_bake", 1.0f );
+            rebakeStep   = 2;
+            rebakeFrames = 120;
+        }
+        return;
+    }
+    if( lightmapState.baking )
+    {
+        rebakeSawBaking = true;
+        return;
+    }
+    if( rebakeSawBaking )
+    {
+        lightmapStale = false;
+        finish( "Lightmap rebaked and saved" );
+    }
+    else if( --rebakeFrames <= 0 )
+    {
+        finish( "Lightmap bake did not start" );
     }
 }

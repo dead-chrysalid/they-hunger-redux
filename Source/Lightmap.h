@@ -68,6 +68,9 @@ public:
     void OnFrameEnd();
 
     uint32_t GetWidth() const { return width; }
+    bool     HasLayout() const { return layoutHash != 0; }
+    bool     IsAvailable() const { return available; }
+    bool     IsBaking() const { return baking; }
     uint32_t GetHeight() const { return height; }
     // the bake pass covers the atlas, then the probe faces in the rows after it
     uint32_t GetBakeLaunchHeight() const { return probeLaunchRow + ProbeRows(); }

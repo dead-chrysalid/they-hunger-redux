@@ -692,6 +692,9 @@ void RTGL1::VulkanDevice::Render( VkCommandBuffer cmd, const RgDrawFrameInfo& dr
 
     if( liveEditor )
     {
+        liveEditor->SetLightmapState( { .hasLayout = lightmap && lightmap->HasLayout(),
+                                        .available = lightmap && lightmap->IsAvailable(),
+                                        .baking    = lightmap && lightmap->IsBaking() } );
         liveEditor->Draw( drawInfo,
                           swapchain->GetWidth(),
                           swapchain->GetHeight(),

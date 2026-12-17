@@ -14,6 +14,7 @@
 #include <array>
 #include <deque>
 #include <functional>
+#include <map>
 #include <memory>
 
 struct ImGuiContext;
@@ -100,6 +101,10 @@ private:
     void SeedLights( const Scene& scene );
     bool LoadStoredLights();
     void ReadGltfLayout();
+    // fixture lights ("Fixture <texture> N", made by tools/lighting): brightness per texture,
+    // stored in the glTF's extras.rt_fixture_brightness
+    void DrawFixtureBrightness( Scene& scene );
+    void TickLightmapRebake();
     void ApplyLights( Scene& scene ) const;
     void PickAtCursor( const RgDrawFrameInfo& drawInfo, const Scene& scene );
     void PollExternalChanges( SceneImportExport& sceneImportExport,
@@ -193,6 +198,15 @@ private:
     void SaveWindowState() const;
     void CommitCvars();
     void DrawLightPanel( const RgDrawFrameInfo& drawInfo, Scene& scene );
+public:
+    struct LightmapState
+    {
+        bool hasLayout{};
+        bool available{};
+        bool baking{};
+    };
+    void SetLightmapState( const LightmapState& state ) { lightmapState = state; }
+private:
     void DrawAtmospherePanel( SceneMetaManager& manager );
     void DrawTonemappingPanel( const RgDrawFrameInfo& drawInfo,
                                SceneMetaManager& manager );
@@ -310,6 +324,16 @@ private:
     std::vector< EditableLight > lightActionStart;
     std::vector< std::vector< EditableLight > > lightUndo;
     std::vector< std::vector< EditableLight > > lightRedo;
+    std::map< std::string, float > fixtureBrightness;
+    std::map< std::string, float > brightnessActionStart;
+    std::vector< std::map< std::string, float > > brightnessUndo;
+    std::vector< std::map< std::string, float > > brightnessRedo;
+    LightmapState lightmapState;
+    bool lightmapStale{};      // fixture brightness changed since the lightmap was baked
+    int  rebakeStep{};         // 0 idle, 1 waiting for sv_novis, 2 baking
+    int  rebakeFrames{};
+    bool rebakeSawBaking{};
+    uint32_t rebakeMapSerial{};
     std::optional< EditableLight > lightClipboard;
     std::optional< EditorAtmosphere > atmosphereClipboard;
     int selectedLight{ -1 };
