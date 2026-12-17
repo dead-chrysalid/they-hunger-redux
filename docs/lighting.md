@@ -67,3 +67,20 @@ from the scene, and bake rays leak sky light through them.
 
 Defaults point at `work/lighting` (the test runtime). Copy changed scenes and lightmaps to `repos/content`
 to keep them.
+
+## Rebuilding lights (2026-12-17)
+
+```sh
+python tools/lighting/lights.py remember                    # first: record your F10 edits since the last content commit
+sh tools/lighting/Rebuild-Lights.sh work/inventory/rt/scenes [map,map]   # originals -> brightness -> fixtures -> your edits
+```
+
+- A fixture you lit: your light, centred on it, at the distance you hung it.
+- A fixture you did not light: the light you used most on that texture on the same map, else on any
+  other map. Textures you never lit anywhere get no light (`lightUnlit` is off in fixtures.json).
+- Texture-attached lights in `rt/data/scenes/<map>/textures.json` with `lightEvenOnDynamic` are rebuilt
+  every frame. When the texture is only on static geometry, the tool adds them to the static fixture
+  lights (`attachedScale` 2100 lumens per `lightIntensity`, measured on they17) and switches the flag off.
+  Textures on a train/vehicle, and `light3a` / `light6a` (car lights, `exclude`), are never touched.
+- Your F10 edits are kept in state.json `edits`: deleted lights by position, changed values by id
+  (followed onto the fixture light that replaced them).
