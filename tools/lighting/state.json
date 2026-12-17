@@ -68,77 +68,12 @@
       -686.0,
       -272.0
      ]
-    },
-    {
-     "name": "Fixture ~nm_green 19",
-     "position": [
-      384.0,
-      -2800.0,
-      -248.0
-     ]
     }
    ]
   },
   "they18": {
    "changed": {},
-   "deleted": [
-    {
-     "name": "Point 41",
-     "position": [
-      -880.658,
-      1306.4113,
-      1264.2976
-     ]
-    },
-    {
-     "name": "Point 87",
-     "position": [
-      -918.6835,
-      935.1869,
-      1264.2976
-     ]
-    },
-    {
-     "name": "Point 87 copy",
-     "position": [
-      -840.872,
-      935.1869,
-      1264.2976
-     ]
-    },
-    {
-     "name": "Point 87 copy",
-     "position": [
-      -918.6835,
-      536.8789,
-      1264.2976
-     ]
-    },
-    {
-     "name": "Point 87 copy copy",
-     "position": [
-      -840.6247,
-      536.8789,
-      1264.2976
-     ]
-    },
-    {
-     "name": "Point 87 copy copy copy",
-     "position": [
-      -1119.4071,
-      28.57135,
-      1264.2976
-     ]
-    },
-    {
-     "name": "Point 87 copy copy copy copy",
-     "position": [
-      -1119.4071,
-      101.94339,
-      1264.2976
-     ]
-    }
-   ]
+   "deleted": []
   },
   "they30a": {
    "changed": {

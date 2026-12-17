@@ -4,6 +4,7 @@
     "Intensity is in F10 editor units (lumens). Textures whose name contains '~' (GoldSrc light textures) are fixtures unless listed in 'exclude'.",
     "A fixture that one of your lights sits on keeps that light (colour, intensity, style); class values are for fixtures nobody lit, and only if lightUnlit is true.",
     "exclude: base texture names (without +0/+a) the tool never touches. light3a and light6a are the car lights (dynamic, func_tracktrain).",
+    "brightness: multiplier per map (or * for all maps) and texture (or * for all of the map's fixtures). Edit, then re-run Rebuild-Lights.sh for that map.",
     "Per-texture keys: class, intensity, color [r,g,b] (default: average of the texture's bright texels), radius, offset (units off the surface)."
   ],
   "classes": {
@@ -32,5 +33,10 @@
   },
   "exclude": ["light3a", "light6a"],
   "attachedScale": 2100,
+  "brightness": {
+    "*": {},
+    "they17": {"~nm_green": 1.0},
+    "they18": {"~nm_blue": 1.0, "~nm_green": 1.0, "~nm_bluedark": 1.0}
+  },
   "brushEntities": ["func_wall", "func_illusionary", "func_detail", "func_wall_toggle"]
 }

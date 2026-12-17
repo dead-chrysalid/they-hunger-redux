@@ -365,6 +365,21 @@ class FixtureTable:
         self.exclude = {x.lower() for x in t.get('exclude', [])}
         self.attached_scale = float(t.get('attachedScale', 6400))
         self.brush_entities = set(t.get('brushEntities', []))
+        self.bright = {m.lower(): {k.lower(): float(v) for k, v in d.items()} for m, d in t.get('brightness', {}).items()}
+
+    def brightness(self, m: str, tex: str) -> float:
+        """Multiplier for a map's fixture lights of one texture: "<map>" then "*" (all maps),
+        each by texture name (with or without +0/~) then "*" (all textures)."""
+        f = 1.0
+        for scope in ('*', m.lower()):
+            d = self.bright.get(scope, {})
+            for key in (tex, _base(tex), _base(tex).lstrip('~')):
+                if key in d:
+                    f *= d[key]
+                    break
+            else:
+                f *= d.get('*', 1.0)
+        return f
 
     def is_fixture(self, tex: str) -> bool:
         if tex in self.exclude or _base(tex).lstrip('~') in self.exclude or _base(tex) in self.exclude:
@@ -815,6 +830,8 @@ def cmd_fixtures(args, table):
                 if add > args.lamp_min:  # path-traced era values: the same brightness pass as normalize
                     add = max(add * args.factor, args.lamp_min)
                 light['intensity'] = float(round(light['intensity'] + add * patches))
+            # map-wide brightness per texture (fixtures.json "brightness")
+            light['intensity'] = float(round(light['intensity'] * table.brightness(m, fx.tex)))
             # a fixture light edited in F10 since it was placed stays as the editor left it
             old = prev.get(lid)
             if old is not None and made.get(lid) and _sig(old) != made[lid]:
@@ -858,6 +875,10 @@ def cmd_remember(args, table):
         e = edits.setdefault(m, {'deleted': [], 'changed': {}})
         for i, l in old.items():
             if i not in cur and l.get('type') != 'directional':
+                if is_fixture_light(l) or l['name'].startswith(FIXTURE_NAME):
+                    # fixture lights come back on every run; to darken one, set its intensity to 0
+                    print(f'{m}: deleted fixture light {l["name"]} not remembered (set intensity 0 instead)')
+                    continue
                 e['deleted'].append({'position': l['position'], 'name': l['name']})
                 print(f'{m}: deleted {l["name"]}')
         for i, l in cur.items():
