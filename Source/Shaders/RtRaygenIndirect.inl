@@ -621,7 +621,7 @@ void main()
 // texel positions lie on the surface: start the paths slightly above it
 #define LIGHTMAP_BAKE_ORIGIN_BIAS 0.25
 // a texel is inside geometry if more of its paths than this start on a back face
-#define LIGHTMAP_INVALID_BACKFACE_SHARE 0.1
+#define LIGHTMAP_INVALID_BACKFACE_SHARE 0.05
 
 vec3 lightmapDecodeNormal( uint packed )
 {

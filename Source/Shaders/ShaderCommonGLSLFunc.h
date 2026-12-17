@@ -407,8 +407,9 @@ bool sampleLightmapProbes( const vec3 position, const vec3 normal, out vec3 irra
         const float backfaces = ( g_lightmapProbes[ idx + 0 ].a + g_lightmapProbes[ idx + 1 ].a +
                                   g_lightmapProbes[ idx + 2 ].a + g_lightmapProbes[ idx + 3 ].a +
                                   g_lightmapProbes[ idx + 4 ].a + g_lightmapProbes[ idx + 5 ].a ) / 6.0;
-        const float inOpen = clamp( 1.0 - backfaces * 2.5, 0.0, 1.0 );
-        w *= inOpen * inOpen;
+        // in a sealed (BSP) world a probe in open space sees no back faces at all; one inside
+        // solid sees some, and through the void outside the map, sky: never use it
+        w *= backfaces > 0.03 ? 0.0 : 1.0;
 
         // behind the surface: likely on the other side of a wall
         const vec3 toProbe = lightmapProbePosition( c ) - position;
