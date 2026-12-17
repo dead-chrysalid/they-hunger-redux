@@ -52,9 +52,10 @@ vec3 decodeLightmapNormal( uint packed )
     return normalize( n );
 }
 
-vec3 loadSrc( ivec2 t )
+// rgb: light, a: 1 if the texel is valid (not inside geometry, see the bake)
+vec4 loadSrc( ivec2 t )
 {
-    return push.toAccum != 0 ? imageLoad( g_lightmapAtlas, t ).rgb : imageLoad( g_lightmapAccum, t ).rgb;
+    return push.toAccum != 0 ? imageLoad( g_lightmapAtlas, t ) : imageLoad( g_lightmapAccum, t );
 }
 
 void main()
@@ -67,7 +68,7 @@ void main()
 
     const uvec4 center = g_lightmapTexels[ uint( t.y ) * push.width + uint( t.x ) ];
 
-    vec3 result;
+    vec4 result;
     if( center.w == 0 )
     {
         // not on any surface: keep as is (never sampled, or only by bilinear filtering at
@@ -85,6 +86,7 @@ void main()
         const float invTwoS2 = 1.0 / ( 2.0 * sigma * sigma );
 
         vec3  sum  = vec3( 0.0 );
+        const vec4 self = loadSrc( t );
         float wsum = 0.0;
 
         for( int y = -2; y <= 2; y++ )
@@ -115,23 +117,30 @@ void main()
                 // off the plane: a different surface
                 w *= exp( -dn * dn * invTwoS2 * 16.0 );
 
+                const vec4 src = loadSrc( q );
+                // texels inside geometry carry leaked light: never mix them in
+                w *= src.a > 0.5 ? 1.0 : 0.0;
+
                 if( w > 1e-6 )
                 {
-                    sum += loadSrc( q ) * w;
+                    sum += src.rgb * w;
                     wsum += w;
                 }
             }
         }
 
-        result = wsum > 0.0 ? sum / wsum : loadSrc( t );
+        // an invalid texel with valid neighbours is filled from them (and valid from now on);
+        // one with none stays invalid and dark until a wider pass reaches it
+        result = wsum > 0.0 ? vec4( sum / wsum, 1.0 )
+                            : ( self.a > 0.5 ? self : vec4( 0.0, 0.0, 0.0, 0.0 ) );
     }
 
     if( push.toAccum != 0 )
     {
-        imageStore( g_lightmapAccum, t, vec4( result, 0.0 ) );
+        imageStore( g_lightmapAccum, t, result );
     }
     else
     {
-        imageStore( g_lightmapAtlas, t, vec4( result, 1.0 ) );
+        imageStore( g_lightmapAtlas, t, result );
     }
 }

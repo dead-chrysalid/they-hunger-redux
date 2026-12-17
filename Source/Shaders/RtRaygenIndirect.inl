@@ -620,6 +620,8 @@ void main()
 #define LIGHTMAP_BAKE_BOUNCES 3
 // texel positions lie on the surface: start the paths slightly above it
 #define LIGHTMAP_BAKE_ORIGIN_BIAS 0.25
+// a texel is inside geometry if more of its paths than this start on a back face
+#define LIGHTMAP_INVALID_BACKFACE_SHARE 0.1
 
 vec3 lightmapDecodeNormal( uint packed )
 {
@@ -761,13 +763,18 @@ void main()
     bool       backface;
     const vec3 radiance = lightmapBakePath( t, origin, normal, backface );
 
+    // alpha counts the paths that started on the back of a surface: a texel whose position
+    // lies inside a wall (past the edge of its polygon) sees back faces, and through the void
+    // outside the map, sky. Such a texel is marked invalid (atlas alpha 0); the denoise pass
+    // fills it from its valid neighbours instead of spreading the leaked sky light.
     const uint n   = globalUniform.lightmapBakeSample;
-    vec3       sum = radiance;
+    vec4       sum = vec4( radiance, backface ? 1.0 : 0.0 );
     if( n > 0 )
     {
-        sum += imageLoad( g_lightmapAccum, t ).rgb;
+        sum += imageLoad( g_lightmapAccum, t );
     }
-    imageStore( g_lightmapAccum, t, vec4( sum, 0.0 ) );
-    imageStore( g_lightmapAtlas, t, vec4( sum / float( n + 1 ), 1.0 ) );
+    imageStore( g_lightmapAccum, t, sum );
+    const bool valid = sum.a <= LIGHTMAP_INVALID_BACKFACE_SHARE * float( n + 1 );
+    imageStore( g_lightmapAtlas, t, vec4( sum.rgb / float( n + 1 ), valid ? 1.0 : 0.0 ) );
 }
 #endif // RT_RAYGEN_LIGHTMAP_BAKE
