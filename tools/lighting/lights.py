@@ -15,6 +15,7 @@ path-traced era (content commit --base). Both 'normalize' and 'fixtures' write a
 from __future__ import annotations
 
 import argparse
+import collections
 import hashlib
 import json
 import math
@@ -362,10 +363,13 @@ class FixtureTable:
         self.classes = t['classes']
         self.textures = {k.lower(): v for k, v in t['textures'].items()}
         self.exclude = {x.lower() for x in t.get('exclude', [])}
+        self.attached_scale = float(t.get('attachedScale', 6400))
         self.brush_entities = set(t.get('brushEntities', []))
 
     def is_fixture(self, tex: str) -> bool:
-        return tex not in self.exclude and (tex in self.textures or '~' in tex)
+        if tex in self.exclude or _base(tex).lstrip('~') in self.exclude or _base(tex) in self.exclude:
+            return False
+        return tex in self.textures or '~' in tex
 
 
 def _base(tex: str) -> str:
@@ -602,6 +606,57 @@ def cmd_normalize(args, table):
     write_report(args.report, ['map', 'light', 'kind', 'near texture', 'before', 'after', 'note'], report)
 
 
+def read_lenient_json(path: Path):
+    """The data files allow // comments and trailing commas."""
+    import re
+    text = path.read_text(encoding='utf-8')
+    text = re.sub(r'//[^\n]*', '', text)
+    text = re.sub(r',(\s*[}\]])', r'\1', text)
+    return json.loads(text)
+
+
+def map_attached_lights(args, m: str, table: 'FixtureTable', bsp: 'Bsp') -> dict:
+    """Texture-attached lights of a map that light the static world every frame
+    (rt/data/scenes/<map>/textures.json, lightEvenOnDynamic). Car textures are left out."""
+    p = Path(args.scenes).parent / 'data' / 'scenes' / m / 'textures.json'
+    out = {}
+    if not p.exists():
+        return out
+    for e in read_lenient_json(p).get('array', []):
+        name = e.get('textureName', '')
+        if not e.get('lightEvenOnDynamic') or not e.get('lightIntensity'):
+            continue
+        tex = name.replace('#maps/', '').replace('.mip', '').lower()
+        if not table.is_fixture(tex) and '~' in tex:
+            continue  # excluded (car lights)
+        # only a texture that is nowhere but on static geometry: on a train or vehicle the light
+        # has to move with it and stays dynamic
+        owners = {bsp.model_class.get(f.model, 'worldspawn') for f in bsp.faces if _base(f.tex) == _base(tex)}
+        if not owners or not owners <= ({'worldspawn'} | table.brush_entities):
+            continue
+        # RTGL1 places one spot light per connected patch; attachedScale (fixtures.json, measured
+        # in game) turns its lightIntensity into F10 lumens of a point light per patch
+        out[_base(tex)] = {'name': name, 'color': e.get('lightColor', [255, 255, 255]),
+                           'lightIntensity': float(e['lightIntensity'])}
+    return out
+
+
+def drop_dynamic_flag(args, m: str, names: list[str]):
+    """Switches lightEvenOnDynamic off for the given textures in the map's textures.json (text edit:
+    the file keeps its comments and layout)."""
+    import re
+    p = Path(args.scenes).parent / 'data' / 'scenes' / m / 'textures.json'
+    text = p.read_text(encoding='utf-8')
+    for name in names:
+        i = text.find('"' + name + '"')
+        if i < 0:
+            continue
+        j = text.find('}', i)
+        block = re.sub(r'"lightEvenOnDynamic"\s*:\s*true', '"lightEvenOnDynamic": false', text[i:j])
+        text = text[:i] + block + text[j:]
+    p.write_text(text, encoding='utf-8')
+
+
 def cmd_fixtures(args, table):
     """One light per fixture. A fixture that one of your lights sits on keeps that light: its colour,
     intensity, style, radius and volumetric flag stay; only its position moves onto the fixture, and
@@ -643,7 +698,42 @@ def cmd_fixtures(args, table):
                 continue
             authored.setdefault(id(hit), []).append(l)
         new_lights, gen = [], {}
+        global_tpl = {}
         moved = stayed = unlit = 0
+        # attached lights made static on an earlier run are remembered in state.json
+        attached = dict(st.setdefault('attached', {}).get(m, {}))
+        attached.update(map_attached_lights(args, m, table, bsp))
+        if attached:
+            st['attached'][m] = attached
+        suppressed = set(st.setdefault('suppressed', {}).get(m, []))
+        # your light for each texture on this map: the most common colour/intensity/style among the
+        # fixtures you lit, hung at the median distance; unlit fixtures of that texture get it
+        templates = {}
+        by_tex = {}
+        for fx in fixtures:
+            mine_fx = authored.get(id(fx))
+            if mine_fx:
+                src = max(mine_fx, key=lambda l: l['intensity'])
+                hang = float(np.dot(np.array(src['position'], float) - fx.center, fx.direction)) if fx.flat else None
+                by_tex.setdefault(_base(fx.tex), []).append((src, hang))
+        for t, lst in by_tex.items():
+            key = lambda l: (tuple(l['color']), round(l['intensity']), l.get('lightstyle', 0),
+                             l.get('rt_source_radius', 2), bool(l.get('isVolumetric', False)))
+            common = collections.Counter(key(l) for l, _ in lst).most_common(1)[0][0]
+            hangs = sorted(h for _, h in lst if h is not None)
+            templates[t] = {'color': list(common[0]), 'intensity': float(common[1]), 'lightstyle': common[2],
+                            'rt_source_radius': common[3], 'isVolumetric': common[4],
+                            'hang': hangs[len(hangs) // 2] if hangs else None, 'count': len(lst)}
+        st.setdefault('templates', {})[m] = templates
+        if args.collect:
+            continue
+        # a texture you lit on another map only: your light from there (the one you used most)
+        for other, tpls in st.get('templates', {}).items():
+            if other == m:
+                continue
+            for t, tpl in tpls.items():
+                if t not in templates and (t not in global_tpl or tpl['count'] > global_tpl[t]['count']):
+                    global_tpl[t] = tpl
         for i, fx in enumerate(fixtures):
             spec = table.textures.get(fx.tex, {})
             cls = table.classes[fx.klass]
@@ -651,6 +741,8 @@ def cmd_fixtures(args, table):
             mine = authored.get(id(fx))
             if mine is not None and not mine:
                 continue  # lit by one of your spot lights
+            if lid in suppressed:
+                continue  # you deleted this fixture's light in F10
             pos = [round(float(x), 2) for x in fx.position]
             if mine:
                 src = max(mine, key=lambda l: l['intensity'])
@@ -663,6 +755,7 @@ def cmd_fixtures(args, table):
                 start = fx.position - fx.direction * min(args.match, 6.0)
                 safe = not bsp.solid(np.array(pos)) and bsp.clear_path(src['position'], pos)
                 light = dict(src)
+                st.setdefault('sources', {}).setdefault(m, {})[src['rt_editor_id']] = lid
                 light['rt_editor_id'] = lid
                 light['name'] = f'{FIXTURE_NAME}{fx.tex} {i + 1}'
                 if safe:
@@ -676,6 +769,27 @@ def cmd_fixtures(args, table):
                     if other is not src:
                         new_lights.append(other)  # a second light of yours on the same fixture stays as it is
                         report.append((m, other['name'], 'kept', fx.tex, round(other['intensity']), '', 'second light on fixture'))
+            elif _base(fx.tex) in templates or _base(fx.tex) in global_tpl or _base(fx.tex) in attached:
+                tpl = templates.get(_base(fx.tex)) or global_tpl.get(_base(fx.tex))
+                if tpl and tpl['hang'] is not None and fx.flat:
+                    target = fx.center + fx.direction * max(tpl['hang'], float(np.dot(fx.position - fx.center, fx.direction)))
+                    pos = [round(float(x), 2) for x in target]
+                if bsp.solid(np.array(pos)):
+                    continue
+                unlit += 1
+                light = {
+                    'rt_editor_id': lid, 'name': f'{FIXTURE_NAME}{fx.tex} {i + 1}', 'type': 'point',
+                    'position': pos, 'direction': [0, 0, -1],
+                    'color': list(tpl['color']) if tpl else list(attached[_base(fx.tex)]['color']),
+                    'intensity': tpl['intensity'] if tpl else 0.0,
+                    'innerConeAngle': 0, 'outerConeAngle': 0.7853982,
+                    'rt_source_radius': tpl['rt_source_radius'] if tpl else 2,
+                    'rt_angular_diameter_degrees': 0.5, 'lightstyle': tpl['lightstyle'] if tpl else 0,
+                    'isVolumetric': tpl['isVolumetric'] if tpl else False, 'ambient': -1,
+                }
+                report.append((m, light['name'], ('new (like your others)' if _base(fx.tex) in templates else
+                                                  'new (like your lights on other maps)') if tpl else 'new (from attached light)',
+                               fx.tex, '', round(light['intensity']), ''))
             else:
                 if not cls.get('lightUnlit', False) or bsp.solid(fx.position):
                     continue
@@ -693,6 +807,14 @@ def cmd_fixtures(args, table):
                     'rt_angular_diameter_degrees': 0.5, 'lightstyle': 0, 'isVolumetric': False, 'ambient': -1,
                 }
                 report.append((m, light['name'], 'new (unlit fixture)', fx.tex, '', round(light['intensity']), fx.klass))
+            # the texture's dynamic attached light, now part of the static fixture light
+            if _base(fx.tex) in attached:
+                # RTGL1 merges a fixture's connected triangles into one patch: one light per fixture
+                patches = 1
+                add = attached[_base(fx.tex)]['lightIntensity'] * table.attached_scale
+                if add > args.lamp_min:  # path-traced era values: the same brightness pass as normalize
+                    add = max(add * args.factor, args.lamp_min)
+                light['intensity'] = float(round(light['intensity'] + add * patches))
             # a fixture light edited in F10 since it was placed stays as the editor left it
             old = prev.get(lid)
             if old is not None and made.get(lid) and _sig(old) != made[lid]:
@@ -700,15 +822,87 @@ def cmd_fixtures(args, table):
             gen[lid] = _sig(light)
             new_lights.append(light)
         ctx.scene.lights[:] = keep + new_lights
+        if attached and not args.dry_run:
+            drop_dynamic_flag(args, m, [a['name'] for a in attached.values()])  # no-op once done
+            print(f'{m}: attached lights now static: {", ".join(sorted(attached))}')
         n_auth = sum(len(v) for v in authored.values())
         print(f'{m}: {n_auth} of your lights on fixtures ({moved} moved onto the fixture, {stayed} kept in place), '
               f'{unlit} new lights on unlit fixtures, {len(keep)} other lights untouched')
         if not args.dry_run:
             ctx.scene.save()
             st['fixtures'][m] = gen
-    if not args.dry_run:
+    if not args.dry_run or args.collect:
         save_state(args, st)
     write_report(args.report, ['map', 'light', 'action', 'texture', 'before', 'after', 'note'], report)
+
+
+EDIT_KEYS = ('intensity', 'color', 'lightstyle', 'rt_source_radius', 'isVolumetric', 'position')
+
+
+def cmd_remember(args, table):
+    """Records your F10 edits: the runtime scene against the last committed one (--content HEAD).
+    Deleted lights are kept by position (a later run removes whatever light sits there),
+    changed lights by id. Stored in state.json and applied by apply-edits."""
+    st = load_state(args)
+    edits = st.setdefault('edits', {})
+    for m in maps_of(args):
+        path = Path(args.scenes) / m / f'{m}.gltf'
+        rel = f'rt/scenes/{m}/{m}.gltf'
+        r = subprocess.run(['git', '-C', args.content, 'show', f'HEAD:{rel}'], capture_output=True)
+        if r.returncode or not path.exists():
+            continue
+        old = {l['rt_editor_id']: l for l in json.loads(r.stdout).get('extras', {}).get('rt_editor_lights', [])}
+        cur = {l['rt_editor_id']: l for l in json.loads(path.read_bytes()).get('extras', {}).get('rt_editor_lights', [])}
+        if old == cur:
+            continue
+        e = edits.setdefault(m, {'deleted': [], 'changed': {}})
+        for i, l in old.items():
+            if i not in cur and l.get('type') != 'directional':
+                e['deleted'].append({'position': l['position'], 'name': l['name']})
+                print(f'{m}: deleted {l["name"]}')
+        for i, l in cur.items():
+            if i in old:
+                ch = {k: l.get(k) for k in EDIT_KEYS if l.get(k) != old[i].get(k)}
+                if ch:
+                    e['changed'].setdefault(i, {}).update(ch)
+                    print(f'{m}: changed {l["name"]} {ch}')
+            elif l.get('type') != 'directional':
+                e.setdefault('added', {})[i] = l
+                print(f'{m}: added {l["name"]}')
+    save_state(args, st)
+
+
+def cmd_apply_edits(args, table):
+    """Applies the edits remember stored, after normalize and fixtures."""
+    st = load_state(args)
+    for m, e in st.get('edits', {}).items():
+        if args.maps_list and m not in args.maps_list.split(','):
+            continue
+        path = Path(args.scenes) / m / f'{m}.gltf'
+        scene = Scene(path)
+        n = 0
+        for d in e.get('deleted', []):
+            p = np.array(d['position'], float)
+            near = [l for l in scene.lights if l.get('type') != 'directional' and
+                    np.linalg.norm(np.array(l['position'], float) - p) < args.match]
+            if near:
+                victim = min(near, key=lambda l: np.linalg.norm(np.array(l['position'], float) - p))
+                scene.lights.remove(victim)
+                n += 1
+        by_id = {l['rt_editor_id']: l for l in scene.lights}
+        sources = st.get('sources', {}).get(m, {})
+        for i, ch in e.get('changed', {}).items():
+            i = i if i in by_id else sources.get(i, i)  # your light became a fixture light
+            if i in by_id:
+                by_id[i].update(ch)
+                n += 1
+        for i, l in e.get('added', {}).items():
+            if i not in by_id:
+                scene.lights.append(dict(l))
+                n += 1
+        if not args.dry_run:
+            scene.save()
+        print(f'{m}: {n} of your edits applied')
 
 
 def _sig(l):
@@ -728,7 +922,7 @@ def write_report(path, header, rows):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('command', choices=['audit', 'normalize', 'fixtures'])
+    ap.add_argument('command', choices=['audit', 'normalize', 'fixtures', 'remember', 'apply-edits'])
     ap.add_argument('--scenes', default=str(ROOT / 'work/lighting/rt/scenes'))
     ap.add_argument('--maps', default=str(ROOT / 'work/lighting/HungerRedux/maps'))
     ap.add_argument('--wads', default=str(ROOT / 'work/lighting/HungerRedux'))
@@ -748,11 +942,13 @@ def main():
     ap.add_argument('--report', default='')
     ap.add_argument('--dry-run', action='store_true')
     ap.add_argument('--force', action='store_true')
+    ap.add_argument('--collect', action='store_true', help='fixtures: only record your light per texture (for other maps)')
     args = ap.parse_args()
     table = FixtureTable(Path(args.table))
     for ids in load_state(args).get('fixtures', {}).values():
         GENERATED_IDS.update(ids)
-    {'audit': cmd_audit, 'normalize': cmd_normalize, 'fixtures': cmd_fixtures}[args.command](args, table)
+    {'audit': cmd_audit, 'normalize': cmd_normalize, 'fixtures': cmd_fixtures,
+     'remember': cmd_remember, 'apply-edits': cmd_apply_edits}[args.command](args, table)
 
 
 if __name__ == '__main__':

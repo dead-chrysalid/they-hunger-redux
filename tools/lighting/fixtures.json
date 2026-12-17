@@ -3,11 +3,12 @@
     "Fixture lights: tools/lighting/lights.py places one light per fixture (a connected patch of these textures in the BSP) into the scene glTF.",
     "Intensity is in F10 editor units (lumens). Textures whose name contains '~' (GoldSrc light textures) are fixtures unless listed in 'exclude'.",
     "A fixture that one of your lights sits on keeps that light (colour, intensity, style); class values are for fixtures nobody lit, and only if lightUnlit is true.",
+    "exclude: base texture names (without +0/+a) the tool never touches. light3a and light6a are the car lights (dynamic, func_tracktrain).",
     "Per-texture keys: class, intensity, color [r,g,b] (default: average of the texture's bright texels), radius, offset (units off the surface)."
   ],
   "classes": {
-    "lamp":      { "intensity": 80000,  "radius": 2, "offset": 6,  "maxArea": 1200, "lightUnlit": true },
-    "panel":     { "intensity": 110000, "radius": 4, "offset": 8,  "segment": 128, "lightUnlit": true },
+    "lamp":      { "intensity": 80000,  "radius": 2, "offset": 6,  "maxArea": 1200, "lightUnlit": false },
+    "panel":     { "intensity": 110000, "radius": 4, "offset": 8,  "segment": 128, "lightUnlit": false },
     "indicator": { "intensity": 15000,  "radius": 1, "offset": 4 },
     "ember":     { "intensity": 30000,  "radius": 6, "offset": 8 }
   },
@@ -29,6 +30,7 @@
     "~spotblue":   { "class": "indicator" },
     "~spotyellow": { "class": "lamp" }
   },
-  "exclude": [],
+  "exclude": ["light3a", "light6a"],
+  "attachedScale": 2100,
   "brushEntities": ["func_wall", "func_illusionary", "func_detail", "func_wall_toggle"]
 }
