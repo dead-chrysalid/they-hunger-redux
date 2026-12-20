@@ -74,9 +74,12 @@ void main()
         tMin                  = 0.05;
     }
 
+    // Use rayFlags = 0 (two-sided): shadow map rays travel light -> surface (opposite of
+    // surface -> light shadow rays), so face culling would pass straight through single-sided
+    // BSP walls/floors facing away from the light and cause light leaks.
     g_payload.instIdAndIndex = UINT32_MAX;
     traceRayEXT( topLevelAS,
-                 getAdditionalRayFlags(),
+                 0,
                  INSTANCE_MASK_WORLD_0,
                  0,
                  0,
