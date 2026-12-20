@@ -2407,6 +2407,7 @@ void R_EndFrame( void )
         .hybridTemporalFrames    = RT_CVAR_TO_UINT32( rt_hybrid_temporal ),
         .hybridLightMinShare     = RT_CVAR_TO_FLOAT( rt_hybrid_light_share ),
         .hybridQuarterRays       = RT_CVAR_TO_UINT32( rt_hybrid_quarter_rays ),
+        .hybridBakedShadows      = RT_CVAR_TO_BOOL( rt_hybrid_baked_shadows ),
         .lightmapBake            = RT_CVAR_TO_BOOL( rt_lightmap_bake ),
         .lightmapBakeSamples     = RT_CVAR_TO_UINT32( rt_lightmap_samples ),
     };
