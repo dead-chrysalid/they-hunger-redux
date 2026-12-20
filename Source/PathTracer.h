@@ -72,7 +72,8 @@ public:
                       const RenderCubemap&             renderCubemap,
                       const PortalList&                portalList,
                       const Volumetric&                volumetric,
-                      const Lightmap&                  lightmap );
+                      const Lightmap&                  lightmap,
+                      const StaticShadowMap&           staticShadowMap );
 
     void        TracePrimaryRays( const TraceParams& params );
     void        TraceReflectionRefractionRays( const TraceParams& params );
@@ -83,6 +84,7 @@ public:
     void        TraceVolumetric( const TraceParams& params );
     void        TraceSharcUpdate( const TraceParams& params );
     void        TraceLightmapBake( const TraceParams& params, uint32_t width, uint32_t height );
+    void        TraceShadowBake( const TraceParams& params, uint32_t tileSize, uint32_t jobCount );
 
 private:
     void TraceRays( VkCommandBuffer cmd,

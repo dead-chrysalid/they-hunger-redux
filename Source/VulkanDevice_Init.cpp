@@ -355,6 +355,7 @@ RTGL1::VulkanDevice::VulkanDevice( const RgInstanceCreateInfo* info )
         *framebuffers );
 
     lightmap = std::make_shared< Lightmap >( device, *cmdManager, *memAllocator, *shaderManager );
+    staticShadowMap = std::make_shared< StaticShadowMap >( device, *cmdManager, memAllocator );
 
     rasterizer = std::make_shared< Rasterizer >( 
         device,
@@ -410,6 +411,7 @@ RTGL1::VulkanDevice::VulkanDevice( const RgInstanceCreateInfo* info )
         *portalList,
         *volumetric,
         *lightmap,
+        *staticShadowMap,
         *info );
 
     pathTracer = std::make_shared< PathTracer >( 
@@ -575,6 +577,7 @@ RTGL1::VulkanDevice::~VulkanDevice()
     restirBuffers.reset();
     volumetric.reset();
     lightmap.reset();
+    staticShadowMap.reset();
     tonemapping.reset();
     imageComposition.reset();
     bloom.reset();

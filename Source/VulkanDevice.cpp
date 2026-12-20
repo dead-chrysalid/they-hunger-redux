@@ -466,6 +466,7 @@ void RTGL1::VulkanDevice::FillUniform( RTGL1::ShGlobalUniform* gu,
         }
 
         lightmap->FillUniform( *gu );
+        staticShadowMap->FillUniform( *gu, !!params.hybridEnable && !!params.hybridBakedShadows );
         {
             const auto meta = sceneMetaManager->Access( sceneImportExport->GetImportMapName() );
             gu->lightmapBakeEmission =
@@ -796,7 +797,8 @@ void RTGL1::VulkanDevice::Render( VkCommandBuffer cmd, const RgDrawFrameInfo& dr
                                               *rasterizer->GetRenderCubemap(),
                                               *portalList,
                                               *volumetric,
-                                              *lightmap );
+                                              *lightmap,
+                                              *staticShadowMap );
 
         pathTracer->TracePrimaryRays( params );
 
@@ -822,6 +824,11 @@ void RTGL1::VulkanDevice::Render( VkCommandBuffer cmd, const RgDrawFrameInfo& dr
         const bool hybrid = uniform->GetData()->hybridEnable != 0;
         if( hybrid )
         {
+            if( shadowBakeJobCount > 0 )
+            {
+                pathTracer->TraceShadowBake( params, SHADOW_MAP_TILE_SIZE, shadowBakeJobCount );
+                staticShadowMap->BarrierAfterBake( cmd );
+            }
             // noise-free direct + cheap indirect, no reservoirs, no denoiser
             pathTracer->TraceDirectllumination( params );
             benchmark->WriteMark( cmd, frameIndex, Benchmark::MARK_DIRECT_END );
@@ -1411,6 +1418,13 @@ void RTGL1::VulkanDevice::DrawFrame( const RgDrawFrameInfo* pOriginalInfo )
                                                                scene->GetLightmapGeneration(),
                                                                !!illum.lightmapBake,
                                                                illum.lightmapBakeSamples );
+            shadowBakeJobCount = staticShadowMap->PrepareForFrame(
+                cmd,
+                currentFrameState.GetFrameIndex(),
+                *scene,
+                *lightManager,
+                sceneImportExport->GetImportMapName(),
+                !!illum.hybridEnable && !!illum.hybridBakedShadows );
             scene->SetWind( float( currentFrameTime ),
                             std::max( illum.grassWindStrength, 0.0f ),
                             illum.grassWindSpeed,

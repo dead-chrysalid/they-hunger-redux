@@ -58,7 +58,7 @@ size_t SkipTrivia( std::string_view s, size_t at )
             {
                 at++;
             }
-            at = std::min( at + 2, s.size() );
+            at = ( std::min )( at + 2, s.size() );
             continue;
         }
         return at;

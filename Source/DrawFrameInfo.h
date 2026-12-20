@@ -84,6 +84,7 @@ namespace detail
             .hybridTemporalFrames                        = 8,
             .hybridLightMinShare                         = 0.03f,
             .hybridQuarterRays                           = true,
+            .hybridBakedShadows                          = true,
             .lightmapBake                                = false,
             .lightmapBakeSamples                         = 512,
             .grassWindStrength                           = 0.0f,

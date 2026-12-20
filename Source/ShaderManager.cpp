@@ -50,6 +50,7 @@ static ShaderModuleDefinition G_SHADERS[] =
     { "RVolumetric",                "RtVolumetric.rgen.spv"                 },
     { "RGenSharcUpdate",            "RtRaygenSharcUpdate.rgen.spv"          },
     { "RGenLightmapBake",           "RtRaygenLightmapBake.rgen.spv"         },
+    { "RGenShadowBake",             "RtRaygenShadowBake.rgen.spv"           },
     { "CLightmapDenoise",           "CmLightmapDenoise.comp.spv"            },
     { "RMiss",                      "RtMiss.rmiss.spv"                      },
     { "RMissShadow",                "RtMissShadowCheck.rmiss.spv"           },

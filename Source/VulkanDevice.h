@@ -66,6 +66,7 @@
 #include "RestirBuffers.h"
 #include "Volumetric.h"
 #include "Lightmap.h"
+#include "StaticShadowMap.h"
 #include "DebugWindows.h"
 #include "ScratchImmediate.h"
 #include "FolderObserver.h"
@@ -210,8 +211,10 @@ private:
     std::shared_ptr< Framebuffers >  framebuffers;
     std::shared_ptr< RestirBuffers > restirBuffers;
     std::shared_ptr< Volumetric >    volumetric;
-    std::shared_ptr< Lightmap >      lightmap;
-    bool                             lightmapBakeThisFrame = false;
+    std::shared_ptr< Lightmap >        lightmap;
+    bool                               lightmapBakeThisFrame = false;
+    std::shared_ptr< StaticShadowMap > staticShadowMap;
+    uint32_t                           shadowBakeJobCount = 0;
 
     std::shared_ptr< GlobalUniform >     uniform;
     std::shared_ptr< Scene >             scene;

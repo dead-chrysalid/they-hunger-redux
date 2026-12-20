@@ -31,6 +31,7 @@
 #define DESC_SET_TEXTURES 4
 #define DESC_SET_RANDOM 5
 #define DESC_SET_LIGHT_SOURCES 6
+#define DESC_SET_SHADOW_MAP 13
 #define LIGHT_SAMPLE_METHOD (LIGHT_SAMPLE_METHOD_DIRECT)
 #include "RaygenCommon.h"
 #include "HybridQuarterRays.h"
@@ -144,7 +145,125 @@ vec3 hybridShadowTargetJittered( const ShLightEncoded encoded, const vec3 surfPo
     }
 }
 
-float hybridVisibility( const Surface surf, const vec3 shadowTarget, uint lightIndex, const vec2 u )
+float hybridFetchShadowTile( const uint slot, const vec2 uv )
+{
+    const uint  cols  = globalUniform.shadowAtlasCols;
+    const ivec2 base  = ivec2( ( slot % cols ) * SHADOW_MAP_TILE_SIZE, ( slot / cols ) * SHADOW_MAP_TILE_SIZE );
+    const ivec2 local = clamp( ivec2( uv * float( SHADOW_MAP_TILE_SIZE ) ),
+                               ivec2( 0 ),
+                               ivec2( SHADOW_MAP_TILE_SIZE - 1 ) );
+    return texelFetch( g_shadowAtlas_Sampler, base + local, 0 ).r;
+}
+
+// Sample the baked static shadow map for a static sphere or spot light using normal-offset bias
+// and 2-tap rotated Vogel disk PCF (temporally accumulated by CmHybridTemporal + CmHybridBlur).
+float hybridSampleBakedShadow( const Surface        surf,
+                               const ShLightEncoded encoded,
+                               const uint           slot,
+                               const vec2           u )
+{
+    const uint  lightType = encoded.lightType & LIGHT_TYPE_MASK;
+    const float angle0    = u.x * 6.2831853;
+
+    if( lightType == LIGHT_TYPE_SPHERE )
+    {
+        const SphereLight sp   = decodeAsSphereLight( encoded );
+        const vec3        rawD = surf.position - sp.center;
+        const float       rawL = length( rawD );
+        if( rawL <= sp.radius + 0.05 )
+        {
+            return 1.0;
+        }
+        const vec3  toLight   = -rawD / rawL;
+        const float texelW    = rawL * ( 4.0 / float( SHADOW_MAP_TILE_SIZE ) );
+        const float ndl       = max( dot( surf.normal, toLight ), 0.0 );
+        const float sinTheta  = sqrt( max( 1.0 - ndl * ndl, 0.0 ) );
+        const vec3  biasedPos = surf.position +
+                                surf.normal * max( HYBRID_SHADOW_NORMAL_BIAS, texelW * ( 0.65 + 0.85 * sinTheta ) );
+
+        const vec3  d    = biasedPos - sp.center;
+        const float dLen = length( d );
+        if( dLen <= sp.radius + 0.05 )
+        {
+            return 1.0;
+        }
+        const vec3  dir      = d / dLen;
+        const float depthEps = max( 0.25, texelW * 0.35 );
+        const float lightRad = sp.radius * globalUniform.hybridLightSize;
+        const float penumbraW =
+            max( texelW * 0.75, min( lightRad * 0.65, texelW * 3.0 ) );
+        const float angularR = penumbraW / dLen;
+        const mat3  basis    = getONB( dir );
+
+        float vis = 0.0;
+        for( int i = 0; i < 2; i++ )
+        {
+            const float r   = sqrt( ( float( i ) + 0.5 ) * 0.5 ) * angularR;
+            const float a   = float( i ) * 2.3999632 + angle0;
+            const vec3  tap = normalize( dir + ( basis[ 0 ] * cos( a ) + basis[ 1 ] * sin( a ) ) * r );
+            const float sd  = hybridFetchShadowTile( slot, shadowOctEncode( tap ) );
+            vis += ( dLen - depthEps <= sd ) ? 1.0 : 0.0;
+        }
+        return vis * 0.5;
+    }
+
+    if( lightType == LIGHT_TYPE_SPOT )
+    {
+        const SpotLight sp   = decodeAsSpotLight( encoded );
+        const vec3      rawD = surf.position - sp.center;
+        const float     rawL = length( rawD );
+        if( rawL <= 0.05 )
+        {
+            return 1.0;
+        }
+        const float tanHalfFov =
+            sqrt( max( 1.0 - sp.cosAngleOuter * sp.cosAngleOuter, 1e-6 ) ) / max( sp.cosAngleOuter, 1e-4 );
+        const float rawZ = dot( rawD, sp.direction );
+        if( rawZ <= 0.05 )
+        {
+            return 1.0;
+        }
+        const float texelW    = ( 2.0 * rawZ * tanHalfFov ) / float( SHADOW_MAP_TILE_SIZE );
+        const float ndl       = max( dot( surf.normal, -rawD / rawL ), 0.0 );
+        const float sinTheta  = sqrt( max( 1.0 - ndl * ndl, 0.0 ) );
+        const vec3  biasedPos = surf.position +
+                                surf.normal * max( HYBRID_SHADOW_NORMAL_BIAS, texelW * ( 0.65 + 0.85 * sinTheta ) );
+
+        const vec3  d    = biasedPos - sp.center;
+        const float dLen = length( d );
+        const float z    = dot( d, sp.direction );
+        if( z <= 0.05 )
+        {
+            return 1.0;
+        }
+        const mat3 basis = getONB( sp.direction );
+        const vec2 uv    = vec2( dot( d, basis[ 0 ] ), dot( d, basis[ 1 ] ) ) / ( z * tanHalfFov ) * 0.5 + 0.5;
+        if( any( lessThan( uv, vec2( 0.0 ) ) ) || any( greaterThan( uv, vec2( 1.0 ) ) ) )
+        {
+            return 1.0;
+        }
+
+        const float depthEps  = max( 0.25, texelW * 0.35 );
+        const float lightRad  = sp.radius * globalUniform.hybridLightSize;
+        const float penumbraW = max( texelW * 0.75, min( lightRad * 0.65, texelW * 3.0 ) );
+        const float uvR       = penumbraW / max( 2.0 * z * tanHalfFov, 1e-4 );
+
+        float vis = 0.0;
+        for( int i = 0; i < 2; i++ )
+        {
+            const float r     = sqrt( ( float( i ) + 0.5 ) * 0.5 ) * uvR;
+            const float a     = float( i ) * 2.3999632 + angle0;
+            const vec2  tapUv = clamp( uv + vec2( cos( a ), sin( a ) ) * r, vec2( 0.0 ), vec2( 1.0 ) );
+            const float sd    = hybridFetchShadowTile( slot, tapUv );
+            vis += ( dLen - depthEps <= sd ) ? 1.0 : 0.0;
+        }
+        return vis * 0.5;
+    }
+
+    return 1.0;
+}
+
+float hybridVisibility( const Surface surf, const vec3 shadowTarget, uint lightIndex, const vec2 u, const bool traceDynamic )
 {
     const vec3 start = surf.position + surf.toViewerDir * RAY_ORIGIN_LEAK_BIAS +
                        surf.normal * HYBRID_SHADOW_NORMAL_BIAS;
@@ -155,6 +274,28 @@ float hybridVisibility( const Surface surf, const vec3 shadowTarget, uint lightI
     // the player's own body casts no shadows: it's invisible from the first person, so its
     // silhouette (e.g. from a lamp behind) reads as a shadow of nothing
     const uint mask = getShadowCullMask( surf.instCustomIndex ) & ~INSTANCE_MASK_FIRST_PERSON_VIEWER;
+
+    const uint shadowSlot = lightSources[ lightIndex ].lightType >> 16;
+    if( globalUniform.hybridBakedShadows != 0 && shadowSlot != 0 )
+    {
+        const float staticVis = hybridSampleBakedShadow( surf, lightSources[ lightIndex ], shadowSlot - 1u, u );
+        if( staticVis <= 0.0 )
+        {
+            return 0.0;
+        }
+        // dynamic entities (zombies, doors, props) live in INSTANCE_MASK_WORLD_1;
+        // only the strongest lights trace dynamic casters (static world & tree proxies skipped).
+        if( traceDynamic )
+        {
+            const uint dynMask = mask & INSTANCE_MASK_WORLD_1;
+            if( dynMask != 0 && traceShadowRayMasked( dynMask, start, shadowTarget ) )
+            {
+                return 0.0;
+            }
+        }
+        return staticVis;
+    }
+
     if( traceShadowRayMasked( mask & ~INSTANCE_MASK_SHADOW_PROXY, start, shadowTarget ) )
     {
         return 0.0;
@@ -230,6 +371,70 @@ void hybridDirect( const ivec2   regularPix,
     // unshadowed (foliage hides where its light comes from)
     const bool foliageSurf =
         ( surf.instCustomIndex & ( INSTANCE_CUSTOM_INDEX_FLAG_GRASS | INSTANCE_CUSTOM_INDEX_FLAG_CANOPY ) ) != 0;
+    const uint total = globalUniform.lightCount + 1;
+
+    // Fast path for non-traced pixels (75% of screen with quarter-rate rays): only unshadowed
+    // diffuse + specular are needed; no top-K sorting, eviction, re-shading, or shadow lookups.
+    if( !traceRays )
+    {
+        float bestW = 0.0;
+        for( uint i = 0; i < total; i++ )
+        {
+            if( i == 0 && globalUniform.directionalLightExists == 0 )
+            {
+                continue;
+            }
+            const uint idx = hybridLightArrayIndex( i );
+            if( idx == globalUniform.lightIndexIgnoreFPVShadows &&
+                ( surf.instCustomIndex & INSTANCE_CUSTOM_INDEX_FLAG_FIRST_PERSON ) != 0 )
+            {
+                continue;
+            }
+            float fade = 1.0;
+            if( i != 0 )
+            {
+                const ShLightEncoded le0 = lightSources[ idx ];
+                fade                     = hybridReachFade( le0, surf.position );
+                if( fade <= 0.0 )
+                {
+                    continue;
+                }
+                const uint lt = le0.lightType & LIGHT_TYPE_MASK;
+                if( !foliageSurf && ( lt == LIGHT_TYPE_SPHERE || lt == LIGHT_TYPE_SPOT ) )
+                {
+                    const vec3 toL = le0.data_0.xyz - surf.position;
+                    if( dot( surf.normal, toL ) <= -le0.data_0.w )
+                    {
+                        continue;
+                    }
+                    if( lt == LIGHT_TYPE_SPOT && dot( -toL, le0.data_1.xyz ) <= 0.0 )
+                    {
+                        continue;
+                    }
+                }
+            }
+            vec3              target, d, s;
+            const LightSample l = hybridSampleLight( lightSources[ idx ], surf.position, target );
+            shade( surf, l, 1.0, d, s );
+            s *= hybridSpecularOf( idx ) * fade;
+            d *= fade;
+            const float w = getLuminance( d + s );
+            if( !( w > 0.0 ) )
+            {
+                continue;
+            }
+            out_diffuse += d;
+            out_specular += s;
+            if( w > bestW )
+            {
+                bestW        = w;
+                out_distance = length( l.position - surf.position );
+            }
+        }
+        out_shadow = vec3( HYBRID_NO_SAMPLE );
+        return;
+    }
+
     const uint K = foliageSurf ? min( globalUniform.hybridMaxShadowedLights, HYBRID_FOLIAGE_SHADOWED_LIGHTS )
                                : globalUniform.hybridMaxShadowedLights;
 
@@ -274,7 +479,6 @@ void hybridDirect( const ivec2   regularPix,
     }
 
     float      weightSum = 0.0;
-    const uint total     = globalUniform.lightCount + 1;
     for( uint i = 0; i < total; i++ )
     {
         if( i == 0 && globalUniform.directionalLightExists == 0 )
@@ -295,10 +499,24 @@ void hybridDirect( const ivec2   regularPix,
         float fade = 1.0;
         if( i != 0 )
         {
-            fade = hybridReachFade( lightSources[ idx ], surf.position );
+            const ShLightEncoded le0 = lightSources[ idx ];
+            fade                     = hybridReachFade( le0, surf.position );
             if( fade <= 0.0 )
             {
                 continue;
+            }
+            const uint lt = le0.lightType & LIGHT_TYPE_MASK;
+            if( !foliageSurf && ( lt == LIGHT_TYPE_SPHERE || lt == LIGHT_TYPE_SPOT ) )
+            {
+                const vec3 toL = le0.data_0.xyz - surf.position;
+                if( dot( surf.normal, toL ) <= -le0.data_0.w )
+                {
+                    continue;
+                }
+                if( lt == LIGHT_TYPE_SPOT && dot( -toL, le0.data_1.xyz ) <= 0.0 )
+                {
+                    continue;
+                }
             }
         }
 
@@ -415,7 +633,7 @@ void hybridDirect( const ivec2   regularPix,
         {
             const vec2  u   = fract( ign + vec2( 0.2763932, 0.6180340 ) );
             const float vis = traceRays ? hybridVisibility(
-                surf, hybridShadowTargetJittered( lightSources[ restSelected ], surf.position, u ), restSelected, u ) : 1.0;
+                surf, hybridShadowTargetJittered( lightSources[ restSelected ], surf.position, u ), restSelected, u, false ) : 1.0;
             shadowedDiffuse += sharedDiffuse * vis;
         }
         else
@@ -425,6 +643,9 @@ void hybridDirect( const ivec2   regularPix,
     }
 
     float tracedVis = 0.0, tracedW = 0.0;
+    uint  bestBakedIdx = LIGHT_INDEX_NONE;
+    float bestBakedVis = 0.0;
+    vec3  bestBakedD   = vec3( 0.0 );
     for( uint k = 0; k < K; k++ )
     {
         const uint idx = topIndex[ k ];
@@ -443,14 +664,29 @@ void hybridDirect( const ivec2   regularPix,
         }
 
         float vis = 0.0;
-        for( uint smp = 0; smp < ( traceRays ? shadowSamples : 0u ); smp++ )
+        const uint shadowSlot = lightSources[ idx ].lightType >> 16;
+        if( globalUniform.hybridBakedShadows != 0 && shadowSlot != 0 )
         {
-            // R2 sequence over the samples, decorrelated per light
-            const vec2 u = fract( ign + float( smp ) * vec2( 0.7548776662, 0.5698402910 ) +
-                                  float( k ) * vec2( 0.4142135, 0.7320508 ) );
-            vis += hybridVisibility( surf, hybridShadowTargetJittered( lightSources[ idx ], surf.position, u ), idx, u );
+            const vec2 u = fract( ign + float( k ) * vec2( 0.4142135, 0.7320508 ) );
+            vis          = hybridSampleBakedShadow( surf, lightSources[ idx ], shadowSlot - 1u, u );
+            if( vis > 0.0 && bestBakedIdx == LIGHT_INDEX_NONE )
+            {
+                bestBakedIdx = idx;
+                bestBakedVis = vis;
+                bestBakedD   = d;
+            }
         }
-        vis = traceRays ? vis / float( shadowSamples ) : 1.0;
+        else
+        {
+            for( uint smp = 0; smp < shadowSamples; smp++ )
+            {
+                // R2 sequence over the samples, decorrelated per light
+                const vec2 u = fract( ign + float( smp ) * vec2( 0.7548776662, 0.5698402910 ) +
+                                      float( k ) * vec2( 0.4142135, 0.7320508 ) );
+                vis += hybridVisibility( surf, hybridShadowTargetJittered( lightSources[ idx ], surf.position, u ), idx, u, false );
+            }
+            vis /= float( shadowSamples );
+        }
 
         shadowedDiffuse += d * vis;
         out_diffuse += d;
@@ -461,6 +697,21 @@ void hybridDirect( const ivec2   regularPix,
         if( k == 0 )
         {
             out_distance = length( l.position - surf.position );
+        }
+    }
+
+    // Dynamic casters (zombies, doors, props) for the strongest lit baked static light
+    if( bestBakedIdx != LIGHT_INDEX_NONE )
+    {
+        const vec3 start = surf.position + surf.toViewerDir * RAY_ORIGIN_LEAK_BIAS +
+                           surf.normal * HYBRID_SHADOW_NORMAL_BIAS;
+        const vec2 u     = fract( ign + vec2( 0.6180340, 0.3819660 ) );
+        const vec3 tgt   = hybridShadowTargetJittered( lightSources[ bestBakedIdx ], surf.position, u );
+        const uint dynMask =
+            getShadowCullMask( surf.instCustomIndex ) & ~INSTANCE_MASK_FIRST_PERSON_VIEWER & INSTANCE_MASK_WORLD_1;
+        if( dynMask != 0 && distance( start, tgt ) >= 0.05 && traceShadowRayMasked( dynMask, start, tgt ) )
+        {
+            shadowedDiffuse = max( shadowedDiffuse - bestBakedD * bestBakedVis, vec3( 0.0 ) );
         }
     }
 

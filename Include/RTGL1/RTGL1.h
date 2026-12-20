@@ -902,6 +902,10 @@ typedef struct RgDrawFrameIlluminationParams
     // Shadow and AO rays for one pixel of each 2x2 block per frame (rotating), the others reuse
     // its result (depth / normal checked) and the temporal accumulation. Default: true
     RgBool32           hybridQuarterRays;
+    // Use baked static shadow maps for static point / spot lights in hybrid mode (dynamic casters
+    // still trace against the dynamic-only mask; dynamic lights and sun/moon stay ray traced).
+    // Default: true
+    RgBool32           hybridBakedShadows;
     // While true, path traces the indirect light of the imported static scene into its lightmap
     // atlas, one sample per texel per frame; setting it to true restarts the bake. After
     // 'lightmapBakeSamples' samples the result is saved next to the scene's glTF and loaded

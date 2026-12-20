@@ -177,6 +177,10 @@ public:
     void SetLightmapLayout( std::shared_ptr< LightmapLayout > layout );
     const std::shared_ptr< LightmapLayout >& GetLightmapLayout() const { return lightmapLayout; }
     uint64_t GetLightmapGeneration() const { return lightmapGeneration; }
+    const std::vector< GenericLight >& GetActiveStaticLights() const
+    {
+        return editorLights ? *editorLights : staticLights;
+    }
 
 private:
     TreeEditData treeEdit;

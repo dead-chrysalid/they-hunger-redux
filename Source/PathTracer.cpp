@@ -44,7 +44,8 @@ PathTracer::TraceParams PathTracer::Bind( VkCommandBuffer                  cmd,
                                           const RenderCubemap&             renderCubemap,
                                           const PortalList&                portalList,
                                           const Volumetric&                volumetric,
-                                          const Lightmap&                  lightmap )
+                                          const Lightmap&                  lightmap,
+                                          const StaticShadowMap&           staticShadowMap )
 {
     rtPipeline->Bind( cmd );
 
@@ -75,6 +76,8 @@ PathTracer::TraceParams PathTracer::Bind( VkCommandBuffer                  cmd,
         volumetric.GetDescSet( frameIndex ),
         // baked indirect light
         lightmap.GetDescSet(),
+        // baked static shadow maps
+        staticShadowMap.GetDescSet(),
     };
 
     vkCmdBindDescriptorSets( cmd,
@@ -262,6 +265,13 @@ void PathTracer::TraceLightmapBake( const TraceParams& params, uint32_t width, u
     CmdLabel label( params.cmd, "Lightmap bake" );
 
     TraceRays( params.cmd, SBT_INDEX_RAYGEN_LIGHTMAP_BAKE, width, height );
+}
+
+void PathTracer::TraceShadowBake( const TraceParams& params, uint32_t tileSize, uint32_t jobCount )
+{
+    CmdLabel label( params.cmd, "Static shadow map bake" );
+
+    TraceRays( params.cmd, SBT_INDEX_RAYGEN_SHADOW_BAKE, tileSize, tileSize, jobCount );
 }
 
 void PathTracer::TraceVolumetric( const TraceParams& params )

@@ -248,6 +248,48 @@ uniform sampler3D g_illuminationVolume_Sampler_Prev;
 
 
 
+#ifdef DESC_SET_SHADOW_MAP
+layout(set = DESC_SET_SHADOW_MAP, binding = BINDING_SHADOW_MAP_ATLAS)
+uniform sampler2D g_shadowAtlas_Sampler;
+
+layout(set = DESC_SET_SHADOW_MAP, binding = BINDING_SHADOW_MAP_ATLAS_STORAGE, r32f)
+uniform writeonly image2D g_shadowAtlasStorage;
+
+layout(set = DESC_SET_SHADOW_MAP, binding = BINDING_SHADOW_MAP_BAKE_JOBS, std430)
+readonly buffer ShadowBakeJobs_BT
+{
+    ShShadowBakeJob g_shadowBakeJobs[];
+};
+
+vec2 shadowOctSignNotZero( vec2 v )
+{
+    return vec2( v.x >= 0.0 ? 1.0 : -1.0, v.y >= 0.0 ? 1.0 : -1.0 );
+}
+
+vec2 shadowOctEncode( vec3 n )
+{
+    vec2 p = n.xy * ( 1.0 / max( abs( n.x ) + abs( n.y ) + abs( n.z ), 1e-7 ) );
+    if( n.z < 0.0 )
+    {
+        p = ( 1.0 - abs( p.yx ) ) * shadowOctSignNotZero( p );
+    }
+    return clamp( p * 0.5 + 0.5, vec2( 0.0 ), vec2( 1.0 ) );
+}
+
+vec3 shadowOctDecode( vec2 uv )
+{
+    vec2 p = uv * 2.0 - 1.0;
+    vec3 n = vec3( p.x, p.y, 1.0 - abs( p.x ) - abs( p.y ) );
+    if( n.z < 0.0 )
+    {
+        n.xy = ( 1.0 - abs( n.yx ) ) * shadowOctSignNotZero( n.xy );
+    }
+    return normalize( n );
+}
+#endif
+
+
+
 #ifdef DESC_SET_LIGHTMAP
 layout(set = DESC_SET_LIGHTMAP, binding = BINDING_LIGHTMAP_ATLAS)
 uniform sampler2D g_lightmapAtlas_Sampler;

@@ -296,6 +296,13 @@ CONST = {
     "BINDING_LIGHTMAP_PROBES"                   : 4,
     "BINDING_LIGHTMAP_PROBES_ACCUM"             : 5,
     "BINDING_LIGHTMAP_GROUND"                   : 6,
+    "BINDING_SHADOW_MAP_ATLAS"                  : 0,
+    "BINDING_SHADOW_MAP_ATLAS_STORAGE"          : 1,
+    "BINDING_SHADOW_MAP_BAKE_JOBS"              : 2,
+
+    "SHADOW_MAP_TILE_SIZE"                      : 512,
+    "SHADOW_MAP_MAX_SLOTS"                      : 256,
+    "SHADOW_MAP_MAX_BAKE_PER_FRAME"             : 16,
     
     "INSTANCE_CUSTOM_INDEX_FLAG_DYNAMIC"                : BIT( 0 ),
     "INSTANCE_CUSTOM_INDEX_FLAG_FIRST_PERSON"           : BIT( 1 ),
@@ -334,6 +341,7 @@ CONST = {
     "SBT_INDEX_RAYGEN_VOLUMETRIC"           : 7,
     "SBT_INDEX_RAYGEN_SHARC_UPDATE"         : 8,
     "SBT_INDEX_RAYGEN_LIGHTMAP_BAKE"        : 9,
+    "SBT_INDEX_RAYGEN_SHADOW_BAKE"          : 10,
     "SBT_INDEX_MISS_DEFAULT"                : 0,
     "SBT_INDEX_MISS_SHADOW"                 : 1,
     "SBT_INDEX_HITGROUP_FULLY_OPAQUE"       : 0,
@@ -812,6 +820,12 @@ GLOBAL_UNIFORM_STRUCT = [
     (TYPE_FLOAT32,    1,      "lightmapBakeEmission",              1),
     (TYPE_FLOAT32,    1,      "_grassPad1",                        1),
 
+    # baked static shadow maps for hybrid direct lighting
+    (TYPE_UINT32,     1,      "hybridBakedShadows",                1),
+    (TYPE_UINT32,     1,      "shadowAtlasCols",                   1),
+    (TYPE_UINT32,     1,      "shadowAtlasWidth",                  1),
+    (TYPE_UINT32,     1,      "shadowAtlasHeight",                 1),
+
     # for std140
     (TYPE_INT32,        4,      "instanceGeomInfoOffset",       align4(CONST["MAX_TOP_LEVEL_INSTANCE_COUNT"]) // 4),
     (TYPE_INT32,        4,      "instanceGeomInfoOffsetPrev",   align4(CONST["MAX_TOP_LEVEL_INSTANCE_COUNT"]) // 4),
@@ -928,6 +942,12 @@ PORTAL_INSTANCE_STRUCT = [
     (TYPE_FLOAT32,      4,      "outUp",                    1),
 ]
 
+SHADOW_BAKE_JOB_STRUCT = [
+    (TYPE_FLOAT32,      4,      "posRadius",                1),
+    (TYPE_FLOAT32,      4,      "dirTanFov",                1),
+    (TYPE_UINT32,       4,      "meta",                     1),
+]
+
 STRUCT_ALIGNMENT_NONE       = 0
 STRUCT_ALIGNMENT_STD430     = 1
 STRUCT_ALIGNMENT_STD140     = 2
@@ -953,6 +973,7 @@ STRUCTS = {
     "ShLensFlareInstance":      (LENS_FLARES_INSTANCE_STRUCT,   False,  0,                          0),
     "ShDecalInstance":          (DECAL_INSTANCE_STRUCT,         False,  STRUCT_ALIGNMENT_STD430,    0),
     "ShPortalInstance":         (PORTAL_INSTANCE_STRUCT,        False,  STRUCT_ALIGNMENT_STD140,    0),
+    "ShShadowBakeJob":          (SHADOW_BAKE_JOB_STRUCT,        False,  STRUCT_ALIGNMENT_STD430,    0),
 }
 
 # --------------------------------------------------------------------------------------------- #

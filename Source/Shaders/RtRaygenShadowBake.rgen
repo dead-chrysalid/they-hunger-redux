@@ -1,0 +1,106 @@
+// Copyright (c) 2026 They Hunger Redux contributors
+//
+// Permission is hereby granted, free of charge, to any person obtaining a copy
+// of this software and associated documentation files (the "Software"), to deal
+// in the Software without restriction, including without limitation the rights
+// to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+// copies of the Software, and to permit persons to whom the Software is
+// furnished to do so, subject to the following conditions:
+//
+// The above copyright notice and this permission notice shall be included in all
+// copies or substantial portions of the Software.
+//
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+// LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+// OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+// SOFTWARE.
+
+#version 460
+
+#define MATERIAL_MAX_ALBEDO_LAYERS 0
+#define MATERIAL_LIGHTMAP_LAYER_INDEX -1
+
+#define DESC_SET_TLAS 0
+#define DESC_SET_FRAMEBUFFERS 1
+#define DESC_SET_GLOBAL_UNIFORM 2
+#define DESC_SET_VERTEX_DATA 3
+#define DESC_SET_TEXTURES 4
+#define DESC_SET_RANDOM 5
+#define DESC_SET_LIGHT_SOURCES 6
+#define DESC_SET_SHADOW_MAP 13
+#define LIGHT_SAMPLE_METHOD (LIGHT_SAMPLE_METHOD_NONE)
+#include "RaygenCommon.h"
+
+void main()
+{
+    const uvec3 id     = gl_LaunchIDEXT;
+    const uint  tx     = id.x;
+    const uint  ty     = id.y;
+    const uint  jobIdx = id.z;
+    if( tx >= SHADOW_MAP_TILE_SIZE || ty >= SHADOW_MAP_TILE_SIZE )
+    {
+        return;
+    }
+
+    const ShShadowBakeJob job = g_shadowBakeJobs[ jobIdx ];
+
+    const uint  lightType = job.meta.x;
+    const ivec2 dstPix    = ivec2( job.meta.y + tx, job.meta.z + ty );
+    const float maxDist   = uintBitsToFloat( job.meta.w );
+
+    const vec3  origin = job.posRadius.xyz;
+    const float radius = job.posRadius.w;
+    const vec2  uv     = ( vec2( tx, ty ) + 0.5 ) / float( SHADOW_MAP_TILE_SIZE );
+
+    vec3  dir  = vec3( 0.0, 0.0, 1.0 );
+    float tMin = 0.05;
+
+    if( lightType == LIGHT_TYPE_SPHERE )
+    {
+        dir  = shadowOctDecode( uv );
+        // start at the sphere's surface so the lamp fixture around the bulb doesn't shadow it
+        tMin = max( radius, 0.05 );
+    }
+    else if( lightType == LIGHT_TYPE_SPOT )
+    {
+        const vec2 ndc        = uv * 2.0 - 1.0;
+        const vec3 spotDir    = job.dirTanFov.xyz;
+        const float tanHalfFov = job.dirTanFov.w;
+        const mat3 basis      = getONB( spotDir );
+        dir                   = normalize( spotDir + ( basis[ 0 ] * ndc.x + basis[ 1 ] * ndc.y ) * tanHalfFov );
+        tMin                  = 0.05;
+    }
+
+    g_payload.instIdAndIndex = UINT32_MAX;
+    traceRayEXT( topLevelAS,
+                 getAdditionalRayFlags(),
+                 INSTANCE_MASK_WORLD_0,
+                 0,
+                 0,
+                 SBT_INDEX_MISS_DEFAULT,
+                 origin,
+                 tMin,
+                 dir,
+                 maxDist,
+                 PAYLOAD_INDEX_DEFAULT );
+
+    float hitDist = 1e6;
+    if( doesPayloadContainHitInfo( g_payload ) )
+    {
+        int instanceId, instCustomIndex, geomIndex, primIndex;
+        unpackInstanceIdAndCustomIndex( g_payload.instIdAndIndex, instanceId, instCustomIndex );
+        unpackGeometryAndPrimitiveIndex( g_payload.geomAndPrimIndex, geomIndex, primIndex );
+
+        const ShTriangle tr = getTriangle( instanceId, instCustomIndex, geomIndex, primIndex );
+        const vec3       b  = vec3( 1.0 - g_payload.baryCoords.x - g_payload.baryCoords.y,
+                                    g_payload.baryCoords.x,
+                                    g_payload.baryCoords.y );
+        const vec3 hitPos   = tr.positions[ 0 ] * b.x + tr.positions[ 1 ] * b.y + tr.positions[ 2 ] * b.z;
+        hitDist             = length( hitPos - origin );
+    }
+
+    imageStore( g_shadowAtlasStorage, dstPix, vec4( hitDist, 0.0, 0.0, 0.0 ) );
+}

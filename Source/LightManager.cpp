@@ -471,6 +471,18 @@ void RTGL1::LightManager::Add( uint32_t frameIndex, const RgDirectionalLightUplo
                  EncodeAsDirectionalLight( info, CalculateLightStyle( info, lightstyles ) ) );
 }
 
+void RTGL1::LightManager::SetShadowSlot( uint32_t frameIndex, uint64_t uniqueId, uint32_t slotPlusOne )
+{
+    auto it = uniqueIDToArrayIndex[ frameIndex ].find( UniqueLightID{ uniqueId } );
+    if( it == uniqueIDToArrayIndex[ frameIndex ].end() )
+    {
+        return;
+    }
+    const uint32_t arrayIdx = it->second.GetArrayIndex();
+    auto*          lights   = lightsBuffer->GetMappedAs< ShLightEncoded* >( frameIndex );
+    lights[ arrayIdx ].lightType = ( lights[ arrayIdx ].lightType & 0xFFFFu ) | ( slotPlusOne << 16 );
+}
+
 void RTGL1::LightManager::SubmitForFrame( VkCommandBuffer cmd, uint32_t frameIndex )
 {
     CmdLabel label( cmd, "Copying lights" );

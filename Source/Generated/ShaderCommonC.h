@@ -68,6 +68,12 @@ namespace RTGL1
 #define BINDING_LIGHTMAP_PROBES (4)
 #define BINDING_LIGHTMAP_PROBES_ACCUM (5)
 #define BINDING_LIGHTMAP_GROUND (6)
+#define BINDING_SHADOW_MAP_ATLAS (0)
+#define BINDING_SHADOW_MAP_ATLAS_STORAGE (1)
+#define BINDING_SHADOW_MAP_BAKE_JOBS (2)
+#define SHADOW_MAP_TILE_SIZE (512)
+#define SHADOW_MAP_MAX_SLOTS (256)
+#define SHADOW_MAP_MAX_BAKE_PER_FRAME (16)
 #define INSTANCE_CUSTOM_INDEX_FLAG_DYNAMIC (1 << 0)
 #define INSTANCE_CUSTOM_INDEX_FLAG_FIRST_PERSON (1 << 1)
 #define INSTANCE_CUSTOM_INDEX_FLAG_FIRST_PERSON_VIEWER (1 << 2)
@@ -96,6 +102,7 @@ namespace RTGL1
 #define SBT_INDEX_RAYGEN_VOLUMETRIC (7)
 #define SBT_INDEX_RAYGEN_SHARC_UPDATE (8)
 #define SBT_INDEX_RAYGEN_LIGHTMAP_BAKE (9)
+#define SBT_INDEX_RAYGEN_SHADOW_BAKE (10)
 #define SBT_INDEX_MISS_DEFAULT (0)
 #define SBT_INDEX_MISS_SHADOW (1)
 #define SBT_INDEX_HITGROUP_FULLY_OPAQUE (0)
@@ -447,6 +454,10 @@ struct ShGlobalUniform
     float grassPush;
     float lightmapBakeEmission;
     float _grassPad1;
+    uint32_t hybridBakedShadows;
+    uint32_t shadowAtlasCols;
+    uint32_t shadowAtlasWidth;
+    uint32_t shadowAtlasHeight;
     int32_t instanceGeomInfoOffset[48];
     int32_t instanceGeomInfoOffsetPrev[48];
     int32_t instanceGeomCount[48];
@@ -560,6 +571,13 @@ struct ShPortalInstance
     float outPosition[4];
     float outDirection[4];
     float outUp[4];
+};
+
+struct ShShadowBakeJob
+{
+    float posRadius[4];
+    float dirTanFov[4];
+    uint32_t meta[4];
 };
 
 }

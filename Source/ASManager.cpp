@@ -1282,9 +1282,13 @@ bool RTGL1::ASManager::SetupTLASInstanceFromBLAS( const BLASComponent& blas,
 
         if( filter & FT::PV_WORLD_0 )
         {
-            instance.mask = INSTANCE_MASK_WORLD_0;
+            // Dynamic world geometry uses INSTANCE_MASK_WORLD_1 so static shadow map baking
+            // can hardware-cull dynamic entities (WORLD_0 only) and runtime static-light rays
+            // can hardware-cull the entire static world (WORLD_1 only).
+            const bool isDyn = ( filter & FT::CF_DYNAMIC ) != 0;
+            instance.mask    = isDyn ? INSTANCE_MASK_WORLD_1 : INSTANCE_MASK_WORLD_0;
 
-            if( !( rayCullMaskWorld & INSTANCE_MASK_WORLD_0 ) )
+            if( !( rayCullMaskWorld & instance.mask ) )
             {
                 instance = {};
                 return false;

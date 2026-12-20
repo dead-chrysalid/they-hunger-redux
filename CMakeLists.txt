@@ -100,6 +100,7 @@ set(Sources
     "Source/HybridComposite.cpp"
     "Source/Lightmap.cpp"
     "Source/LightmapUnwrap.cpp"
+    "Source/StaticShadowMap.cpp"
     "Source/Vegetation.cpp"
     "Source/xatlas/xatlas.cpp"
     "Source/SharcCache.cpp"

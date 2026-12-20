@@ -55,6 +55,7 @@ public:
     RgFloat3D GetDirectionalLightDirection() const { return lastDirectionalDirection; }
 
     uint32_t GetLightIndexForShaders( uint32_t frameIndex, uint64_t* pLightUniqueId ) const;
+    void     SetShadowSlot( uint32_t frameIndex, uint64_t uniqueId, uint32_t slotPlusOne );
 
     void Add( uint32_t frameIndex, const RgSphericalLightUploadInfo& info );
     void Add( uint32_t frameIndex, const RgPolygonalLightUploadInfo& info );
