@@ -4844,6 +4844,10 @@ void R_DrawStudioModel( cl_entity_t *e )
 {
 	if( FBitSet( RI.params, RP_ENVVIEW ))
 		return;
+#if XASH_RAYTRACING
+	if( RT_IsStudioEntityCulled( e ))
+		return;
+#endif
 
 	R_StudioSetupTimings();
 

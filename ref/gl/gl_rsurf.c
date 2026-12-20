@@ -1138,6 +1138,10 @@ void R_RenderDetails( void )
 R_RenderBrushPoly
 ================
 */
+#if XASH_RAYTRACING
+static qboolean rt_skip_static_brush_polys;
+#endif
+
 void R_RenderBrushPoly( msurface_t *fa, int cull_type )
 {
 	qboolean	is_dynamic = false;
@@ -1148,6 +1152,22 @@ void R_RenderBrushPoly( msurface_t *fa, int cull_type )
 
 	if( fa->flags & SURF_DRAWSKY )
 		return; // already handled
+
+#if XASH_RAYTRACING
+	// When the static glTF scene already owns this immovable brush mesh, skip building
+	// and uploading opaque non-animated polygons (Scene::UploadPrimitive would discard them).
+	if( rt_skip_static_brush_polys &&
+		!FBitSet( fa->flags, SURF_DRAWTURB | SURF_CONVEYOR ) &&
+		!( fa->texinfo && fa->texinfo->texture && fa->texinfo->texture->anim_total > 0 && fa->texinfo->texture->name[0] != '-' ))
+	{
+		if( RI.currententity->curstate.rendermode == kRenderNormal )
+		{
+			if( tr.num_draw_decals < MAX_DECAL_SURFS && fa->pdecals )
+				tr.draw_decals[tr.num_draw_decals++] = fa;
+		}
+		return;
+	}
+#endif
 
 	t = R_TextureAnimation( fa );
 
@@ -1593,6 +1613,13 @@ void R_DrawBrushModel( cl_entity_t *e )
     {
         return;
     }
+	// Skip distant brush entities completely outside 360-degree Fat-PVS when static glTF is active
+	// (avoids culling during glTF export or un-exported maps).
+	if( rgUtilIsStaticMeshLoaded( rg_instance, WORLDMODEL->name ) &&
+		RT_IsBoxOutsideFatPVS( mins, maxs ))
+	{
+		return;
+	}
 #endif
 
 	memset( gl_lms.lightmap_surfaces, 0, sizeof( gl_lms.lightmap_surfaces ));
@@ -1674,11 +1701,20 @@ void R_DrawBrushModel( cl_entity_t *e )
 	if( !FBitSet( clmodel->flags, MODEL_LIQUID ) && e->curstate.rendermode == kRenderTransTexture && !CVAR_TO_BOOL( gl_nosort ))
 		qsort( gpGlobals->draw_surfaces, num_sorted, sizeof( sortedface_t ), R_SurfaceCompare );
 
+#if XASH_RAYTRACING
+	rt_skip_static_brush_polys =
+		( e->curstate.rendermode == kRenderNormal ) &&
+		( e->curstate.movetype == MOVETYPE_NONE ) &&
+		rgUtilIsStaticMeshLoaded( rg_instance, clmodel->name );
+#endif
 	// draw sorted translucent surfaces
 	for( i = 0; i < num_sorted; i++ )
 		if( !allow_vbo || !R_AddSurfToVBO( gpGlobals->draw_surfaces[i].surf, true ) )
 			R_RenderBrushPoly( gpGlobals->draw_surfaces[i].surf, gpGlobals->draw_surfaces[i].cull );
 	R_DrawVBO( R_HasLightmap(), true );
+#if XASH_RAYTRACING
+	rt_skip_static_brush_polys = false;
+#endif
 
 	if( e->curstate.rendermode == kRenderTransColor )
 		pglEnable( GL_TEXTURE_2D );
@@ -3391,7 +3427,15 @@ void R_DrawWorld( void )
 	start = gEngfuncs.pfnTime();
 	R_DrawVBO( !CVAR_TO_BOOL(r_fullbright) && !!WORLDMODEL->lightdata, true );
 
+#if XASH_RAYTRACING
+	rt_skip_static_brush_polys =
+		( RI.currententity->curstate.rendermode == kRenderNormal ) &&
+		rgUtilIsStaticMeshLoaded( rg_instance, WORLDMODEL->name );
+#endif
 	R_DrawTextureChains();
+#if XASH_RAYTRACING
+	rt_skip_static_brush_polys = false;
+#endif
 
 	if( !ENGINE_GET_PARM( PARM_DEV_OVERVIEW ))
 	{

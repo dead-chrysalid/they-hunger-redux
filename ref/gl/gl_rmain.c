@@ -1005,6 +1005,79 @@ void R_DrawEntitiesOnList( void )
 	GL_CheckForErrors();
 }
 
+#if XASH_RAYTRACING
+static byte     rt_studio_pvs[(MAX_MAP_LEAFS + 7) / 8];
+static qboolean rt_studio_pvs_valid;
+
+static void RT_UpdateStudioPVS( void )
+{
+	rt_studio_pvs_valid = false;
+	if( !RI.drawWorld || !WORLDMODEL || !WORLDMODEL->visdata || !RT_CVAR_TO_BOOL( rt_cull_distant_studio ))
+		return;
+	if( gEngfuncs.R_FatPVS( RI.vieworg, 256.0f, rt_studio_pvs, false, false ) > 0 )
+		rt_studio_pvs_valid = true;
+}
+
+qboolean RT_IsStudioEntityCulled( const cl_entity_t *e )
+{
+	vec3_t mins, maxs;
+	float  dx, dy, dz;
+
+	if( !rt_studio_pvs_valid || !e || !e->model )
+		return false;
+	if( !RI.drawWorld || FBitSet( RI.params, RP_ENVVIEW ))
+		return false;
+	if( e == gEngfuncs.GetViewModel() || RP_LOCALCLIENT( e ))
+		return false;
+	if( e->curstate.movetype == MOVETYPE_FOLLOW )
+		return false;
+
+	dx = e->origin[0] - RI.vieworg[0];
+	dy = e->origin[1] - RI.vieworg[1];
+	dz = e->origin[2] - RI.vieworg[2];
+	// Always keep nearby entities regardless of BSP PVS (doors, glass, nearby shadows/reflections)
+	if( dx * dx + dy * dy + dz * dz <= 1024.0f * 1024.0f )
+		return false;
+
+	if( !VectorIsNull( e->model->mins ) || !VectorIsNull( e->model->maxs ))
+	{
+		VectorAdd( e->origin, e->model->mins, mins );
+		VectorAdd( e->origin, e->model->maxs, maxs );
+		mins[0] -= 64.0f; mins[1] -= 64.0f; mins[2] -= 64.0f;
+		maxs[0] += 64.0f; maxs[1] += 64.0f; maxs[2] += 64.0f;
+	}
+	else
+	{
+		mins[0] = e->origin[0] - 96.0f; mins[1] = e->origin[1] - 96.0f; mins[2] = e->origin[2] - 96.0f;
+		maxs[0] = e->origin[0] + 96.0f; maxs[1] = e->origin[1] + 96.0f; maxs[2] = e->origin[2] + 96.0f;
+	}
+
+	return !gEngfuncs.Mod_BoxVisible( mins, maxs, rt_studio_pvs );
+}
+
+qboolean RT_IsBoxOutsideFatPVS( const vec3_t mins, const vec3_t maxs )
+{
+	vec3_t pmins, pmaxs;
+	float  cx, cy, cz, dx, dy, dz;
+
+	if( !rt_studio_pvs_valid || !RI.drawWorld || FBitSet( RI.params, RP_ENVVIEW ))
+		return false;
+
+	cx = bound( mins[0], RI.vieworg[0], maxs[0] );
+	cy = bound( mins[1], RI.vieworg[1], maxs[1] );
+	cz = bound( mins[2], RI.vieworg[2], maxs[2] );
+	dx = cx - RI.vieworg[0];
+	dy = cy - RI.vieworg[1];
+	dz = cz - RI.vieworg[2];
+	if( dx * dx + dy * dy + dz * dz <= 1024.0f * 1024.0f )
+		return false;
+
+	pmins[0] = mins[0] - 64.0f; pmins[1] = mins[1] - 64.0f; pmins[2] = mins[2] - 64.0f;
+	pmaxs[0] = maxs[0] + 64.0f; pmaxs[1] = maxs[1] + 64.0f; pmaxs[2] = maxs[2] + 64.0f;
+	return !gEngfuncs.Mod_BoxVisible( pmins, pmaxs, rt_studio_pvs );
+}
+#endif
+
 /*
 ================
 R_RenderScene
@@ -1033,6 +1106,9 @@ void R_RenderScene( void )
 	R_Clear( ~0 );
 
 	R_MarkLeaves();
+#if XASH_RAYTRACING
+	RT_UpdateStudioPVS();
+#endif
 	R_DrawFog ();
 
 	R_CheckGLFog();
