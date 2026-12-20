@@ -21,6 +21,7 @@
 #pragma once
 
 #include "SkyPresets.h"
+#include "Weather.h"
 #include "TreeSway.h"
 
 #include <RTGL1/RTGL1.h>
@@ -151,6 +152,7 @@ public:
     void EditorSetCvarHost( const RgEditorCvarHost* host );
     bool EditorSubmitInput( const RgEditorInputEvent* event );
     void EditorGetStatus( RgEditorStatus* status ) const;
+    void GetWeather( RgWeatherState* state ) const;
     void EditorRetrySave();
 
     void        BenchmarkBegin( const char* pLabel );
@@ -255,6 +257,7 @@ private:
     std::shared_ptr< EffectRetroLook >           effectRetroLook;
     std::shared_ptr< EffectHorror >              effectHorror;
     std::shared_ptr< EffectVhs >                 effectVhsScene;
+    std::shared_ptr< EffectRain >                effectRain;
     std::shared_ptr< EffectVhs >                 effectVhsMenu;
     std::shared_ptr< EffectInverseBW >           effectInverseBW;
     std::shared_ptr< EffectHueShift >            effectHueShift;
@@ -303,6 +306,8 @@ private:
     std::shared_ptr< SkyRuntime > skyRuntime = std::make_shared< SkyRuntime >();
     TreeSway treeSway;
     float    treeSwayPrevTime = 0;
+    // the sky preset's storm: lightning, rain, wind
+    mutable Weather weather; // updated while filling the uniform
 };
 
 }

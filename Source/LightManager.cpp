@@ -466,9 +466,22 @@ void RTGL1::LightManager::Add( uint32_t frameIndex, const RgDirectionalLightUplo
     RTGL1::Utils::Normalize( d.data );
     lastDirectionalDirection = d;
 
-    AddInternal( frameIndex,
-                 info.uniqueID,
-                 EncodeAsDirectionalLight( info, CalculateLightStyle( info, lightstyles ) ) );
+    ShLightEncoded lt = EncodeAsDirectionalLight( info, CalculateLightStyle( info, lightstyles ) );
+    const float    lum = 0.2126f * lt.color[ 0 ] + 0.7152f * lt.color[ 1 ] + 0.0722f * lt.color[ 2 ];
+    for( int i = 0; i < 3; i++ )
+    {
+        lt.color[ i ] *= std::max( weatherSun[ i ], 0.0f );
+    }
+    if( flashStrength > 0.0f )
+    {
+        // a lightning flash: as bright as the light itself (before the weather dims it) times the
+        // strength, in the flash color
+        for( int i = 0; i < 3; i++ )
+        {
+            lt.color[ i ] += std::max( lum, 0.05f ) * flashStrength * flashColor[ i ];
+        }
+    }
+    AddInternal( frameIndex, info.uniqueID, lt );
 }
 
 void RTGL1::LightManager::SetShadowSlot( uint32_t frameIndex, uint64_t uniqueId, uint32_t slotPlusOne )

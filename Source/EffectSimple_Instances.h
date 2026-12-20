@@ -63,6 +63,39 @@ struct EffectRadialBlur final : public EffectSimple<EffectRadialBlur_PushConst>
 // ------------------ //
 
 
+struct EffectRain_PushConst
+{
+    float intensity;  // 0..1
+    float streakLength; // streak length scale
+    float brightness;
+    float windX;      // horizontal drift of the drops, units a second
+    float windY;
+    float splashes;   // 0..1 drops bursting on open ground
+    float kind;       // 0 heavy, 1 soft rain, 2 drizzle
+    float fall;       // units a second
+};
+
+// rain over the upscaled image: streaks at a few depths around the camera, stopped by the scene
+// and by roofs (the rain grid in the global uniform); see EfRain.comp
+struct EffectRain final : public EffectSimple< EffectRain_PushConst >
+{
+    RTGL1_EFFECT_SIMPLE_INHERIT_CONSTRUCTOR( EffectRain, "EffectRain" )
+
+    bool Setup( const CommonnlyUsedEffectArguments& args, float rain, float length, float brightness, float windX, float windY,
+                float splashes, float kind, float fall )
+    {
+        GetPush().kind       = kind;
+        GetPush().fall       = fall;
+        GetPush().intensity  = rain;
+        GetPush().streakLength = length;
+        GetPush().brightness = brightness;
+        GetPush().windX      = windX;
+        GetPush().windY      = windY;
+        GetPush().splashes   = splashes;
+        return EffectSimple::Setup( args, rain > 0.0f, 1.0f, 1.0f );
+    }
+};
+
 struct EffectVhs_PushConst
 {
     float intensity, scanlines, lineCount, noise, noiseEdge, noiseSize, tracking, jitter, distortion,

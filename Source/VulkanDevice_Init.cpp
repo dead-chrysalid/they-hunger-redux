@@ -499,6 +499,7 @@ RTGL1::VulkanDevice::VulkanDevice( const RgInstanceCreateInfo* info )
     effectRetroLook           = CONSTRUCT_SIMPLE_EFFECT( EffectRetroLook );
     effectHorror              = CONSTRUCT_SIMPLE_EFFECT( EffectHorror );
     effectVhsScene            = CONSTRUCT_SIMPLE_EFFECT( EffectVhs );
+    effectRain                = CONSTRUCT_SIMPLE_EFFECT( EffectRain );
     effectVhsMenu             = CONSTRUCT_SIMPLE_EFFECT( EffectVhs );
     effectInverseBW           = CONSTRUCT_SIMPLE_EFFECT( EffectInverseBW );
     effectHueShift            = CONSTRUCT_SIMPLE_EFFECT( EffectHueShift );
@@ -534,6 +535,7 @@ RTGL1::VulkanDevice::VulkanDevice( const RgInstanceCreateInfo* info )
     shaderManager->Subscribe( effectRetroLook );
     shaderManager->Subscribe( effectHorror );
     shaderManager->Subscribe( effectVhsScene );
+    shaderManager->Subscribe( effectRain );
     shaderManager->Subscribe( effectVhsMenu );
     shaderManager->Subscribe( effectInverseBW );
     shaderManager->Subscribe( effectHueShift );
@@ -593,6 +595,7 @@ RTGL1::VulkanDevice::~VulkanDevice()
     effectRetroLook.reset();
     effectHorror.reset();
     effectVhsScene.reset();
+    effectRain.reset();
     effectVhsMenu.reset();
     effectInverseBW.reset();
     effectHueShift.reset();

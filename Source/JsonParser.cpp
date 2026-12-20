@@ -510,6 +510,64 @@ JSON_TYPE( RTGL1::SkyPreset )
     , "fogHorizon", &T::fogHorizon
     , "fogZenith", &T::fogZenith
     , "fogFade", &T::fogFade
+    , "rain", &T::rain
+    , "rainLength", &T::rainLength
+    , "rainBrightness", &T::rainBrightness
+    , "lightning", &T::lightning
+    , "lightningBrightness", &T::lightningBrightness
+    , "lightningColor", &T::lightningColor
+    , "stormWind", &T::stormWind
+    , "rainWetness", &T::rainWetness
+    , "rainSplashes", &T::rainSplashes
+    , "rainRipples", &T::rainRipples
+    , "rainHaze", &T::rainHaze
+    , "rainKind", &T::rainKind
+    , "rainAngle", &T::rainAngle
+    , "skyMode", &T::skyMode
+    , "skyIntensity", &T::skyIntensity
+    , "sunTint", &T::sunTint
+    , "sunStrength", &T::sunStrength
+    , "fogDensity", &T::fogDensity
+    , "fogReach", &T::fogReach
+    , "fogAmbient", &T::fogAmbient
+    , "fogSkyLight", &T::fogSkyLight
+    , "fogLight", &T::fogLight
+    , "fogGlow", &T::fogGlow
+    , "fogSunShafts", &T::fogSunShafts
+    , "fogPatchiness", &T::fogPatchiness
+    , "fogPatchSize", &T::fogPatchSize
+    , "fogDrift", &T::fogDrift
+    , "fogGround", &T::fogGround
+    , "fogGroundHeight", &T::fogGroundHeight
+    , "fogIndoor", &T::fogIndoor
+JSON_TYPE_END;
+JSON_TYPE( RTGL1::MapWeather )
+      "weather", &T::weather
+    , "adjust", &T::adjust
+JSON_TYPE_END;
+JSON_TYPE( RTGL1::WeatherFile )
+      "defaultWeather", &T::defaultWeather
+    , "skies", &T::skies
+    , "maps", &T::maps
+    , "weathers", &T::weathers
+JSON_TYPE_END;
+namespace
+{
+struct WeatherFileOut
+{
+    int                                         version = 0;
+    std::string                                 defaultWeather;
+    std::map< std::string, std::string >        skies;
+    std::map< std::string, RTGL1::MapWeather >  maps;
+    std::vector< RTGL1::SkyPreset >             weathers;
+};
+}
+JSON_TYPE( WeatherFileOut )
+      "version", &T::version
+    , "defaultWeather", &T::defaultWeather
+    , "skies", &T::skies
+    , "maps", &T::maps
+    , "weathers", &T::weathers
 JSON_TYPE_END;
 JSON_TYPE( RTGL1::SkiesFile )
       "presets", &T::presets
@@ -561,6 +619,111 @@ bool RTGL1::WriteSkiesFile( const std::filesystem::path& path, const SkiesFile& 
         debug::Warning( "Failed to write {}: {}", path.string(), e.what() );
         return false;
     }
+}
+
+std::optional< RTGL1::WeatherFile > RTGL1::ReadWeatherFile( const std::filesystem::path& path )
+{
+    return LoadFileAs< WeatherFile >( path );
+}
+
+bool RTGL1::WriteWeatherFile( const std::filesystem::path& path, const WeatherFile& file )
+{
+    try
+    {
+        WeatherFileOut o{ .version        = WeatherFile::Version,
+                          .defaultWeather = file.defaultWeather,
+                          .skies          = file.skies,
+                          .maps           = file.maps,
+                          .weathers       = file.weathers };
+        for( auto& w : o.weathers )
+        {
+            w.skies.clear(); // picked in "skies" / "maps" instead
+        }
+        std::string out;
+        glz::write< glz::opts{
+            .error_on_unknown_keys = false,
+            .no_except             = false,
+            .prettify              = true,
+            .indentation_width     = 2,
+        } >( o, out );
+        const auto tmp = std::filesystem::path( path ).concat( ".tmp" );
+        {
+            std::ofstream f( tmp, std::ios::binary | std::ios::trunc );
+            if( !f )
+            {
+                return false;
+            }
+            f << out;
+        }
+        std::filesystem::rename( tmp, path );
+        return true;
+    }
+    catch( const std::exception& e )
+    {
+        debug::Warning( "Failed to write {}: {}", path.string(), e.what() );
+        return false;
+    }
+}
+
+RTGL1::WeatherFile RTGL1::WeatherFromSkies( const SkiesFile& skies )
+{
+    WeatherFile w;
+    for( const auto& p : skies.presets )
+    {
+        for( const auto& s : p.skies )
+        {
+            std::string l = s;
+            for( char& c : l )
+            {
+                c = char( std::tolower( uint8_t( c ) ) );
+            }
+            if( l.starts_with( "map:" ) )
+            {
+                w.maps[ l.substr( 4 ) ].weather = p.name;
+            }
+            else
+            {
+                w.skies[ l ] = p.name;
+            }
+        }
+        w.weathers.push_back( p );
+        w.weathers.back().skies.clear();
+    }
+    return w;
+}
+
+void RTGL1::ApplyWeatherAdjust( SkyPreset& w, const std::map< std::string, std::vector< float > >& adjust )
+{
+    for( const auto& [ key, v ] : adjust )
+    {
+        if( v.empty() )
+        {
+            continue;
+        }
+#define WF_F( n ) if( key == #n ) { w.n = v[ 0 ]; continue; }
+#define WF_C( n ) if( key == #n && v.size() >= 3 ) { w.n = { v[ 0 ], v[ 1 ], v[ 2 ] }; continue; }
+#define WF_B( n ) if( key == #n ) { w.n = v[ 0 ] > 0.5f; continue; }
+        WEATHER_FLOAT_FIELDS( WF_F )
+        WEATHER_COLOR_FIELDS( WF_C )
+        WEATHER_BOOL_FIELDS( WF_B )
+#undef WF_F
+#undef WF_C
+#undef WF_B
+    }
+}
+
+std::optional< std::vector< float > > RTGL1::GetWeatherField( const SkyPreset& w, std::string_view key )
+{
+#define WF_F( n ) if( key == #n ) { return std::vector< float >{ w.n }; }
+#define WF_C( n ) if( key == #n ) { return std::vector< float >{ w.n[ 0 ], w.n[ 1 ], w.n[ 2 ] }; }
+#define WF_B( n ) if( key == #n ) { return std::vector< float >{ w.n ? 1.0f : 0.0f }; }
+    WEATHER_FLOAT_FIELDS( WF_F )
+    WEATHER_COLOR_FIELDS( WF_C )
+    WEATHER_BOOL_FIELDS( WF_B )
+#undef WF_F
+#undef WF_C
+#undef WF_B
+    return std::nullopt;
 }
 
 std::optional< RTGL1::TreesFile > RTGL1::ReadTreesFile( const std::filesystem::path& path )

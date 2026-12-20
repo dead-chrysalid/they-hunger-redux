@@ -451,7 +451,7 @@ vec3 skyProcDisc( const vec3 dir, const vec3 toBody, const float sizeDeg, const 
 
 vec3 proceduralSkyNoWater( vec3 dir, const bool withStars, const bool reflected )
 {
-    const vec4 P[ 17 ] = globalUniform.skyProc;
+    const vec4 P[ 20 ] = globalUniform.skyProc;
     const vec3 up      = vec3( 0, 0, 1 );
     const float h      = dir.z;
     const vec3 toBody  = skyProcToBody();
@@ -525,6 +525,59 @@ vec3 proceduralSkyNoWater( vec3 dir, const bool withStars, const bool reflected 
         {
             sky += skyProcDisc( dir, normalize( P[ 5 ].xyz ), P[ 5 ].w, P[ 13 ].rgb, P[ 11 ].x, true, P[ 13 ].w ) *
                    mix( 1.0, 0.12, cloud );
+        }
+    }
+
+    // lightning: the clouds light up from inside around the strike, and a near one shows its bolt
+    if( P[ 18 ].w > 0.0 || P[ 17 ].w > 0.0 )
+    {
+        const vec3  fdir  = normalize( P[ 18 ].xyz );
+        const float flash = P[ 18 ].w * P[ 17 ].y;
+        const float near  = max( dot( dir, fdir ), 0.0 );
+        const float glow  = 0.15 + 0.85 * pow( near, 5.0 );
+        sky += P[ 19 ].rgb * flash * glow * ( 0.2 + 0.8 * cloud ) * 0.12 * smoothstep( -0.05, 0.05, h );
+
+        if( P[ 17 ].w > 0.0 && !reflected )
+        {
+            const float elF  = asin( clamp( fdir.z, -1.0, 1.0 ) );
+            const float el   = asin( clamp( h, -1.0, 1.0 ) );
+            const float azF  = atan( fdir.y, fdir.x );
+            float       daz  = az - azF;
+            daz              = daz - 6.2831853 * floor( ( daz + 3.1415927 ) / 6.2831853 );
+            const float seed = P[ 19 ].w;
+            float       bolt = 0.0;
+            // the main channel, then two branches splitting off it
+            for( int b = 0; b < 3; b++ )
+            {
+                const float start = b == 0 ? 0.0 : 0.2 + 0.25 * float( b ) + 0.1 * skyFxNoise( vec2( seed, b * 7.0 ) );
+                const float top   = elF * ( 1.0 - start );
+                const float stop  = b == 0 ? -0.01 : top - elF * ( 0.18 + 0.12 * skyFxNoise( vec2( b * 3.0, seed ) ) );
+                if( el > top || el < stop )
+                {
+                    continue;
+                }
+                const float k   = ( elF - el ) / max( elF, 0.01 ); // 0 at the cloud, 1 at the ground
+                float       off = 0.0, amp = 0.05, f = 2.5;
+                for( int o = 0; o < 5; o++ )
+                {
+                    off += ( skyFxNoise( vec2( k * f, seed + float( o ) * 13.0 ) ) * 2.0 - 1.0 ) * amp;
+                    f *= 2.2;
+                    amp *= 0.5;
+                }
+                if( b > 0 )
+                {
+                    // the branch drifts off to one side of the channel
+                    const float side = skyFxNoise( vec2( seed * 0.3, b ) ) > 0.5 ? 1.0 : -1.0;
+                    off += side * ( k - start ) * 0.25 + ( skyFxNoise( vec2( k * 9.0, seed + b * 31.0 ) ) * 2.0 - 1.0 ) * 0.015;
+                }
+                const float x     = daz * cos( el ) - off;
+                const float w     = ( b == 0 ? 0.0016 : 0.0009 ) * ( 1.3 - 0.5 * k );
+                const float core  = exp( -abs( x ) / w );
+                const float halo  = exp( -abs( x ) / ( w * 12.0 ) ) * 0.12;
+                const float fadeB = b == 0 ? 1.0 : smoothstep( stop, top, el ) * 0.7;
+                bolt += ( core + halo ) * fadeB;
+            }
+            sky += P[ 19 ].rgb * bolt * P[ 17 ].w * P[ 17 ].y * 1.5;
         }
     }
 

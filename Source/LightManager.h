@@ -26,6 +26,7 @@
 #include "AutoBuffer.h"
 #include "LightDefs.h"
 
+#include <array>
 #include <optional>
 #include <span>
 
@@ -53,6 +54,14 @@ public:
     uint32_t DoesDirectionalLightExist() const;
     // the direction the directional light travels in (valid if it exists)
     RgFloat3D GetDirectionalLightDirection() const { return lastDirectionalDirection; }
+    // lightning: the directional light flares (strength x its own brightness, in this color)
+    // the weather's tint and strength of the map's sun / moon light
+    void SetWeatherSun( const std::array< float, 3 >& mul ) { weatherSun = mul; }
+    void SetFlash( float strength, const std::array< float, 3 >& color )
+    {
+        flashStrength = strength;
+        flashColor    = color;
+    }
 
     uint32_t GetLightIndexForShaders( uint32_t frameIndex, uint64_t* pLightUniqueId ) const;
     void     SetShadowSlot( uint32_t frameIndex, uint64_t uniqueId, uint32_t slotPlusOne );
@@ -109,6 +118,9 @@ private:
     uint32_t regLightCount_Prev;
     uint32_t dirLightCount;
     RgFloat3D lastDirectionalDirection = { 0, -1, 0 };
+    float                  flashStrength = 0.0f;
+    std::array< float, 3 > weatherSun    = { 1, 1, 1 };
+    std::array< float, 3 > flashColor    = { 1, 1, 1 };
     uint32_t dirLightCount_Prev;
 
     VkDescriptorSetLayout descSetLayout;

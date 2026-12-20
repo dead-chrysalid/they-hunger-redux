@@ -150,6 +150,8 @@ uint getNewRayMedia(int i, uint prevMedia, uint geometryInstanceFlags, float rou
     return getMediaTypeFromFlags(geometryInstanceFlags, roughness);
 }
 
+#include "WeatherCommon.h"
+
 vec3 getWaterNormal(const RayCone rayCone, const vec3 rayDir, const vec3 baseNormal, const vec3 position, bool wasPortal)
 {
     const mat3 basis = getONB(baseNormal);
@@ -199,7 +201,20 @@ vec3 getWaterNormal(const RayCone rayCone, const vec3 rayDir, const vec3 baseNor
     const float strength = globalUniform.waterWaveStrength;
 
     const vec3 n = normalize(vec3(0, 0, 1) + strength * (0.25 * n0 + 0.2 * n1 + 0.1 * n2));
-    return basis * n;   
+    vec3 wn = basis * n;
+
+    // rain: rings where the drops land on open water
+    const vec4 rain = globalUniform.weatherRain;
+    if( rain.z > 0.0 && rain.w > 0.0 && baseNormal.z > 0.7 )
+    {
+        const vec3 land = weather_landing( position.xy );
+        if( land.z > 0.5 && land.y > 0.5 && abs( position.z - land.x ) < 10.0 )
+        {
+            const vec2 slope = weather_rippleSlope( position.xy, globalUniform.time, min( rain.z * rain.w * 1.4, 2.0 ) );
+            wn = normalize( wn + vec3( -slope, 0.0 ) );
+        }
+    }
+    return wn;
 }
 
 mat3 lookAt(const vec3 forward, const vec3 worldUp)
@@ -316,7 +331,20 @@ void main()
     float firstHitDepthNDC;
     float firstHitDepthLinear;
     vec3 screenEmission;
-    const ShHitInfo h = getHitInfoPrimaryRay(primaryPayload, cameraOrigin, cameraRayDirAX, cameraRayDirAY, motionCurToPrev, motionDepthLinearCurToPrev, gradDepth, firstHitDepthNDC, firstHitDepthLinear, screenEmission);
+    ShHitInfo h = getHitInfoPrimaryRay(primaryPayload, cameraOrigin, cameraRayDirAX, cameraRayDirAY, motionCurToPrev, motionDepthLinearCurToPrev, gradDepth, firstHitDepthNDC, firstHitDepthLinear, screenEmission);
+
+    // rain: what lies under the open sky gets wet: darker, and glossy where it faces up
+    if( globalUniform.weatherRain.x > 0.0 &&
+        ( h.geometryInstanceFlags & GEOM_INST_FLAG_MEDIA_TYPE_WATER ) == 0 )
+    {
+        const float wet = weather_wetness( h.hitPosition, h.normal );
+        if( wet > 0.0 )
+        {
+            const float puddle = wet * smoothstep( 0.75, 0.97, h.normal.z );
+            h.albedo *= mix( 1.0, 0.58, wet );
+            h.roughness = mix( h.roughness, mix( 0.32, 0.06, puddle ), wet * mix( 0.55, 1.0, puddle ) );
+        }
+    }
 
 
     vec3 throughput = vec3(1.0);

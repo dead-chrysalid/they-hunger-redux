@@ -230,6 +230,15 @@ namespace detail
             .skyCubemapRotationTransform = {},
             .pSkyName                    = nullptr,
             .proceduralSky               = false,
+            .pRainCeiling                = nullptr,
+            .rainCeilingWidth            = 0,
+            .rainCeilingHeight           = 0,
+            .rainCeilingOriginX          = 0.0f,
+            .rainCeilingOriginY          = 0.0f,
+            .rainCeilingCell             = 32.0f,
+            .pMapName                    = nullptr,
+            .forceLightningStrike        = false,
+            .pWeatherPreview             = nullptr,
         };
     };
 

@@ -290,6 +290,11 @@ RgResult rgEditorRetrySave( RgInstance instance )
     return Call( instance, &RTGL1::VulkanDevice::EditorRetrySave );
 }
 
+RgResult rgUtilGetWeather( RgInstance instance, RgWeatherState* pState )
+{
+    return Call( instance, &RTGL1::VulkanDevice::GetWeather, pState );
+}
+
 RgResult rgUtilBenchmarkBegin( RgInstance instance, const char* pLabel )
 {
     return Call( instance, &RTGL1::VulkanDevice::BenchmarkBegin, pLabel );

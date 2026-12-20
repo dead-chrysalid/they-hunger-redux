@@ -283,74 +283,276 @@ void RTGL1::VulkanDevice::FillUniform( RTGL1::ShGlobalUniform* gu,
         RG_SET_VEC3_A( gu->skyColorDefault, params.skyColorDefault.data );
         gu->skyColorMultiplier = std::max( 0.0f, params.skyColorMultiplier );
 
-        // procedural sky: the preset for the map's sky name (the file is re-read when it changes)
+        // the map's weather (rt/data/weather.json, re-read when it changes; an older skies.json
+        // still works): the map's own pick, else its sky name's, else the default
         memset( gu->skyProc, 0, sizeof( gu->skyProc ) );
         SkyRuntime& sr = *skyRuntime;
-        sr.activePreset = -1;
-        sr.activeSky    = params.pSkyName ? params.pSkyName : "";
-        if( params.proceduralSky && params.pSkyName && params.pSkyName[ 0 ] )
+        sr.activePreset   = -1;
+        sr.activeSky      = params.pSkyName ? params.pSkyName : "";
+        sr.activeMap      = params.pMapName ? params.pMapName : "";
+        sr.activeByMap    = false;
+        sr.activeSource.clear();
+        sr.effectiveValid = false;
+        const SkyPreset* weatherPreset = nullptr;
         {
-            const auto path = ovrdFolder / DATABASE_FOLDER / "skies.json";
-            sr.path         = path;
+            auto lower = []( std::string s ) {
+                for( char& c : s )
+                {
+                    c = char( std::tolower( uint8_t( c ) ) );
+                }
+                return s;
+            };
+            const auto      weatherPath = ovrdFolder / DATABASE_FOLDER / "weather.json";
+            const auto      skiesPath   = ovrdFolder / DATABASE_FOLDER / "skies.json";
             std::error_code ec;
-            const auto      mtime = std::filesystem::last_write_time( path, ec );
+            const bool      hasWeather = std::filesystem::exists( weatherPath, ec );
+            const auto      srcPath    = hasWeather ? weatherPath : skiesPath;
+            const auto      mtime      = std::filesystem::last_write_time( srcPath, ec );
+            sr.path                    = weatherPath;
             // re-read on change, unless the editor holds unsaved edits
             if( !ec && ( !sr.loaded || ( mtime != sr.time && !sr.dirty ) ) )
             {
-                sr.file   = ReadSkiesFile( path );
+                if( hasWeather )
+                {
+                    sr.file = ReadWeatherFile( weatherPath );
+                }
+                else if( auto skies = ReadSkiesFile( skiesPath ) )
+                {
+                    sr.file = WeatherFromSkies( *skies );
+                }
+                else
+                {
+                    sr.file.reset();
+                }
                 sr.time   = mtime;
                 sr.loaded = true;
             }
-            const SkyPreset* preset = nullptr;
-            auto&            skies  = sr.file;
-            if( skies )
+            if( sr.file )
             {
-                auto lower = []( std::string s ) {
-                    for( char& c : s )
+                const WeatherFile& wf   = *sr.file;
+                auto               find = [ & ]( const std::string& name ) {
+                    const std::string l = lower( name );
+                    for( int i = 0; i < int( wf.weathers.size() ); i++ )
                     {
-                        c = char( std::tolower( uint8_t( c ) ) );
-                    }
-                    return s;
-                };
-                const std::string want = lower( params.pSkyName );
-                for( const auto& p : skies->presets )
-                {
-                    for( const auto& s : p.skies )
-                    {
-                        if( lower( s ) == want )
+                        if( lower( wf.weathers[ i ].name ) == l )
                         {
-                            preset          = &p;
-                            sr.activePreset = int( &p - skies->presets.data() );
+                            return i;
                         }
                     }
+                    return -1;
+                };
+                const auto        mit = wf.maps.find( lower( sr.activeMap ) );
+                const MapWeather* mw  = mit != wf.maps.end() ? &mit->second : nullptr;
+                if( params.pWeatherPreview && params.pWeatherPreview[ 0 ] )
+                {
+                    sr.activePreset = find( params.pWeatherPreview );
+                    sr.activeSource = "preview";
+                    mw              = nullptr;
+                }
+                if( sr.activePreset < 0 && mw && !mw->weather.empty() )
+                {
+                    sr.activePreset = find( mw->weather );
+                    sr.activeSource = "map";
+                    sr.activeByMap  = true;
+                }
+                if( sr.activePreset < 0 && !sr.activeSky.empty() )
+                {
+                    const auto sit = wf.skies.find( lower( sr.activeSky ) );
+                    if( sit != wf.skies.end() )
+                    {
+                        sr.activePreset = find( sit->second );
+                        sr.activeSource = "sky name";
+                    }
+                }
+                if( sr.activePreset < 0 && !wf.defaultWeather.empty() )
+                {
+                    sr.activePreset = find( wf.defaultWeather );
+                    sr.activeSource = "default";
+                }
+                if( sr.activePreset >= 0 )
+                {
+                    sr.effective = wf.weathers[ sr.activePreset ];
+                    if( mw )
+                    {
+                        ApplyWeatherAdjust( sr.effective, mw->adjust );
+                    }
+                    sr.effectiveValid = true;
                 }
             }
-            if( preset )
+            if( sr.effectiveValid )
             {
-                const SkyPreset& p = *preset;
-                auto set = [ & ]( int i, const std::array< float, 3 >& v, float w ) {
-                    gu->skyProc[ i * 4 + 0 ] = v[ 0 ];
-                    gu->skyProc[ i * 4 + 1 ] = v[ 1 ];
-                    gu->skyProc[ i * 4 + 2 ] = v[ 2 ];
-                    gu->skyProc[ i * 4 + 3 ] = w;
-                };
-                set( 0, p.zenith, 1.0f );
-                set( 1, p.horizon, p.glowStrength );
-                set( 2, p.glow, p.glowWidth );
-                set( 3, p.bodyColor, p.bodySize );
-                set( 4, p.bodyDir, p.bodyIntensity );
-                set( 5, p.moon2Dir, p.moon2Size );
-                set( 6, p.cloudColor, std::clamp( p.clouds, 0.0f, 1.0f ) );
-                set( 7, p.cloudLit, p.cloudScale );
-                set( 8, p.silhouetteColor, p.silhouette == "none" ? 0.0f : p.silhouetteHeight );
-                set( 9, p.waterTint, p.water ? 1.0f : 0.0f );
-                set( 10, { p.moon ? 1.0f : 0.0f, p.cloudSpeed, p.stars }, p.silhouette == "forest" ? 1.0f : 0.0f );
-                set( 11, { p.moon2Intensity, p.horizonSharpness, p.cloudLitPower }, p.cloudBrightness );
-                set( 12, { p.brightness, p.starDensity, p.starSize }, p.starTwinkle );
-                set( 13, p.moon2Color, p.bodyHalo );
-                set( 14, { p.cloudSoftness, p.cloudOpacity, p.cloudAltitude }, p.cloudWind );
-                set( 15, { p.cloudStretch, p.waterRipple, p.waterReflect }, p.forestDensity );
-                set( 16, { p.fogHorizon, p.fogZenith, p.fogFade }, 0.0f );
+                const SkyPreset& p = sr.effective;
+                weatherPreset      = &p;
+                if( p.skyIntensity >= 0.0f && gu->skyColorMultiplier > 0.0f )
+                {
+                    gu->skyColorMultiplier = p.skyIntensity;
+                }
+                // the sky's own color lights the fog outdoors
+                for( int i = 0; i < 3; i++ )
+                {
+                    sr.skyAmbient[ i ] = ( 0.6f * p.horizon[ i ] + 0.4f * p.zenith[ i ] ) *
+                                         std::max( p.brightness, 0.0f ) * gu->skyColorMultiplier;
+                }
+                if( params.proceduralSky && !sr.activeSky.empty() && p.skyMode != "skybox" )
+                {
+                    auto set = [ & ]( int i, const std::array< float, 3 >& v, float w ) {
+                        gu->skyProc[ i * 4 + 0 ] = v[ 0 ];
+                        gu->skyProc[ i * 4 + 1 ] = v[ 1 ];
+                        gu->skyProc[ i * 4 + 2 ] = v[ 2 ];
+                        gu->skyProc[ i * 4 + 3 ] = w;
+                    };
+                    set( 0, p.zenith, 1.0f );
+                    set( 1, p.horizon, p.glowStrength );
+                    set( 2, p.glow, p.glowWidth );
+                    set( 3, p.bodyColor, p.bodySize );
+                    set( 4, p.bodyDir, p.bodyIntensity );
+                    set( 5, p.moon2Dir, p.moon2Size );
+                    set( 6, p.cloudColor, std::clamp( p.clouds, 0.0f, 1.0f ) );
+                    set( 7, p.cloudLit, p.cloudScale );
+                    set( 8, p.silhouetteColor, p.silhouette == "none" ? 0.0f : p.silhouetteHeight );
+                    set( 9, p.waterTint, p.water ? 1.0f : 0.0f );
+                    set( 10, { p.moon ? 1.0f : 0.0f, p.cloudSpeed, p.stars }, p.silhouette == "forest" ? 1.0f : 0.0f );
+                    set( 11, { p.moon2Intensity, p.horizonSharpness, p.cloudLitPower }, p.cloudBrightness );
+                    set( 12, { p.brightness, p.starDensity, p.starSize }, p.starTwinkle );
+                    set( 13, p.moon2Color, p.bodyHalo );
+                    set( 14, { p.cloudSoftness, p.cloudOpacity, p.cloudAltitude }, p.cloudWind );
+                    set( 15, { p.cloudStretch, p.waterRipple, p.waterReflect }, p.forestDensity );
+                    set( 16, { p.fogHorizon, p.fogZenith, p.fogFade }, 0.0f );
+                }
+                lightManager->SetWeatherSun( { p.sunTint[ 0 ] * p.sunStrength,
+                                               p.sunTint[ 1 ] * p.sunStrength,
+                                               p.sunTint[ 2 ] * p.sunStrength } );
+            }
+            else
+            {
+                lightManager->SetWeatherSun( { 1, 1, 1 } );
+            }
+        }
+        // lightning, rain and wind follow the preset (none: clear weather)
+        weather.Update( currentFrameTime, weatherPreset, sr.strikeRequest || !!params.forceLightningStrike );
+        sr.strikeRequest = false;
+        if( weatherPreset )
+        {
+            gu->skyProc[ 17 * 4 + 0 ] = weather.rain;
+            gu->skyProc[ 17 * 4 + 1 ] = weather.brightness;
+            gu->skyProc[ 17 * 4 + 2 ] = weather.wind;
+            gu->skyProc[ 17 * 4 + 3 ] = weather.boltAlpha;
+            gu->skyProc[ 18 * 4 + 0 ] = weather.dir[ 0 ];
+            gu->skyProc[ 18 * 4 + 1 ] = weather.dir[ 1 ];
+            gu->skyProc[ 18 * 4 + 2 ] = weather.dir[ 2 ];
+            gu->skyProc[ 18 * 4 + 3 ] = weather.flash;
+            gu->skyProc[ 19 * 4 + 0 ] = weather.color[ 0 ];
+            gu->skyProc[ 19 * 4 + 1 ] = weather.color[ 1 ];
+            gu->skyProc[ 19 * 4 + 2 ] = weather.color[ 2 ];
+            gu->skyProc[ 19 * 4 + 3 ] = weather.seed;
+        }
+        // the world flares with the flash through the map's sun / moon light
+        lightManager->SetFlash( weather.flash * weather.brightness, weather.color );
+
+        // where rain lands (roofs, the ground, water) in windows of the map's grid around the
+        // camera: rain, wet surfaces, ripples, and which air is outdoors for the fog
+        gu->rainGridValid   = 0;
+        gu->rainCoarseValid = 0;
+        bool camOpen        = true;
+        if( params.pRainCeiling && params.rainCeilingWidth > 0 && params.rainCeilingHeight > 0 &&
+            params.rainCeilingCell > 0.0f && weatherPreset )
+        {
+            const float cell = params.rainCeilingCell;
+            const int   W    = int( params.rainCeilingWidth );
+            const int   H    = int( params.rainCeilingHeight );
+            auto        at   = [ & ]( int gx, int gy ) -> int16_t {
+                return gx >= 0 && gy >= 0 && gx < W && gy < H ? params.pRainCeiling[ gy * W + gx ] : INT16_MAX;
+            };
+            auto store = []( uint32_t* arr, int k, int16_t h ) {
+                uint32_t&      slot = arr[ k >> 1 ];
+                const uint32_t bits = uint16_t( h );
+                slot = ( k & 1 ) ? ( ( slot & 0x0000FFFFu ) | ( bits << 16 ) ) : ( ( slot & 0xFFFF0000u ) | bits );
+            };
+            const int camX = int( std::floor( ( gu->cameraPosition[ 0 ] - params.rainCeilingOriginX ) / cell ) );
+            const int camY = int( std::floor( ( gu->cameraPosition[ 1 ] - params.rainCeilingOriginY ) / cell ) );
+            {
+                const int16_t h = at( camX, camY );
+                camOpen         = h != INT16_MAX && float( h & ~1 ) <= gu->cameraPosition[ 2 ] + 4.0f;
+            }
+            {
+                constexpr int N  = 64;
+                const int     cx = camX - N / 2;
+                const int     cy = camY - N / 2;
+                for( int y = 0; y < N; y++ )
+                {
+                    for( int x = 0; x < N; x++ )
+                    {
+                        store( gu->rainCeiling, y * N + x, at( cx + x, cy + y ) );
+                    }
+                }
+                gu->rainGridOriginX = params.rainCeilingOriginX + float( cx ) * cell;
+                gu->rainGridOriginY = params.rainCeilingOriginY + float( cy ) * cell;
+                gu->rainGridCell    = cell;
+                gu->rainGridValid   = 1;
+            }
+            {
+                // 4x4 fine cells each: the lowest open landing spot, water if most of it is
+                constexpr int N  = 32;
+                constexpr int F  = 4;
+                const int     cx = ( camX / F ) * F - ( N / 2 ) * F;
+                const int     cy = ( camY / F ) * F - ( N / 2 ) * F;
+                for( int y = 0; y < N; y++ )
+                {
+                    for( int x = 0; x < N; x++ )
+                    {
+                        int lowest = INT16_MAX, water = 0, open = 0;
+                        for( int j = 0; j < F; j++ )
+                        {
+                            for( int i = 0; i < F; i++ )
+                            {
+                                const int16_t h = at( cx + x * F + i, cy + y * F + j );
+                                if( h == INT16_MAX )
+                                {
+                                    continue;
+                                }
+                                open++;
+                                water += h & 1;
+                                lowest = std::min( lowest, int( h & ~1 ) );
+                            }
+                        }
+                        const int16_t v = lowest == INT16_MAX
+                                              ? int16_t( INT16_MAX )
+                                              : int16_t( std::min( lowest, 32764 ) | ( water * 2 > open ? 1 : 0 ) );
+                        store( gu->rainCeilingCoarse, y * N + x, v );
+                    }
+                }
+                gu->rainCoarseOriginX = params.rainCeilingOriginX + float( cx ) * cell;
+                gu->rainCoarseOriginY = params.rainCeilingOriginY + float( cy ) * cell;
+                gu->rainCoarseCell    = cell * F;
+                gu->rainCoarseValid   = 1;
+            }
+        }
+        {
+            const SkyPreset* p = weatherPreset;
+            float*           f = gu->weatherFog;
+            float*           r = gu->weatherRain;
+            memset( f, 0, sizeof( gu->weatherFog ) );
+            memset( r, 0, sizeof( gu->weatherRain ) );
+            f[ 2 ]  = 1.0f;          // indoor density
+            f[ 9 ]  = 100.0f;        // patch size
+            f[ 11 ] = camOpen ? 1.0f : 0.0f;
+            if( p )
+            {
+                f[ 0 ]  = std::max( p->fogGround, 0.0f );
+                f[ 1 ]  = std::max( p->fogGroundHeight, 1.0f );
+                f[ 2 ]  = std::max( p->fogIndoor, 0.0f );
+                f[ 3 ]  = std::max( p->fogSkyLight, 0.0f );
+                f[ 4 ]  = sr.skyAmbient[ 0 ];
+                f[ 5 ]  = sr.skyAmbient[ 1 ];
+                f[ 6 ]  = sr.skyAmbient[ 2 ];
+                f[ 7 ]  = std::max( p->rainHaze, 0.0f ) * weather.rain;
+                f[ 8 ]  = std::clamp( p->fogPatchiness, 0.0f, 1.0f );
+                f[ 9 ]  = std::max( p->fogPatchSize, 4.0f );
+                f[ 10 ] = p->fogDrift;
+                r[ 0 ]  = std::clamp( p->rainWetness, 0.0f, 1.0f ) * std::min( weather.rain * 2.0f, 1.0f );
+                r[ 1 ]  = float( std::clamp( int( p->rainKind + 0.5f ), 0, 2 ) ); // the kind of rain
+                r[ 2 ]  = std::max( p->rainRipples, 0.0f );
+                r[ 3 ]  = weather.rain;
             }
         }
         gu->skyColorSaturation = std::max( 0.0f, params.skyColorSaturation );
@@ -654,6 +856,41 @@ void RTGL1::VulkanDevice::FillUniform( RTGL1::ShGlobalUniform* gu,
             gu->volumeNoiseScale  = std::max( params.noiseScale, 0.0f );
             gu->volumeNoiseSpeed  = params.noiseSpeed;
             gu->volumeSunMult     = std::max( params.sunShaftMultiplier, 0.0f );
+            // the weather's fog replaces the cvar / scenes.json values
+            float windAngle = 0.4f;
+            if( skyRuntime->effectiveValid )
+            {
+                const SkyPreset& w     = skyRuntime->effective;
+                gu->volumeScattering   = std::max( w.fogDensity, 0.0f );
+                gu->volumeCameraFar    = std::min( drawInfo.cameraFar, std::max( w.fogReach, 100.0f ) );
+                gu->volumeAsymmetry    = std::clamp( w.fogGlow, -1.0f, 1.0f );
+                gu->volumeAmbient[ 0 ] = std::max( w.fogAmbient[ 0 ], 0.0f );
+                gu->volumeAmbient[ 1 ] = std::max( w.fogAmbient[ 1 ], 0.0f );
+                gu->volumeAmbient[ 2 ] = std::max( w.fogAmbient[ 2 ], 0.0f );
+                gu->volumeLightMult    = std::max( w.fogLight, 0.0f );
+                gu->volumeSunMult      = std::max( w.fogSunShafts, 0.0f );
+                gu->volumeNoiseAmount  = std::clamp( w.fogPatchiness, 0.0f, 1.0f );
+                gu->volumeNoiseScale   = 1.0f / std::max( w.fogPatchSize, 4.0f );
+                gu->volumeNoiseSpeed   = w.fogDrift * gu->volumeNoiseScale;
+                windAngle              = w.cloudWind * 0.0174532925f;
+            }
+            // fog drifts with the wind; a storm drives it hard and breaks it into wisps
+            {
+                const float storm = weather.wind;
+                gu->volumeWindX = std::cos( windAngle );
+                gu->volumeWindY = std::sin( windAngle );
+                if( storm > 0.0f )
+                {
+                    gu->volumeNoiseAmount = std::max( gu->volumeNoiseAmount, 0.55f * storm );
+                    if( gu->volumeNoiseScale <= 0.0f )
+                    {
+                        gu->volumeNoiseScale = 0.004f;
+                    }
+                    // noise space moves at speed / scale world units a second: 60 (a breeze) .. 320 (a gale)
+                    gu->volumeNoiseSpeed = std::max( std::abs( gu->volumeNoiseSpeed ),
+                                                     ( 60.0f + 260.0f * storm ) * gu->volumeNoiseScale );
+                }
+            }
 
             gu->volumeAllowTintUnderwater = params.allowTintUnderwater;
             RG_SET_VEC3_A( gu->volumeUnderwaterColor, params.underwaterColor.data );
@@ -995,6 +1232,34 @@ void RTGL1::VulkanDevice::Render( VkCommandBuffer cmd, const RgDrawFrameInfo& dr
             accum = effectDepthOfField->Apply( args, accum );
         }
 
+        // the storm's rain (sky preset): needs the rain grid, else it would fall indoors
+        {
+            float length = 1.0f, bright = 1.0f, wa = 0.4f, angle = 10.0f, splashes = 1.0f;
+            int   kind = 0;
+            if( skyRuntime->effectiveValid )
+            {
+                const auto& p = skyRuntime->effective;
+                length        = p.rainLength;
+                bright        = p.rainBrightness;
+                wa            = p.cloudWind * 0.0174532925f;
+                angle         = p.rainAngle;
+                splashes      = p.rainSplashes;
+                kind          = std::clamp( int( p.rainKind + 0.5f ), 0, 2 );
+            }
+            // how fast drops fall (units / s): a downpour's big drops ~9 m/s, rain ~6.5, drizzle ~2
+            const float fall  = kind == 0 ? 360.0f : ( kind == 1 ? 260.0f : 75.0f );
+            // leaning with the wind by the angle; a storm's gusts swing it
+            const float t     = float( currentFrameTime );
+            const float gust  = weather.wind * ( 0.5f + 0.5f * std::sin( t * 0.7f ) * std::sin( t * 0.31f + 2.0f ) );
+            const float lean  = std::tan( std::clamp( angle, -70.0f, 70.0f ) * 0.0174532925f ) * fall +
+                               gust * 0.35f * fall;
+            const float rain  = uniform->GetData()->rainGridValid ? weather.rain : 0.0f;
+            if( effectRain->Setup( args, rain, length, bright, std::cos( wa ) * lean, std::sin( wa ) * lean, splashes, float( kind ), fall ) )
+            {
+                accum = effectRain->Apply( args, accum );
+            }
+        }
+
         if( effectTeleport->Setup( args, postef.pTeleport ) )
         {
             accum = effectTeleport->Apply( args, accum );
@@ -1213,6 +1478,23 @@ bool RTGL1::VulkanDevice::EditorSubmitInput( const RgEditorInputEvent* event )
     return liveEditor->SubmitInput( *event, *scene );
 }
 
+void RTGL1::VulkanDevice::GetWeather( RgWeatherState* state ) const
+{
+    if( !state )
+    {
+        return;
+    }
+    state->rain           = weather.rain;
+    state->stormWind      = weather.wind;
+    state->flash          = weather.flash;
+    state->strikeCount    = weather.strikes;
+    state->strikeDistance = weather.distance;
+    state->strikeAge      = float( currentFrameTime - weather.strikeStart );
+    state->rainKind       = skyRuntime->effectiveValid
+                                ? uint32_t( std::clamp( int( skyRuntime->effective.rainKind + 0.5f ), 0, 2 ) )
+                                : 0u;
+}
+
 void RTGL1::VulkanDevice::EditorGetStatus( RgEditorStatus* status ) const
 {
     if( !status )
@@ -1425,20 +1707,27 @@ void RTGL1::VulkanDevice::DrawFrame( const RgDrawFrameInfo* pOriginalInfo )
                 *lightManager,
                 sceneImportExport->GetImportMapName(),
                 !!illum.hybridEnable && !!illum.hybridBakedShadows );
+            // a storm: harder, faster, gustier wind (the sky preset's stormWind)
+            const float storm = weather.wind;
+            // slow surges so the storm comes in waves rather than as a steady blow
+            const float t     = float( currentFrameTime );
+            const float surge = 0.75f + 0.25f * std::sin( t * 0.37f ) * std::sin( t * 0.23f + 1.3f ) +
+                                0.15f * std::sin( t * 1.1f + 0.4f );
+            const float windK = 1.0f + storm * 3.0f * surge;
             scene->SetWind( float( currentFrameTime ),
-                            std::max( illum.grassWindStrength, 0.0f ),
-                            illum.grassWindSpeed,
+                            std::max( illum.grassWindStrength, storm > 0.0f ? 0.6f * storm : 0.0f ) * windK,
+                            illum.grassWindSpeed * ( 1.0f + storm * 1.2f ),
                             illum.grassWindDirection,
-                            std::clamp( illum.grassWindGust, 0.0f, 1.0f ) );
+                            std::clamp( std::max( illum.grassWindGust, storm * 0.9f ), 0.0f, 1.0f ) );
             {
                 const float dir     = illum.grassWindDirection * 0.0174532925f;
                 treeSwayPrevTime    = treeSway.time;
                 treeSway            = TreeSway{
-                               .angle = std::clamp( illum.treeSway, 0.0f, 10.0f ) * 0.0174532925f,
+                               .angle = std::clamp( std::max( illum.treeSway, storm * 1.5f ) * ( 1.0f + storm * 2.5f * surge ), 0.0f, 12.0f ) * 0.0174532925f,
                                .time  = float( currentFrameTime ),
                                .dirX  = std::cos( dir ),
                                .dirY  = std::sin( dir ),
-                               .speed = std::max( illum.grassWindSpeed, 0.0f ),
+                               .speed = std::max( illum.grassWindSpeed, 0.0f ) * ( 1.0f + storm * 1.5f ),
                 };
                 scene->SetTreeSway( treeSway );
             }

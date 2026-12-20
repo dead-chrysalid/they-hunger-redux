@@ -765,6 +765,21 @@ typedef struct RgDrawFrameSkyParams
     // sky, if one lists it and proceduralSky is set
     const char*     pSkyName;
     RgBool32        proceduralSky;
+    // weather: the height rain falls to in each cell of a top-down grid over the map (the first
+    // solid surface under the open sky), so it stops at roofs; INT16_MAX: never rains there.
+    // The array must stay valid until rgDrawFrame returns. Null: no rain.
+    const int16_t*  pRainCeiling;
+    uint32_t        rainCeilingWidth;
+    uint32_t        rainCeilingHeight;
+    float           rainCeilingOriginX; // world position of cell (0,0)'s corner
+    float           rainCeilingOriginY;
+    float           rainCeilingCell;    // cell size in world units
+    // the map's name, for a sky preset picked for one map ("map:<name>" in skies.json)
+    const char*     pMapName;
+    // a lightning strike now (if the preset has lightning or not)
+    RgBool32        forceLightningStrike;
+    // this weather (rt/data/weather.json, by name) instead of the map's: to preview one
+    const char*     pWeatherPreview;
 } RgDrawFrameSkyParams;
 
 typedef struct RgDrawFrameTexturesParams
@@ -1454,6 +1469,19 @@ RGAPI RgBool32 RGCONV rgEditorSubmitInput( RgInstance instance,
                                            const RgEditorInputEvent* pEvent );
 RGAPI RgResult RGCONV rgEditorGetStatus( RgInstance instance, RgEditorStatus* pStatus );
 RGAPI RgResult RGCONV rgEditorRetrySave( RgInstance instance );
+
+// The weather of the current sky preset, as of the last rgDrawFrame: for sounds and gameplay.
+typedef struct RgWeatherState
+{
+    float    rain;          // 0..1 how hard it rains (the preset's)
+    float    stormWind;     // 0..1
+    float    flash;         // current lightning flash, 0..1
+    uint32_t strikeCount;   // increases with every lightning strike
+    float    strikeDistance;// 0 (overhead) .. 1 (far away): thunder comes later and softer
+    float    strikeAge;     // seconds since the last strike began
+    uint32_t rainKind;      // 0 heavy, 1 soft rain, 2 drizzle
+} RgWeatherState;
+RGAPI RgResult RGCONV rgUtilGetWeather( RgInstance instance, RgWeatherState* pState );
 
 
 

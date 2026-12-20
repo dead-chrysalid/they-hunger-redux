@@ -1,0 +1,357 @@
+#version 460
+
+// Rain of the map's weather (rt/data/weather.json "rain"), over the upscaled picture.
+//
+// Drops are real points in the world. Space is cut into cells that fall with the rain (and
+// drift with the wind); each cell may hold one drop. A pixel follows its view ray through the
+// cells (in the falling frame the drops stand still, so the ray stays straight) and meets the
+// drops it passes: thin streaks, as long as the drop falls while a camera shutter is open,
+// hidden by whatever is in front, gone under roofs and below water (the map's rain grid), and
+// nothing at all from under water. A second, coarser layer of bigger cells carries the rain
+// farther out. Drops are lit like water: the brighter scene around them, the sky, the lightning.
+// Drops also burst on open ground and on water.
+//
+// Three kinds, each its own look: a downpour (big fast drops in curtains that sweep with the
+// gusts, crowns bursting everywhere), soft rain (smaller, slower, even, little dots of splashes),
+// drizzle (a fine slow mist of tiny drops that wander as they sink; nothing bursts).
+
+struct EffectRain_PushConst
+{
+    float intensity;
+    float streakLength;
+    float brightness;
+    float windX;
+    float windY;
+    float splashes;
+    float kind;
+    float fall;
+};
+
+#define EFFECT_PUSH_CONST_T EffectRain_PushConst
+#include "EfSimple.inl"
+#include "WeatherCommon.h"
+
+uint rainPcg( uint v )
+{
+    uint state = v * 747796405u + 2891336453u;
+    uint word  = ( ( state >> ( ( state >> 28u ) + 4u ) ) ^ state ) * 277803737u;
+    return ( word >> 22u ) ^ word;
+}
+
+vec4 rainCellRand( const ivec3 c, const uint salt )
+{
+    uint h = rainPcg( uint( c.x ) * 73856093u ^ uint( c.y ) * 19349663u ^ uint( c.z ) * 83492791u ^ salt );
+    vec4 r;
+    r.x = float( h & 0xFFFFu ) / 65535.0;
+    r.y = float( h >> 16 ) / 65535.0;
+    h   = rainPcg( h );
+    r.z = float( h & 0xFFFFu ) / 65535.0;
+    r.w = float( h >> 16 ) / 65535.0;
+    return r;
+}
+
+float rainNoise2( vec2 x )
+{
+    const vec2 i = floor( x );
+    vec2       f = fract( x );
+    f            = f * f * ( 3.0 - 2.0 * f );
+    const vec2 k = vec2( 127.1, 311.7 );
+    float      a = fract( sin( dot( i, k ) ) * 43758.5453 );
+    float      b = fract( sin( dot( i + vec2( 1, 0 ), k ) ) * 43758.5453 );
+    float      c = fract( sin( dot( i + vec2( 0, 1 ), k ) ) * 43758.5453 );
+    float      d = fract( sin( dot( i + vec2( 1, 1 ), k ) ) * 43758.5453 );
+    return mix( mix( a, b, f.x ), mix( c, d, f.x ), f.y );
+}
+
+float rainHash( vec2 p )
+{
+    vec3 p3 = fract( vec3( p.xyx ) * 0.1031 );
+    p3 += dot( p3, p3.yzx + 33.33 );
+    return fract( ( p3.x + p3.y ) * p3.z );
+}
+
+// closest approach of the ray o + d*t (|d| = 1) and the segment a..b: (distance, t, s on the segment)
+vec3 rainRaySegment( const vec3 o, const vec3 d, const vec3 a, const vec3 b )
+{
+    const vec3  u   = b - a;
+    const vec3  r   = o - a;
+    const float uu  = dot( u, u );
+    const float du  = dot( d, u );
+    const float dr  = dot( d, r );
+    const float ur  = dot( u, r );
+    const float den = uu - du * du;
+    float       s   = den > 1e-5 ? clamp( ( ur - du * dr ) / den, 0.0, 1.0 ) : 0.0;
+    float       t   = du * s - dr;
+    if( t < 0.0 )
+    {
+        t = 0.0;
+        s = clamp( ur / max( uu, 1e-5 ), 0.0, 1.0 );
+    }
+    const vec3 diff = r + d * t - u * s;
+    return vec3( length( diff ), t, s );
+}
+
+struct RainLayer
+{
+    vec3  cellSize;
+    float tStart;
+    float tEnd;
+    float radius;  // drop radius, units
+    float opacity;
+    int   maxSteps;
+    uint  salt;
+};
+
+// one layer of drops along the ray: accumulated coverage
+float rainLayer( const RainLayer L,
+                 const vec3      cam,
+                 const vec3      dir,
+                 const vec3      vel,      // fall velocity (with the wind)
+                 const float     tw,       // time, wrapped
+                 const float     shutter,  // seconds the streak lasts
+                 const float     density,
+                 const float     sceneDist,
+                 const float     pixAngle,
+                 const bool      noRoofs,
+                 const int       kind )
+{
+    const float tEnd = min( L.tEnd, sceneDist );
+    if( tEnd <= L.tStart )
+    {
+        return 0.0;
+    }
+
+    // the falling frame: drops stand still in it
+    const vec3 o    = cam - vel * tw;
+    const vec3 tail = -vel * shutter; // from a drop up its streak
+    const vec3 cs   = L.cellSize;
+
+    const vec3  p    = o + dir * L.tStart;
+    ivec3       cell = ivec3( floor( p / cs ) );
+    const ivec3 stp  = ivec3( greaterThanEqual( dir, vec3( 0.0 ) ) ) * 2 - 1;
+    const vec3  invD = 1.0 / max( abs( dir ), vec3( 1e-6 ) );
+    vec3        tMax = ( ( vec3( cell ) + max( vec3( stp ), vec3( 0.0 ) ) ) * cs - p ) * vec3( stp ) * invD + L.tStart;
+    const vec3  tDel = cs * invD;
+
+    float transmit = 1.0;
+    for( int i = 0; i < L.maxSteps; i++ )
+    {
+        const float tCell = min( min( tMax.x, tMax.y ), tMax.z );
+
+        const vec4 r = rainCellRand( cell, L.salt );
+        float      here = density;
+        if( kind == 0 )
+        {
+            // a downpour comes in curtains, sweeping along with the wind
+            const vec2 wc = ( vec3( cell ) * cs + vel * tw ).xy;
+            here *= 0.35 + 0.9 * smoothstep( 0.3, 0.75, rainNoise2( wc / 380.0 + vec2( tw * 0.05, -tw * 0.03 ) ) );
+        }
+        if( r.w < here )
+        {
+            // the drop's head, kept so its streak stays in the cell
+            const vec3 lo   = vec3( cell ) * cs;
+            const vec3 room = max( cs - abs( tail ) - 2.0 * L.radius, vec3( 0.0 ) );
+            vec3       head = lo + vec3( max( -tail.xy, vec2( 0.0 ) ), 0.0 ) + L.radius +
+                              room * vec3( r.x, r.y, r.z );
+            if( kind == 2 )
+            {
+                // drizzle hangs in the air and wanders as it sinks
+                head.xy += vec2( sin( tw * 1.3 + r.x * 37.0 ), cos( tw * 1.1 + r.y * 41.0 ) ) * cs.xy * 0.18;
+            }
+            const vec3 seg  = rainRaySegment( o, dir, head, head + tail );
+            const float t   = seg.y;
+            if( t > L.tStart && t < tEnd )
+            {
+                // a pixel's width there: thin drops get wider and fainter, never shimmering dots
+                const float foot  = pixAngle * t;
+                const float w     = max( L.radius, foot * 0.75 );
+                const float cover = smoothstep( w, w * 0.35, seg.x ) * ( L.radius / w );
+                if( cover > 0.002 )
+                {
+                    // where the drop is now: stopped by roofs and water
+                    const vec3 world = head + tail * seg.z + vel * tw;
+                    const vec3 land  = weather_landing( world.xy );
+                    const bool falls = land.z > 0.5 ? world.z > land.x : noRoofs;
+                    if( falls )
+                    {
+                        const float taper = smoothstep( 0.0, 0.3, 1.0 - seg.z ) * smoothstep( 0.0, 0.15, seg.z ) * 0.6 + 0.4;
+                        const float near  = smoothstep( 8.0, 40.0, t );
+                        transmit *= 1.0 - clamp( cover * taper * near * L.opacity * ( 0.6 + 0.4 * r.x ), 0.0, 1.0 );
+                    }
+                }
+            }
+        }
+
+        if( tCell >= tEnd || transmit < 0.02 )
+        {
+            break;
+        }
+        if( tMax.x < tMax.y && tMax.x < tMax.z )
+        {
+            cell.x += stp.x;
+            tMax.x += tDel.x;
+        }
+        else if( tMax.y < tMax.z )
+        {
+            cell.y += stp.y;
+            tMax.y += tDel.y;
+        }
+        else
+        {
+            cell.z += stp.z;
+            tMax.z += tDel.z;
+        }
+    }
+    return 1.0 - transmit;
+}
+
+// a drop bursting: a bright crown, then a fading ring (ground) or a slower ring (water)
+float rainSplash( const vec3 at, const bool water, const float density, const float dist, const float pixAngle, const float time, const int kind )
+{
+    if( kind == 2 )
+    {
+        return 0.0; // drizzle settles without a sound or a splash
+    }
+    const float small    = kind == 1 ? 0.55 : 1.0;
+    const float cellSize = ( water ? 9.0 : 8.0 ) * ( kind == 1 ? 1.4 : 1.0 );
+    const vec2  cell     = floor( at.xy / cellSize );
+    const float h        = rainHash( cell + 0.5 );
+    const float period   = mix( 1.8, 0.3, density );
+    const float age      = fract( time / period + h ) * period;
+    const vec2  center   = ( cell + 0.2 + 0.6 * vec2( h, rainHash( cell + 7.3 ) ) ) * cellSize;
+    const float r        = length( at.xy - center );
+    const float foot     = max( 0.3, pixAngle * dist );
+    float       v        = 0.0;
+    if( age < 0.06 )
+    {
+        // the crown: a short-lived bright blob
+        v = ( 1.0 - smoothstep( 0.0, ( 0.5 + age * 25.0 ) * small + foot, r ) ) * ( 1.0 - age / 0.06 );
+    }
+    const float ringLife = ( water ? 0.5 : 0.14 ) * small;
+    if( age < ringLife )
+    {
+        const float rad  = 0.5 + age * ( water ? 9.0 : 18.0 ) * small;
+        const float ring = 1.0 - smoothstep( 0.0, max( 0.3, foot ), abs( r - rad ) );
+        v = max( v, ring * ( 1.0 - age / ringLife ) * ( water ? 0.45 : 0.6 ) );
+    }
+    return v * smoothstep( 600.0, 200.0, dist );
+}
+
+void main()
+{
+    const ivec2 pix = ivec2( gl_GlobalInvocationID.x, gl_GlobalInvocationID.y );
+    if( !effect_isPixValid( pix ) )
+    {
+        return;
+    }
+
+    vec3 src = effect_loadFromSource( pix );
+
+    const float fade      = push.transitionType == 1 ? 1.0 - getProgress() : getProgress();
+    const float intensity = clamp( push.custom.intensity, 0.0, 1.0 ) * ( push.transitionType == 0 ? 1.0 : fade );
+    // no rain seen from under water: the surface is what it hits
+    if( intensity <= 0.001 || globalUniform.cameraMediaType == MEDIA_TYPE_WATER ||
+        ( globalUniform.rainGridValid == 0 && globalUniform.rainCoarseValid == 0 ) )
+    {
+        effect_storeToTarget( src, pix );
+        return;
+    }
+
+    const vec2 uv  = effect_getFramebufUV( pix );
+    const vec3 dir = normalize( getRayDir( uv ) );
+    const vec3 cam = globalUniform.cameraPosition.xyz;
+
+    // the scene behind: its distance (render resolution, checkerboarded)
+    const ivec2 rpix = clamp( ivec2( uv * vec2( globalUniform.renderWidth, globalUniform.renderHeight ) ),
+                              ivec2( 0 ),
+                              ivec2( globalUniform.renderWidth, globalUniform.renderHeight ) - 1 );
+    const ivec2 cpix      = getCheckerboardPix( rpix );
+    const bool  sky       = isSkyPix( cpix );
+    const vec4  surf      = texelFetch( framebufSurfacePosition_Sampler, cpix, 0 );
+    float       sceneDist = sky ? 1e9 : length( surf.xyz - cam );
+
+    // a pixel's width at unit distance
+    const float pixAngle = globalUniform.cameraRayConeSpreadAngle * globalUniform.renderHeight /
+                           max( float( effect_getFramebufSize().y ), 1.0 );
+
+    const vec4  P17      = globalUniform.skyProc[ 17 ];
+    const vec4  P18      = globalUniform.skyProc[ 18 ];
+    const vec4  P19      = globalUniform.skyProc[ 19 ];
+    const float flash    = P18.w * min( P17.y, 20.0 );
+    const vec3  flashCol = P19.rgb;
+
+    const float time    = globalUniform.time;
+    const int   kind    = int( push.custom.kind + 0.5 );
+    const float density = kind == 0 ? mix( 0.25, 0.9, pow( intensity, 0.7 ) )
+                        : kind == 1 ? mix( 0.15, 0.7, pow( intensity, 0.7 ) )
+                                    : mix( 0.3, 0.95, pow( intensity, 0.7 ) );
+    // falling (by kind), leaning with the wind; streaks: what a camera shutter sees
+    const vec3  vel     = vec3( push.custom.windX, push.custom.windY, -max( push.custom.fall, 10.0 ) );
+    const float shutter = ( kind == 0 ? 0.026 : ( kind == 1 ? 0.02 : 0.03 ) ) * max( push.custom.streakLength, 0.05 );
+    const float tw      = mod( time, 40.0 );
+    const bool  camOpen = globalUniform.weatherFog[ 2 ].w > 0.5;
+
+    // water in front of the scene: rain stops at its surface (splashes there)
+    bool onWater  = false;
+    vec3 splashAt = surf.xyz;
+    if( !sky && dir.z < -0.02 )
+    {
+        const vec3 land = weather_landing( surf.xy );
+        if( land.z > 0.5 && land.y > 0.5 && surf.z < land.x - 0.5 )
+        {
+            const float tw0 = ( land.x - cam.z ) / dir.z;
+            if( tw0 > 0.0 && tw0 < sceneDist )
+            {
+                sceneDist = tw0;
+                splashAt  = cam + dir * tw0;
+                onWater   = true;
+            }
+        }
+    }
+
+    RainLayer nearL, farL;
+    if( kind == 0 )
+    {
+        nearL = RainLayer( vec3( 18.0, 18.0, 56.0 ), 6.0, 520.0, 0.11, 0.9, 72, 0x51u );
+        farL  = RainLayer( vec3( 52.0, 52.0, 150.0 ), 380.0, 1900.0, 0.32, 0.55, 56, 0xA7u );
+    }
+    else if( kind == 1 )
+    {
+        nearL = RainLayer( vec3( 20.0, 20.0, 44.0 ), 6.0, 480.0, 0.095, 1.0, 72, 0x51u );
+        farL  = RainLayer( vec3( 58.0, 58.0, 115.0 ), 360.0, 1500.0, 0.24, 0.5, 48, 0xA7u );
+    }
+    else
+    {
+        nearL = RainLayer( vec3( 7.0, 7.0, 12.0 ), 3.0, 140.0, 0.035, 0.6, 64, 0x51u );
+        farL  = RainLayer( vec3( 18.0, 18.0, 26.0 ), 120.0, 480.0, 0.07, 0.3, 48, 0xA7u );
+    }
+    float cover = rainLayer( nearL, cam, dir, vel, tw, shutter, density, sceneDist, pixAngle, camOpen, kind );
+    cover = 1.0 - ( 1.0 - cover ) *
+                      ( 1.0 - rainLayer( farL, cam, dir, vel, tw, shutter * 1.4, density, sceneDist, pixAngle, camOpen, kind ) );
+
+    // drops burst on open ground and on water
+    float splash = 0.0;
+    if( push.custom.splashes > 0.0 && ( onWater || !sky ) && sceneDist < 600.0 )
+    {
+        const vec3 n = onWater ? vec3( 0, 0, 1 ) : texelFetchNormal( cpix );
+        if( onWater || ( n.z > 0.55 && surf.z >= weather_landing( surf.xy ).x - 6.0 ) )
+        {
+            splash = rainSplash( splashAt, onWater, density, sceneDist, pixAngle, time, kind ) * push.custom.splashes;
+        }
+    }
+
+    // a drop is a little lens: the scene above and around it, brighter, plus the sky's glow
+    // and the lightning
+    const ivec2 up      = clamp( pix + ivec2( 0, -max( 2, int( 8.0 * float( effect_getFramebufSize().y ) / 1080.0 ) ) ),
+                            ivec2( 0 ),
+                            ivec2( effect_getFramebufSize() ) - 1 );
+    const vec3  behind  = 0.5 * ( src + effect_loadFromSource( up ) );
+    const vec3  tint    = vec3( 0.82, 0.88, 1.0 ) * push.custom.brightness;
+    const vec3  ambient = vec3( 0.035, 0.04, 0.05 ) * push.custom.brightness;
+    const vec3  dropCol = behind * 1.35 * tint + ambient + flashCol * flash * 0.05;
+
+    src = mix( src, max( dropCol, src ), clamp( cover * 0.85, 0.0, 1.0 ) );
+    src += ( behind * 0.8 + ambient * 2.5 + flashCol * flash * 0.06 ) * tint * splash * intensity;
+
+    effect_storeToTarget( src, pix );
+}

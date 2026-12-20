@@ -1587,183 +1587,613 @@ void RTGL1::LiveEditor::Draw( const RgDrawFrameInfo& drawInfo,
 #endif
 }
 
-void RTGL1::LiveEditor::DrawSkyPanel()
+void RTGL1::LiveEditor::DrawWeatherPanel( const RgDrawFrameInfo& drawInfo, Scene& scene )
 {
     if( !skyRuntime )
     {
-        ImGui::TextDisabled( "No sky data." );
+        ImGui::TextDisabled( "No weather data." );
         return;
     }
     SkyRuntime& sr = *skyRuntime;
     if( !sr.file )
     {
-        ImGui::TextWrapped( "rt/data/skies.json is missing or invalid, or Procedural sky (Look / Sky) is off." );
-        return;
+        sr.file   = WeatherFile{};
+        sr.loaded = true;
     }
-    auto& presets = sr.file->presets;
-    ImGui::Text( "Map sky: %s", sr.activeSky.empty() ? "(none)" : sr.activeSky.c_str() );
+    WeatherFile& wf = *sr.file;
 
-    // which preset this map's sky name uses
-    {
-        auto lower = []( std::string s ) {
-            for( char& c : s )
-            {
-                c = char( std::tolower( uint8_t( c ) ) );
-            }
-            return s;
-        };
-        const std::string want = lower( sr.activeSky );
-        const char*       cur  = sr.activePreset >= 0 && sr.activePreset < int( presets.size() )
-                                     ? presets[ sr.activePreset ].name.c_str()
-                                     : "(none: original skybox)";
-        if( !want.empty() && ImGui::BeginCombo( "Preset", cur ) )
+    auto lower = []( std::string s ) {
+        for( char& c : s )
         {
-            for( int i = 0; i < int( presets.size() ); i++ )
-            {
-                if( ImGui::Selectable( presets[ i ].name.c_str(), i == sr.activePreset ) && i != sr.activePreset )
-                {
-                    for( auto& p : presets )
-                    {
-                        std::erase_if( p.skies, [ & ]( const std::string& s ) { return lower( s ) == want; } );
-                    }
-                    presets[ i ].skies.push_back( sr.activeSky );
-                    sr.dirty = true;
-                }
-            }
-            ImGui::EndCombo();
+            c = char( std::tolower( uint8_t( c ) ) );
         }
-    }
-    if( sr.activePreset < 0 || sr.activePreset >= int( presets.size() ) )
-    {
-        ImGui::TextWrapped( "This map's sky has no preset (or Procedural sky is off). Pick one above." );
-        return;
-    }
-
-    SkyPreset& p          = presets[ sr.activePreset ];
-    bool       e          = false;
-    const auto colorFlags = ImGuiColorEditFlags_Float | ImGuiColorEditFlags_HDR;
-    auto       color      = [ & ]( const char* label, std::array< float, 3 >& c ) {
-        e |= ImGui::ColorEdit3( label, c.data(), colorFlags );
+        return s;
     };
-    auto slider = [ & ]( const char* label, float& v, float lo, float hi, const char* fmt = "%.3f", bool log = false ) {
-        e |= ImGui::SliderFloat( label, &v, lo, hi, fmt, log ? ImGuiSliderFlags_Logarithmic : 0 );
+    auto findWeather = [ & ]( const std::string& name ) {
+        for( int i = 0; i < int( wf.weathers.size() ); i++ )
+        {
+            if( lower( wf.weathers[ i ].name ) == lower( name ) )
+            {
+                return i;
+            }
+        }
+        return -1;
     };
-
-    ImGui::Text( "Editing preset \"%s\"%s", p.name.c_str(), sr.dirty ? " (unsaved)" : "" );
-    if( ImGui::Button( "Save to skies.json" ) )
-    {
-        if( WriteSkiesFile( sr.path, *sr.file ) )
+    auto save = [ & ]( const char* what ) {
+        if( WriteWeatherFile( sr.path, wf ) )
         {
             std::error_code ec;
             sr.time   = std::filesystem::last_write_time( sr.path, ec );
             sr.dirty  = false;
-            skyStatus = "Saved.";
+            skyStatus = what;
         }
         else
         {
-            skyStatus = "Save failed: is the file writable?";
+            skyStatus = "Save failed: is rt/data/weather.json writable?";
         }
+    };
+    // edits save themselves once the slider / field is let go
+    if( sr.dirty && !ImGui::IsAnyItemActive() )
+    {
+        save( "Saved." );
+    }
+
+    const std::string mapKey = lower( sr.activeMap );
+    MapWeather*       mw     = nullptr;
+    if( auto it = wf.maps.find( mapKey ); it != wf.maps.end() )
+    {
+        mw = &it->second;
+    }
+
+    ImGui::Text( "Map: %s", sr.activeMap.empty() ? "(none)" : sr.activeMap.c_str() );
+    ImGui::SameLine();
+    ImGui::TextDisabled( "(sky name: %s)", sr.activeSky.empty() ? "none" : sr.activeSky.c_str() );
+
+    // the map's weather: picked here and saved at once
+    {
+        const char* cur = sr.activePreset >= 0 && sr.activePreset < int( wf.weathers.size() )
+                              ? wf.weathers[ sr.activePreset ].name.c_str()
+                              : "(none)";
+        if( ImGui::BeginCombo( "Weather", cur ) )
+        {
+            for( int i = 0; i < int( wf.weathers.size() ); i++ )
+            {
+                if( ImGui::Selectable( wf.weathers[ i ].name.c_str(), i == sr.activePreset ) && !mapKey.empty() )
+                {
+                    wf.maps[ mapKey ].weather = wf.weathers[ i ].name;
+                    save( ( "This map now has \"" + wf.weathers[ i ].name + "\"" ).c_str() );
+                    sr.loaded = false;
+                }
+            }
+            ImGui::Separator();
+            if( ImGui::Selectable( "(by the sky name, else the default)", mw && mw->weather.empty() ) && mw )
+            {
+                mw->weather.clear();
+                if( mw->adjust.empty() )
+                {
+                    wf.maps.erase( mapKey );
+                    mw = nullptr;
+                }
+                save( "This map follows its sky name again" );
+                sr.loaded = false;
+            }
+            ImGui::EndCombo();
+        }
+        ImGui::SameLine();
+        ImGui::TextDisabled( sr.activeSource == "map"        ? "(this map's pick)"
+                             : sr.activeSource == "sky name" ? "(by sky name)"
+                             : sr.activeSource == "default"  ? "(the default)"
+                             : sr.activeSource == "preview"  ? "(previewing: rt_weather_preview)"
+                                                             : "" );
+    }
+    if( sr.activePreset < 0 || sr.activePreset >= int( wf.weathers.size() ) )
+    {
+        ImGui::TextWrapped( "No weather applies to this map. Pick one above, or make one:" );
+        if( ImGui::Button( "New weather" ) && !mapKey.empty() )
+        {
+            SkyPreset w;
+            w.name = "new weather";
+            wf.weathers.push_back( w );
+            wf.maps[ mapKey ].weather = w.name;
+            save( "Made a new weather" );
+            sr.loaded = false;
+        }
+        return;
+    }
+
+    SkyPreset& base = wf.weathers[ sr.activePreset ];
+
+    // managing weathers
+    if( ImGui::Button( "Duplicate" ) && !mapKey.empty() )
+    {
+        SkyPreset copy = base;
+        std::string name = base.name + " copy";
+        while( findWeather( name ) >= 0 )
+        {
+            name += "+";
+        }
+        copy.name = name;
+        wf.weathers.push_back( copy );
+        wf.maps[ mapKey ].weather = name;
+        save( ( "Made \"" + name + "\" for this map" ).c_str() );
+        sr.loaded = false;
+        return;
     }
     ImGui::SameLine();
-    if( ImGui::Button( "Revert" ) )
     {
-        sr.file   = ReadSkiesFile( sr.path );
-        sr.dirty  = false;
-        skyStatus = "Reloaded from disk.";
-        return;
+        const bool isDefault = lower( wf.defaultWeather ) == lower( base.name );
+        ImGui::BeginDisabled( isDefault );
+        if( ImGui::Button( isDefault ? "The default" : "Make default" ) )
+        {
+            wf.defaultWeather = base.name;
+            save( ( "\"" + base.name + "\" is the default for maps without one" ).c_str() );
+        }
+        ImGui::EndDisabled();
+        if( ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
+        {
+            ImGui::SetTooltip( "The weather of maps that have none of their own and no sky-name match" );
+        }
+        ImGui::SameLine();
+        ImGui::BeginDisabled( isDefault );
+        if( ImGui::Button( "Delete" ) && ImGui::GetIO().KeyShift )
+        {
+            const std::string gone = base.name;
+            for( auto it = wf.maps.begin(); it != wf.maps.end(); )
+            {
+                if( lower( it->second.weather ) == lower( gone ) )
+                {
+                    it->second.weather.clear();
+                }
+                it = it->second.weather.empty() && it->second.adjust.empty() ? wf.maps.erase( it ) : std::next( it );
+            }
+            std::erase_if( wf.skies, [ & ]( const auto& kv ) { return lower( kv.second ) == lower( gone ); } );
+            wf.weathers.erase( wf.weathers.begin() + sr.activePreset );
+            save( ( "Deleted \"" + gone + "\"" ).c_str() );
+            sr.loaded = false;
+            return;
+        }
+        ImGui::EndDisabled();
+        if( ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
+        {
+            ImGui::SetTooltip( isDefault ? "The default weather can't be deleted" : "Shift+click: delete this weather; its maps fall back to the default" );
+        }
+    }
+    {
+        if( ImGui::IsWindowAppearing() || weatherRename[ 0 ] == 0 )
+        {
+            std::snprintf( weatherRename, sizeof( weatherRename ), "%s", base.name.c_str() );
+        }
+        if( ImGui::InputText( "Name", weatherRename, sizeof( weatherRename ), ImGuiInputTextFlags_EnterReturnsTrue ) )
+        {
+            const std::string from = base.name, to = weatherRename;
+            if( !to.empty() && to != from && findWeather( to ) < 0 )
+            {
+                for( auto& [ k, m ] : wf.maps )
+                {
+                    if( lower( m.weather ) == lower( from ) )
+                    {
+                        m.weather = to;
+                    }
+                }
+                for( auto& [ k, v ] : wf.skies )
+                {
+                    if( lower( v ) == lower( from ) )
+                    {
+                        v = to;
+                    }
+                }
+                if( lower( wf.defaultWeather ) == lower( from ) )
+                {
+                    wf.defaultWeather = to;
+                }
+                base.name = to;
+                save( ( "Renamed to \"" + to + "\"" ).c_str() );
+            }
+        }
+        if( ImGui::IsItemDeactivated() )
+        {
+            weatherRename[ 0 ] = 0;
+        }
+    }
+    {
+        // who uses it
+        std::string users;
+        for( const auto& [ k, m ] : wf.maps )
+        {
+            if( lower( m.weather ) == lower( base.name ) )
+            {
+                users += ( users.empty() ? "" : ", " ) + k;
+            }
+        }
+        for( const auto& [ k, v ] : wf.skies )
+        {
+            if( lower( v ) == lower( base.name ) )
+            {
+                users += ( users.empty() ? "sky " : ", sky " ) + k;
+            }
+        }
+        if( lower( wf.defaultWeather ) == lower( base.name ) )
+        {
+            users += users.empty() ? "every other map" : ", every other map";
+        }
+        ImGui::TextDisabled( "Used by: %s", users.empty() ? "(nothing)" : users.c_str() );
+    }
+
+    // what an edit changes: the weather everywhere, or this map only
+    ImGui::Separator();
+    int nAdjust = mw ? int( mw->adjust.size() ) : 0;
+    if( ImGui::RadioButton( "Edit the weather (all its maps)", !weatherMapMode ) )
+    {
+        weatherMapMode = false;
+    }
+    ImGui::SameLine();
+    if( ImGui::RadioButton( "Adjust this map only", weatherMapMode ) )
+    {
+        weatherMapMode = true;
+    }
+    if( nAdjust > 0 )
+    {
+        ImGui::TextColored( ImVec4( 1.0f, 0.75f, 0.3f, 1.0f ), "This map adjusts %d value%s", nAdjust, nAdjust == 1 ? "" : "s" );
+        ImGui::SameLine();
+        if( ImGui::SmallButton( "Clear them" ) && ImGui::GetIO().KeyShift )
+        {
+            mw->adjust.clear();
+            save( "Cleared this map's adjustments" );
+            sr.loaded = false;
+        }
+        if( ImGui::IsItemHovered() )
+        {
+            ImGui::SetTooltip( "Shift+click: this map takes the weather's values as they are" );
+        }
     }
     if( !skyStatus.empty() )
     {
-        ImGui::SameLine();
         ImGui::TextDisabled( "%s", skyStatus.c_str() );
     }
+    ImGui::Separator();
 
-    if( ImGui::CollapsingHeader( "Gradient", ImGuiTreeNodeFlags_DefaultOpen ) )
+    // the values shown: the weather's own, or this map's (adjusted) ones
+    SkyPreset eff = base;
+    if( mw )
     {
-        slider( "Brightness", p.brightness, 0.0f, 4.0f );
-        color( "Zenith", p.zenith );
-        color( "Horizon", p.horizon );
-        slider( "Horizon sharpness", p.horizonSharpness, 0.05f, 3.0f );
-        color( "Glow color", p.glow );
-        slider( "Glow strength", p.glowStrength, 0.0f, 4.0f );
-        slider( "Glow width", p.glowWidth, 0.01f, 1.0f );
+        ApplyWeatherAdjust( eff, mw->adjust );
     }
-    if( ImGui::CollapsingHeader( "Sun / moon", ImGuiTreeNodeFlags_DefaultOpen ) )
-    {
-        e |= ImGui::Checkbox( "Is a moon (craters, phase)", &p.moon );
-        color( "Disc color", p.bodyColor );
-        slider( "Disc size (deg)", p.bodySize, 0.1f, 20.0f, "%.2f" );
-        slider( "Disc intensity", p.bodyIntensity, 0.0f, 50.0f, "%.2f", true );
-        slider( "Halo", p.bodyHalo, 0.0f, 10.0f, "%.2f" );
-        e |= ImGui::DragFloat3( "Direction (if no map sun)", p.bodyDir.data(), 0.01f, -1.0f, 1.0f );
-        ImGui::Separator();
-        slider( "2nd moon size (0: off)", p.moon2Size, 0.0f, 20.0f, "%.2f" );
-        if( p.moon2Size > 0.0f )
+    const SkyPreset& shown = weatherMapMode ? eff : base;
+
+    auto adjusted = [ & ]( const char* key ) { return mw && mw->adjust.contains( key ); };
+    // a value's label: orange where this map adjusts it; in map mode a reset button
+    auto decorate = [ & ]( const char* key, bool changed ) {
+        if( adjusted( key ) )
         {
-            color( "2nd moon color", p.moon2Color );
-            slider( "2nd moon intensity", p.moon2Intensity, 0.0f, 20.0f, "%.2f", true );
-            e |= ImGui::DragFloat3( "2nd moon direction", p.moon2Dir.data(), 0.01f, -1.0f, 1.0f );
+            if( weatherMapMode )
+            {
+                ImGui::SameLine();
+                ImGui::PushID( key );
+                if( ImGui::SmallButton( "x" ) )
+                {
+                    mw->adjust.erase( key );
+                    sr.dirty = true;
+                }
+                ImGui::PopID();
+                if( ImGui::IsItemHovered() )
+                {
+                    ImGui::SetTooltip( "Back to the weather's value" );
+                }
+            }
+            else if( ImGui::IsItemHovered() )
+            {
+                ImGui::SetTooltip( "This map adjusts this value (see \"Adjust this map only\")" );
+            }
+        }
+        if( changed )
+        {
+            sr.dirty = true;
+            skyStatus.clear();
+        }
+    };
+    auto setField = [ & ]( const char* key, std::vector< float > v, auto apply ) {
+        if( weatherMapMode )
+        {
+            if( !mapKey.empty() )
+            {
+                wf.maps[ mapKey ].adjust[ key ] = std::move( v );
+                mw = &wf.maps[ mapKey ];
+            }
+        }
+        else
+        {
+            apply( base );
+        }
+    };
+    auto pushAdjusted = [ & ]( const char* key ) {
+        const bool a = adjusted( key );
+        if( a )
+        {
+            ImGui::PushStyleColor( ImGuiCol_Text, ImVec4( 1.0f, 0.75f, 0.3f, 1.0f ) );
+        }
+        return a;
+    };
+    auto F = [ & ]( const char* label, const char* key, float SkyPreset::*m, float lo, float hi,
+                    const char* fmt = "%.3f", bool log = false, const char* tip = nullptr ) {
+        float      v   = shown.*m;
+        const bool pop = pushAdjusted( key );
+        const bool ch  = ImGui::SliderFloat( label, &v, lo, hi, fmt, log ? ImGuiSliderFlags_Logarithmic : 0 );
+        if( pop )
+        {
+            ImGui::PopStyleColor();
+        }
+        if( tip && ImGui::IsItemHovered() )
+        {
+            ImGui::SetTooltip( "%s", tip );
+        }
+        if( ch )
+        {
+            setField( key, { v }, [ & ]( SkyPreset& p ) { p.*m = v; } );
+        }
+        decorate( key, ch );
+    };
+    auto C = [ & ]( const char* label, const char* key, std::array< float, 3 > SkyPreset::*m, const char* tip = nullptr ) {
+        std::array< float, 3 > v   = shown.*m;
+        const bool             pop = pushAdjusted( key );
+        const bool ch = ImGui::ColorEdit3( label, v.data(), ImGuiColorEditFlags_Float | ImGuiColorEditFlags_HDR );
+        if( pop )
+        {
+            ImGui::PopStyleColor();
+        }
+        if( tip && ImGui::IsItemHovered() )
+        {
+            ImGui::SetTooltip( "%s", tip );
+        }
+        if( ch )
+        {
+            setField( key, { v[ 0 ], v[ 1 ], v[ 2 ] }, [ & ]( SkyPreset& p ) { p.*m = v; } );
+        }
+        decorate( key, ch );
+    };
+    auto D = [ & ]( const char* label, const char* key, std::array< float, 3 > SkyPreset::*m ) {
+        std::array< float, 3 > v   = shown.*m;
+        const bool             pop = pushAdjusted( key );
+        const bool             ch  = ImGui::DragFloat3( label, v.data(), 0.01f, -1.0f, 1.0f );
+        if( pop )
+        {
+            ImGui::PopStyleColor();
+        }
+        if( ch )
+        {
+            setField( key, { v[ 0 ], v[ 1 ], v[ 2 ] }, [ & ]( SkyPreset& p ) { p.*m = v; } );
+        }
+        decorate( key, ch );
+    };
+    auto B = [ & ]( const char* label, const char* key, bool SkyPreset::*m ) {
+        bool       v   = shown.*m;
+        const bool pop = pushAdjusted( key );
+        const bool ch  = ImGui::Checkbox( label, &v );
+        if( pop )
+        {
+            ImGui::PopStyleColor();
+        }
+        if( ch )
+        {
+            setField( key, { v ? 1.0f : 0.0f }, [ & ]( SkyPreset& p ) { p.*m = v; } );
+        }
+        decorate( key, ch );
+    };
+
+    if( ImGui::CollapsingHeader( "Sky", ImGuiTreeNodeFlags_DefaultOpen ) )
+    {
+        ImGui::BeginDisabled( weatherMapMode );
+        int mode = base.skyMode == "skybox" ? 1 : 0;
+        if( ImGui::Combo( "Sky", &mode, "Procedural (below)\0The map's skybox images\0" ) )
+        {
+            base.skyMode = mode == 1 ? "skybox" : "procedural";
+            sr.dirty     = true;
+        }
+        ImGui::EndDisabled();
+        {
+            const bool autoSky = shown.skyIntensity < 0.0f;
+            bool       own     = !autoSky;
+            if( ImGui::Checkbox( "##ownsky", &own ) )
+            {
+                const float v = own ? 1.0f : -1.0f;
+                setField( "skyIntensity", { v }, [ & ]( SkyPreset& p ) { p.skyIntensity = v; } );
+                sr.dirty = true;
+            }
+            ImGui::SameLine();
+            if( own )
+            {
+                F( "Sky brightness", "skyIntensity", &SkyPreset::skyIntensity, 0.0f, 200.0f, "%.2f", true,
+                   "How bright the sky is, and how much it lights the world" );
+            }
+            else
+            {
+                ImGui::TextDisabled( "Sky brightness: the renderer's default (tick to set)" );
+            }
+        }
+        if( shown.skyMode != "skybox" )
+        {
+            F( "Overall", "brightness", &SkyPreset::brightness, 0.0f, 4.0f );
+            C( "Zenith", "zenith", &SkyPreset::zenith );
+            C( "Horizon", "horizon", &SkyPreset::horizon );
+            F( "Horizon sharpness", "horizonSharpness", &SkyPreset::horizonSharpness, 0.05f, 3.0f );
+            C( "Glow color", "glow", &SkyPreset::glow );
+            F( "Glow strength", "glowStrength", &SkyPreset::glowStrength, 0.0f, 4.0f );
+            F( "Glow width", "glowWidth", &SkyPreset::glowWidth, 0.01f, 1.0f );
         }
     }
-    if( ImGui::CollapsingHeader( "Clouds", ImGuiTreeNodeFlags_DefaultOpen ) )
+    if( ImGui::CollapsingHeader( "Sun / moon" ) )
     {
-        slider( "Coverage", p.clouds, 0.0f, 1.0f );
-        slider( "Opacity", p.cloudOpacity, 0.0f, 1.0f );
-        slider( "Edge softness", p.cloudSoftness, 0.01f, 1.0f );
-        slider( "Scale", p.cloudScale, 0.1f, 8.0f, "%.2f", true );
-        slider( "Altitude (horizon squash)", p.cloudAltitude, 0.01f, 1.0f );
-        slider( "Stretch along wind", p.cloudStretch, 0.5f, 8.0f, "%.2f" );
-        slider( "Wind direction (deg)", p.cloudWind, -180.0f, 180.0f, "%.0f" );
-        slider( "Speed", p.cloudSpeed, 0.0f, 0.1f, "%.4f", true );
-        color( "Own color", p.cloudColor );
-        color( "Lit color (toward the light)", p.cloudLit );
-        slider( "Lit falloff", p.cloudLitPower, 1.0f, 64.0f, "%.1f", true );
-        slider( "Cloud brightness", p.cloudBrightness, 0.0f, 4.0f );
+        ImGui::TextDisabled( "The light" );
+        C( "Light tint", "sunTint", &SkyPreset::sunTint, "Multiplies the color of the map's sun / moon light" );
+        F( "Light strength", "sunStrength", &SkyPreset::sunStrength, 0.0f, 4.0f, "%.2f", false,
+           "Overcast weather dims the sun; 1 keeps the map's own" );
+        if( shown.skyMode != "skybox" )
+        {
+            ImGui::TextDisabled( "The disc in the sky" );
+            B( "Is a moon (craters, phase)", "moon", &SkyPreset::moon );
+            C( "Disc color", "bodyColor", &SkyPreset::bodyColor );
+            F( "Disc size (deg)", "bodySize", &SkyPreset::bodySize, 0.1f, 20.0f, "%.2f" );
+            F( "Disc intensity", "bodyIntensity", &SkyPreset::bodyIntensity, 0.0f, 50.0f, "%.2f", true );
+            F( "Halo", "bodyHalo", &SkyPreset::bodyHalo, 0.0f, 10.0f, "%.2f" );
+            D( "Direction (no map sun)", "bodyDir", &SkyPreset::bodyDir );
+            F( "2nd moon size (0: off)", "moon2Size", &SkyPreset::moon2Size, 0.0f, 20.0f, "%.2f" );
+            if( shown.moon2Size > 0.0f )
+            {
+                C( "2nd moon color", "moon2Color", &SkyPreset::moon2Color );
+                F( "2nd moon intensity", "moon2Intensity", &SkyPreset::moon2Intensity, 0.0f, 20.0f, "%.2f", true );
+                D( "2nd moon direction", "moon2Dir", &SkyPreset::moon2Dir );
+            }
+        }
+        // the map's own sun light (its direction, color, brightness)
+        int sun = -1;
+        for( int i = 0; i < int( lights.size() ); i++ )
+        {
+            if( std::holds_alternative< RgDirectionalLightUploadInfo >( lights[ i ].value ) )
+            {
+                sun = i;
+            }
+        }
+        if( ImGui::TreeNode( "This map's sun light" ) )
+        {
+            if( sun >= 0 )
+            {
+                ImGui::PushID( "mapsun" );
+                DrawLightProperties( drawInfo, scene, sun );
+                ImGui::PopID();
+            }
+            else
+            {
+                ImGui::TextWrapped( "This map has no sun / moon light. Create one in the Lights window (Create sun)." );
+            }
+            ImGui::TreePop();
+        }
     }
-    if( ImGui::CollapsingHeader( "Stars" ) )
+    if( shown.skyMode != "skybox" && ImGui::CollapsingHeader( "Clouds" ) )
     {
-        slider( "Brightness##stars", p.stars, 0.0f, 10.0f, "%.2f" );
-        slider( "Density", p.starDensity, 0.0f, 10.0f, "%.2f" );
-        slider( "Size", p.starSize, 0.1f, 4.0f, "%.2f" );
-        slider( "Twinkle", p.starTwinkle, 0.0f, 2.5f, "%.2f" );
+        F( "Coverage", "clouds", &SkyPreset::clouds, 0.0f, 1.0f );
+        F( "Opacity", "cloudOpacity", &SkyPreset::cloudOpacity, 0.0f, 1.0f );
+        F( "Edge softness", "cloudSoftness", &SkyPreset::cloudSoftness, 0.01f, 1.0f );
+        F( "Scale", "cloudScale", &SkyPreset::cloudScale, 0.1f, 8.0f, "%.2f", true );
+        F( "Altitude (horizon squash)", "cloudAltitude", &SkyPreset::cloudAltitude, 0.01f, 1.0f );
+        F( "Stretch along wind", "cloudStretch", &SkyPreset::cloudStretch, 0.5f, 8.0f, "%.2f" );
+        F( "Speed", "cloudSpeed", &SkyPreset::cloudSpeed, 0.0f, 0.1f, "%.4f", true );
+        C( "Own color", "cloudColor", &SkyPreset::cloudColor );
+        C( "Lit color (toward the light)", "cloudLit", &SkyPreset::cloudLit );
+        F( "Lit falloff", "cloudLitPower", &SkyPreset::cloudLitPower, 1.0f, 64.0f, "%.1f", true );
+        F( "Cloud brightness", "cloudBrightness", &SkyPreset::cloudBrightness, 0.0f, 4.0f );
     }
-    if( ImGui::CollapsingHeader( "Horizon" ) )
+    if( shown.skyMode != "skybox" && ImGui::CollapsingHeader( "Stars, horizon, water" ) )
     {
+        F( "Stars", "stars", &SkyPreset::stars, 0.0f, 10.0f, "%.2f" );
+        F( "Star density", "starDensity", &SkyPreset::starDensity, 0.0f, 10.0f, "%.2f" );
+        F( "Star size", "starSize", &SkyPreset::starSize, 0.1f, 4.0f, "%.2f" );
+        F( "Twinkle", "starTwinkle", &SkyPreset::starTwinkle, 0.0f, 2.5f, "%.2f" );
+        ImGui::BeginDisabled( weatherMapMode );
         const char* kinds[] = { "none", "mountains", "forest" };
-        int         k       = p.silhouette == "forest" ? 2 : p.silhouette == "none" ? 0 : 1;
+        int         k       = base.silhouette == "forest" ? 2 : base.silhouette == "none" ? 0 : 1;
         if( ImGui::Combo( "Silhouette", &k, kinds, 3 ) )
         {
-            p.silhouette = kinds[ k ];
-            e            = true;
+            base.silhouette = kinds[ k ];
+            sr.dirty        = true;
         }
-        slider( "Height", p.silhouetteHeight, 0.0f, 0.4f );
-        color( "Silhouette color", p.silhouetteColor );
+        ImGui::EndDisabled();
+        F( "Silhouette height", "silhouetteHeight", &SkyPreset::silhouetteHeight, 0.0f, 0.4f );
+        C( "Silhouette color", "silhouetteColor", &SkyPreset::silhouetteColor );
         if( k == 2 )
         {
-            slider( "Forest density", p.forestDensity, 50.0f, 3000.0f, "%.0f", true );
+            F( "Forest density", "forestDensity", &SkyPreset::forestDensity, 50.0f, 3000.0f, "%.0f", true );
         }
-    }
-    if( ImGui::CollapsingHeader( "Water" ) )
-    {
-        e |= ImGui::Checkbox( "Water below the horizon", &p.water );
-        if( p.water )
+        B( "Water below the horizon", "water", &SkyPreset::water );
+        if( shown.water )
         {
-            color( "Water tint", p.waterTint );
-            slider( "Ripple", p.waterRipple, 0.0f, 5.0f, "%.2f" );
-            slider( "Reflection", p.waterReflect, 0.0f, 2.0f, "%.2f" );
+            C( "Water tint", "waterTint", &SkyPreset::waterTint );
+            F( "Water ripple", "waterRipple", &SkyPreset::waterRipple, 0.0f, 5.0f, "%.2f" );
+            F( "Water reflection", "waterReflect", &SkyPreset::waterReflect, 0.0f, 2.0f, "%.2f" );
         }
     }
-    if( ImGui::CollapsingHeader( "Fog over the sky", ImGuiTreeNodeFlags_DefaultOpen ) )
+    if( ImGui::CollapsingHeader( "Fog", ImGuiTreeNodeFlags_DefaultOpen ) )
     {
-        ImGui::TextWrapped( "How much of the volumetric fog covers the sky." );
-        slider( "At the horizon", p.fogHorizon, 0.0f, 1.0f );
-        slider( "Overhead", p.fogZenith, 0.0f, 1.0f );
-        slider( "Fade height", p.fogFade, 0.01f, 1.0f );
+        F( "Density", "fogDensity", &SkyPreset::fogDensity, 0.0f, 20.0f, "%.2f", true, "How thick the air is" );
+        F( "Ground fog", "fogGround", &SkyPreset::fogGround, 0.0f, 20.0f, "%.2f", true,
+           "Extra fog lying on the open ground, in valleys and over water (times the density)" );
+        if( shown.fogGround > 0.0f )
+        {
+            F( "Ground fog height", "fogGroundHeight", &SkyPreset::fogGroundHeight, 8.0f, 1024.0f, "%.0f u", true );
+        }
+        F( "Indoors", "fogIndoor", &SkyPreset::fogIndoor, 0.0f, 1.0f, "%.2f", false,
+           "Fog under roofs, against the open air (1: the same everywhere)" );
+        F( "Banks and gaps", "fogPatchiness", &SkyPreset::fogPatchiness, 0.0f, 1.0f, "%.2f", false,
+           "0: even haze .. 1: drifting banks of fog with clear air between" );
+        F( "Bank size", "fogPatchSize", &SkyPreset::fogPatchSize, 10.0f, 2000.0f, "%.0f u", true );
+        F( "Drift", "fogDrift", &SkyPreset::fogDrift, 0.0f, 200.0f, "%.1f u/s", true,
+           "How fast the fog moves along the wind (the clouds' wind direction)" );
+        ImGui::TextDisabled( "Light" );
+        C( "Own glow", "fogAmbient", &SkyPreset::fogAmbient, "Light the fog has everywhere, indoors too" );
+        F( "Sky light", "fogSkyLight", &SkyPreset::fogSkyLight, 0.0f, 40.0f, "%.2f", true,
+           "Fog under the open sky takes the sky's color" );
+        F( "Lamps and sun", "fogLight", &SkyPreset::fogLight, 0.0f, 50.0f, "%.2f", true,
+           "How much lights shine in the fog" );
+        F( "Halos", "fogGlow", &SkyPreset::fogGlow, 0.0f, 0.95f, "%.2f", false,
+           "0: lights scatter evenly .. 1: bright halos looking toward them" );
+        F( "Sun shafts", "fogSunShafts", &SkyPreset::fogSunShafts, 0.0f, 8.0f, "%.2f" );
+        F( "Reach", "fogReach", &SkyPreset::fogReach, 300.0f, 8000.0f, "%.0f u", true,
+           "How far the fog is simulated: farther is coarser" );
+        if( shown.skyMode != "skybox" )
+        {
+            ImGui::TextDisabled( "Over the sky" );
+            F( "At the horizon", "fogHorizon", &SkyPreset::fogHorizon, 0.0f, 1.0f );
+            F( "Overhead", "fogZenith", &SkyPreset::fogZenith, 0.0f, 1.0f );
+            F( "Fade height", "fogFade", &SkyPreset::fogFade, 0.01f, 1.0f );
+        }
     }
-    if( e )
+    if( ImGui::CollapsingHeader( "Rain", ImGuiTreeNodeFlags_DefaultOpen ) )
     {
-        sr.dirty = true;
-        skyStatus.clear();
+        F( "Rain", "rain", &SkyPreset::rain, 0.0f, 1.0f, "%.2f", false, "0: dry .. 1: a downpour" );
+        if( shown.rain > 0.0f )
+        {
+            {
+                int        kind = std::clamp( int( shown.rainKind + 0.5f ), 0, 2 );
+                const bool pop  = pushAdjusted( "rainKind" );
+                const bool ch   = ImGui::Combo( "Kind", &kind, "Downpour (storm)\0Soft rain\0Drizzle\0" );
+                if( pop )
+                {
+                    ImGui::PopStyleColor();
+                }
+                if( ImGui::IsItemHovered() )
+                {
+                    ImGui::SetTooltip( "Each its own drops, pattern, splashes and sound;\n\"Rain\" is how much of it falls" );
+                }
+                if( ch )
+                {
+                    const float v = float( kind );
+                    setField( "rainKind", { v }, [ & ]( SkyPreset& p ) { p.rainKind = v; } );
+                }
+                decorate( "rainKind", ch );
+            }
+            F( "Angle (deg)", "rainAngle", &SkyPreset::rainAngle, 0.0f, 60.0f, "%.0f", false,
+               "How far the rain leans from vertical, along the wind direction" );
+            F( "Streak length", "rainLength", &SkyPreset::rainLength, 0.2f, 3.0f, "%.2f" );
+            F( "Drop brightness", "rainBrightness", &SkyPreset::rainBrightness, 0.0f, 4.0f, "%.2f" );
+            F( "Wet surfaces", "rainWetness", &SkyPreset::rainWetness, 0.0f, 1.0f, "%.2f" );
+            F( "Splashes", "rainSplashes", &SkyPreset::rainSplashes, 0.0f, 2.0f, "%.2f" );
+            F( "Ripples on water", "rainRipples", &SkyPreset::rainRipples, 0.0f, 2.0f, "%.2f" );
+            F( "Haze", "rainHaze", &SkyPreset::rainHaze, 0.0f, 3.0f, "%.2f", false, "The rain greys the air outdoors" );
+        }
+    }
+    if( ImGui::CollapsingHeader( "Lightning and wind", ImGuiTreeNodeFlags_DefaultOpen ) )
+    {
+        F( "Lightning", "lightning", &SkyPreset::lightning, 0.0f, 1.0f, "%.2f", false, "How often it strikes" );
+        if( shown.lightning > 0.0f )
+        {
+            F( "Flash brightness", "lightningBrightness", &SkyPreset::lightningBrightness, 0.0f, 40.0f, "%.1f", true );
+            C( "Flash color", "lightningColor", &SkyPreset::lightningColor );
+        }
+        if( ImGui::Button( "Strike now" ) )
+        {
+            sr.strikeRequest = true;
+        }
+        F( "Storm wind", "stormWind", &SkyPreset::stormWind, 0.0f, 1.0f, "%.2f", false,
+           "Gusts in the grass and trees, the fog and the rain" );
+        F( "Wind direction (deg)", "cloudWind", &SkyPreset::cloudWind, -180.0f, 180.0f, "%.0f" );
     }
 }
 
@@ -1853,14 +2283,13 @@ void RTGL1::LiveEditor::DrawMainMenuBar( SceneImportExport& sceneImportExport,
     {
         bool changed = false;
         changed |= ImGui::MenuItem( "Lights", "1", &windows.lights );
-        changed |= ImGui::MenuItem( "Atmosphere and fog", "2", &windows.atmosphere );
+        changed |= ImGui::MenuItem( "Weather", "2", &windows.atmosphere );
         changed |= ImGui::MenuItem( "Look and post", "3", &windows.look );
         changed |= ImGui::MenuItem( "Rendering", "4", &windows.rendering );
         changed |= ImGui::MenuItem( "Materials", "5", &windows.materials );
         changed |= ImGui::MenuItem( "Selected surface", "6", &windows.surface );
         changed |= ImGui::MenuItem( "Game tuning", "7", &windows.tuning );
         changed |= ImGui::MenuItem( "Trees", nullptr, &windows.trees );
-        changed |= ImGui::MenuItem( "Sky", nullptr, &windows.sky );
         ImGui::Separator();
         changed |= ImGui::MenuItem( "Debug views", "8", &windows.debug );
         changed |= ImGui::MenuItem(
@@ -2314,7 +2743,8 @@ void RTGL1::LiveEditor::DrawHelpPanel()
     ImGui::Separator();
     ImGui::TextUnformatted( "Where edits are saved" );
     ImGui::BulletText( "Lights: the map's glTF scene." );
-    ImGui::BulletText( "Atmosphere / per-map look: rt/data/scenes.json (this map or defaults)." );
+    ImGui::BulletText( "Weather (sky, sun, fog, rain, lightning): rt/data/weather.json; maps pick one and adjust it." );
+    ImGui::BulletText( "Per-map look (tone mapping, grade): rt/data/scenes.json (this map or defaults)." );
     ImGui::BulletText( "Materials: rt/data/textures.json (global or this map)." );
     ImGui::BulletText( "Cvars (Rendering, Look, fog, Game tuning): exported as release defaults\n"
                        "to cvar_editor.cfg, which runs after the user's config." );
@@ -2359,7 +2789,7 @@ void RTGL1::LiveEditor::DrawDevMode( const RgDrawFrameInfo& drawInfo,
             ImGui::DockBuilderSplitNode( center, ImGuiDir_Left, 0.25f, nullptr, &center );
         const ImGuiID right =
             ImGui::DockBuilderSplitNode( center, ImGuiDir_Right, 0.33f, nullptr, &center );
-        for( const char* name : { "Lights", "Atmosphere and fog", "Materials", "Selected surface" } )
+        for( const char* name : { "Lights", "Weather", "Materials", "Selected surface" } )
         {
             ImGui::DockBuilderDockWindow( name, left );
         }
@@ -2446,25 +2876,9 @@ void RTGL1::LiveEditor::DrawDevMode( const RgDrawFrameInfo& drawInfo,
     window( "Lights", windows.lights, WorkspaceTab::Lights, { 16, top }, { 480, 680 }, [ & ] {
         DrawLightPanel( drawInfo, scene );
     } );
-    window( "Atmosphere and fog",
-            windows.atmosphere,
-            WorkspaceTab::Atmosphere,
-            { 510, top },
-            { 480, 680 },
-            [ & ] {
-                if( ImGui::CollapsingHeader( "This map (scenes.json)",
-                                             ImGuiTreeNodeFlags_DefaultOpen ) )
-                {
-                    DrawAtmospherePanel( sceneMeta );
-                }
-                if( ImGui::CollapsingHeader( "Global fog settings (cvars)",
-                                             ImGuiTreeNodeFlags_DefaultOpen ) )
-                {
-                    ImGui::TextDisabled( "Per-map values above override density, ambient,\n"
-                                         "light intensity, asymmetry and distance." );
-                    DrawCvarGroup( "Volumetrics", renderSearch, std::size( renderSearch ) );
-                }
-            } );
+    window( "Weather", windows.atmosphere, WorkspaceTab::None, { 510, top }, { 480, 760 }, [ & ] {
+        DrawWeatherPanel( drawInfo, scene );
+    } );
     window( "Look and post",
             windows.look,
             WorkspaceTab::Tonemapping,
@@ -2534,7 +2948,6 @@ void RTGL1::LiveEditor::DrawDevMode( const RgDrawFrameInfo& drawInfo,
         treeTool.requestReimport = false;
         sceneImportExport.RequestReimport();
     }
-    window( "Sky", windows.sky, WorkspaceTab::None, { 16, top + 80 }, { 420, 720 }, [ & ] { DrawSkyPanel(); } );
     window( "Help", windows.help, WorkspaceTab::None, { W * 0.5f - 260, top + 60 }, { 520, 420 }, [ & ] {
         DrawHelpPanel();
     } );
@@ -3243,7 +3656,16 @@ void RTGL1::LiveEditor::DrawLightPanel( const RgDrawFrameInfo& drawInfo, Scene& 
         ImGui::TextDisabled( "Select a light or click a light glyph in flight mode." );
         return;
     }
-    EditableLight& editable = lights[ selectedLight ];
+    DrawLightProperties( drawInfo, scene, selectedLight );
+}
+
+void RTGL1::LiveEditor::DrawLightProperties( const RgDrawFrameInfo& drawInfo, Scene& scene, int index )
+{
+    if( index < 0 || index >= static_cast< int >( lights.size() ) )
+    {
+        return;
+    }
+    EditableLight& editable = lights[ index ];
     char name[ 128 ];
     std::snprintf( name, std::size( name ), "%s", editable.name.c_str() );
     if( ImGui::InputText( "Name", name, std::size( name ), ImGuiInputTextFlags_EnterReturnsTrue ) )
@@ -3436,7 +3858,7 @@ void RTGL1::LiveEditor::DrawLightPanel( const RgDrawFrameInfo& drawInfo, Scene& 
         BeginLightAction();
         extra.isVolumetric = volumetric;
         NormalizeVolumetric( volumetric
-                                 ? std::optional< size_t >( static_cast< size_t >( selectedLight ) )
+                                 ? std::optional< size_t >( static_cast< size_t >( index ) )
                                  : std::nullopt );
         EndLightAction( true, scene );
         ShowVolumetricChange( previousVolumetric );
@@ -3446,12 +3868,14 @@ void RTGL1::LiveEditor::DrawLightPanel( const RgDrawFrameInfo& drawInfo, Scene& 
 
     if( ImGui::Button( "Duplicate" ) )
     {
+        selectedLight = index;
         DuplicateSelectedLight( scene );
         return;
     }
     ImGui::SameLine();
     if( ImGui::Button( "Delete" ) )
     {
+        selectedLight = index;
         DeleteSelectedLight( scene );
         return;
     }

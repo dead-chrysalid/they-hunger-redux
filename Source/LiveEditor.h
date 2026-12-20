@@ -132,7 +132,9 @@ private:
     };
     std::shared_ptr< SkyRuntime > skyRuntime;
     std::string                   skyStatus;
-    void                          DrawSkyPanel();
+    void                          DrawWeatherPanel( const RgDrawFrameInfo& drawInfo, Scene& scene );
+    bool                          weatherMapMode = false; // edits adjust this map only
+    char                          weatherRename[ 64 ] = {};
     // Trees tab (placed trees: rt/scenes/<map>/<map>.trees.json)
     struct TreeTool
     {
@@ -198,6 +200,7 @@ private:
     void SaveWindowState() const;
     void CommitCvars();
     void DrawLightPanel( const RgDrawFrameInfo& drawInfo, Scene& scene );
+    void DrawLightProperties( const RgDrawFrameInfo& drawInfo, Scene& scene, int index );
 public:
     struct LightmapState
     {

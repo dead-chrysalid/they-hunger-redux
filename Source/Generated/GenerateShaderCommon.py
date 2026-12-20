@@ -810,7 +810,8 @@ GLOBAL_UNIFORM_STRUCT = [
     (TYPE_FLOAT32,    1,      "_groundPad1",                       1),
 
     # procedural sky preset (rt/data/skies.json), see proceduralSky() in RaygenCommon.h
-    (TYPE_FLOAT32,    4,      "skyProc",                           17),
+    # 17 rain, flash brightness, storm wind, bolt alpha  18 flash dir.xyz, flash  19 flash color.rgb, bolt seed
+    (TYPE_FLOAT32,    4,      "skyProc",                           20),
 
     # characters the grass bends away from: feet xyz, radius w (CmGrassWind.comp)
     (TYPE_FLOAT32,    4,      "grassActors",                       8),
@@ -825,6 +826,32 @@ GLOBAL_UNIFORM_STRUCT = [
     (TYPE_UINT32,     1,      "shadowAtlasCols",                   1),
     (TYPE_UINT32,     1,      "shadowAtlasWidth",                  1),
     (TYPE_UINT32,     1,      "shadowAtlasHeight",                 1),
+
+    # rain: where it stops (a roof or the ground) in a 64x64 window of 32-unit cells around the
+    # camera, int16 heights two to a uint (EfRain.comp); fog wind direction for the storm
+    (TYPE_FLOAT32,    1,      "rainGridOriginX",                   1),
+    (TYPE_FLOAT32,    1,      "rainGridOriginY",                   1),
+    (TYPE_FLOAT32,    1,      "rainGridCell",                      1),
+    (TYPE_UINT32,     1,      "rainGridValid",                     1),
+    (TYPE_FLOAT32,    1,      "volumeWindX",                       1),
+    (TYPE_FLOAT32,    1,      "volumeWindY",                       1),
+    (TYPE_FLOAT32,    1,      "_rainPad0",                         1),
+    (TYPE_FLOAT32,    1,      "_rainPad1",                         1),
+    (TYPE_UINT32,     4,      "rainCeiling",                       512),
+    # the same, coarse: 32x32 cells of 128 units (the lowest landing spot under the open sky in
+    # each), for fog and rain farther away; heights even, odd = water
+    (TYPE_FLOAT32,    1,      "rainCoarseOriginX",                 1),
+    (TYPE_FLOAT32,    1,      "rainCoarseOriginY",                 1),
+    (TYPE_FLOAT32,    1,      "rainCoarseCell",                    1),
+    (TYPE_UINT32,     1,      "rainCoarseValid",                   1),
+    (TYPE_UINT32,     4,      "rainCeilingCoarse",                 128),
+    # weather (rt/data/weather.json):
+    #  fog 0: ground fog amount, its height, indoor density, sky light on outdoor fog
+    #  fog 1: the sky's color (lighting outdoor fog), rain haze
+    #  fog 2: patch contrast, patch size (units), drift (units/s), camera under the open sky
+    #  rain 0: wetness, splashes, ripples, rain
+    (TYPE_FLOAT32,    4,      "weatherFog",                        3),
+    (TYPE_FLOAT32,    4,      "weatherRain",                       1),
 
     # for std140
     (TYPE_INT32,        4,      "instanceGeomInfoOffset",       align4(CONST["MAX_TOP_LEVEL_INSTANCE_COUNT"]) // 4),
