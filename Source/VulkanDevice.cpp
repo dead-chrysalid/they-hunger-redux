@@ -1788,6 +1788,13 @@ namespace
 }
 }
 
+bool RTGL1::VulkanDevice::IsStaticMeshLoaded( const char* pMeshName ) const
+{
+    return scene && scene->IsStaticMeshLoaded( pMeshName ) &&
+           sceneImportExport && sceneImportExport->TryGetExporter() == nullptr &&
+           !( devmode && devmode->primitivesTableMode != Devmode::DebugPrimMode::None );
+}
+
 void RTGL1::VulkanDevice::UploadMeshPrimitive( const RgMeshInfo*          pMesh,
                                                const RgMeshPrimitiveInfo* pPrimitive )
 {

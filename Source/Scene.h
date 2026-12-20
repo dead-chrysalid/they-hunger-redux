@@ -181,6 +181,11 @@ public:
     {
         return editorLights ? *editorLights : staticLights;
     }
+    bool IsStaticMeshLoaded( const char* pMeshName ) const
+    {
+        return !ignoreExternalGeometry && pMeshName != nullptr && pMeshName[ 0 ] != '\0' &&
+               staticMeshNames.contains( std::string( pMeshName ) );
+    }
 
 private:
     TreeEditData treeEdit;

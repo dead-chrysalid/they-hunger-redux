@@ -1482,6 +1482,7 @@ typedef struct RgWeatherState
     uint32_t rainKind;      // 0 heavy, 1 soft rain, 2 drizzle
 } RgWeatherState;
 RGAPI RgResult RGCONV rgUtilGetWeather( RgInstance instance, RgWeatherState* pState );
+RGAPI RgBool32 RGCONV rgUtilIsStaticMeshLoaded( RgInstance instance, const char* pMeshName );
 
 
 

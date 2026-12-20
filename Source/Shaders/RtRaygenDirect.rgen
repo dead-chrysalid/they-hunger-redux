@@ -145,18 +145,28 @@ vec3 hybridShadowTargetJittered( const ShLightEncoded encoded, const vec3 surfPo
     }
 }
 
-float hybridFetchShadowTile( const uint slot, const vec2 uv )
+float hybridSampleShadowTilePCF( const uint slot, const vec2 uv, const float compareDist )
 {
-    const uint  cols  = globalUniform.shadowAtlasCols;
-    const ivec2 base  = ivec2( ( slot % cols ) * SHADOW_MAP_TILE_SIZE, ( slot / cols ) * SHADOW_MAP_TILE_SIZE );
-    const ivec2 local = clamp( ivec2( uv * float( SHADOW_MAP_TILE_SIZE ) ),
-                               ivec2( 0 ),
-                               ivec2( SHADOW_MAP_TILE_SIZE - 1 ) );
-    return texelFetch( g_shadowAtlas_Sampler, base + local, 0 ).r;
+    const uint  cols      = globalUniform.shadowAtlasCols;
+    const vec2  tileBase  = vec2( ( slot % cols ) * SHADOW_MAP_TILE_SIZE, ( slot / cols ) * SHADOW_MAP_TILE_SIZE );
+    const vec2  atlasSize = vec2( textureSize( g_shadowAtlas_Sampler, 0 ) );
+    // Clamp inside [0, TILE-1) so 2x2 textureGather never crosses into an adjacent atlas tile
+    const vec2  tc        = clamp( uv * float( SHADOW_MAP_TILE_SIZE ) - 0.5,
+                                   vec2( 0.0 ),
+                                   vec2( float( SHADOW_MAP_TILE_SIZE - 1 ) - 1e-4 ) );
+    const vec2  i0        = floor( tc );
+    const vec2  w         = tc - i0;
+    const vec2  gatherUv  = ( tileBase + i0 + 1.0 ) / atlasSize;
+    // textureGather order: .w=(0,0), .z=(1,0), .x=(0,1), .y=(1,1)
+    const vec4  d4        = textureGather( g_shadowAtlas_Sampler, gatherUv, 0 );
+    const vec4  v4        = step( vec4( compareDist ), d4 );
+    const float v0        = mix( v4.w, v4.z, w.x );
+    const float v1        = mix( v4.x, v4.y, w.x );
+    return mix( v0, v1, w.y );
 }
 
 // Sample the baked static shadow map for a static sphere or spot light using normal-offset bias
-// and 2-tap rotated Vogel disk PCF (temporally accumulated by CmHybridTemporal + CmHybridBlur).
+// and 2-tap rotated Vogel disk bilinear PCF (temporally accumulated by CmHybridTemporal + CmHybridBlur).
 float hybridSampleBakedShadow( const Surface        surf,
                                const ShLightEncoded encoded,
                                const uint           slot,
@@ -188,12 +198,13 @@ float hybridSampleBakedShadow( const Surface        surf,
             return 1.0;
         }
         const vec3  dir      = d / dLen;
-        const float depthEps = max( 0.25, texelW * 0.35 );
+        const float depthEps = max( 0.25, texelW * 0.45 );
         const float lightRad = sp.radius * globalUniform.hybridLightSize;
         const float penumbraW =
-            max( texelW * 0.75, min( lightRad * 0.65, texelW * 3.0 ) );
+            max( texelW * 1.35, min( lightRad * 0.75, texelW * 3.5 ) );
         const float angularR = penumbraW / dLen;
         const mat3  basis    = getONB( dir );
+        const float cmpDist  = dLen - depthEps;
 
         float vis = 0.0;
         for( int i = 0; i < 2; i++ )
@@ -201,8 +212,7 @@ float hybridSampleBakedShadow( const Surface        surf,
             const float r   = sqrt( ( float( i ) + 0.5 ) * 0.5 ) * angularR;
             const float a   = float( i ) * 2.3999632 + angle0;
             const vec3  tap = normalize( dir + ( basis[ 0 ] * cos( a ) + basis[ 1 ] * sin( a ) ) * r );
-            const float sd  = hybridFetchShadowTile( slot, shadowOctEncode( tap ) );
-            vis += ( dLen - depthEps <= sd ) ? 1.0 : 0.0;
+            vis += hybridSampleShadowTilePCF( slot, shadowOctEncode( tap ), cmpDist );
         }
         return vis * 0.5;
     }
@@ -243,10 +253,11 @@ float hybridSampleBakedShadow( const Surface        surf,
             return 1.0;
         }
 
-        const float depthEps  = max( 0.25, texelW * 0.35 );
+        const float depthEps  = max( 0.25, texelW * 0.45 );
         const float lightRad  = sp.radius * globalUniform.hybridLightSize;
-        const float penumbraW = max( texelW * 0.75, min( lightRad * 0.65, texelW * 3.0 ) );
+        const float penumbraW = max( texelW * 1.35, min( lightRad * 0.75, texelW * 3.5 ) );
         const float uvR       = penumbraW / max( 2.0 * z * tanHalfFov, 1e-4 );
+        const float cmpDist   = dLen - depthEps;
 
         float vis = 0.0;
         for( int i = 0; i < 2; i++ )
@@ -254,8 +265,7 @@ float hybridSampleBakedShadow( const Surface        surf,
             const float r     = sqrt( ( float( i ) + 0.5 ) * 0.5 ) * uvR;
             const float a     = float( i ) * 2.3999632 + angle0;
             const vec2  tapUv = clamp( uv + vec2( cos( a ), sin( a ) ) * r, vec2( 0.0 ), vec2( 1.0 ) );
-            const float sd    = hybridFetchShadowTile( slot, tapUv );
-            vis += ( dLen - depthEps <= sd ) ? 1.0 : 0.0;
+            vis += hybridSampleShadowTilePCF( slot, tapUv, cmpDist );
         }
         return vis * 0.5;
     }
@@ -329,17 +339,49 @@ float hybridReachFade( const ShLightEncoded l, const vec3 p )
 {
     const uint  t     = l.lightType & LIGHT_TYPE_MASK;
     const float reach = l.data_2.w;
-    if( ( t != LIGHT_TYPE_SPHERE && t != LIGHT_TYPE_SPOT ) || !( reach > 0.0 ) )
+    float       fade  = 1.0;
+    if( ( t == LIGHT_TYPE_SPHERE || t == LIGHT_TYPE_SPOT ) && reach > 0.0 )
     {
-        return 1.0;
+        const vec3  v  = p - l.data_0.xyz;
+        const float x2 = dot( v, v ) / ( reach * reach );
+        if( x2 >= 1.0 )
+        {
+            return 0.0;
+        }
+        fade = ( 1.0 - x2 * x2 ) * ( 1.0 - x2 * x2 );
     }
-    const vec3  v  = p - l.data_0.xyz;
-    const float x2 = dot( v, v ) / ( reach * reach );
-    if( x2 >= 1.0 )
+
+    // Smoothly fade baked static lights to 0 across the 4..32 unit margin outside their
+    // baked tight lit-AABB so 16x16 tile culling never creates a discontinuity in out_diffuse / out_shadow.
+    const uint shadowSlot = l.lightType >> 16;
+    if( globalUniform.hybridBakedShadows != 0 && shadowSlot != 0u &&
+        ( t == LIGHT_TYPE_SPHERE || t == LIGHT_TYPE_SPOT ) )
     {
-        return 0.0;
+        const uint  b0 = ( shadowSlot - 1u ) * 2u;
+        const uvec4 lo = g_shadowLightBounds[ b0 ];
+        if( lo.w == 0u )
+        {
+            const uvec4 hi   = g_shadowLightBounds[ b0 + 1u ];
+            const vec3  lMin = vec3( shadowOrderedUintToFloat( lo.x ),
+                                     shadowOrderedUintToFloat( lo.y ),
+                                     shadowOrderedUintToFloat( lo.z ) ) - 4.0;
+            const vec3  lMax = vec3( shadowOrderedUintToFloat( hi.x ),
+                                     shadowOrderedUintToFloat( hi.y ),
+                                     shadowOrderedUintToFloat( hi.z ) ) + 4.0;
+            const vec3  outD = max( max( lMin - p, p - lMax ), vec3( 0.0 ) );
+            const float d2   = dot( outD, outD );
+            if( d2 > 0.0 )
+            {
+                const float bx2 = d2 * ( 1.0 / ( 28.0 * 28.0 ) );
+                if( bx2 >= 1.0 )
+                {
+                    return 0.0;
+                }
+                fade *= ( 1.0 - bx2 * bx2 ) * ( 1.0 - bx2 * bx2 );
+            }
+        }
     }
-    return ( 1.0 - x2 * x2 ) * ( 1.0 - x2 * x2 );
+    return fade;
 }
 
 // fill ("ambient") lights brighten, they don't glint

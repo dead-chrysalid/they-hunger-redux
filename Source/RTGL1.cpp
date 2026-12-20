@@ -295,6 +295,16 @@ RgResult rgUtilGetWeather( RgInstance instance, RgWeatherState* pState )
     return Call( instance, &RTGL1::VulkanDevice::GetWeather, pState );
 }
 
+RgBool32 rgUtilIsStaticMeshLoaded( RgInstance instance, const char* pMeshName )
+{
+    auto* dev = TryGetDevice( instance );
+    if( !dev )
+    {
+        return RG_FALSE;
+    }
+    return dev->IsStaticMeshLoaded( pMeshName ) ? RG_TRUE : RG_FALSE;
+}
+
 RgResult rgUtilBenchmarkBegin( RgInstance instance, const char* pLabel )
 {
     return Call( instance, &RTGL1::VulkanDevice::BenchmarkBegin, pLabel );

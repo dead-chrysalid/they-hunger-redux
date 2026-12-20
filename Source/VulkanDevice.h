@@ -153,6 +153,7 @@ public:
     bool EditorSubmitInput( const RgEditorInputEvent* event );
     void EditorGetStatus( RgEditorStatus* status ) const;
     void GetWeather( RgWeatherState* state ) const;
+    bool IsStaticMeshLoaded( const char* pMeshName ) const;
     void EditorRetrySave();
 
     void        BenchmarkBegin( const char* pLabel );

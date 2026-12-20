@@ -141,10 +141,10 @@ void main()
                     const uvec4 hi   = g_shadowLightBounds[ b0 + 1u ];
                     const vec3  lMin = vec3( shadowOrderedUintToFloat( lo.x ),
                                              shadowOrderedUintToFloat( lo.y ),
-                                             shadowOrderedUintToFloat( lo.z ) ) - 24.0;
+                                             shadowOrderedUintToFloat( lo.z ) ) - 32.0;
                     const vec3  lMax = vec3( shadowOrderedUintToFloat( hi.x ),
                                              shadowOrderedUintToFloat( hi.y ),
-                                             shadowOrderedUintToFloat( hi.z ) ) + 24.0;
+                                             shadowOrderedUintToFloat( hi.z ) ) + 32.0;
                     if( any( greaterThan( tileMin, lMax ) ) || any( lessThan( tileMax, lMin ) ) )
                     {
                         continue;
