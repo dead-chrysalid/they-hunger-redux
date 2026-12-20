@@ -51,6 +51,7 @@ static ShaderModuleDefinition G_SHADERS[] =
     { "RGenSharcUpdate",            "RtRaygenSharcUpdate.rgen.spv"          },
     { "RGenLightmapBake",           "RtRaygenLightmapBake.rgen.spv"         },
     { "RGenShadowBake",             "RtRaygenShadowBake.rgen.spv"           },
+    { "CHybridLightTiles",          "CmHybridLightTiles.comp.spv"           },
     { "CLightmapDenoise",           "CmLightmapDenoise.comp.spv"            },
     { "RMiss",                      "RtMiss.rmiss.spv"                      },
     { "RMissShadow",                "RtMissShadowCheck.rmiss.spv"           },

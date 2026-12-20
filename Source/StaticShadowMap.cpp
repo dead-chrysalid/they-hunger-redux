@@ -20,8 +20,11 @@
 
 #include "StaticShadowMap.h"
 
+#include "CmdLabel.h"
 #include "DebugPrint.h"
+#include "Framebuffers.h"
 #include "Generated/ShaderCommonC.h"
+#include "GlobalUniform.h"
 #include "LightManager.h"
 #include "Scene.h"
 #include "Utils.h"
@@ -42,6 +45,12 @@ uint32_t FloatBitsToUint( float v )
     return u;
 }
 
+uint32_t FloatToOrderedUint( float v )
+{
+    const uint32_t u = FloatBitsToUint( v );
+    return ( u & 0x80000000u ) != 0u ? ~u : ( u | 0x80000000u );
+}
+
 bool FloatNear( float a, float b, float eps = 1e-3f )
 {
     return std::abs( a - b ) <= eps;
@@ -50,7 +59,11 @@ bool FloatNear( float a, float b, float eps = 1e-3f )
 
 RTGL1::StaticShadowMap::StaticShadowMap( VkDevice                           _device,
                                          CommandBufferManager&              _cmdManager,
-                                         std::shared_ptr< MemoryAllocator > _allocator )
+                                         std::shared_ptr< MemoryAllocator > _allocator,
+                                         const ShaderManager&               _shaderManager,
+                                         const Framebuffers&                _framebuffers,
+                                         const GlobalUniform&               _uniform,
+                                         const LightManager&                _lightManager )
     : device( _device ), cmdManager( &_cmdManager ), allocator( std::move( _allocator ) )
 {
     VkResult r;
@@ -93,6 +106,18 @@ RTGL1::StaticShadowMap::StaticShadowMap( VkDevice                           _dev
                 .descriptorCount = 1,
                 .stageFlags      = stages,
             },
+            {
+                .binding         = BINDING_SHADOW_MAP_LIGHT_BOUNDS,
+                .descriptorType  = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                .descriptorCount = 1,
+                .stageFlags      = stages,
+            },
+            {
+                .binding         = BINDING_SHADOW_MAP_LIGHT_TILES,
+                .descriptorType  = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                .descriptorCount = 1,
+                .stageFlags      = stages,
+            },
         };
 
         VkDescriptorSetLayoutCreateInfo layoutInfo = {
@@ -107,7 +132,7 @@ RTGL1::StaticShadowMap::StaticShadowMap( VkDevice                           _dev
         VkDescriptorPoolSize poolSizes[] = {
             { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1 },
             { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1 },
-            { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1 },
+            { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 3 },
         };
         VkDescriptorPoolCreateInfo poolInfo = {
             .sType         = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
@@ -130,22 +155,108 @@ RTGL1::StaticShadowMap::StaticShadowMap( VkDevice                           _dev
         SET_DEBUG_NAME( device, descSet, VK_OBJECT_TYPE_DESCRIPTOR_SET, "StaticShadowMap Desc set" );
     }
 
+    {
+        VkDescriptorSetLayout setLayouts[] = {
+            _framebuffers.GetDescSetLayout(),
+            _uniform.GetDescSetLayout(),
+            _lightManager.GetDescSetLayout(),
+            descLayout,
+        };
+        VkPipelineLayoutCreateInfo info = {
+            .sType          = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
+            .setLayoutCount = uint32_t( std::size( setLayouts ) ),
+            .pSetLayouts    = setLayouts,
+        };
+        r = vkCreatePipelineLayout( device, &info, nullptr, &tileCullLayout );
+        VK_CHECKERROR( r );
+        SET_DEBUG_NAME( device, tileCullLayout, VK_OBJECT_TYPE_PIPELINE_LAYOUT, "Hybrid light tiles layout" );
+    }
+    CreatePipeline( &_shaderManager );
+
     bakeJobsBuffer = std::make_shared< AutoBuffer >( allocator );
     bakeJobsBuffer->Create( sizeof( ShShadowBakeJob ) * SHADOW_MAP_MAX_BAKE_PER_FRAME,
                             VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
                             "Static shadow bake jobs" );
 
-    // 1x1 placeholder so descriptor set is always valid
+    lightBoundsBuffer.Init( *allocator,
+                            sizeof( uint32_t ) * 8 * SHADOW_MAP_MAX_SLOTS,
+                            VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                            VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+                            "Static shadow light bounds" );
+
+    // placeholder tile buffer so descriptor set is always valid
+    lightTilesBuffer.Init( *allocator,
+                           sizeof( uint32_t ) * HYBRID_LIGHT_TILE_STRIDE,
+                           VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+                           VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+                           "Hybrid light tiles" );
+    tileCapacity = 1;
+
+    // 1x1 placeholder atlas so descriptor set is always valid
     CreateAtlas( 0, 0 );
 }
 
 RTGL1::StaticShadowMap::~StaticShadowMap()
 {
+    DestroyPipeline();
+    if( tileCullLayout )
+    {
+        vkDestroyPipelineLayout( device, tileCullLayout, nullptr );
+    }
     DestroyAtlas();
+    lightTilesBuffer.Destroy();
+    lightBoundsBuffer.Destroy();
     bakeJobsBuffer.reset();
     vkDestroyDescriptorPool( device, descPool, nullptr );
     vkDestroyDescriptorSetLayout( device, descLayout, nullptr );
     vkDestroySampler( device, sampler, nullptr );
+}
+
+void RTGL1::StaticShadowMap::OnShaderReload( const ShaderManager* shaderManager )
+{
+    DestroyPipeline();
+    CreatePipeline( shaderManager );
+}
+
+void RTGL1::StaticShadowMap::CreatePipeline( const ShaderManager* shaderManager )
+{
+    VkComputePipelineCreateInfo info = {
+        .sType  = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
+        .stage  = shaderManager->GetStageInfo( "CHybridLightTiles" ),
+        .layout = tileCullLayout,
+    };
+    VkResult r = vkCreateComputePipelines( device, VK_NULL_HANDLE, 1, &info, nullptr, &tileCullPipeline );
+    VK_CHECKERROR( r );
+    SET_DEBUG_NAME( device, tileCullPipeline, VK_OBJECT_TYPE_PIPELINE, "Hybrid light tiles" );
+}
+
+void RTGL1::StaticShadowMap::DestroyPipeline()
+{
+    if( tileCullPipeline )
+    {
+        vkDestroyPipeline( device, tileCullPipeline, nullptr );
+        tileCullPipeline = VK_NULL_HANDLE;
+    }
+}
+
+void RTGL1::StaticShadowMap::EnsureTileBuffer( uint32_t renderWidth, uint32_t renderHeight )
+{
+    tilesW = ( renderWidth + HYBRID_LIGHT_TILE_SIZE - 1 ) / HYBRID_LIGHT_TILE_SIZE;
+    tilesH = ( renderHeight + HYBRID_LIGHT_TILE_SIZE - 1 ) / HYBRID_LIGHT_TILE_SIZE;
+    const uint32_t needed = std::max( 1u, tilesW * tilesH );
+    if( needed <= tileCapacity )
+    {
+        return;
+    }
+    cmdManager->WaitDeviceIdle();
+    lightTilesBuffer.Destroy();
+    lightTilesBuffer.Init( *allocator,
+                           VkDeviceSize( needed ) * HYBRID_LIGHT_TILE_STRIDE * sizeof( uint32_t ),
+                           VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+                           VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+                           "Hybrid light tiles" );
+    tileCapacity = needed;
+    UpdateDescriptors();
 }
 
 void RTGL1::StaticShadowMap::CreateAtlas( uint32_t cols, uint32_t rows )
@@ -246,10 +357,10 @@ void RTGL1::StaticShadowMap::UpdateDescriptors()
         { .sampler = sampler, .imageView = atlas.view, .imageLayout = VK_IMAGE_LAYOUT_GENERAL },
         { .sampler = VK_NULL_HANDLE, .imageView = atlas.view, .imageLayout = VK_IMAGE_LAYOUT_GENERAL },
     };
-    VkDescriptorBufferInfo buf = {
-        .buffer = bakeJobsBuffer->GetDeviceLocal(),
-        .offset = 0,
-        .range  = VK_WHOLE_SIZE,
+    VkDescriptorBufferInfo bufs[] = {
+        { .buffer = bakeJobsBuffer->GetDeviceLocal(), .offset = 0, .range = VK_WHOLE_SIZE },
+        { .buffer = lightBoundsBuffer.GetBuffer(), .offset = 0, .range = VK_WHOLE_SIZE },
+        { .buffer = lightTilesBuffer.GetBuffer(), .offset = 0, .range = VK_WHOLE_SIZE },
     };
 
     VkWriteDescriptorSet wrts[] = {
@@ -275,7 +386,23 @@ void RTGL1::StaticShadowMap::UpdateDescriptors()
             .dstBinding      = BINDING_SHADOW_MAP_BAKE_JOBS,
             .descriptorCount = 1,
             .descriptorType  = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-            .pBufferInfo     = &buf,
+            .pBufferInfo     = &bufs[ 0 ],
+        },
+        {
+            .sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+            .dstSet          = descSet,
+            .dstBinding      = BINDING_SHADOW_MAP_LIGHT_BOUNDS,
+            .descriptorCount = 1,
+            .descriptorType  = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+            .pBufferInfo     = &bufs[ 1 ],
+        },
+        {
+            .sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+            .dstSet          = descSet,
+            .dstBinding      = BINDING_SHADOW_MAP_LIGHT_TILES,
+            .descriptorCount = 1,
+            .descriptorType  = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+            .pBufferInfo     = &bufs[ 2 ],
         },
     };
     vkUpdateDescriptorSets( device, uint32_t( std::size( wrts ) ), wrts, 0, nullptr );
@@ -294,9 +421,22 @@ uint32_t RTGL1::StaticShadowMap::PrepareForFrame( VkCommandBuffer  cmd,
                                                   const Scene&     scene,
                                                   LightManager&    lightManager,
                                                   std::string_view currentMapName,
-                                                  bool             enabled )
+                                                  uint32_t         renderWidth,
+                                                  uint32_t         renderHeight,
+                                                  bool             hybridEnabled,
+                                                  bool             bakedShadowsEnabled )
 {
-    if( !enabled )
+    if( hybridEnabled && renderWidth > 0 && renderHeight > 0 )
+    {
+        EnsureTileBuffer( renderWidth, renderHeight );
+    }
+    else
+    {
+        tilesW = 0;
+        tilesH = 0;
+    }
+
+    if( !hybridEnabled || !bakedShadowsEnabled )
     {
         return 0;
     }
@@ -448,12 +588,25 @@ uint32_t RTGL1::StaticShadowMap::PrepareForFrame( VkCommandBuffer  cmd,
         j.dirTanFov[ 1 ]   = s.dir[ 1 ];
         j.dirTanFov[ 2 ]   = s.dir[ 2 ];
         j.dirTanFov[ 3 ]   = s.tanHalfFov;
-        j.meta[ 0 ]        = s.lightType;
+        j.meta[ 0 ]        = s.lightType | ( i << 16 );
         j.meta[ 1 ]        = tileX;
         j.meta[ 2 ]        = tileY;
         j.meta[ 3 ]        = FloatBitsToUint( SHADOW_MAX_DIST );
 
-        // Will be baked right before TraceDirectllumination in this frame
+        // Reset this slot's tight lit-AABB to [pos - radius, pos + radius], unbounded = 0
+        const uint32_t initBounds[ 8 ] = {
+            FloatToOrderedUint( s.pos[ 0 ] - s.radius ),
+            FloatToOrderedUint( s.pos[ 1 ] - s.radius ),
+            FloatToOrderedUint( s.pos[ 2 ] - s.radius ),
+            0u,
+            FloatToOrderedUint( s.pos[ 0 ] + s.radius ),
+            FloatToOrderedUint( s.pos[ 1 ] + s.radius ),
+            FloatToOrderedUint( s.pos[ 2 ] + s.radius ),
+            0u,
+        };
+        vkCmdUpdateBuffer( cmd, lightBoundsBuffer.GetBuffer(), VkDeviceSize( i ) * sizeof( initBounds ), sizeof( initBounds ), initBounds );
+
+        // Will be baked right before BuildLightTiles + TraceDirectllumination in this frame
         s.baked = true;
     }
 
@@ -463,11 +616,11 @@ uint32_t RTGL1::StaticShadowMap::PrepareForFrame( VkCommandBuffer  cmd,
         VkMemoryBarrier mb = {
             .sType         = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
             .srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT,
-            .dstAccessMask = VK_ACCESS_SHADER_READ_BIT,
+            .dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT,
         };
         vkCmdPipelineBarrier( cmd,
                               VK_PIPELINE_STAGE_TRANSFER_BIT,
-                              VK_PIPELINE_STAGE_RAY_TRACING_SHADER_BIT_KHR,
+                              VK_PIPELINE_STAGE_RAY_TRACING_SHADER_BIT_KHR | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                               0,
                               1,
                               &mb,
@@ -490,12 +643,14 @@ uint32_t RTGL1::StaticShadowMap::PrepareForFrame( VkCommandBuffer  cmd,
     return jobCount;
 }
 
-void RTGL1::StaticShadowMap::FillUniform( ShGlobalUniform& gu, bool enabled ) const
+void RTGL1::StaticShadowMap::FillUniform( ShGlobalUniform& gu, bool bakedShadowsEnabled ) const
 {
-    gu.hybridBakedShadows = ( enabled && atlasCols > 0 ) ? 1 : 0;
+    gu.hybridBakedShadows = ( bakedShadowsEnabled && atlasCols > 0 ) ? 1 : 0;
     gu.shadowAtlasCols    = atlasCols;
     gu.shadowAtlasWidth   = atlasWidth;
     gu.shadowAtlasHeight  = atlasHeight;
+    gu.hybridLightTilesW  = tilesW;
+    gu.hybridLightTilesH  = tilesH;
 }
 
 void RTGL1::StaticShadowMap::BarrierAfterBake( VkCommandBuffer cmd ) const
@@ -507,6 +662,54 @@ void RTGL1::StaticShadowMap::BarrierAfterBake( VkCommandBuffer cmd ) const
     };
     vkCmdPipelineBarrier( cmd,
                           VK_PIPELINE_STAGE_RAY_TRACING_SHADER_BIT_KHR,
+                          VK_PIPELINE_STAGE_RAY_TRACING_SHADER_BIT_KHR | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                          0,
+                          1,
+                          &mb,
+                          0,
+                          nullptr,
+                          0,
+                          nullptr );
+}
+
+void RTGL1::StaticShadowMap::BuildLightTiles( VkCommandBuffer      cmd,
+                                              uint32_t             frameIndex,
+                                              Framebuffers&        framebuffers,
+                                              const GlobalUniform& uniform,
+                                              const LightManager&  lightManager ) const
+{
+    if( tilesW == 0 || tilesH == 0 )
+    {
+        return;
+    }
+
+    CmdLabel label( cmd, "Hybrid light tiles" );
+
+    using FI = FramebufferImageIndex;
+    FI fs[]  = {
+        FI::FB_IMAGE_INDEX_SURFACE_POSITION,
+        FI::FB_IMAGE_INDEX_IS_SKY,
+    };
+    framebuffers.BarrierMultiple( cmd, frameIndex, fs );
+
+    VkDescriptorSet sets[] = {
+        framebuffers.GetDescSet( frameIndex ),
+        uniform.GetDescSet( frameIndex ),
+        lightManager.GetDescSet( frameIndex ),
+        descSet,
+    };
+    vkCmdBindPipeline( cmd, VK_PIPELINE_BIND_POINT_COMPUTE, tileCullPipeline );
+    vkCmdBindDescriptorSets(
+        cmd, VK_PIPELINE_BIND_POINT_COMPUTE, tileCullLayout, 0, uint32_t( std::size( sets ) ), sets, 0, nullptr );
+    vkCmdDispatch( cmd, tilesW, tilesH, 1 );
+
+    VkMemoryBarrier mb = {
+        .sType         = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
+        .srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT,
+        .dstAccessMask = VK_ACCESS_SHADER_READ_BIT,
+    };
+    vkCmdPipelineBarrier( cmd,
+                          VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                           VK_PIPELINE_STAGE_RAY_TRACING_SHADER_BIT_KHR,
                           0,
                           1,

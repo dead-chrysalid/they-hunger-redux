@@ -299,10 +299,14 @@ CONST = {
     "BINDING_SHADOW_MAP_ATLAS"                  : 0,
     "BINDING_SHADOW_MAP_ATLAS_STORAGE"          : 1,
     "BINDING_SHADOW_MAP_BAKE_JOBS"              : 2,
+    "BINDING_SHADOW_MAP_LIGHT_BOUNDS"           : 3,
+    "BINDING_SHADOW_MAP_LIGHT_TILES"            : 4,
 
     "SHADOW_MAP_TILE_SIZE"                      : 512,
     "SHADOW_MAP_MAX_SLOTS"                      : 256,
     "SHADOW_MAP_MAX_BAKE_PER_FRAME"             : 16,
+    "HYBRID_LIGHT_TILE_SIZE"                    : 16,
+    "HYBRID_LIGHT_TILE_STRIDE"                  : 64,
     
     "INSTANCE_CUSTOM_INDEX_FLAG_DYNAMIC"                : BIT( 0 ),
     "INSTANCE_CUSTOM_INDEX_FLAG_FIRST_PERSON"           : BIT( 1 ),
@@ -826,6 +830,11 @@ GLOBAL_UNIFORM_STRUCT = [
     (TYPE_UINT32,     1,      "shadowAtlasCols",                   1),
     (TYPE_UINT32,     1,      "shadowAtlasWidth",                  1),
     (TYPE_UINT32,     1,      "shadowAtlasHeight",                 1),
+    # 16x16 screen-space tiled light list dimensions (0 when disabled)
+    (TYPE_UINT32,     1,      "hybridLightTilesW",                 1),
+    (TYPE_UINT32,     1,      "hybridLightTilesH",                 1),
+    (TYPE_UINT32,     1,      "_shadowTilePad0",                   1),
+    (TYPE_UINT32,     1,      "_shadowTilePad1",                   1),
 
     # rain: where it stops (a roof or the ground) in a 64x64 window of 32-unit cells around the
     # camera, int16 heights two to a uint (EfRain.comp); fog wind direction for the storm

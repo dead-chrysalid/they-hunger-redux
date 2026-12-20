@@ -1066,6 +1066,7 @@ void RTGL1::VulkanDevice::Render( VkCommandBuffer cmd, const RgDrawFrameInfo& dr
                 pathTracer->TraceShadowBake( params, SHADOW_MAP_TILE_SIZE, shadowBakeJobCount );
                 staticShadowMap->BarrierAfterBake( cmd );
             }
+            staticShadowMap->BuildLightTiles( cmd, frameIndex, *framebuffers, *uniform, *lightManager );
             // noise-free direct + cheap indirect, no reservoirs, no denoiser
             pathTracer->TraceDirectllumination( params );
             benchmark->WriteMark( cmd, frameIndex, Benchmark::MARK_DIRECT_END );
@@ -1706,7 +1707,10 @@ void RTGL1::VulkanDevice::DrawFrame( const RgDrawFrameInfo* pOriginalInfo )
                 *scene,
                 *lightManager,
                 sceneImportExport->GetImportMapName(),
-                !!illum.hybridEnable && !!illum.hybridBakedShadows );
+                renderResolution.Width(),
+                renderResolution.Height(),
+                !!illum.hybridEnable,
+                !!illum.hybridBakedShadows );
             // a storm: harder, faster, gustier wind (the sky preset's stormWind)
             const float storm = weather.wind;
             // slow surges so the storm comes in waves rather than as a steady blow

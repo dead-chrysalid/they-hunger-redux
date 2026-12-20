@@ -371,7 +371,21 @@ void hybridDirect( const ivec2   regularPix,
     // unshadowed (foliage hides where its light comes from)
     const bool foliageSurf =
         ( surf.instCustomIndex & ( INSTANCE_CUSTOM_INDEX_FLAG_GRASS | INSTANCE_CUSTOM_INDEX_FLAG_CANOPY ) ) != 0;
-    const uint total = globalUniform.lightCount + 1;
+
+    bool useTiles = false;
+    uint tileBase = 0u;
+    uint total    = globalUniform.lightCount + 1u;
+    if( globalUniform.hybridLightTilesW > 0u )
+    {
+        const uvec2 tile     = uvec2( regularPix ) / HYBRID_LIGHT_TILE_SIZE;
+        tileBase             = ( tile.y * globalUniform.hybridLightTilesW + tile.x ) * HYBRID_LIGHT_TILE_STRIDE;
+        const uint tileCount = g_hybridLightTiles[ tileBase ];
+        if( tileCount != 0xFFFFFFFFu )
+        {
+            useTiles = true;
+            total    = tileCount + 1u;
+        }
+    }
 
     // Fast path for non-traced pixels (75% of screen with quarter-rate rays): only unshadowed
     // diffuse + specular are needed; no top-K sorting, eviction, re-shading, or shadow lookups.
@@ -384,7 +398,9 @@ void hybridDirect( const ivec2   regularPix,
             {
                 continue;
             }
-            const uint idx = hybridLightArrayIndex( i );
+            const uint idx = ( i == 0u )
+                                 ? LIGHT_ARRAY_DIRECTIONAL_LIGHT_OFFSET
+                                 : ( useTiles ? g_hybridLightTiles[ tileBase + i ] : hybridLightArrayIndex( i ) );
             if( idx == globalUniform.lightIndexIgnoreFPVShadows &&
                 ( surf.instCustomIndex & INSTANCE_CUSTOM_INDEX_FLAG_FIRST_PERSON ) != 0 )
             {
@@ -485,7 +501,9 @@ void hybridDirect( const ivec2   regularPix,
         {
             continue;
         }
-        const uint idx = hybridLightArrayIndex( i );
+        const uint idx = ( i == 0u )
+                             ? LIGHT_ARRAY_DIRECTIONAL_LIGHT_OFFSET
+                             : ( useTiles ? g_hybridLightTiles[ tileBase + i ] : hybridLightArrayIndex( i ) );
 
         // the flashlight sits in front of the viewmodel: lighting it (and the bloom of that)
         // only blinds the player
@@ -783,15 +801,18 @@ void hybridMain( const ivec2 pix, const Surface surf )
     // the shadow term, blurred in CmHybridComposite (regular pixel space)
     imageStore( framebufNrdDiffIn, regularPix, vec4( shadow, 1.0 ) );
 
-    // the primary / reflection pass left the lightmap here (zero if none)
-    const vec3 lightmap = decodeE5B9G9R9( imageLoad( framebufUnfilteredIndir, pix ).r );
     const vec3 ambient =
         vec3( globalUniform.hybridAmbientR, globalUniform.hybridAmbientG, globalUniform.hybridAmbientB );
 
     vec3 indirect = ambient;
-    if( globalUniform.hybridIndirectSource == HYBRID_INDIRECT_LIGHTMAP && any( greaterThan( lightmap, vec3( 0.0 ) ) ) )
+    if( globalUniform.hybridIndirectSource == HYBRID_INDIRECT_LIGHTMAP )
     {
-        indirect = lightmap * globalUniform.hybridLightmapScale;
+        // the primary / reflection pass left the GoldSrc lightmap here (zero if none)
+        const vec3 lightmap = decodeE5B9G9R9( imageLoad( framebufUnfilteredIndir, pix ).r );
+        if( any( greaterThan( lightmap, vec3( 0.0 ) ) ) )
+        {
+            indirect = lightmap * globalUniform.hybridLightmapScale;
+        }
     }
 
     // as the path traced AO: darkens direct and indirect diffuse;

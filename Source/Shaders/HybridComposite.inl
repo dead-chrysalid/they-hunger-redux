@@ -69,9 +69,14 @@ void hybridBlur( const ivec2 pix, const ivec2 axis, out vec3 out_shadow, out flo
         const float depth  = texelFetch( framebufDepthWorld_Sampler, chP, 0 ).r;
         const vec3  normal = texelFetchNormal( chP );
 
-        const float ws = exp( -float( i * i ) / ( 2.0 * 2.0 * 2.0 ) );
+        const float wsLut[ 4 ] = { 1.0, 0.8824969, 0.6065307, 0.3246525 };
+        const float ws = wsLut[ abs( i ) ];
         const float wd = exp( -abs( depth - depth0 ) / max( 0.02 * depth0, 0.01 ) );
-        const float wn = pow( max( dot( normal, normal0 ), 0.0 ), 16.0 );
+        const float nd = max( dot( normal, normal0 ), 0.0 );
+        const float n2 = nd * nd;
+        const float n4 = n2 * n2;
+        const float n8 = n4 * n4;
+        const float wn = n8 * n8;
         const float w  = ws * wd * wn;
 
 #ifdef HYBRID_BLUR_HORIZONTAL

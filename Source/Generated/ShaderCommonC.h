@@ -71,9 +71,13 @@ namespace RTGL1
 #define BINDING_SHADOW_MAP_ATLAS (0)
 #define BINDING_SHADOW_MAP_ATLAS_STORAGE (1)
 #define BINDING_SHADOW_MAP_BAKE_JOBS (2)
+#define BINDING_SHADOW_MAP_LIGHT_BOUNDS (3)
+#define BINDING_SHADOW_MAP_LIGHT_TILES (4)
 #define SHADOW_MAP_TILE_SIZE (512)
 #define SHADOW_MAP_MAX_SLOTS (256)
 #define SHADOW_MAP_MAX_BAKE_PER_FRAME (16)
+#define HYBRID_LIGHT_TILE_SIZE (16)
+#define HYBRID_LIGHT_TILE_STRIDE (64)
 #define INSTANCE_CUSTOM_INDEX_FLAG_DYNAMIC (1 << 0)
 #define INSTANCE_CUSTOM_INDEX_FLAG_FIRST_PERSON (1 << 1)
 #define INSTANCE_CUSTOM_INDEX_FLAG_FIRST_PERSON_VIEWER (1 << 2)
@@ -458,6 +462,10 @@ struct ShGlobalUniform
     uint32_t shadowAtlasCols;
     uint32_t shadowAtlasWidth;
     uint32_t shadowAtlasHeight;
+    uint32_t hybridLightTilesW;
+    uint32_t hybridLightTilesH;
+    uint32_t _shadowTilePad0;
+    uint32_t _shadowTilePad1;
     float rainGridOriginX;
     float rainGridOriginY;
     float rainGridCell;

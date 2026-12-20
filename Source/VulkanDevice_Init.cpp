@@ -355,7 +355,6 @@ RTGL1::VulkanDevice::VulkanDevice( const RgInstanceCreateInfo* info )
         *framebuffers );
 
     lightmap = std::make_shared< Lightmap >( device, *cmdManager, *memAllocator, *shaderManager );
-    staticShadowMap = std::make_shared< StaticShadowMap >( device, *cmdManager, memAllocator );
 
     rasterizer = std::make_shared< Rasterizer >( 
         device,
@@ -386,6 +385,9 @@ RTGL1::VulkanDevice::VulkanDevice( const RgInstanceCreateInfo* info )
     lightManager = std::make_shared< LightManager >( 
         device, 
         memAllocator );
+
+    staticShadowMap = std::make_shared< StaticShadowMap >(
+        device, *cmdManager, memAllocator, *shaderManager, *framebuffers, *uniform, *lightManager );
 
     lightGrid = std::make_shared< LightGrid >(
         device,
@@ -520,6 +522,7 @@ RTGL1::VulkanDevice::VulkanDevice( const RgInstanceCreateInfo* info )
     shaderManager->Subscribe( rasterizer );
     shaderManager->Subscribe( volumetric );
     shaderManager->Subscribe( lightmap );
+    shaderManager->Subscribe( staticShadowMap );
     shaderManager->Subscribe( decalManager );
     shaderManager->Subscribe( rtPipeline );
     shaderManager->Subscribe( lightGrid );

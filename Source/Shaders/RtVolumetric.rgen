@@ -33,6 +33,7 @@
 #define DESC_SET_CUBEMAPS       7
 #define DESC_SET_RENDER_CUBEMAP 8
 #define DESC_SET_VOLUMETRIC     11
+#define DESC_SET_SHADOW_MAP     13
 #define LIGHT_SAMPLE_METHOD     ( LIGHT_SAMPLE_METHOD_VOLUME )
 // flashes and the flashlight light surfaces only
 #define LIGHT_SKIP_NO_SCATTERING
@@ -119,8 +120,58 @@ vec3 volumeOutdoorLight( const float open )
     return open * ( skyGlow + globalUniform.skyProc[ 19 ].rgb * flash * 0.02 );
 }
 
+// Fast 1-tap lookup into baked static shadow map for volumetric froxels
+bool volumeBakedStaticVisible( const vec3 pos, const ShLightEncoded encoded, const uint slot )
+{
+    const uint  cols  = globalUniform.shadowAtlasCols;
+    const ivec2 base  = ivec2( ( slot % cols ) * SHADOW_MAP_TILE_SIZE, ( slot / cols ) * SHADOW_MAP_TILE_SIZE );
+    const uint  ltype = encoded.lightType & LIGHT_TYPE_MASK;
+
+    if( ltype == LIGHT_TYPE_SPHERE )
+    {
+        const SphereLight sp  = decodeAsSphereLight( encoded );
+        const vec3        d   = pos - sp.center;
+        const float       len = length( d );
+        if( len <= sp.radius + 0.05 )
+        {
+            return true;
+        }
+        const vec2  uv    = shadowOctEncode( d / len );
+        const ivec2 local = clamp( ivec2( uv * float( SHADOW_MAP_TILE_SIZE ) ),
+                                   ivec2( 0 ),
+                                   ivec2( SHADOW_MAP_TILE_SIZE - 1 ) );
+        const float sd    = texelFetch( g_shadowAtlas_Sampler, base + local, 0 ).r;
+        return len <= sd + 1.0;
+    }
+    if( ltype == LIGHT_TYPE_SPOT )
+    {
+        const SpotLight sp  = decodeAsSpotLight( encoded );
+        const vec3      d   = pos - sp.center;
+        const float     len = length( d );
+        const float     z   = dot( d, sp.direction );
+        if( z <= 0.05 )
+        {
+            return true;
+        }
+        const float tanHalfFov =
+            sqrt( max( 1.0 - sp.cosAngleOuter * sp.cosAngleOuter, 1e-6 ) ) / max( sp.cosAngleOuter, 1e-4 );
+        const mat3 basis = getONB( sp.direction );
+        const vec2 uv    = vec2( dot( d, basis[ 0 ] ), dot( d, basis[ 1 ] ) ) / ( z * tanHalfFov ) * 0.5 + 0.5;
+        if( any( lessThan( uv, vec2( 0.0 ) ) ) || any( greaterThan( uv, vec2( 1.0 ) ) ) )
+        {
+            return true;
+        }
+        const ivec2 local = clamp( ivec2( uv * float( SHADOW_MAP_TILE_SIZE ) ),
+                                   ivec2( 0 ),
+                                   ivec2( SHADOW_MAP_TILE_SIZE - 1 ) );
+        const float sd    = texelFetch( g_shadowAtlas_Sampler, base + local, 0 ).r;
+        return len <= sd + 1.0;
+    }
+    return true;
+}
+
 // In-scattered light at a point from all lights: RIS over the light grid with the phase
-// function as the target, one shadow ray per sample.
+// function as the target, one shadow ray (or baked shadow map lookup) per sample.
 vec3 volumeInscatterAllLights( const vec3 pos, const vec3 toviewer, uint seed, int sampleCount )
 {
     if( globalUniform.lightCount + globalUniform.directionalLightExists == 0 )
@@ -168,7 +219,15 @@ vec3 volumeInscatterAllLights( const vec3 pos, const vec3 toviewer, uint seed, i
             continue;
         }
 
-        if( !traceShadowRay( 0, pos, light.position, true ) )
+        const uint shadowSlot = lightSources[ r.selected ].lightType >> 16;
+        if( globalUniform.hybridBakedShadows != 0 && shadowSlot != 0u )
+        {
+            if( volumeBakedStaticVisible( pos, lightSources[ r.selected ], shadowSlot - 1u ) )
+            {
+                sum += li;
+            }
+        }
+        else if( !traceShadowRay( 0, pos, light.position, true ) )
         {
             sum += li;
         }
@@ -247,6 +306,38 @@ void main()
 
     if( lightSamples > 0 )
     {
+        // Early depth cull: skip froxels deeply buried behind solid geometry (never marched)
+        if( cell.z > 2 )
+        {
+            const vec2  cellMin = vec2( cell.xy ) / vec2( VOLUMETRIC_SIZE_X, VOLUMETRIC_SIZE_Y );
+            const vec2  cellMax = vec2( cell.xy + 1 ) / vec2( VOLUMETRIC_SIZE_X, VOLUMETRIC_SIZE_Y );
+            const vec2  res     = vec2( globalUniform.renderWidth, globalUniform.renderHeight );
+            const ivec2 maxPix  = ivec2( globalUniform.renderWidth - 1u, globalUniform.renderHeight - 1u );
+            const vec2  taps[ 5 ] = {
+                0.5 * ( cellMin + cellMax ),
+                vec2( cellMin.x, cellMin.y ),
+                vec2( cellMax.x, cellMin.y ),
+                vec2( cellMin.x, cellMax.y ),
+                vec2( cellMax.x, cellMax.y ),
+            };
+            float maxDepth = 0.0;
+            for( int k = 0; k < 5; k++ )
+            {
+                const ivec2 rp = clamp( ivec2( taps[ k ] * res ), ivec2( 0 ), maxPix );
+                const ivec2 cp = getCheckerboardPix( rp );
+                maxDepth       = max( maxDepth, texelFetch( framebufDepthWorld_Sampler, cp, 0 ).r );
+            }
+            const float nearZ = max( float( cell.z ) - 1.5, 0.0 ) / float( VOLUMETRIC_SIZE_Z );
+            const float nearDist =
+                mix( globalUniform.volumeCameraNear, globalUniform.volumeCameraFar, pow( nearZ, VOLUMETRIC_DISTANCE_POW ) );
+            if( nearDist > maxDepth + 48.0 )
+            {
+                imageStore( g_illuminationVolume, cell, vec4( 0.0 ) );
+                imageStore( g_volumetric, cell, vec4( 0.0 ) );
+                return;
+            }
+        }
+
         // jittered inside the froxel, accumulated over frames with reprojection
         uint seed = getRandomSeed( ivec2( cell.x + 61 * cell.z, cell.y + 19 * cell.z ),
                                    globalUniform.frameId );

@@ -47,7 +47,8 @@ void main()
 
     const ShShadowBakeJob job = g_shadowBakeJobs[ jobIdx ];
 
-    const uint  lightType = job.meta.x;
+    const uint  lightType = job.meta.x & 0xFFFFu;
+    const uint  slot      = job.meta.x >> 16;
     const ivec2 dstPix    = ivec2( job.meta.y + tx, job.meta.z + ty );
     const float maxDist   = uintBitsToFloat( job.meta.w );
 
@@ -66,17 +67,18 @@ void main()
     }
     else if( lightType == LIGHT_TYPE_SPOT )
     {
-        const vec2 ndc        = uv * 2.0 - 1.0;
-        const vec3 spotDir    = job.dirTanFov.xyz;
+        const vec2  ndc        = uv * 2.0 - 1.0;
+        const vec3  spotDir    = job.dirTanFov.xyz;
         const float tanHalfFov = job.dirTanFov.w;
-        const mat3 basis      = getONB( spotDir );
-        dir                   = normalize( spotDir + ( basis[ 0 ] * ndc.x + basis[ 1 ] * ndc.y ) * tanHalfFov );
-        tMin                  = 0.05;
+        const mat3  basis      = getONB( spotDir );
+        dir                    = normalize( spotDir + ( basis[ 0 ] * ndc.x + basis[ 1 ] * ndc.y ) * tanHalfFov );
+        tMin                   = 0.05;
     }
 
-    // Use rayFlags = 0 (two-sided): shadow map rays travel light -> surface (opposite of
-    // surface -> light shadow rays), so face culling would pass straight through single-sided
-    // BSP walls/floors facing away from the light and cause light leaks.
+    // Use rayFlags = 0 (two-sided): in RTGL1's CW winding, visible surfaces facing the light
+    // are Vulkan back-faces while single-sided walls facing away from the light are front-faces.
+    // Two-sided tracing stops on room walls (keeping tight lit-AABBs exact) AND blocks
+    // single-sided walls facing away from the light (preventing cross-wall light leaks).
     g_payload.instIdAndIndex = UINT32_MAX;
     traceRayEXT( topLevelAS,
                  0,
@@ -89,6 +91,9 @@ void main()
                  dir,
                  maxDist,
                  PAYLOAD_INDEX_DEFAULT );
+
+    const uint b0 = slot * 2u;
+    const uint b1 = b0 + 1u;
 
     float hitDist = 1e6;
     if( doesPayloadContainHitInfo( g_payload ) )
@@ -103,6 +108,24 @@ void main()
                                     g_payload.baryCoords.y );
         const vec3 hitPos   = tr.positions[ 0 ] * b.x + tr.positions[ 1 ] * b.y + tr.positions[ 2 ] * b.z;
         hitDist             = length( hitPos - origin );
+
+        // Expand tight world-space lit AABB (compare-before-atomic avoids contention)
+        const uint ox = shadowFloatToOrderedUint( hitPos.x );
+        const uint oy = shadowFloatToOrderedUint( hitPos.y );
+        const uint oz = shadowFloatToOrderedUint( hitPos.z );
+        if( ox < g_shadowLightBounds[ b0 ].x ) atomicMin( g_shadowLightBounds[ b0 ].x, ox );
+        if( oy < g_shadowLightBounds[ b0 ].y ) atomicMin( g_shadowLightBounds[ b0 ].y, oy );
+        if( oz < g_shadowLightBounds[ b0 ].z ) atomicMin( g_shadowLightBounds[ b0 ].z, oz );
+        if( ox > g_shadowLightBounds[ b1 ].x ) atomicMax( g_shadowLightBounds[ b1 ].x, ox );
+        if( oy > g_shadowLightBounds[ b1 ].y ) atomicMax( g_shadowLightBounds[ b1 ].y, oy );
+        if( oz > g_shadowLightBounds[ b1 ].z ) atomicMax( g_shadowLightBounds[ b1 ].z, oz );
+    }
+    else
+    {
+        if( g_shadowLightBounds[ b0 ].w == 0u )
+        {
+            g_shadowLightBounds[ b0 ].w = 1u;
+        }
     }
 
     imageStore( g_shadowAtlasStorage, dstPix, vec4( hitDist, 0.0, 0.0, 0.0 ) );

@@ -408,19 +408,25 @@ void main()
 
 
 
+    // Early-out before reading the other 8 G-buffer textures on opaque pixels
+    const uvec3 primaryToReflRefrBuf = texelFetch( framebufPrimaryToReflRefr_Sampler, pix, 0 ).rgb;
+    const vec2  mr0                  = texelFetch( framebufMetallicRoughness_Sampler, pix, 0 ).rg;
+    if( !( isPortalFromFlags( primaryToReflRefrBuf.r ) && primaryToReflRefrBuf.b != PORTAL_INDEX_NONE ) &&
+        !isRefractFromFlags( primaryToReflRefrBuf.r, mr0.g ) &&
+        !isReflectFromFlags( primaryToReflRefrBuf.r, mr0.g ) )
+    {
+        return;
+    }
+
     // restore state from primary shader
-    const uvec3 primaryToReflRefrBuf        = texelFetch(framebufPrimaryToReflRefr_Sampler, pix, 0).rgb;
     ShHitInfo h;
     h.albedo                                = texelFetch(framebufAlbedo_Sampler, getRegularPixFromCheckerboardPix(pix), 0).rgb;
     h.hitPosition                           = texelFetch(framebufSurfacePosition_Sampler, pix, 0).xyz;
     h.geometryInstanceFlags                 = primaryToReflRefrBuf.r;
     h.portalIndex                           = primaryToReflRefrBuf.b;
     h.normal                                = texelFetchNormal(pix);
-    {
-        vec2 mr                             = texelFetch( framebufMetallicRoughness_Sampler, pix, 0 ).rg;
-        h.metallic                          = mr.r;
-        h.roughness                         = mr.g;
-    }
+    h.metallic                              = mr0.r;
+    h.roughness                             = mr0.g;
     const vec3  motionBuf                   = texelFetch(framebufMotion_Sampler, pix, 0).rgb;
     vec2        motionCurToPrev             = motionBuf.rg;
     float       motionDepthLinearCurToPrev  = motionBuf.b;

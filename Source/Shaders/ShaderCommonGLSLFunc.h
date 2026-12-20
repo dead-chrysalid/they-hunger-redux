@@ -261,6 +261,32 @@ readonly buffer ShadowBakeJobs_BT
     ShShadowBakeJob g_shadowBakeJobs[];
 };
 
+// 2 uvec4 per static shadow slot: [0] = (orderedMinXYZ, unboundedFlag), [1] = (orderedMaxXYZ, 0)
+layout(set = DESC_SET_SHADOW_MAP, binding = BINDING_SHADOW_MAP_LIGHT_BOUNDS, std430)
+buffer ShadowLightBounds_BT
+{
+    uvec4 g_shadowLightBounds[];
+};
+
+// 16x16 screen-space tiled light lists: HYBRID_LIGHT_TILE_STRIDE uints per tile
+// [0] = count (0xFFFFFFFFu = overflow, fall back to full list), [1..count] = light array indices
+layout(set = DESC_SET_SHADOW_MAP, binding = BINDING_SHADOW_MAP_LIGHT_TILES, std430)
+buffer HybridLightTiles_BT
+{
+    uint g_hybridLightTiles[];
+};
+
+uint shadowFloatToOrderedUint( float f )
+{
+    const uint u = floatBitsToUint( f );
+    return ( u & 0x80000000u ) != 0u ? ~u : ( u | 0x80000000u );
+}
+
+float shadowOrderedUintToFloat( uint u )
+{
+    return uintBitsToFloat( ( u & 0x80000000u ) != 0u ? ( u & 0x7FFFFFFFu ) : ~u );
+}
+
 vec2 shadowOctSignNotZero( vec2 v )
 {
     return vec2( v.x >= 0.0 ? 1.0 : -1.0, v.y >= 0.0 ? 1.0 : -1.0 );
