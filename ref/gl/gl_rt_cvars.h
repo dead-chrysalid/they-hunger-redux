@@ -3,7 +3,7 @@
 // RT_CVAR( name, default, description )
 // RT_CVAR_UI( name, default, description, category, label, type, minimum, maximum, step, format )
 //   type: BOOL, INT, FLOAT or VEC3 ("r g b" string). Entries with UI metadata appear in the
-//   developer mode windows by category: "Rendering / *" in Rendering, "Volumetrics" in Atmosphere,
+//   developer mode windows by category: "Rendering / *" in Rendering, "Volumetrics" (the look: now set by the map's weather, rt/data/weather.json; not shown),
 //   "Look / *" in Look, anything else in Game tuning.
 //
 // Users: gl_local.h (rt_cvars_t), gl_opengl.c (registration), gl_context.c (developer mode).
@@ -148,15 +148,15 @@
 	RT_CVAR( rt_tent_life, "1", "lifetime multiplier for tempentities" ) \
 	RT_CVAR( rt_texture_nearest, "1", "nearest texture filter for the world" ) \
 	RT_CVAR( rt_particles_notex, "0", "don't use texture for particles" ) \
-	RT_CVAR_UI( rt_volume_type, "1", "0 - none, 1 - volumetric, 2 - distance based", "Volumetrics", "Mode (0 off, 1 volumetric, 2 distance)", INT, 0.0f, 2.0f, 0.05f, NULL ) \
+	RT_CVAR_UI( rt_volume_type, "1", "0 - none, 1 - volumetric, 2 - distance based", "Rendering / Volumetrics", "Mode (0 off, 1 volumetric, 2 distance)", INT, 0.0f, 2.0f, 0.05f, NULL ) \
 	RT_CVAR_UI( rt_volume_far, "1000", "max distance of scattering volume", "Volumetrics", "Distance", FLOAT, 100.0f, 8000.0f, 5.0f, "%.0f u" ) \
 	RT_CVAR_UI( rt_volume_scatter, "1", "density of media", "Volumetrics", "Density", FLOAT, 0.0f, 10.0f, 0.01f, "%.2f" ) \
 	RT_CVAR_UI( rt_volume_ambient, "0.5", "ambient term", "Volumetrics", "Ambient", FLOAT, 0.0f, 4.0f, 0.005f, "%.3f" ) \
 	RT_CVAR_UI( rt_volume_lintensity, "1", "intensity of lights for scattering", "Volumetrics", "Light intensity", FLOAT, 0.0f, 10.0f, 0.01f, "%.2f" ) \
 	RT_CVAR_UI( rt_volume_lassymetry, "0.75", "scaterring phase function assymetry", "Volumetrics", "Phase asymmetry", FLOAT, -1.0f, 1.0f, 0.005f, "%.3f" ) \
-	RT_CVAR_UI( rt_volume_illumgrid, "0", "light rasterized particles from the scattering light volume (needs rt_volume_lights > 0)", "Volumetrics", "Light particles from the volume", BOOL, 0.0f, 1.0f, 1.0f, NULL ) \
-	RT_CVAR_UI( rt_volume_flashes, "0", "muzzle and impact flashes and the flashlight scatter in the volume (with rt_volume_lights > 0)", "Volumetrics", "Flashes and flashlight scatter", BOOL, 0.0f, 1.0f, 1.0f, NULL ) \
-	RT_CVAR_UI( rt_volume_lights, "2", "scattering light samples per froxel per frame from all lights, 0 - only one volumetric light", "Volumetrics", "Light samples per froxel (0 = one light)", INT, 0.0f, 8.0f, 0.05f, NULL ) \
+	RT_CVAR_UI( rt_volume_illumgrid, "0", "light rasterized particles from the scattering light volume (needs rt_volume_lights > 0)", "Rendering / Volumetrics", "Light particles from the volume", BOOL, 0.0f, 1.0f, 1.0f, NULL ) \
+	RT_CVAR_UI( rt_volume_flashes, "0", "muzzle and impact flashes and the flashlight scatter in the volume (with rt_volume_lights > 0)", "Rendering / Volumetrics", "Flashes and flashlight scatter", BOOL, 0.0f, 1.0f, 1.0f, NULL ) \
+	RT_CVAR_UI( rt_volume_lights, "2", "scattering light samples per froxel per frame from all lights, 0 - only one volumetric light", "Rendering / Volumetrics", "Light samples per froxel (0 = one light)", INT, 0.0f, 8.0f, 0.05f, NULL ) \
 	RT_CVAR_UI( rt_volume_noise, "0.5", "[0..1] drifting density variation of the media", "Volumetrics", "Density noise", FLOAT, 0.0f, 1.0f, 0.005f, "%.3f" ) \
 	RT_CVAR_UI( rt_volume_noise_scale, "0.01", "density noise frequency (1/units)", "Volumetrics", "Noise frequency", FLOAT, 0.0005f, 0.1f, 0.0002f, "%.4f" ) \
 	RT_CVAR_UI( rt_look, "0", "film look: grade, filmic curve and print artifacts below; replaces the scenes.json color grade / grain", "Look / Film look", "Enabled (replaces scenes.json grade and grain)", BOOL, 0.0f, 1.0f, 1.0f, NULL ) \
@@ -184,7 +184,7 @@
 	RT_CVAR_UI( rt_look_halation, "1 1 1", "bloom tint \"r g b\"; warm values give film halation", "Look / Film look", "Halation / bloom tint (r g b)", VEC3, 0.0f, 3.0f, 0.005f, "%.3f" ) \
 	RT_CVAR_UI( rt_volume_sun, "1", "sun / moon shafts: own shadow ray per froxel, times this (0 - sampled with the other lights; needs rt_volume_lights > 0)", "Look / Light shafts", "Fog shafts (volumetric)", FLOAT, 0.0f, 20.0f, 0.05f, "%.2f" ) \
 	RT_CVAR_UI( rt_volume_noise_speed, "0.05", "density noise drift speed", "Volumetrics", "Noise drift speed", FLOAT, 0.0f, 1.0f, 0.002f, "%.3f" ) \
-	RT_CVAR_UI( rt_volume_history, "8", "max history length for scaterring accumulation (in frames)", "Volumetrics", "Screen history (frames)", FLOAT, 0.0f, 32.0f, 0.1f, "%.1f" ) \
+	RT_CVAR_UI( rt_volume_history, "8", "max history length for scaterring accumulation (in frames)", "Rendering / Volumetrics", "Screen history (frames)", FLOAT, 0.0f, 32.0f, 0.1f, "%.1f" ) \
 	RT_CVAR_UI( rt_me_water_r, "200", "water tint Red: what is left of red light after 1 m of water (0..255)", "Rendering / Water", "Water tint red", FLOAT, 0.0f, 255.0f, 1.0f, "%.0f" ) \
 	RT_CVAR_UI( rt_me_water_g, "205", "water tint Green: what is left of green light after 1 m of water (0..255)", "Rendering / Water", "Water tint green", FLOAT, 0.0f, 255.0f, 1.0f, "%.0f" ) \
 	RT_CVAR_UI( rt_me_water_b, "210", "water tint Blue: what is left of blue light after 1 m of water (0..255)", "Rendering / Water", "Water tint blue", FLOAT, 0.0f, 255.0f, 1.0f, "%.0f" ) \

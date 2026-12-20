@@ -16,6 +16,7 @@ GNU General Public License for more details.
 #include "gl_local.h"
 #include "gl_wounds.h"
 #include "gl_ragdoll.h"
+#include "gl_weather.h"
 #include "shake.h"
 #include "screenfade.h"
 #include "cdll_int.h"
@@ -206,6 +207,9 @@ void R_NewMap( void )
 
 	R_ClearDecals(); // clear all level decals
 	R_RagdollNewMap();
+#if XASH_RAYTRACING
+	R_WeatherNewMap();
+#endif
 	R_WoundsNewMap();
 
 	R_StudioResetPlayerModels();

@@ -1,6 +1,7 @@
 
 #include "gl_local.h"
 #include "gl_ragdoll.h"
+#include "gl_weather.h"
 #include "gl_wounds.h"
 #if XASH_GL4ES
 #include "gl4es/include/gl4esinit.h"
@@ -1074,6 +1075,9 @@ qboolean R_Init( void )
 
 	GL_InitCommands();
 	R_RagdollInit(); // Register before valve.rc/config.cfg execute.
+#if XASH_RAYTRACING
+	R_WeatherInit();
+#endif
 	R_WoundsInit();
 	GL_InitRandomTable();
 

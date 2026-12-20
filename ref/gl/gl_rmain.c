@@ -16,6 +16,7 @@ GNU General Public License for more details.
 #include "gl_local.h"
 #include "gl_wounds.h"
 #include "gl_ragdoll.h"
+#include "gl_weather.h"
 #include "xash3d_mathlib.h"
 #include "library.h"
 #include "beamdef.h"
@@ -2573,6 +2574,24 @@ void R_EndFrame( void )
         .pSkyName           = MOVEVARS ? MOVEVARS->skyName : NULL,
         .proceduralSky      = RT_CVAR_TO_BOOL( rt_sky_procedural ),
     };
+    // the storm: where rain stops, and the map's name for a sky picked for this map alone
+    static char weatherMapName[ 64 ];
+    if( WORLDMODEL )
+    {
+        const char* n = WORLDMODEL->name;
+        if( Q_strncmp( n, "maps/", 5 ) == 0 )
+        {
+            n += 5;
+        }
+        Q_strncpy( weatherMapName, n, sizeof( weatherMapName ) );
+        char* e = Q_strstr( weatherMapName, ".bsp" );
+        if( e )
+        {
+            *e = '\0';
+        }
+        sky_params.pMapName = weatherMapName;
+    }
+    R_WeatherFillSky( &sky_params );
 	
     RgDrawFrameVolumetricParams volumetric_params = {
         .sType  = RG_STRUCTURE_TYPE_VOLUMETRIC,
@@ -2759,6 +2778,7 @@ void R_EndFrame( void )
     RT_SnapshotFrame();
     RgResult r = rgDrawFrame( rg_instance, &info );
     RG_CHECK( r );
+    R_WeatherAfterFrame( rg_instance, RI.vieworg );
     PROF_END( PROF_SUBMIT, submitStart );
 
     RT_BenchTick();
