@@ -140,11 +140,15 @@ private:
 	CSourceDropdown m_displayMode;
 	CSourceDropdown m_upscaler;
 	CSourceDropdown m_volumetrics;
+	CSourceDropdown m_shadowLights;
+	CSourceDropdown m_contactAo;
+	CSourceDropdown m_reflectionDepth;
 	CSourceDropdown m_uiScale;
 	CSourceCheckBox m_vsync;
 	CSourceCheckBox m_bloom;
 	CSourceCheckBox m_lensDirt;
 	CSourceCheckBox m_pixelTextures;
+	CSourceCheckBox m_bakedShadows;
 	CSourceSlider m_gamma;
 	CSourceSlider m_brightness;
 	CSourceSlider m_muzzleFlashIntensity;
@@ -152,9 +156,9 @@ private:
 
 void CSourceGraphicsWindow::_Init()
 {
-	Configure( "PICTURE", 820, 660 );
+	Configure( "PICTURE", 1120, 560 );
 	AddChrome();
-	BeginRows( 0, 74, 820, 42 );
+	BeginRows( 0, 74, 520, 42 );
 
 	for( int i = 0; i < 64; ++i )
 	{
@@ -192,14 +196,6 @@ void CSourceGraphicsWindow::_Init()
 	m_upscaler.onChanged = VoidCb( &CSourceGraphicsWindow::UpscalerChanged );
 	AddItem( m_upscaler );
 
-	static const char *volumeLabels[] = { "OFF", "VOLUMETRIC", "DISTANCE FOG" };
-	static const float volumeValues[] = { 0, 1, 2 };
-	m_volumetrics.SetNameAndStatus( "VOLUMETRICS", "" );
-	m_volumetrics.Setup( volumeLabels, volumeValues, 3 );
-	m_volumetrics.LinkCvar( "rt_volume_type" );
-	Row( m_volumetrics );
-	AddItem( m_volumetrics );
-
 	m_gamma.SetNameAndStatus( "GAMMA", "" );
 	// Preserve the renderer values and existing profiles; show the tuned
 	// baseline as 100% and convert only at the control/cvar boundary.
@@ -223,16 +219,65 @@ void CSourceGraphicsWindow::_Init()
 	m_uiScale.onChanged = VoidCb( &CSourceGraphicsWindow::UIScaleChanged );
 	AddItem( m_uiScale );
 
-	CSourceCheckBox *checks[] = { &m_vsync, &m_bloom, &m_lensDirt, &m_pixelTextures };
-	const char *names[] = { "VERTICAL SYNC", "BLOOM", "LENS DIRT", "PIXEL TEXTURES" };
-	const char *cvars[] = { "rt_vsync", "rt_bloom", "rt_bloom_dirt_enable", "rt_texture_nearest" };
-	for( int i = 0; i < 4; ++i )
-	{
-		checks[i]->SetNameAndStatus( names[i], "" );
-		checks[i]->LinkCvar( cvars[i] );
-		Row( *checks[i] );
-		AddItem( *checks[i] );
-	}
+	m_vsync.SetNameAndStatus( "VERTICAL SYNC", "" );
+	m_vsync.LinkCvar( "rt_vsync" );
+	Row( m_vsync );
+	AddItem( m_vsync );
+
+	m_bloom.SetNameAndStatus( "BLOOM", "" );
+	m_bloom.LinkCvar( "rt_bloom" );
+	Row( m_bloom );
+	AddItem( m_bloom );
+
+	BeginRows( 580, 74, 520, 42 );
+
+	static const char *volumeLabels[] = { "OFF", "VOLUMETRIC", "DISTANCE FOG" };
+	static const float volumeValues[] = { 0, 1, 2 };
+	m_volumetrics.SetNameAndStatus( "VOLUMETRICS", "" );
+	m_volumetrics.Setup( volumeLabels, volumeValues, 3 );
+	m_volumetrics.LinkCvar( "rt_volume_type" );
+	Row( m_volumetrics );
+	AddItem( m_volumetrics );
+
+	m_bakedShadows.SetNameAndStatus( "BAKED STATIC SHADOWS", "Use GPU-baked shadow maps for static lights (faster, slightly softer)" );
+	m_bakedShadows.LinkCvar( "rt_hybrid_baked_shadows" );
+	Row( m_bakedShadows );
+	AddItem( m_bakedShadows );
+
+	static const char *shadowLightsLabels[] = { "LOW (2)", "MEDIUM (4)", "HIGH (6)" };
+	static const float shadowLightsValues[] = { 2, 4, 6 };
+	m_shadowLights.SetNameAndStatus( "SHADOW LIGHTS", "Max shadowed lights per pixel (lower is faster)" );
+	m_shadowLights.Setup( shadowLightsLabels, shadowLightsValues, 3 );
+	m_shadowLights.LinkCvar( "rt_hybrid_lights" );
+	Row( m_shadowLights );
+	AddItem( m_shadowLights );
+
+	static const char *contactAoLabels[] = { "OFF", "LOW", "HIGH" };
+	static const float contactAoValues[] = { 0, 2, 4 };
+	m_contactAo.SetNameAndStatus( "CONTACT AO", "Ray-traced contact ambient occlusion quality" );
+	m_contactAo.Setup( contactAoLabels, contactAoValues, 3 );
+	m_contactAo.LinkCvar( "rt_hybrid_ao_rays" );
+	Row( m_contactAo );
+	AddItem( m_contactAo );
+
+	static const char *reflDepthLabels[] = { "LOW", "MEDIUM", "HIGH" };
+	static const float reflDepthValues[] = { 2, 4, 6 };
+	m_reflectionDepth.SetNameAndStatus( "REFLECTION DEPTH", "Max water and glass reflection / refraction bounces" );
+	m_reflectionDepth.Setup( reflDepthLabels, reflDepthValues, 3 );
+	m_reflectionDepth.LinkCvar( "rt_reflrefr_depth" );
+	Row( m_reflectionDepth );
+	AddItem( m_reflectionDepth );
+
+	m_lensDirt.SetNameAndStatus( "LENS DIRT", "" );
+	m_lensDirt.LinkCvar( "rt_bloom_dirt_enable" );
+	Row( m_lensDirt );
+	AddItem( m_lensDirt );
+
+	m_pixelTextures.SetNameAndStatus( "PIXEL TEXTURES", "" );
+	m_pixelTextures.LinkCvar( "rt_texture_nearest" );
+	Row( m_pixelTextures );
+	AddItem( m_pixelTextures );
+
 	m_muzzleFlashIntensity.SetNameAndStatus( "MUZZLE FLASH INTENSITY", "0 disables the RT muzzle flash light" );
 	m_muzzleFlashIntensity.Setup( 0.0f, 4.0f, 0.05f, 2 );
 	m_muzzleFlashIntensity.LinkCvar( "rt_mzlflash" );
