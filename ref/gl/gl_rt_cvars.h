@@ -19,6 +19,7 @@
 	RT_CVAR( rt_framegen, "0", "AMD FSR frame generation (needs FSR upscaling or native AA; takes effect on the next frame)" ) \
 	RT_CVAR( rt_denoiser, "1", "0 - SVGF, 1 - NVIDIA NRD ReLAX" ) \
 	RT_CVAR( rt_sharpen, "0", "image sharpening" ) \
+	RT_CVAR_UI( rt_sharpen_intensity, "0.5", "upscaler / CAS sharpening strength (0 - off, 1 - max)", "Rendering / Upscaling", "Sharpness", FLOAT, 0.0f, 1.0f, 0.01f, "%.2f" ) \
 	RT_CVAR_UI( rt_shadowrays, "2", "max depth of shadow ray casts", "Rendering / Lighting", "Shadow ray depth", INT, 0.0f, 8.0f, 0.05f, NULL ) \
 	RT_CVAR_UI( rt_indir2bounces, "1", "2 bounces for indirect", "Rendering / Lighting", "Second indirect bounce", BOOL, 0.0f, 1.0f, 1.0f, NULL ) \
 	RT_CVAR_UI( rt_retro, "1", "path traced, albedo-only look: sharp texels, PBR maps only on glass/mirrors/water", "Rendering / Retro", "Retro look (albedo-only, sharp texels)", BOOL, 0.0f, 1.0f, 1.0f, NULL ) \
@@ -192,9 +193,14 @@
 	RT_CVAR_UI( rt_water_refr_distort, "0.25", "how much the waves bend the view through water (0 flat, 1 as strong as the reflection)", "Rendering / Water", "Refraction wave distortion", FLOAT, 0.0f, 1.0f, 0.01f, "%.2f" ) \
 	RT_CVAR_UI( rt_water_refr_bend, "0.15", "how much the water surface shifts what is under it (0 straight through so aim matches, 1 physical)", "Rendering / Water", "Refraction bend", FLOAT, 0.0f, 1.0f, 0.01f, "%.2f" ) \
 	RT_CVAR_UI( rt_bloom, "1", "enable bloom", "Look / Bloom", "Enabled", BOOL, 0.0f, 1.0f, 1.0f, NULL ) \
-	RT_CVAR_UI( rt_bloom_intensity, "0.05", "bloom intensity", "Look / Bloom", "Intensity", FLOAT, 0.0f, 1.0f, 0.001f, "%.3f" ) \
-	RT_CVAR_UI( rt_bloom_threshold, "4", "bloom threshold", "Look / Bloom", "Threshold", FLOAT, 0.0f, 32.0f, 0.05f, "%.2f" ) \
-	RT_CVAR_UI( rt_bloom_emis_mult, "9", "bloom multiplier for emissive", "Look / Bloom", "Emissive multiplier", FLOAT, 0.0f, 32.0f, 0.05f, "%.2f" ) \
+	RT_CVAR_UI( rt_bloom_intensity, "0.35", "bloom intensity for world / lit surfaces", "Look / Bloom", "World intensity", FLOAT, 0.0f, 1.0f, 0.001f, "%.3f" ) \
+	RT_CVAR_UI( rt_bloom_threshold, "1.5", "bloom threshold for world / lit surfaces", "Look / Bloom", "World threshold", FLOAT, 0.0f, 32.0f, 0.05f, "%.2f" ) \
+	RT_CVAR_UI( rt_bloom_lamp_intensity, "0.45", "bloom intensity for lamps and emissive surfaces", "Look / Bloom", "Lamps intensity", FLOAT, 0.0f, 1.0f, 0.001f, "%.3f" ) \
+	RT_CVAR_UI( rt_bloom_lamp_threshold, "1.0", "bloom threshold for lamps and emissive surfaces", "Look / Bloom", "Lamps threshold", FLOAT, 0.0f, 32.0f, 0.05f, "%.2f" ) \
+	RT_CVAR_UI( rt_bloom_emis_mult, "10", "emissive brightness boost for lamp bloom", "Look / Bloom", "Lamps emissive boost", FLOAT, 0.0f, 32.0f, 0.05f, "%.2f" ) \
+	RT_CVAR_UI( rt_bloom_sun_intensity, "0.2", "bloom intensity for sun / moon / sky", "Look / Bloom", "Sun / moon intensity", FLOAT, 0.0f, 1.0f, 0.001f, "%.3f" ) \
+	RT_CVAR_UI( rt_bloom_sun_threshold, "4", "bloom threshold for sun / moon / sky", "Look / Bloom", "Sun / moon threshold", FLOAT, 0.0f, 32.0f, 0.05f, "%.2f" ) \
+	RT_CVAR_UI( rt_bloom_volumetric, "0.35", "how much volumetric fog / shafts contribute to bloom (0 - none, 1 - full)", "Look / Bloom", "Volumetric bloom", FLOAT, 0.0f, 4.0f, 0.01f, "%.2f" ) \
 	RT_CVAR_UI( rt_sky_clouds, "0.5", "stylized sky: drifting cloud layer coverage (0 - off)", "Look / Sky", "Clouds", FLOAT, 0.0f, 1.0f, 0.01f, "%.2f" ) \
 	RT_CVAR_UI( rt_sky_cloud_speed, "0.02", "stylized sky: cloud drift speed", "Look / Sky", "Cloud speed", FLOAT, -0.5f, 0.5f, 0.001f, "%.3f" ) \
 	RT_CVAR_UI( rt_sky_stars, "1", "stylized sky: twinkling stars where the sky is dark (0 - off)", "Look / Sky", "Stars", FLOAT, 0.0f, 8.0f, 0.01f, "%.2f" ) \

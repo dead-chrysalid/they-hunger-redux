@@ -2122,6 +2122,9 @@ static uint32_t R_StudioBulkColor( const short *cmd, vec3_t *pstudionorms )
 
 // the plain normal / float-UV mesh, strips and fans turned into the indices the
 // immediate path would have produced
+static qboolean s_bisectActive = false;
+static byte     s_bisectVertUpper[MAXSTUDIOVERTS];
+
 static void R_StudioDrawMeshBulk( short *ptricmds, vec3_t *pstudionorms, float s, float t, qboolean floatUV )
 {
 	const short *cmd = ptricmds;
@@ -2164,23 +2167,37 @@ static void R_StudioDrawMeshBulk( short *ptricmds, vec3_t *pstudionorms, float s
 			o->color = R_StudioBulkColor( cmd, pstudionorms );
 		}
 		// RTGL1's counter-clockwise strip / fan conversion
+		const short *stripCmd = cmd - i * 4;
 		for( k = 0; k + 2 < i; k++ )
 		{
+			int i0, i1, i2;
 			if( fan )
 			{
-				s_bulkIdx[ni++] = base;
-				s_bulkIdx[ni++] = base + k + 2;
-				s_bulkIdx[ni++] = base + k + 1;
+				i0 = 0;
+				i1 = k + 2;
+				i2 = k + 1;
 			}
 			else
 			{
-				s_bulkIdx[ni++] = base + k + ( 2 - k % 2 );
-				s_bulkIdx[ni++] = base + k + ( 1 + k % 2 );
-				s_bulkIdx[ni++] = base + k;
+				i0 = k + ( 2 - k % 2 );
+				i1 = k + ( 1 + k % 2 );
+				i2 = k;
 			}
+			if( s_bisectActive )
+			{
+				const byte u0 = s_bisectVertUpper[stripCmd[i0 * 4]];
+				const byte u1 = s_bisectVertUpper[stripCmd[i1 * 4]];
+				const byte u2 = s_bisectVertUpper[stripCmd[i2 * 4]];
+				if( u0 != u1 || u0 != u2 )
+					continue;
+			}
+			s_bulkIdx[ni++] = base + i0;
+			s_bulkIdx[ni++] = base + i1;
+			s_bulkIdx[ni++] = base + i2;
 		}
 	}
-	RT_ImScratchTriangles( s_bulkVerts, nv, s_bulkIdx, ni, NULL );
+	if( ni > 0 )
+		RT_ImScratchTriangles( s_bulkVerts, nv, s_bulkIdx, ni, NULL );
 	rt_state.curStudioGlend++;
 }
 #endif
@@ -3168,6 +3185,20 @@ static void R_StudioDrawPoints( void )
 	m_skinnum = bound( 0, RI.currententity->curstate.skin, ( m_pStudioHeader->numskinfamilies - 1 ));
 	ptexture = (mstudiotexture_t *)((byte *)m_pStudioHeader + m_pStudioHeader->textureindex);
 	pvertbone = ((byte *)m_pStudioHeader + m_pSubModel->vertinfoindex);
+	{
+		byte upperBoneMask[MAXSTUDIOBONES];
+		const mstudioboneweight_t *pvertweights = ( FBitSet( m_pStudioHeader->flags, STUDIO_HAS_BONEWEIGHTS ) && m_pSubModel->blendvertinfoindex != 0 )
+			? (const mstudioboneweight_t *)((byte *)m_pStudioHeader + m_pSubModel->blendvertinfoindex) : NULL;
+		s_bisectActive = R_RagdollBisectMask( RI.currententity, m_pStudioHeader, upperBoneMask ) ? true : false;
+		if( s_bisectActive )
+		{
+			for( i = 0; i < m_pSubModel->numverts; i++ )
+			{
+				const int bone = R_StudioWoundVertexBone( i, pvertbone, pvertweights );
+				s_bisectVertUpper[i] = ( bone >= 0 && bone < m_pStudioHeader->numbones ) ? upperBoneMask[bone] : 0;
+			}
+		}
+	}
 	pnormbone = ((byte *)m_pStudioHeader + m_pSubModel->norminfoindex);
 
 	pmesh = (mstudiomesh_t *)((byte *)m_pStudioHeader + m_pSubModel->meshindex);
@@ -3389,7 +3420,7 @@ static void R_StudioDrawPoints( void )
 #endif
 		{
 #if XASH_RAYTRACING
-			const qboolean wounded = g_studio.numwounds > 0 && shellscale == 0.0f &&
+			const qboolean wounded = !s_bisectActive && g_studio.numwounds > 0 && shellscale == 0.0f &&
 				!FBitSet( g_nFaceFlags, STUDIO_NF_CHROME | STUDIO_NF_ADDITIVE | STUDIO_NF_MASKED ) &&
 				R_WoundsTextureName() != NULL && R_StudioWoundsForMesh( ptricmds );
 			if( g_studio.numwounds > 0 && R_WoundsDebug( ))
@@ -4882,6 +4913,7 @@ void R_DrawStudioModel( cl_entity_t *e )
 				VectorCopy( parent->curstate.origin, e->curstate.origin );
 				VectorCopy( parent->origin, e->origin );
 				RI.currententity = e;
+				RI.currentmodel = e->model;
 			}
 		}
 

@@ -2117,9 +2117,17 @@ static void UpscaleCvarsToRtgl( RgDrawFrameRenderResolutionParams* pDst )
         pDst->resolutionMode   = RG_RENDER_RESOLUTION_MODE_CUSTOM;
     }
 
-    if( amdFsr )
+    float sharp = RT_CVAR_TO_FLOAT( rt_sharpen_intensity );
+    if( sharp < 0.0f )
+        sharp = 0.0f;
+    if( sharp > 1.0f )
+        sharp = 1.0f;
+    pDst->sharpenIntensity = sharp;
+
+    if( amdFsr || nvDlss )
     {
-        pDst->sharpenTechnique = RG_RENDER_SHARPEN_TECHNIQUE_AMD_CAS;
+        pDst->sharpenTechnique =
+            sharp > 0.001f ? RG_RENDER_SHARPEN_TECHNIQUE_AMD_CAS : RG_RENDER_SHARPEN_TECHNIQUE_NONE;
     }
     else
     {
@@ -2579,6 +2587,15 @@ void R_EndFrame( void )
         .skyCloudSpeed        = RT_CVAR_TO_FLOAT( rt_sky_cloud_speed ),
         .skyStars             = RT_CVAR_TO_FLOAT( rt_sky_stars ),
         .skyGlow              = RT_CVAR_TO_FLOAT( rt_sky_glow ),
+        .bloomSunIntensity    = RT_CVAR_TO_BOOL( rt_bloom ) && RT_CVAR_TO_FLOAT( rt_classic ) < 0.5f
+                                    ? RT_CVAR_TO_FLOAT( rt_bloom_sun_intensity )
+                                    : 0.0f,
+        .bloomSunThreshold    = RT_CVAR_TO_FLOAT( rt_bloom_sun_threshold ),
+        .bloomVolumetricMult  = RT_CVAR_TO_FLOAT( rt_bloom_volumetric ),
+        .bloomLampIntensity   = RT_CVAR_TO_BOOL( rt_bloom ) && RT_CVAR_TO_FLOAT( rt_classic ) < 0.5f
+                                    ? RT_CVAR_TO_FLOAT( rt_bloom_lamp_intensity )
+                                    : 0.0f,
+        .bloomLampThreshold   = RT_CVAR_TO_FLOAT( rt_bloom_lamp_threshold ),
     };
 
     RgMediaType cameramedia =

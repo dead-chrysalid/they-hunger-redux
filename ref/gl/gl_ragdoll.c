@@ -75,6 +75,98 @@ static void R_RagdollApplyMissingParts(cl_entity_t *e,rd_cache *cache) {
     mask=R_RagdollMissingParts(e);
     for(group=1;group<=7;++group) if(mask & (1u<<group)) RD_RemoveGroup(e->index,group);
 }
+#define MAX_PENDING_BISECTS 16
+typedef struct {
+    int entity;
+    double time;
+    vec3_t upperImp;
+    vec3_t lowerImp;
+} pending_bisect_t;
+static pending_bisect_t pendingBisects[MAX_PENDING_BISECTS];
+
+static int R_BuildWaistUpperMask(studiohdr_t *h, byte *mask) {
+    mstudiobone_t *pbones;
+    int i, spine = -1;
+    if (!h || h->numbones <= 0 || h->numbones > RD_MAX_BONES) return 0;
+    memset(mask, 0, (size_t)h->numbones);
+    pbones = (mstudiobone_t *)((byte *)h + h->boneindex);
+    for (i = 0; i < h->numbones; ++i) {
+        if (!Q_stricmp(pbones[i].name, "Bip01 Spine")) { spine = i; break; }
+    }
+    if (spine < 0) {
+        for (i = 0; i < h->numbones; ++i) {
+            if (Q_stristr(pbones[i].name, "Spine") || Q_stristr(pbones[i].name, "Chest")) { spine = i; break; }
+        }
+    }
+    if (spine < 0) return 0;
+    mask[spine] = 1;
+    for (i = 0; i < h->numbones; ++i) {
+        int cur = pbones[i].parent, hops = 0;
+        while (cur >= 0 && cur < h->numbones && hops++ < h->numbones) {
+            if (cur == spine) { mask[i] = 1; break; }
+            cur = pbones[cur].parent;
+        }
+    }
+    return 1;
+}
+
+static void R_RagdollApplyPendingBisect(cl_entity_t *e, studiohdr_t *h) {
+    int i;
+    byte mask[RD_MAX_BONES];
+    if (!e || !h) return;
+    for (i = 0; i < MAX_PENDING_BISECTS; ++i) {
+        if (pendingBisects[i].entity != e->index) continue;
+        if (gpGlobals->time - pendingBisects[i].time <= 3.0 && R_BuildWaistUpperMask(h, mask)) {
+            RD_BisectWaist(e->index, mask, h->numbones, pendingBisects[i].upperImp, pendingBisects[i].lowerImp);
+        }
+        pendingBisects[i].entity = 0;
+    }
+}
+
+static void R_RagdollBisectCmd(void) {
+    int entity, i, slot = -1;
+    vec3_t upImp = { 0, 0, 120.0f }, loImp = { 0, 0, -20.0f };
+    cl_entity_t *e;
+    if (!enabled || !enabled->value || !ENGINE_GET_PARM(PARM_LOCAL_GAME) || gEngfuncs.Cmd_Argc() < 2) return;
+    entity = Q_atoi(gEngfuncs.Cmd_Argv(1));
+    if (entity <= 0) return;
+    if (gEngfuncs.Cmd_Argc() >= 8) {
+        upImp[0] = Q_atof(gEngfuncs.Cmd_Argv(2));
+        upImp[1] = Q_atof(gEngfuncs.Cmd_Argv(3));
+        upImp[2] = Q_atof(gEngfuncs.Cmd_Argv(4));
+        loImp[0] = Q_atof(gEngfuncs.Cmd_Argv(5));
+        loImp[1] = Q_atof(gEngfuncs.Cmd_Argv(6));
+        loImp[2] = Q_atof(gEngfuncs.Cmd_Argv(7));
+    }
+    e = gEngfuncs.GetEntityByIndex(entity);
+    if (e && e->model && e->curstate.iuser4 == RD_MARKER && e->curstate.iuser3 && RD_Has(entity, e->curstate.fuser4)) {
+        studiohdr_t *h = (studiohdr_t *)gEngfuncs.Mod_Extradata(mod_studio, e->model);
+        byte mask[RD_MAX_BONES];
+        if (h && R_BuildWaistUpperMask(h, mask)) {
+            RD_BisectWaist(entity, mask, h->numbones, upImp, loImp);
+            return;
+        }
+    }
+    for (i = 0; i < MAX_PENDING_BISECTS; ++i) {
+        if (pendingBisects[i].entity == entity || pendingBisects[i].entity == 0 || gpGlobals->time - pendingBisects[i].time > 3.0) {
+            slot = i;
+            if (pendingBisects[i].entity == entity) break;
+        }
+    }
+    if (slot < 0) slot = 0;
+    pendingBisects[slot].entity = entity;
+    pendingBisects[slot].time = gpGlobals->time;
+    VectorCopy(upImp, pendingBisects[slot].upperImp);
+    VectorCopy(loImp, pendingBisects[slot].lowerImp);
+}
+
+int R_RagdollBisectMask(cl_entity_t *e, studiohdr_t *header, byte *upperMask) {
+    if (!enabled || !enabled->value || !mapReady || !e || !header) return 0;
+    if (!R_PhysicsEntity(e) || !e->curstate.iuser3) return 0;
+    if (!RD_IsBisected(e->index)) return 0;
+    return R_BuildWaistUpperMask(header, upperMask);
+}
+
 static void R_RagdollRemovePart(void) {
     int entity,group,part;cl_entity_t *e;studiohdr_t *h;mstudiobodyparts_t *parts;
     if(!enabled || !enabled->value || !ENGINE_GET_PARM(PARM_LOCAL_GAME) || gEngfuncs.Cmd_Argc()!=3) return;
@@ -290,6 +382,7 @@ void R_RagdollInit(void) {
         gEngfuncs.Cmd_AddCommand("ragdoll_blast",R_RagdollBlast,"Push physical remains away from a visible explosion");
         gEngfuncs.Cmd_AddCommand("ragdoll_remove_arm",R_RagdollRemoveGroup,"Remove cop pilot arm colliders");
         gEngfuncs.Cmd_AddCommand("ragdoll_remove_part",R_RagdollRemovePart,"Remove a detached head or limb collider group");
+        gEngfuncs.Cmd_AddCommand("ragdoll_bisect",R_RagdollBisectCmd,"Bisect a corpse ragdoll at the waist");
         gEngfuncs.Cmd_AddCommand("ragdoll_hold",R_RagdollPartUse,"Carry a local detached part with collision");
         gEngfuncs.Cmd_AddCommand("ragdoll_throw",R_RagdollPartUse,"Release and throw a local detached part");
         gEngfuncs.Cmd_AddCommand("ragdoll_rotate",R_RagdollRotateHeld,"Rotate a held body with mouse drag");
@@ -303,6 +396,7 @@ void R_RagdollInit(void) {
 }
 void R_RagdollNewMap(void) {
     heldPartEntity=0;
+    memset(pendingBisects,0,sizeof(pendingBisects));
     memset(actorColliders,0,sizeof(actorColliders));
     matrix3x4 identity;
     RD_Reset();
@@ -323,7 +417,7 @@ void R_RagdollNewMap(void) {
 void R_RagdollShutdown(void) {
     RD_Reset(); mapReady = 0;
     memset(poses, 0, sizeof(poses)); memset(brushes, 0, sizeof(brushes));
-    if (registered) { gEngfuncs.Cmd_RemoveCommand("ragdoll_status"); gEngfuncs.Cmd_RemoveCommand("ragdoll_impulse"); gEngfuncs.Cmd_RemoveCommand("ragdoll_remove_arm"); gEngfuncs.Cmd_RemoveCommand("ragdoll_remove_part"); }
+    if (registered) { gEngfuncs.Cmd_RemoveCommand("ragdoll_status"); gEngfuncs.Cmd_RemoveCommand("ragdoll_impulse"); gEngfuncs.Cmd_RemoveCommand("ragdoll_remove_arm"); gEngfuncs.Cmd_RemoveCommand("ragdoll_remove_part"); gEngfuncs.Cmd_RemoveCommand("ragdoll_bisect"); }
     if (registered) {gEngfuncs.Cmd_RemoveCommand("ragdoll_hold");gEngfuncs.Cmd_RemoveCommand("ragdoll_throw");}
     if (registered)gEngfuncs.Cmd_RemoveCommand("ragdoll_rotate");
     if (registered)gEngfuncs.Cmd_RemoveCommand("ragdoll_blast");
@@ -513,6 +607,7 @@ void R_RagdollBones(cl_entity_t *e, studiohdr_t *header, matrix3x4 *pose) {
         }
         cache->entity = e->index; cache->model = e->model; cache->count = header->numbones;
         R_RagdollApplyHeld(e->index);
+        R_RagdollApplyPendingBisect(e, header);
         if (debug->value) gEngfuncs.Con_Printf("Ragdoll created: entity %d model %s, %d bodies\n", e->index, e->model->name, RD_BodyCount(e->index));
     }
     R_RagdollApplyMissingParts(e,cache);

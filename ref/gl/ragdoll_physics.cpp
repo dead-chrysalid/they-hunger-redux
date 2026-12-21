@@ -58,6 +58,8 @@ struct Doll {
     bool held=false;
     bool actorContacts=false;
     bool grenade=false;
+    bool bisected=false;
+    unsigned char upperMask[RD_MAX_BONES];
     btVector3 holdTarget;
     btQuaternion holdRotation=btQuaternion::getIdentity();
     std::vector<btTransform> holdLocal;
@@ -879,6 +881,56 @@ extern "C" int RD_RemoveGroup(int entity, int group) {
     d->poseDirty=d->boundsDirty=true;
     if(frozen) Freeze(*d);
     return removed;
+}
+extern "C" int RD_IsBisected(int entity) {
+    Doll *d = physics ? physics->find(entity) : nullptr;
+    return d && d->bisected ? 1 : 0;
+}
+extern "C" int RD_BisectWaist(int entity, const unsigned char *upperMask, int count,
+    const float *upperImpulse, const float *lowerImpulse) {
+    Doll *d = physics ? physics->find(entity) : nullptr;
+    if (!d || d->prop || d->bisected || !upperMask || count <= 0) return 0;
+    const int n = std::min(count, d->count);
+    memset(d->upperMask, 0, sizeof(d->upperMask));
+    memcpy(d->upperMask, upperMask, (size_t)n);
+    Wake(*d);
+    // Sever every Bullet constraint bridging the upper and lower halves
+    int cutCount = 0;
+    for (auto it = d->joints.begin(); it != d->joints.end();) {
+        int boneA = -1, boneB = -1;
+        for (auto &p : d->parts) {
+            if (p.body.get() == &(*it)->getRigidBodyA()) boneA = p.bone;
+            if (p.body.get() == &(*it)->getRigidBodyB()) boneB = p.bone;
+        }
+        const bool upA = boneA >= 0 && boneA < n && d->upperMask[boneA] != 0;
+        const bool upB = boneB >= 0 && boneB < n && d->upperMask[boneB] != 0;
+        if (boneA >= 0 && boneB >= 0 && upA != upB) {
+            physics->world.removeConstraint(it->get());
+            it = d->joints.erase(it);
+            ++cutCount;
+        } else {
+            ++it;
+        }
+    }
+    if (cutCount == 0) return 0;
+    // Also disconnect parent transforms across the cut for any non-collider bones
+    const btVector3 upVel = upperImpulse ? Vec(upperImpulse) : btVector3(0, 0, 0);
+    const btVector3 loVel = lowerImpulse ? Vec(lowerImpulse) : btVector3(0, 0, 0);
+    for (auto &p : d->parts) {
+        if (!p.body) continue;
+        p.body->activate(true);
+        if (p.bone >= 0 && p.bone < n && d->upperMask[p.bone]) {
+            p.body->setLinearVelocity(p.body->getLinearVelocity() + upVel);
+            p.body->setAngularVelocity(p.body->getAngularVelocity() + btVector3(2.2f, -1.8f, 3.0f));
+        } else {
+            p.body->setLinearVelocity(p.body->getLinearVelocity() + loVel);
+        }
+    }
+    d->bisected = true;
+    d->age = 0;
+    d->stable = 0;
+    d->poseDirty = d->boundsDirty = true;
+    return cutCount;
 }
 extern "C" int RD_ActiveBodies(void) {
     int count=0; if(physics) for(auto &d:physics->dolls) if(!d->frozen) count+=(int)d->parts.size(); return count;

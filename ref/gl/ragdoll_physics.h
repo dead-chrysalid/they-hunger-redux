@@ -45,6 +45,9 @@ void RD_SetHitTuning(float maxKick, float spread, float maxBoneSpeed);
 // at 'radius' units from the point
 void RD_Push(int entity,const float *point,const float *impulse,float radius,float falloff);
 int RD_RemoveGroup(int entity, int group);
+int RD_BisectWaist(int entity, const unsigned char *upperMask, int count,
+    const float *upperImpulse, const float *lowerImpulse);
+int RD_IsBisected(int entity);
 int RD_Frozen(int entity);
 int RD_ActiveBodies(void);
 void RD_Reset(void);
