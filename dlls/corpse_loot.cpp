@@ -41,8 +41,9 @@ BOOL IsCorpseEdict( edict_t *edict )
 		return FALSE;
 	const char *classname = STRING( edict->v.classname );
 	const size_t length = strlen( classname );
-	return !strnicmp( classname, "monster_", 8 ) && length > 13 &&
-		!stricmp( classname + length - 5, "_dead" );
+	if( length > 5 && !stricmp( classname + length - 5, "_dead" ))
+		return !strnicmp( classname, "monster_", 8 ) || !strnicmp( classname, "einar_", 6 );
+	return FALSE;
 }
 
 BOOL IsHiddenLoot( CBaseEntity *item )

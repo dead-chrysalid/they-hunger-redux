@@ -18,16 +18,19 @@
 #include "util.h"
 #include "cbase.h"
 #include "skill.h"
+#include "func_break.h"
 #include "pickup_layout.h"
 #include "corpse_loot.h"
 
 #include <string.h>
 #include <stdlib.h>
+#include <math.h>
 
 namespace
 {
 const int LAYOUT_MAX_ENTRIES = 512;
 const int LAYOUT_MAX_CRATES = 256;
+const int LAYOUT_MAX_CORPSES = 128;
 
 struct LayoutCrate
 {
@@ -35,11 +38,57 @@ struct LayoutCrate
 	char classname[48]; // empty: nothing
 };
 
+enum CorpseOpKind
+{
+	CORPSE_OP_MOVE = 0,
+	CORPSE_OP_DEL,
+	CORPSE_OP_ADD
+};
+
+struct CorpseOp
+{
+	CorpseOpKind kind;
+	char classname[48];
+	Vector origOrigin;
+	Vector origin;
+	float yaw;
+	int pose;
+};
+
+struct BspCorpseSnapshot
+{
+	edict_t *edict;
+	Vector origin;
+	Vector angles;
+	int solid;
+	int effects;
+};
+
 BOOL g_freshMap; // CWorld::Spawn ran: not a restore
 BOOL g_layoutLoading; // a fresh map load is in progress and the layout owns its pickups
 BOOL g_layoutSpawningOwn;
 LayoutCrate g_layoutCrates[LAYOUT_MAX_CRATES];
 int g_layoutCrateCount;
+
+CorpseOp g_corpseOps[LAYOUT_MAX_CORPSES];
+int g_corpseOpCount;
+
+BspCorpseSnapshot g_bspCorpses[LAYOUT_MAX_CORPSES];
+int g_bspCorpseCount;
+BOOL g_bspCorpsesCaptured;
+
+edict_t *g_spawnedCorpses[LAYOUT_MAX_CORPSES];
+int g_spawnedCorpseCount;
+
+BOOL IsCorpseClassname( const char *classname )
+{
+	if( !classname )
+		return FALSE;
+	const size_t length = strlen( classname );
+	if( length > 5 && !stricmp( classname + length - 5, "_dead" ))
+		return !strnicmp( classname, "monster_", 8 ) || !strnicmp( classname, "einar_", 6 );
+	return FALSE;
+}
 
 BOOL SkillMatches( const char *tag )
 {
@@ -97,20 +146,132 @@ void SpawnEntry( char **tokens, int count )
 	if( result < 0 )
 		REMOVE_ENTITY( edict );
 }
+
+void CaptureBspCorpses( void )
+{
+	g_bspCorpseCount = 0;
+	g_bspCorpsesCaptured = TRUE;
+	for( int i = 1; i < gpGlobals->maxEntities && g_bspCorpseCount < LAYOUT_MAX_CORPSES; ++i )
+	{
+		edict_t *edict = INDEXENT( i );
+		if( FNullEnt( edict ) || edict->free || !edict->pvPrivateData )
+			continue;
+		if( !IsCorpseClassname( STRING( edict->v.classname )))
+			continue;
+		BspCorpseSnapshot &snap = g_bspCorpses[g_bspCorpseCount++];
+		snap.edict = edict;
+		snap.origin = edict->v.origin;
+		snap.angles = edict->v.angles;
+		snap.solid = edict->v.solid;
+		snap.effects = edict->v.effects;
+	}
 }
 
-void PickupLayout_BeginMap( void )
+void RestoreBspCorpses( void )
 {
-	g_layoutLoading = FALSE;
-	g_freshMap = TRUE;
-	g_layoutCrateCount = 0;
+	for( int i = 0; i < g_spawnedCorpseCount; ++i )
+	{
+		edict_t *edict = g_spawnedCorpses[i];
+		if( !FNullEnt( edict ) && !edict->free )
+			REMOVE_ENTITY( edict );
+	}
+	g_spawnedCorpseCount = 0;
 
+	for( int i = 0; i < g_bspCorpseCount; ++i )
+	{
+		const BspCorpseSnapshot &snap = g_bspCorpses[i];
+		if( FNullEnt( snap.edict ) || snap.edict->free || !snap.edict->pvPrivateData )
+			continue;
+		snap.edict->v.origin = snap.origin;
+		snap.edict->v.angles = snap.angles;
+		snap.edict->v.solid = snap.solid;
+		snap.edict->v.effects = snap.effects;
+		UTIL_SetOrigin( &snap.edict->v, snap.origin );
+	}
+}
+
+edict_t *FindBspCorpseByOrigOrigin( const Vector &orig )
+{
+	edict_t *best = NULL;
+	float bestDist = 4.0f;
+	for( int i = 0; i < g_bspCorpseCount; ++i )
+	{
+		const BspCorpseSnapshot &snap = g_bspCorpses[i];
+		if( FNullEnt( snap.edict ) || snap.edict->free || !snap.edict->pvPrivateData )
+			continue;
+		const float d = ( snap.origin - orig ).Length();
+		if( d < bestDist )
+		{
+			bestDist = d;
+			best = snap.edict;
+		}
+	}
+	return best;
+}
+
+void ApplyCorpseOps( void )
+{
+	for( int i = 0; i < g_corpseOpCount; ++i )
+	{
+		const CorpseOp &op = g_corpseOps[i];
+		if( op.kind == CORPSE_OP_MOVE )
+		{
+			edict_t *edict = FindBspCorpseByOrigOrigin( op.origOrigin );
+			if( edict )
+			{
+				edict->v.angles = Vector( 0, op.yaw, 0 );
+				UTIL_SetOrigin( &edict->v, op.origin );
+			}
+		}
+		else if( op.kind == CORPSE_OP_DEL )
+		{
+			edict_t *edict = FindBspCorpseByOrigOrigin( op.origOrigin );
+			if( edict )
+			{
+				edict->v.effects |= EF_NODRAW;
+				edict->v.solid = SOLID_NOT;
+				UTIL_SetOrigin( &edict->v, edict->v.origin );
+			}
+		}
+		else if( op.kind == CORPSE_OP_ADD && g_spawnedCorpseCount < LAYOUT_MAX_CORPSES )
+		{
+			edict_t *edict = CREATE_NAMED_ENTITY( ALLOC_STRING( op.classname ));
+			if( FNullEnt( edict ))
+			{
+				ALERT( at_warning, "pickups: can't create corpse %s\n", op.classname );
+				continue;
+			}
+			entvars_t *pev = VARS( edict );
+			pev->origin = op.origin;
+			pev->angles = Vector( 0, op.yaw, 0 );
+			if( op.pose > 0 )
+			{
+				char poseBuf[16];
+				snprintf( poseBuf, sizeof( poseBuf ), "%d", op.pose );
+				KeyValueData kvd;
+				kvd.szClassName = (char *)op.classname;
+				kvd.szKeyName = (char *)"pose";
+				kvd.szValue = poseBuf;
+				kvd.fHandled = FALSE;
+				DispatchKeyValue( edict, &kvd );
+			}
+			const int result = DispatchSpawn( edict );
+			if( result < 0 )
+				REMOVE_ENTITY( edict );
+			else
+				g_spawnedCorpses[g_spawnedCorpseCount++] = edict;
+		}
+	}
+}
+
+BOOL ParseLayoutFile( int *outSpawned )
+{
 	char path[128];
 	snprintf( path, sizeof( path ), "pickups/%s.txt", STRING( gpGlobals->mapname ));
 	int length = 0;
 	char *file = (char *)LOAD_FILE_FOR_ME( path, &length );
 	if( !file )
-		return;
+		return FALSE;
 
 	g_layoutLoading = TRUE;
 	int spawned = 0;
@@ -147,6 +308,46 @@ void PickupLayout_BeginMap( void )
 				crate.classname[sizeof( crate.classname ) - 1] = '\0';
 			}
 		}
+		else if( count >= 9 && !stricmp( tokens[1], "corpse_move" ))
+		{
+			if( SkillMatches( tokens[0] ) && g_corpseOpCount < LAYOUT_MAX_CORPSES )
+			{
+				CorpseOp &op = g_corpseOps[g_corpseOpCount++];
+				memset( &op, 0, sizeof( op ));
+				op.kind = CORPSE_OP_MOVE;
+				op.origOrigin = Vector( (float)atof( tokens[2] ), (float)atof( tokens[3] ), (float)atof( tokens[4] ));
+				op.origin = Vector( (float)atof( tokens[5] ), (float)atof( tokens[6] ), (float)atof( tokens[7] ));
+				op.yaw = (float)atof( tokens[8] );
+			}
+		}
+		else if( count >= 5 && !stricmp( tokens[1], "corpse_del" ))
+		{
+			if( SkillMatches( tokens[0] ) && g_corpseOpCount < LAYOUT_MAX_CORPSES )
+			{
+				CorpseOp &op = g_corpseOps[g_corpseOpCount++];
+				memset( &op, 0, sizeof( op ));
+				op.kind = CORPSE_OP_DEL;
+				op.origOrigin = Vector( (float)atof( tokens[2] ), (float)atof( tokens[3] ), (float)atof( tokens[4] ));
+			}
+		}
+		else if( count >= 6 && !stricmp( tokens[1], "corpse_add" ))
+		{
+			if( SkillMatches( tokens[0] ) && g_corpseOpCount < LAYOUT_MAX_CORPSES )
+			{
+				CorpseOp &op = g_corpseOps[g_corpseOpCount++];
+				memset( &op, 0, sizeof( op ));
+				op.kind = CORPSE_OP_ADD;
+				strncpy( op.classname, tokens[2], sizeof( op.classname ) - 1 );
+				op.origin = Vector( (float)atof( tokens[3] ), (float)atof( tokens[4] ), (float)atof( tokens[5] ));
+				for( int i = 6; i < count; ++i )
+				{
+					if( !strnicmp( tokens[i], "pose=", 5 ))
+						op.pose = atoi( tokens[i] + 5 );
+					else if( i == 6 )
+						op.yaw = (float)atof( tokens[i] );
+				}
+			}
+		}
 		else if( count >= 5 )
 		{
 			if( SkillMatches( tokens[0] ) && spawned < LAYOUT_MAX_ENTRIES )
@@ -160,7 +361,28 @@ void PickupLayout_BeginMap( void )
 		line = next;
 	}
 	free( text );
-	ALERT( at_console, "pickups: %s placed %d items, %d crates (skill %d)\n", path, spawned, g_layoutCrateCount, gSkillData.iSkillLevel );
+	if( outSpawned )
+		*outSpawned = spawned;
+	return TRUE;
+}
+}
+
+void PickupLayout_BeginMap( void )
+{
+	g_layoutLoading = FALSE;
+	g_freshMap = TRUE;
+	g_layoutCrateCount = 0;
+	g_corpseOpCount = 0;
+	g_bspCorpseCount = 0;
+	g_bspCorpsesCaptured = FALSE;
+	g_spawnedCorpseCount = 0;
+
+	int spawned = 0;
+	if( ParseLayoutFile( &spawned ))
+	{
+		ALERT( at_console, "pickups: pickups/%s.txt placed %d items, %d crates, %d corpse ops (skill %d)\n",
+			STRING( gpGlobals->mapname ), spawned, g_layoutCrateCount, g_corpseOpCount, gSkillData.iSkillLevel );
+	}
 }
 
 static float g_layoutMapStart;
@@ -168,9 +390,13 @@ static float g_layoutMapStart;
 void PickupLayout_EndMap( void )
 {
 	g_layoutLoading = FALSE;
-	// pickups lying inside dead bodies go into them (searched with Use)
 	if( g_freshMap )
+	{
+		CaptureBspCorpses();
+		ApplyCorpseOps();
+		// pickups lying inside dead bodies go into them (searched with Use)
 		CorpseLoot_AttachMapItems();
+	}
 	g_freshMap = FALSE;
 	g_layoutMapStart = -1.0f;
 }
@@ -197,6 +423,68 @@ BOOL PickupLayout_CrateObject( const char *model, string_t *object )
 		}
 	}
 	return TRUE;
+}
+
+// pickups_reload: live-reload pickups/<map>.txt from the F10 editor.
+static void PickupLayout_Reload_f( void )
+{
+	if( !g_bspCorpsesCaptured )
+		CaptureBspCorpses();
+
+	// 1. Remove existing map pickups (never touching player inventory or weaponboxes)
+	for( int i = 1; i < gpGlobals->maxEntities; ++i )
+	{
+		edict_t *edict = INDEXENT( i );
+		if( FNullEnt( edict ) || edict->free || !edict->pvPrivateData )
+			continue;
+		entvars_t *pev = VARS( edict );
+		if( !IsLayoutPickupClass( STRING( pev->classname )))
+			continue;
+		if( !FNullEnt( pev->owner ))
+		{
+			if( FBitSet( pev->owner->v.flags, FL_CLIENT ) || FClassnameIs( pev->owner, "weaponbox" ))
+				continue;
+		}
+		if( !FNullEnt( pev->aiment ))
+			continue;
+		REMOVE_ENTITY( edict );
+	}
+
+	// 2. Restore BSP corpses and remove editor-spawned corpses
+	RestoreBspCorpses();
+
+	// 3. Re-parse pickups/<map>.txt
+	g_layoutCrateCount = 0;
+	g_corpseOpCount = 0;
+	int spawned = 0;
+	const BOOL loaded = ParseLayoutFile( &spawned );
+
+	// 4. Update live func_breakable crate drops
+	if( loaded )
+	{
+		for( int i = 1; i < gpGlobals->maxEntities; ++i )
+		{
+			edict_t *edict = INDEXENT( i );
+			if( FNullEnt( edict ) || edict->free || !edict->pvPrivateData )
+				continue;
+			if( !FClassnameIs( edict, "func_breakable" ))
+				continue;
+			CBreakable *brk = (CBreakable *)CBaseEntity::Instance( edict );
+			if( !brk || !brk->pev->model )
+				continue;
+			string_t obj = 0;
+			if( PickupLayout_CrateObject( STRING( brk->pev->model ), &obj ))
+				brk->m_iszSpawnObject = obj;
+		}
+	}
+	g_layoutLoading = FALSE;
+
+	// 5. Apply corpse transforms/spawns and re-attach corpse loot
+	ApplyCorpseOps();
+	CorpseLoot_AttachMapItems();
+
+	ALERT( at_console, "pickups_reload: %s placed %d items, %d crates, %d corpse ops (skill %d)\n",
+		STRING( gpGlobals->mapname ), spawned, g_layoutCrateCount, g_corpseOpCount, gSkillData.iSkillLevel );
 }
 
 // pickups_report: every pickup on the map with its position and whether it
@@ -234,6 +522,7 @@ static cvar_t pickups_autoreport = { "pickups_autoreport", "0", FCVAR_SERVER };
 void PickupLayout_RegisterCommands( void )
 {
 	g_engfuncs.pfnAddServerCommand( "pickups_report", PickupLayout_Report_f );
+	g_engfuncs.pfnAddServerCommand( "pickups_reload", PickupLayout_Reload_f );
 	CVAR_REGISTER( &pickups_autoreport );
 }
 
