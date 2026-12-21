@@ -23,6 +23,7 @@
 #include	"game.h"
 #include	"guide_progress.h"
 #include	"pickup_layout.h"
+#include	"map_fixes.h"
 
 bool g_fIsXash3D = false;
 
@@ -150,6 +151,9 @@ int DispatchSpawn( edict_t *pent )
 
 		// the map's pickups/<map>.txt replaces the pickups compiled into the BSP
 		if( PickupLayout_ReplacesMapEntity( pEntity ))
+			return -1;
+		// mapfixes/<map>.txt "remove" rules
+		if( MapFix_RemovesMapEntity( pEntity ))
 			return -1;
 
 		pEntity->Spawn();

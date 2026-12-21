@@ -2900,6 +2900,14 @@ void PM_CheckParamters( void )
 		pmove->maxspeed *= 1.0f / 3.0f;
 	}
 
+	if( pmove->iuser4 & PM_PLAYER_CHAINSAW_EXEC )
+	{
+		pmove->cmd.forwardmove = 0;
+		pmove->cmd.sidemove = 0;
+		pmove->cmd.upmove = 0;
+		pmove->cmd.buttons &= ~( IN_JUMP | IN_DUCK | IN_RUN | IN_USE );
+	}
+
 	if( ( spd != 0.0f ) && ( spd > pmove->maxspeed ) )
 	{
 		float fRatio = pmove->maxspeed / spd;
@@ -2993,6 +3001,13 @@ void PM_PlayerMove( qboolean server )
 
 	// Adjust speeds etc.
 	PM_CheckParamters();
+
+	// manning a mounted gun: the gun swivels, the gunner stays put
+	if( pmove->iuser4 & PM_PLAYER_MOUNTED )
+	{
+		pmove->cmd.forwardmove = pmove->cmd.sidemove = pmove->cmd.upmove = 0.0f;
+		pmove->cmd.buttons &= ~( IN_JUMP | IN_DUCK );
+	}
 
 	// Assume we don't touch anything
 	pmove->numtouch = 0;                    

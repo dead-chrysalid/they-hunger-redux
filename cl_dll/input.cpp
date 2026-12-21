@@ -37,6 +37,7 @@ static int BodyCarryMessage(const char *,int size,void *data) {
 //#include "view.h"
 #include <string.h>
 #include <ctype.h>
+#include "turret_hud.h"
 
 #if USE_VGUI
 #include "vgui_TeamFortressViewport.h"
@@ -919,6 +920,12 @@ void DLLEXPORT CL_CreateMove( float frametime, struct usercmd_s *cmd, int active
 	}
 
 	gEngfuncs.GetViewAngles( (float *)viewangles );
+	// a mounted gun only traverses so far
+	if( g_Turret.mounted )
+	{
+		Turret_ClampViewAngles( viewangles );
+		gEngfuncs.SetViewAngles( (float *)viewangles );
+	}
 	// Set current view angles.
 
 	if( g_iAlive )

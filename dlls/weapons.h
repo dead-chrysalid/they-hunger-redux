@@ -973,6 +973,10 @@ public:
 	BOOL IsMassacreRunning( void ) const;
 	BOOL IsMassacreActive( void ) const;
 	float MassacreRemaining( void ) const;
+	BOOL IsExecutionRunning( void ) const;
+	void UpdateExecution( void );
+	void EndExecution( BOOL fSendEndAnim = FALSE );
+	CBaseEntity *FindExecutionTarget( void );
 	float m_flMassacreStart;
 	float m_flMassacreEnd;
 	BOOL m_fMassacreActivated;
@@ -1018,6 +1022,17 @@ public:
 	BOOL m_fDeploySoundPending;
 	BOOL m_fInSprint;
 	BOOL m_fUnderwater;
+	// Transient cutting & execution feedback state (not saved)
+	float m_flNextCutSound;
+	float m_flNextCutMist;
+	int m_iLastCutHitType; // 0 = air, 1 = flesh/bone, 2 = world/metal
+	int m_iPrimaryTickCount;
+	EHANDLE m_hExecTarget;
+	float m_flExecStart;
+	float m_flExecNextTick;
+	int m_iExecPhase;
+	float m_flWhiffEnd;
+	Vector m_vecExecGoal;
 
 	virtual BOOL UseDecrement( void )
 	{

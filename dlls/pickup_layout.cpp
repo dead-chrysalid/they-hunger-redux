@@ -19,6 +19,7 @@
 #include "cbase.h"
 #include "skill.h"
 #include "pickup_layout.h"
+#include "corpse_loot.h"
 
 #include <string.h>
 #include <stdlib.h>
@@ -34,6 +35,7 @@ struct LayoutCrate
 	char classname[48]; // empty: nothing
 };
 
+BOOL g_freshMap; // CWorld::Spawn ran: not a restore
 BOOL g_layoutLoading; // a fresh map load is in progress and the layout owns its pickups
 BOOL g_layoutSpawningOwn;
 LayoutCrate g_layoutCrates[LAYOUT_MAX_CRATES];
@@ -100,6 +102,7 @@ void SpawnEntry( char **tokens, int count )
 void PickupLayout_BeginMap( void )
 {
 	g_layoutLoading = FALSE;
+	g_freshMap = TRUE;
 	g_layoutCrateCount = 0;
 
 	char path[128];
@@ -165,6 +168,10 @@ static float g_layoutMapStart;
 void PickupLayout_EndMap( void )
 {
 	g_layoutLoading = FALSE;
+	// pickups lying inside dead bodies go into them (searched with Use)
+	if( g_freshMap )
+		CorpseLoot_AttachMapItems();
+	g_freshMap = FALSE;
 	g_layoutMapStart = -1.0f;
 }
 

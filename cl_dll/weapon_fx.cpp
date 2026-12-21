@@ -10,6 +10,7 @@
 #include "r_efx.h"
 #include "event_api.h"
 #include "pm_defs.h"
+#include "turret_hud.h"
 #include "weapon_fx.h"
 
 #include <math.h>
@@ -41,7 +42,10 @@ enum FxKind
 	FX_BLOOD_DROP,   // flying droplet (lit, alpha blended), a streak when fast
 	FX_BLOOD_MIST,   // fine spray around the hit
 	FX_BLOOD_SPLAT,  // a droplet that landed, flat on the surface
-	FX_TRAIL         // bullet smoke trail puff, born as the round passes
+	FX_TRAIL,        // bullet smoke trail puff, born as the round passes
+	FX_WATER_DROP,   // thrown up by a splash, falls back into the water
+	FX_WATER_RING,   // flat on the surface, spreading (ring or foam)
+	FX_WATER_SPRAY   // white mist over a splash
 };
 
 struct FxParticle
@@ -77,7 +81,7 @@ FxParticle g_Fx[MAX_FX];
 PendingTracer g_Pending[MAX_PENDING];
 
 enum FxTexture { TEX_STAR0, TEX_STAR1, TEX_SIDE0, TEX_SIDE1, TEX_SMOKE0, TEX_SMOKE1, TEX_TRACER, TEX_GLOW,
-	TEX_BLOOD_DROP, TEX_BLOOD_STREAK, TEX_TRAIL0, TEX_TRAIL1, TEX_TRAIL2, TEX_COUNT };
+	TEX_BLOOD_DROP, TEX_BLOOD_STREAK, TEX_TRAIL0, TEX_TRAIL1, TEX_TRAIL2, TEX_WATER_RING, TEX_WATER_FOAM, TEX_COUNT };
 const char *const g_TexturePaths[TEX_COUNT] =
 {
 	"sprites/fx/flash_star0.png", "sprites/fx/flash_star1.png",
@@ -85,7 +89,8 @@ const char *const g_TexturePaths[TEX_COUNT] =
 	"sprites/fx/smoke0.png", "sprites/fx/smoke1.png",
 	"sprites/fx/tracer.png", "sprites/fx/glow.png",
 	"sprites/fx/blood_drop.png", "sprites/fx/blood_streak.png",
-	"sprites/fx/trail_smoke0.png", "sprites/fx/trail_smoke1.png", "sprites/fx/trail_smoke2.png"
+	"sprites/fx/trail_smoke0.png", "sprites/fx/trail_smoke1.png", "sprites/fx/trail_smoke2.png",
+	"sprites/fx/water_ring.png", "sprites/fx/water_foam.png"
 };
 HSPRITE g_Textures[TEX_COUNT];
 
@@ -290,7 +295,8 @@ void SpawnMuzzle( const float *muzzleRendered, const float *dir, bool firstPerso
 		VectorCopy( muzzleRendered, org );
 	// sustained fire thins each shot's burst so the cloud does not wall off the view
 	const float sinceLast = firstPerson ? now - g_flLastShotTime : 1.0f;
-	const float rapid = sinceLast < 0.3f ? 0.45f : 1.0f;
+	// a mounted gun fires for seconds on end: thinner still
+	const float rapid = sinceLast < 0.3f ? ( g_Turret.mounted ? 0.2f : 0.45f ) : 1.0f;
 	const int puffs = (int)(( large ? 4 : 3 ) * rapid * Q_max( 0.0f, cl_fx_smoke_amount->value ) + 0.5f );
 	for( int i = 0; i < puffs; ++i )
 	{
@@ -480,6 +486,78 @@ void SpawnSplat( const pmtrace_t &tr, const FxParticle &drop )
 	p->alpha = drop.alpha;
 	p->texture = TEX_BLOOD_DROP;
 	VectorCopy( drop.color, p->color );
+}
+
+// --- water -------------------------------------------------------------------------
+
+bool IsLiquid( const float *point )
+{
+	const int c = gEngfuncs.PM_PointContents( (float *)point, NULL );
+	return c == CONTENTS_WATER || c == CONTENTS_SLIME;
+}
+
+void SpawnWaterRing( const float *surface, int texture, float size0, float size1, float life, float alpha )
+{
+	FxParticle *p = Alloc( FX_WATER_RING );
+	VectorCopy( surface, p->org );
+	p->org[2] += 0.4f;
+	p->born = FxTime();
+	p->life = life;
+	p->size0 = size0;
+	p->size1 = size1;
+	p->rot = FxRandom( 0.0f, 360.0f );
+	p->alpha = alpha;
+	p->texture = texture;
+}
+
+void SpawnWaterDrops( const float *surface, int count, float spread, float speedLo, float speedHi, float sizeLo, float sizeHi )
+{
+	for( int k = 0; k < count; ++k )
+	{
+		FxParticle *p = Alloc( FX_WATER_DROP );
+		vec3_t r, d;
+		RandomUnit( r );
+		d[0] = r[0] * spread;
+		d[1] = r[1] * spread;
+		d[2] = 1.0f + fabsf( r[2] ) * spread * 0.3f;
+		const float len = Length( d );
+		const float speed = FxRandom( speedLo, speedHi );
+		VectorCopy( surface, p->org );
+		p->org[0] += r[0] * sizeHi;
+		p->org[1] += r[1] * sizeHi;
+		p->org[2] += 1.0f;
+		for( int i = 0; i < 3; ++i )
+			p->vel[i] = d[i] / len * speed;
+		p->born = FxTime() - FxRandom( 0.0f, 0.03f );
+		p->life = 2.5f;
+		p->size0 = FxRandom( sizeLo, sizeHi );
+		p->gravity = 650.0f;
+		p->drag = FxRandom( 0.3f, 1.0f );
+		p->alpha = FxRandom( 0.45f, 0.7f );
+		p->texture = TEX_BLOOD_STREAK;
+		const float b = FxRandom( 0.75f, 0.95f );
+		p->color[0] = b * 0.92f; p->color[1] = b * 0.96f; p->color[2] = b;
+	}
+}
+
+void SpawnWaterSpray( const float *surface, float size, float rise, float life, float alpha )
+{
+	FxParticle *p = Alloc( FX_WATER_SPRAY );
+	VectorCopy( surface, p->org );
+	p->org[2] += size * 0.4f;
+	p->vel[0] = FxRandom( -0.3f, 0.3f ) * rise;
+	p->vel[1] = FxRandom( -0.3f, 0.3f ) * rise;
+	p->vel[2] = rise;
+	p->born = FxTime();
+	p->life = life * FxRandom( 0.8f, 1.2f );
+	p->size0 = size * 0.35f;
+	p->size1 = size;
+	p->rot = FxRandom( 0.0f, 360.0f );
+	p->rotVel = FxRandom( -40.0f, 40.0f );
+	p->drag = 2.5f;
+	p->rise = -rise * 1.2f;
+	p->alpha = alpha;
+	p->texture = TEX_SMOKE0 + gEngfuncs.pfnRandomLong( 0, 1 );
 }
 
 // --- drawing ----------------------------------------------------------------------
@@ -724,6 +802,56 @@ void WeaponFx_Tracer( int shooter, const float *start, const float *end )
 	SpawnTracer( start, end );
 }
 
+// strength: ~0.3 a bullet, 1 a body, 3 an explosion
+void WeaponFx_WaterSplash( const float *surface, float strength, bool sound )
+{
+	if( !cl_fx_enable->value )
+		return;
+	strength = Q_max( 0.1f, Q_min( 4.0f, strength ));
+	const float k = sqrtf( strength );
+	// a crown of droplets, a white burst, then rings and foam spreading out
+	SpawnWaterDrops( surface, (int)( 6 + 26 * strength ), 0.45f, 90.0f * k, 260.0f * k, 0.5f + 0.3f * k, 0.9f + 0.6f * k );
+	SpawnWaterDrops( surface, (int)( 3 + 6 * strength ), 0.12f, 200.0f * k, 380.0f * k, 0.6f, 1.2f );
+	for( int i = 0; i < 1 + (int)( strength * 2.0f ); ++i )
+		SpawnWaterSpray( surface, 10.0f * k + FxRandom( 0.0f, 6.0f ), 60.0f * k + FxRandom( 0.0f, 40.0f ), 0.5f + 0.25f * k, 0.35f );
+	if( strength < 1.0f )
+	{
+		// a bullet: a thin white spout jumping out of the water
+		for( int i = 0; i < 4; ++i )
+		{
+			vec3_t c = { surface[0], surface[1], surface[2] + 3.0f + i * 5.0f };
+			SpawnWaterSpray( c, 3.0f + i * 1.2f, 9.0f + i * 3.0f, 0.35f + i * 0.08f, 0.55f - i * 0.08f );
+		}
+	}
+	if( strength >= 2.0f )
+	{
+		// an explosion lifts a column
+		for( int i = 0; i < 6; ++i )
+		{
+			vec3_t c = { surface[0], surface[1], surface[2] + i * 14.0f };
+			SpawnWaterSpray( c, 30.0f + i * 6.0f, 160.0f + i * 50.0f, 1.4f, 0.4f );
+		}
+	}
+	SpawnWaterRing( surface, TEX_WATER_RING, 2.0f * k, 26.0f * k, 1.1f + 0.4f * k, 0.55f );
+	if( strength >= 0.8f )
+		SpawnWaterRing( surface, TEX_WATER_RING, 1.0f * k, 44.0f * k, 2.0f + 0.5f * k, 0.35f );
+	SpawnWaterRing( surface, TEX_WATER_FOAM, 4.0f * k, 14.0f * k, 1.6f * k, 0.6f );
+
+	if( sound )
+	{
+		char sample[64];
+		if( strength >= 2.0f )
+			snprintf( sample, sizeof( sample ), "water/blast%d.wav", gEngfuncs.pfnRandomLong( 1, 2 ));
+		else if( strength >= 0.6f )
+			snprintf( sample, sizeof( sample ), "water/body%d.wav", gEngfuncs.pfnRandomLong( 1, 3 ));
+		else
+			snprintf( sample, sizeof( sample ), "water/bullet%d.wav", gEngfuncs.pfnRandomLong( 1, 4 ));
+		const float vol = Q_min( 1.0f, 0.45f + 0.3f * strength );
+		gEngfuncs.pEventAPI->EV_PlaySound( 0, (float *)surface, CHAN_AUTO, sample, vol,
+			strength >= 2.0f ? 0.5f : ATTN_NORM, 0, gEngfuncs.pfnRandomLong( 92, 108 ));
+	}
+}
+
 void WeaponFx_Impact( int entity, const float *point, const float *dir, int damage, int kind, int bloodColor )
 {
 	enum { KIND_BULLET, KIND_SLASH, KIND_CLUB, KIND_BLAST, KIND_SPRAY };
@@ -932,8 +1060,53 @@ static void WeaponFx_DrawInner( void )
 			break;
 		}
 		case FX_BLOOD_SPLAT:
+		case FX_WATER_RING:
 			smoke[smokeCount++] = p;
 			break;
+		case FX_WATER_DROP:
+		{
+			vec3_t next;
+			const float damp = expf( -p->drag * dt );
+			for( int a = 0; a < 3; ++a )
+				p->vel[a] *= damp;
+			p->vel[2] -= p->gravity * dt;
+			VectorMA( p->org, dt, p->vel, next );
+			if( dt > 0.0f && p->vel[2] < 0.0f )
+			{
+				// back into the water (or onto the bank)
+				if( IsLiquid( next ))
+				{
+					if( FxRandom( 0.0f, 1.0f ) < 0.25f )
+						SpawnWaterRing( p->org, TEX_WATER_RING, 0.5f, 5.0f, 0.6f, 0.3f );
+					p->active = false;
+					break;
+				}
+				pmtrace_t tr;
+				gEngfuncs.pEventAPI->EV_SetTraceHull( 2 );
+				gEngfuncs.pEventAPI->EV_PlayerTrace( p->org, next, PM_WORLD_ONLY, -1, &tr );
+				if( tr.fraction < 1.0f && !tr.startsolid )
+				{
+					p->active = false;
+					break;
+				}
+			}
+			VectorCopy( next, p->org );
+			smoke[smokeCount++] = p;
+			break;
+		}
+		case FX_WATER_SPRAY:
+		{
+			const float damp = expf( -p->drag * dt );
+			for( int a = 0; a < 3; ++a )
+			{
+				p->vel[a] *= damp;
+				p->org[a] += p->vel[a] * dt;
+			}
+			p->vel[2] += p->rise * dt;
+			p->rot += p->rotVel * dt;
+			smoke[smokeCount++] = p;
+			break;
+		}
 		case FX_TRACER:
 		{
 			// a short glowing streak flying from the muzzle to the impact
@@ -1040,6 +1213,54 @@ static void WeaponFx_DrawInner( void )
 			Card( TEX_BLOOD_DROP, p->org, u, v, p->color[0] * 0.8f, p->color[1] * 0.8f, p->color[2] * 0.8f, a, kRenderTransAlpha );
 			continue;
 		}
+		if( p->kind == FX_WATER_DROP )
+		{
+			const float speed = Length( p->vel );
+			const float a = p->alpha;
+			vec3_t axis, from;
+			if( speed > 1.0f )
+				VectorScale( p->vel, 1.0f / speed, axis );
+			else
+			{ axis[0] = 0.0f; axis[1] = 0.0f; axis[2] = 1.0f; }
+			const float length = Q_min( 10.0f, Q_max( p->size0 * 2.0f, speed * 0.02f ));
+			VectorMA( p->org, -length, axis, from );
+			AxialCard( TEX_BLOOD_STREAK, from, axis, length, p->size0, 0.0f,
+				p->color[0], p->color[1], p->color[2], a, kRenderTransAlpha );
+			// a faint glint so drops read against dark water
+			AxialCard( TEX_BLOOD_STREAK, from, axis, length, p->size0 * 0.6f, 0.0f,
+				0.8f, 0.85f, 0.9f, a * 0.4f, kRenderTransAdd );
+			continue;
+		}
+		if( p->kind == FX_WATER_RING )
+		{
+			// flat on the water, spreading and thinning out
+			const float grow = 1.0f - ( 1.0f - t ) * ( 1.0f - t ) * ( 1.0f - t );
+			const float size = p->size0 + ( p->size1 - p->size0 ) * grow;
+			const float ang = p->rot * ( FX_PI / 180.0f );
+			vec3_t u = { cosf( ang ) * size, sinf( ang ) * size, 0.0f };
+			vec3_t v = { -sinf( ang ) * size, cosf( ang ) * size, 0.0f };
+			vec3_t toEye;
+			VectorSubtract( p->org, v_origin, toEye );
+			// your own splash: no sheet across the screen
+			const float nearFade = V_Clamp01(( Length( toEye ) - 24.0f ) / 48.0f );
+			const float a = p->alpha * nearFade * Q_min( 1.0f, t * 20.0f ) * powf( 1.0f - t, 1.6f );
+			Card( p->texture, p->org, u, v, 0.85f, 0.88f, 0.9f, a, kRenderTransAlpha );
+			continue;
+		}
+		if( p->kind == FX_WATER_SPRAY )
+		{
+			const float grow = 1.0f - ( 1.0f - t ) * ( 1.0f - t );
+			vec3_t u, v;
+			BillboardAxes( p->size0 + ( p->size1 - p->size0 ) * grow, p->rot, u, v );
+			vec3_t toEye;
+			VectorSubtract( p->org, v_origin, toEye );
+			const float nearFade = V_Clamp01(( Length( toEye ) - 32.0f ) / 64.0f );
+			const float a = p->alpha * nearFade * Q_min( 1.0f, t * 15.0f ) * powf( 1.0f - t, 1.4f );
+			Card( p->texture, p->org, u, v, 0.88f, 0.9f, 0.93f, a, kRenderTransAlpha );
+			// self-lit a little: splashes read in the dark too
+			Card( p->texture, p->org, u, v, 0.7f, 0.75f, 0.8f, Q_min( 1.0f, a * 0.32f ), kRenderTransAdd );
+			continue;
+		}
 		if( p->kind == FX_TRAIL )
 		{
 			const float grow = 1.0f - ( 1.0f - t ) * ( 1.0f - t );
@@ -1057,7 +1278,7 @@ static void WeaponFx_DrawInner( void )
 		BillboardAxes( p->size0 + ( p->size1 - p->size0 ) * grow, p->rot, u, v );
 		// quick fade in, hold, long fade out
 		// aiming looks through the smoke: keep it thinner in the sight line
-		const float a = p->alpha * Q_min( 1.0f, t * 10.0f ) * powf( 1.0f - t, 1.5f ) * ( 1.0f - 0.5f * g_flWeaponAimBlend );
+		const float a = p->alpha * Q_min( 1.0f, t * 10.0f ) * powf( 1.0f - t, 1.5f ) * ( 1.0f - 0.5f * ( g_Turret.mounted ? 1.0f : g_flWeaponAimBlend ));
 		Card( p->texture, p->org, u, v, 0.95f, 0.94f, 0.92f, a, kRenderTransAlpha );
 		// the young burst is lit by the flame, then a faint pale scatter layer
 		const float age = now - p->born;

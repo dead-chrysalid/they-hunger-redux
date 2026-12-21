@@ -66,6 +66,7 @@ void VectorAngles( const float *forward, float *angles );
 #include "r_studioint.h"
 #include "com_model.h"
 #include "../game_shared/weapon_recoil_shared.h"
+#include "turret_hud.h"
 
 extern engine_studio_api_t IEngineStudio;
 
@@ -434,6 +435,18 @@ static const char *const g_PoseWeapons[] = { "colt1902", "luger", "webley", "tom
 // server aim FOV per weapon (weapon_arsenal.cpp), used when the pose is frozen
 static const int g_PoseAimFov[] = { 70, 70, 70, 65, 70, 55 };
 static cvar_t *cl_aimpose_freeze;
+static cvar_t *cl_saw_exec_start[6];
+static cvar_t *cl_saw_exec_end[6];
+static cvar_t *cl_saw_exec_pivot[3];
+static cvar_t *cl_saw_exec_in;
+static cvar_t *cl_saw_exec_cut;
+static cvar_t *cl_saw_exec_out;
+static cvar_t *cl_saw_exec_vib;
+static cvar_t *cl_saw_exec_preview;
+static cvar_t *cl_saw_exec_style;
+static cvar_t *cl_saw_exec_aim_z;
+static float g_flSawExecStart = -10.0f;
+static bool g_bSawExecPrev = false;
 #define POSE_WEAPON_COUNT ( sizeof( g_PoseWeapons ) / sizeof( g_PoseWeapons[0] ))
 static cvar_t *cl_aimpose_weapon[POSE_WEAPON_COUNT][3];
 
@@ -535,6 +548,30 @@ static void V_RegisterWeaponPoseCvars( void )
 	// tuning aids: hold the aim pose and zoom; keep the weapon visible in developer mode
 	cl_aimpose_freeze = gEngfuncs.pfnRegisterVariable( "cl_aimpose_freeze", "0", 0 );
 	gEngfuncs.pfnRegisterVariable( "cl_devmode_viewmodel", "0", FCVAR_ARCHIVE );
+
+	// DOOM-style chainsaw bisection execution viewmodel transform knobs
+	static const char *sawStartNames[6] = { "cl_saw_exec_start_x", "cl_saw_exec_start_y", "cl_saw_exec_start_z",
+		"cl_saw_exec_start_pitch", "cl_saw_exec_start_yaw", "cl_saw_exec_start_roll" };
+	static const char *sawStartDefaults[6] = { "2.5", "5.5", "-2.5", "-4", "-18", "-78" };
+	static const char *sawEndNames[6] = { "cl_saw_exec_end_x", "cl_saw_exec_end_y", "cl_saw_exec_end_z",
+		"cl_saw_exec_end_pitch", "cl_saw_exec_end_yaw", "cl_saw_exec_end_roll" };
+	static const char *sawEndDefaults[6] = { "4.0", "-7.5", "-3.0", "6", "26", "-84" };
+	static const char *sawPivotNames[3] = { "cl_saw_exec_pivot_x", "cl_saw_exec_pivot_y", "cl_saw_exec_pivot_z" };
+	static const char *sawPivotDefaults[3] = { "12", "0", "-4" };
+	for( int i = 0; i < 6; ++i )
+	{
+		cl_saw_exec_start[i] = gEngfuncs.pfnRegisterVariable( sawStartNames[i], (char *)sawStartDefaults[i], FCVAR_ARCHIVE );
+		cl_saw_exec_end[i] = gEngfuncs.pfnRegisterVariable( sawEndNames[i], (char *)sawEndDefaults[i], FCVAR_ARCHIVE );
+	}
+	for( int i = 0; i < 3; ++i )
+		cl_saw_exec_pivot[i] = gEngfuncs.pfnRegisterVariable( sawPivotNames[i], (char *)sawPivotDefaults[i], FCVAR_ARCHIVE );
+	cl_saw_exec_in = gEngfuncs.pfnRegisterVariable( "cl_saw_exec_in", "0.16", FCVAR_ARCHIVE );
+	cl_saw_exec_cut = gEngfuncs.pfnRegisterVariable( "cl_saw_exec_cut", "0.52", FCVAR_ARCHIVE );
+	cl_saw_exec_out = gEngfuncs.pfnRegisterVariable( "cl_saw_exec_out", "0.24", FCVAR_ARCHIVE );
+	cl_saw_exec_vib = gEngfuncs.pfnRegisterVariable( "cl_saw_exec_vib", "0.45", FCVAR_ARCHIVE );
+	cl_saw_exec_preview = gEngfuncs.pfnRegisterVariable( "cl_saw_exec_preview", "0", 0 );
+	cl_saw_exec_style = gEngfuncs.pfnRegisterVariable( "cl_saw_exec_style", "1", FCVAR_ARCHIVE );
+	cl_saw_exec_aim_z = gEngfuncs.pfnRegisterVariable( "cl_saw_exec_aim_z", "8", FCVAR_ARCHIVE );
 }
 
 // FOV to hold while cl_aimpose_freeze is set (0: not frozen)
@@ -566,7 +603,9 @@ static void V_UpdateWeaponPoseBlend( struct ref_params_s *pparams, cl_entity_t *
 		(( g_iPlayerMoveFlags & PM_PLAYER_AIMING ) || cl_aimpose_freeze->value > 0.0f );
 	const float speed = sqrtf( pparams->simvel[0] * pparams->simvel[0] + pparams->simvel[1] * pparams->simvel[1] );
 	// the server decides (stamina, speed threshold) and blocks attacks to match
-	const bool sprinting = hasPose && !aiming && ( g_iPlayerMoveFlags & PM_PLAYER_SPRINTING );
+	// (strong melee swings run inside a sprint and drop the pose while they play)
+	const bool sprinting = hasPose && !aiming && ( g_iPlayerMoveFlags & PM_PLAYER_SPRINTING ) &&
+		!( g_iPlayerMoveFlags & PM_PLAYER_STRONG_SWING );
 	const float dt = V_ClampFloat( pparams->frametime, 0.0f, 0.1f );
 	const float aimStep = dt * Q_max( 0.1f, cl_aimpose_speed->value );
 	const float sprintStep = dt * Q_max( 0.1f, cl_sprintpose_speed->value );
@@ -685,6 +724,184 @@ static void V_UpdateMuzzleLocal( struct ref_params_s *pparams, cl_entity_t *view
 	for( int i = 0; i < 3; ++i )
 		g_vecMuzzleLocal[i] += ( local[i] - g_vecMuzzleLocal[i] ) * a;
 	g_bMuzzleLocalValid = true;
+}
+
+static void V_ApplyChainsawExecPose( struct ref_params_s *pparams, cl_entity_t *view )
+{
+	if( !view || !view->model || !view->model->name || CL_IsThirdPerson() )
+		return;
+	if( !strstr( view->model->name, "v_chainsaw" ))
+	{
+		g_bSawExecPrev = false;
+		return;
+	}
+
+	const bool execNow = ( g_iPlayerMoveFlags & PM_PLAYER_CHAINSAW_EXEC ) != 0;
+	if( execNow && !g_bSawExecPrev )
+		g_flSawExecStart = pparams->time;
+	g_bSawExecPrev = execNow;
+
+	const int preview = cl_saw_exec_preview ? (int)cl_saw_exec_preview->value : 0;
+	const int style = cl_saw_exec_style ? (int)cl_saw_exec_style->value : 1;
+	const float tIn = style == 1 ? 0.265f : Q_max( 0.02f, cl_saw_exec_in ? cl_saw_exec_in->value : 0.16f );
+	const float tCut = Q_max( 0.05f, cl_saw_exec_cut ? cl_saw_exec_cut->value : 0.52f );
+	const float tOut = style == 1 ? 0.50f : Q_max( 0.02f, cl_saw_exec_out ? cl_saw_exec_out->value : 0.24f );
+	const float total = tIn + tCut + tOut;
+
+	// Style 1 (default): pure authored START (2x speed) -> LOOP -> END with zero procedural offsets
+	if( style == 1 )
+	{
+		if( preview == 3 )
+		{
+			const float age = fmodf( pparams->time, total + 0.45f );
+			if( age >= 0.0f && age < total )
+			{
+				if( age < tIn )
+				{
+					view->curstate.sequence = 3;
+					view->curstate.animtime = pparams->time - age;
+					view->curstate.framerate = 2.0f;
+				}
+				else if( age < tIn + tCut )
+				{
+					view->curstate.sequence = 4;
+					view->curstate.animtime = pparams->time - ( age - tIn );
+					view->curstate.framerate = 1.0f;
+				}
+				else
+				{
+					view->curstate.sequence = 5;
+					view->curstate.animtime = pparams->time - ( age - tIn - tCut );
+					view->curstate.framerate = 1.0f;
+				}
+			}
+			else
+			{
+				view->curstate.framerate = 1.0f;
+			}
+		}
+		else if( execNow && view->curstate.sequence == 3 && ( pparams->time - g_flSawExecStart ) < tIn + 0.05f )
+		{
+			view->curstate.framerate = 2.0f;
+		}
+		else
+		{
+			view->curstate.framerate = 1.0f;
+		}
+		return;
+	}
+	view->curstate.framerate = 1.0f;
+
+	float weight = 0.0f;
+	float sweep = 0.0f;
+	float vibWeight = 0.0f;
+	float extraPose[6] = { 0, 0, 0, 0, 0, 0 };
+
+	if( preview == 1 )
+	{
+		view->curstate.sequence = 4; // CHAINSAW_ATTACK1_LOOP (matches end of IN)
+		weight = 1.0f;
+		sweep = 0.0f;
+	}
+	else if( preview == 2 )
+	{
+		view->curstate.sequence = 4; // CHAINSAW_ATTACK1_LOOP (matches end of CUT)
+		weight = 1.0f;
+		sweep = 1.0f;
+	}
+	else if( preview == 3 || execNow || ( pparams->time - g_flSawExecStart >= 0.0f && pparams->time - g_flSawExecStart < total ))
+	{
+		const float age = ( preview == 3 ) ? fmodf( pparams->time, total + 0.45f ) : ( pparams->time - g_flSawExecStart );
+		if( age < 0.0f || age >= total )
+			return;
+
+		if( preview == 3 )
+		{
+			if( age < tIn )
+			{
+				view->curstate.sequence = 3; // CHAINSAW_ATTACK1_START
+				view->curstate.animtime = pparams->time - age;
+			}
+			else if( age < tIn + tCut )
+			{
+				view->curstate.sequence = 4; // CHAINSAW_ATTACK1_LOOP
+				view->curstate.animtime = pparams->time - ( age - tIn );
+			}
+			else
+			{
+				view->curstate.sequence = 5; // CHAINSAW_ATTACK1_END
+				view->curstate.animtime = pparams->time - ( age - tIn - tCut );
+			}
+		}
+
+		if( age < tIn )
+		{
+			// IN: authored ATTACK1_START plays while smoothly blending 0 -> start pose
+			const float u = V_Smooth01( age / tIn );
+			weight = u;
+			sweep = 0.0f;
+			vibWeight = 0.0f;
+		}
+		else if( age < tIn + tCut )
+		{
+			// CUT: authored ATTACK1_LOOP plays; starts slow against resistance and accelerates to end pose
+			const float u = V_ClampFloat(( age - tIn ) / tCut, 0.0f, 1.0f );
+			weight = 1.0f;
+			sweep = powf( u, 2.2f );
+			vibWeight = 0.55f + 0.45f * sinf( u * M_PI_F );
+		}
+		else
+		{
+			// OUT: authored ATTACK1_END plays; brief breakthrough push past end pose, then smooth ease back to 0
+			const float u = V_ClampFloat(( age - tIn - tCut ) / tOut, 0.0f, 1.0f );
+			const float peakSplit = 0.25f;
+			if( u < peakSplit )
+			{
+				const float p = u / peakSplit;
+				const float push = sinf( p * M_PI_F * 0.5f );
+				weight = 1.0f;
+				sweep = 1.0f + 0.18f * push;
+				vibWeight = ( 1.0f - p ) * 0.25f;
+			}
+			else
+			{
+				const float r = ( u - peakSplit ) / ( 1.0f - peakSplit );
+				weight = 1.0f - V_Smooth01( r );
+				sweep = 1.18f;
+				vibWeight = 0.0f;
+			}
+		}
+	}
+	else
+	{
+		return;
+	}
+
+	float pose[6];
+	for( int i = 0; i < 6; ++i )
+	{
+		const float s = cl_saw_exec_start[i] ? cl_saw_exec_start[i]->value : 0.0f;
+		const float e = cl_saw_exec_end[i] ? cl_saw_exec_end[i]->value : 0.0f;
+		pose[i] = s + ( e - s ) * sweep + extraPose[i];
+	}
+
+	const float vib = ( cl_saw_exec_vib ? cl_saw_exec_vib->value : 0.45f ) * vibWeight;
+	if( vib > 0.001f )
+	{
+		const float t = pparams->time;
+		pose[0] += sinf( t * 95.0f ) * vib * 0.6f;
+		pose[1] += cosf( t * 113.0f ) * vib * 0.7f;
+		pose[2] += sinf( t * 131.0f ) * vib * 0.8f;
+		pose[3] += cosf( t * 89.0f ) * vib * 2.2f;
+		pose[5] += sinf( t * 107.0f ) * vib * 3.0f;
+	}
+
+	vec3_t pivot = {
+		cl_saw_exec_pivot[0] ? cl_saw_exec_pivot[0]->value : 12.0f,
+		cl_saw_exec_pivot[1] ? cl_saw_exec_pivot[1]->value : 0.0f,
+		cl_saw_exec_pivot[2] ? cl_saw_exec_pivot[2]->value : -4.0f
+	};
+	V_ApplyPose( view, pose, pivot, weight );
 }
 
 static void V_ApplyWeaponPoses( struct ref_params_s *pparams, cl_entity_t *view )
@@ -1650,6 +1867,7 @@ void V_CalcNormalRefdef( struct ref_params_s *pparams )
 		view->origin[i] += pparams->up[i] * flViewModelUpOffset;
 
 	V_ApplyWeaponPoses( pparams, view );
+	V_ApplyChainsawExecPose( pparams, view );
 
 	// Add in the punchangle, if any
 	VectorAdd( pparams->viewangles, pparams->punchangle, pparams->viewangles );
@@ -1747,6 +1965,26 @@ void V_CalcNormalRefdef( struct ref_params_s *pparams )
 					VectorAdd( pparams->vieworg, delta, pparams->vieworg );
 					VectorAdd( view->origin, delta, view->origin );
 				}
+			}
+		}
+	}
+
+	// mounted gun: the eye sits behind it, so the first-person gun is where the world one was
+	{
+		vec3_t eye;
+		const bool mounted = g_Turret.mounted;
+		if( Turret_ViewOrigin( pparams->viewangles, pparams->vieworg, eye ))
+		{
+			vec3_t delta;
+			VectorSubtract( eye, pparams->vieworg, delta );
+			VectorCopy( eye, pparams->vieworg );
+			if( mounted )
+			{
+				VectorCopy( eye, view->origin ); // no bob or sway on a mount
+			}
+			else
+			{
+				VectorAdd( view->origin, delta, view->origin );
 			}
 		}
 	}

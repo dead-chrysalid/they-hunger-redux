@@ -24,5 +24,7 @@ void WeaponFx_Trail( const float *start, const float *end, float strength );
 // a hit on a bleeding monster (ImpactHit message): blood spray and mist, plus the
 // wound and the flinch on the model (renderer command r_impact)
 void WeaponFx_Impact( int entity, const float *point, const float *dir, int damage, int kind, int bloodColor );
+// a splash on the water surface: strength ~0.3 a bullet, 1 a body, 3 an explosion
+void WeaponFx_WaterSplash( const float *surface, float strength, bool sound );
 
 void WeaponFx_Draw( void );

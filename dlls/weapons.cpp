@@ -869,7 +869,36 @@ TYPEDESCRIPTION	CBasePlayerItem::m_SaveData[] =
 	// DEFINE_FIELD( CBasePlayerItem, m_iIdSecondary, FIELD_INTEGER ),
 };
 
-IMPLEMENT_SAVERESTORE( CBasePlayerItem, CBaseAnimating )
+int CBasePlayerItem::Save( CSave &save )
+{
+	if( !CBaseAnimating::Save( save ) )
+		return 0;
+
+	return save.WriteFields( "CBasePlayerItem", this, m_SaveData, ARRAYSIZE( m_SaveData ) );
+}
+
+int CBasePlayerItem::Restore( CRestore &restore )
+{
+	if( !CBaseAnimating::Restore( restore ) )
+		return 0;
+
+	int status = restore.ReadFields( "CBasePlayerItem", this, m_SaveData, ARRAYSIZE( m_SaveData ) );
+	if( status && m_pPlayer )
+	{
+		// Repair carried weapons that were detached from the player (e.g. saves
+		// affected by corpse_loot revealing carried weapons).
+		pev->movetype = MOVETYPE_FOLLOW;
+		pev->solid = SOLID_NOT;
+		pev->aiment = m_pPlayer->edict();
+		pev->owner = m_pPlayer->edict();
+		pev->effects = EF_NODRAW;
+		pev->modelindex = 0;
+		pev->model = iStringNull;
+		pev->origin = m_pPlayer->pev->origin;
+		SetTouch( NULL );
+	}
+	return status;
+}
 
 TYPEDESCRIPTION	CBasePlayerWeapon::m_SaveData[] =
 {
@@ -2419,7 +2448,8 @@ int CChainsaw::Restore( CRestore &restore )
 	m_fMassacreRevved = FALSE;
 	pev->classname = MAKE_STRING( "weapon_chainsaw" );
 	m_iId = WEAPON_CHAINSAW;
-	SET_MODEL( ENT( pev ), "models/weapons/world/w_chainsaw.mdl" );
+	if( !m_pPlayer )
+		SET_MODEL( ENT( pev ), "models/weapons/world/w_chainsaw.mdl" );
 	m_flDeploySoundTime = 0.0f;
 	m_fDeploySoundPending = FALSE;
 	m_flNextIdleSound = 0.0f;
@@ -2467,7 +2497,8 @@ int CUmbrella::Restore( CRestore &restore )
 
 	pev->classname = MAKE_STRING( "weapon_umbrella" );
 	m_iId = WEAPON_UMBRELLA;
-	SET_MODEL( ENT( pev ), "models/weapons/world/w_umbrella.mdl" );
+	if( !m_pPlayer )
+		SET_MODEL( ENT( pev ), "models/weapons/world/w_umbrella.mdl" );
 	return 1;
 }
 

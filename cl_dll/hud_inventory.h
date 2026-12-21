@@ -62,6 +62,7 @@ private:
 	void DrawBoxItem( int id, int cx, int cy, int w, int h, float alpha, int offsetY );
 	void DrawHealFx( void );
 	void DrawHealWidget( int right, int top, float alpha );
+	void DrawMedkitAnim( void );
 	void DrawHints( int y, float alpha );
 	void DrawAmmo( float alpha );
 	void DrawToasts( void );
@@ -129,6 +130,9 @@ private:
 	float m_flHealFxStart;
 	float m_flHurtTime;
 	float m_flMonitorFlash;      // 0..1 extra glow of the monitor strip (a hit)          // last time health went down
+	int m_iMedkitAnimFrom;
+	int m_iMedkitAnimTo;
+	float m_flMedkitAnimStart;
 
 	// in-game layer
 	Toast m_Toasts[MAX_TOASTS];

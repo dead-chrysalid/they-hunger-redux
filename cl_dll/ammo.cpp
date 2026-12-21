@@ -65,6 +65,7 @@
 #endif
 
 #include <math.h>
+#include "turret_hud.h"
 
 int CL_ButtonBits( int bResetState );
 float HUD_GetFOV( void );
@@ -508,6 +509,49 @@ static void CrosshairDrawDynamicBars( CHudAmmo *pAmmo, WEAPON *pWeapon, float fl
 	CrosshairDrawSpriteSubpixelX( iCrosshairLeaf, (float)iCenterX + flGap, iCenterY - iHalfThickness, iLength, iThickness, HUDSPR_ROT_0, r, g, b, iAlpha );
 	CrosshairDrawSpriteSubpixelY( iCrosshairLeaf, iCenterX - iHalfThickness, (float)iCenterY - flGap - (float)iLength, iThickness, iLength, HUDSPR_ROT_270, r, g, b, iAlpha );
 	CrosshairDrawSpriteSubpixelY( iCrosshairLeaf, iCenterX - iHalfThickness, (float)iCenterY + flGap, iThickness, iLength, HUDSPR_ROT_90, r, g, b, iAlpha );
+}
+
+// Mounted gun: the spread bars at the gun's cone, warming from the crosshair
+// colour to orange with barrel heat; red and blinking while overheated.
+static void CrosshairDrawTurret( CHudAmmo *pAmmo )
+{
+	if( !pAmmo || pAmmo->GetCrosshairLeafSpriteIndex() < 0 )
+		return;
+	const int iCenterX = ScreenWidth / 2;
+	const int iCenterY = ScreenHeight / 2;
+	const float flDegToRad = 0.01745329252f;
+	const float flFovX = (float)( CrosshairGetDefaultFOV() * flDegToRad );
+	const float flHalfTanX = tanf( flFovX * 0.5f );
+	const float flAspect = ( ScreenHeight > 0 ) ? ( (float)ScreenWidth / (float)ScreenHeight ) : 1.0f;
+	const float flFovY = 2.0f * atanf( flHalfTanX / flAspect );
+	const float flPixelsPerUnitX = ( ScreenWidth * 0.5f ) / WeaponSpreadMax( flHalfTanX, 0.001f );
+	const float flPixelsPerUnitY = ( ScreenHeight * 0.5f ) / WeaponSpreadMax( tanf( flFovY * 0.5f ), 0.001f );
+	const float flGap = Q_max( 3.0f, g_Turret.spread * ( ( flPixelsPerUnitX + flPixelsPerUnitY ) * 0.20f ));
+	const int iLength = CrosshairComputeDynamicBarLength( g_Turret.spread ) + 2;
+	const int iLeaf = pAmmo->GetCrosshairLeafSpriteIndex();
+	const int iThickness = CrosshairGetCvarPositiveInt( "hud_crosshair_bar_thickness", CROSSHAIR_BAR_THICKNESS_DEFAULT_INT );
+	const int iHalfThickness = iThickness / 2;
+	int iAlpha = CrosshairGetCvarAlpha( "hud_crosshair_bar_opacity", CROSSHAIR_BAR_OPACITY_DEFAULT_INT );
+	int r = CrosshairGetCvarColor( "hud_crosshair_color_red", CROSSHAIR_COLOR_RED_DEFAULT_INT );
+	int g = CrosshairGetCvarColor( "hud_crosshair_color_green", CROSSHAIR_COLOR_GREEN_DEFAULT_INT );
+	int b = CrosshairGetCvarColor( "hud_crosshair_color_blue", CROSSHAIR_COLOR_BLUE_DEFAULT_INT );
+	if( g_Turret.overheated )
+	{
+		r = 230; g = 40; b = 30;
+		const float blink = 0.5f + 0.5f * sinf( CrosshairGetTime() * 14.0f );
+		iAlpha = (int)( iAlpha * ( 0.35f + 0.65f * blink ));
+	}
+	else if( g_Turret.heat > 0.4f )
+	{
+		const float k = Q_min( 1.0f, ( g_Turret.heat - 0.4f ) / 0.6f );
+		r = (int)( r + ( 255 - r ) * k );
+		g = (int)( g + ( 120 - g ) * k );
+		b = (int)( b + ( 30 - b ) * k );
+	}
+	CrosshairDrawSpriteSubpixelX( iLeaf, (float)iCenterX - flGap - (float)iLength, iCenterY - iHalfThickness, iLength, iThickness, HUDSPR_ROT_180, r, g, b, iAlpha );
+	CrosshairDrawSpriteSubpixelX( iLeaf, (float)iCenterX + flGap, iCenterY - iHalfThickness, iLength, iThickness, HUDSPR_ROT_0, r, g, b, iAlpha );
+	CrosshairDrawSpriteSubpixelY( iLeaf, iCenterX - iHalfThickness, (float)iCenterY - flGap - (float)iLength, iThickness, iLength, HUDSPR_ROT_270, r, g, b, iAlpha );
+	CrosshairDrawSpriteSubpixelY( iLeaf, iCenterX - iHalfThickness, (float)iCenterY + flGap, iThickness, iLength, HUDSPR_ROT_90, r, g, b, iAlpha );
 }
 
 static void UpdateWeaponHistoryGap( const wrect_t& rect )
@@ -1857,6 +1901,13 @@ void CHudAmmo::NotifyRosterWeaponFired( int iWeaponId )
 
 void CHudAmmo::DrawCrosshairOverlay( void )
 {
+	if( g_Turret.mounted && !( gHUD.m_iHideHUDDisplay & HIDEHUD_ALL ))
+	{
+		CrosshairClearEngineOverlay();
+		CrosshairDrawTurret( this );
+		return;
+	}
+
 	if( ( gHUD.m_iHideHUDDisplay & ( HIDEHUD_WEAPONS | HIDEHUD_ALL ) ) || !m_pWeapon )
 	{
 		CrosshairClearEngineOverlay();

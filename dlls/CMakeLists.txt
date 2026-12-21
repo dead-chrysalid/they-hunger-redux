@@ -133,6 +133,8 @@ set (SVDLL_SOURCES
 	squeakgrenade.cpp
 	tnt.cpp
 	pickup_layout.cpp
+	map_fixes.cpp
+	corpse_loot.cpp
 	subs.cpp
 	talkmonster.cpp
 	teamplay_gamerules.cpp

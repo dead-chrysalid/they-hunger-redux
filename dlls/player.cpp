@@ -26,6 +26,8 @@
 
 #include "cbase.h"
 #include "player.h"
+#include "corpse_loot.h"
+#include "turret_shared.h"
 #include "trains.h"
 #include "nodes.h"
 #include "weapons.h"
@@ -37,7 +39,6 @@
 #include "game.h"
 #include "pm_shared.h"
 #include "hltv.h"
-#include "boss_health_shared.h"
 #include "movement_speed_shared.h"
 #include "dismemberment.h"
 
@@ -203,13 +204,19 @@ int gmsgScreenOverlay = 0;
 int gmsgKillEffect = 0;
 int gmsgStamina = 0;
 int gmsgInteraction = 0;
+int gmsgTurret = 0;
+
+// dbg_goto (cheat): a view to force for a couple of frames
+edict_t *g_pDebugViewPlayer;
+Vector g_vecDebugView;
+int g_iDebugViewFrames;
 int gmsgBodyCarry = 0;
-int gmsgBossHealth = 0;
 int gmsgItemSlot = 0;
 int gmsgInventory = 0;
 int gmsgInvPickup = 0;
 int gmsgGrenadeCook = 0;
 int gmsgRosterTrail = 0;
+int gmsgWaterSplash = 0;
 int gmsgTeslaShot = 0;
 int gmsgRosterRecoil = 0;
 int gmsgWeaponAbility = 0;
@@ -224,104 +231,6 @@ void SendPickupFx( CBasePlayer *pPlayer, PickupFxCategory category )
 	MESSAGE_BEGIN( MSG_ONE, gmsgPickupFx, NULL, pPlayer->pev );
 		WRITE_BYTE( category );
 	MESSAGE_END();
-}
-
-namespace
-{
-struct BossHealthMapSpec
-{
-	const char *targetName;
-	BossHealthKind kind;
-};
-
-BOOL GetBossHealthMapSpec( BossHealthMapSpec *spec )
-{
-	if( !spec )
-		return FALSE;
-
-	const char *mapName = STRING( gpGlobals->mapname );
-	if( !stricmp( mapName, "they45" ) )
-	{
-		spec->targetName = "apache";
-		spec->kind = BOSS_HEALTH_COPTER;
-		return TRUE;
-	}
-	if( !stricmp( mapName, "they54" ) )
-	{
-		spec->targetName = "franklin";
-		spec->kind = BOSS_HEALTH_FRANKLIN;
-		return TRUE;
-	}
-	if( !stricmp( mapName, "they55" ) )
-	{
-		spec->targetName = "sheriffs_chppr";
-		spec->kind = BOSS_HEALTH_SHERIFF;
-		return TRUE;
-	}
-
-	return FALSE;
-}
-}
-
-void CBasePlayer::UpdateBossHealth( BOOL fForce )
-{
-	if( !gmsgBossHealth )
-		return;
-	if( !fForce && gpGlobals->time < m_flNextBossHealthUpdate )
-		return;
-
-	m_flNextBossHealthUpdate = gpGlobals->time + 0.1f;
-	int kind = BOSS_HEALTH_NONE;
-	int healthValue = 0;
-	BossHealthMapSpec spec;
-	if( IsAlive() && GetBossHealthMapSpec( &spec ) )
-	{
-		CBaseEntity *boss = UTIL_FindEntityByTargetname( NULL, spec.targetName );
-		if( boss && boss->pev->health > 0.0f && boss->pev->takedamage != DAMAGE_NO )
-		{
-			BOOL active = TRUE;
-			CBaseMonster *monster = boss->MyMonsterPointer();
-			if( spec.kind == BOSS_HEALTH_FRANKLIN )
-			{
-				active = monster && ( monster->m_hEnemy != 0 ||
-					monster->m_MonsterState == MONSTERSTATE_COMBAT ||
-					boss->pev->health < boss->pev->max_health );
-			}
-			else
-			{
-				// The helicopter bosses wait with StartupUse installed until their
-				// encounter trigger fires. Avoid revealing them before that point.
-				active = boss->m_pfnUse == NULL;
-			}
-
-			if( active )
-			{
-				float maximum = boss->pev->max_health;
-				if( maximum <= 0.0f )
-				{
-					maximum = spec.kind == BOSS_HEALTH_SHERIFF
-						? gSkillData.apacheHealth * 2.0f : gSkillData.apacheHealth;
-				}
-				const float fraction = Q_max( 0.0f,
-					Q_min( boss->pev->health / Q_max( maximum, 1.0f ), 1.0f ) );
-				kind = spec.kind;
-				healthValue = Q_max( 1, Q_min( 255, (int)( fraction * 255.0f + 0.5f ) ) );
-			}
-		}
-	}
-
-	if( !fForce && kind == m_iClientBossHealthKind &&
-		healthValue == m_iClientBossHealthValue )
-	{
-		return;
-	}
-
-	MESSAGE_BEGIN( MSG_ONE, gmsgBossHealth, NULL, pev );
-		WRITE_BYTE( kind );
-		WRITE_BYTE( healthValue );
-	MESSAGE_END();
-	m_iClientBossHealthKind = kind;
-	m_iClientBossHealthValue = healthValue;
 }
 
 // The ability HUD icon; the Luger's silencer is the only weapon ability.
@@ -400,13 +309,14 @@ void LinkUserMessages( void )
 	gmsgKillEffect = REG_USER_MSG( "KillEffect", 1 );
 	gmsgStamina = REG_USER_MSG( "Stamina", 5 );
 	gmsgInteraction = REG_USER_MSG( "Interaction", -1 );
+	gmsgTurret = REG_USER_MSG( "Turret", TURRET_MESSAGE_SIZE );
     gmsgBodyCarry = REG_USER_MSG("BodyCarry",1);
-	gmsgBossHealth = REG_USER_MSG( "BossHealth", BOSS_HEALTH_MESSAGE_SIZE );
 	gmsgItemSlot = REG_USER_MSG( "ItemSlot", 4 );
 	gmsgInventory = REG_USER_MSG( "Inventory", -1 );
 	gmsgInvPickup = REG_USER_MSG( "InvPickup", 3 );
 	gmsgGrenadeCook = REG_USER_MSG( "GrenadeCook", 2 );
 	gmsgRosterTrail = REG_USER_MSG( "RosterTrail", 14 ); // shooter + six coordinates + bullet type
+	gmsgWaterSplash = REG_USER_MSG( "WaterSplash", 7 ); // surface + strength x 40
 	gmsgTeslaShot = REG_USER_MSG( "TeslaShot", 13 );
 	gmsgRosterRecoil = REG_USER_MSG( "RosterRecoil", 5 ); // weapon id + shared random seed
 	gmsgWeaponAbility = REG_USER_MSG( "WpnAbility", 2 ); // ability kind + active state
@@ -686,7 +596,9 @@ static BOOL InteractionHasLineOfSightToPoint( CBasePlayer *player, CBaseEntity *
 {
 	TraceResult trace;
 	UTIL_TraceLine( player->EyePosition(), target, ignore_monsters, player->edict(), &trace );
-	return trace.flFraction >= 0.99f || trace.pHit == entity->edict();
+	// a prop standing in for a hidden brush (mounted guns) counts the brush as itself
+	return trace.flFraction >= 0.99f || trace.pHit == entity->edict() ||
+		( !FNullEnt( entity->pev->owner ) && trace.pHit == entity->pev->owner );
 }
 
 static BOOL InteractionHasLineOfSight( CBasePlayer *player, CBaseEntity *entity )
@@ -773,12 +685,14 @@ static CBaseEntity *BuildInteractionState( CBasePlayer *player,
 		}
 
 		CBaseMonster *monster = entity->MyMonsterPointer();
+		// a body with items hidden in it is searched like an item pickup
+		const BOOL lootCorpse = monster && !entity->IsAlive() && CorpseLoot_HasLoot( entity );
 		// Dead monsters and non-living cycler props (including map trees) can retain
 		// FCAP_IMPULSE_USE for legacy behavior. They are not interaction candidates.
-		if( monster && !entity->IsAlive() )
+		if( monster && !entity->IsAlive() && !lootCorpse )
 			continue;
 
-		const int relationship = monster ? player->IRelationship( entity ) : R_NO;
+		const int relationship = monster && !lootCorpse ? player->IRelationship( entity ) : R_NO;
 		const BOOL hostileEnemy = monster && relationship >= R_DL;
 		const BOOL friendlyNpc = monster && !entity->IsPlayer() && relationship == R_AL;
 		const BOOL talkNpc = monster && entity->IsTalkMonster();
@@ -792,6 +706,10 @@ static CBaseEntity *BuildInteractionState( CBasePlayer *player,
 			if( !includeEnemies )
 				continue;
 			outlineKind = INTERACTION_ENEMY;
+		}
+		else if( lootCorpse )
+		{
+			useKind = outlineKind = INTERACTION_ITEM;
 		}
 		else
 		{
@@ -1183,6 +1101,7 @@ int CBasePlayer::TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, fl
     // Rage protects against every damage type, including environmental and
     // time-based damage, before the ordinary armor calculation.
     if( IsChainsawMassacreActive() ) flDamage *= SH_MASSACRE_DAMAGE_SCALE;
+    if( pev->iuser4 & PM_PLAYER_CHAINSAW_EXEC ) flDamage *= 0.25f;
 
 	// keep track of amount of damage last sustained
 	m_lastDamageAmount = (int)flDamage;
@@ -2363,7 +2282,10 @@ void CBasePlayer::PlayerUse( void )
 		if( m_afButtonPressed & IN_USE )
 		{
 			m_fInteractionPickupAuthorized = TRUE;
-			pObject->InteractionUse( this );
+			if( !pObject->IsAlive() && pObject->MyMonsterPointer() && CorpseLoot_HasLoot( pObject ))
+				CorpseLoot_Take( this, pObject );
+			else
+				pObject->InteractionUse( this );
 			m_fInteractionPickupAuthorized = FALSE;
 			m_flNextInteractionUpdate = 0.0f;
 		}
@@ -2649,7 +2571,10 @@ void CBasePlayer::PreThink( void )
 
     // Tick independently of weapon attack/reload locks and underwater state.
     if( m_pActiveItem && m_pActiveItem->m_iId == WEAPON_CHAINSAW )
+    {
         static_cast<CChainsaw *>( m_pActiveItem )->UpdateMassacre();
+        static_cast<CChainsaw *>( m_pActiveItem )->UpdateExecution();
+    }
     if( IsChainsawMassacreRunning() )
     {
         pev->iuser4 |= PM_PLAYER_MASSACRE_LOCKED;
@@ -3479,6 +3404,13 @@ void CBasePlayer::PostThink()
 
 	UpdatePlayerSound();
 pt_end:
+	// dbg_goto: the view it asked for, applied after this frame's usercmds
+	if( g_iDebugViewFrames > 0 && g_pDebugViewPlayer == edict() )
+	{
+		g_iDebugViewFrames--;
+		pev->angles = pev->v_angle = g_vecDebugView;
+		pev->fixangle = 1;
+	}
 	if( pev->deadflag == DEAD_NO )
 		m_vecLastViewAngles = pev->angles;
 	else
@@ -3768,9 +3700,6 @@ void CBasePlayer::Spawn( void )
 	ResetStamina();
 	m_flNextInteractionUpdate = 0.0f;
 	m_fInteractionPickupAuthorized = FALSE;
-	m_flNextBossHealthUpdate = 0.0f;
-	m_iClientBossHealthKind = -1;
-	m_iClientBossHealthValue = -1;
 	m_iClientWeaponAbilityKind = -1;
 	m_iClientWeaponAbilityActive = -1;
 	for( int i = 0; i < QUICK_ITEM_COUNT; ++i )
@@ -3913,9 +3842,6 @@ int CBasePlayer::Restore( CRestore &restore )
 	}
 	m_flNextInteractionUpdate = 0.0f;
 	m_fInteractionPickupAuthorized = FALSE;
-	m_flNextBossHealthUpdate = 0.0f;
-	m_iClientBossHealthKind = -1;
-	m_iClientBossHealthValue = -1;
 	m_iClientWeaponAbilityKind = -1;
 	m_iClientWeaponAbilityActive = -1;
 	for( int i = 0; i < QUICK_ITEM_COUNT; ++i )
@@ -4350,9 +4276,6 @@ void CBasePlayer::ForceClientDllUpdate( void )
 	m_flNextStaminaClientUpdate = 0.0f;
 	m_flNextInteractionUpdate = 0.0f;
 	m_fInteractionPickupAuthorized = FALSE;
-	m_flNextBossHealthUpdate = 0.0f;
-	m_iClientBossHealthKind = -1;
-	m_iClientBossHealthValue = -1;
 	m_iClientWeaponAbilityKind = -1;
 	m_iClientWeaponAbilityActive = -1;
 	memset( m_rgAmmoLast, 0, sizeof( m_rgAmmoLast )); // a1ba: Force update AmmoX
@@ -4915,7 +4838,6 @@ reflecting all of the HUD state info.
 void CBasePlayer::UpdateClientData( void )
 {
 	const BOOL fForceStamina = m_fInitHUD || m_iClientStamina < 0;
-	const BOOL fForceBossHealth = m_fInitHUD || m_iClientBossHealthKind < 0;
 	const BOOL fForceQuickItems = m_fInitHUD || m_rgClientQuickItems[0] < 0;
 	const BOOL fForceWeaponAbility = m_fInitHUD || m_iClientWeaponAbilityKind < 0;
 
@@ -4963,7 +4885,6 @@ void CBasePlayer::UpdateClientData( void )
 	}
 
 	SendStaminaUpdate( fForceStamina );
-	UpdateBossHealth( fForceBossHealth );
 	SendQuickItemUpdate( fForceQuickItems );
 	InventorySync( m_fInitHUD );
 	SendWeaponAbilityUpdate( m_fInitHUD || m_iClientWeaponAbilityKind < 0 );

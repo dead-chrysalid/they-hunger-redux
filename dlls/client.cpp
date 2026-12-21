@@ -27,6 +27,7 @@
 #include "util.h"
 #include "cbase.h"
 #include "pickup_layout.h"
+#include "map_fixes.h"
 #include "saverestore.h"
 #include "player.h"
 #include "spectator.h"
@@ -895,6 +896,7 @@ void ServerActivate( edict_t *pEdictList, int edictCount, int clientMax )
 	// Every call to ServerActivate should be matched by a call to ServerDeactivate
 	g_serveractive = 1;
 	PickupLayout_EndMap();
+	MapFix_EndMap();
 	WeaponSpreadResetAllRuntimeState();
 
 	// Clients have not been initialized yet

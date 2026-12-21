@@ -17,4 +17,9 @@ inline int SH_DismembermentKillParts(bool enabled,int weapon,int available,bool 
     if(!enabled || (!blast && !SH_DismembermentWeapon(weapon)) || available<=0)return 0;
     return blast || weapon==24 || weapon==5 ? (available<3 ? available : 3) : 1; // chainsaw, great cleaver
 }
+// Axe kills (fire axe 18, great cleaver 5) landed on the torso (generic 0, chest 2,
+// stomach 3) take an arm off at the forearm, since the torso itself has no part.
+inline bool SH_DismembermentTorsoArm(int weapon,int hitgroup,bool blast) {
+    return !blast && (weapon==18 || weapon==5) && (hitgroup==0 || hitgroup==2 || hitgroup==3);
+}
 #endif

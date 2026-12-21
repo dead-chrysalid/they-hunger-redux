@@ -15,6 +15,7 @@
 #include "monsters.h"
 #include "weapons.h"
 #include "player.h"
+#include "pm_shared.h"
 #include "gamerules.h"
 #include "skill.h"
 #include "shake.h"
@@ -340,6 +341,69 @@ BOOL InventoryClientCommand( CBasePlayer *player, const char *cmd )
 		player->InventoryCycleWeapon( -1 );
 	else if( FStrEq( cmd, "inv_sethealth" ) && CVAR_GET_FLOAT( "sv_cheats" ) != 0.0f )
 		player->pev->health = Q_max( 1, atoi( CMD_ARGV( 1 )));
+	else if( FStrEq( cmd, "dbg_goto" ) && CVAR_GET_FLOAT( "sv_cheats" ) != 0.0f && CMD_ARGC() >= 4 )
+	{
+		// scripted checks: dbg_goto <x> <y> <z> [pitch yaw] puts the player there, looking that way
+		Vector origin( (float)atof( CMD_ARGV( 1 )), (float)atof( CMD_ARGV( 2 )), (float)atof( CMD_ARGV( 3 )));
+		UTIL_SetOrigin( player->pev, origin );
+		player->pev->velocity = g_vecZero;
+		if( CMD_ARGC() >= 6 )
+		{
+			extern edict_t *g_pDebugViewPlayer;
+			extern Vector g_vecDebugView;
+			extern int g_iDebugViewFrames;
+			g_pDebugViewPlayer = player->edict();
+			g_vecDebugView = Vector( (float)atof( CMD_ARGV( 4 )), (float)atof( CMD_ARGV( 5 )), 0 );
+			g_iDebugViewFrames = 3;
+		}
+	}
+	else if( FStrEq( cmd, "dbg_goto_rel" ) && CVAR_GET_FLOAT( "sv_cheats" ) != 0.0f && CMD_ARGC() >= 7 )
+	{
+		// dbg_goto_rel <targetname> <x> <y> <z> <pitch> <yaw>: in that entity's frame (a moving train)
+		CBaseEntity *frame = UTIL_FindEntityByTargetname( NULL, CMD_ARGV( 1 ));
+		if( frame )
+		{
+			Vector f, r, u;
+			UTIL_MakeVectorsPrivate( frame->pev->angles, f, r, u );
+			const Vector local( (float)atof( CMD_ARGV( 2 )), (float)atof( CMD_ARGV( 3 )), (float)atof( CMD_ARGV( 4 )));
+			UTIL_SetOrigin( player->pev, frame->pev->origin + f * local.x - r * local.y + u * local.z );
+			player->pev->velocity = g_vecZero;
+			extern edict_t *g_pDebugViewPlayer;
+			extern Vector g_vecDebugView;
+			extern int g_iDebugViewFrames;
+			g_pDebugViewPlayer = player->edict();
+			g_vecDebugView = Vector( (float)atof( CMD_ARGV( 5 )), frame->pev->angles.y + (float)atof( CMD_ARGV( 6 )), 0 );
+			g_iDebugViewFrames = 3;
+		}
+	}
+	else if( FStrEq( cmd, "dbg_fire" ) && CVAR_GET_FLOAT( "sv_cheats" ) != 0.0f )
+	{
+		// shots along the view, through the player's bullet code (tests impacts and splashes)
+		const int shots = CMD_ARGC() > 1 ? Q_max( 1, atoi( CMD_ARGV( 1 ))) : 1;
+		for( int i = 0; i < shots; ++i )
+		{
+			UTIL_MakeVectors( player->pev->v_angle );
+			player->FireBulletsPlayer( 1, player->GetGunPosition(), gpGlobals->v_forward, Vector( 0.03f, 0.03f, 0.03f ),
+				8192, BULLET_PLAYER_MP5, 8.0f, player->pev, RANDOM_LONG( 0, 255 ), 1 );
+		}
+	}
+	else if( FStrEq( cmd, "dbg_turret" ) && CVAR_GET_FLOAT( "sv_cheats" ) != 0.0f )
+	{
+		for( CBaseEntity *gun = NULL; ( gun = UTIL_FindEntityByClassname( gun, "mountedgun" )) != NULL; )
+		{
+			char g[160];
+			snprintf( g, sizeof( g ), "dbg_turret: mountedgun %d at %.0f %.0f %.0f yaw %.0f\n", gun->entindex(),
+				gun->pev->origin.x, gun->pev->origin.y, gun->pev->origin.z, gun->pev->angles.y );
+			g_engfuncs.pfnServerPrint( g );
+		}
+		CBaseEntity *tank = player->m_pTank;
+		char line[256];
+		snprintf( line, sizeof( line ), "dbg_turret: tank %d (%s) mounted-flag %d viewmodel '%s' origin %.0f %.0f %.0f\n",
+			tank ? tank->entindex() : 0, tank ? STRING( tank->pev->classname ) : "-",
+			( player->pev->iuser4 & PM_PLAYER_MOUNTED ) ? 1 : 0, STRING( player->pev->viewmodel ),
+			player->pev->origin.x, player->pev->origin.y, player->pev->origin.z );
+		g_engfuncs.pfnServerPrint( line );
+	}
 	else if( FStrEq( cmd, "inv_refresh" ))
 		player->InventorySync( TRUE );
 	else

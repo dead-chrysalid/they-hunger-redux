@@ -65,6 +65,8 @@ endif()
 set (CLDLL_SOURCES
 	ev_hldm.cpp
 	weapon_fx.cpp
+	water_fx.cpp
+	weather_fx.cpp
 	hl/hl_baseentity.cpp
 	hl/hl_events.cpp
 	hl/hl_objects.cpp
@@ -92,6 +94,7 @@ set (CLDLL_SOURCES
 	hud_redraw.cpp
 	hud_text.cpp
 	hud_v6_cvars.cpp
+	turret_hud.cpp
 	hud_spectator.cpp
 	hud_update.cpp
 	in_camera.cpp

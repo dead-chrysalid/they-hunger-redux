@@ -1103,6 +1103,10 @@ int CBaseMonster::TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, f
 
 			int flags = 0;
 			if( bIsOneShot ) flags |= (1 << 0);
+			// axe strikes keep only the melee thwack (as on corpses): no hit-marker bullet sound
+			const int weapon = DismembermentDamageWeapon( pevAttacker );
+			if( ( bitsDamageType & DMG_SLASH ) && ( weapon == WEAPON_AXE || weapon == WEAPON_PYRAMIDAXE ))
+				flags |= (1 << 1);
 			WRITE_BYTE( flags );
 		MESSAGE_END();
 	}
@@ -1245,8 +1249,79 @@ float CBaseMonster::DamageForce( float damage )
 // RadiusDamage - this entity is exploding, or otherwise needs to inflict damage upon entities within a certain range.
 // 
 // only damage ents that can clearly be seen by the explosion!
+extern int gmsgWaterSplash;
+
+static BOOL IsLiquidPoint( const Vector &p )
+{
+	const int c = UTIL_PointContents( p );
+	return c == CONTENTS_WATER || c == CONTENTS_SLIME;
+}
+
+static void SendWaterSplash( const Vector &surface, float strength )
+{
+	if( !gmsgWaterSplash )
+		return;
+	// to everyone: a point on the surface is often in the water's leaf, which the map's vis
+	// treats as a wall, so a PVS message from it would not reach a player above the water
+	MESSAGE_BEGIN( MSG_BROADCAST, gmsgWaterSplash );
+		WRITE_COORD( surface.x );
+		WRITE_COORD( surface.y );
+		WRITE_COORD( surface.z );
+		WRITE_BYTE( (int)Q_max( 1.0f, Q_min( 255.0f, strength * 40.0f )));
+	MESSAGE_END();
+}
+
+// a shot from the air that ends in water splashes where it went in
+void WaterSplash_Line( const Vector &from, const Vector &to, float strength )
+{
+	if( IsLiquidPoint( from ) || !IsLiquidPoint( to ))
+		return;
+	Vector dry = from, wet = to;
+	for( int i = 0; i < 14; ++i )
+	{
+		const Vector mid = ( dry + wet ) * 0.5f;
+		if( IsLiquidPoint( mid ))
+			wet = mid;
+		else
+			dry = mid;
+	}
+	SendWaterSplash(( dry + wet ) * 0.5f, strength );
+}
+
+// a blast at or near the surface throws up a column
+void WaterSplash_Blast( const Vector &center, float damage )
+{
+	const float reach = Q_min( 96.0f, 24.0f + damage * 0.3f );
+	Vector dry, wet;
+	if( IsLiquidPoint( center ))
+	{
+		const Vector top = center + Vector( 0, 0, reach );
+		if( IsLiquidPoint( top ))
+			return; // too deep: only bubbles
+		dry = top; wet = center;
+	}
+	else
+	{
+		const Vector bottom = center - Vector( 0, 0, reach );
+		if( !IsLiquidPoint( bottom ))
+			return;
+		dry = center; wet = bottom;
+	}
+	for( int i = 0; i < 12; ++i )
+	{
+		const Vector mid = ( dry + wet ) * 0.5f;
+		if( IsLiquidPoint( mid ))
+			wet = mid;
+		else
+			dry = mid;
+	}
+	SendWaterSplash(( dry + wet ) * 0.5f, Q_min( 4.0f, 1.5f + damage / 80.0f ));
+}
+
 void RadiusDamage( Vector vecSrc, entvars_t *pevInflictor, entvars_t *pevAttacker, float flDamage, float flRadius, int iClassIgnore, int bitsDamageType )
 {
+	if( bitsDamageType & DMG_BLAST )
+		WaterSplash_Blast( vecSrc, flDamage );
     if((bitsDamageType & DMG_BLAST) && flDamage>0 && flRadius>0 && !g_pGameRules->IsMultiplayer()) {
         char command[192];
         snprintf(command,sizeof(command),"ragdoll_blast %g %g %g %g %g\n",vecSrc.x,vecSrc.y,vecSrc.z+1,flRadius,Q_min(1800.0f,flDamage*12));
@@ -1759,6 +1834,7 @@ void CBaseEntity::FireBullets( ULONG cShots, Vector vecSrc, Vector vecDirShootin
 
 		vecEnd = vecSrc + vecDir * flDistance;
 		UTIL_TraceLine( vecSrc, vecEnd, dont_ignore_monsters, ENT( pev )/*pentIgnore*/, &tr );
+		WaterSplash_Line( vecSrc, tr.vecEndPos, 0.3f );
 
 		Vector vecTracerSrc;
 
@@ -1909,6 +1985,7 @@ Vector CBaseEntity::FireBulletsPlayer( ULONG cShots, Vector vecSrc, Vector vecDi
 
 		vecEnd = vecSrc + vecDir * flDistance;
 		UTIL_TraceLine( vecSrc, vecEnd, dont_ignore_monsters, ENT( pev )/*pentIgnore*/, &tr );
+		WaterSplash_Line( vecSrc, tr.vecEndPos, 0.3f );
 
 		// Roster weapons do not run the legacy client firing events. Send the
 		// authoritative endpoint for each pellet, using the existing client tracer.

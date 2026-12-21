@@ -574,7 +574,9 @@ BOOL DismembermentDetach(CBaseMonster *actor,int group,const Vector &direction) 
     return TRUE;
 }
 void CZombie::DetachPart(int group,const Vector &direction) {DismembermentDetach(this,group,direction);}
+BOOL g_fSuppressDismembermentKill = FALSE;
 void DismembermentKill(CBaseMonster *actor,entvars_t *attacker,int group,const Vector &direction,bool blast) {
+    if(g_fSuppressDismembermentKill) return;
     const int weapon=DismembermentDamageWeapon(attacker);
     int available=0;for(int i=0;i<5;++i)if(!DismembermentMissing(actor,g_partGroups[i]))++available;
     const int count=SH_DismembermentKillParts(DismembermentEnabled()!=FALSE,weapon,available,blast);
@@ -582,6 +584,11 @@ void DismembermentKill(CBaseMonster *actor,entvars_t *attacker,int group,const V
     const BOOL headWas=g_dismemberHeadAllowed;
     g_dismemberHeadAllowed=blast?TRUE:FALSE;
     int detached=DismembermentDetach(actor,group,direction)?1:0;
+    if(!detached && SH_DismembermentTorsoArm(weapon,group,blast)) {
+        const int first=RANDOM_LONG(0,1);
+        for(int i=0;i<2 && !detached;++i)
+            if(DismembermentDetach(actor,(first^i)?HITGROUP_RIGHTARM:HITGROUP_LEFTARM,direction))detached=1;
+    }
     if(blast || weapon==WEAPON_CHAINSAW) {
         // Prefer the struck part, then guarantee at least three available pieces.
         int choices[5]={0,1,2,3,4};

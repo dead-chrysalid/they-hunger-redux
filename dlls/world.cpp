@@ -24,6 +24,7 @@
 #include "util.h"
 #include "cbase.h"
 #include "pickup_layout.h"
+#include "map_fixes.h"
 #include "nodes.h"
 #include "soundent.h"
 #include "client.h"
@@ -457,6 +458,7 @@ void CWorld::Spawn( void )
 	Precache();
 	// a fresh load (never a restore): place this map's pickups
 	PickupLayout_BeginMap();
+	MapFix_BeginMap();
 }
 
 void CWorld::Precache( void )

@@ -345,9 +345,12 @@ private:
 	void ChargedMeleeHit( const ArsenalWeaponDef &def );
 	void CancelCharge( const ArsenalWeaponDef &def );
 	void SetAiming( const ArsenalWeaponDef *def, BOOL aiming );
+	BOOL SprintStrongAttack( const ArsenalWeaponDef &def );
+	void SetStrongSwing( BOOL swinging );
 
 	float m_flAimLockUntil; // draw and suppressor sequences keep the weapon out of aim
 	float m_flSprintRecoverUntil; // the viewmodel is still leaving the sprint pose
+	float m_flStrongSwingUntil; // a strong melee swing started in a sprint is still playing
 	// hold-and-release melee (not saved: a swing in progress is dropped on load)
 	int m_iChargeSwing;           // 0 none, 1 primary, 2 secondary
 	BOOL m_fChargeReleased;
@@ -412,6 +415,7 @@ void CArsenalWeapon::Spawn( void )
 	pev->iuser1 = 0;
 	m_flAimLockUntil = 0.0f;
 	m_flSprintRecoverUntil = 0.0f;
+	m_flStrongSwingUntil = 0.0f;
 	m_iChargeSwing = 0;
 	Precache();
 	SET_MODEL( ENT( pev ), def->worldModel );
@@ -529,6 +533,7 @@ BOOL CArsenalWeapon::Deploy( void )
 	pev->iuser1 &= ROSTER_STATE_SILENCED; // the suppressor stays fitted while holstered
 	m_fInSpecialReload = 0;
 	m_iChargeSwing = 0;
+	m_flStrongSwingUntil = 0.0f;
 	const int draw = Anims( *def ).draw;
 	const BOOL deployed = DefaultDeploy( def->viewModel, def->playerModel, draw, def->playerAnim );
 	if( deployed )
@@ -548,6 +553,8 @@ void CArsenalWeapon::Holster( int skiplocal )
 	SetAiming( Definition(), FALSE );
 	pev->iuser1 &= ROSTER_STATE_SILENCED;
 	m_iChargeSwing = 0;
+	m_flStrongSwingUntil = 0.0f;
+	SetStrongSwing( FALSE );
 	m_fInReload = FALSE;
 	m_fInSpecialReload = 0;
 	if( m_pPlayer )
@@ -773,6 +780,11 @@ void CArsenalWeapon::ItemPostFrame( void )
 	// sprinting: no attacks, and none until the viewmodel has left the sprint pose
 	// (the client blends it procedurally; authored sprint animations play if present)
 	const BOOL sprinting = m_pPlayer->m_fWasSprinting && !IsReloading();
+	// strong melee swings are the exception: they run without breaking the sprint
+	const BOOL strongSwing = sprinting && def->kind == ARSENAL_MELEE && SprintStrongAttack( *def );
+	SetStrongSwing( strongSwing );
+	if( strongSwing )
+		return;
 	if( sprinting )
 	{
 		if( def->charge && m_iChargeSwing )
@@ -837,6 +849,48 @@ void CArsenalWeapon::ItemPostFrame( void )
 		m_pPlayer->pev->button |= IN_ATTACK2;
 	if( restoreHeldAttack )
 		m_pPlayer->pev->button |= IN_ATTACK;
+}
+
+// Called while sprinting. Starts or carries on a strong swing (the axes' held chop,
+// the umbrella's heavy hit); TRUE while one is playing, so the sprint branch leaves
+// the viewmodel alone and the client drops the sprint pose.
+BOOL CArsenalWeapon::SprintStrongAttack( const ArsenalWeaponDef &def )
+{
+	const float now = UTIL_WeaponTimeBase();
+	const int buttons = m_pPlayer->pev->button;
+	const BOOL ready = now >= m_flNextSecondaryAttack && m_pPlayer->m_flNextAttack <= now;
+	if( def.charge )
+	{
+		const BOOL starting = !m_iChargeSwing && ( buttons & IN_ATTACK2 ) && !( buttons & IN_ATTACK ) &&
+			ready && now >= m_flNextPrimaryAttack;
+		if( m_iChargeSwing == 2 || starting )
+		{
+			EndSprint( def );
+			ChargedMeleeFrame( def );
+			if( m_iChargeSwing == 2 && m_fChargeReleased )
+				m_flStrongSwingUntil = m_flChargeRelease + AnimDuration( def, def.charge->swing[1] );
+			return m_iChargeSwing == 2 || now < m_flStrongSwingUntil;
+		}
+	}
+	else if( def.anims.heavy >= 0 && ( buttons & IN_ATTACK2 ) && ready )
+	{
+		EndSprint( def );
+		const float before = m_flNextSecondaryAttack;
+		SecondaryAttack();
+		if( m_flNextSecondaryAttack != before )
+			m_flStrongSwingUntil = m_flTimeWeaponIdle;
+	}
+	return now < m_flStrongSwingUntil;
+}
+
+void CArsenalWeapon::SetStrongSwing( BOOL swinging )
+{
+	if( !m_pPlayer )
+		return;
+	if( swinging )
+		m_pPlayer->pev->iuser4 |= PM_PLAYER_STRONG_SWING;
+	else
+		m_pPlayer->pev->iuser4 &= ~PM_PLAYER_STRONG_SWING;
 }
 
 void CArsenalWeapon::CancelCharge( const ArsenalWeaponDef &def )

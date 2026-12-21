@@ -46,7 +46,6 @@ enum HudWeaponAbilityKind
 
 DECLARE_MESSAGE( m_Health, Health )
 DECLARE_MESSAGE( m_Health, Damage )
-DECLARE_MESSAGE( m_Health, BossHealth )
 DECLARE_MESSAGE( m_Health, ItemSlot )
 DECLARE_MESSAGE( m_Health, WpnAbility )
 DECLARE_MESSAGE( m_Health, GrenadeCook )
@@ -218,7 +217,6 @@ int CHudHealth::Init( void )
 {
 	HOOK_MESSAGE( Health );
 	HOOK_MESSAGE( Damage );
-	HOOK_MESSAGE( BossHealth );
 	HOOK_MESSAGE( ItemSlot );
 	HOOK_MESSAGE( GrenadeCook );
 	CVAR_CREATE( "hud_tutorials", "1", FCVAR_ARCHIVE );
@@ -247,19 +245,10 @@ int CHudHealth::Init( void )
 	m_iWeaponAbilityKind = 0;
 	m_bWeaponAbilityActive = false;
 	m_flStealthChromaticIntensity = 0.0f;
-	m_HUD_bossBar = -1;
-	for( int i = 0; i < BOSS_HEALTH_KIND_COUNT; ++i )
-		m_HUD_bossPortraits[i] = -1;
 	for( int i = 0; i < NUM_DMG_TYPES; ++i )
 		m_HUD_hazards[i] = -1;
 
 	memset( m_dmg, 0, sizeof(DAMAGE_IMAGE) * NUM_DMG_TYPES );
-	m_iBossKind = BOSS_HEALTH_NONE;
-	m_flBossTargetHealth = 0.0f;
-	m_flBossDisplayedHealth = 0.0f;
-	m_flBossAlpha = 0.0f;
-	m_flBossHideTime = 0.0f;
-	m_flBossLastDrawTime = -1.0f;
 	m_iSelectedQuickItem = -1;
 	for( int i = 0; i < 3; ++i )
 		m_iQuickItemCounts[i] = 0;
@@ -284,12 +273,6 @@ void CHudHealth::Reset( void )
 	m_flStealthChromaticIntensity = 0.0f;
 	m_bitsDamage = 0;
 	memset( m_dmg, 0, sizeof(DAMAGE_IMAGE) * NUM_DMG_TYPES );
-	m_iBossKind = BOSS_HEALTH_NONE;
-	m_flBossTargetHealth = 0.0f;
-	m_flBossDisplayedHealth = 0.0f;
-	m_flBossAlpha = 0.0f;
-	m_flBossHideTime = 0.0f;
-	m_flBossLastDrawTime = -1.0f;
 }
 
 int CHudHealth::VidInit( void )
@@ -312,10 +295,6 @@ int CHudHealth::VidInit( void )
 	m_HUD_weaponAbilities[3][1] = gHUD.GetSpriteIndex( "ability/sight_on" );
     m_HUD_weaponAbilities[4][0] = gHUD.GetSpriteIndex( "ability/massacre_off" );
     m_HUD_weaponAbilities[4][1] = gHUD.GetSpriteIndex( "ability/massacre_on" );
-	m_HUD_bossBar = gHUD.GetSpriteIndex( "boss/healthbar" );
-	m_HUD_bossPortraits[BOSS_HEALTH_COPTER] = gHUD.GetSpriteIndex( "boss/copter" );
-	m_HUD_bossPortraits[BOSS_HEALTH_FRANKLIN] = gHUD.GetSpriteIndex( "boss/franklin" );
-	m_HUD_bossPortraits[BOSS_HEALTH_SHERIFF] = gHUD.GetSpriteIndex( "boss/sheriff" );
 	for( int i = 0; i < NUM_DMG_TYPES; ++i )
 		m_HUD_hazards[i] = gHUD.GetSpriteIndex( GetHazardSpriteName( i ));
 
@@ -372,39 +351,6 @@ int CHudHealth::MsgFunc_Damage( const char *pszName, int iSize, void *pbuf )
                 }
 	}
 
-	return 1;
-}
-
-int CHudHealth::MsgFunc_BossHealth( const char *pszName, int iSize, void *pbuf )
-{
-	if( !pbuf || iSize != BOSS_HEALTH_MESSAGE_SIZE )
-		return 1;
-
-	BEGIN_READ( pbuf, iSize );
-	const int kind = READ_BYTE();
-	const int health = READ_BYTE();
-	const float now = gEngfuncs.GetClientTime();
-	if( kind <= BOSS_HEALTH_NONE || kind >= BOSS_HEALTH_KIND_COUNT )
-	{
-		if( m_iBossKind != BOSS_HEALTH_NONE )
-		{
-			m_flBossTargetHealth = 0.0f;
-			m_flBossHideTime = now + 1.0f;
-		}
-		return 1;
-	}
-
-	const float fraction = (float)health / 255.0f;
-	if( kind != m_iBossKind )
-	{
-		m_iBossKind = kind;
-		m_flBossDisplayedHealth = fraction;
-		m_flBossAlpha = 0.0f;
-		m_flBossLastDrawTime = now;
-	}
-	m_flBossTargetHealth = fraction;
-	m_flBossHideTime = 0.0f;
-	m_iFlags |= HUD_ACTIVE;
 	return 1;
 }
 
@@ -580,72 +526,12 @@ void CHudHealth::SelectQuickItem( int item, bool animate )
 	m_flQuickItemTransitionStart = animate ? gHUD.m_flTime : -1.0f;
 }
 
-void CHudHealth::DrawBossHealth( float fTime )
-{
-	if( m_iBossKind <= BOSS_HEALTH_NONE || m_iBossKind >= BOSS_HEALTH_KIND_COUNT ||
-		m_iHealth <= 0 )
-	{
-		return;
-	}
-
-	float frameTime = m_flBossLastDrawTime >= 0.0f ? fTime - m_flBossLastDrawTime : 0.0f;
-	frameTime = Q_max( 0.0f, Q_min( frameTime, 0.1f ) );
-	m_flBossLastDrawTime = fTime;
-	const float healthResponse = Q_min( 1.0f, frameTime * 7.0f );
-	m_flBossDisplayedHealth +=
-		( m_flBossTargetHealth - m_flBossDisplayedHealth ) * healthResponse;
-
-	if( m_flBossHideTime > 0.0f && fTime >= m_flBossHideTime )
-		m_flBossAlpha = Q_max( 0.0f, m_flBossAlpha - frameTime * 2.5f );
-	else
-		m_flBossAlpha = Q_min( 1.0f, m_flBossAlpha + frameTime * 6.0f );
-
-	if( m_flBossAlpha <= 0.0f && m_flBossHideTime > 0.0f && fTime >= m_flBossHideTime )
-	{
-		m_iBossKind = BOSS_HEALTH_NONE;
-		m_flBossHideTime = 0.0f;
-		return;
-	}
-
-	const int portrait = m_HUD_bossPortraits[m_iBossKind];
-	if( portrait < 0 || m_HUD_bossBar < 0 )
-		return;
-
-	const float widgetScale = HudV6CvarFloat( "hud_boss_scale", 1.0f, 0.25f, 3.0f );
-	const float portraitScale = HudV6CvarFloat( "hud_boss_portrait_scale", 1.0f, 0.25f, 4.0f );
-	const float barScale = HudV6CvarFloat( "hud_boss_bar_scale", 1.0f, 0.25f, 4.0f );
-	const int right = HudV6DesignValue( "hud_boss_right", 24, 0, 1024 );
-	const int top = HudV6DesignValue( "hud_boss_top", 24, 0, 1024 );
-	const int portraitSize = Q_max( 1, HudV6ScaleValue(
-		(float)HudV6CvarInt( "hud_boss_portrait_size", 104, 32, 320 ) * widgetScale * portraitScale ) );
-	const int barWidth = Q_max( 1, HudV6ScaleValue(
-		(float)HudV6CvarInt( "hud_boss_bar_width", 300, 64, 900 ) * widgetScale * barScale ) );
-	const int barHeight = Q_max( 1, HudV6ScaleValue(
-		(float)HudV6CvarInt( "hud_boss_bar_height", 15, 4, 90 ) * widgetScale * barScale ) );
-	const int gap = Q_max( 0, HudV6ScaleValue(
-		(float)HudV6CvarInt( "hud_boss_gap", 10, 0, 128 ) * widgetScale ) );
-	const int portraitX = ScreenWidth - right - portraitSize;
-	const int portraitY = top;
-	const int barX = portraitX - gap - barWidth;
-	const int barY = portraitY + ( portraitSize - barHeight ) / 2;
-	const int alpha = Q_max( 0, Q_min( 255, (int)( m_flBossAlpha * 255.0f + 0.5f ) ) );
-	const float visibleHealth = Q_max( 0.0f, Q_min( m_flBossDisplayedHealth, 1.0f ) );
-
-	DrawHealthSpriteCropRight( m_HUD_bossBar, barX, barY,
-		barWidth, barHeight, 1.0f, 24, 26, 30, alpha );
-	DrawHealthSpriteCropRight( m_HUD_bossBar, barX, barY,
-		barWidth, barHeight, visibleHealth, 255, 255, 255, alpha );
-	gHUD.DrawSpriteScaled( portrait, portraitX, portraitY,
-		portraitSize, portraitSize, 255, 255, 255, alpha );
-}
-
 int CHudHealth::Draw( float flTime )
 {
 	if( ( gHUD.m_iHideHUDDisplay & HIDEHUD_HEALTH ) || gEngfuncs.IsSpectateOnly() )
 		return 1;
 
 	DrawDamage( flTime );
-	DrawBossHealth( flTime );
 	DrawItemHints( flTime );
 
 	// health is shown by CHudInventory (heart monitor at Danger only)

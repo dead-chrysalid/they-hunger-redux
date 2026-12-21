@@ -32,34 +32,52 @@
 #define	CHAINSAW_PRIMARY_VOLUME			450
 #define	CHAINSAW_BODYHIT_VOLUME			128
 #define	CHAINSAW_WALLHIT_VOLUME			512
-#define CHAINSAW_RANGE					60.0f
-#define CHAINSAW_HITBOX_HALF_WIDTH		30.0f
-#define CHAINSAW_HITBOX_HALF_HEIGHT		30.0f
+#define CHAINSAW_RANGE					76.0f
+#define CHAINSAW_HITBOX_HALF_WIDTH		32.0f
+#define CHAINSAW_HITBOX_HALF_HEIGHT		32.0f
+#define CHAINSAW_SLASH_HALF_WIDTH		44.0f
 
-#define CHAINSAW_DRAW_INTERVAL			1.53f
+#define CHAINSAW_DRAW_INTERVAL			1.10f
 #define CHAINSAW_DRAW_SOUND_DELAY		( 8.0f / 30.0f )
 #define CHAINSAW_IDLE_INTERVAL			5.03f
 #define CHAINSAW_EMPTY_INTERVAL			1.70f
-#define CHAINSAW_PRIMARY_START_INTERVAL	0.53f
-#define CHAINSAW_PRIMARY_LOOP_INTERVAL	0.10f
+#define CHAINSAW_PRIMARY_START_INTERVAL	0.18f
+#define CHAINSAW_PRIMARY_LOOP_INTERVAL	0.08f
 #define CHAINSAW_PRIMARY_TICK_INTERVAL	CHAINSAW_PRIMARY_LOOP_INTERVAL
 #define CHAINSAW_SECONDARY_ANIM_INTERVAL	1.53f
-#define CHAINSAW_SECONDARY_LOCK_INTERVAL	( 18.0f / 45.0f )
+#define CHAINSAW_SECONDARY_LOCK_INTERVAL	0.34f
 #define CHAINSAW_SECONDARY_TICK_DELAY	( 6.0f / 45.0f )
 #define CHAINSAW_SPRINT_IN_INTERVAL		0.320f
 #define CHAINSAW_SPRINT_RUN_INTERVAL		0.593f
 #define CHAINSAW_SPRINT_OUT_INTERVAL		0.320f
-#define CHAINSAW_SPRINT_RECOVER			0.3f
+#define CHAINSAW_SPRINT_RECOVER			0.18f
 
 #define CHAINSAW_SOUND_CHANNEL			CHAN_WEAPON
 
-#define CHAINSAW_PRIMARY_DAMAGE_SCALE	0.8f
-#define CHAINSAW_SECONDARY_DAMAGE_SCALE	1.0f
-#define CHAINSAW_BLOOD_DAMAGE_SCALE		8.0f
+#define CHAINSAW_PRIMARY_DAMAGE_SCALE	1.25f
+#define CHAINSAW_SECONDARY_DAMAGE_SCALE	1.15f
+#define CHAINSAW_BLOOD_DAMAGE_SCALE		9.0f
 #define CHAINSAW_DAMAGE_TYPE			( DMG_SLASH | DMG_CLUB | DMG_ALWAYSGIB )
-#define CHAINSAW_KILL_OVERLAY_FADE_IN	0.08f
-#define CHAINSAW_KILL_OVERLAY_HOLD		0.3f
+#define CHAINSAW_KILL_OVERLAY_FADE_IN	0.06f
+#define CHAINSAW_KILL_OVERLAY_HOLD		0.35f
 #define CHAINSAW_KILL_OVERLAY_FADE_OUT	2.1f
+
+// DOOM-style LMB bisection execution tuning
+#define CHAINSAW_EXEC_FUEL_COST			15
+#define CHAINSAW_EXEC_RANGE				118.0f
+#define CHAINSAW_EXEC_STAND_DIST		50.0f
+#define CHAINSAW_EXEC_MIN_DOT			0.62f
+#define CHAINSAW_EXEC_IN_TIME			0.20f
+#define CHAINSAW_EXEC_CUT_END			0.80f
+#define CHAINSAW_EXEC_TOTAL_TIME		1.04f
+#define CHAINSAW_EXEC_WHIFF_TIME		0.22f
+
+enum chainsaw_cut_hit_e
+{
+	CHAINSAW_HIT_AIR = 0,
+	CHAINSAW_HIT_FLESH,
+	CHAINSAW_HIT_WORLD
+};
 
 static const char * const g_pszChainsawSounds[] =
 {
@@ -76,12 +94,12 @@ static const char * const g_pszChainsawSounds[] =
 	"weapons/chainsaw/chainsaw_slash4.wav"
 };
 
-static void PlayChainsawSound( CBasePlayer *pPlayer, const char *pszSound )
+static void PlayChainsawSound( CBasePlayer *pPlayer, const char *pszSound, int pitch = PITCH_NORM )
 {
 	if( !pPlayer || !pszSound )
 		return;
 
-	EMIT_SOUND_DYN( ENT( pPlayer->pev ), CHAINSAW_SOUND_CHANNEL, pszSound, 1.0f, ATTN_NORM, 0, PITCH_NORM );
+	EMIT_SOUND_DYN( ENT( pPlayer->pev ), CHAINSAW_SOUND_CHANNEL, pszSound, 1.0f, ATTN_NORM, 0, pitch );
 }
 
 static void PlayChainsawHum( CBasePlayer *pPlayer )
@@ -130,7 +148,9 @@ enum chainsaw_attack_state
 {
 	CHAINSAW_ATTACK_OFF = 0,
 	CHAINSAW_ATTACK_STARTING,
-	CHAINSAW_ATTACK_LOOPING
+	CHAINSAW_ATTACK_LOOPING,
+	CHAINSAW_ATTACK_WHIFF,
+	CHAINSAW_ATTACK_EXEC
 };
 
 LINK_ENTITY_TO_CLASS( weapon_chainsaw, CChainsaw )
@@ -184,6 +204,16 @@ void CChainsaw::Spawn()
 	m_fDeploySoundPending = FALSE;
 	m_fInSprint = FALSE;
 	m_fUnderwater = FALSE;
+	m_flNextCutSound = 0.0f;
+	m_flNextCutMist = 0.0f;
+	m_iLastCutHitType = CHAINSAW_HIT_AIR;
+	m_iPrimaryTickCount = 0;
+	m_hExecTarget = NULL;
+	m_flExecStart = 0.0f;
+	m_flExecNextTick = 0.0f;
+	m_iExecPhase = 0;
+	m_flWhiffEnd = 0.0f;
+	m_vecExecGoal = g_vecZero;
 
 	FallInit();// get ready to fall down.
 }
@@ -235,6 +265,15 @@ BOOL CChainsaw::Deploy( void )
 		m_flNextIdleSound = gpGlobals->time + CHAINSAW_DRAW_INTERVAL;
 		m_fInSprint = FALSE;
 		m_fUnderwater = FALSE;
+		m_flNextCutSound = 0.0f;
+		m_flNextCutMist = 0.0f;
+		m_iLastCutHitType = CHAINSAW_HIT_AIR;
+		m_iPrimaryTickCount = 0;
+		m_hExecTarget = NULL;
+		m_flExecStart = 0.0f;
+		m_iExecPhase = 0;
+		m_flWhiffEnd = 0.0f;
+		m_pPlayer->pev->iuser4 &= ~( PM_PLAYER_AIMING | PM_PLAYER_STRONG_SWING | PM_PLAYER_CHAINSAW_EXEC );
 		SetThink( &CChainsaw::DeploySoundThink );
 		pev->nextthink = m_flDeploySoundTime;
 		m_pPlayer->m_flNextAttack = UTIL_WeaponTimeBase() + CHAINSAW_DRAW_INTERVAL;
@@ -282,6 +321,7 @@ int CChainsaw::AddToPlayer( CBasePlayer *pPlayer )
 void CChainsaw::Holster( int skiplocal /* = 0 */ )
 {
 	EndMassacre(); // Also handles death, stripping weapons and forced transitions.
+	EndExecution( FALSE );
 	StopChainsawSounds( m_pPlayer );
 	SetThink( NULL );
 	pev->nextthink = 0;
@@ -290,7 +330,11 @@ void CChainsaw::Holster( int skiplocal /* = 0 */ )
 	m_flNextIdleSound = 0.0f;
 	m_fInSprint = FALSE;
 	m_fUnderwater = FALSE;
-	m_pPlayer->m_flNextAttack = UTIL_WeaponTimeBase() + 0.5f;
+	m_iLastCutHitType = CHAINSAW_HIT_AIR;
+	m_iPrimaryTickCount = 0;
+	if( m_pPlayer )
+		m_pPlayer->pev->iuser4 &= ~( PM_PLAYER_STRONG_SWING | PM_PLAYER_CHAINSAW_EXEC );
+	m_pPlayer->m_flNextAttack = UTIL_WeaponTimeBase() + 0.35f;
 	m_fInAttack = CHAINSAW_ATTACK_OFF;
 	CBasePlayerWeapon::Holster( skiplocal );
 }
@@ -429,10 +473,296 @@ void CChainsaw::EndMassacre( void )
 	}
 }
 
+BOOL CChainsaw::IsExecutionRunning( void ) const
+{
+	return m_fInAttack == CHAINSAW_ATTACK_EXEC;
+}
+
+static BOOL IsHumanSizedExecTarget( CBaseEntity *pEntity )
+{
+	if( !pEntity )
+		return FALSE;
+	CBaseMonster *pMonster = pEntity->MyMonsterPointer();
+	if( !pMonster || pEntity->pev->deadflag != DEAD_NO || pEntity->pev->health <= 0 || pEntity->pev->takedamage == DAMAGE_NO )
+		return FALSE;
+	const int cls = pEntity->Classify();
+	if( cls == CLASS_NONE || cls == CLASS_MACHINE || cls == CLASS_PLAYER_ALLY )
+		return FALSE;
+	if( pEntity->pev->max_health > 350.0f )
+		return FALSE;
+	const Vector sz = pEntity->pev->maxs - pEntity->pev->mins;
+	if( sz.z < 46.0f || sz.z > 96.0f )
+		return FALSE;
+	if( sz.x > 56.0f || sz.y > 56.0f )
+		return FALSE;
+	return TRUE;
+}
+
+CBaseEntity *CChainsaw::FindExecutionTarget( void )
+{
+#if CLIENT_DLL
+	return NULL;
+#else
+	if( !m_pPlayer )
+		return NULL;
+	UTIL_MakeVectors( m_pPlayer->pev->v_angle );
+	const Vector vecEye = m_pPlayer->GetGunPosition();
+	const Vector vecFwd = gpGlobals->v_forward;
+
+	CBaseEntity *pBest = NULL;
+	float bestScore = -1e9f;
+
+	CBaseEntity *pEnt = NULL;
+	while( ( pEnt = UTIL_FindEntityInSphere( pEnt, vecEye, CHAINSAW_EXEC_RANGE + 32.0f ) ) != NULL )
+	{
+		if( pEnt == m_pPlayer || !IsHumanSizedExecTarget( pEnt ) )
+			continue;
+		const Vector vecTarget = pEnt->BodyTarget( vecEye );
+		const Vector vecDelta = vecTarget - vecEye;
+		const float dist = vecDelta.Length();
+		if( dist < 1.0f || dist > CHAINSAW_EXEC_RANGE )
+			continue;
+		const float dot = DotProduct( vecDelta / dist, vecFwd );
+		if( dot < CHAINSAW_EXEC_MIN_DOT )
+			continue;
+
+		TraceResult tr;
+		UTIL_TraceLine( vecEye, vecTarget, ignore_monsters, ENT( m_pPlayer->pev ), &tr );
+		if( tr.flFraction < 1.0f && tr.pHit != ENT( pEnt->pev ) )
+			continue;
+
+		// Prefer well-centered, close targets
+		const float score = dot * 2.0f - ( dist / CHAINSAW_EXEC_RANGE );
+		if( score > bestScore )
+		{
+			bestScore = score;
+			pBest = pEnt;
+		}
+	}
+	return pBest;
+#endif
+}
+
+void CChainsaw::EndExecution( BOOL fSendEndAnim )
+{
+	if( m_fInAttack != CHAINSAW_ATTACK_EXEC )
+		return;
+	m_hExecTarget = NULL;
+	m_flExecStart = 0.0f;
+	m_flExecNextTick = 0.0f;
+	m_iExecPhase = 0;
+	if( m_pPlayer )
+		m_pPlayer->pev->iuser4 &= ~PM_PLAYER_CHAINSAW_EXEC;
+	EndAttack( fSendEndAnim );
+}
+
+void CChainsaw::UpdateExecution( void )
+{
+#if !CLIENT_DLL
+	if( m_fInAttack != CHAINSAW_ATTACK_EXEC )
+		return;
+	if( !m_pPlayer || !m_pPlayer->IsAlive() || m_pPlayer->m_pActiveItem != this || m_pPlayer->pev->waterlevel == 3 )
+	{
+		EndExecution( FALSE );
+		return;
+	}
+
+	const int style = (int)CVAR_GET_FLOAT( "cl_saw_exec_style" );
+	const float cIn = CVAR_GET_FLOAT( "cl_saw_exec_in" );
+	const float cCut = CVAR_GET_FLOAT( "cl_saw_exec_cut" );
+	const float cOut = CVAR_GET_FLOAT( "cl_saw_exec_out" );
+	const float tIn = style == 1 ? 0.265f : ( cIn > 0.02f ? cIn : CHAINSAW_EXEC_IN_TIME );
+	const float tCut = cCut > 0.05f ? cCut : ( CHAINSAW_EXEC_CUT_END - CHAINSAW_EXEC_IN_TIME );
+	const float tOut = style == 1 ? 0.50f : ( cOut > 0.02f ? cOut : ( CHAINSAW_EXEC_TOTAL_TIME - CHAINSAW_EXEC_CUT_END ) );
+	const float tCutEnd = tIn + tCut;
+	const float tTotal = tCutEnd + tOut;
+
+	const float elapsed = gpGlobals->time - m_flExecStart;
+	CBaseEntity *pTarget = (CBaseEntity *)m_hExecTarget;
+	if( m_iExecPhase < 2 && ( !pTarget || pTarget->pev->deadflag != DEAD_NO || pTarget->pev->health <= 0 ) )
+	{
+		EndExecution( TRUE );
+		return;
+	}
+
+	m_pPlayer->pev->iuser4 |= PM_PLAYER_CHAINSAW_EXEC;
+
+	// Hold player in position & frame the enemy's waist during lunge + saw-through
+	if( m_iExecPhase < 2 && pTarget )
+	{
+		CBaseMonster *pMonster = pTarget->MyMonsterPointer();
+		if( pMonster )
+		{
+			pMonster->pev->velocity = g_vecZero;
+			pMonster->m_flNextAttack = gpGlobals->time + 1.0f;
+		}
+
+		// Pull player smoothly toward ideal stand point during entry, then hold steady
+		if( elapsed < tIn + 0.04f )
+		{
+			Vector toGoal = m_vecExecGoal - m_pPlayer->pev->origin;
+			toGoal.z = 0.0f;
+			const float d = toGoal.Length2D();
+			if( d > 3.0f )
+			{
+				const float speed = Q_min( 420.0f, d / Q_max( 0.04f, tIn - elapsed + 0.04f ) );
+				m_pPlayer->pev->velocity.x = ( toGoal.x / d ) * speed;
+				m_pPlayer->pev->velocity.y = ( toGoal.y / d ) * speed;
+			}
+			else
+			{
+				m_pPlayer->pev->velocity.x = 0.0f;
+				m_pPlayer->pev->velocity.y = 0.0f;
+			}
+		}
+		else
+		{
+			m_pPlayer->pev->velocity.x *= 0.6f;
+			m_pPlayer->pev->velocity.y *= 0.6f;
+		}
+
+		// Smoothly steer camera to face the enemy at cl_saw_exec_aim_z (e.g. -4 waist, +10 chest)
+		const float aimZ = CVAR_GET_FLOAT( "cl_saw_exec_aim_z" );
+		const Vector lockPt = pTarget->Center() + Vector( 0, 0, aimZ );
+		const Vector dir = lockPt - m_pPlayer->GetGunPosition();
+		Vector desiredAngles = UTIL_VecToAngles( dir );
+		desiredAngles.x = -desiredAngles.x;
+		if( desiredAngles.x > 180.0f ) desiredAngles.x -= 360.0f;
+		if( desiredAngles.x < -180.0f ) desiredAngles.x += 360.0f;
+
+		const float blend = Q_min( 1.0f, gpGlobals->frametime * 14.0f );
+		float dy = desiredAngles.y - m_pPlayer->pev->v_angle.y;
+		while( dy > 180.0f ) dy -= 360.0f;
+		while( dy < -180.0f ) dy += 360.0f;
+		float dp = desiredAngles.x - m_pPlayer->pev->v_angle.x;
+		m_pPlayer->pev->angles.y = m_pPlayer->pev->v_angle.y + dy * blend;
+		m_pPlayer->pev->angles.x = m_pPlayer->pev->v_angle.x + dp * blend;
+		m_pPlayer->pev->angles.z = 0.0f;
+		m_pPlayer->pev->fixangle = 1;
+	}
+
+	// Phase 1 -> Phase 2: begin horizontal saw-through (send LOOP once so authored hands/chain loop smoothly)
+	if( m_iExecPhase == 0 && elapsed >= tIn )
+	{
+		m_iExecPhase = 1;
+		m_flExecNextTick = gpGlobals->time;
+		SendWeaponAnim( CHAINSAW_ATTACK1_LOOP, 0 );
+		PlayChainsawSound( m_pPlayer, "weapons/chainsaw/chainsaw_attack1_loop.wav", 82 );
+	}
+
+	// Phase 2: active cutting through the waist
+	if( m_iExecPhase == 1 && elapsed < tCutEnd && pTarget )
+	{
+		if( gpGlobals->time >= m_flExecNextTick )
+		{
+			m_flExecNextTick = gpGlobals->time + 0.09f;
+			UTIL_MakeVectors( m_pPlayer->pev->v_angle );
+			const Vector waist = pTarget->Center() - Vector( 0, 0, 2 );
+			PlayChainsawSound( m_pPlayer, "weapons/chainsaw/chainsaw_attack1_loop.wav", 80 + RANDOM_LONG( 0, 7 ) );
+
+			if( pTarget->Classify() == CLASS_SKELETON )
+			{
+				static const char * const kellySounds[] = { "kelly/cbar_hitkelly1.wav", "kelly/cbar_hitkelly2.wav", "kelly/cbar_hitkelly3.wav" };
+				EMIT_SOUND_DYN( ENT( m_pPlayer->pev ), CHAN_ITEM, kellySounds[RANDOM_LONG( 0, 2 )], 1.0f, ATTN_NORM, 0, 86 + RANDOM_LONG( 0, 18 ) );
+			}
+			else
+			{
+				static const char * const bodySounds[] = { "weapons/cbar_hitbod1.wav", "weapons/cbar_hitbod2.wav", "weapons/cbar_hitbod3.wav" };
+				EMIT_SOUND_DYN( ENT( m_pPlayer->pev ), CHAN_ITEM, bodySounds[RANDOM_LONG( 0, 2 )], 1.0f, ATTN_NORM, 0, 84 + RANDOM_LONG( 0, 18 ) );
+			}
+
+			if( pTarget->BloodColor() != DONT_BLEED )
+			{
+				SpawnBlood( waist, pTarget->BloodColor(), 90.0f );
+				const Vector spray = ( -gpGlobals->v_right * RANDOM_FLOAT( 0.5f, 1.0f ) + gpGlobals->v_up * RANDOM_FLOAT( 0.1f, 0.5f ) - gpGlobals->v_forward * 0.25f ).Normalize();
+				UTIL_BloodStream( waist, spray, pTarget->BloodColor(), RANDOM_LONG( 110, 190 ) );
+			}
+
+			UTIL_ScreenShake( m_pPlayer->pev->origin, 3.2f, 45.0f, 0.14f, 64.0f );
+			m_pPlayer->pev->punchangle.x += RANDOM_FLOAT( -0.6f, 0.9f );
+			m_pPlayer->pev->punchangle.y += RANDOM_FLOAT( -1.1f, 0.4f );
+			m_pPlayer->pev->punchangle.z += RANDOM_FLOAT( -1.2f, 1.2f );
+
+			if( gpGlobals->time >= m_flNextCutMist )
+			{
+				UTIL_ScreenOverlay( m_pPlayer, HUD_SCREEN_OVERLAY_BLOOD, 28, 0.04f, 0.10f, 0.50f );
+				m_flNextCutMist = gpGlobals->time + 0.28f;
+			}
+		}
+	}
+
+	// Phase 2 -> Phase 3: BISECT & KILL!
+	if( m_iExecPhase == 1 && elapsed >= tCutEnd )
+	{
+		m_iExecPhase = 2;
+		SendWeaponAnim( CHAINSAW_ATTACK1_END, 0 );
+		PlayChainsawSound( m_pPlayer, "weapons/chainsaw/chainsaw_attack1_end.wav", 96 );
+
+		if( pTarget )
+		{
+			UTIL_MakeVectors( m_pPlayer->pev->v_angle );
+			const Vector waist = pTarget->Center() - Vector( 0, 0, 2 );
+			const Vector upImp = -gpGlobals->v_right * 115.0f + gpGlobals->v_forward * 55.0f + gpGlobals->v_up * 115.0f;
+			const Vector loImp = gpGlobals->v_right * 35.0f - gpGlobals->v_forward * 25.0f + gpGlobals->v_up * 10.0f;
+
+			// Queue procedural Bullet ragdoll waist bisection before killing so it triggers on the corpse
+			char cmd[128];
+			snprintf( cmd, sizeof( cmd ), "ragdoll_bisect %d %.1f %.1f %.1f %.1f %.1f %.1f\n",
+				pTarget->entindex(), upImp.x, upImp.y, upImp.z, loImp.x, loImp.y, loImp.z );
+			SERVER_COMMAND( cmd );
+
+			// Kill with DMG_NEVERGIB so the monster becomes a ragdoll corpse that splits cleanly in two!
+			TraceResult hitTrace;
+			memset( &hitTrace, 0, sizeof( hitTrace ) );
+			hitTrace.flFraction = 0.5f;
+			hitTrace.pHit = ENT( pTarget->pev );
+			hitTrace.vecEndPos = waist;
+			hitTrace.iHitgroup = HITGROUP_STOMACH;
+
+			if( pTarget->BloodColor() != DONT_BLEED )
+			{
+				SpawnBlood( waist, pTarget->BloodColor(), 200.0f );
+				UTIL_BloodStream( waist, ( -gpGlobals->v_right + gpGlobals->v_up * 0.5f ).Normalize(), pTarget->BloodColor(), 220 );
+				UTIL_BloodStream( waist, ( gpGlobals->v_right + gpGlobals->v_up * 0.4f ).Normalize(), pTarget->BloodColor(), 180 );
+			}
+
+			extern BOOL g_fSuppressDismembermentKill;
+			ClearMultiDamage();
+			g_vecAttackDir = gpGlobals->v_forward;
+			g_fSuppressDismembermentKill = TRUE;
+			pTarget->TraceAttack( m_pPlayer->pev, pTarget->pev->health + 500.0f, gpGlobals->v_forward, &hitTrace, DMG_SLASH | DMG_CLUB | DMG_NEVERGIB );
+			ApplyMultiDamage( m_pPlayer->pev, m_pPlayer->pev );
+			g_fSuppressDismembermentKill = FALSE;
+
+			UTIL_ScreenOverlay( m_pPlayer, HUD_SCREEN_OVERLAY_BLOOD, 62, CHAINSAW_KILL_OVERLAY_FADE_IN, CHAINSAW_KILL_OVERLAY_HOLD, CHAINSAW_KILL_OVERLAY_FADE_OUT );
+			UTIL_ScreenShake( m_pPlayer->pev->origin, 6.5f, 38.0f, 0.30f, 64.0f );
+			m_pPlayer->pev->punchangle.x -= 2.4f;
+			m_pPlayer->pev->punchangle.y -= 2.2f;
+		}
+	}
+
+	// Phase 3 complete: release player control
+	if( elapsed >= tTotal )
+	{
+		EndExecution( FALSE );
+	}
+#endif
+}
+
 void CChainsaw::ItemPostFrame( void )
 {
 	UpdateSpreadRecovery();
 	const float flNow = UTIL_WeaponTimeBase();
+
+	if( m_fInAttack == CHAINSAW_ATTACK_EXEC )
+		return;
+
+	if( m_fInAttack == CHAINSAW_ATTACK_WHIFF )
+	{
+		if( gpGlobals->time >= m_flWhiffEnd )
+			EndAttack( TRUE );
+		return;
+	}
 
 	const BOOL massacre = IsMassacreRunning();
 	// Let the reload play exactly once even though the rage starts at frame 30.
@@ -482,7 +812,14 @@ void CChainsaw::ItemPostFrame( void )
 	}
 
 	const BOOL fSprinting = m_pPlayer->m_fWasSprinting;
-	if( fSprinting )
+	// RMB heavy slashes run smoothly without breaking sprint (just like axe/cleaver strong swings)
+	const BOOL fSprintSlash = fSprinting && ( fSecondaryDown || m_fSecondaryTickPending || flNow < m_flNextSecondaryAttack );
+	if( fSprintSlash )
+		m_pPlayer->pev->iuser4 |= PM_PLAYER_STRONG_SWING;
+	else
+		m_pPlayer->pev->iuser4 &= ~PM_PLAYER_STRONG_SWING;
+
+	if( fSprinting && !fSprintSlash )
 	{
 		if( !m_fInSprint )
 		{
@@ -504,13 +841,12 @@ void CChainsaw::ItemPostFrame( void )
 			SendWeaponAnim( HasAmmo() ? CHAINSAW_IDLE1 : CHAINSAW_EMPTY );
 			m_flTimeWeaponIdle = flNow + CHAINSAW_IDLE_INTERVAL;
 		}
-		m_flNextPrimaryAttack = m_flNextSecondaryAttack = flNow + CHAINSAW_SPRINT_RECOVER;
+		m_flNextPrimaryAttack = flNow + CHAINSAW_SPRINT_RECOVER;
 		return;
 	}
 
 	if( m_fInSprint )
 	{
-		// attacks stay locked (set while sprinting) until the pose has blended out
 		m_fInSprint = FALSE;
 	}
 
@@ -520,11 +856,10 @@ void CChainsaw::ItemPostFrame( void )
 			EndAttack( FALSE );
 
 		SecondaryAttack();
-		m_pPlayer->pev->button &= ~IN_ATTACK2;
 		return;
 	}
 
-	if( fPrimaryDown )
+	if( fPrimaryDown && !fSprinting )
 	{
 		if( m_flNextPrimaryAttack <= flNow )
 			PrimaryAttack();
@@ -575,27 +910,74 @@ void CChainsaw::PrimaryAttack( void )
 
 	if( m_fInAttack == CHAINSAW_ATTACK_OFF )
 	{
-		if( !HasAmmo() )
+		if( m_pPlayer->m_rgAmmo[m_iPrimaryAmmoType] < CHAINSAW_EXEC_FUEL_COST && !g_pGameRules->IsBustingGame() )
 		{
-			StopChainsawSounds( m_pPlayer );
+			if( !HasAmmo() )
+				StopChainsawSounds( m_pPlayer );
 			SendWeaponAnim( CHAINSAW_EMPTY );
 			PlayEmptySound();
-			m_flNextPrimaryAttack = m_flNextSecondaryAttack = flNow + 0.2f;
+			m_flNextPrimaryAttack = flNow + 0.35f;
 			m_flTimeWeaponIdle = flNow + CHAINSAW_EMPTY_INTERVAL;
 			return;
 		}
 
+		CBaseEntity *pTarget = FindExecutionTarget();
+		if( !pTarget )
+		{
+			// Missed: snappy rev-in then immediately rev-out
+			m_pPlayer->m_iWeaponVolume = CHAINSAW_PRIMARY_VOLUME;
+			m_pPlayer->SetAnimation( PLAYER_ATTACK1 );
+			SendWeaponAnim( CHAINSAW_ATTACK1_START, 0 );
+			PlayChainsawSound( m_pPlayer, "weapons/chainsaw/chainsaw_attack1_start.wav", 106 );
+			m_pPlayer->pev->punchangle.x -= 0.5f;
+
+			m_fInAttack = CHAINSAW_ATTACK_WHIFF;
+			m_flWhiffEnd = gpGlobals->time + CHAINSAW_EXEC_WHIFF_TIME;
+			m_flNextPrimaryAttack = flNow + CHAINSAW_EXEC_WHIFF_TIME + 0.22f;
+			m_flNextSecondaryAttack = flNow + CHAINSAW_EXEC_WHIFF_TIME;
+			m_flTimeWeaponIdle = flNow + CHAINSAW_EXEC_WHIFF_TIME + 0.3f;
+			return;
+		}
+
+		// Eligible humanoid target found: start DOOM-style bisection execution!
+		UseAmmo( CHAINSAW_EXEC_FUEL_COST );
 		m_pPlayer->m_iWeaponVolume = CHAINSAW_PRIMARY_VOLUME;
 		m_pPlayer->SetAnimation( PLAYER_ATTACK1 );
 		SendWeaponAnim( CHAINSAW_ATTACK1_START, 0 );
-		PlayChainsawSound( m_pPlayer, "weapons/chainsaw/chainsaw_attack1_start.wav" );
+		PlayChainsawSound( m_pPlayer, "weapons/chainsaw/chainsaw_attack1_start.wav", 118 );
+		m_pPlayer->pev->punchangle.x -= 0.8f;
 
-		m_fInAttack = CHAINSAW_ATTACK_STARTING;
-		m_flNextPrimaryHit = flNow + CHAINSAW_PRIMARY_START_INTERVAL;
-		m_flNextPrimaryLoop = flNow + CHAINSAW_PRIMARY_START_INTERVAL;
-		m_flNextPrimaryAttack = m_flNextPrimaryLoop;
-		m_flNextSecondaryAttack = flNow + CHAINSAW_SECONDARY_LOCK_INTERVAL;
-		m_flTimeWeaponIdle = flNow + CHAINSAW_PRIMARY_START_INTERVAL;
+		// Compute safe stand point 50u in front of target (avoid pulling into walls)
+		Vector fromTarget = m_pPlayer->pev->origin - pTarget->pev->origin;
+		fromTarget.z = 0.0f;
+		if( fromTarget.Length2D() < 1.0f )
+		{
+			UTIL_MakeVectors( m_pPlayer->pev->v_angle );
+			fromTarget = -gpGlobals->v_forward;
+			fromTarget.z = 0.0f;
+		}
+		fromTarget = fromTarget.Normalize();
+		const Vector idealPos = pTarget->pev->origin + fromTarget * CHAINSAW_EXEC_STAND_DIST;
+		TraceResult moveTr;
+		UTIL_TraceHull( m_pPlayer->pev->origin, idealPos, ignore_monsters, human_hull, ENT( m_pPlayer->pev ), &moveTr );
+		m_vecExecGoal = moveTr.vecEndPos;
+
+		m_hExecTarget = pTarget;
+		m_flExecStart = gpGlobals->time;
+		m_flExecNextTick = gpGlobals->time;
+		m_iExecPhase = 0;
+		m_fInAttack = CHAINSAW_ATTACK_EXEC;
+		m_pPlayer->pev->iuser4 |= PM_PLAYER_CHAINSAW_EXEC;
+
+		if( CBaseMonster *pMonster = pTarget->MyMonsterPointer() )
+		{
+			pMonster->pev->velocity = g_vecZero;
+			pMonster->m_flNextAttack = gpGlobals->time + 1.5f;
+			pMonster->SetConditions( bits_COND_HEAVY_DAMAGE );
+		}
+
+		m_flNextPrimaryAttack = m_flNextSecondaryAttack = flNow + CHAINSAW_EXEC_TOTAL_TIME + 0.15f;
+		m_flTimeWeaponIdle = flNow + CHAINSAW_EXEC_TOTAL_TIME + 0.2f;
 		return;
 	}
 
@@ -615,7 +997,7 @@ void CChainsaw::PrimaryAttack( void )
 
 		UseAmmo( 1 );
 		SendWeaponAnim( CHAINSAW_ATTACK1_LOOP, 0 );
-		PlayChainsawSound( m_pPlayer, "weapons/chainsaw/chainsaw_attack1_loop.wav" );
+		PlayChainsawSound( m_pPlayer, "weapons/chainsaw/chainsaw_attack1_loop.wav", 108 );
 		m_fInAttack = CHAINSAW_ATTACK_LOOPING;
 		m_flNextPrimaryLoop = flNow + CHAINSAW_PRIMARY_LOOP_INTERVAL;
 		m_flNextPrimaryHit = flNow;
@@ -623,6 +1005,14 @@ void CChainsaw::PrimaryAttack( void )
 
 	if( m_fInAttack == CHAINSAW_ATTACK_LOOPING )
 	{
+		if( flNow >= m_flNextPrimaryHit )
+		{
+			m_pPlayer->SetAnimation( PLAYER_ATTACK1 );
+			ChainsawAttack( CHAINSAW_PRIMARY_DAMAGE_SCALE, TRUE );
+			m_iPrimaryTickCount++;
+			m_flNextPrimaryHit = flNow + CHAINSAW_PRIMARY_TICK_INTERVAL;
+		}
+
 		if( flNow >= m_flNextPrimaryLoop )
 		{
 			if( !HasAmmo() )
@@ -631,17 +1021,20 @@ void CChainsaw::PrimaryAttack( void )
 				return;
 			}
 
-			UseAmmo( 1 );
-			SendWeaponAnim( CHAINSAW_ATTACK1_LOOP, 0 );
-			PlayChainsawSound( m_pPlayer, "weapons/chainsaw/chainsaw_attack1_loop.wav" );
-			m_flNextPrimaryLoop = flNow + CHAINSAW_PRIMARY_LOOP_INTERVAL;
-		}
+			// Burn 1 fuel per tick when actively cutting, or every 2nd tick when revving in air
+			if( m_iLastCutHitType != CHAINSAW_HIT_AIR || ( m_iPrimaryTickCount & 1 ) == 0 )
+				UseAmmo( 1 );
 
-		if( flNow >= m_flNextPrimaryHit )
-		{
-			m_pPlayer->SetAnimation( PLAYER_ATTACK1 );
-			ChainsawAttack( CHAINSAW_PRIMARY_DAMAGE_SCALE, FALSE );
-			m_flNextPrimaryHit = flNow + CHAINSAW_PRIMARY_TICK_INTERVAL;
+			// Engine RPM reacts to load: bogs down deeply in flesh, screeches on stone/metal, revs high in air
+			int loopPitch = 108 + RANDOM_LONG( -2, 3 );
+			if( m_iLastCutHitType == CHAINSAW_HIT_FLESH )
+				loopPitch = 84 + RANDOM_LONG( -4, 5 );
+			else if( m_iLastCutHitType == CHAINSAW_HIT_WORLD )
+				loopPitch = 118 + RANDOM_LONG( -3, 6 );
+
+			SendWeaponAnim( CHAINSAW_ATTACK1_LOOP, 0 );
+			PlayChainsawSound( m_pPlayer, "weapons/chainsaw/chainsaw_attack1_loop.wav", loopPitch );
+			m_flNextPrimaryLoop = flNow + CHAINSAW_PRIMARY_LOOP_INTERVAL;
 		}
 	}
 
@@ -650,7 +1043,7 @@ void CChainsaw::PrimaryAttack( void )
 		m_pPlayer->SetSuitUpdate( "!HEV_AMO0", FALSE, 0 );
 
 	m_flNextPrimaryAttack = Q_min( m_flNextPrimaryHit, m_flNextPrimaryLoop );
-	m_flNextSecondaryAttack = flNow + CHAINSAW_SECONDARY_LOCK_INTERVAL;
+	m_flNextSecondaryAttack = flNow + 0.14f;
 	m_flTimeWeaponIdle = flNow + CHAINSAW_PRIMARY_LOOP_INTERVAL;
 }
 
@@ -668,12 +1061,19 @@ void CChainsaw::SecondaryAttack( void )
 		return;
 	}
 
-	const int iAnim = CHAINSAW_SLASH1 + ( m_iSecondarySwing++ % 4 );
+	const int swingIdx = m_iSecondarySwing++;
+	const int iAnim = CHAINSAW_SLASH1 + ( swingIdx % 4 );
 	const char *pszSlashSound = g_pszChainsawSounds[7 + ( iAnim - CHAINSAW_SLASH1 )];
 	SendWeaponAnim( iAnim, 0 );
-	PlayChainsawSound( m_pPlayer, pszSlashSound );
+	PlayChainsawSound( m_pPlayer, pszSlashSound, 96 + RANDOM_LONG( 0, 8 ) );
 	m_pPlayer->SetAnimation( PLAYER_ATTACK1 );
 	m_pPlayer->m_iWeaponVolume = CHAINSAW_PRIMARY_VOLUME;
+
+	// Committed directional camera follow-through on heavy slash
+	const float swingSign = ( swingIdx & 1 ) ? 1.0f : -1.0f;
+	m_pPlayer->pev->punchangle.x += 1.2f;
+	m_pPlayer->pev->punchangle.y += swingSign * 1.4f;
+	m_pPlayer->pev->punchangle.z += swingSign * 2.2f;
 
 	UseAmmo( 1 );
 	ChainsawAttack( CHAINSAW_SECONDARY_DAMAGE_SCALE, TRUE );
@@ -697,8 +1097,7 @@ void CChainsaw::SecondaryAttackTick( void )
 	pev->nextthink = 0;
 
 	if( !m_pPlayer || m_pPlayer->m_pActiveItem != this ||
-		!m_pPlayer->IsAlive() || m_pPlayer->pev->waterlevel == 3 ||
-		m_pPlayer->m_fWasSprinting )
+		!m_pPlayer->IsAlive() || m_pPlayer->pev->waterlevel == 3 )
 		return;
 
 	// If this was a one-fuel swing, the second damage pass is intentionally free.
@@ -871,7 +1270,30 @@ BOOL CChainsaw::ChainsawAttack( float flDamageScale, BOOL fPlayHitSounds )
 		g_vecAttackDir = vecForward;
 		pEntity->TraceAttack( m_pPlayer->pev, flDmg, vecForward, &hitTrace, CHAINSAW_DAMAGE_TYPE );
 		SpawnChainsawBlood( pEntity, &hitTrace, vecForward, flDmg );
+
+		// Directional blood spray flung off the spinning chain teeth
+		if( pEntity->BloodColor() != DONT_BLEED )
+		{
+			const Vector vecSprayDir = ( vecRight * RANDOM_FLOAT( 0.35f, 1.0f ) * ( RANDOM_LONG( 0, 1 ) ? 1.0f : -1.0f )
+				+ vecUp * RANDOM_FLOAT( 0.15f, 0.55f ) - vecForward * 0.2f ).Normalize();
+			UTIL_BloodStream( hitTrace.vecEndPos, vecSprayDir, pEntity->BloodColor(), RANDOM_LONG( 80, 160 ) );
+		}
+
 		ApplyMultiDamage( m_pPlayer->pev, m_pPlayer->pev );
+
+		// Stagger / hold living monsters in the teeth of the blade so they can't casually slap through it
+		if( pMonster && fWasAlive && pEntity->pev->deadflag == DEAD_NO && pEntity->pev->health > 0 )
+		{
+			pMonster->SetConditions( bits_COND_LIGHT_DAMAGE );
+			const float flDist = ( pEntity->pev->origin - m_pPlayer->pev->origin ).Length2D();
+			if( flDist < CHAINSAW_RANGE * 0.85f )
+			{
+				Vector vecPush = vecForward;
+				vecPush.z = 0.0f;
+				if( vecPush.Length2D() > 0.01f )
+					pMonster->pev->velocity = pMonster->pev->velocity + vecPush.Normalize() * 32.0f;
+			}
+		}
 
 		if( !fTriggeredKillOverlay && fCanTriggerKillOverlay )
 		{
@@ -881,6 +1303,8 @@ BOOL CChainsaw::ChainsawAttack( float flDamageScale, BOOL fPlayHitSounds )
 			if( fKilledByMonsterMemory || fKilledByHealth )
 			{
 				UTIL_ScreenOverlay( m_pPlayer, HUD_SCREEN_OVERLAY_BLOOD, 54, CHAINSAW_KILL_OVERLAY_FADE_IN, CHAINSAW_KILL_OVERLAY_HOLD, CHAINSAW_KILL_OVERLAY_FADE_OUT );
+				UTIL_ScreenShake( m_pPlayer->pev->origin, 5.5f, 35.0f, 0.28f, 64.0f );
+				m_pPlayer->pev->punchangle.x -= 2.2f;
 				fTriggeredKillOverlay = TRUE;
 			}
 		}
@@ -894,38 +1318,24 @@ BOOL CChainsaw::ChainsawAttack( float flDamageScale, BOOL fPlayHitSounds )
 		}
 	}
 
-	if( fHitBody && fPlayHitSounds )
+	const BOOL fIsPrimary = ( m_fInAttack == CHAINSAW_ATTACK_LOOPING );
+	const BOOL fAllowSound = fPlayHitSounds && ( !fIsPrimary || gpGlobals->time >= m_flNextCutSound );
+
+	if( fHitBody && fAllowSound )
 	{
+		const int hitPitch = 86 + RANDOM_LONG( 0, 22 );
 		if( fHitSkeleton )
 		{
-			switch( RANDOM_LONG( 0, 2 ) )
-			{
-			case 0:
-				EMIT_SOUND( ENT( m_pPlayer->pev ), CHAN_ITEM, "kelly/cbar_hitkelly1.wav", 1, ATTN_NORM );
-				break;
-			case 1:
-				EMIT_SOUND( ENT( m_pPlayer->pev ), CHAN_ITEM, "kelly/cbar_hitkelly2.wav", 1, ATTN_NORM );
-				break;
-			case 2:
-				EMIT_SOUND( ENT( m_pPlayer->pev ), CHAN_ITEM, "kelly/cbar_hitkelly3.wav", 1, ATTN_NORM );
-				break;
-			}
+			static const char * const kellySounds[] = { "kelly/cbar_hitkelly1.wav", "kelly/cbar_hitkelly2.wav", "kelly/cbar_hitkelly3.wav" };
+			EMIT_SOUND_DYN( ENT( m_pPlayer->pev ), CHAN_ITEM, kellySounds[RANDOM_LONG( 0, 2 )], 0.95f, ATTN_NORM, 0, hitPitch );
 		}
 		else
 		{
-			switch( RANDOM_LONG( 0, 2 ) )
-			{
-			case 0:
-				EMIT_SOUND( ENT( m_pPlayer->pev ), CHAN_ITEM, "weapons/cbar_hitbod1.wav", 1, ATTN_NORM );
-				break;
-			case 1:
-				EMIT_SOUND( ENT( m_pPlayer->pev ), CHAN_ITEM, "weapons/cbar_hitbod2.wav", 1, ATTN_NORM );
-				break;
-			case 2:
-				EMIT_SOUND( ENT( m_pPlayer->pev ), CHAN_ITEM, "weapons/cbar_hitbod3.wav", 1, ATTN_NORM );
-				break;
-			}
+			static const char * const bodySounds[] = { "weapons/cbar_hitbod1.wav", "weapons/cbar_hitbod2.wav", "weapons/cbar_hitbod3.wav" };
+			EMIT_SOUND_DYN( ENT( m_pPlayer->pev ), CHAN_ITEM, bodySounds[RANDOM_LONG( 0, 2 )], 0.95f, ATTN_NORM, 0, hitPitch );
 		}
+		if( fIsPrimary )
+			m_flNextCutSound = gpGlobals->time + 0.14f;
 	}
 
 	CBaseEntity *pDecalEntity = fHitDecalTrace ? CBaseEntity::Instance( tr.pHit ) : NULL;
@@ -938,20 +1348,54 @@ BOOL CChainsaw::ChainsawAttack( float flDamageScale, BOOL fPlayHitSounds )
 		if( g_pGameRules->IsMultiplayer() )
 			fvolbar = 1.0f;
 
-		if( !fHitBody && fPlayHitSounds )
+		if( !fHitBody )
+			UTIL_Sparks( tr.vecEndPos );
+
+		if( !fHitBody && fAllowSound )
 		{
-			switch( RANDOM_LONG( 0, 1 ) )
-			{
-			case 0:
-				EMIT_SOUND_DYN( ENT( m_pPlayer->pev ), CHAN_ITEM, "weapons/cbar_hit1.wav", fvolbar, ATTN_NORM, 0, 98 + RANDOM_LONG( 0, 3 ) );
-				break;
-			case 1:
-				EMIT_SOUND_DYN( ENT( m_pPlayer->pev ), CHAN_ITEM, "weapons/cbar_hit2.wav", fvolbar, ATTN_NORM, 0, 98 + RANDOM_LONG( 0, 3 ) );
-				break;
-			}
+			const int metalPitch = 114 + RANDOM_LONG( 0, 20 );
+			const char *pszWallSnd = RANDOM_LONG( 0, 2 ) == 0 ? SH_MELEE_METAL_SOUND
+				: ( RANDOM_LONG( 0, 1 ) ? "weapons/cbar_hit1.wav" : "weapons/cbar_hit2.wav" );
+			EMIT_SOUND_DYN( ENT( m_pPlayer->pev ), CHAN_ITEM, pszWallSnd, Q_max( 0.45f, fvolbar ), ATTN_NORM, 0, metalPitch );
+			if( fIsPrimary )
+				m_flNextCutSound = gpGlobals->time + 0.16f;
 		}
 
 		DecalGunshot( &tr, BULLET_PLAYER_MELEE );
+	}
+
+	// Visceral tactile feedback: camera bite, screen shake, subtle blood mist while chewing through flesh
+	if( fHitBody )
+	{
+		m_iLastCutHitType = CHAINSAW_HIT_FLESH;
+		m_pPlayer->pev->punchangle.x += RANDOM_FLOAT( 0.55f, 1.25f );
+		m_pPlayer->pev->punchangle.y += RANDOM_FLOAT( -0.85f, 0.85f );
+		m_pPlayer->pev->punchangle.z += RANDOM_FLOAT( -1.35f, 1.35f );
+		UTIL_ScreenShake( m_pPlayer->pev->origin, fIsPrimary ? 2.4f : 3.8f, 45.0f, 0.15f, 64.0f );
+
+		if( !fTriggeredKillOverlay && gpGlobals->time >= m_flNextCutMist )
+		{
+			UTIL_ScreenOverlay( m_pPlayer, HUD_SCREEN_OVERLAY_BLOOD, 24, 0.04f, 0.08f, 0.45f );
+			m_flNextCutMist = gpGlobals->time + 0.36f;
+		}
+	}
+	else if( fHitWorld )
+	{
+		m_iLastCutHitType = CHAINSAW_HIT_WORLD;
+		m_pPlayer->pev->punchangle.x += RANDOM_FLOAT( -0.55f, 0.55f );
+		m_pPlayer->pev->punchangle.y += RANDOM_FLOAT( -0.65f, 0.65f );
+		m_pPlayer->pev->punchangle.z += RANDOM_FLOAT( -0.95f, 0.95f );
+		UTIL_ScreenShake( m_pPlayer->pev->origin, 1.5f, 60.0f, 0.12f, 64.0f );
+	}
+	else
+	{
+		m_iLastCutHitType = CHAINSAW_HIT_AIR;
+		if( fIsPrimary )
+		{
+			// Subtle motor rumble in your hands while free-revving
+			m_pPlayer->pev->punchangle.x += RANDOM_FLOAT( -0.18f, 0.18f );
+			m_pPlayer->pev->punchangle.z += RANDOM_FLOAT( -0.22f, 0.22f );
+		}
 	}
 
 	m_pPlayer->m_iWeaponVolume = (int)( flVol * CHAINSAW_WALLHIT_VOLUME );
@@ -982,7 +1426,7 @@ void CChainsaw::WeaponIdle( void )
 
 BOOL CChainsaw::CanHolster( void )
 {
-	if( IsMassacreRunning() ) return FALSE;
+	if( IsMassacreRunning() || IsExecutionRunning() ) return FALSE;
 #if CLIENT_DLL
 	return TRUE;
 #else
@@ -999,8 +1443,10 @@ void CChainsaw::EndAttack( BOOL fSendAnim )
 	}
 
 	m_fInAttack = CHAINSAW_ATTACK_OFF;
+	m_iLastCutHitType = CHAINSAW_HIT_AIR;
+	m_iPrimaryTickCount = 0;
 	m_flTimeWeaponIdle = UTIL_WeaponTimeBase() + CHAINSAW_SECONDARY_ANIM_INTERVAL;
-	m_flNextPrimaryAttack = m_flNextSecondaryAttack = UTIL_WeaponTimeBase() + 0.5f;
+	m_flNextPrimaryAttack = m_flNextSecondaryAttack = UTIL_WeaponTimeBase() + 0.18f;
 }
 
 class CChainsawFuel : public CBasePlayerAmmo

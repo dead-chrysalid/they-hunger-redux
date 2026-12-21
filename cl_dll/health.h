@@ -16,7 +16,6 @@
 #if !defined(HEALTH_H)
 #define HEALTH_H
 
-#include "../game_shared/boss_health_shared.h"
 
 #define DMG_IMAGE_LIFE		2	// seconds that image is up
 #define HUD_WEAPON_ABILITY_COUNT 5
@@ -112,7 +111,6 @@ public:
 	virtual void Reset( void );
 	int MsgFunc_Health( const char *pszName,  int iSize, void *pbuf );
 	int MsgFunc_Damage( const char *pszName,  int iSize, void *pbuf );
-	int MsgFunc_BossHealth( const char *pszName, int iSize, void *pbuf );
 	int MsgFunc_ItemSlot( const char *pszName, int iSize, void *pbuf );
 	int MsgFunc_WpnAbility( const char *pszName, int iSize, void *pbuf );
 	void CycleQuickItemPrediction( void );
@@ -155,16 +153,7 @@ private:
 	void SelectQuickItem( int item, bool animate );
 	int NextOwnedQuickItem( int current ) const;
 	int m_HUD_hazards[NUM_DMG_TYPES];
-	int m_HUD_bossBar;
-	int m_HUD_bossPortraits[BOSS_HEALTH_KIND_COUNT];
-	int m_iBossKind;
-	float m_flBossTargetHealth;
-	float m_flBossDisplayedHealth;
-	float m_flBossAlpha;
-	float m_flBossHideTime;
-	float m_flBossLastDrawTime;
 	int DrawDamage( float fTime );
 	void UpdateTiles( float fTime, long bits );
-	void DrawBossHealth( float fTime );
 };
 #endif // HEALTH_H

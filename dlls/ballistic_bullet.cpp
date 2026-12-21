@@ -102,6 +102,8 @@ private:
 LINK_ENTITY_TO_CLASS( ballistic_bullet, CBallisticBullet )
 LINK_ENTITY_TO_CLASS( delayed_hitscan_impact, CDelayedHitscanImpact )
 
+void WaterSplash_Line( const Vector &from, const Vector &to, float strength );
+
 bool HitscanImpactDelayEnabled( void )
 {
 	if( sv_hitscan_impact_delay->value == 0.0f )
@@ -502,6 +504,9 @@ bool CBallisticBullet::AdvanceFlight( float flDeltaTime )
 				tr = trCandidate;
 		}
 	}
+
+	// entering water on this step: a splash where it goes in
+	WaterSplash_Line( vecStart, tr.vecEndPos, 0.3f );
 
 	const float flDistanceTravelled = flStepDistance * tr.flFraction;
 	m_flDistanceRemaining -= flDistanceTravelled;

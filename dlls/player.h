@@ -135,9 +135,6 @@ public:
 	float				m_flNextStaminaClientUpdate;
 	float				m_flNextInteractionUpdate;
 	BOOL				m_fInteractionPickupAuthorized;
-	float				m_flNextBossHealthUpdate;
-	int					m_iClientBossHealthKind;
-	int					m_iClientBossHealthValue;
 	int					m_iClientWeaponAbilityKind;
 	int					m_iClientWeaponAbilityActive;
 	void SendWeaponAbilityUpdate( BOOL fForce = FALSE );
@@ -289,7 +286,6 @@ public:
 	BOOL IsChainsawMassacreRunning( void ) const;
 	BOOL IsChainsawMassacreActive( void ) const;
 	void UpdateTeslaWaterDamage( void );
-	void UpdateBossHealth( BOOL fForce );
 	void ResetStamina( void );
 	void SendStaminaUpdate( BOOL fForce = FALSE );
 	void UpdateInteractionCandidates( BOOL fForce = FALSE );
@@ -413,7 +409,6 @@ extern int gmsgKillEffect;
 extern int gmsgStamina;
 extern int gmsgInteraction;
 extern int gmsgPickupFx;
-extern int gmsgBossHealth;
 extern int gmsgItemSlot;
 extern int gmsgRosterRecoil;
 extern int gmsgGuideUnlock;

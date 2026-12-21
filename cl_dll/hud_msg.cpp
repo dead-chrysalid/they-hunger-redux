@@ -145,8 +145,9 @@ int CHud::MsgFunc_HitMarker( const char *pszName, int iSize, void *pbuf )
 	m_flHitMarkerTime = m_flTime;
 	m_flHitMarkerAlpha = 0.0f;
 
-	// Play hit sound locally
-	gEngfuncs.pfnPlaySoundByName( "weapons/bullet_hit1.wav", 1.0 );
+	// Play hit sound locally; axe hits (flag 2) already make their own thwack
+	if( !( m_iLastHitFlags & ( 1 << 1 )))
+		gEngfuncs.pfnPlaySoundByName( "weapons/bullet_hit1.wav", 1.0 );
 
 	// Logging
 	if( m_pCvarHitLogs->value )

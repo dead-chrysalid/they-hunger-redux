@@ -17,6 +17,7 @@
 #include "util.h"
 #include "game.h"
 #include "pickup_layout.h"
+void Turret_RegisterCvars( void ); // func_tank.cpp
 #include "vcs_info.h"
 
 static cvar_t build_commit = { "sv_game_build_commit", g_VCSInfo_Commit };
@@ -47,7 +48,7 @@ static cvar_t sv_ragdolls_storage = { "sv_ragdolls", "1", FCVAR_SERVER | FCVAR_A
 cvar_t *sv_ragdolls = &sv_ragdolls_storage;
 static cvar_t sv_dismemberment_storage = { "sv_dismemberment", "1", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t *sv_dismemberment = &sv_dismemberment_storage;
-cvar_t sv_ignore_monster_fade_corpse = { "sv_ignore_monster_fade_corpse", "0", FCVAR_SERVER | FCVAR_ARCHIVE };
+cvar_t sv_ignore_monster_fade_corpse = { "sv_ignore_monster_fade_corpse", "1", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t killfx_human_head_gibs = { "killfx_human_head_gibs", "0", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_kill_push = { "sv_kill_push", "0.5", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_kill_push_min = { "sv_kill_push_min", "260", FCVAR_SERVER | FCVAR_ARCHIVE };
@@ -631,6 +632,7 @@ void GameDLLInit( void )
 	TreeColliders_Init();
 	g_engfuncs.pfnAddServerCommand("ragdoll_checksettings", Ragdoll_QueueSettingsCheck);
 	PickupLayout_RegisterCommands();
+	Turret_RegisterCvars();
 	g_psv_gravity = CVAR_GET_POINTER( "sv_gravity" );
 	g_psv_aim = CVAR_GET_POINTER( "sv_aim" );
 	g_psv_allow_autoaim = CVAR_GET_POINTER( "sv_allow_autoaim" );

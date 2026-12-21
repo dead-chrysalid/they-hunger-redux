@@ -105,8 +105,11 @@ static void KeyName( const char *command, char *out, int size )
 		if( *p >= 'a' && *p <= 'z' ) *p -= 'a' - 'A';
 }
 
+static cvar_t *g_pShowcaseCvar;
+
 int CHudInventory::Init( void )
 {
+	g_pShowcaseCvar = CVAR_CREATE( "cl_inv_showcase", "1", FCVAR_ARCHIVE ); // 0: no new-weapon screen (scripted tests)
 	HOOK_MESSAGE( Inventory );
 	HOOK_MESSAGE( InvPickup );
 	gEngfuncs.pfnAddCommand( "inventory", InventoryToggleCmd );
@@ -184,6 +187,9 @@ void CHudInventory::Reset( void )
 	m_flHealFxStart = -10.0f;
 	m_flHurtTime = -10.0f;
 	m_flMonitorFlash = 0.0f;
+	m_iMedkitAnimFrom = 0;
+	m_iMedkitAnimTo = 0;
+	m_flMedkitAnimStart = -10.0f;
 	m_iFlags |= HUD_ACTIVE;
 }
 
@@ -234,8 +240,17 @@ int CHudInventory::MsgFunc_Inventory( const char *pszName, int iSize, void *pbuf
 	BuildFilter();
 	// a medkit went into the player: show the effect once the world runs again
 	const int medkits = CountOf( INV_MEDKIT );
-	if( m_iLastMedkits >= 0 && medkits < m_iLastMedkits && m_iHealth > m_iLastHealth )
-		m_bHealFxPending = true;
+	if( m_iLastMedkits >= 0 && medkits != m_iLastMedkits )
+	{
+		if( medkits < m_iLastMedkits && m_iHealth > m_iLastHealth )
+			m_bHealFxPending = true;
+		if( !m_bOpen )
+		{
+			m_iMedkitAnimFrom = m_iLastMedkits;
+			m_iMedkitAnimTo = medkits;
+			m_flMedkitAnimStart = CrtTime();
+		}
+	}
 	if( m_iLastHealth > 0 && m_iHealth < m_iLastHealth && m_iHealth > 0 )
 		m_flHurtTime = CrtTime(); // the monitor shows up for a moment
 	m_iLastMedkits = medkits;
@@ -254,7 +269,7 @@ int CHudInventory::MsgFunc_InvPickup( const char *pszName, int iSize, void *pbuf
 	// a weapon the player did not have: its own screen instead of a toast
 	if( pdef->kind == INV_KIND_WEAPON )
 	{
-		if( gHUD.m_fPlayerDead || m_bOpen )
+		if( gHUD.m_fPlayerDead || m_bOpen || ( g_pShowcaseCvar && !g_pShowcaseCvar->value ))
 			return 1;
 		for( int i = 0; i < m_iShowcase; ++i )
 			if( m_rgShowcase[i] == id )
@@ -1244,6 +1259,88 @@ void CHudInventory::DrawAmmo( float alpha )
 	}
 }
 
+// A medkit was used (H) or picked up: briefly show the inventory medkit widget
+// without the hotkey prompt and roll the count from the old amount to the new one.
+void CHudInventory::DrawMedkitAnim( void )
+{
+	if( !m_hIcon[INV_MEDKIT] )
+		return;
+
+	const float now = CrtTime();
+	const float age = now - m_flMedkitAnimStart;
+	const float fadeIn = 0.18f;
+	const float preHold = 0.16f;
+	const float rollDur = 0.42f;
+	const float postHold = 0.70f;
+	const float fadeOut = 0.45f;
+	const float total = fadeIn + preHold + rollDur + postHold + fadeOut;
+
+	if( age < 0.0f || age >= total )
+		return;
+
+	const float appear = Smooth( age / fadeIn );
+	const float vanish = 1.0f - Smooth(( age - ( total - fadeOut )) / fadeOut );
+	const float alpha = appear * vanish;
+	if( alpha <= 0.001f )
+		return;
+
+	const float rollStart = fadeIn + preHold;
+	const float rollT = Smooth(( age - rollStart ) / rollDur );
+
+	// Subtle scale pulse as the count transitions
+	const float pulse = sinf( rollT * 3.14159265f );
+	const int baseSize = CrtPx( 150.0f );
+	const int size = baseSize + (int)( baseSize * 0.04f * pulse );
+
+	// Same top-right position as DrawHealWidget in the inventory screen, pure fade without sliding
+	const int right = ScreenWidth - CrtPx( 150.0f );
+	const int baseTop = CrtPx( 70.0f );
+	const int centerX = right - baseSize / 2;
+	const int iconX = centerX - size / 2;
+	const int iconY = baseTop + ( baseSize - size ) / 2;
+
+	const float fromBright = m_iMedkitAnimFrom > 0 ? 1.0f : 0.35f;
+	const float toBright = m_iMedkitAnimTo > 0 ? 1.0f : 0.35f;
+	const float iconAlpha = alpha * ( fromBright + ( toBright - fromBright ) * rollT ) * 0.9f;
+	CrtImage( m_hIcon[INV_MEDKIT], NULL, iconX, iconY, size, size, iconAlpha );
+
+	// Count row: static "x " prefix + vertically rolling number
+	// Using a medkit (decreasing): old slides down, new slides in from above.
+	// Picking up a medkit (increasing): old slides up, new slides in from below.
+	char oldNum[16], newNum[16];
+	snprintf( oldNum, sizeof( oldNum ), "%d", m_iMedkitAnimFrom );
+	snprintf( newNum, sizeof( newNum ), "%d", m_iMedkitAnimTo );
+
+	const char *prefix = "x ";
+	const int prefixW = CrtTextWidth( CRT_FONT_LABEL, prefix );
+	const int oldW = CrtTextWidth( CRT_FONT_LABEL, oldNum );
+	const int newW = CrtTextWidth( CRT_FONT_LABEL, newNum );
+	const int numW = Q_max( oldW, newW );
+	const int totalW = prefixW + numW;
+	const int textX = centerX - totalW / 2;
+	const int textY = baseTop + baseSize + CrtPx( 4.0f );
+	const int numCenterX = textX + prefixW + numW / 2;
+	const float shift = (float)CrtTextHeight( CRT_FONT_LABEL ) * 0.85f;
+	const float dir = ( m_iMedkitAnimTo < m_iMedkitAnimFrom ) ? 1.0f : -1.0f;
+
+	CrtText( CRT_FONT_LABEL, textX, textY, prefix, CRT_WHITE, alpha );
+
+	if( rollT < 1.0f )
+	{
+		const int oldY = textY + (int)( dir * shift * rollT );
+		const float oldA = alpha * ( 1.0f - rollT );
+		if( oldA > 0.01f )
+			CrtText( CRT_FONT_LABEL, numCenterX, oldY, oldNum, CRT_WHITE, oldA, CRT_CENTER );
+	}
+	if( rollT > 0.0f )
+	{
+		const int newY = textY - (int)( dir * shift * ( 1.0f - rollT ));
+		const float newA = alpha * rollT;
+		if( newA > 0.01f )
+			CrtText( CRT_FONT_LABEL, numCenterX, newY, newNum, CRT_WHITE, newA, CRT_CENTER );
+	}
+}
+
 // A medkit went in: a short bright wash, once the world is running again.
 void CHudInventory::DrawHealFx( void )
 {
@@ -1373,6 +1470,7 @@ int CHudInventory::Draw( float flTime )
 
 	if( !( gHUD.m_iHideHUDDisplay & ( HIDEHUD_WEAPONS | HIDEHUD_ALL )))
 		DrawAmmo( 1.0f );
+	DrawMedkitAnim();
 	DrawToasts();
 	return 1;
 }

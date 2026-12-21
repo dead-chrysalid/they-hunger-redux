@@ -21,6 +21,39 @@
 #include "explode.h"
 
 #include "player.h"
+#include "pm_shared.h"
+#include "turret_shared.h"
+#include "skill.h"
+
+extern int gmsgTurret;
+void EjectBrass( const Vector &vecOrigin, const Vector &vecVelocity, float rotation, int model, int soundtype );
+
+// Mounted gun tuning (player-controlled func_tank): a heavy machine gun that
+// hits hard, climbs and spreads under sustained fire, and overheats.
+cvar_t turret_damage = { "turret_damage", "26", FCVAR_SERVER };
+cvar_t turret_rate = { "turret_rate", "11", FCVAR_SERVER };          // rounds per second
+cvar_t turret_heat_shots = { "turret_heat_shots", "48", FCVAR_SERVER }; // shots from cold to overheated
+cvar_t turret_cool_rate = { "turret_cool_rate", "0.34", FCVAR_SERVER }; // heat lost per second at rest
+cvar_t turret_spread = { "turret_spread", "0.008", FCVAR_SERVER };    // cone of the first shot
+cvar_t turret_bloom = { "turret_bloom", "0.004", FCVAR_SERVER };      // added per shot
+cvar_t turret_bloom_max = { "turret_bloom_max", "0.042", FCVAR_SERVER };
+cvar_t turret_kick = { "turret_kick", "0.8", FCVAR_SERVER };          // view climb per shot, degrees
+
+void Turret_RegisterCvars( void )
+{
+	CVAR_REGISTER( &turret_damage );
+	CVAR_REGISTER( &turret_rate );
+	CVAR_REGISTER( &turret_heat_shots );
+	CVAR_REGISTER( &turret_cool_rate );
+	CVAR_REGISTER( &turret_spread );
+	CVAR_REGISTER( &turret_bloom );
+	CVAR_REGISTER( &turret_bloom_max );
+	CVAR_REGISTER( &turret_kick );
+}
+
+const float TURRET_OVERHEAT_RECOVER = 0.25f; // an overheated gun fires again below this heat
+const float TURRET_COOL_DELAY = 0.2f;        // the barrel starts cooling this long after a shot
+const float TURRET_BLOOM_DECAY = 0.12f;      // cone shrink per second when not firing
 
 #define SF_TANK_ACTIVE			0x0001
 #define SF_TANK_PLAYER			0x0002
@@ -101,6 +134,19 @@ public:
 	void ControllerPostFrame( void );
 	virtual void StopFire( void ){}
 
+	// mounted gun (SF_TANK_CANCONTROL): shown by a studio prop, fired from the gunner's eyes
+	BOOL IsMountable( void ) { return ( pev->spawnflags & SF_TANK_CANCONTROL ) != 0; }
+	CBaseEntity *DisplayEntity( void ) { return m_hProp != 0 ? (CBaseEntity *)m_hProp : this; }
+	BOOL CanMount( void ) { return IsMountable() && !m_pController; }
+	void SyncProp( void );
+	void FireMounted( void );
+	void ClampAim( Vector &angles );
+	void SendMountState( BOOL force );
+	void SendViewAnim( int anim );
+	Vector GunnerEye( const Vector &aim ); // where the mounted view sits for this aim
+	void FollowParent( void );              // a gun riding a train ("parent")
+	BOOL HasParent( void ) { return m_iszParent != 0; }
+
 protected:
 	CBasePlayer* m_pController;
 	float		m_flNextAttack;
@@ -134,6 +180,26 @@ protected:
 	Vector		m_sightOrigin;	// Last sight of target
 	int			m_spread;		// firing spread
 	string_t	m_iszMaster;	// Master entity (game_team_master or multisource)
+
+	EHANDLE		m_hProp;		// studio model shown in place of the brush (mountable guns)
+	string_t	m_iszParent;	// train the gun rides on (mountedgun "parent")
+	EHANDLE		m_hParent;
+	BOOL		m_fParentLinked;
+	Vector		m_vecLocalOrigin; // pivot in the parent's frame
+	float		m_flLocalYaw;     // aim centre relative to the parent's yaw
+	BOOL		m_fLocalGiven;    // "localorigin" / "localyaw" given: in the train model's own frame
+	float		m_flHeat;		// 0 cold .. 1 overheated
+	BOOL		m_fOverheated;
+	float		m_flBloom;		// extra cone from sustained fire
+	float		m_flLastShot;
+	// not saved: rebuilt after a restore
+	float		m_flLastFrame;
+	BOOL		m_fMountSent;
+	int			m_iSentFlags;
+	int			m_iSentHeat;
+	int			m_iSentSpread;
+	float		m_flNextStateSend;
+	int			m_iShell;
 };
 
 TYPEDESCRIPTION	CFuncTank::m_SaveData[] =
@@ -164,6 +230,17 @@ TYPEDESCRIPTION	CFuncTank::m_SaveData[] =
 	DEFINE_FIELD( CFuncTank, m_flNextAttack, FIELD_TIME ),
 	DEFINE_FIELD( CFuncTank, m_iBulletDamage, FIELD_INTEGER ),
 	DEFINE_FIELD( CFuncTank, m_iszMaster, FIELD_STRING ),
+	DEFINE_FIELD( CFuncTank, m_hProp, FIELD_EHANDLE ),
+	DEFINE_FIELD( CFuncTank, m_iszParent, FIELD_STRING ),
+	DEFINE_FIELD( CFuncTank, m_hParent, FIELD_EHANDLE ),
+	DEFINE_FIELD( CFuncTank, m_fParentLinked, FIELD_BOOLEAN ),
+	DEFINE_FIELD( CFuncTank, m_vecLocalOrigin, FIELD_VECTOR ),
+	DEFINE_FIELD( CFuncTank, m_flLocalYaw, FIELD_FLOAT ),
+	DEFINE_FIELD( CFuncTank, m_fLocalGiven, FIELD_BOOLEAN ),
+	DEFINE_FIELD( CFuncTank, m_flHeat, FIELD_FLOAT ),
+	DEFINE_FIELD( CFuncTank, m_fOverheated, FIELD_BOOLEAN ),
+	DEFINE_FIELD( CFuncTank, m_flBloom, FIELD_FLOAT ),
+	DEFINE_FIELD( CFuncTank, m_flLastShot, FIELD_TIME ),
 };
 
 IMPLEMENT_SAVERESTORE( CFuncTank, CBaseEntity )
@@ -179,13 +256,59 @@ static Vector gTankSpread[] =
 
 #define MAX_FIRING_SPREADS ARRAYSIZE( gTankSpread )
 
+// The world model of a mounted gun. The brush stays solid but hidden; this
+// prop is what the player sees, outlines and uses (Use goes to the tank).
+class CMountedGunProp : public CBaseEntity
+{
+public:
+	void Spawn( void )
+	{
+		Precache();
+		pev->movetype = MOVETYPE_NONE;
+		pev->solid = SOLID_NOT;
+		SET_MODEL( edict(), TURRET_WORLDMODEL );
+	}
+	void Precache( void ) { PRECACHE_MODEL( TURRET_WORLDMODEL ); }
+	CFuncTank *Tank( void )
+	{
+		CBaseEntity *tank = FNullEnt( pev->owner ) ? NULL : CBaseEntity::Instance( pev->owner );
+		return tank ? (CFuncTank *)tank : NULL;
+	}
+	int ObjectCaps( void )
+	{
+		CFuncTank *tank = Tank();
+		int caps = CBaseEntity::ObjectCaps() & ~FCAP_ACROSS_TRANSITION;
+		if( tank && tank->CanMount() )
+			caps |= FCAP_IMPULSE_USE;
+		return caps;
+	}
+	void Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE useType, float value )
+	{
+		CFuncTank *tank = Tank();
+		if( tank )
+			tank->Use( pActivator, pCaller, useType, value );
+	}
+};
+
+LINK_ENTITY_TO_CLASS( mountedgun_prop, CMountedGunProp )
+
 void CFuncTank::Spawn( void )
 {
 	Precache();
 
-	pev->movetype = MOVETYPE_PUSH;  // so it doesn't get pushed by anything
-	pev->solid = SOLID_BSP;
-	SET_MODEL( ENT( pev ), STRING( pev->model ) );
+	if( pev->model )
+	{
+		pev->movetype = MOVETYPE_PUSH;  // so it doesn't get pushed by anything
+		pev->solid = SOLID_BSP;
+		SET_MODEL( ENT( pev ), STRING( pev->model ) );
+	}
+	else
+	{
+		// a point gun (mountedgun): only the studio prop shows it
+		pev->movetype = MOVETYPE_NONE;
+		pev->solid = SOLID_NOT;
+		UTIL_SetOrigin( pev, pev->origin );
+	}
 
 	m_yawCenter = pev->angles.y;
 	m_pitchCenter = pev->angles.x;
@@ -201,6 +324,39 @@ void CFuncTank::Spawn( void )
 		m_spread = 0;
 
 	pev->oldorigin = pev->origin;
+
+	if( IsMountable() )
+	{
+		// the brush (a rocket launcher on they16) gives way to the machine gun model
+		CBaseEntity *prop = CBaseEntity::Create( "mountedgun_prop", pev->origin, g_vecZero, edict() );
+		if( prop )
+		{
+			m_hProp = prop;
+			// interaction box around the middle of the barrel, clear of the mount
+			// (a gun on a vehicle turns with it: a box all round the pivot)
+			Vector forward;
+			UTIL_MakeVectorsPrivate( Vector( 0, m_yawCenter, 0 ), forward, NULL, NULL );
+			const Vector middle = HasParent() ? Vector( 0, 0, 4 ) : forward * 22.0f + Vector( 0, 0, 4 );
+			const Vector half = HasParent() ? Vector( 34, 34, 8 ) : Vector( 22, 22, 7 );
+			UTIL_SetSize( prop->pev, middle - half, middle + half );
+			pev->effects |= EF_NODRAW;
+			SyncProp();
+		}
+	}
+	if( HasParent() )
+		pev->nextthink = gpGlobals->time + 0.1f; // link once the train has spawned
+}
+
+void CFuncTank::SyncProp( void )
+{
+	CBaseEntity *prop = m_hProp;
+	if( !prop )
+		return;
+	// studio models take pitch the other way round
+	prop->pev->angles = Vector( -pev->angles.x, pev->angles.y, pev->angles.z );
+	UTIL_SetOrigin( prop->pev, pev->origin );
+	// the gunner's client hides it while mounted (it still needs the entity)
+	prop->pev->effects &= ~EF_NODRAW;
 }
 
 void CFuncTank::Precache( void )
@@ -213,6 +369,18 @@ void CFuncTank::Precache( void )
 
 	if( pev->noise )
 		PRECACHE_SOUND( STRING( pev->noise ) );
+
+	if( IsMountable() )
+	{
+		PRECACHE_MODEL( TURRET_VIEWMODEL );
+		UTIL_PrecacheOther( "mountedgun_prop" );
+		m_iShell = PRECACHE_MODEL( "models/shell.mdl" );
+		PRECACHE_SOUND( "weapons/m60/m60-1.wav" );
+		PRECACHE_SOUND( "weapons/m60/m60_bolt.wav" );
+		PRECACHE_SOUND( "weapons/m60/m60_coverdown.wav" );
+		PRECACHE_SOUND( "weapons/m60/m60_chain.wav" );
+		PRECACHE_SOUND( "ambience/steamburst1.wav" );
+	}
 }
 
 void CFuncTank::KeyValue( KeyValueData *pkvd )
@@ -317,6 +485,23 @@ void CFuncTank::KeyValue( KeyValueData *pkvd )
 		m_maxRange = atof( pkvd->szValue );
 		pkvd->fHandled = TRUE;
 	}
+	else if( FStrEq( pkvd->szKeyName, "localorigin" ) )
+	{
+		UTIL_StringToVector( (float *)m_vecLocalOrigin, pkvd->szValue );
+		m_fLocalGiven = TRUE;
+		pkvd->fHandled = TRUE;
+	}
+	else if( FStrEq( pkvd->szKeyName, "localyaw" ) )
+	{
+		m_flLocalYaw = atof( pkvd->szValue );
+		m_fLocalGiven = TRUE;
+		pkvd->fHandled = TRUE;
+	}
+	else if( FStrEq( pkvd->szKeyName, "parent" ) )
+	{
+		m_iszParent = ALLOC_STRING( pkvd->szValue );
+		pkvd->fHandled = TRUE;
+	}
 	else if( FStrEq( pkvd->szKeyName, "master" ) )
 	{
 		m_iszMaster = ALLOC_STRING( pkvd->szValue );
@@ -335,7 +520,9 @@ BOOL CFuncTank::OnControls( entvars_t *pevTest )
 	if( !( pev->spawnflags & SF_TANK_CANCONTROL ) )
 		return FALSE;
 
-	//Vector offset = pevTest->origin - pev->origin;
+	// a gun on a moving train carries its gunner along: only Use lets go
+	if( HasParent() )
+		return ( pevTest->origin - pev->origin ).Length() < 200.0f;
 
 	if( ( m_vecControllerUsePos - pevTest->origin ).Length() < 30 )
 		return TRUE;
@@ -355,19 +542,24 @@ BOOL CFuncTank::StartControl( CBasePlayer *pController )
 			return FALSE;
 	}
 
-	ALERT( at_console, "using TANK!\n");
-
 	m_pController = pController;
 	m_pController->m_pTank = this;
 	if( m_pController->m_pActiveItem )
-	{
 		m_pController->m_pActiveItem->Holster();
-		m_pController->pev->weaponmodel = 0;
-		m_pController->pev->viewmodel = 0;
-	}
+	m_pController->pev->weaponmodel = 0;
+	m_pController->pev->viewmodel = MAKE_STRING( TURRET_VIEWMODEL );
+	m_pController->pev->iuser4 |= PM_PLAYER_MOUNTED;
+	m_pController->pev->velocity = g_vecZero;
+	SendViewAnim( TURRET_ANIM_DRAW );
+	m_flNextAttack = gpGlobals->time + 0.3f;
+	m_flLastFrame = gpGlobals->time;
+	EMIT_SOUND_DYN( m_pController->edict(), CHAN_ITEM, "weapons/m60/m60_bolt.wav", 0.9f, ATTN_NORM, 0, 92 );
 
 	m_pController->m_iHideHUD |= HIDEHUD_WEAPONS;
 	m_vecControllerUsePos = m_pController->pev->origin;
+	m_fMountSent = FALSE;
+	SendMountState( TRUE );
+	SyncProp();
 
 	pev->nextthink = pev->ltime + 0.1f;
 
@@ -382,44 +574,262 @@ void CFuncTank::StopControl()
 	if( !m_pController )
 		return;
 
+	m_pController->pev->iuser4 &= ~PM_PLAYER_MOUNTED;
+	m_pController->pev->viewmodel = 0;
 	if( m_pController->m_pActiveItem )
 		m_pController->m_pActiveItem->Deploy();
-
-	ALERT( at_console, "stopped using TANK\n");
+	EMIT_SOUND_DYN( m_pController->edict(), CHAN_ITEM, "weapons/m60/m60_coverdown.wav", 0.7f, ATTN_NORM, 0, 96 );
 
 	m_pController->m_iHideHUD &= ~HIDEHUD_WEAPONS;
 
 	pev->nextthink = 0;
 
+	if( gmsgTurret )
+	{
+		MESSAGE_BEGIN( MSG_ONE, gmsgTurret, NULL, m_pController->pev );
+			WRITE_BYTE( 0 );
+			WRITE_BYTE( 0 );
+			WRITE_BYTE( 0 );
+			WRITE_SHORT( 0 );
+			WRITE_BYTE( 0 );
+			WRITE_CHAR( 0 );
+			WRITE_CHAR( 0 );
+			WRITE_LONG( 0 );
+			WRITE_LONG( 0 );
+			WRITE_LONG( 0 );
+			WRITE_SHORT( 0 );
+			WRITE_SHORT( 0 );
+		MESSAGE_END();
+	}
+
+	// leave the gun pointing where it was aimed
+	Vector aim = m_pController->pev->v_angle;
+	ClampAim( aim );
+	pev->angles.x = aim.x;
+	pev->angles.y = aim.y;
+	pev->avelocity = g_vecZero;
 	m_pController->m_pTank = NULL;
 	m_pController = NULL;
+	SyncProp();
+	if( HasParent() )
+		pev->nextthink = gpGlobals->time + 0.01f;
 
 	if( IsActive() )
 		pev->nextthink = pev->ltime + 1.0f;
 }
 
-// Called each frame by the player's ItemPostFrame
+void CFuncTank::ClampAim( Vector &angles )
+{
+	// view pitch: positive looks down, as the brush's pitch
+	const float yaw = m_yawCenter + UTIL_AngleDistance( angles.y, m_yawCenter );
+	if( m_yawRange > 0.0f && m_yawRange < 180.0f )
+		angles.y = Q_max( m_yawCenter - m_yawRange, Q_min( yaw, m_yawCenter + m_yawRange ));
+	const float pitch = UTIL_AngleDistance( angles.x, 0.0f );
+	const float range = m_pitchRange > 0.0f ? m_pitchRange : 45.0f;
+	angles.x = Q_max( m_pitchCenter - range, Q_min( pitch, m_pitchCenter + Q_min( range, 50.0f )));
+}
+
+void CFuncTank::SendViewAnim( int anim )
+{
+	if( !m_pController )
+		return;
+	m_pController->pev->weaponanim = anim;
+	MESSAGE_BEGIN( MSG_ONE, SVC_WEAPONANIM, NULL, m_pController->pev );
+		WRITE_BYTE( anim );
+		WRITE_BYTE( 0 );
+	MESSAGE_END();
+}
+
+void CFuncTank::SendMountState( BOOL force )
+{
+	if( !m_pController || !gmsgTurret )
+		return;
+	const int flags = TURRET_FLAG_MOUNTED | ( m_fOverheated ? TURRET_FLAG_OVERHEATED : 0 );
+	const int heat = Q_max( 0, Q_min( 255, (int)( m_flHeat * 255.0f + 0.5f )));
+	const float spread = turret_spread.value + m_flBloom;
+	const int spreadByte = Q_max( 0, Q_min( 255, (int)( spread * 1000.0f + 0.5f )));
+	if( !force && m_fMountSent && flags == m_iSentFlags )
+	{
+		// heat and spread changes go out at most 20 times a second
+		if( heat == m_iSentHeat && spreadByte == m_iSentSpread )
+			return;
+		if( gpGlobals->time < m_flNextStateSend )
+			return;
+	}
+	const float range = m_pitchRange > 0.0f ? m_pitchRange : 45.0f;
+	MESSAGE_BEGIN( MSG_ONE, gmsgTurret, NULL, m_pController->pev );
+		WRITE_BYTE( flags );
+		WRITE_BYTE( heat );
+		WRITE_BYTE( spreadByte );
+		WRITE_SHORT( (int)( UTIL_AngleMod( HasParent() && m_hParent != 0 ? m_flLocalYaw : m_yawCenter ) * 10.0f ));
+		WRITE_BYTE( m_yawRange > 0.0f && m_yawRange < 180.0f ? (int)m_yawRange : 0 );
+		WRITE_CHAR( (int)Q_min( 89.0f, range - m_pitchCenter ));
+		WRITE_CHAR( (int)Q_min( 89.0f, Q_min( range, 50.0f ) + m_pitchCenter ));
+		const Vector pivot = HasParent() && m_hParent != 0 ? m_vecLocalOrigin : pev->origin;
+		WRITE_LONG( (int)( pivot.x * 8.0f ));
+		WRITE_LONG( (int)( pivot.y * 8.0f ));
+		WRITE_LONG( (int)( pivot.z * 8.0f ));
+		WRITE_SHORT( HasParent() && m_hParent != 0 ? m_hParent->entindex() : 0 );
+		WRITE_SHORT( m_hProp != 0 ? m_hProp->entindex() : 0 );
+	MESSAGE_END();
+	m_fMountSent = TRUE;
+	m_iSentFlags = flags;
+	m_iSentHeat = heat;
+	m_iSentSpread = spreadByte;
+	m_flNextStateSend = gpGlobals->time + 0.05f;
+}
+
+// The mounted view: the eye sits behind and above the pivot so the first-person
+// gun lands exactly on the world one (the client builds the same point).
+Vector CFuncTank::GunnerEye( const Vector &aim )
+{
+	Vector forward, right, up;
+	UTIL_MakeVectorsPrivate( aim, forward, right, up );
+	return pev->origin - forward * TURRET_VIEW_FORWARD + up * TURRET_VIEW_DOWN;
+}
+
+static Vector RotateByAngles( const Vector &angles, const Vector &local )
+{
+	Vector forward, right, up;
+	UTIL_MakeVectorsPrivate( angles, forward, right, up );
+	return forward * local.x - right * local.y + up * local.z;
+}
+
+void CFuncTank::FollowParent( void )
+{
+	if( !HasParent() )
+		return;
+	CBaseEntity *parent = m_hParent;
+	if( !m_fParentLinked )
+	{
+		parent = UTIL_FindEntityByTargetname( NULL, STRING( m_iszParent ));
+		if( !parent )
+			return;
+		m_hParent = parent;
+		m_fParentLinked = TRUE;
+		if( m_fLocalGiven )
+		{
+			// already in the train model's frame
+		}
+		else
+		{
+		// the placement is in the world as the map starts: keep it in the train's frame
+		Vector forward, right, up;
+		UTIL_MakeVectorsPrivate( parent->pev->angles, forward, right, up );
+		const Vector d = pev->origin - parent->pev->origin;
+		m_vecLocalOrigin = Vector( DotProduct( d, forward ), -DotProduct( d, right ), DotProduct( d, up ));
+		m_flLocalYaw = UTIL_AngleDistance( m_yawCenter, parent->pev->angles.y );
+		}
+	}
+	if( !parent )
+	{
+		// the train is gone (the they54 chopper crashes): so is the gun
+		if( m_pController )
+			StopControl();
+		if( m_hProp != 0 )
+			UTIL_Remove( m_hProp );
+		m_hProp = NULL;
+		UTIL_Remove( this );
+		return;
+	}
+	UTIL_SetOrigin( pev, parent->pev->origin + RotateByAngles( parent->pev->angles, m_vecLocalOrigin ));
+	m_yawCenter = UTIL_AngleMod( parent->pev->angles.y + m_flLocalYaw );
+	if( !m_pController )
+		pev->angles = Vector( 0, m_yawCenter, 0 );
+}
+
+// Called each frame by the player's PreThink while mounted
 void CFuncTank::ControllerPostFrame( void )
 {
 	ASSERT( m_pController != NULL );
 
-	if( gpGlobals->time < m_flNextAttack )
-		return;
+	// a restore drops the movement flag and the client's mount state
+	m_pController->pev->iuser4 |= PM_PLAYER_MOUNTED;
+	if( !m_pController->pev->viewmodel )
+		m_pController->pev->viewmodel = MAKE_STRING( TURRET_VIEWMODEL );
 
-	if( m_pController->pev->button & IN_ATTACK )
+	const float now = gpGlobals->time;
+	const float dt = Q_max( 0.0f, Q_min( now - m_flLastFrame, 0.1f ));
+	m_flLastFrame = now;
+
+	if( now - m_flLastShot > TURRET_COOL_DELAY || m_fOverheated )
 	{
-		Vector vecForward;
-		UTIL_MakeVectorsPrivate( pev->angles, vecForward, NULL, NULL );
+		m_flHeat = Q_max( 0.0f, m_flHeat - turret_cool_rate.value * dt );
+		m_flBloom = Q_max( 0.0f, m_flBloom - TURRET_BLOOM_DECAY * dt );
+	}
+	if( m_fOverheated && m_flHeat <= TURRET_OVERHEAT_RECOVER )
+	{
+		m_fOverheated = FALSE;
+		EMIT_SOUND_DYN( m_pController->edict(), CHAN_ITEM, "weapons/m60/m60_bolt.wav", 0.8f, ATTN_NORM, 0, 100 );
+	}
 
-		m_fireLast = gpGlobals->time - ( 1.0f / m_fireRate ) - 0.01f;  // to make sure the gun doesn't fire too many bullets
+	// the gun follows the gunner's aim
+	Vector aim = m_pController->pev->v_angle;
+	ClampAim( aim );
+	pev->angles.x = aim.x;
+	pev->angles.y = aim.y;
 
-		Fire( BarrelPosition(), vecForward, m_pController->pev );
-		
-		// HACKHACK -- make some noise (that the AI can hear)
-		if( m_pController && m_pController->IsPlayer() )
-			( (CBasePlayer *)m_pController )->m_iWeaponVolume = LOUD_GUN_VOLUME;
+	if( ( m_pController->pev->button & IN_ATTACK ) && now >= m_flNextAttack )
+	{
+		if( m_fOverheated )
+		{
+			if( m_pController->m_afButtonPressed & IN_ATTACK )
+				EMIT_SOUND_DYN( m_pController->edict(), CHAN_ITEM, "weapons/dryfire_rifle.wav", 0.8f, ATTN_NORM, 0, 90 );
+		}
+		else
+		{
+			FireMounted();
+			const float rate = Q_max( 1.0f, turret_rate.value );
+			// keep the cadence steady across frames
+			m_flNextAttack = Q_max( m_flNextAttack + 1.0f / rate, now - 0.5f / rate );
+			if( m_flNextAttack < now )
+				m_flNextAttack = now + 1.0f / rate;
+		}
+	}
+	SendMountState( FALSE );
+}
 
-		m_flNextAttack = gpGlobals->time + ( 1.0f / m_fireRate );
+void CFuncTank::FireMounted( void )
+{
+	CBasePlayer *gunner = m_pController;
+	Vector aim = gunner->pev->v_angle;
+	ClampAim( aim );
+	const Vector src = GunnerEye( aim );
+	UTIL_MakeVectors( aim + gunner->pev->punchangle );
+	const float spread = turret_spread.value + m_flBloom;
+	gunner->FireBulletsPlayer( 1, src, gpGlobals->v_forward, Vector( spread, spread, spread ), 8192,
+		BULLET_PLAYER_357, Q_max( 1.0f, turret_damage.value ), gunner->pev, RANDOM_LONG( 0, 0x7FFFFFFF ), 1 );
+
+	gunner->pev->effects |= EF_MUZZLEFLASH;
+	gunner->m_iWeaponVolume = LOUD_GUN_VOLUME;
+	gunner->m_iWeaponFlash = BRIGHT_GUN_FLASH;
+	SendViewAnim( TURRET_ANIM_FIRE );
+	EMIT_SOUND_DYN( gunner->edict(), CHAN_WEAPON, "weapons/m60/m60-1.wav", 1.0f, ATTN_NORM, 0, 86 + RANDOM_LONG( 0, 8 ));
+	if( RANDOM_LONG( 0, 3 ) == 0 )
+		EMIT_SOUND_DYN( gunner->edict(), CHAN_STATIC, "weapons/m60/m60_chain.wav", 0.35f, ATTN_STATIC, 0, 95 + RANDOM_LONG( 0, 10 ));
+
+	// a heavy gun shoves the view up and around; the climb is part of the aim
+	const float kick = turret_kick.value;
+	gunner->pev->punchangle.x -= RANDOM_FLOAT( kick * 0.75f, kick * 1.25f );
+	gunner->pev->punchangle.y += RANDOM_FLOAT( -kick * 0.45f, kick * 0.45f );
+	gunner->pev->punchangle.x = Q_max( gunner->pev->punchangle.x, -6.0f );
+	UTIL_ScreenShake( src, 1.2f, 30.0f, 0.12f, 48.0f );
+
+	// brass out of the right side
+	const Vector shellOrigin = src + gpGlobals->v_forward * 22.0f + gpGlobals->v_right * 7.0f - gpGlobals->v_up * 12.0f;
+	const Vector shellVelocity = gpGlobals->v_right * RANDOM_FLOAT( 70.0f, 110.0f ) +
+		gpGlobals->v_up * RANDOM_FLOAT( 60.0f, 110.0f ) + gpGlobals->v_forward * RANDOM_FLOAT( -10.0f, 15.0f );
+	if( m_iShell )
+		EjectBrass( shellOrigin, shellVelocity, aim.y, m_iShell, TE_BOUNCE_SHELL );
+
+	m_flLastShot = gpGlobals->time;
+	m_flBloom = Q_min( turret_bloom_max.value, m_flBloom + turret_bloom.value );
+	m_flHeat = Q_min( 1.0f, m_flHeat + 1.0f / Q_max( 1.0f, turret_heat_shots.value ));
+	if( m_flHeat >= 1.0f )
+	{
+		m_fOverheated = TRUE;
+		EMIT_SOUND_DYN( gunner->edict(), CHAN_ITEM, "ambience/steamburst1.wav", 0.7f, ATTN_NORM, 0, 110 );
+		SendMountState( TRUE );
 	}
 }
 ////////////// END NEW STUFF //////////////
@@ -475,7 +885,13 @@ BOOL CFuncTank::InRange( float range )
 void CFuncTank::Think( void )
 {
 	pev->avelocity = g_vecZero;
+	FollowParent();
+	if( pev->flags & FL_KILLME )
+		return;
 	TrackTarget();
+	SyncProp();
+	if( HasParent() )
+		pev->nextthink = gpGlobals->time + 0.01f; // ride along every frame
 
 	if( fabs( pev->avelocity.x ) > 1 || fabs( pev->avelocity.y ) > 1 )
 		StartRotSound();
@@ -494,10 +910,9 @@ void CFuncTank::TrackTarget( void )
 	// Get a position to aim for
 	if( m_pController )
 	{
-		// Tanks attempt to mirror the player's angles
-		angles = m_pController->pev->v_angle;
-		angles[0] = 0 - angles[0];
+		// the mounted gun is aimed directly (ControllerPostFrame)
 		pev->nextthink = pev->ltime + 0.05f;
+		return;
 	}
 	else
 	{
@@ -714,6 +1129,29 @@ public:
 
 LINK_ENTITY_TO_CLASS( func_tank, CFuncTankGun )
 
+// mountedgun: a player machine gun with no brush, placed by a map fix
+// (mapfixes/<map>.txt); "parent" names a train it rides on.
+class CMountedGun : public CFuncTankGun
+{
+public:
+	void Spawn( void )
+	{
+		pev->spawnflags |= SF_TANK_CANCONTROL;
+		pev->model = 0;
+		if( !m_fireRate )
+			m_fireRate = 10;
+		if( !m_yawRange )
+			m_yawRange = 75;
+		if( !m_pitchRange )
+			m_pitchRange = 50;
+		if( !m_yawRate )
+			m_yawRate = m_pitchRate = 600;
+		CFuncTankGun::Spawn();
+	}
+};
+
+LINK_ENTITY_TO_CLASS( mountedgun, CMountedGun )
+
 void CFuncTankGun::Fire( const Vector &barrelEnd, const Vector &forward, entvars_t *pevAttacker )
 {
 	int i;
@@ -728,21 +1166,35 @@ void CFuncTankGun::Fire( const Vector &barrelEnd, const Vector &forward, entvars
 		{
 			for( i = 0; i < bulletCount; i++ )
 			{
+				// the shared bullet path: tracers, smoke trails and impacts like the player's guns
+				int bulletType;
+				float damage;
 				switch( m_bulletType )
 				{
 				case TANK_BULLET_9MM:
-					FireBullets( 1, barrelEnd, forward, gTankSpread[m_spread], 4096, BULLET_MONSTER_9MM, m_iBulletDamage, pevAttacker );
+					bulletType = BULLET_MONSTER_9MM;
+					damage = gSkillData.monDmg9MM;
 					break;
 				case TANK_BULLET_MP5:
-					FireBullets( 1, barrelEnd, forward, gTankSpread[m_spread], 4096, BULLET_MONSTER_MP5, m_iBulletDamage, pevAttacker );
+					bulletType = BULLET_MONSTER_MP5;
+					damage = gSkillData.monDmgMP5;
 					break;
 				case TANK_BULLET_12MM:
-					FireBullets( 1, barrelEnd, forward, gTankSpread[m_spread], 4096, BULLET_MONSTER_12MM, m_iBulletDamage, pevAttacker );
+					bulletType = BULLET_MONSTER_12MM;
+					damage = gSkillData.monDmg12MM;
 					break;
 				default:
 				case TANK_BULLET_NONE:
+					bulletType = BULLET_NONE;
+					damage = 0.0f;
 					break;
 				}
+				if( bulletType == BULLET_NONE )
+					continue;
+				if( m_iBulletDamage )
+					damage = (float)m_iBulletDamage;
+				FireBulletsPlayer( 1, barrelEnd, forward, gTankSpread[m_spread], 4096, bulletType,
+					Q_max( 1.0f, damage ), pevAttacker, RANDOM_LONG( 0, 0x7FFFFFFF ), 1 );
 			}
 			CFuncTank::Fire( barrelEnd, forward, pevAttacker );
 		}
@@ -989,7 +1441,7 @@ int CFuncTankControls::ObjectCaps( void )
 CBaseEntity *CFuncTankControls::InteractionProxy( CBasePlayer *pPlayer )
 {
 	(void)pPlayer;
-	return m_pTank;
+	return m_pTank ? m_pTank->DisplayEntity() : NULL;
 }
 
 void CFuncTankControls::Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE useType, float value )

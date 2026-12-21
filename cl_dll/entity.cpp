@@ -44,6 +44,9 @@ extern "C"
 }
 
 #include "weapon_fx.h"
+#include "turret_hud.h"
+#include "water_fx.h"
+#include "weather_fx.h"
 
 static bool IsChainsawSoundEvent( const char *pszSound )
 {
@@ -106,6 +109,9 @@ HUD_AddEntity
 */
 int DLLEXPORT HUD_AddEntity( int type, struct cl_entity_s *ent, const char *modelname )
 {
+	// the mounted gun is drawn in first person
+	if( g_Turret.mounted && g_Turret.prop && ent->index == g_Turret.prop )
+		return 0;
 	gHUD.m_Interaction.ApplyEntityGlow( ent );
 	if( type == ET_NORMAL && ent->curstate.body == 1 && ModelNameEndsWith( ent->model, "/w_tnt.mdl" ))
 		FuseLight( ent->index, ent->origin, 0.6f, 0.02f );
@@ -570,6 +576,8 @@ Gives us a chance to add additional entities to the render this frame
 */
 void DLLEXPORT HUD_CreateEntities( void )
 {
+	WaterFx_Frame();
+	WeatherFx_Frame();
 	gHUD.m_Interaction.ForceCandidateEntities();
 	ViewmodelFuseLight();
 	// e.g., create a persistent cl_entity_t somewhere.
