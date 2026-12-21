@@ -1055,6 +1055,7 @@ void RTGL1::LiveEditor::OnMap( std::string_view mapName,
     }
 
     ReadGltfLayout();
+    LoadMapEntityTool();
     const bool loadedStoredLights = LoadStoredLights();
     needsGltfMirror = loadedStoredLights &&
                       ( !gltfHasEditorPunctualMirror || lightDataNeedsRepair );
@@ -1277,6 +1278,7 @@ void RTGL1::LiveEditor::DiscardConflictsAndReload( SceneImportExport& sceneImpor
     lightsSeeded = false;
     normalizeVolumetricOnNextFrame = true;
     ReadGltfLayout();
+    LoadMapEntityTool();
     const bool loadedStoredLights = LoadStoredLights();
     needsGltfMirror = loadedStoredLights &&
                       ( !gltfHasEditorPunctualMirror || lightDataNeedsRepair );
@@ -1552,6 +1554,10 @@ void RTGL1::LiveEditor::Draw( const RgDrawFrameInfo& drawInfo,
         {
             TreeClick( drawInfo, scene, requestTreeMove );
         }
+        else if( free && workspaceOpen && windows.entities && activeTab == WorkspaceTab::Entities )
+        {
+            EntityClick( drawInfo, scene, requestTreeMove );
+        }
         else if( free && requestPick )
         {
             PickAtCursor( drawInfo, scene );
@@ -1571,6 +1577,7 @@ void RTGL1::LiveEditor::Draw( const RgDrawFrameInfo& drawInfo,
         }
         DrawReticleAndGlyphs( drawInfo );
         DrawTreeGlyphs( drawInfo, scene );
+        DrawEntityGlyphs( drawInfo );
         if( workspaceOpen )
         {
             foreground->PopClipRect();
@@ -2272,7 +2279,8 @@ void RTGL1::LiveEditor::LoadWindowState()
     {
         const bool v = value != 0;
         if( key == "lights" ) windows.lights = v;
-        if( key == "trees" ) windows.trees = v;
+        else if( key == "trees" ) windows.trees = v;
+        else if( key == "entities" ) windows.entities = v;
         else if( key == "atmosphere" ) windows.atmosphere = v;
         else if( key == "look" ) windows.look = v;
         else if( key == "rendering" ) windows.rendering = v;
@@ -2288,7 +2296,8 @@ void RTGL1::LiveEditor::LoadWindowState()
 void RTGL1::LiveEditor::SaveWindowState() const
 {
     std::ofstream file( overrideFolder / DEVMODE_WINDOWS_FILE, std::ios::trunc );
-    file << "trees " << windows.trees << "\n";
+    file << "trees " << windows.trees << "\n"
+         << "entities " << windows.entities << "\n";
     file << "lights " << windows.lights << "\n"
          << "atmosphere " << windows.atmosphere << "\n"
          << "look " << windows.look << "\n"
@@ -2321,6 +2330,7 @@ void RTGL1::LiveEditor::DrawMainMenuBar( SceneImportExport& sceneImportExport,
         changed |= ImGui::MenuItem( "Selected surface", "6", &windows.surface );
         changed |= ImGui::MenuItem( "Game tuning", "7", &windows.tuning );
         changed |= ImGui::MenuItem( "Trees", nullptr, &windows.trees );
+        changed |= ImGui::MenuItem( "Map entities", nullptr, &windows.entities );
         ImGui::Separator();
         changed |= ImGui::MenuItem( "Debug views", "8", &windows.debug );
         changed |= ImGui::MenuItem(
@@ -2973,6 +2983,12 @@ void RTGL1::LiveEditor::DrawDevMode( const RgDrawFrameInfo& drawInfo,
     window( "Trees", windows.trees, WorkspaceTab::Trees, { 16, top + 120 }, { 440, 640 }, [ & ] {
         DrawTreePanel( scene );
     } );
+    window( "Map entities",
+            windows.entities,
+            WorkspaceTab::Entities,
+            { 16, top + 100 },
+            { 480, 720 },
+            [ & ] { DrawEntityPanel( drawInfo, scene ); } );
     if( treeTool.requestReimport )
     {
         // rebuild the map's static scene (and its vegetation) in place, from the saved files
@@ -3514,7 +3530,12 @@ void RTGL1::LiveEditor::HandleHotkeys( Scene& scene,
     }
 
     const bool control = io.KeyCtrl;
-    if( !control && ImGui::IsKeyPressed( ImGuiKey_R, false ) && selectedLight >= 0 )
+    const bool hasEntityGizmo = activeTab == WorkspaceTab::Entities &&
+                                ( entityTool.selKind == EntitySelectionKind::Pickup ||
+                                  entityTool.selKind == EntitySelectionKind::Corpse ) &&
+                                entityTool.selIndex >= 0;
+    if( !control && ImGui::IsKeyPressed( ImGuiKey_R, false ) &&
+        ( selectedLight >= 0 || hasEntityGizmo ) )
     {
         rotateGizmo = !rotateGizmo;
         statusMessage = rotateGizmo ? "Rotate gizmo" : "Move gizmo";
@@ -3531,6 +3552,10 @@ void RTGL1::LiveEditor::HandleHotkeys( Scene& scene,
                 treeTool.selected = -1;
                 CommitTrees( scene, std::move( before ) );
             }
+        }
+        else if( activeTab == WorkspaceTab::Entities )
+        {
+            DeleteSelectedEntity();
         }
         else
         {
@@ -3551,12 +3576,16 @@ void RTGL1::LiveEditor::HandleHotkeys( Scene& scene,
     }
     if( control && ImGui::IsKeyPressed( ImGuiKey_D, false ) )
     {
-        DuplicateSelectedLight( scene );
+        if( activeTab == WorkspaceTab::Entities )
+            DuplicateSelectedEntity();
+        else
+            DuplicateSelectedLight( scene );
     }
     if( control && ImGui::IsKeyPressed( ImGuiKey_Z, false ) )
     {
         if( activeTab == WorkspaceTab::Lights ) UndoLights( scene );
         if( activeTab == WorkspaceTab::Trees ) UndoTrees( scene, false );
+        if( activeTab == WorkspaceTab::Entities ) UndoEntities( false );
         if( activeTab == WorkspaceTab::Atmosphere ||
             activeTab == WorkspaceTab::Tonemapping )
             UndoSceneSettings( sceneMeta, false );
@@ -3567,6 +3596,7 @@ void RTGL1::LiveEditor::HandleHotkeys( Scene& scene,
     {
         if( activeTab == WorkspaceTab::Lights ) RedoLights( scene );
         if( activeTab == WorkspaceTab::Trees ) UndoTrees( scene, true );
+        if( activeTab == WorkspaceTab::Entities ) UndoEntities( true );
         if( activeTab == WorkspaceTab::Atmosphere ||
             activeTab == WorkspaceTab::Tonemapping )
             UndoSceneSettings( sceneMeta, true );
@@ -6677,5 +6707,1257 @@ void RTGL1::LiveEditor::TickLightmapRebake()
     else if( --rebakeFrames <= 0 )
     {
         finish( "Lightmap bake did not start" );
+    }
+}
+
+
+// ============================================================================
+// Map Entities editor (HungerRedux/pickups/<map>.txt + BSP crates & corpses)
+// ============================================================================
+namespace
+{
+const char* const kSkillOptions[] = { "all", "easy", "normal" };
+
+int SkillToIndex( std::string_view skill )
+{
+    if( skill == "easy" ) return 1;
+    if( skill == "normal" ) return 2;
+    return 0;
+}
+
+bool ContainsNoCase( std::string_view haystack, std::string_view needle )
+{
+    if( needle.empty() ) return true;
+    if( needle.size() > haystack.size() ) return false;
+    for( size_t i = 0; i + needle.size() <= haystack.size(); ++i )
+    {
+        bool match = true;
+        for( size_t j = 0; j < needle.size(); ++j )
+        {
+            if( std::tolower( static_cast< unsigned char >( haystack[ i + j ] ) ) !=
+                std::tolower( static_cast< unsigned char >( needle[ j ] ) ) )
+            {
+                match = false;
+                break;
+            }
+        }
+        if( match ) return true;
+    }
+    return false;
+}
+
+std::string FormatItemDisplay( std::string_view classname )
+{
+    if( classname.empty() ) return "(empty)";
+    if( const char* label = RTGL1::PrettyEntityLabel( classname ) )
+    {
+        return std::string( label ) + " (" + std::string( classname ) + ")";
+    }
+    return std::string( classname );
+}
+
+std::string ShortItemTag( std::string_view classname )
+{
+    if( classname.empty() ) return "empty";
+    if( const char* label = RTGL1::PrettyEntityLabel( classname ) )
+    {
+        return label;
+    }
+    return std::string( classname );
+}
+
+bool DrawPickupClassCombo( const char* id, std::string& classname, bool allowNone )
+{
+    const auto&       catalog = RTGL1::GetPickupCatalog();
+    const std::string preview = FormatItemDisplay( classname );
+    bool              changed = false;
+    if( ImGui::BeginCombo( id, preview.c_str() ) )
+    {
+        if( allowNone )
+        {
+            const bool sel = classname.empty();
+            if( ImGui::Selectable( "(none / empty)", sel ) && !sel )
+            {
+                classname.clear();
+                changed = true;
+            }
+            ImGui::Separator();
+        }
+        auto drawGroup = [ & ]( const char* header, RTGL1::MapEntityCategory cat ) {
+            ImGui::TextDisabled( "%s", header );
+            for( const auto& item : catalog )
+            {
+                if( item.category != cat ) continue;
+                const bool        sel   = ( classname == item.classname );
+                const std::string entry = std::string( item.label ) + "  [" + item.classname + "]";
+                if( ImGui::Selectable( entry.c_str(), sel ) && !sel )
+                {
+                    classname = item.classname;
+                    changed   = true;
+                }
+                if( sel ) ImGui::SetItemDefaultFocus();
+            }
+        };
+        drawGroup( "Weapons", RTGL1::MapEntityCategory::Weapon );
+        ImGui::Separator();
+        drawGroup( "Ammo", RTGL1::MapEntityCategory::Ammo );
+        ImGui::Separator();
+        drawGroup( "Health & Items", RTGL1::MapEntityCategory::Medkit );
+        ImGui::EndCombo();
+    }
+    return changed;
+}
+
+bool DrawSkillCombo( const char* id, std::string& skill )
+{
+    int idx = SkillToIndex( skill );
+    if( ImGui::Combo( id, &idx, kSkillOptions, 3 ) )
+    {
+        skill = kSkillOptions[ idx ];
+        return true;
+    }
+    return false;
+}
+
+ImU32 ColorForPickup( std::string_view classname )
+{
+    switch( RTGL1::ClassifyPickupClass( classname ) )
+    {
+        case RTGL1::MapEntityCategory::Weapon: return IM_COL32( 255, 165, 50, 235 );
+        case RTGL1::MapEntityCategory::Ammo:   return IM_COL32( 70, 210, 255, 235 );
+        case RTGL1::MapEntityCategory::Medkit: return IM_COL32( 85, 235, 115, 235 );
+        default:                               return IM_COL32( 220, 220, 220, 220 );
+    }
+}
+
+void MakeYawMatrix( const std::array< float, 3 >& pos, float yawDeg, float out[ 16 ] )
+{
+    const float rad = yawDeg * ( 3.14159265358979323846f / 180.0f );
+    const float c   = std::cos( rad );
+    const float s   = std::sin( rad );
+    out[ 0 ]  = c;      out[ 1 ]  = s;      out[ 2 ]  = 0.0f; out[ 3 ]  = 0.0f;
+    out[ 4 ]  = -s;     out[ 5 ]  = c;      out[ 6 ]  = 0.0f; out[ 7 ]  = 0.0f;
+    out[ 8 ]  = 0.0f;   out[ 9 ]  = 0.0f;   out[ 10 ] = 1.0f; out[ 11 ] = 0.0f;
+    out[ 12 ] = pos[ 0 ]; out[ 13 ] = pos[ 1 ]; out[ 14 ] = pos[ 2 ]; out[ 15 ] = 1.0f;
+}
+
+float ExtractYawDeg( const float m[ 16 ] )
+{
+    float deg = std::atan2( m[ 1 ], m[ 0 ] ) * ( 180.0f / 3.14159265358979323846f );
+    while( deg < 0.0f ) deg += 360.0f;
+    while( deg >= 360.0f ) deg -= 360.0f;
+    return deg;
+}
+
+void MoveCorpseWithLoot( RTGL1::MapEntityState&        state,
+                         int                           corpseIdx,
+                         const std::array< float, 3 >& newOrigin )
+{
+    if( corpseIdx < 0 || corpseIdx >= static_cast< int >( state.corpses.size() ) )
+    {
+        return;
+    }
+    const auto lootIndices = RTGL1::FindCorpseLootIndices( state, corpseIdx );
+    auto&      corpse      = state.corpses[ corpseIdx ];
+    const float dx         = newOrigin[ 0 ] - corpse.origin[ 0 ];
+    const float dy         = newOrigin[ 1 ] - corpse.origin[ 1 ];
+    const float dz         = newOrigin[ 2 ] - corpse.origin[ 2 ];
+    corpse.origin          = newOrigin;
+    for( int idx : lootIndices )
+    {
+        state.pickups[ idx ].origin[ 0 ] += dx;
+        state.pickups[ idx ].origin[ 1 ] += dy;
+        state.pickups[ idx ].origin[ 2 ] += dz;
+    }
+}
+} // namespace
+
+void RTGL1::LiveEditor::LoadMapEntityTool()
+{
+    entityTool.doc           = LoadMapEntities( overrideFolder, currentMap );
+    entityTool.selKind       = EntitySelectionKind::None;
+    entityTool.selIndex      = -1;
+    entityTool.gizmoDragging = false;
+    entityTool.fieldDragging = false;
+    entityTool.undo.clear();
+    entityTool.redo.clear();
+}
+
+void RTGL1::LiveEditor::CommitEntities( MapEntityState before, const char* reason )
+{
+    entityTool.undo.push_back( std::move( before ) );
+    if( entityTool.undo.size() > 150 )
+    {
+        entityTool.undo.erase( entityTool.undo.begin() );
+    }
+    entityTool.redo.clear();
+
+    std::string error;
+    if( SaveMapEntities( entityTool.doc, error ) )
+    {
+        entityTool.doc.fromFile = true;
+        statusMessage           = reason ? std::string( "Entities: " ) + reason : "Entities saved";
+        if( cvarHost.pfnCommand )
+        {
+            cvarHost.pfnCommand( cvarHost.pUserData, "pickups_reload" );
+        }
+    }
+    else
+    {
+        statusMessage = "Entities save failed: " + error;
+    }
+}
+
+void RTGL1::LiveEditor::UndoEntities( bool redo )
+{
+    auto& from = redo ? entityTool.redo : entityTool.undo;
+    auto& to   = redo ? entityTool.undo : entityTool.redo;
+    if( from.empty() )
+    {
+        return;
+    }
+    to.push_back( entityTool.doc.state );
+    entityTool.doc.state = std::move( from.back() );
+    from.pop_back();
+    entityTool.selKind  = EntitySelectionKind::None;
+    entityTool.selIndex = -1;
+
+    std::string error;
+    if( SaveMapEntities( entityTool.doc, error ) )
+    {
+        entityTool.doc.fromFile = true;
+        if( cvarHost.pfnCommand )
+        {
+            cvarHost.pfnCommand( cvarHost.pUserData, "pickups_reload" );
+        }
+        statusMessage = redo ? "Entities: redo" : "Entities: undo";
+    }
+    else
+    {
+        statusMessage = "Entities save failed: " + error;
+    }
+}
+
+void RTGL1::LiveEditor::DeleteSelectedEntity()
+{
+    auto& state = entityTool.doc.state;
+    if( entityTool.selKind == EntitySelectionKind::Pickup &&
+        entityTool.selIndex >= 0 &&
+        entityTool.selIndex < static_cast< int >( state.pickups.size() ) )
+    {
+        auto before = state;
+        state.pickups.erase( state.pickups.begin() + entityTool.selIndex );
+        entityTool.selKind  = EntitySelectionKind::None;
+        entityTool.selIndex = -1;
+        CommitEntities( std::move( before ), "deleted pickup" );
+    }
+    else if( entityTool.selKind == EntitySelectionKind::Corpse &&
+             entityTool.selIndex >= 0 &&
+             entityTool.selIndex < static_cast< int >( state.corpses.size() ) )
+    {
+        auto  before = state;
+        auto& corpse = state.corpses[ entityTool.selIndex ];
+        if( corpse.isBsp )
+        {
+            corpse.deleted = !corpse.deleted;
+            CommitEntities( std::move( before ), corpse.deleted ? "hid BSP corpse" : "restored BSP corpse" );
+        }
+        else
+        {
+            state.corpses.erase( state.corpses.begin() + entityTool.selIndex );
+            entityTool.selKind  = EntitySelectionKind::None;
+            entityTool.selIndex = -1;
+            CommitEntities( std::move( before ), "deleted corpse" );
+        }
+    }
+}
+
+void RTGL1::LiveEditor::DuplicateSelectedEntity()
+{
+    auto& state = entityTool.doc.state;
+    if( entityTool.selKind == EntitySelectionKind::Pickup &&
+        entityTool.selIndex >= 0 &&
+        entityTool.selIndex < static_cast< int >( state.pickups.size() ) )
+    {
+        auto        before = state;
+        PickupEntry copy   = state.pickups[ entityTool.selIndex ];
+        copy.origin[ 0 ] += 24.0f;
+        copy.comment.clear();
+        state.pickups.push_back( std::move( copy ) );
+        entityTool.selIndex = static_cast< int >( state.pickups.size() ) - 1;
+        CommitEntities( std::move( before ), "duplicated pickup" );
+    }
+    else if( entityTool.selKind == EntitySelectionKind::Corpse &&
+             entityTool.selIndex >= 0 &&
+             entityTool.selIndex < static_cast< int >( state.corpses.size() ) )
+    {
+        auto        before = state;
+        CorpseEntry copy   = state.corpses[ entityTool.selIndex ];
+        copy.isBsp         = false;
+        copy.deleted       = false;
+        copy.origin[ 0 ] += 32.0f;
+        copy.origOrigin = copy.origin;
+        state.corpses.push_back( std::move( copy ) );
+        entityTool.selIndex = static_cast< int >( state.corpses.size() ) - 1;
+        CommitEntities( std::move( before ), "duplicated corpse" );
+    }
+}
+
+void RTGL1::LiveEditor::DrawEntityGizmo( const RgDrawFrameInfo& drawInfo )
+{
+    auto& state = entityTool.doc.state;
+    std::array< float, 3 >* targetOrigin = nullptr;
+    float*                  targetYaw    = nullptr;
+    int                     corpseIdx    = -1;
+
+    if( entityTool.selKind == EntitySelectionKind::Pickup &&
+        entityTool.selIndex >= 0 &&
+        entityTool.selIndex < static_cast< int >( state.pickups.size() ) )
+    {
+        targetOrigin = &state.pickups[ entityTool.selIndex ].origin;
+        targetYaw    = &state.pickups[ entityTool.selIndex ].yaw;
+    }
+    else if( entityTool.selKind == EntitySelectionKind::Corpse &&
+             entityTool.selIndex >= 0 &&
+             entityTool.selIndex < static_cast< int >( state.corpses.size() ) &&
+             !state.corpses[ entityTool.selIndex ].deleted )
+    {
+        corpseIdx    = entityTool.selIndex;
+        targetOrigin = &state.corpses[ corpseIdx ].origin;
+        targetYaw    = &state.corpses[ corpseIdx ].yaw;
+    }
+    if( !targetOrigin || !targetYaw )
+    {
+        return;
+    }
+
+    float matrix[ 16 ];
+    MakeYawMatrix( *targetOrigin, *targetYaw, matrix );
+
+    float    projection[ 16 ];
+    ImGuiIO& io = ImGui::GetIO();
+    Matrix::MakeProjectionMatrix( projection,
+                                  io.DisplaySize.x / io.DisplaySize.y,
+                                  drawInfo.fovYRadians,
+                                  drawInfo.cameraNear,
+                                  drawInfo.cameraFar );
+    projection[ 1 * 4 + 1 ] = -projection[ 1 * 4 + 1 ];
+
+    ImGuizmo::SetOrthographic( false );
+    ImGuizmo::SetDrawlist( ImGui::GetForegroundDrawList() );
+    ImGuizmo::SetRect( 0, 0, io.DisplaySize.x, io.DisplaySize.y );
+
+    if( ImGui::RadioButton( "Move gizmo##ent", !rotateGizmo ) ) rotateGizmo = false;
+    ImGui::SameLine();
+    if( ImGui::RadioButton( "Rotate gizmo##ent", rotateGizmo ) ) rotateGizmo = true;
+
+    const ImGuizmo::OPERATION op =
+        rotateGizmo ? ImGuizmo::ROTATE_Z : ImGuizmo::TRANSLATE;
+
+    const bool wasUsing = entityTool.gizmoDragging;
+    ImGuizmo::Manipulate( drawInfo.view, projection, op, ImGuizmo::WORLD, matrix );
+    const bool isUsing = ImGuizmo::IsUsing();
+
+    if( isUsing && !wasUsing )
+    {
+        entityTool.gizmoDragging = true;
+        entityTool.dragStart     = state;
+    }
+    if( isUsing )
+    {
+        if( rotateGizmo )
+        {
+            *targetYaw = ExtractYawDeg( matrix );
+        }
+        else
+        {
+            const std::array< float, 3 > newPos{ matrix[ 12 ], matrix[ 13 ], matrix[ 14 ] };
+            if( corpseIdx >= 0 )
+            {
+                MoveCorpseWithLoot( state, corpseIdx, newPos );
+            }
+            else
+            {
+                *targetOrigin = newPos;
+            }
+        }
+    }
+    if( !isUsing && wasUsing )
+    {
+        entityTool.gizmoDragging = false;
+        CommitEntities( std::move( entityTool.dragStart ),
+                        rotateGizmo ? "rotated entity" : "moved entity" );
+    }
+}
+
+void RTGL1::LiveEditor::DrawEntityPanel( const RgDrawFrameInfo& drawInfo, Scene& scene )
+{
+    if( currentMap.empty() )
+    {
+        ImGui::TextDisabled( "No map loaded." );
+        return;
+    }
+
+    auto& state = entityTool.doc.state;
+    ImGui::Text( "%s  (%d pickups, %d crates, %d corpses)",
+                 entityTool.doc.pickupsFile.filename().string().c_str(),
+                 static_cast< int >( state.pickups.size() ),
+                 static_cast< int >( state.crates.size() ),
+                 static_cast< int >( state.corpses.size() ) );
+    if( !entityTool.doc.fromFile )
+    {
+        ImGui::TextColored( ImVec4( 1, 0.8f, 0.35f, 1 ),
+                            "Seeded from BSP (first edit creates pickups/%s.txt)",
+                            currentMap.c_str() );
+    }
+
+    if( ImGui::Button( "Undo##ent" ) ) UndoEntities( false );
+    ImGui::SameLine();
+    if( ImGui::Button( "Redo##ent" ) ) UndoEntities( true );
+    ImGui::SameLine();
+    if( ImGui::Button( "Reload##ent" ) )
+    {
+        LoadMapEntityTool();
+        if( cvarHost.pfnCommand )
+        {
+            cvarHost.pfnCommand( cvarHost.pUserData, "pickups_reload" );
+        }
+        statusMessage = "Entities reloaded from disk";
+    }
+
+    ImGui::Separator();
+
+    // --- Place New bar ---
+    if( ImGui::CollapsingHeader( "Place new entity", ImGuiTreeNodeFlags_DefaultOpen ) )
+    {
+        ImGui::Checkbox( "Click viewport to place", &entityTool.placeMode );
+        ImGui::SameLine();
+        ImGui::Checkbox( "Place corpse", &entityTool.placeCorpse );
+
+        if( !entityTool.placeCorpse )
+        {
+            const auto& catalog = GetPickupCatalog();
+            entityTool.placePickupCatalog =
+                std::clamp( entityTool.placePickupCatalog, 0, static_cast< int >( catalog.size() ) - 1 );
+            std::string chosen = catalog[ entityTool.placePickupCatalog ].classname;
+            if( DrawPickupClassCombo( "Item##place", chosen, false ) )
+            {
+                for( int i = 0; i < static_cast< int >( catalog.size() ); ++i )
+                {
+                    if( chosen == catalog[ i ].classname )
+                    {
+                        entityTool.placePickupCatalog = i;
+                        break;
+                    }
+                }
+            }
+            ImGui::Combo( "Skill##place", &entityTool.placeSkill, kSkillOptions, 3 );
+        }
+        else
+        {
+            const auto& corpses = GetCorpseCatalog();
+            entityTool.placeCorpseCatalog =
+                std::clamp( entityTool.placeCorpseCatalog, 0, static_cast< int >( corpses.size() ) - 1 );
+            if( ImGui::BeginCombo( "Corpse##place", corpses[ entityTool.placeCorpseCatalog ].label ) )
+            {
+                for( int i = 0; i < static_cast< int >( corpses.size() ); ++i )
+                {
+                    const bool sel = ( i == entityTool.placeCorpseCatalog );
+                    if( ImGui::Selectable( corpses[ i ].label, sel ) )
+                    {
+                        entityTool.placeCorpseCatalog = i;
+                    }
+                }
+                ImGui::EndCombo();
+            }
+        }
+
+        if( ImGui::Button( "Place in front of camera" ) )
+        {
+            float inv[ 16 ];
+            Matrix::Inverse( inv, drawInfo.view );
+            RgFloat3D pos{ inv[ 12 ] - inv[ 8 ] * 72.0f,
+                           inv[ 13 ] - inv[ 9 ] * 72.0f,
+                           inv[ 14 ] - inv[ 10 ] * 72.0f };
+            const auto floorHit = RaycastStaticScene( scene, pos, { 0, 0, -1 }, 256.0f );
+            if( floorHit.valid )
+            {
+                pos = { floorHit.point.data[ 0 ],
+                        floorHit.point.data[ 1 ],
+                        floorHit.point.data[ 2 ] + ( entityTool.placeCorpse ? 2.0f : 8.0f ) };
+            }
+            const float camYaw = std::atan2( -inv[ 9 ], -inv[ 8 ] ) * ( 180.0f / 3.14159265358979323846f );
+            auto        before = state;
+            if( !entityTool.placeCorpse )
+            {
+                PickupEntry p;
+                p.skill     = kSkillOptions[ entityTool.placeSkill ];
+                p.classname = GetPickupCatalog()[ entityTool.placePickupCatalog ].classname;
+                p.origin    = { pos.data[ 0 ], pos.data[ 1 ], pos.data[ 2 ] };
+                p.yaw       = camYaw;
+                state.pickups.push_back( std::move( p ) );
+                entityTool.selKind  = EntitySelectionKind::Pickup;
+                entityTool.selIndex = static_cast< int >( state.pickups.size() ) - 1;
+                CommitEntities( std::move( before ), "placed pickup" );
+            }
+            else
+            {
+                CorpseEntry c;
+                c.isBsp      = false;
+                c.classname  = GetCorpseCatalog()[ entityTool.placeCorpseCatalog ].classname;
+                c.origin     = { pos.data[ 0 ], pos.data[ 1 ], pos.data[ 2 ] };
+                c.origOrigin = c.origin;
+                c.yaw        = camYaw;
+                c.origYaw    = camYaw;
+                state.corpses.push_back( std::move( c ) );
+                entityTool.selKind  = EntitySelectionKind::Corpse;
+                entityTool.selIndex = static_cast< int >( state.corpses.size() ) - 1;
+                CommitEntities( std::move( before ), "placed corpse" );
+            }
+        }
+        ImGui::TextDisabled( "Left-click marker: select   Right-click surface: move selected" );
+    }
+
+    ImGui::Separator();
+
+    // --- Filter & List ---
+    ImGui::RadioButton( "All##entf", &entityTool.filterTab, 0 );
+    ImGui::SameLine();
+    ImGui::RadioButton( "Pickups##entf", &entityTool.filterTab, 1 );
+    ImGui::SameLine();
+    ImGui::RadioButton( "Crates##entf", &entityTool.filterTab, 2 );
+    ImGui::SameLine();
+    ImGui::RadioButton( "Corpses##entf", &entityTool.filterTab, 3 );
+
+    ImGui::InputTextWithHint( "##entsearch", "Filter by name / *model...", entityTool.search, sizeof( entityTool.search ) );
+    ImGui::SliderFloat( "Marker range", &entityTool.markerMaxDist, 300.0f, 6000.0f, "%.0f" );
+    ImGui::Checkbox( "Show empty crates", &entityTool.showEmptyCrates );
+
+    const float listHeight = 200.0f;
+    if( ImGui::BeginChild( "##entlist", ImVec2( 0, listHeight ), true ) )
+    {
+        const std::string_view q( entityTool.search );
+
+        if( entityTool.filterTab == 0 || entityTool.filterTab == 1 )
+        {
+            for( int i = 0; i < static_cast< int >( state.pickups.size() ); ++i )
+            {
+                const auto& p     = state.pickups[ i ];
+                const auto  label = ShortItemTag( p.classname );
+                if( !ContainsNoCase( p.classname, q ) && !ContainsNoCase( label, q ) )
+                {
+                    continue;
+                }
+                const int   ownerCorpse = FindOwnerCorpseIndex( state, i );
+                const char* tag         = "[ITEM]";
+                ImVec4      col( 0.9f, 0.9f, 0.9f, 1.0f );
+                switch( ClassifyPickupClass( p.classname ) )
+                {
+                    case MapEntityCategory::Weapon: tag = "[WPN]"; col = ImVec4( 1.0f, 0.68f, 0.25f, 1.0f ); break;
+                    case MapEntityCategory::Ammo:   tag = "[AMMO]"; col = ImVec4( 0.35f, 0.85f, 1.0f, 1.0f ); break;
+                    case MapEntityCategory::Medkit: tag = "[MED]"; col = ImVec4( 0.4f, 0.95f, 0.5f, 1.0f ); break;
+                    default: break;
+                }
+                char row[ 160 ];
+                std::snprintf( row,
+                               sizeof( row ),
+                               "%s %s [%s]%s##p%d",
+                               tag,
+                               label.c_str(),
+                               p.skill.c_str(),
+                               ownerCorpse >= 0 ? " (in corpse)" : "",
+                               i );
+                const bool sel = ( entityTool.selKind == EntitySelectionKind::Pickup &&
+                                   entityTool.selIndex == i );
+                ImGui::PushStyleColor( ImGuiCol_Text, col );
+                if( ImGui::Selectable( row, sel ) )
+                {
+                    entityTool.selKind  = EntitySelectionKind::Pickup;
+                    entityTool.selIndex = i;
+                }
+                ImGui::PopStyleColor();
+            }
+        }
+
+        if( entityTool.filterTab == 0 || entityTool.filterTab == 2 )
+        {
+            for( int i = 0; i < static_cast< int >( state.crates.size() ); ++i )
+            {
+                const auto& c = state.crates[ i ];
+                if( !entityTool.showEmptyCrates && c.contents.empty() )
+                {
+                    continue;
+                }
+                const auto contentLabel = ShortItemTag( c.contents );
+                if( !ContainsNoCase( c.model, q ) && !ContainsNoCase( c.contents, q ) &&
+                    !ContainsNoCase( contentLabel, q ) )
+                {
+                    continue;
+                }
+                char row[ 160 ];
+                std::snprintf( row,
+                               sizeof( row ),
+                               "[CRATE] %s -> %s%s##c%d",
+                               c.model.c_str(),
+                               contentLabel.c_str(),
+                               c.contents.empty() ? "" : ( " [" + c.skill + "]" ).c_str(),
+                               i );
+                const bool sel = ( entityTool.selKind == EntitySelectionKind::Crate &&
+                                   entityTool.selIndex == i );
+                ImGui::PushStyleColor( ImGuiCol_Text,
+                                       c.contents.empty() ? ImVec4( 0.65f, 0.62f, 0.52f, 1.0f )
+                                                          : ImVec4( 1.0f, 0.9f, 0.45f, 1.0f ) );
+                if( ImGui::Selectable( row, sel ) )
+                {
+                    entityTool.selKind  = EntitySelectionKind::Crate;
+                    entityTool.selIndex = i;
+                }
+                ImGui::PopStyleColor();
+            }
+        }
+
+        if( entityTool.filterTab == 0 || entityTool.filterTab == 3 )
+        {
+            for( int i = 0; i < static_cast< int >( state.corpses.size() ); ++i )
+            {
+                const auto& corpse = state.corpses[ i ];
+                const auto  label  = ShortItemTag( corpse.classname );
+                if( !ContainsNoCase( corpse.classname, q ) && !ContainsNoCase( label, q ) )
+                {
+                    continue;
+                }
+                const auto loot = FindCorpseLootIndices( state, i );
+                char       row[ 160 ];
+                std::snprintf( row,
+                               sizeof( row ),
+                               "[CORPSE] %s (%d loot)%s##k%d",
+                               label.c_str(),
+                               static_cast< int >( loot.size() ),
+                               corpse.deleted ? " [HIDDEN]" : "",
+                               i );
+                const bool sel = ( entityTool.selKind == EntitySelectionKind::Corpse &&
+                                   entityTool.selIndex == i );
+                ImGui::PushStyleColor( ImGuiCol_Text,
+                                       corpse.deleted ? ImVec4( 0.55f, 0.45f, 0.55f, 1.0f )
+                                                      : ImVec4( 0.95f, 0.55f, 0.95f, 1.0f ) );
+                if( ImGui::Selectable( row, sel ) )
+                {
+                    entityTool.selKind  = EntitySelectionKind::Corpse;
+                    entityTool.selIndex = i;
+                }
+                ImGui::PopStyleColor();
+            }
+        }
+    }
+    ImGui::EndChild();
+
+    ImGui::Separator();
+
+    // --- Selected Entity Inspector ---
+    if( entityTool.selKind == EntitySelectionKind::Pickup &&
+        entityTool.selIndex >= 0 &&
+        entityTool.selIndex < static_cast< int >( state.pickups.size() ) )
+    {
+        auto& p = state.pickups[ entityTool.selIndex ];
+        ImGui::Text( "Selected pickup #%d", entityTool.selIndex );
+
+        std::string cls = p.classname;
+        if( DrawPickupClassCombo( "Item##sel", cls, false ) )
+        {
+            auto before                                 = state;
+            state.pickups[ entityTool.selIndex ].classname = cls;
+            CommitEntities( std::move( before ), "changed pickup item" );
+        }
+        std::string sk = p.skill;
+        if( DrawSkillCombo( "Skill##sel", sk ) )
+        {
+            auto before                             = state;
+            state.pickups[ entityTool.selIndex ].skill = sk;
+            CommitEntities( std::move( before ), "changed pickup skill" );
+        }
+
+        const int ownerCorpse = FindOwnerCorpseIndex( state, entityTool.selIndex );
+        if( ownerCorpse >= 0 )
+        {
+            ImGui::TextColored( ImVec4( 0.95f, 0.6f, 0.95f, 1.0f ),
+                                "Inside corpse: %s",
+                                ShortItemTag( state.corpses[ ownerCorpse ].classname ).c_str() );
+            ImGui::SameLine();
+            if( ImGui::SmallButton( "Select corpse" ) )
+            {
+                entityTool.selKind  = EntitySelectionKind::Corpse;
+                entityTool.selIndex = ownerCorpse;
+                return;
+            }
+        }
+
+        if( ImGui::DragFloat3( "Position##sel", p.origin.data(), 1.0f, -16384.0f, 16384.0f, "%.1f" ) )
+        {
+            if( !entityTool.fieldDragging )
+            {
+                entityTool.fieldDragging = true;
+                entityTool.dragStart     = state;
+            }
+        }
+        if( ImGui::IsItemActivated() )
+        {
+            entityTool.fieldDragging = true;
+            entityTool.dragStart     = state;
+        }
+        if( ImGui::IsItemDeactivatedAfterEdit() && entityTool.fieldDragging )
+        {
+            entityTool.fieldDragging = false;
+            CommitEntities( std::move( entityTool.dragStart ), "moved pickup" );
+        }
+
+        if( ImGui::DragFloat( "Yaw##sel", &p.yaw, 1.0f, 0.0f, 360.0f, "%.0f" ) )
+        {
+            if( !entityTool.fieldDragging )
+            {
+                entityTool.fieldDragging = true;
+                entityTool.dragStart     = state;
+            }
+        }
+        if( ImGui::IsItemActivated() )
+        {
+            entityTool.fieldDragging = true;
+            entityTool.dragStart     = state;
+        }
+        if( ImGui::IsItemDeactivatedAfterEdit() && entityTool.fieldDragging )
+        {
+            entityTool.fieldDragging = false;
+            CommitEntities( std::move( entityTool.dragStart ), "rotated pickup" );
+        }
+
+        if( ImGui::Button( "Drop to floor" ) )
+        {
+            const auto hit = RaycastStaticScene(
+                scene,
+                { p.origin[ 0 ], p.origin[ 1 ], p.origin[ 2 ] + 16.0f },
+                { 0, 0, -1 },
+                512.0f );
+            if( hit.valid )
+            {
+                auto before                                    = state;
+                state.pickups[ entityTool.selIndex ].origin[ 2 ] = hit.point.data[ 2 ] + 8.0f;
+                CommitEntities( std::move( before ), "dropped pickup to floor" );
+            }
+        }
+        ImGui::SameLine();
+        if( ImGui::Button( "Duplicate##sel" ) ) DuplicateSelectedEntity();
+        ImGui::SameLine();
+        if( ImGui::Button( "Delete##sel" ) ) DeleteSelectedEntity();
+
+        DrawEntityGizmo( drawInfo );
+    }
+    else if( entityTool.selKind == EntitySelectionKind::Crate &&
+             entityTool.selIndex >= 0 &&
+             entityTool.selIndex < static_cast< int >( state.crates.size() ) )
+    {
+        auto& c = state.crates[ entityTool.selIndex ];
+        ImGui::Text( "Selected crate %s  (%.0f, %.0f, %.0f)",
+                     c.model.c_str(),
+                     c.center[ 0 ],
+                     c.center[ 1 ],
+                     c.center[ 2 ] );
+        std::string contents = c.contents;
+        if( DrawPickupClassCombo( "Contents##crate", contents, true ) )
+        {
+            auto before                                  = state;
+            state.crates[ entityTool.selIndex ].contents = contents;
+            state.crates[ entityTool.selIndex ].hasOverride = true;
+            CommitEntities( std::move( before ),
+                            contents.empty() ? "cleared crate" : "updated crate contents" );
+        }
+        if( !c.contents.empty() )
+        {
+            std::string sk = c.skill;
+            if( DrawSkillCombo( "Skill##crate", sk ) )
+            {
+                auto before                               = state;
+                state.crates[ entityTool.selIndex ].skill = sk;
+                CommitEntities( std::move( before ), "updated crate skill" );
+            }
+            if( ImGui::Button( "Clear contents" ) )
+            {
+                auto before = state;
+                state.crates[ entityTool.selIndex ].contents.clear();
+                CommitEntities( std::move( before ), "cleared crate" );
+            }
+        }
+    }
+    else if( entityTool.selKind == EntitySelectionKind::Corpse &&
+             entityTool.selIndex >= 0 &&
+             entityTool.selIndex < static_cast< int >( state.corpses.size() ) )
+    {
+        auto& corpse = state.corpses[ entityTool.selIndex ];
+        ImGui::Text( "Selected corpse: %s (%s)",
+                     ShortItemTag( corpse.classname ).c_str(),
+                     corpse.isBsp ? "BSP" : "Placed" );
+
+        if( !corpse.isBsp )
+        {
+            const auto& catalog = GetCorpseCatalog();
+            if( ImGui::BeginCombo( "Type##corpse", ShortItemTag( corpse.classname ).c_str() ) )
+            {
+                for( const auto& item : catalog )
+                {
+                    const bool sel = ( corpse.classname == item.classname );
+                    if( ImGui::Selectable( item.label, sel ) && !sel )
+                    {
+                        auto before                                     = state;
+                        state.corpses[ entityTool.selIndex ].classname = item.classname;
+                        CommitEntities( std::move( before ), "changed corpse type" );
+                    }
+                }
+                ImGui::EndCombo();
+            }
+            int pose = corpse.pose;
+            if( ImGui::SliderInt( "Pose##corpse", &pose, 0, 5 ) )
+            {
+                auto before                                = state;
+                state.corpses[ entityTool.selIndex ].pose = pose;
+                CommitEntities( std::move( before ), "changed corpse pose" );
+            }
+        }
+
+        if( !corpse.deleted )
+        {
+            std::array< float, 3 > pos = corpse.origin;
+            if( ImGui::DragFloat3( "Position##corpse", pos.data(), 1.0f, -16384.0f, 16384.0f, "%.1f" ) )
+            {
+                if( !entityTool.fieldDragging )
+                {
+                    entityTool.fieldDragging = true;
+                    entityTool.dragStart     = state;
+                }
+                MoveCorpseWithLoot( state, entityTool.selIndex, pos );
+            }
+            if( ImGui::IsItemActivated() )
+            {
+                entityTool.fieldDragging = true;
+                entityTool.dragStart     = state;
+            }
+            if( ImGui::IsItemDeactivatedAfterEdit() && entityTool.fieldDragging )
+            {
+                entityTool.fieldDragging = false;
+                CommitEntities( std::move( entityTool.dragStart ), "moved corpse" );
+            }
+
+            if( ImGui::DragFloat( "Yaw##corpse", &corpse.yaw, 1.0f, 0.0f, 360.0f, "%.0f" ) )
+            {
+                if( !entityTool.fieldDragging )
+                {
+                    entityTool.fieldDragging = true;
+                    entityTool.dragStart     = state;
+                }
+            }
+            if( ImGui::IsItemActivated() )
+            {
+                entityTool.fieldDragging = true;
+                entityTool.dragStart     = state;
+            }
+            if( ImGui::IsItemDeactivatedAfterEdit() && entityTool.fieldDragging )
+            {
+                entityTool.fieldDragging = false;
+                CommitEntities( std::move( entityTool.dragStart ), "rotated corpse" );
+            }
+
+            if( ImGui::Button( "Drop to floor##corpse" ) )
+            {
+                const auto hit = RaycastStaticScene(
+                    scene,
+                    { corpse.origin[ 0 ], corpse.origin[ 1 ], corpse.origin[ 2 ] + 24.0f },
+                    { 0, 0, -1 },
+                    512.0f );
+                if( hit.valid )
+                {
+                    auto before = state;
+                    MoveCorpseWithLoot(
+                        state,
+                        entityTool.selIndex,
+                        { corpse.origin[ 0 ], corpse.origin[ 1 ], hit.point.data[ 2 ] + 2.0f } );
+                    CommitEntities( std::move( before ), "dropped corpse to floor" );
+                }
+            }
+            ImGui::SameLine();
+        }
+        if( ImGui::Button( corpse.isBsp ? ( corpse.deleted ? "Restore corpse" : "Hide corpse" )
+                                        : "Delete corpse" ) )
+        {
+            DeleteSelectedEntity();
+            return;
+        }
+
+        if( !corpse.deleted )
+        {
+            DrawEntityGizmo( drawInfo );
+
+            ImGui::Separator();
+            const auto lootIndices = FindCorpseLootIndices( state, entityTool.selIndex );
+            ImGui::Text( "Corpse loot (%d items)", static_cast< int >( lootIndices.size() ) );
+            for( int k = 0; k < static_cast< int >( lootIndices.size() ); ++k )
+            {
+                const int idx = lootIndices[ k ];
+                ImGui::PushID( idx );
+                std::string cls = state.pickups[ idx ].classname;
+                ImGui::SetNextItemWidth( 190.0f );
+                if( DrawPickupClassCombo( "##cloot", cls, false ) )
+                {
+                    auto before                    = state;
+                    state.pickups[ idx ].classname = cls;
+                    CommitEntities( std::move( before ), "edited corpse loot" );
+                }
+                ImGui::SameLine();
+                std::string sk = state.pickups[ idx ].skill;
+                ImGui::SetNextItemWidth( 75.0f );
+                if( DrawSkillCombo( "##cskill", sk ) )
+                {
+                    auto before                = state;
+                    state.pickups[ idx ].skill = sk;
+                    CommitEntities( std::move( before ), "edited corpse loot skill" );
+                }
+                ImGui::SameLine();
+                if( ImGui::SmallButton( "X" ) )
+                {
+                    auto before = state;
+                    state.pickups.erase( state.pickups.begin() + idx );
+                    CommitEntities( std::move( before ), "removed corpse loot" );
+                    ImGui::PopID();
+                    break;
+                }
+                ImGui::PopID();
+            }
+
+            // Add loot to corpse
+            const auto& catalog = GetPickupCatalog();
+            entityTool.addCorpseLootCatalog =
+                std::clamp( entityTool.addCorpseLootCatalog, 0, static_cast< int >( catalog.size() ) - 1 );
+            std::string addCls = catalog[ entityTool.addCorpseLootCatalog ].classname;
+            ImGui::SetNextItemWidth( 190.0f );
+            if( DrawPickupClassCombo( "##addloot", addCls, false ) )
+            {
+                for( int i = 0; i < static_cast< int >( catalog.size() ); ++i )
+                {
+                    if( addCls == catalog[ i ].classname )
+                    {
+                        entityTool.addCorpseLootCatalog = i;
+                        break;
+                    }
+                }
+            }
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth( 75.0f );
+            ImGui::Combo( "##addlootskill", &entityTool.addCorpseLootSkill, kSkillOptions, 3 );
+            ImGui::SameLine();
+            if( ImGui::Button( "+ Add loot" ) )
+            {
+                auto        before = state;
+                PickupEntry p;
+                p.skill     = kSkillOptions[ entityTool.addCorpseLootSkill ];
+                p.classname = catalog[ entityTool.addCorpseLootCatalog ].classname;
+                p.origin    = corpse.origin;
+                p.yaw       = corpse.yaw;
+                p.comment   = "corpse";
+                state.pickups.push_back( std::move( p ) );
+                CommitEntities( std::move( before ), "added corpse loot" );
+            }
+        }
+    }
+    else
+    {
+        ImGui::TextDisabled( "Select an entity from the list or click a marker in the viewport." );
+    }
+}
+
+void RTGL1::LiveEditor::DrawEntityGlyphs( const RgDrawFrameInfo& drawInfo )
+{
+    if( !workspaceOpen || !windows.entities )
+    {
+        return;
+    }
+
+    ImDrawList*  drawList = ImGui::GetForegroundDrawList();
+    const ImVec2 size     = ImGui::GetIO().DisplaySize;
+    float        inv[ 16 ];
+    Matrix::Inverse( inv, drawInfo.view );
+    const float camX = inv[ 12 ], camY = inv[ 13 ], camZ = inv[ 14 ];
+    const float maxDist2 = entityTool.markerMaxDist * entityTool.markerMaxDist;
+
+    const auto& state = entityTool.doc.state;
+    auto        dist2 = [ & ]( const std::array< float, 3 >& p ) {
+        const float dx = p[ 0 ] - camX, dy = p[ 1 ] - camY, dz = p[ 2 ] - camZ;
+        return dx * dx + dy * dy + dz * dz;
+    };
+
+    // 1. Pickups (skip ones hidden inside corpses; the corpse marker displays them)
+    if( entityTool.filterTab == 0 || entityTool.filterTab == 1 )
+    {
+        for( int i = 0; i < static_cast< int >( state.pickups.size() ); ++i )
+        {
+            const auto& p = state.pickups[ i ];
+            if( FindOwnerCorpseIndex( state, i ) >= 0 )
+            {
+                continue;
+            }
+            const bool selected = ( entityTool.selKind == EntitySelectionKind::Pickup &&
+                                    entityTool.selIndex == i );
+            const float d2      = dist2( p.origin );
+            if( !selected && d2 > maxDist2 )
+            {
+                continue;
+            }
+            ImVec2 pt;
+            if( !Project( drawInfo.view,
+                          drawInfo.fovYRadians,
+                          size.x,
+                          size.y,
+                          { p.origin[ 0 ], p.origin[ 1 ], p.origin[ 2 ] + 8.0f },
+                          pt ) )
+            {
+                continue;
+            }
+            const ImU32 col = ColorForPickup( p.classname );
+            const float r   = selected ? 8.5f : 5.5f;
+            drawList->AddCircleFilled( pt, r, col );
+            drawList->AddCircle( pt, r + 1.5f, selected ? IM_COL32( 255, 255, 255, 255 ) : IM_COL32( 0, 0, 0, 180 ), 0, selected ? 2.5f : 1.2f );
+            if( selected || d2 < 900.0f * 900.0f )
+            {
+                const auto label = ShortItemTag( p.classname );
+                drawList->AddText( ImVec2( pt.x + r + 5.0f, pt.y - 7.0f ),
+                                   selected ? IM_COL32( 255, 255, 255, 255 ) : col,
+                                   label.c_str() );
+            }
+        }
+    }
+
+    // 2. Crates
+    if( entityTool.filterTab == 0 || entityTool.filterTab == 2 )
+    {
+        for( int i = 0; i < static_cast< int >( state.crates.size() ); ++i )
+        {
+            const auto& c = state.crates[ i ];
+            if( !c.fromBsp ) continue;
+            if( !entityTool.showEmptyCrates && c.contents.empty() ) continue;
+            const bool selected = ( entityTool.selKind == EntitySelectionKind::Crate &&
+                                    entityTool.selIndex == i );
+            const float d2      = dist2( c.center );
+            if( !selected && d2 > maxDist2 ) continue;
+            ImVec2 pt;
+            if( !Project( drawInfo.view,
+                          drawInfo.fovYRadians,
+                          size.x,
+                          size.y,
+                          { c.center[ 0 ], c.center[ 1 ], c.center[ 2 ] },
+                          pt ) )
+            {
+                continue;
+            }
+            const ImU32 col = c.contents.empty() ? IM_COL32( 165, 155, 125, 180 )
+                                                 : IM_COL32( 255, 225, 95, 240 );
+            const float r   = selected ? 8.0f : 5.5f;
+            drawList->AddRectFilled( ImVec2( pt.x - r, pt.y - r ), ImVec2( pt.x + r, pt.y + r ), col );
+            drawList->AddRect( ImVec2( pt.x - r - 1.5f, pt.y - r - 1.5f ),
+                               ImVec2( pt.x + r + 1.5f, pt.y + r + 1.5f ),
+                               selected ? IM_COL32( 255, 255, 255, 255 ) : IM_COL32( 0, 0, 0, 180 ),
+                               0.0f,
+                               0,
+                               selected ? 2.5f : 1.2f );
+            if( selected || ( !c.contents.empty() && d2 < 900.0f * 900.0f ) )
+            {
+                const std::string text = c.model + ": " + ShortItemTag( c.contents );
+                drawList->AddText( ImVec2( pt.x + r + 5.0f, pt.y - 7.0f ),
+                                   selected ? IM_COL32( 255, 255, 255, 255 ) : col,
+                                   text.c_str() );
+            }
+        }
+    }
+
+    // 3. Corpses
+    if( entityTool.filterTab == 0 || entityTool.filterTab == 3 )
+    {
+        for( int i = 0; i < static_cast< int >( state.corpses.size() ); ++i )
+        {
+            const auto& corpse = state.corpses[ i ];
+            if( corpse.deleted ) continue;
+            const bool selected = ( entityTool.selKind == EntitySelectionKind::Corpse &&
+                                    entityTool.selIndex == i );
+            const float d2      = dist2( corpse.origin );
+            if( !selected && d2 > maxDist2 ) continue;
+            ImVec2 pt;
+            if( !Project( drawInfo.view,
+                          drawInfo.fovYRadians,
+                          size.x,
+                          size.y,
+                          { corpse.origin[ 0 ], corpse.origin[ 1 ], corpse.origin[ 2 ] + 12.0f },
+                          pt ) )
+            {
+                continue;
+            }
+            const auto  loot = FindCorpseLootIndices( state, i );
+            const ImU32 col  = loot.empty() ? IM_COL32( 195, 110, 195, 210 )
+                                            : IM_COL32( 255, 105, 240, 245 );
+            const float r    = selected ? 9.0f : 6.0f;
+            const ImVec2 diamond[ 4 ] = {
+                { pt.x, pt.y - r },
+                { pt.x + r, pt.y },
+                { pt.x, pt.y + r },
+                { pt.x - r, pt.y },
+            };
+            drawList->AddConvexPolyFilled( diamond, 4, col );
+            drawList->AddPolyline( diamond,
+                                   4,
+                                   selected ? IM_COL32( 255, 255, 255, 255 ) : IM_COL32( 0, 0, 0, 180 ),
+                                   ImDrawFlags_Closed,
+                                   selected ? 2.5f : 1.2f );
+            if( selected || d2 < 900.0f * 900.0f )
+            {
+                std::string text = ShortItemTag( corpse.classname );
+                if( !loot.empty() )
+                {
+                    text += " [";
+                    for( size_t k = 0; k < loot.size(); ++k )
+                    {
+                        if( k > 0 ) text += ", ";
+                        text += ShortItemTag( state.pickups[ loot[ k ] ].classname );
+                    }
+                    text += "]";
+                }
+                drawList->AddText( ImVec2( pt.x + r + 5.0f, pt.y - 7.0f ),
+                                   selected ? IM_COL32( 255, 255, 255, 255 ) : col,
+                                   text.c_str() );
+            }
+        }
+    }
+}
+
+void RTGL1::LiveEditor::EntityClick( const RgDrawFrameInfo& drawInfo, Scene& scene, bool move )
+{
+    auto&        state       = entityTool.doc.state;
+    const ImVec2 displaySize = ImGui::GetIO().DisplaySize;
+    float        inv[ 16 ];
+    Matrix::Inverse( inv, drawInfo.view );
+    const auto ray = live_editor_logic::MakeCursorRay(
+        inv, drawInfo.fovYRadians, displaySize.x, displaySize.y, mouseX, mouseY );
+    const auto hit = RaycastStaticScene( scene, ray.origin, ray.direction, 20000.0f );
+
+    // Right-click: move selected pickup or corpse to clicked surface
+    if( move )
+    {
+        if( !hit.valid ) return;
+        if( entityTool.selKind == EntitySelectionKind::Pickup &&
+            entityTool.selIndex >= 0 &&
+            entityTool.selIndex < static_cast< int >( state.pickups.size() ) )
+        {
+            auto before = state;
+            state.pickups[ entityTool.selIndex ].origin = {
+                hit.point.data[ 0 ], hit.point.data[ 1 ], hit.point.data[ 2 ] + 8.0f
+            };
+            CommitEntities( std::move( before ), "moved pickup" );
+        }
+        else if( entityTool.selKind == EntitySelectionKind::Corpse &&
+                 entityTool.selIndex >= 0 &&
+                 entityTool.selIndex < static_cast< int >( state.corpses.size() ) &&
+                 !state.corpses[ entityTool.selIndex ].deleted )
+        {
+            auto before = state;
+            MoveCorpseWithLoot(
+                state,
+                entityTool.selIndex,
+                { hit.point.data[ 0 ], hit.point.data[ 1 ], hit.point.data[ 2 ] + 2.0f } );
+            CommitEntities( std::move( before ), "moved corpse" );
+        }
+        return;
+    }
+
+    // Left-click: first check if clicking near any entity marker (within 18 px)
+    EntitySelectionKind bestKind = EntitySelectionKind::None;
+    int                 bestIdx  = -1;
+    float               bestDist = 18.0f;
+
+    auto testMarker = [ & ]( EntitySelectionKind kind, int idx, float x, float y, float z ) {
+        ImVec2 pt;
+        if( !Project( drawInfo.view, drawInfo.fovYRadians, displaySize.x, displaySize.y, { x, y, z }, pt ) )
+        {
+            return;
+        }
+        const float dx = pt.x - mouseX;
+        const float dy = pt.y - mouseY;
+        const float d  = std::sqrt( dx * dx + dy * dy );
+        if( d < bestDist )
+        {
+            bestDist = d;
+            bestKind = kind;
+            bestIdx  = idx;
+        }
+    };
+
+    if( entityTool.filterTab == 0 || entityTool.filterTab == 1 )
+    {
+        for( int i = 0; i < static_cast< int >( state.pickups.size() ); ++i )
+        {
+            if( FindOwnerCorpseIndex( state, i ) >= 0 ) continue;
+            const auto& p = state.pickups[ i ];
+            testMarker( EntitySelectionKind::Pickup, i, p.origin[ 0 ], p.origin[ 1 ], p.origin[ 2 ] + 8.0f );
+        }
+    }
+    if( entityTool.filterTab == 0 || entityTool.filterTab == 2 )
+    {
+        for( int i = 0; i < static_cast< int >( state.crates.size() ); ++i )
+        {
+            const auto& c = state.crates[ i ];
+            if( !c.fromBsp ) continue;
+            if( !entityTool.showEmptyCrates && c.contents.empty() ) continue;
+            testMarker( EntitySelectionKind::Crate, i, c.center[ 0 ], c.center[ 1 ], c.center[ 2 ] );
+        }
+    }
+    if( entityTool.filterTab == 0 || entityTool.filterTab == 3 )
+    {
+        for( int i = 0; i < static_cast< int >( state.corpses.size() ); ++i )
+        {
+            const auto& corpse = state.corpses[ i ];
+            if( corpse.deleted ) continue;
+            testMarker( EntitySelectionKind::Corpse, i, corpse.origin[ 0 ], corpse.origin[ 1 ], corpse.origin[ 2 ] + 12.0f );
+        }
+    }
+
+    if( bestKind != EntitySelectionKind::None )
+    {
+        entityTool.selKind  = bestKind;
+        entityTool.selIndex = bestIdx;
+        return;
+    }
+
+    // If Place mode is enabled, place new pickup or corpse at clicked surface
+    if( entityTool.placeMode && hit.valid )
+    {
+        const float camYaw = std::atan2( -inv[ 9 ], -inv[ 8 ] ) * ( 180.0f / 3.14159265358979323846f );
+        auto        before = state;
+        if( !entityTool.placeCorpse )
+        {
+            PickupEntry p;
+            p.skill     = kSkillOptions[ entityTool.placeSkill ];
+            p.classname = GetPickupCatalog()[ entityTool.placePickupCatalog ].classname;
+            p.origin    = { hit.point.data[ 0 ], hit.point.data[ 1 ], hit.point.data[ 2 ] + 8.0f };
+            p.yaw       = camYaw;
+            state.pickups.push_back( std::move( p ) );
+            entityTool.selKind  = EntitySelectionKind::Pickup;
+            entityTool.selIndex = static_cast< int >( state.pickups.size() ) - 1;
+            CommitEntities( std::move( before ), "placed pickup" );
+        }
+        else
+        {
+            CorpseEntry c;
+            c.isBsp      = false;
+            c.classname  = GetCorpseCatalog()[ entityTool.placeCorpseCatalog ].classname;
+            c.origin     = { hit.point.data[ 0 ], hit.point.data[ 1 ], hit.point.data[ 2 ] + 2.0f };
+            c.origOrigin = c.origin;
+            c.yaw        = camYaw;
+            c.origYaw    = camYaw;
+            state.corpses.push_back( std::move( c ) );
+            entityTool.selKind  = EntitySelectionKind::Corpse;
+            entityTool.selIndex = static_cast< int >( state.corpses.size() ) - 1;
+            CommitEntities( std::move( before ), "placed corpse" );
+        }
     }
 }

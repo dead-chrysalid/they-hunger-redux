@@ -123,6 +123,7 @@ set(Sources
     "Source/SceneMeta.cpp"
     "Source/LiveEditor.cpp"
     "Source/LiveEditorPersistence.cpp"
+    "Source/MapEntityEditor.cpp"
 )
 
 

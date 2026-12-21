@@ -10,6 +10,7 @@
 #include "JsonParser.h"
 #include "LiveEditorLogic.h"
 #include "LiveEditorPersistence.h"
+#include "MapEntityEditor.h"
 
 #include <array>
 #include <deque>
@@ -72,6 +73,7 @@ private:
         Textures,
         Surface,
         Trees,
+        Entities,
     };
 
     struct EditableLight
@@ -129,6 +131,7 @@ private:
         bool help{};
         bool trees{};
         bool sky{};
+        bool entities{};
     };
     std::shared_ptr< SkyRuntime > skyRuntime;
     std::string                   skyStatus;
@@ -181,6 +184,47 @@ private:
     void     DrawTreeGlyphs( const RgDrawFrameInfo& drawInfo, const Scene& scene );
     float    TreeRandom();
     void     RollNextTree();
+
+    // Map Entities tab (HungerRedux/pickups/<map>.txt + BSP crates & corpses)
+    enum class EntitySelectionKind
+    {
+        None,
+        Pickup,
+        Crate,
+        Corpse,
+    };
+    struct EntityTool
+    {
+        MapEntityDocument              doc;
+        EntitySelectionKind            selKind{ EntitySelectionKind::None };
+        int                            selIndex{ -1 };
+        int                            filterTab{ 0 }; // 0 All, 1 Pickups, 2 Crates, 3 Corpses
+        char                           search[ 64 ]{};
+        bool                           placeMode{ false };
+        bool                           placeCorpse{ false };
+        int                            placePickupCatalog{ 11 }; // default ammo_9mm
+        int                            placeCorpseCatalog{ 0 };
+        int                            placeSkill{ 0 }; // 0 all, 1 easy, 2 normal
+        int                            addCorpseLootCatalog{ 11 };
+        int                            addCorpseLootSkill{ 0 };
+        float                          markerMaxDist{ 2500.0f };
+        bool                           showEmptyCrates{ true };
+        bool                           gizmoDragging{ false };
+        bool                           fieldDragging{ false };
+        MapEntityState                 dragStart;
+        std::vector< MapEntityState >  undo;
+        std::vector< MapEntityState >  redo;
+    };
+    EntityTool entityTool;
+    void       LoadMapEntityTool();
+    void       CommitEntities( MapEntityState before, const char* reason );
+    void       UndoEntities( bool redo );
+    void       DeleteSelectedEntity();
+    void       DuplicateSelectedEntity();
+    void       DrawEntityPanel( const RgDrawFrameInfo& drawInfo, Scene& scene );
+    void       DrawEntityGizmo( const RgDrawFrameInfo& drawInfo );
+    void       DrawEntityGlyphs( const RgDrawFrameInfo& drawInfo );
+    void       EntityClick( const RgDrawFrameInfo& drawInfo, Scene& scene, bool move );
     void DrawDevMode( const RgDrawFrameInfo& drawInfo,
                       Scene& scene,
                       SceneImportExport& sceneImportExport,
