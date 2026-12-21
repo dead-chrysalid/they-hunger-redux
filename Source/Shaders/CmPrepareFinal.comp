@@ -178,6 +178,34 @@ vec3 finalizeColor( const vec3 hdr, const vec3 screenEmis, const ivec2 regularPi
 }
 
 
+vec3 extractBloom( const vec3 hdrExposed, const float threshold )
+{
+    if( any( isnan( hdrExposed ) ) || any( isinf( hdrExposed ) ) )
+    {
+        return vec3( 0.0 );
+    }
+
+    const vec3  c   = max( hdrExposed, vec3( 0.0 ) );
+    const float lum = getLuminance( c );
+    if( lum <= 1e-5 )
+    {
+        return vec3( 0.0 );
+    }
+
+    const float weight  = threshold > 0.0 ? smoothstep( 0.0, threshold, lum ) : 1.0;
+    const float contrib = lum * weight;
+    if( contrib <= 0.0 )
+    {
+        return vec3( 0.0 );
+    }
+
+    // Soft-compress per category before scaling by (categoryIntensity / refIntensity)
+    // so each category's intensity slider stays linear even on extreme HDR hotspots.
+    const float compressed = contrib / ( 1.0 + contrib );
+    return c * ( compressed / lum );
+}
+
+
 vec3 getBloomInput( const vec3  hdrScene,
                     const vec3  volumetricRgb,
                     const float volumetricA,
@@ -197,34 +225,23 @@ vec3 getBloomInput( const vec3  hdrScene,
 
     if( isSky )
     {
-        vec3 bloom = bloomHdr * exposure;
-        if( any( isnan( bloom ) ) || any( isinf( bloom ) ) )
-        {
-            return vec3( 0.0 );
-        }
-        bloom *= smoothstep( 0.0, globalUniform.bloomSunThreshold, getLuminance( bloom ) );
-        return bloom * ( globalUniform.bloomSunIntensity / refIntensity );
+        const vec3 sunBloom = extractBloom( bloomHdr * exposure, globalUniform.bloomSunThreshold );
+        return sunBloom * ( globalUniform.bloomSunIntensity / refIntensity );
     }
 
     vec3 totalBloom = vec3( 0.0 );
     if( globalUniform.bloomIntensity > 0.0 )
     {
-        vec3 worldBloom = bloomHdr * exposure;
-        if( !any( isnan( worldBloom ) ) && !any( isinf( worldBloom ) ) )
-        {
-            worldBloom *= smoothstep( 0.0, globalUniform.bloomThreshold, getLuminance( worldBloom ) );
-            totalBloom += worldBloom * ( globalUniform.bloomIntensity / refIntensity );
-        }
+        const vec3 worldBloom = extractBloom( bloomHdr * exposure, globalUniform.bloomThreshold );
+        totalBloom += worldBloom * ( globalUniform.bloomIntensity / refIntensity );
     }
     if( globalUniform.bloomLampIntensity > 0.0 )
     {
         const float evBloom   = getCurrentEV100() + globalUniform.bloomEmissionMultiplier;
-        vec3        lampBloom = ( screenEmis * ev100ToLuminance( evBloom ) ) * exposure;
-        if( !any( isnan( lampBloom ) ) && !any( isinf( lampBloom ) ) )
-        {
-            lampBloom *= smoothstep( 0.0, globalUniform.bloomLampThreshold, getLuminance( lampBloom ) );
-            totalBloom += lampBloom * ( globalUniform.bloomLampIntensity / refIntensity );
-        }
+        const vec3  lampBloom =
+            extractBloom( ( screenEmis * ev100ToLuminance( evBloom ) ) * exposure,
+                          globalUniform.bloomLampThreshold );
+        totalBloom += lampBloom * ( globalUniform.bloomLampIntensity / refIntensity );
     }
     return totalBloom;
 }

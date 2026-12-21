@@ -95,13 +95,16 @@ vec3 downsample13tap(sampler2D srcSampler, const vec2 centerUV)
             0.25 * (taps[6] + taps[7] + taps[11] + taps[12]), 
         };
 
-        // weight by partial Karis average to reduce fireflies
-        return 
-            0.5   * getKarisWeight(box[0]) * box[0] + 
-            0.125 * getKarisWeight(box[1]) * box[1] + 
-            0.125 * getKarisWeight(box[2]) * box[2] + 
-            0.125 * getKarisWeight(box[3]) * box[3] + 
-            0.125 * getKarisWeight(box[4]) * box[4];
+        // Normalized partial Karis average to suppress single-pixel fireflies
+        // without distorting per-category intensity ratios.
+        const float w0   = 0.5   * getKarisWeight(box[0]);
+        const float w1   = 0.125 * getKarisWeight(box[1]);
+        const float w2   = 0.125 * getKarisWeight(box[2]);
+        const float w3   = 0.125 * getKarisWeight(box[3]);
+        const float w4   = 0.125 * getKarisWeight(box[4]);
+        const float wSum = max(w0 + w1 + w2 + w3 + w4, 1e-5);
+
+        return (w0 * box[0] + w1 * box[1] + w2 * box[2] + w3 * box[3] + w4 * box[4]) / wSum;
     }
     else
     {

@@ -69,13 +69,25 @@ void main()
     const float refIntensity =
         max( max( globalUniform.bloomIntensity, globalUniform.bloomSunIntensity ),
              globalUniform.bloomLampIntensity );
+    vec3 bloomSample = textureLod( framebufBloom_Result_Sampler, uv, 0 ).rgb;
+    // Softly cap the summed mip-chain energy so large bright patches keep a lush
+    // soft glow without stacking all 8 mips into an overcooked whiteout.
+    const float bloomLum = getLuminance( bloomSample );
+    const float bloomCap = 1.8;
+    bloomSample *= bloomCap / ( bloomCap + bloomLum );
+
     vec3 bloom =
-        refIntensity * textureLod( framebufBloom_Result_Sampler, uv, 0 ).rgb *
+        refIntensity * bloomSample *
         vec3( globalUniform.lookBloomTintR, globalUniform.lookBloomTintG, globalUniform.lookBloomTintB );
 
     bloom += globalUniform.lensDirtIntensity * sampleDirtTexture( uv ) *
              textureLod( framebufBloom_Mip8_Sampler, uv, 0 ).rgb;
 
-    vec3 c = effect_loadFromSource( pix ) + bloom;
+    vec3 base = effect_loadFromSource( pix );
+    vec3 b    = max( bloom, vec3( 0.0 ) );
+    // Soft-shoulder post-tonemap bloom composite: exact identity when bloom == 0 and
+    // linear over dark backgrounds, while rolling off smoothly into display white instead
+    // of hard-clipping bright surfaces into a flat white disc.
+    vec3 c    = base + max( vec3( 1.0 ) - base, vec3( 0.0 ) ) * ( vec3( 1.0 ) - exp( -b ) );
     effect_storeToTarget( c, pix );
 }
