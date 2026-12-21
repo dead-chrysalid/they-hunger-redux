@@ -27,7 +27,8 @@ param(
     [string]$Name = '',
     [string]$From = '',
     [string[]]$Components = @('rtgl1', 'engine'),
-    [switch]$IncludeDirty
+    [switch]$IncludeDirty,
+    [switch]$Rebuild
 )
 
 $ErrorActionPreference = 'Stop'
@@ -35,6 +36,26 @@ $RepoRoot   = Split-Path -Parent $PSScriptRoot
 $WorkRoot   = Join-Path $RepoRoot 'work'
 $StateFile  = Join-Path $WorkRoot 'active-feature.json'
 $MSBuildExe = 'C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\MSBuild\Current\Bin\MSBuild.exe'
+$VcVarsBat  = 'C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat'
+
+# PowerShell -File passes "-Components a,b,c" as a single string; split and validate strictly.
+$ValidComponents = @('rtgl1', 'engine', 'mainui', 'sdk')
+$Components = @($Components | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim().ToLowerInvariant() } | Where-Object { $_ -ne '' } | Select-Object -Unique)
+foreach ($c in $Components) {
+    if ($ValidComponents -notcontains $c) {
+        throw "Unknown component '$c'. Valid components: $($ValidComponents -join ', ')"
+    }
+}
+
+function Invoke-MsBuild([string]$ProjectPath, [string[]]$ExtraArgs = @(), [switch]$UseMP) {
+    $argStr = ($ExtraArgs -join ' ')
+    $mpPrefix = if ($UseMP) { 'set CL=/MP && ' } else { '' }
+    $cmd = "call `"$VcVarsBat`" >nul && ${mpPrefix}msbuild `"$ProjectPath`" /p:Configuration=Release /p:Platform=x64 /nr:false /nologo /v:m $argStr"
+    & cmd /c $cmd
+    if ($LASTEXITCODE -ne 0) {
+        throw "MSBuild failed for $ProjectPath (exit $LASTEXITCODE)"
+    }
+}
 
 function Read-ActiveState {
     if (-not (Test-Path -LiteralPath $StateFile)) {
@@ -83,14 +104,32 @@ function Resolve-JunctionTarget([string]$path) {
     return $path
 }
 
+function Test-NewerDirtyHeaders([string]$absPath, [string]$outputDll) {
+    if (-not (Test-Path -LiteralPath $outputDll)) { return $false }
+    $dllTime = (Get-Item -LiteralPath $outputDll).LastWriteTime
+    $lines = @(git -C $absPath status --porcelain --ignore-submodules=all 2>$null | Where-Object { $_ -ne '' })
+    foreach ($line in $lines) {
+        $rel = $line.Substring(3).Trim('"')
+        if ($rel -match '\.(h|hpp|inl)$') {
+            $full = Join-Path $absPath $rel
+            if ((Test-Path -LiteralPath $full) -and ((Get-Item -LiteralPath $full).LastWriteTime -gt $dllTime)) {
+                return $true
+            }
+        }
+    }
+    return $false
+}
+
 function Invoke-Status {
     $st = Read-ActiveState
     Write-Host "Active feature : $($st.name)"
     Write-Host "Runtime        : $($st.runtime) (base: $($st.base))"
     Write-Host "Components:"
+    $activePaths = @{}
     foreach ($prop in $st.components.PSObject.Properties) {
         $c    = $prop.Name
         $info = $prop.Value
+        $activePaths[$info.worktree.ToLowerInvariant()] = $true
         $ws   = Get-WorktreeStatus $info.worktree
         if (-not $ws.exists) {
             Write-Host ("  {0,-8} {1,-24} [MISSING]" -f $c, $info.worktree)
@@ -98,6 +137,21 @@ function Invoke-Status {
             $flag = if ($ws.dirty -gt 0) { "DIRTY ($($ws.dirty) files)" } else { "clean" }
             Write-Host ("  {0,-8} {1,-24} branch={2,-18} @{3}  [{4}]" -f $c, $info.worktree, $ws.branch, $ws.rev, $flag)
         }
+    }
+    # Warn if any non-active component worktree has uncommitted changes
+    $otherDirty = @()
+    Get-ChildItem -LiteralPath $WorkRoot -Directory | Where-Object { $_.Name -match '-(rtgl1|engine|mainui|sdk)$' } | ForEach-Object {
+        $rel = "work/$($_.Name)"
+        if (-not $activePaths.ContainsKey($rel.ToLowerInvariant())) {
+            $ws = Get-WorktreeStatus $rel
+            if ($ws.exists -and $ws.dirty -gt 0) {
+                $otherDirty += "$rel ($($ws.dirty) dirty files, branch=$($ws.branch))"
+            }
+        }
+    }
+    if ($otherDirty.Count -gt 0) {
+        Write-Host "WARNING: Other worktrees outside active feature have uncommitted changes:" -ForegroundColor Yellow
+        foreach ($d in $otherDirty) { Write-Host "  ! $d" -ForegroundColor Yellow }
     }
 }
 
@@ -248,8 +302,15 @@ function Invoke-Build {
         throw "Active feature is '$($st.name)', not '$Name'. Run 'Feature.ps1 use -Name $Name' first."
     }
 
+    if ($Components.Count -eq 0) {
+        throw "No components specified to build. Pass -Components rtgl1,engine,mainui,sdk"
+    }
+
     $rtglPath   = Join-Path $RepoRoot $st.components.rtgl1.worktree
     $enginePath = Join-Path $RepoRoot $st.components.engine.worktree
+    $sdkPath    = if ($st.components.sdk) { Join-Path $RepoRoot $st.components.sdk.worktree } else { '' }
+    $builtAny   = $false
+    $buildStart = (Get-Date).AddSeconds(-2)
 
     if ($Components -contains 'rtgl1') {
         $buildDir = Join-Path $rtglPath 'Build\x64-Release'
@@ -270,25 +331,100 @@ function Invoke-Build {
                 '-DRG_WITH_EXPORTS=ON'
             if ($LASTEXITCODE -ne 0) { throw 'RTGL1 CMake configure failed' }
         }
-        Write-Host "Building RayTracedGL1 + Shaders..."
-        & cmake --build $buildDir --config Release --target RayTracedGL1
-        if ($LASTEXITCODE -ne 0) { throw 'RTGL1 build failed' }
+        Write-Host "Building RTGL1 Shaders..."
+        Invoke-MsBuild (Join-Path $buildDir 'Shaders.vcxproj') @('/p:BuildProjectReferences=false')
+        $rtglOut   = Join-Path $buildDir 'Release\RayTracedGL1.dll'
+        $rtglExtra = @('/p:BuildProjectReferences=false')
+        if ($Rebuild -or (Test-NewerDirtyHeaders $rtglPath $rtglOut)) {
+            Write-Host "Building RayTracedGL1.dll (clean rebuild: headers modified)..."
+            $rtglExtra += '/t:Rebuild'
+        } else {
+            Write-Host "Building RayTracedGL1.dll..."
+        }
+        Invoke-MsBuild (Join-Path $buildDir 'RayTracedGL1.vcxproj') $rtglExtra -UseMP
         Copy-Item (Join-Path $buildDir 'Release\RayTracedGL1.dll'), (Join-Path $buildDir 'Release\RayTracedGL1.lib') $buildDir -Force
+        $builtAny = $true
     }
 
     if ($Components -contains 'engine') {
-        Write-Host "Building ref_gl..."
-        & $MSBuildExe (Join-Path $enginePath 'ref\gl\ref_gl.vcxproj') /p:Configuration=Release /p:Platform=x64 "/p:RTGL1_SDK_PATH=$rtglPath" /m /nologo /v:m
-        if ($LASTEXITCODE -ne 0) { throw 'ref_gl build failed' }
+        $engOut   = Join-Path $enginePath 'ref\gl\x64\Release\ref_gl.dll'
+        $engExtra = @("`"/p:RTGL1_SDK_PATH=$rtglPath`"")
+        if ($Rebuild -or (Test-NewerDirtyHeaders $enginePath $engOut) -or (Test-NewerDirtyHeaders $rtglPath $engOut)) {
+            Write-Host "Building ref_gl.dll (clean rebuild: headers modified)..."
+            $engExtra += '/t:Rebuild'
+        } else {
+            Write-Host "Building ref_gl.dll..."
+        }
+        Invoke-MsBuild (Join-Path $enginePath 'ref\gl\ref_gl.vcxproj') $engExtra
+        $builtAny = $true
     }
 
     if ($Components -contains 'mainui') {
-        Write-Host "Building menu.dll..."
-        & $MSBuildExe (Join-Path $enginePath '3rdparty\mainui\menu.vcxproj') /p:Configuration=Release /p:Platform=x64 /m /nologo /v:m
-        if ($LASTEXITCODE -ne 0) { throw 'menu.dll build failed' }
+        $mainuiPath = Join-Path $RepoRoot $st.components.mainui.worktree
+        $uiOut   = Join-Path $enginePath '3rdparty\mainui\x64\Release\menu.dll'
+        $uiExtra = @()
+        if ($Rebuild -or (Test-NewerDirtyHeaders $mainuiPath $uiOut)) {
+            Write-Host "Building menu.dll (clean rebuild: headers modified)..."
+            $uiExtra += '/t:Rebuild'
+        } else {
+            Write-Host "Building menu.dll..."
+        }
+        Invoke-MsBuild (Join-Path $enginePath '3rdparty\mainui\menu.vcxproj') $uiExtra
+        $builtAny = $true
+    }
+
+    if ($Components -contains 'sdk') {
+        if (-not $sdkPath) { throw "No sdk worktree configured in active-feature.json" }
+        $sdkBuild = Join-Path $sdkPath 'build'
+        if (-not (Test-Path -LiteralPath (Join-Path $sdkBuild 'CMakeCache.txt'))) {
+            Write-Host "Configuring SDK in $sdkBuild..."
+            & cmake -S $sdkPath -B $sdkBuild -G 'Visual Studio 17 2022' -A x64
+            if ($LASTEXITCODE -ne 0) { throw 'SDK CMake configure failed' }
+        }
+        $clOut = Join-Path $sdkBuild 'cl_dll\Release\client_amd64.dll'
+        $svOut = Join-Path $sdkBuild 'dlls\Release\einar_amd64.dll'
+        $clExtra = @('/p:BuildProjectReferences=false')
+        $svExtra = @('/p:BuildProjectReferences=false')
+        if ($Rebuild -or (Test-NewerDirtyHeaders $sdkPath $clOut)) {
+            Write-Host "Building client_amd64.dll (clean rebuild: headers modified)..."
+            $clExtra += '/t:Rebuild'
+        } else {
+            Write-Host "Building client_amd64.dll..."
+        }
+        Invoke-MsBuild (Join-Path $sdkBuild 'cl_dll\client.vcxproj') $clExtra
+        if ($Rebuild -or (Test-NewerDirtyHeaders $sdkPath $svOut)) {
+            Write-Host "Building einar_amd64.dll (clean rebuild: headers modified)..."
+            $svExtra += '/t:Rebuild'
+        } else {
+            Write-Host "Building einar_amd64.dll..."
+        }
+        Invoke-MsBuild (Join-Path $sdkBuild 'dlls\server.vcxproj') $svExtra
+        $builtAny = $true
+    }
+
+    if (-not $builtAny) {
+        throw "No components were built."
     }
 
     Invoke-Deploy
+
+    # Verify every requested component actually produced a fresh deployed binary
+    $rtAbs = Join-Path $RepoRoot $st.runtime
+    $expected = @{
+        rtgl1  = @((Join-Path $rtAbs 'rt_bin\RayTracedGL1.dll'))
+        engine = @((Join-Path $rtAbs 'rt_bin\ref_gl.dll'))
+        mainui = @((Join-Path $rtAbs 'rt_bin\menu.dll'))
+        sdk    = @((Join-Path $rtAbs 'HungerRedux\cl_dlls\client_amd64.dll'), (Join-Path $rtAbs 'HungerRedux\dlls\einar_amd64.dll'))
+    }
+    foreach ($c in $Components) {
+        foreach ($bin in $expected[$c]) {
+            if (-not (Test-Path -LiteralPath $bin)) { throw "Expected deployed binary missing after build: $bin" }
+            $ts = (Get-Item -LiteralPath $bin).LastWriteTime
+            if ($ts -lt $buildStart) {
+                Write-Host "WARNING: $bin timestamp ($ts) is older than build start ($buildStart) -- no changes or skipped link." -ForegroundColor Yellow
+            }
+        }
+    }
 }
 
 function Invoke-Deploy {
@@ -303,21 +439,52 @@ function Invoke-Deploy {
 
     $rtglPath   = Join-Path $RepoRoot $st.components.rtgl1.worktree
     $enginePath = Join-Path $RepoRoot $st.components.engine.worktree
+    $sdkPath    = if ($st.components.sdk) { Join-Path $RepoRoot $st.components.sdk.worktree } else { '' }
+    $deployed   = @()
 
     $rtglDll = Join-Path $rtglPath 'Build\x64-Release\Release\RayTracedGL1.dll'
-    if (Test-Path -LiteralPath $rtglDll) { Copy-Item $rtglDll $rtBin -Force }
+    if (Test-Path -LiteralPath $rtglDll) {
+        Copy-Item $rtglDll $rtBin -Force
+        $deployed += (Join-Path $rtBin 'RayTracedGL1.dll')
+    }
 
     $shdDir = Join-Path $rtglPath 'Build\x64-Release\shaders'
     if (Test-Path -LiteralPath $shdDir) { Copy-Item (Join-Path $shdDir '*.spv') $rtShd -Force }
 
     foreach ($cand in @((Join-Path $enginePath 'ref\gl\x64\Release\ref_gl.dll'), (Join-Path $enginePath 'x64\Release\ref_gl.dll'))) {
-        if (Test-Path -LiteralPath $cand) { Copy-Item $cand $rtBin -Force; break }
+        if (Test-Path -LiteralPath $cand) {
+            Copy-Item $cand $rtBin -Force
+            $deployed += (Join-Path $rtBin 'ref_gl.dll')
+            break
+        }
     }
-    foreach ($cand in @((Join-Path $enginePath 'x64\Release\menu.dll'), (Join-Path $enginePath '3rdparty\mainui\x64\Release\menu.dll'))) {
-        if (Test-Path -LiteralPath $cand) { Copy-Item $cand $rtBin -Force; break }
+    foreach ($cand in @((Join-Path $enginePath '3rdparty\mainui\x64\Release\menu.dll'), (Join-Path $enginePath 'x64\Release\menu.dll'))) {
+        if (Test-Path -LiteralPath $cand) {
+            Copy-Item $cand $rtBin -Force
+            $deployed += (Join-Path $rtBin 'menu.dll')
+            break
+        }
+    }
+    if ($sdkPath) {
+        $clDll = Join-Path $sdkPath 'build\cl_dll\Release\client_amd64.dll'
+        $svDll = Join-Path $sdkPath 'build\dlls\Release\einar_amd64.dll'
+        if (Test-Path -LiteralPath $clDll) {
+            $dst = Join-Path $rtAbs 'HungerRedux\cl_dlls\client_amd64.dll'
+            Copy-Item $clDll $dst -Force
+            $deployed += $dst
+        }
+        if (Test-Path -LiteralPath $svDll) {
+            $dst = Join-Path $rtAbs 'HungerRedux\dlls\einar_amd64.dll'
+            Copy-Item $svDll $dst -Force
+            $deployed += $dst
+        }
     }
 
-    Write-Host "Deployed binaries and shaders to $($st.runtime)."
+    Write-Host "Deployed binaries and shaders to $($st.runtime):"
+    foreach ($f in $deployed) {
+        $item = Get-Item -LiteralPath $f
+        Write-Host ("  {0,-20} {1}  ({2:N0} bytes)" -f $item.Name, $item.LastWriteTime.ToString('yyyy-MM-dd HH:mm:ss'), $item.Length)
+    }
 }
 
 switch ($Action) {
