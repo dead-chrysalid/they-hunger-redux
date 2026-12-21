@@ -549,6 +549,13 @@ void RTGL1::VulkanDevice::FillUniform( RTGL1::ShGlobalUniform* gu,
                 f[ 8 ]  = std::clamp( p->fogPatchiness, 0.0f, 1.0f );
                 f[ 9 ]  = std::max( p->fogPatchSize, 4.0f );
                 f[ 10 ] = p->fogDrift;
+                const bool  ownIn = p->fogIndoorAmbient[ 0 ] >= 0.0f;
+                const auto& ia    = ownIn ? p->fogIndoorAmbient : p->fogAmbient;
+                const float ig    = std::max( p->fogIndoorGlow, 0.0f );
+                f[ 12 ]           = std::max( ia[ 0 ], 0.0f ) * ig;
+                f[ 13 ]           = std::max( ia[ 1 ], 0.0f ) * ig;
+                f[ 14 ]           = std::max( ia[ 2 ], 0.0f ) * ig;
+                f[ 15 ]           = 1.0f;
                 r[ 0 ]  = std::clamp( p->rainWetness, 0.0f, 1.0f ) * std::min( weather.rain * 2.0f, 1.0f );
                 r[ 1 ]  = float( std::clamp( int( p->rainKind + 0.5f ), 0, 2 ) ); // the kind of rain
                 r[ 2 ]  = std::max( p->rainRipples, 0.0f );
@@ -690,6 +697,11 @@ void RTGL1::VulkanDevice::FillUniform( RTGL1::ShGlobalUniform* gu,
         gu->skyFxGlow               = std::max( params.skyGlow, 0.0f );
         gu->bloomEmissionMultiplier = std::max( params.bloomEmissionMultiplier, 0.0f );
         gu->lensDirtIntensity       = std::max( params.lensDirtIntensity, 0.0f );
+        gu->bloomSunIntensity       = std::max( params.bloomSunIntensity, 0.0f );
+        gu->bloomSunThreshold       = std::max( params.bloomSunThreshold, 0.0f );
+        gu->bloomVolumetricMult     = std::max( params.bloomVolumetricMult, 0.0f );
+        gu->bloomLampIntensity      = std::max( params.bloomLampIntensity, 0.0f );
+        gu->bloomLampThreshold      = std::max( params.bloomLampThreshold, 0.0f );
     }
 
     {
@@ -1151,7 +1163,10 @@ void RTGL1::VulkanDevice::Render( VkCommandBuffer cmd, const RgDrawFrameInfo& dr
 
     benchmark->WriteMark( cmd, frameIndex, Benchmark::MARK_LIGHTING_END );
 
-    bool enableBloom = AccessParams< RgDrawFrameBloomParams >( drawInfo ).bloomIntensity > 0.0f;
+    const auto& bloomParams = AccessParams< RgDrawFrameBloomParams >( drawInfo );
+    bool        enableBloom = bloomParams.bloomIntensity > 0.0f ||
+                       bloomParams.bloomSunIntensity > 0.0f ||
+                       bloomParams.bloomLampIntensity > 0.0f;
     if( enableBloom )
     {
         bloom->Prepare( cmd, frameIndex, *uniform, *tonemapping );

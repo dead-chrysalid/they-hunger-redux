@@ -479,8 +479,16 @@ struct ShGlobalUniform
     float rainCoarseOriginY;
     float rainCoarseCell;
     uint32_t rainCoarseValid;
+    float bloomSunIntensity;
+    float bloomSunThreshold;
+    float bloomVolumetricMult;
+    float bloomLampIntensity;
+    float bloomLampThreshold;
+    float _bloomLampPad0;
+    float _bloomLampPad1;
+    float _bloomLampPad2;
     uint32_t rainCeilingCoarse[512];
-    float weatherFog[12];
+    float weatherFog[16];
     float weatherRain[4];
     int32_t instanceGeomInfoOffset[48];
     int32_t instanceGeomInfoOffsetPrev[48];

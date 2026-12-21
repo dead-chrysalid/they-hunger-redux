@@ -853,13 +853,24 @@ GLOBAL_UNIFORM_STRUCT = [
     (TYPE_FLOAT32,    1,      "rainCoarseOriginY",                 1),
     (TYPE_FLOAT32,    1,      "rainCoarseCell",                    1),
     (TYPE_UINT32,     1,      "rainCoarseValid",                   1),
+
+    (TYPE_FLOAT32,    1,      "bloomSunIntensity",                 1),
+    (TYPE_FLOAT32,    1,      "bloomSunThreshold",                 1),
+    (TYPE_FLOAT32,    1,      "bloomVolumetricMult",               1),
+    (TYPE_FLOAT32,    1,      "bloomLampIntensity",                1),
+
+    (TYPE_FLOAT32,    1,      "bloomLampThreshold",                1),
+    (TYPE_FLOAT32,    1,      "_bloomLampPad0",                    1),
+    (TYPE_FLOAT32,    1,      "_bloomLampPad1",                    1),
+    (TYPE_FLOAT32,    1,      "_bloomLampPad2",                    1),
     (TYPE_UINT32,     4,      "rainCeilingCoarse",                 128),
     # weather (rt/data/weather.json):
     #  fog 0: ground fog amount, its height, indoor density, sky light on outdoor fog
     #  fog 1: the sky's color (lighting outdoor fog), rain haze
     #  fog 2: patch contrast, patch size (units), drift (units/s), camera under the open sky
+    #  fog 3: indoor ambient glow rgb, w=1 when weather preset is active
     #  rain 0: wetness, splashes, ripples, rain
-    (TYPE_FLOAT32,    4,      "weatherFog",                        3),
+    (TYPE_FLOAT32,    4,      "weatherFog",                        4),
     (TYPE_FLOAT32,    4,      "weatherRain",                       1),
 
     # for std140

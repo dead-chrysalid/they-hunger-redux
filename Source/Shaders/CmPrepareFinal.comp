@@ -178,21 +178,55 @@ vec3 finalizeColor( const vec3 hdr, const vec3 screenEmis, const ivec2 regularPi
 }
 
 
-vec3 getBloomInput( const vec3 hdr, const vec3 screenEmis )
+vec3 getBloomInput( const vec3  hdrScene,
+                    const vec3  volumetricRgb,
+                    const float volumetricA,
+                    const vec3  screenEmis,
+                    const bool  isSky )
 {
-    float evBloom = getCurrentEV100() + globalUniform.bloomEmissionMultiplier;
-
-    vec3 bloom = ( hdr + screenEmis * ev100ToLuminance( evBloom ) ) *
-                 ev100ToLuminousExposure( getCurrentEV100() );
-
-    if( any( isnan( bloom ) ) || any( isinf( bloom ) ) )
+    const float refIntensity =
+        max( max( globalUniform.bloomIntensity, globalUniform.bloomSunIntensity ),
+             globalUniform.bloomLampIntensity );
+    if( refIntensity <= 0.0 )
     {
-        bloom = vec3( 0 );
+        return vec3( 0.0 );
     }
 
-    return bloom * smoothstep( 0,
-                               globalUniform.bloomThreshold,
-                               getLuminance( bloom ) );
+    const float exposure = ev100ToLuminousExposure( getCurrentEV100() );
+    const vec3  bloomHdr = hdrScene * volumetricA + volumetricRgb * globalUniform.bloomVolumetricMult;
+
+    if( isSky )
+    {
+        vec3 bloom = bloomHdr * exposure;
+        if( any( isnan( bloom ) ) || any( isinf( bloom ) ) )
+        {
+            return vec3( 0.0 );
+        }
+        bloom *= smoothstep( 0.0, globalUniform.bloomSunThreshold, getLuminance( bloom ) );
+        return bloom * ( globalUniform.bloomSunIntensity / refIntensity );
+    }
+
+    vec3 totalBloom = vec3( 0.0 );
+    if( globalUniform.bloomIntensity > 0.0 )
+    {
+        vec3 worldBloom = bloomHdr * exposure;
+        if( !any( isnan( worldBloom ) ) && !any( isinf( worldBloom ) ) )
+        {
+            worldBloom *= smoothstep( 0.0, globalUniform.bloomThreshold, getLuminance( worldBloom ) );
+            totalBloom += worldBloom * ( globalUniform.bloomIntensity / refIntensity );
+        }
+    }
+    if( globalUniform.bloomLampIntensity > 0.0 )
+    {
+        const float evBloom   = getCurrentEV100() + globalUniform.bloomEmissionMultiplier;
+        vec3        lampBloom = ( screenEmis * ev100ToLuminance( evBloom ) ) * exposure;
+        if( !any( isnan( lampBloom ) ) && !any( isinf( lampBloom ) ) )
+        {
+            lampBloom *= smoothstep( 0.0, globalUniform.bloomLampThreshold, getLuminance( lampBloom ) );
+            totalBloom += lampBloom * ( globalUniform.bloomLampIntensity / refIntensity );
+        }
+    }
+    return totalBloom;
 }
 
 
@@ -207,26 +241,25 @@ void main()
         return;
     }
 
-    vec3       hdr        = texelFetch( framebufFinal_Sampler, pix, 0 ).rgb;
+    const vec3 hdrScene   = texelFetch( framebufFinal_Sampler, pix, 0 ).rgb;
     const vec3 screenEmis = texelFetch( framebufScreenEmission_Sampler, pix, 0 ).rgb;
+    const bool isSky      = isSkyPix( getCheckerboardPix( pix ) );
 
+    vec4 volumetric = texelFetch( framebufScattering_Sampler, pix, 0 );
+    // procedural sky: how much of the fog lies over it, by elevation
+    if( globalUniform.skyProc[ 0 ].w > 0.5 && isSky )
     {
-        vec4 volumetric = texelFetch( framebufScattering_Sampler, pix, 0 );
-        // procedural sky: how much of the fog lies over it, by elevation
-        if( globalUniform.skyProc[ 0 ].w > 0.5 && isSkyPix( getCheckerboardPix( pix ) ) )
-        {
-            const vec4  F    = globalUniform.skyProc[ 16 ];
-            const float h    = texelFetch( framebufViewDirection_Sampler, getCheckerboardPix( pix ), 0 ).z;
-            float       k    = clamp( mix( F.x, F.y, smoothstep( 0.0, max( F.z, 0.001 ), h ) ), 0.0, 1.0 );
-            // a lightning flash shows through the haze
-            k *= 1.0 - 0.7 * clamp( globalUniform.skyProc[ 18 ].w * 2.0, 0.0, 1.0 );
-            volumetric       = mix( vec4( 0.0, 0.0, 0.0, 1.0 ), volumetric, k );
-        }
-        hdr             = hdr * volumetric.a + volumetric.rgb;
+        const vec4  F    = globalUniform.skyProc[ 16 ];
+        const float h    = texelFetch( framebufViewDirection_Sampler, getCheckerboardPix( pix ), 0 ).z;
+        float       k    = clamp( mix( F.x, F.y, smoothstep( 0.0, max( F.z, 0.001 ), h ) ), 0.0, 1.0 );
+        // a lightning flash shows through the haze
+        k *= 1.0 - 0.7 * clamp( globalUniform.skyProc[ 18 ].w * 2.0, 0.0, 1.0 );
+        volumetric       = mix( vec4( 0.0, 0.0, 0.0, 1.0 ), volumetric, k );
     }
+    const vec3 hdr = hdrScene * volumetric.a + volumetric.rgb;
 
     vec3 color = finalizeColor( hdr, screenEmis, pix );
-    vec3 bloom = getBloomInput( hdr, screenEmis );
+    vec3 bloom = getBloomInput( hdrScene, volumetric.rgb, volumetric.a, screenEmis, isSky );
 
 #if SHIPPING_HACK
     color += texelFetch( framebufAcidFog_Sampler, pix, 0 ).rgb;

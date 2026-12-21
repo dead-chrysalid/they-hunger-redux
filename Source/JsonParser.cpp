@@ -540,6 +540,8 @@ JSON_TYPE( RTGL1::SkyPreset )
     , "fogGround", &T::fogGround
     , "fogGroundHeight", &T::fogGroundHeight
     , "fogIndoor", &T::fogIndoor
+    , "fogIndoorAmbient", &T::fogIndoorAmbient
+    , "fogIndoorGlow", &T::fogIndoorGlow
 JSON_TYPE_END;
 JSON_TYPE( RTGL1::MapWeather )
       "weather", &T::weather

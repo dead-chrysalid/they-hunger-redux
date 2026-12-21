@@ -66,8 +66,11 @@ void main()
     }
 
 
+    const float refIntensity =
+        max( max( globalUniform.bloomIntensity, globalUniform.bloomSunIntensity ),
+             globalUniform.bloomLampIntensity );
     vec3 bloom =
-        globalUniform.bloomIntensity * textureLod( framebufBloom_Result_Sampler, uv, 0 ).rgb *
+        refIntensity * textureLod( framebufBloom_Result_Sampler, uv, 0 ).rgb *
         vec3( globalUniform.lookBloomTintR, globalUniform.lookBloomTintG, globalUniform.lookBloomTintB );
 
     bloom += globalUniform.lensDirtIntensity * sampleDirtTexture( uv ) *

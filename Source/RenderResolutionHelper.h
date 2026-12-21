@@ -55,6 +55,9 @@ public:
         upscaleTechnique = params.upscaleTechnique;
         sharpenTechnique = params.sharpenTechnique;
         resolutionMode   = params.resolutionMode;
+        sharpenIntensity = params.sharpenIntensity >= 0.0f
+                               ? std::clamp( params.sharpenIntensity, 0.0f, 1.0f )
+                               : 0.5f;
 
         // check for correct values
         {
@@ -191,21 +194,25 @@ public:
     }
     bool  IsUpscaleEnabled() const { return IsAmdFsrEnabled() || IsNvDlssEnabled(); }
 
-    float GetAmdFsrSharpness() const { return 1.0f; } // 0.0 - max, 1.0 - min
+    float GetAmdFsrSharpness() const { return 1.0f - sharpenIntensity; } // 0.0 - max, 1.0 - min
 
     bool  IsCASInsideFSR() const
     {
         return upscaleTechnique == RG_RENDER_UPSCALE_TECHNIQUE_AMD_FSR2 &&
-               sharpenTechnique == RG_RENDER_SHARPEN_TECHNIQUE_AMD_CAS;
+               sharpenTechnique == RG_RENDER_SHARPEN_TECHNIQUE_AMD_CAS &&
+               sharpenIntensity > 0.001f;
     }
 
     // For the additional sharpening pass
     bool IsDedicatedSharpeningEnabled() const
     {
-        return IsCASInsideFSR() ? false : sharpenTechnique != RG_RENDER_SHARPEN_TECHNIQUE_NONE;
+        return IsCASInsideFSR()
+                   ? false
+                   : ( sharpenTechnique != RG_RENDER_SHARPEN_TECHNIQUE_NONE &&
+                       sharpenIntensity > 0.001f );
     }
     RgRenderSharpenTechnique GetSharpeningTechnique() const { return sharpenTechnique; }
-    float                    GetSharpeningIntensity() const { return 1.0f; }
+    float                    GetSharpeningIntensity() const { return sharpenIntensity; }
 
     VkFilter                 GetBlitFilter() const
     {
@@ -231,6 +238,7 @@ private:
     RgRenderUpscaleTechnique upscaleTechnique = RG_RENDER_UPSCALE_TECHNIQUE_LINEAR;
     RgRenderSharpenTechnique sharpenTechnique = RG_RENDER_SHARPEN_TECHNIQUE_NONE;
     RgRenderResolutionMode   resolutionMode   = RG_RENDER_RESOLUTION_MODE_CUSTOM;
+    float                    sharpenIntensity = 0.5f;
 };
 
 }

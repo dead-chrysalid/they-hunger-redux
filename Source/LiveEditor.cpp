@@ -2112,29 +2112,60 @@ void RTGL1::LiveEditor::DrawWeatherPanel( const RgDrawFrameInfo& drawInfo, Scene
     }
     if( ImGui::CollapsingHeader( "Fog", ImGuiTreeNodeFlags_DefaultOpen ) )
     {
-        F( "Density", "fogDensity", &SkyPreset::fogDensity, 0.0f, 20.0f, "%.2f", true, "How thick the air is" );
+        ImGui::TextDisabled( "Outdoors (weather)" );
+        F( "Outdoor density", "fogDensity", &SkyPreset::fogDensity, 0.0f, 20.0f, "%.2f", true,
+           "How thick the outdoor air is" );
         F( "Ground fog", "fogGround", &SkyPreset::fogGround, 0.0f, 20.0f, "%.2f", true,
-           "Extra fog lying on the open ground, in valleys and over water (times the density)" );
+           "Extra fog lying on the open ground, in valleys and over water (times outdoor density)" );
         if( shown.fogGround > 0.0f )
         {
             F( "Ground fog height", "fogGroundHeight", &SkyPreset::fogGroundHeight, 8.0f, 1024.0f, "%.0f u", true );
         }
-        F( "Indoors", "fogIndoor", &SkyPreset::fogIndoor, 0.0f, 1.0f, "%.2f", false,
-           "Fog under roofs, against the open air (1: the same everywhere)" );
+        C( "Outdoor glow", "fogAmbient", &SkyPreset::fogAmbient, "Base glow of outdoor fog" );
+        F( "Sky light", "fogSkyLight", &SkyPreset::fogSkyLight, 0.0f, 40.0f, "%.2f", true,
+           "Fog under the open sky takes the sky's color" );
+
+        ImGui::TextDisabled( "Indoors (rooms, catacombs, caves)" );
+        F( "Indoor density", "fogIndoor", &SkyPreset::fogIndoor, 0.0f, 20.0f, "%.2f", true,
+           "Independent fog / dust density under roofs (works even when outdoor density is 0)" );
+        {
+            const bool ownColor = shown.fogIndoorAmbient[ 0 ] >= 0.0f;
+            bool       own      = ownColor;
+            if( ImGui::Checkbox( "##ownindoorfog", &own ) )
+            {
+                const std::array< float, 3 > v =
+                    own ? shown.fogAmbient : std::array< float, 3 >{ -1.0f, -1.0f, -1.0f };
+                setField( "fogIndoorAmbient", { v[ 0 ], v[ 1 ], v[ 2 ] },
+                          [ & ]( SkyPreset& p ) { p.fogIndoorAmbient = v; } );
+            }
+            ImGui::SameLine();
+            if( own )
+            {
+                C( "Indoor color", "fogIndoorAmbient", &SkyPreset::fogIndoorAmbient,
+                   "Base glow color of indoor fog / dust" );
+            }
+            else
+            {
+                ImGui::TextDisabled( "Indoor color: same as outdoor glow (tick to set)" );
+            }
+        }
+        F( "Indoor glow", "fogIndoorGlow", &SkyPreset::fogIndoorGlow, 0.0f, 10.0f, "%.2f", true,
+           "Brightness multiplier on indoor fog / dust glow (0: only lit by lamps)" );
+
+        ImGui::TextDisabled( "Shape & motion" );
         F( "Banks and gaps", "fogPatchiness", &SkyPreset::fogPatchiness, 0.0f, 1.0f, "%.2f", false,
            "0: even haze .. 1: drifting banks of fog with clear air between" );
         F( "Bank size", "fogPatchSize", &SkyPreset::fogPatchSize, 10.0f, 2000.0f, "%.0f u", true );
         F( "Drift", "fogDrift", &SkyPreset::fogDrift, 0.0f, 200.0f, "%.1f u/s", true,
            "How fast the fog moves along the wind (the clouds' wind direction)" );
+
         ImGui::TextDisabled( "Light" );
-        C( "Own glow", "fogAmbient", &SkyPreset::fogAmbient, "Light the fog has everywhere, indoors too" );
-        F( "Sky light", "fogSkyLight", &SkyPreset::fogSkyLight, 0.0f, 40.0f, "%.2f", true,
-           "Fog under the open sky takes the sky's color" );
-        F( "Lamps and sun", "fogLight", &SkyPreset::fogLight, 0.0f, 50.0f, "%.2f", true,
-           "How much lights shine in the fog" );
+        F( "Lamps", "fogLight", &SkyPreset::fogLight, 0.0f, 50.0f, "%.2f", true,
+           "How much lamps and other lights shine in the fog" );
         F( "Halos", "fogGlow", &SkyPreset::fogGlow, 0.0f, 0.95f, "%.2f", false,
            "0: lights scatter evenly .. 1: bright halos looking toward them" );
-        F( "Sun shafts", "fogSunShafts", &SkyPreset::fogSunShafts, 0.0f, 8.0f, "%.2f" );
+        F( "Sun / moon", "fogSunShafts", &SkyPreset::fogSunShafts, 0.0f, 8.0f, "%.2f", false,
+           "How much the sun or moon shines in the fog (volumetric shafts)" );
         F( "Reach", "fogReach", &SkyPreset::fogReach, 300.0f, 8000.0f, "%.0f u", true,
            "How far the fog is simulated: farther is coarser" );
         if( shown.skyMode != "skybox" )

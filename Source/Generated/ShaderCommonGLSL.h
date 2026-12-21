@@ -474,8 +474,16 @@ struct ShGlobalUniform
     float rainCoarseOriginY;
     float rainCoarseCell;
     uint rainCoarseValid;
+    float bloomSunIntensity;
+    float bloomSunThreshold;
+    float bloomVolumetricMult;
+    float bloomLampIntensity;
+    float bloomLampThreshold;
+    float _bloomLampPad0;
+    float _bloomLampPad1;
+    float _bloomLampPad2;
     uvec4 rainCeilingCoarse[128];
-    vec4 weatherFog[3];
+    vec4 weatherFog[4];
     vec4 weatherRain;
     ivec4 instanceGeomInfoOffset[12];
     ivec4 instanceGeomInfoOffsetPrev[12];

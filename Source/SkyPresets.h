@@ -113,7 +113,9 @@ struct SkyPreset
     float                  fogDrift        = 5.0f;  // units / second along the wind (cloud wind direction)
     float                  fogGround       = 0.0f;  // extra fog hugging the open ground (x density)
     float                  fogGroundHeight = 96.0f; // units: how high it reaches
-    float                  fogIndoor       = 1.0f;  // density under roofs (x density)
+    float                  fogIndoor       = 1.0f;  // independent fog density under roofs
+    std::array< float, 3 > fogIndoorAmbient = { -1.0f, -1.0f, -1.0f }; // < 0: inherit fogAmbient
+    float                  fogIndoorGlow   = 1.0f;  // multiplier on indoor ambient glow
 };
 
 // the numeric values a map can adjust for itself (by name, as in the JSON)
@@ -129,11 +131,11 @@ struct SkyPreset
     X( skyIntensity )                                                                            \
     X( sunStrength ) X( fogDensity ) X( fogReach ) X( fogSkyLight ) X( fogLight ) X( fogGlow )   \
     X( fogSunShafts ) X( fogPatchiness ) X( fogPatchSize ) X( fogDrift ) X( fogGround )          \
-    X( fogGroundHeight ) X( fogIndoor )
+    X( fogGroundHeight ) X( fogIndoor ) X( fogIndoorGlow )
 #define WEATHER_COLOR_FIELDS( X )                                                                \
     X( zenith ) X( horizon ) X( glow ) X( bodyColor ) X( bodyDir ) X( moon2Dir ) X( moon2Color ) \
     X( cloudColor ) X( cloudLit ) X( silhouetteColor ) X( waterTint ) X( lightningColor )        \
-    X( sunTint ) X( fogAmbient )
+    X( sunTint ) X( fogAmbient ) X( fogIndoorAmbient )
 #define WEATHER_BOOL_FIELDS( X ) X( moon ) X( water )
 
 // a map's weather: by name (empty: by the map's sky name, then the default) and its own values

@@ -1033,6 +1033,12 @@ typedef struct RgDrawFrameBloomParams
     float           skyStars;
     // intensity of a soft halo around the directional light (sun / moon)
     float           skyGlow;
+    // Separate bloom controls for sun / moon / sky, lamps (emissives), and volumetric fog.
+    float           bloomSunIntensity;
+    float           bloomSunThreshold;
+    float           bloomVolumetricMult;
+    float           bloomLampIntensity;
+    float           bloomLampThreshold;
 } RgDrawFrameBloomParams;
 
 typedef struct RgPostEffectWipe
@@ -1276,6 +1282,8 @@ typedef struct RgDrawFrameRenderResolutionParams
     const RgExtent2D*           pPixelizedRenderSize;
     // Drop history, e.g. if there's camera changed its position drastically.
     RgBool32                    resetUpscalerHistory;
+    // Sharpening intensity in [0.0, 1.0] (used by CAS / FSR RCAS). Negative falls back to default.
+    float                       sharpenIntensity;
 } RgDrawFrameRenderResolutionParams;
 
 typedef struct RgDrawFrameLightmapParams

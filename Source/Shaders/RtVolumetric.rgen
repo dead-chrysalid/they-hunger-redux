@@ -89,23 +89,34 @@ float volumeDensityMultiplier( const vec3 world )
     return max( mix( 1.0, m, amount ), 0.0 );
 }
 
-// The weather's fog at a point (scattering per unit): thinner under roofs, a layer hugging the
-// open ground, banks and gaps, and a grey haze where it rains. open: 0..1 under the open sky.
+// The weather's fog at a point (scattering per unit): independent outdoor (weather) and indoor
+// (under roofs) density, ground mist outdoors, banks and gaps, and rain haze. open: 0..1 under the open sky.
 float volumeScatteringAt( const vec3 world, out float open )
 {
     open = weather_openAir( world );
     const vec4 F0 = globalUniform.weatherFog[ 0 ];
-    float      d  = mix( F0.z, 1.0, open );
+    float      outD = globalUniform.volumeScattering;
     if( F0.x > 0.0 && open > 0.0 )
     {
         const float above = weather_aboveGround( world );
         if( above < 1e8 )
         {
-            d += open * F0.x * exp( -max( above, 0.0 ) / max( F0.y, 1.0 ) );
+            outD += globalUniform.volumeScattering * F0.x * exp( -max( above, 0.0 ) / max( F0.y, 1.0 ) );
         }
     }
+    const float inD = globalUniform.weatherFog[ 3 ].w > 0.5 ? F0.z : globalUniform.volumeScattering;
+    float       d   = mix( inD, outD, open );
     d *= volumeDensityMultiplier( world );
-    return globalUniform.volumeScattering * 0.001 * d + open * globalUniform.weatherFog[ 1 ].w * 0.0018;
+    return d * 0.001 + open * globalUniform.weatherFog[ 1 ].w * 0.0018;
+}
+
+vec3 volumeAmbientAt( const float open )
+{
+    if( globalUniform.weatherFog[ 3 ].w > 0.5 )
+    {
+        return mix( globalUniform.weatherFog[ 3 ].rgb, globalUniform.volumeAmbient.rgb, open );
+    }
+    return globalUniform.volumeAmbient.rgb;
 }
 
 // light that reaches fog under the open sky: the sky's own glow and the lightning
@@ -202,8 +213,8 @@ vec3 volumeInscatterAllLights( const vec3 pos, const vec3 toviewer, uint seed, i
             continue;
         }
 
-        // the sun has its own sample, see volumeInscatterSun
-        if( globalUniform.volumeSunMult > 0.0 && r.selected == LIGHT_ARRAY_DIRECTIONAL_LIGHT_OFFSET &&
+        // the sun / moon is controlled separately by volumeInscatterSun (volumeSunMult)
+        if( r.selected == LIGHT_ARRAY_DIRECTIONAL_LIGHT_OFFSET &&
             globalUniform.directionalLightExists != 0 )
         {
             continue;
@@ -361,20 +372,21 @@ void main()
 
         vec3 inscatter;
         {
-            inscatter = volumeInscatterAllLights(
-                pos, normalize( globalUniform.cameraPosition.xyz - pos ), seed, lightSamples );
-            inscatter += volumeInscatterSun( pos, normalize( globalUniform.cameraPosition.xyz - pos ), seed );
+            const vec3 toviewer = normalize( globalUniform.cameraPosition.xyz - pos );
+            inscatter = globalUniform.volumeLightMult *
+                        volumeInscatterAllLights( pos, toviewer, seed, lightSamples );
+            inscatter += volumeInscatterSun( pos, toviewer, seed );
 
-        // the fallback source (no light list entry), as in the single light path
-        if( globalUniform.volumeFallbackSrcExists != 0 && globalUniform.directionalLightExists == 0 )
-        {
-            const vec3 dir = globalUniform.volumeFallbackSrcDirection.xyz;
-            if( !traceShadowRay( 0, pos, pos - MAX_RAY_LENGTH * dir, true ) )
+            // the fallback source (no light list entry), as in the single light path
+            if( globalUniform.volumeFallbackSrcExists != 0 && globalUniform.directionalLightExists == 0 )
             {
-                inscatter += globalUniform.volumeFallbackSrcColor.rgb *
-                             phaseFunction_Schlick( -dir, toviewer, globalUniform.volumeAsymmetry );
+                const vec3 dir = globalUniform.volumeFallbackSrcDirection.xyz;
+                if( !traceShadowRay( 0, pos, pos - MAX_RAY_LENGTH * dir, true ) )
+                {
+                    inscatter += globalUniform.volumeSunMult * globalUniform.volumeFallbackSrcColor.rgb *
+                                 phaseFunction_Schlick( -dir, toviewer, globalUniform.volumeAsymmetry );
+                }
             }
-        }
 
             const float alpha = historyValid ? ( 1.0 / 12.0 ) : 1.0;
             inscatter         = mix( history, inscatter, alpha );
@@ -384,7 +396,7 @@ void main()
 
         float       open;
         const float scattering = volumeScatteringAt( cellCenter, open );
-        const vec3  lighting   = globalUniform.volumeAmbient.rgb + globalUniform.volumeLightMult * inscatter +
+        const vec3  lighting   = volumeAmbientAt( open ) + inscatter +
                               volumeOutdoorLight( open );
         imageStore( g_volumetric, cell, vec4( lighting * scattering, scattering ) );
         return;
