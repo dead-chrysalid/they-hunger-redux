@@ -117,7 +117,7 @@ void CSourceCampaignWindow::StartEpisode( const char *command )
 class CSourceGraphicsWindow : public CSourceWindow
 {
 public:
-	CSourceGraphicsWindow() : CSourceWindow( "CSourceGraphicsWindow" ), m_modeCount( 0 )
+	CSourceGraphicsWindow() : CSourceWindow( "CSourceGraphicsWindow" ), m_modeCount( 0 ), m_dlssAvailable( false )
 	{
 		memset( m_modeLabels, 0, sizeof( m_modeLabels ) );
 		memset( m_modeLabelPtrs, 0, sizeof( m_modeLabelPtrs ) );
@@ -127,18 +127,24 @@ public:
 private:
 	void _Init() override;
 	void _VidInit() override;
+	void LayoutColumns();
+	void SyncUpscalerControls();
 	void ResolutionChanged();
 	void DisplayChanged();
-	void UpscalerChanged();
+	void UpscalerTypeChanged();
+	void UpscalerQualityChanged();
 	void UIScaleChanged();
 
 	char m_modeLabels[64][64];
 	const char *m_modeLabelPtrs[64];
 	float m_modeValues[64];
 	int m_modeCount;
+	bool m_dlssAvailable;
 	CSourceDropdown m_resolution;
 	CSourceDropdown m_displayMode;
-	CSourceDropdown m_upscaler;
+	CSourceDropdown m_upscalerType;
+	CSourceDropdown m_upscalerQuality;
+	CSourceSlider m_upscalerSharpness;
 	CSourceDropdown m_volumetrics;
 	CSourceDropdown m_shadowLights;
 	CSourceDropdown m_contactAo;
@@ -154,11 +160,39 @@ private:
 	CSourceSlider m_muzzleFlashIntensity;
 };
 
+void CSourceGraphicsWindow::LayoutColumns()
+{
+	const int gap = 44;
+	const int colW = Q_max( 260, ( size.w - gap ) / 2 );
+	const int rowH = 44;
+
+	BeginRows( 0, 74, colW, rowH );
+	Row( m_resolution );
+	Row( m_displayMode );
+	Row( m_upscalerType );
+	Row( m_upscalerQuality );
+	Row( m_upscalerSharpness );
+	Row( m_gamma );
+	Row( m_brightness );
+	Row( m_uiScale );
+	Row( m_vsync );
+
+	BeginRows( colW + gap, 74, colW, rowH );
+	Row( m_bloom );
+	Row( m_lensDirt );
+	Row( m_volumetrics );
+	Row( m_bakedShadows );
+	Row( m_shadowLights );
+	Row( m_contactAo );
+	Row( m_reflectionDepth );
+	Row( m_pixelTextures );
+	Row( m_muzzleFlashIntensity );
+}
+
 void CSourceGraphicsWindow::_Init()
 {
 	Configure( "PICTURE", 1120, 560 );
 	AddChrome();
-	BeginRows( 0, 74, 520, 42 );
 
 	for( int i = 0; i < 64; ++i )
 	{
@@ -170,9 +204,9 @@ void CSourceGraphicsWindow::_Init()
 		m_modeValues[m_modeCount] = (float)i;
 		++m_modeCount;
 	}
-	m_resolution.SetNameAndStatus( "RESOLUTION", "" );
+	m_resolution.SetNameAndStatus( "RESOLUTION", "Click or press Enter to open the resolution list" );
+	m_resolution.SetPopupMode( true );
 	m_resolution.Setup( m_modeLabelPtrs, m_modeValues, m_modeCount );
-	Row( m_resolution );
 	m_resolution.onChanged = VoidCb( &CSourceGraphicsWindow::ResolutionChanged );
 	AddItem( m_resolution );
 
@@ -181,33 +215,40 @@ void CSourceGraphicsWindow::_Init()
 	m_displayMode.SetNameAndStatus( "DISPLAY MODE", "" );
 	m_displayMode.Setup( displayLabels, displayValues, 2 );
 	m_displayMode.LinkCvar( "fullscreen" );
-	Row( m_displayMode );
 	m_displayMode.onChanged = VoidCb( &CSourceGraphicsWindow::DisplayChanged );
 	AddItem( m_displayMode );
 
-	static const char *upscaleLabels[] = {
-		"NATIVE", "DLSS QUALITY", "DLSS BALANCED", "DLSS PERFORMANCE",
-		"FSR QUALITY", "FSR BALANCED", "FSR PERFORMANCE", "FSR ULTRA PERFORMANCE"
+	static const char *upscaleTypeLabelsAll[] = { "OFF (NATIVE)", "AMD FSR", "NVIDIA DLSS" };
+	static const float upscaleTypeValuesAll[] = { 0.0f, 1.0f, 2.0f };
+	m_upscalerType.SetNameAndStatus( "UPSCALER", "Choose native rendering or temporal upscaling" );
+	m_upscalerType.Setup( upscaleTypeLabelsAll, upscaleTypeValuesAll, 3 );
+	m_upscalerType.onChanged = VoidCb( &CSourceGraphicsWindow::UpscalerTypeChanged );
+	AddItem( m_upscalerType );
+
+	static const char *upscaleQualityLabels[] = {
+		"NATIVE AA", "QUALITY", "BALANCED", "PERFORMANCE", "ULTRA PERF"
 	};
-	static const float upscaleValues[] = { 0, 1, 2, 3, 5, 6, 7, 8 };
-	m_upscaler.SetNameAndStatus( "UPSCALER", "" );
-	m_upscaler.Setup( upscaleLabels, upscaleValues, 8 );
-	Row( m_upscaler );
-	m_upscaler.onChanged = VoidCb( &CSourceGraphicsWindow::UpscalerChanged );
-	AddItem( m_upscaler );
+	static const float upscaleQualityValues[] = { 5.0f, 1.0f, 2.0f, 3.0f, 4.0f };
+	m_upscalerQuality.SetNameAndStatus( "UPSCALE QUALITY", "Internal render resolution preset for the active upscaler" );
+	m_upscalerQuality.Setup( upscaleQualityLabels, upscaleQualityValues, 5 );
+	m_upscalerQuality.onChanged = VoidCb( &CSourceGraphicsWindow::UpscalerQualityChanged );
+	AddItem( m_upscalerQuality );
+
+	m_upscalerSharpness.SetNameAndStatus( "UPSCALER SHARPNESS", "Post-upscale sharpening strength (0% disables sharpening)" );
+	m_upscalerSharpness.SetupPercentage( 0.0f, 100.0f, 5.0f, 1.0f );
+	m_upscalerSharpness.LinkCvar( "rt_sharpen_intensity" );
+	AddItem( m_upscalerSharpness );
 
 	m_gamma.SetNameAndStatus( "GAMMA", "" );
 	// Preserve the renderer values and existing profiles; show the tuned
 	// baseline as 100% and convert only at the control/cvar boundary.
 	m_gamma.SetupPercentage( 100.0f / 2.74f, 300.0f / 2.74f, 1.0f, 2.74f );
 	m_gamma.LinkCvar( "gamma" );
-	Row( m_gamma );
 	AddItem( m_gamma );
 
 	m_brightness.SetNameAndStatus( "BRIGHTNESS", "" );
 	m_brightness.SetupPercentage( 0.0f, 200.0f / 0.60f, 5.0f, 0.60f );
 	m_brightness.LinkCvar( "brightness" );
-	Row( m_brightness );
 	AddItem( m_brightness );
 
 	static const char *uiScaleLabels[] = { "70%", "80%", "90%", "100%", "110%", "125%", "140%" };
@@ -215,33 +256,30 @@ void CSourceGraphicsWindow::_Init()
 	m_uiScale.SetNameAndStatus( "MENU UI SCALE", "" );
 	m_uiScale.Setup( uiScaleLabels, uiScaleValues, 7 );
 	m_uiScale.LinkCvar( "ui_scale" );
-	Row( m_uiScale );
 	m_uiScale.onChanged = VoidCb( &CSourceGraphicsWindow::UIScaleChanged );
 	AddItem( m_uiScale );
 
 	m_vsync.SetNameAndStatus( "VERTICAL SYNC", "" );
 	m_vsync.LinkCvar( "rt_vsync" );
-	Row( m_vsync );
 	AddItem( m_vsync );
 
 	m_bloom.SetNameAndStatus( "BLOOM", "" );
 	m_bloom.LinkCvar( "rt_bloom" );
-	Row( m_bloom );
 	AddItem( m_bloom );
 
-	BeginRows( 580, 74, 520, 42 );
+	m_lensDirt.SetNameAndStatus( "LENS DIRT", "" );
+	m_lensDirt.LinkCvar( "rt_bloom_dirt_enable" );
+	AddItem( m_lensDirt );
 
 	static const char *volumeLabels[] = { "OFF", "VOLUMETRIC", "DISTANCE FOG" };
 	static const float volumeValues[] = { 0, 1, 2 };
 	m_volumetrics.SetNameAndStatus( "VOLUMETRICS", "" );
 	m_volumetrics.Setup( volumeLabels, volumeValues, 3 );
 	m_volumetrics.LinkCvar( "rt_volume_type" );
-	Row( m_volumetrics );
 	AddItem( m_volumetrics );
 
 	m_bakedShadows.SetNameAndStatus( "BAKED STATIC SHADOWS", "Use GPU-baked shadow maps for static lights (faster, slightly softer)" );
 	m_bakedShadows.LinkCvar( "rt_hybrid_baked_shadows" );
-	Row( m_bakedShadows );
 	AddItem( m_bakedShadows );
 
 	static const char *shadowLightsLabels[] = { "LOW (2)", "MEDIUM (4)", "HIGH (6)" };
@@ -249,7 +287,6 @@ void CSourceGraphicsWindow::_Init()
 	m_shadowLights.SetNameAndStatus( "SHADOW LIGHTS", "Max shadowed lights per pixel (lower is faster)" );
 	m_shadowLights.Setup( shadowLightsLabels, shadowLightsValues, 3 );
 	m_shadowLights.LinkCvar( "rt_hybrid_lights" );
-	Row( m_shadowLights );
 	AddItem( m_shadowLights );
 
 	static const char *contactAoLabels[] = { "OFF", "LOW", "HIGH" };
@@ -257,7 +294,6 @@ void CSourceGraphicsWindow::_Init()
 	m_contactAo.SetNameAndStatus( "CONTACT AO", "Ray-traced contact ambient occlusion quality" );
 	m_contactAo.Setup( contactAoLabels, contactAoValues, 3 );
 	m_contactAo.LinkCvar( "rt_hybrid_ao_rays" );
-	Row( m_contactAo );
 	AddItem( m_contactAo );
 
 	static const char *reflDepthLabels[] = { "LOW", "MEDIUM", "HIGH" };
@@ -265,46 +301,98 @@ void CSourceGraphicsWindow::_Init()
 	m_reflectionDepth.SetNameAndStatus( "REFLECTION DEPTH", "Max water and glass reflection / refraction bounces" );
 	m_reflectionDepth.Setup( reflDepthLabels, reflDepthValues, 3 );
 	m_reflectionDepth.LinkCvar( "rt_reflrefr_depth" );
-	Row( m_reflectionDepth );
 	AddItem( m_reflectionDepth );
-
-	m_lensDirt.SetNameAndStatus( "LENS DIRT", "" );
-	m_lensDirt.LinkCvar( "rt_bloom_dirt_enable" );
-	Row( m_lensDirt );
-	AddItem( m_lensDirt );
 
 	m_pixelTextures.SetNameAndStatus( "PIXEL TEXTURES", "" );
 	m_pixelTextures.LinkCvar( "rt_texture_nearest" );
-	Row( m_pixelTextures );
 	AddItem( m_pixelTextures );
 
-	m_muzzleFlashIntensity.SetNameAndStatus( "MUZZLE FLASH INTENSITY", "0 disables the RT muzzle flash light" );
+	m_muzzleFlashIntensity.SetNameAndStatus( "MUZZLE FLASH", "0 disables the RT muzzle flash light" );
 	m_muzzleFlashIntensity.Setup( 0.0f, 4.0f, 0.05f, 2 );
 	m_muzzleFlashIntensity.LinkCvar( "rt_mzlflash" );
-	Row( m_muzzleFlashIntensity );
 	AddItem( m_muzzleFlashIntensity );
+
+	LayoutColumns();
+}
+
+void CSourceGraphicsWindow::SyncUpscalerControls()
+{
+	const int type = (int)m_upscalerType.GetSelectedValue();
+	const bool active = type != 0;
+	if( active )
+	{
+		ClearBits( m_upscalerQuality.iFlags, QMF_GRAYED );
+		ClearBits( m_upscalerSharpness.iFlags, QMF_GRAYED );
+	}
+	else
+	{
+		SetBits( m_upscalerQuality.iFlags, QMF_GRAYED );
+		SetBits( m_upscalerSharpness.iFlags, QMF_GRAYED );
+	}
 }
 
 void CSourceGraphicsWindow::_VidInit()
 {
 	CenterWindow();
-	const int mode = (int)EngFuncs::GetCvarFloat( "vid_mode" );
-	for( int i = 0; i < m_modeCount; ++i )
+	LayoutColumns();
+
+	// Match actual active width x height first so a stale vid_mode index never displays the wrong mode
+	const int curW = (int)EngFuncs::GetCvarFloat( "width" );
+	const int curH = (int)EngFuncs::GetCvarFloat( "height" );
+	char curRes[64];
+	snprintf( curRes, sizeof( curRes ), "%ix%i", curW, curH );
+	bool matched = false;
+	if( curW > 0 && curH > 0 )
 	{
-		if( (int)m_modeValues[i] == mode )
+		for( int i = 0; i < m_modeCount; ++i )
 		{
-			m_resolution.SetSelection( i );
-			break;
+			if( !stricmp( m_modeLabels[i], curRes ) )
+			{
+				m_resolution.SetSelection( i );
+				matched = true;
+				break;
+			}
 		}
 	}
+	if( !matched )
+	{
+		const int mode = (int)EngFuncs::GetCvarFloat( "vid_mode" );
+		for( int i = 0; i < m_modeCount; ++i )
+		{
+			if( (int)m_modeValues[i] == mode )
+			{
+				m_resolution.SetSelection( i );
+				break;
+			}
+		}
+	}
+
+	m_dlssAvailable = EngFuncs::GetCvarFloat( "_rt_dlss_available" ) != 0.0f;
 	const int dlss = (int)EngFuncs::GetCvarFloat( "rt_upscale_dlss" );
 	const int fsr = (int)EngFuncs::GetCvarFloat( "rt_upscale_fsr2" );
-	if( dlss > 0 )
-		m_upscaler.SetSelection( bound( 1, dlss, 3 ) );
-	else if( fsr > 0 )
-		m_upscaler.SetSelection( bound( 4, fsr + 3, 7 ) );
+	static const char *upscaleTypeLabelsAll[] = { "OFF (NATIVE)", "AMD FSR", "NVIDIA DLSS" };
+	static const float upscaleTypeValuesAll[] = { 0.0f, 1.0f, 2.0f };
+	m_upscalerType.Setup( upscaleTypeLabelsAll, upscaleTypeValuesAll, ( m_dlssAvailable || dlss > 0 ) ? 3 : 2 );
+
+	int qualityVal = 2; // default Balanced
+	if( fsr > 0 )
+	{
+		m_upscalerType.SetSelection( 1 );
+		qualityVal = bound( 1, fsr, 5 );
+	}
+	else if( dlss > 0 )
+	{
+		m_upscalerType.SetSelection( 2 );
+		qualityVal = bound( 1, dlss, 5 );
+	}
 	else
-		m_upscaler.SetSelection( 0 );
+	{
+		m_upscalerType.SetSelection( 0 );
+	}
+	// Map qualityVal (5=NativeAA, 1=Quality, 2=Balanced, 3=Perf, 4=UltraPerf) to index 0..4
+	const int qualityIndex = ( qualityVal == 5 ) ? 0 : bound( 1, qualityVal, 4 );
+	m_upscalerQuality.SetSelection( qualityIndex );
+	SyncUpscalerControls();
 }
 
 void CSourceGraphicsWindow::ResolutionChanged()
@@ -314,14 +402,38 @@ void CSourceGraphicsWindow::ResolutionChanged()
 
 void CSourceGraphicsWindow::DisplayChanged()
 {
-	SourceUIApplyVideoMode( (int)EngFuncs::GetCvarFloat( "vid_mode" ) );
+	SourceUIApplyVideoMode( (int)m_resolution.GetSelectedValue() );
 }
 
-void CSourceGraphicsWindow::UpscalerChanged()
+void CSourceGraphicsWindow::UpscalerTypeChanged()
 {
-	const int option = (int)m_upscaler.GetSelectedValue();
-	EngFuncs::CvarSetValue( "rt_upscale_dlss", option >= 1 && option <= 3 ? (float)option : 0.0f );
-	EngFuncs::CvarSetValue( "rt_upscale_fsr2", option >= 5 ? (float)( option - 4 ) : 0.0f );
+	UpscalerQualityChanged();
+	SyncUpscalerControls();
+}
+
+void CSourceGraphicsWindow::UpscalerQualityChanged()
+{
+	const int type = (int)m_upscalerType.GetSelectedValue();
+	const int quality = (int)m_upscalerQuality.GetSelectedValue();
+	if( type == 1 ) // AMD FSR
+	{
+		EngFuncs::CvarSetValue( "rt_upscale_dlss", 0.0f );
+		EngFuncs::CvarSetValue( "rt_upscale_fsr2", (float)quality );
+		if( quality == 5 )
+			EngFuncs::CvarSetValue( "rt_renderscale", 0.0f );
+	}
+	else if( type == 2 ) // NVIDIA DLSS
+	{
+		EngFuncs::CvarSetValue( "rt_upscale_fsr2", 0.0f );
+		EngFuncs::CvarSetValue( "rt_upscale_dlss", (float)quality );
+		if( quality == 5 )
+			EngFuncs::CvarSetValue( "rt_renderscale", 0.0f );
+	}
+	else // Native
+	{
+		EngFuncs::CvarSetValue( "rt_upscale_dlss", 0.0f );
+		EngFuncs::CvarSetValue( "rt_upscale_fsr2", 0.0f );
+	}
 }
 
 void CSourceGraphicsWindow::UIScaleChanged()
@@ -507,6 +619,19 @@ void CSourceControlsWindow::_Init()
 void CSourceControlsWindow::_VidInit()
 {
 	CenterWindow();
+	const int gap = 36;
+	const int leftW = Q_max( 260, (int)( size.w * 0.40f ) );
+	const int rightW = Q_max( 260, size.w - leftW - gap );
+	m_keys.SetRect( leftW + gap, 74, rightW, size.h - 130 );
+	BeginRows( 0, 74, leftW, 42 );
+	Row( m_sensitivity );
+	Row( m_invert );
+	Row( m_rawInput );
+	Row( m_mouseFilter );
+	Row( m_autoAim );
+	Gap( 30 );
+	Row( m_unbind );
+	Row( m_defaults );
 	m_model->Update();
 	m_keys.SetCurrentIndex( m_keys.GetCurrentIndex() );
 	m_invert.SetChecked( EngFuncs::GetCvarFloat( "m_pitch" ) < 0.0f );
@@ -570,10 +695,12 @@ void CSourceControlsWindow::Draw()
 	CSourceWindow::Draw();
 	if( m_binding )
 	{
-		Point pos( m_scPos.x + 245 * uiStatic.scaleX, m_scPos.y + 270 * uiStatic.scaleY );
-		Size size( 630 * uiStatic.scaleX, 100 * uiStatic.scaleY );
-		SourceUIDrawPanel( pos, size, 248 );
-		CrtString( uiStatic.hBigFont, pos, size, "PRESS A KEY",
+		const int bw = Q_min( m_scSize.w - (int)( 40 * uiStatic.scaleX ), (int)( 630 * uiStatic.scaleX ) );
+		const int bh = (int)( 100 * uiStatic.scaleY );
+		Point pos( m_scPos.x + ( m_scSize.w - bw ) / 2, m_scPos.y + ( m_scSize.h - bh ) / 2 );
+		Size sz( bw, bh );
+		SourceUIDrawPanel( pos, sz, 248 );
+		CrtString( uiStatic.hBigFont, pos, sz, "PRESS A KEY",
 			CRT_COL_WHITE, uiLargeFontSize * uiStatic.scaleY, QM_CENTER );
 	}
 }
@@ -590,6 +717,7 @@ public:
 	CSourceAudioWindow() : CSourceWindow( "CSourceAudioWindow" ) {}
 private:
 	void _Init() override;
+	void _VidInit() override;
 	CSourceSlider m_master;
 	CSourceSlider m_music;
 	CSourceSlider m_suit;
@@ -634,6 +762,19 @@ void CSourceAudioWindow::_Init()
 	}
 }
 
+void CSourceAudioWindow::_VidInit()
+{
+	CenterWindow();
+	BeginRows( 0, 74, size.w, 42 );
+	Row( m_master );
+	Row( m_music );
+	Row( m_suit );
+	Row( m_interpolation );
+	Row( m_disableDsp );
+	Row( m_muteInactive );
+	Row( m_reverse );
+}
+
 class CSourceModSettingsWindow : public CSourceWindow
 {
 public:
@@ -641,6 +782,8 @@ public:
 	void Draw() override;
 private:
 	void _Init() override;
+	void _VidInit() override;
+	void LayoutColumns();
 	void RagdollsChanged();
 	void DismembermentChanged();
 	CSourceCheckBox m_crosshair, m_hitMarkers, m_physicalBullets, m_ignoreCorpseFade, m_ragdolls, m_dismemberment, m_outlines;
@@ -733,6 +876,35 @@ void CSourceModSettingsWindow::_Init()
 		Row( m_outlineSliders[i] );
 		AddItem( m_outlineSliders[i] );
 	}
+	LayoutColumns();
+}
+
+void CSourceModSettingsWindow::LayoutColumns()
+{
+	const int gap = 44;
+	const int colW = Q_max( 260, ( size.w - gap ) / 2 );
+
+	BeginRows( 0, 74, colW, 42 );
+	Row( m_crosshair );
+	Row( m_hitMarkers );
+	Row( m_crt );
+	Row( m_ammoAlways );
+	Gap( 20 );
+	Row( m_physicalBullets );
+	Row( m_ignoreCorpseFade );
+	Row( m_ragdolls );
+	Row( m_dismemberment );
+
+	BeginRows( colW + gap, 74, colW, 42 );
+	Row( m_outlines );
+	for( int i = 0; i < 6; ++i )
+		Row( m_outlineSliders[i] );
+}
+
+void CSourceModSettingsWindow::_VidInit()
+{
+	CenterWindow();
+	LayoutColumns();
 }
 
 class CSourceConfirmWindow : public CSourceWindow
@@ -764,8 +936,8 @@ void CSourceConfirmWindow::Draw()
 {
 	CSourceWindow::Draw();
 	Point pos( m_scPos.x + 34 * uiStatic.scaleX, m_scPos.y + 78 * uiStatic.scaleY );
-	Size size( m_scSize.w - 68 * uiStatic.scaleX, 78 * uiStatic.scaleY );
-	CrtString( uiStatic.hDefaultFont, Point( m_scPos.x, pos.y ), size,
+	Size sz( m_scSize.w - 68 * uiStatic.scaleX, 78 * uiStatic.scaleY );
+	CrtString( uiStatic.hDefaultFont, pos, sz,
 		m_quitToTitle ? "Leave this game and go back to the title?" : "Turn off They Hunger?",
 		CRT_COL_WHITE, uiMediumFontSize * uiStatic.scaleY, QM_LEFT );
 }

@@ -115,20 +115,31 @@ void CrtTriangle( int cx, int cy, int size, int direction, unsigned int color, b
 void CrtSegmentBar( int x, int y, int w, int h, int segments, float fraction, unsigned int color )
 {
 	// a TV volume bar: lit blocks up to the value, dim blocks after it
+	if( w <= 0 || h <= 0 )
+		return;
 	segments = Q_max( 1, segments );
 	const int k = CrtPixel();
-	const int gap = Q_max( k, (int)( 3.0f * uiStatic.scaleX ));
-	const int cell = Q_max( 1, ( w - gap * ( segments - 1 )) / segments );
+	int gap = Q_max( 1, Q_min( k, (int)( 3.0f * uiStatic.scaleX ) ) );
+	// Shrink segment count if the bar is narrow so segments never overflow x + w
+	while( segments > 4 && ( w - gap * ( segments - 1 ) ) / segments < Q_max( 2, k ) )
+		segments -= 2;
+	if( ( w - gap * ( segments - 1 ) ) / segments < 1 )
+		gap = 1;
+	const int cell = Q_max( 1, ( w - gap * ( segments - 1 ) ) / segments );
+	const int usedW = segments * cell + ( segments - 1 ) * gap;
+	const int startX = x + Q_max( 0, ( w - usedW ) / 2 );
 	const int lit = (int)( fraction * segments + 0.5f );
 	int r, g, b, a;
 	UnpackRGBA( r, g, b, a, color );
 	for( int i = 0; i < segments; ++i )
 	{
-		const int sx = x + i * ( cell + gap );
+		const int sx = startX + i * ( cell + gap );
+		if( sx + cell > x + w )
+			break;
 		if( i < lit )
 			UI_FillRect( sx, y, cell, h, color );
 		else
-			UI_FillRect( sx, y + h / 3, cell, h - h / 3, PackRGBA( r, g, b, a / 5 ));
+			UI_FillRect( sx, y + h / 3, cell, h - h / 3, PackRGBA( r, g, b, a / 5 ) );
 	}
 }
 

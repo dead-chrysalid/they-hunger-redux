@@ -111,12 +111,14 @@ public:
 	CSourceDropdown();
 	void LinkCvar( const char *name ) override;
 	void Setup( const char *const *labels, const float *values, int count );
+	void SetPopupMode( bool enabled ) { m_popupMode = enabled; }
 	void SetSelection( int selection, bool apply = false );
 	int GetSelection() const { return m_selection; }
 	float GetSelectedValue() const;
 	const char *GetSelectedLabel() const;
 	bool IsOpen() const { return m_open; }
 	bool CapturesCursor() const { return CursorInClosedBox() || CursorInPopup(); }
+	void Open();
 	void Close();
 	bool KeyDown( int key ) override;
 	bool KeyUp( int key ) override;
@@ -131,6 +133,7 @@ public:
 
 private:
 	void ApplySelection();
+	void ComputePopupRect( Point &pos, Size &size, int &rowH, int &visible, int &arrowH ) const;
 	int SelectionAtCursor() const;
 	bool CursorInClosedBox() const;
 	bool CursorInPopup() const;
@@ -143,6 +146,9 @@ private:
 	int m_scRowHeight;
 	int m_scLabelHeight;
 	bool m_open;
+	bool m_popupMode;
+	int m_scrollOffset;
+	int m_hoverIndex;
 	CImage m_background;
 	CImage m_arrow;
 	static CSourceDropdown *s_openDropdown;
