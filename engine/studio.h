@@ -36,6 +36,7 @@ Studio models are position independent, so the cache manager can move them.
 #define MAXSTUDIOSEQUENCES		2048	// total animation sequences
 #define MAXSTUDIOSKINS		256	// total textures
 #define MAXSTUDIOSRCBONES		512	// bones allowed at source movement
+#define MAXSTUDIONAME		32	// a part of specs
 #define MAXSTUDIOBONES		128	// total bones actually used
 #define MAXSTUDIOMODELS		32	// sub-models per model
 #define MAXSTUDIOBODYPARTS		32	// body parts per submodel
@@ -97,6 +98,7 @@ Studio models are position independent, so the cache manager can move them.
 
 // sequence flags
 #define STUDIO_LOOPING		0x0001
+#define STUDIO_SNAP		0x0002	// no fade from the previous sequence
 #define STUDIO_STATIC		0x8000	// studiomodel is static
 
 // bone flags
@@ -151,7 +153,7 @@ typedef struct
 	int		numattachments;	// queryable attachable points
 	int		attachmentindex;
 
-	int		soundtable;
+	int		studiohdr2index;	// extended data, see skel.h
 	int		soundindex;
 	int		soundgroups;
 	int		soundgroupindex;
@@ -180,6 +182,17 @@ typedef struct
 	float		value[6];		// default DoF values
 	float		scale[6];		// scale for delta DoF values
 } mstudiobone_t;
+
+// extra bone data of weighted models, follows the bones
+typedef struct
+{
+	float		poseToBone[3][4];
+	float		qAlignment[4];
+	int		proctype;
+	int		procindex;
+	float		quat[4];
+	int		reserved[10];
+} mstudioboneinfo_t;
 
 // bone controllers
 typedef struct 

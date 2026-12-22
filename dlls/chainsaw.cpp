@@ -488,6 +488,8 @@ static BOOL IsHumanSizedExecTarget( CBaseEntity *pEntity )
 	const int cls = pEntity->Classify();
 	if( cls == CLASS_NONE || cls == CLASS_MACHINE || cls == CLASS_PLAYER_ALLY )
 		return FALSE;
+	if( !pMonster->AllowsExecution() )
+		return FALSE;
 	if( pEntity->pev->max_health > 350.0f )
 		return FALSE;
 	const Vector sz = pEntity->pev->maxs - pEntity->pev->mins;

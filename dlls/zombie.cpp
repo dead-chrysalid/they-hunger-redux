@@ -24,6 +24,8 @@
 #include	"monsters.h"
 #include	"schedule.h"
 #include "studio.h"
+#include "skel.h"
+#include "animation.h"
 #include "gamerules.h"
 #include "zombie_cut_points.h"
 #include "zombie_fresh_cut_points.h"
@@ -91,7 +93,19 @@ static const DismembermentFamily *PartsFamily(const entvars_t *pev) {
     }
     return NULL;
 }
-BOOL DismembermentHasParts(const entvars_t *pev) {return PartsFamily(pev)!=NULL;}
+// Modern models describe their own cuts (skel_part_t), nothing about them is listed here.
+static const studiohdr_t *SkelWithParts(const entvars_t *pev) {
+    const studiohdr_t *header=pev->model?(const studiohdr_t *)GET_MODEL_PTR(ENT(pev)):NULL;
+    const skel_header_t *skel=Skel_FromStudio(header);
+    return skel && skel->numparts>0?header:NULL;
+}
+static const skel_part_t *SkelPart(const studiohdr_t *header,int group) {
+    const skel_header_t *skel=Skel_FromStudio(header);
+    const skel_part_t *parts=SKEL_DATA(header,skel_part_t,skel->partindex);
+    for(int i=0;i<skel->numparts;++i) if(parts[i].hitgroup==group) return &parts[i];
+    return NULL;
+}
+BOOL DismembermentHasParts(const entvars_t *pev) {return SkelWithParts(pev)!=NULL || PartsFamily(pev)!=NULL;}
 static BOOL HasZombieParts(const entvars_t *pev) {return DismembermentHasParts(pev);}
 static const char *g_cutSounds[]={
     "debris/dismemberment/flesh1.wav","debris/dismemberment/flesh2.wav",
@@ -105,6 +119,14 @@ static void PlayCutSound(CBaseEntity *piece) {
     EMIT_SOUND(piece->edict(),CHAN_BODY,g_cutSounds[RANDOM_LONG(0,ARRAYSIZE(g_cutSounds)-1)],1.0f,0.35f);
 }
 void DismembermentPrecache(const char *model) {
+    const size_t length=strlen(model);
+    if(length>4 && !stricmp(model+length-4,".glb")) {
+        // The model names its pieces itself, but cannot be read before it is loaded.
+        char bank[128];snprintf(bank,sizeof(bank),"%.*s_parts.glb",(int)length-4,model);
+        PRECACHE_MODEL((char *)STRING(ALLOC_STRING(bank)));
+        PrecacheCutSounds();
+        return;
+    }
     for(int i=0;i<ARRAYSIZE(g_partFamilies);++i) if(FStrEq(model,g_partFamilies[i].model)) {
         PRECACHE_MODEL(g_partFamilies[i].bank);
         if(!FStrEq(model,"models/characters/enemies/islave.mdl")) PrecacheCutSounds();
@@ -533,6 +555,10 @@ void DismembermentInitialize(CBaseAnimating *actor) {
     for(int part=0;part<5;++part) actor->SetBodygroup(family->firstPart+part,variant*2+(part==0 && (family->headlessMask & (1<<variant))!=0));
 }
 BOOL DismembermentMissing(CBaseAnimating *actor,int group) {
+    if(const studiohdr_t *modern=SkelWithParts(actor->pev)) {
+        const skel_part_t *cut=SkelPart(modern,group);
+        return cut && actor->GetBodygroup(cut->bodypart)%2;
+    }
     const DismembermentFamily *family=PartsFamily(actor->pev);const int part=ZombiePartIndex(group);
     return family && part>=0 && actor->GetBodygroup(family->firstPart+part)%2;
 }
@@ -545,40 +571,98 @@ int CZombie::Restore(CRestore &restore) {
 }
 // heads only come off in explosions (and skeleton breakup); bullets and melee leave them on
 BOOL g_dismemberHeadAllowed=FALSE;
-BOOL DismembermentDetach(CBaseMonster *actor,int group,const Vector &direction) {
+// One cut through one actor, whichever format describes it.
+struct PartCut {
+    int bodypart,value;         // group to switch, and to what
+    const char *bone,*stumpBone;
+    Vector point,normal;        // bind pose, normal out of the stump
+    const char *bank;
+    int bankBody;
+    BOOL bodyOnly;              // bank has one group for each piece
+};
+static BOOL FindCut(CBaseMonster *actor,int group,PartCut &cut) {
+    if(const studiohdr_t *header=SkelWithParts(actor->pev)) {
+        const skel_part_t *part=SkelPart(header,group);
+        if(!part) return FALSE;
+        const mstudiobone_t *bones=SKEL_DATA(header,mstudiobone_t,header->boneindex);
+        cut.bodypart=part->bodypart;cut.value=1;
+        cut.bone=bones[part->bone].name;cut.stumpBone=bones[part->stumpbone].name;
+        cut.point=Vector(part->point[0],part->point[1],part->point[2]);
+        cut.normal=Vector(part->normal[0],part->normal[1],part->normal[2]);
+        cut.bank=Skel_FromStudio(header)->partsmodel;
+        // dm_left_arm on the body is part_left_arm in the bank, [blank, piece]
+        cut.bankBody=(int)(part-SKEL_DATA(header,skel_part_t,Skel_FromStudio(header)->partindex));
+        cut.bodyOnly=TRUE;
+        return TRUE;
+    }
     const DismembermentFamily *family=PartsFamily(actor->pev);const int part=ZombiePartIndex(group);
-    if(part<0 || !family || !DismembermentEnabled() || DismembermentMissing(actor,group)) return FALSE;
-    if(part==0 && !g_dismemberHeadAllowed) return FALSE;
+    if(part<0 || !family) return FALSE;
     const int variant=actor->GetBodygroup(family->appearanceGroup);
     if(variant<0 || variant>=family->count) return FALSE;
-    const Vector normal=part==0?Vector(0,0,1):(part<3?Vector(part==1?1:-1,0,0):Vector(0,0,-1));
-    Vector position,angles,outward;
-    if(!PilotPointTransform(actor,g_partBones[part],family->cuts[variant][part],normal,position,angles,outward)) return FALSE;
-    CDetachedZombiePart *piece=GetClassPtr((CDetachedZombiePart *)NULL);piece->pev->model=MAKE_STRING(family->bank);piece->Spawn();
-    int base=1;for(int i=0;i<part;++i) base*=family->count+1;
-    piece->pev->body=(variant+1)*base;piece->pev->skin=actor->pev->skin;
+    cut.bodypart=family->firstPart+part;cut.value=variant*2+1;
+    cut.bone=g_partBones[part];cut.stumpBone=g_stumpBones[part];
+    cut.point=family->cuts[variant][part];
+    cut.normal=part==0?Vector(0,0,1):(part<3?Vector(part==1?1:-1,0,0):Vector(0,0,-1));
+    cut.bank=family->bank;
+    cut.bankBody=variant+1;for(int i=0;i<part;++i) cut.bankBody*=family->count+1;
+    cut.bodyOnly=FALSE;
+    return TRUE;
+}
+static CDetachedZombiePart *SpawnPiece(const char *model,const Vector &position,const Vector &angles,const Vector &velocity) {
+    CDetachedZombiePart *piece=GetClassPtr((CDetachedZombiePart *)NULL);
+    piece->pev->model=ALLOC_STRING(model);PRECACHE_MODEL((char *)STRING(piece->pev->model));piece->Spawn();
     UTIL_SetOrigin(piece->pev,position);piece->pev->angles=angles;
-    piece->pev->vuser4=actor->pev->velocity+direction.Normalize()*100+Vector(0,0,70);
+    piece->pev->vuser4=velocity;
     piece->pev->vuser3=Vector(RANDOM_FLOAT(-120,120),RANDOM_FLOAT(-120,120),RANDOM_FLOAT(-120,120));
-    actor->SetBodygroup(family->firstPart+part,variant*2+1);
+    return piece;
+}
+BOOL DismembermentDetach(CBaseMonster *actor,int group,const Vector &direction) {
+    PartCut cut;
+    if(!DismembermentEnabled() || DismembermentMissing(actor,group) || !FindCut(actor,group,cut)) return FALSE;
+    if(group==HITGROUP_HEAD && !g_dismemberHeadAllowed) return FALSE;
+    Vector position,angles,outward;
+    if(!PilotPointTransform(actor,cut.bone,cut.point,cut.normal,position,angles,outward)) return FALSE;
+    CDetachedZombiePart *piece=SpawnPiece(cut.bank,position,angles,actor->pev->velocity+direction.Normalize()*100+Vector(0,0,70));
+    if(cut.bodyOnly) ::SetBodygroup(GET_MODEL_PTR(piece->edict()),piece->pev,cut.bankBody,1);
+    else piece->pev->body=cut.bankBody;
+    piece->pev->skin=actor->pev->skin;
+    actor->SetBodygroup(cut.bodypart,cut.value);
     // Hide Barney's right-hand gun group or the nurse's left-hand needle.
-    if(family->auxBlank>=0 && part==family->auxPart) actor->SetBodygroup(1,family->auxBlank);
+    const DismembermentFamily *family=PartsFamily(actor->pev);
+    if(family && family->auxBlank>=0 && ZombiePartIndex(group)==family->auxPart) actor->SetBodygroup(1,family->auxBlank);
     UTIL_BloodDrips(position,direction.Normalize(),actor->m_bloodColor,80);
     if(actor->m_bloodColor!=DONT_BLEED) {
         PlayCutSound(piece);
-        CStumpBleed::Start(actor,FALSE,g_stumpBones[part],family->cuts[variant][part],normal);
-        CStumpBleed::Start(piece,TRUE,"dismemberment_root",g_vecZero,-normal);
+        CStumpBleed::Start(actor,FALSE,cut.stumpBone,cut.point,cut.normal);
+        CStumpBleed::Start(piece,TRUE,"dismemberment_root",g_vecZero,-cut.normal);
     }
     if(actor->m_fRagdoll) { char command[80];snprintf(command,sizeof(command),"ragdoll_remove_part %d %d\n",actor->entindex(),group);SERVER_COMMAND(command); }
     ALERT(at_console,"Dismemberment %d: group %d detached (%s)\n",actor->entindex(),group,actor->m_fRagdoll?"corpse hit":"lethal hit");
     return TRUE;
+}
+CBaseEntity *DismembermentDropProp(CBaseMonster *actor,const char *model,const char *joint) {
+    const studiohdr_t *header=(const studiohdr_t *)GET_MODEL_PTR(actor->edict());
+    if(!header || !PartPhysicsEnabled()) return NULL;
+    // The prop is modelled around the joint, so its bind position is the point to follow.
+    Vector position,angles,outward,rest=g_vecZero;
+    const skel_header_t *skel=Skel_FromStudio(header);
+    const mstudioboneinfo_t *info=(const mstudioboneinfo_t *)((const byte *)header+header->boneindex+header->numbones*sizeof(mstudiobone_t));
+    const mstudiobone_t *bones=SKEL_DATA(header,mstudiobone_t,header->boneindex);
+    if(!skel) return NULL;
+    for(int i=0;i<header->numbones;++i) if(FStrEq(bones[i].name,joint)) {
+        // inverse of the rigid poseToBone
+        for(int k=0;k<3;++k) for(int row=0;row<3;++row) rest[k]-=info[i].poseToBone[row][k]*info[i].poseToBone[row][3];
+    }
+    if(!PilotPointTransform(actor,joint,rest,Vector(0,0,1),position,angles,outward)) return NULL;
+    return SpawnPiece(model,position,angles,actor->pev->velocity*0.5f+Vector(RANDOM_FLOAT(-30,30),RANDOM_FLOAT(-30,30),40));
 }
 void CZombie::DetachPart(int group,const Vector &direction) {DismembermentDetach(this,group,direction);}
 BOOL g_fSuppressDismembermentKill = FALSE;
 void DismembermentKill(CBaseMonster *actor,entvars_t *attacker,int group,const Vector &direction,bool blast) {
     if(g_fSuppressDismembermentKill) return;
     const int weapon=DismembermentDamageWeapon(attacker);
-    int available=0;for(int i=0;i<5;++i)if(!DismembermentMissing(actor,g_partGroups[i]))++available;
+    PartCut cut;
+    int available=0;for(int i=0;i<5;++i)if(!DismembermentMissing(actor,g_partGroups[i]) && FindCut(actor,g_partGroups[i],cut))++available;
     const int count=SH_DismembermentKillParts(DismembermentEnabled()!=FALSE,weapon,available,blast);
     if(!count)return;
     const BOOL headWas=g_dismemberHeadAllowed;

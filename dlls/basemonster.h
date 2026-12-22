@@ -59,6 +59,7 @@ public:
 	float m_flKillHitDamage;
 	float m_flKillHitTime;
 	BOOL SupportsRagdoll( void );
+	virtual BOOL AllowsExecution( void ) { return TRUE; } // may the chainsaw saw it in half?
 
 	MONSTERSTATE m_MonsterState;// monster's current state
 	MONSTERSTATE m_IdealMonsterState;// monster should change to this state

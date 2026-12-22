@@ -33,6 +33,8 @@ TYPEDESCRIPTION	CBaseAnimating::m_SaveData[] =
 	DEFINE_FIELD( CBaseAnimating, m_flLastEventCheck, FIELD_TIME ),
 	DEFINE_FIELD( CBaseAnimating, m_fSequenceFinished, FIELD_BOOLEAN ),
 	DEFINE_FIELD( CBaseAnimating, m_fSequenceLoops, FIELD_BOOLEAN ),
+	DEFINE_FIELD( CBaseAnimating, m_iLayerSequence, FIELD_INTEGER ),
+	DEFINE_FIELD( CBaseAnimating, m_flLayerStart, FIELD_TIME ),
 };
 
 IMPLEMENT_SAVERESTORE( CBaseAnimating, CBaseDelay )
@@ -115,6 +117,15 @@ void CBaseAnimating::ResetSequenceInfo()
 	pev->framerate = 1.0;
 	m_fSequenceFinished = FALSE;
 	m_flLastEventCheck = gpGlobals->time;
+}
+
+//=========================================================
+// PlayLayer - see AddToFullPack for how it reaches the client
+//=========================================================
+void CBaseAnimating::PlayLayer( int iSequence )
+{
+	m_iLayerSequence = iSequence < 0 ? 0 : iSequence + 1;
+	m_flLayerStart = gpGlobals->time;
 }
 
 //=========================================================

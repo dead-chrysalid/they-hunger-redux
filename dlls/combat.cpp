@@ -35,6 +35,8 @@
 #include "ballistic_bullet.h"
 #include "guide_progress.h"
 #include "dismemberment.h"
+#include "studio.h"
+#include "skel.h"
 
 extern DLL_GLOBAL Vector		g_vecAttackDir;
 extern DLL_GLOBAL int			g_iSkillLevel;
@@ -649,7 +651,9 @@ BOOL CBaseMonster::SupportsRagdoll( void )
 {
 	if( m_fRagdoll ) return TRUE;
 	if( sv_ragdolls->value == 0 || g_pGameRules->IsMultiplayer() || !( pev->flags & FL_MONSTER ) || IsPlayer() ) return FALSE;
-	if( pev->movetype != MOVETYPE_STEP && pev->movetype != MOVETYPE_WALK ) return FALSE;
+	// flying monsters on modern models drop out of the air as ragdolls
+	const BOOL flier = pev->movetype == MOVETYPE_FLY && Skel_FromStudio( (const studiohdr_t *)GET_MODEL_PTR( edict() ) ) != NULL;
+	if( pev->movetype != MOVETYPE_STEP && pev->movetype != MOVETYPE_WALK && !flier ) return FALSE;
 	// These actors have scripted destruction, explosions, or map-specific death logic.
 	if( FClassnameIs( pev, "monster_gargantua" ) || FClassnameIs( pev, "monster_bigmomma" ) ||
 		FClassnameIs( pev, "monster_th_boss" ) || FClassnameIs( pev, "monster_th_cyberfranklin" ) ||

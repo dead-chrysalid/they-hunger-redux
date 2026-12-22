@@ -106,3 +106,11 @@ user accepted zombie2, zombie3 and nurses, except the normal nurse skirt issue.
 `lpzombie` remains
 unconverted. Persistent parts retain the existing oldest-first 128-piece limit;
 the corpse solver has a separate 64-corpse budget.
+
+## Modern models
+
+A `.glb` describes its own parts, so it needs no code. Its `gore` settings name
+the model with the loose pieces and, for each part, the bodygroup (attached,
+stump), hitgroup, first joint, stump joint, and the cut's point and normal. The
+pieces model has the same bodygroups in the same order, each empty or with the
+piece. `SkelWithParts` in `dlls/zombie.cpp` finds them.

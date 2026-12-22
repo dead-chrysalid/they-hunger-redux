@@ -17,6 +17,8 @@ void DismembermentPrecache(const char *model);
 void DismembermentInitialize(CBaseAnimating *actor);
 BOOL DismembermentMissing(CBaseAnimating *actor,int hitgroup);
 BOOL DismembermentDetach(CBaseMonster *actor,int hitgroup,const Vector &direction);
+// Lets go of something held: a loose physics prop where that joint is. NULL when props are off.
+CBaseEntity *DismembermentDropProp(CBaseMonster *actor,const char *model,const char *joint);
 class CBasePlayer;
 BOOL DismembermentUsePart(CBasePlayer *player);
 void DismembermentThrowPart(CBasePlayer *player);

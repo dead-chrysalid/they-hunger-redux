@@ -278,6 +278,23 @@ cvar_t	sk_th_soldier_gspeed2 = {"sk_th_soldier_gspeed2","600"};
 cvar_t	sk_th_soldier_gspeed3 = {"sk_th_soldier_gspeed3","800"};
 
 // Houndeye
+// enemies on modern models (th_enemies.cpp)
+#define TH_SKILL( name, easy, medium, hard ) { "sk_th_" name "1", easy }, { "sk_th_" name "2", medium }, { "sk_th_" name "3", hard }
+static cvar_t sk_th_enemies[] =
+{
+	TH_SKILL( "fatty_health", "260", "350", "350" ),
+	TH_SKILL( "fatty_dmg_fist", "20", "30", "30" ),
+	TH_SKILL( "fatty_dmg_slam", "32", "45", "45" ),
+	TH_SKILL( "executioner_health", "320", "450", "450" ),
+	TH_SKILL( "executioner_dmg_swing", "26", "38", "38" ),
+	TH_SKILL( "executioner_dmg_chop", "42", "60", "60" ),
+	TH_SKILL( "dog_health", "110", "160", "160" ),
+	TH_SKILL( "dog_dmg_bite", "15", "24", "24" ),
+	TH_SKILL( "dog_dmg_leap", "20", "30", "30" ),
+	TH_SKILL( "mosquito_health", "12", "18", "18" ),
+	TH_SKILL( "mosquito_dmg_spit", "4", "6", "6" ),
+};
+
 cvar_t	sk_th_hound_health1 = {"sk_th_hound_health1","22"};
 cvar_t	sk_th_hound_health2 = {"sk_th_hound_health2","28"};
 cvar_t	sk_th_hound_health3 = {"sk_th_hound_health3","35"};
@@ -894,6 +911,9 @@ void GameDLLInit( void )
 	CVAR_REGISTER( &sk_th_soldier_gspeed3 );
 
 	// Houndeye
+	for( int i = 0; i < (int)ARRAYSIZE( sk_th_enemies ); ++i )
+		CVAR_REGISTER( &sk_th_enemies[i] );
+
 	CVAR_REGISTER( &sk_th_hound_health1 );// {"sk_th_hound_health1","0"};
 	CVAR_REGISTER( &sk_th_hound_health2 );// {"sk_th_hound_health2","0"};
 	CVAR_REGISTER( &sk_th_hound_health3 );// {"sk_th_hound_health3","0"};

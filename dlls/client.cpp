@@ -30,6 +30,7 @@
 #include "map_fixes.h"
 #include "saverestore.h"
 #include "player.h"
+#include "th_enemies.h"
 #include "spectator.h"
 #include "client.h"
 #include "soundent.h"
@@ -524,6 +525,9 @@ void ClientCommand( edict_t *pEntity )
 	else if( FStrEq( pcmd, "fullupdate" ) )
 	{
 		GetClassPtr( (CBasePlayer *)pev )->ForceClientDllUpdate(); 
+	}
+	else if( MobCommand( GetClassPtr( (CBasePlayer *)pev ), pcmd ))
+	{
 	}
     else if(FStrEq(pcmd,"dismemberment_cop") || FStrEq(pcmd,"dismemberment_zombie") || FStrEq(pcmd,"dismemberment_fresh") || FStrEq(pcmd,"dismemberment_zombiecop") || FStrEq(pcmd,"dismemberment_zombie2") || FStrEq(pcmd,"dismemberment_zombie3") || FStrEq(pcmd,"dismemberment_nurse") || FStrEq(pcmd,"dismemberment_nursezombie") || FStrEq(pcmd,"dismemberment_skeleton") || FStrEq(pcmd,"dismemberment_soldier") || FStrEq(pcmd,"dismemberment_zsoldier"))
     {
@@ -1461,6 +1465,13 @@ int AddToFullPack( struct entity_state_s *state, int e, edict_t *ent, edict_t *h
 		state->iuser2 = ragdollMonster->m_LastHitGroup;
 		state->fuser4 = ragdollMonster->m_flRagdollTime;
 		if( ragdollCorpse ) memcpy( state->vuser4, ragdollMonster->m_vecRagdollVelocity, 3 * sizeof(float) );
+	}
+
+	// overlay layer of a modern model, played by ref_gl/gl_skel.c
+	if( ragdollMonster && !player && ragdollMonster->m_iLayerSequence > 0 )
+	{
+		state->gaitsequence = ragdollMonster->m_iLayerSequence;
+		state->fuser2 = fmod( ragdollMonster->m_flLayerStart, 1024.0f ); // SKEL_LAYER_WRAP
 	}
 
 	state->frame = ent->v.frame;

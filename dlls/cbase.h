@@ -481,12 +481,19 @@ public:
 	int ExtractBbox( int sequence, float *mins, float *maxs );
 	void SetSequenceBox( void );
 
+	// Modern models only: plays a sequence over the current one. The client blends it in and
+	// out, on the joints of the sequence's mask. Hitboxes and events ignore it.
+	void PlayLayer( int iSequence );
+	void ClearLayer( void ) { m_iLayerSequence = 0; }
+
 	// animation needs
 	float m_flFrameRate;		// computed FPS for current sequence
 	float m_flGroundSpeed;	// computed linear movement rate for current sequence
 	float m_flLastEventCheck;	// last time the event list was checked
 	BOOL m_fSequenceFinished;// flag set when StudioAdvanceFrame moves across a frame boundry
 	BOOL m_fSequenceLoops;	// true if the sequence loops
+	int m_iLayerSequence;	// sequence + 1, 0 for none
+	float m_flLayerStart;
 };
 
 //
