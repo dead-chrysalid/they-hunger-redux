@@ -20,9 +20,9 @@ Original plan by Neon, December 2026. Revised after a review of the code.
 
 | Step | Contents | State |
 | --- | --- | --- |
-| 1 | Backup, regression tests, tagged baseline | In progress |
-| 2 | One repository for the code | Next |
-| 3 | Finish the `.glb` character tools | Mostly built |
+| 1 | Backup, regression tests, tagged baseline | Done |
+| 2 | One repository for the code | Done, except the release pipeline |
+| 3 | Finish the `.glb` character tools | Next, mostly built |
 | 4 | Lua scripting, on the existing maps | |
 | 5 | Mesh map prototype: one room, and a large world | |
 | 6 | Mesh maps, map converter, navigation mesh | Depends on 5 |
@@ -46,8 +46,9 @@ their git history. Content stays in its own private repository.
 - The components keep their licences. Shared headers need one that suits both
   the GPL engine and the Valve SDK code.
 
-Done when one commit can change engine, SDK and renderer, and one command builds
-and deploys them.
+One commit can change engine, SDK and renderer, and `tools/Feature.ps1 build`
+builds and deploys them. See [monorepo.md](monorepo.md). Still to do: convert or
+retire the release pipeline (`tools/StillHunger.*`, `project.json`).
 
 ### 3. Characters
 

@@ -218,7 +218,11 @@ function Invoke-New {
 }
 
 function Invoke-Build {
-    $st = Read-ActiveState
+    # a fresh clone has no features yet: build the clone itself
+    if (-not (Test-Path -LiteralPath $StateFile)) {
+        $st = [pscustomobject]@{ name = ''; source = '.' }
+        $NoDeploy = $true
+    } else { $st = Read-ActiveState }
     if ($Name -and $Name -ne $st.name) {
         throw "Active feature is '$($st.name)', not '$Name'. Run 'Feature.ps1 use -Name $Name' first."
     }

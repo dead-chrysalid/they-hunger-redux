@@ -1,6 +1,8 @@
 # They Hunger Redux unified project contract
 
-> **Active iterative dev workflow**: See `../AGENTS.md` and run `tools\Feature.ps1 status` first — `work/active-feature.json` is the single source of truth for the current runtime and component worktrees (the `StillHunger.cmd new/sync/finish` flow below is for clean `sources.json` release integration).
+> **Start with `../AGENTS.md`** (or [docs/monorepo.md](docs/monorepo.md)) and `tools\Feature.ps1 status`. All code is in this repository since December 2026.
+>
+> The rules below that mention `StillHunger.cmd` and `project.json` belong to the release pipeline, which has not been converted yet. Do not run it: it would build the old, separate repositories.
 
 - Read `project.json` before acting; it is the only path and interface authority.
 - On Codex desktop for Windows, run every unified project command through `tools\StillHunger.cmd`; never invoke `tools\StillHunger.ps1` directly. The `.cmd` entrypoint collapses Codex's duplicate `Path`/`PATH` variables to one process-local value and calls Windows PowerShell by absolute system path, bypassing any bundled `powershell.exe` shim. The unified script resolves the installation that owns `git.exe`; shell-backed Git commands run inside that installation's login Bash so Codex cannot replace their helper PATH.
