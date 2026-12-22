@@ -32,6 +32,7 @@ animation events (MOB_AE_*) say when a blow lands or a foot touches down.
 #define MOB_AE_HEAVY		4	// slam or chop lands (dog: takes off)
 #define MOB_AE_VOICE		5
 #define MOB_AE_THUD		6	// body hits the floor
+#define MOB_AE_BREATH		7	// one heavy breath per stride
 #define MOB_AE_STEP_FATTY	2010
 #define MOB_AE_STEP_EXECUTIONER	2011
 #define MOB_AE_STEP_DOG	2012
@@ -51,6 +52,7 @@ static const char *g_stepSounds[] = { "player/pl_dirt1.wav", "player/pl_dirt2.wa
 static const char *g_thudSounds[] = { "common/bodydrop3.wav", "common/bodydrop4.wav" };
 static const char *g_axeSounds[] = { "executioner/axe_swing1.wav", "executioner/axe_swing2.wav" };
 static const char *g_biteSounds[] = { "houndeye/rex_bite1.wav", "houndeye/rex_bite2.wav", "houndeye/rex_bite3.wav" };
+static const char *g_breathSounds[] = { "mutantdog/breath1.wav", "mutantdog/breath2.wav", "mutantdog/breath3.wav", "mutantdog/breath4.wav" };
 
 #define AXE_GROUND_SOUND	"weapons/valvebat/tomahawk_wall.wav"
 #define WINGS_SOUND		"mosquito/wings_loop.wav"
@@ -58,6 +60,7 @@ static const char *g_biteSounds[] = { "houndeye/rex_bite1.wav", "houndeye/rex_bi
 #define SPIT_HIT_SOUND	"bullchicken/bc_spithit1.wav"
 #define SPIT_SPRITE		"sprites/redbspit.spr"
 #define AXE_MODEL		MODEL_DIR "executioner_axe.glb"
+#define AXE_WEAPON		"weapon_pyramidaxe"
 
 static inline float Clamp( float low, float value, float high )
 {
@@ -574,6 +577,122 @@ void CFatty::HandleAnimEvent( MonsterEvent_t *pEvent )
 //=========================================================
 // Executioner: runs you down and swings a giant axe
 //=========================================================
+// His axe, the way to get the great cleaver. While it tumbles it is a loose physics prop and the
+// weapon waits hidden with it; at rest the weapon takes the prop's place, same model, same pose.
+class CDroppedAxe : public CBaseEntity
+{
+public:
+	static void Drop( CBaseMonster *owner, const char *joint );
+	void EXPORT Follow( void );
+	int ObjectCaps( void ) { return CBaseEntity::ObjectCaps() & ~FCAP_ACROSS_TRANSITION; }
+	int Save( CSave &save );
+	int Restore( CRestore &restore );
+	static TYPEDESCRIPTION m_SaveData[];
+private:
+	void Settle( CBaseEntity *weapon, BOOL falls );
+	EHANDLE	m_hProp;		// gone after loading a save
+	EHANDLE	m_hWeapon;
+	int	m_iStill;
+};
+
+LINK_ENTITY_TO_CLASS( dropped_axe, CDroppedAxe )
+
+TYPEDESCRIPTION CDroppedAxe::m_SaveData[] =
+{
+	DEFINE_FIELD( CDroppedAxe, m_hProp, FIELD_EHANDLE ),
+	DEFINE_FIELD( CDroppedAxe, m_hWeapon, FIELD_EHANDLE ),
+	DEFINE_FIELD( CDroppedAxe, m_iStill, FIELD_INTEGER ),
+};
+IMPLEMENT_SAVERESTORE( CDroppedAxe, CBaseEntity )
+
+void CDroppedAxe::Drop( CBaseMonster *owner, const char *joint )
+{
+	Vector position = owner->Center(), angles( 0, owner->pev->angles.y, 0 );
+	CBaseEntity *prop = DismembermentDropProp( owner, AXE_MODEL, joint );
+	if( prop )
+	{
+		prop->pev->impulse = 1;	// not something to carry around
+		position = prop->pev->origin;
+		angles = prop->pev->angles;
+	}
+	CBaseEntity *weapon = CBaseEntity::Create( AXE_WEAPON, position, angles, NULL );
+	if( !weapon ) return;
+	weapon->pev->spawnflags |= SF_NORESPAWN;
+	SET_MODEL( weapon->edict(), AXE_MODEL );
+
+	CDroppedAxe *axe = GetClassPtr( (CDroppedAxe *)NULL );
+	axe->pev->classname = MAKE_STRING( "dropped_axe" );
+	axe->m_hProp = prop;
+	axe->m_hWeapon = weapon;
+	if( !prop )
+	{
+		axe->Settle( weapon, TRUE );
+		return;
+	}
+	weapon->pev->effects |= EF_NODRAW;
+	weapon->pev->solid = SOLID_NOT;
+	weapon->pev->movetype = MOVETYPE_NONE;
+	weapon->SetThink( NULL );
+	weapon->SetTouch( NULL );
+	axe->pev->dmgtime = gpGlobals->time + 2.5f;
+	axe->SetThink( &CDroppedAxe::Follow );
+	axe->pev->nextthink = gpGlobals->time + 0.1f;
+}
+
+void CDroppedAxe::Follow( void )
+{
+	CBaseEntity *weapon = m_hWeapon, *prop = m_hProp;
+	Vector position, angles;
+
+	if( !weapon )
+	{
+		if( prop ) UTIL_Remove( prop );
+		UTIL_Remove( this );
+		return;
+	}
+	if( !prop || !DismembermentPropPose( prop, position, angles ))
+	{
+		if( prop ) UTIL_Remove( prop );
+		Settle( weapon, TRUE );
+		return;
+	}
+	const BOOL still = ( position - weapon->pev->origin ).Length() < 0.8f;
+	m_iStill = still ? m_iStill + 1 : 0;
+	UTIL_SetOrigin( weapon->pev, position );
+	weapon->pev->angles = angles;
+	pev->nextthink = gpGlobals->time + 0.1f;
+	if( m_iStill >= 3 || gpGlobals->time > pev->dmgtime )
+	{
+		UTIL_Remove( prop );
+		Settle( weapon, FALSE );
+	}
+}
+
+void CDroppedAxe::Settle( CBaseEntity *weapon, BOOL falls )
+{
+	const Vector start = weapon->pev->origin;
+	TraceResult tr;
+	UTIL_TraceLine( start, start - Vector( 0, 0, falls ? 4096 : 48 ), ignore_monsters, weapon->edict(), &tr );
+	CBaseEntity *floor = tr.flFraction < 1.0f ? CBaseEntity::Instance( tr.pHit ) : NULL;
+
+	if( !floor && !falls )
+	{
+		Settle( weapon, TRUE );	// out of time in mid-air
+		return;
+	}
+	if( falls )
+	{
+		weapon->pev->angles = Vector( 0, weapon->pev->angles.y, 0 );
+		if( !tr.fStartSolid && floor ) weapon->pev->origin = tr.vecEndPos + Vector( 0, 0, 5 );	// lying flat
+	}
+	weapon->pev->effects &= ~EF_NODRAW;
+	// stays in the exact pose physics left it in, unless what it lies on can move away
+	weapon->pev->movetype = floor && floor->pev->movetype == MOVETYPE_PUSH && !FClassnameIs( floor->pev, "worldspawn" ) ? MOVETYPE_TOSS : MOVETYPE_NONE;
+	weapon->pev->velocity = weapon->pev->avelocity = g_vecZero;
+	((CBasePlayerItem *)weapon)->Materialize();
+	UTIL_Remove( this );
+}
+
 class CExecutioner : public CModernMonster
 {
 public:
@@ -625,6 +744,7 @@ void CExecutioner::Precache( void )
 {
 	CModernMonster::Precache();
 	PRECACHE_MODEL( AXE_MODEL );
+	UTIL_PrecacheOther( AXE_WEAPON );
 	PRECACHE_SOUND_ARRAY( g_axeSounds );
 	PRECACHE_SOUND( AXE_GROUND_SOUND );
 }
@@ -666,7 +786,7 @@ void CExecutioner::HandleAnimEvent( MonsterEvent_t *pEvent )
 void CExecutioner::DropAxe( void )
 {
 	if( m_iAxe < 0 || GetBodygroup( m_iAxe ) != 0 ) return;
-	DismembermentDropProp( this, AXE_MODEL, "axe" );
+	CDroppedAxe::Drop( this, "axe" );
 	SetBodygroup( m_iAxe, 1 );
 }
 
@@ -739,12 +859,12 @@ const MobVoice &CHungerDog::Voice( void )
 {
 	static const MobVoice voice =
 	{
-		{ "houndeye/he_idle1.wav", "houndeye/he_idle2.wav", "houndeye/he_idle3.wav" },
-		{ "houndeye/he_alert1.wav", "houndeye/he_alert2.wav", "houndeye/he_alert3.wav" },
-		{ "houndeye/he_attack1.wav", "houndeye/he_attack3.wav" },
-		{ "houndeye/he_pain1.wav", "houndeye/he_pain3.wav", "houndeye/he_pain4.wav", "houndeye/he_pain5.wav" },
-		{ "houndeye/he_die1.wav", "houndeye/he_die2.wav", "houndeye/he_die3.wav" },
-		78
+		{ "mutantdog/idle1.wav", "mutantdog/idle2.wav", "mutantdog/idle3.wav" },
+		{ "mutantdog/alert1.wav", "mutantdog/alert2.wav", "mutantdog/alert3.wav" },
+		{ "mutantdog/attack1.wav", "mutantdog/attack3.wav" },
+		{ "mutantdog/pain1.wav", "mutantdog/pain3.wav", "mutantdog/pain4.wav", "mutantdog/pain5.wav" },
+		{ "mutantdog/die1.wav", "mutantdog/die2.wav", "mutantdog/die3.wav" },
+		100
 	};
 	return voice;
 }
@@ -753,6 +873,7 @@ void CHungerDog::Precache( void )
 {
 	CModernMonster::Precache();
 	PRECACHE_SOUND_ARRAY( g_biteSounds );
+	PRECACHE_SOUND_ARRAY( g_breathSounds );
 }
 
 Schedule_t *CHungerDog::GetScheduleOfType( int Type )
@@ -876,6 +997,9 @@ void CHungerDog::HandleAnimEvent( MonsterEvent_t *pEvent )
 	}
 	case MOB_AE_HEAVY:
 		Launch();
+		break;
+	case MOB_AE_BREATH:
+		PlayRandom( CHAN_ITEM, g_breathSounds, ARRAYSIZE( g_breathSounds ), 0.9f, 98 );
 		break;
 	case MOB_AE_STEP_DOG:
 		Step( 0.35f, 115, 0.0f );
@@ -1415,7 +1539,7 @@ static void MobSpawn( CBasePlayer *player )
 	for( int i = 0; i < (int)ARRAYSIZE( g_mobs ); ++i )
 		if( CMD_ARGC() > 1 && FStrEq( CMD_ARGV( 1 ), g_mobs[i].name )) type = &g_mobs[i];
 	MobType other = { CMD_ARGV( 1 ), NULL, 0.0f };
-	if( !type && !strncmp( other.name, "monster_", 8 ))
+	if( !type && ( !strncmp( other.name, "monster_", 8 ) || !strncmp( other.name, "einar_", 6 )))
 	{
 		other.name = other.classname = STRING( ALLOC_STRING( other.name ));
 		type = &other;

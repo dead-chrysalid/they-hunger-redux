@@ -6,8 +6,8 @@ them yet; summon them with the commands below, or place the class in a map.
 | Class | Behaviour |
 | --- | --- |
 | `monster_th_fatty` | Only walks, slowly. Swings either fist, or slams with both |
-| `monster_th_executioner` | Runs at moderate speed. Wide sweep, backswing and overhead chop. Drops the axe when killed |
-| `monster_th_dog` | Fast. Bites and claws up close, leaps from 120 to 380 units away |
+| `monster_th_executioner` | Runs at moderate speed. Wide sweep, backswing and overhead chop. Drops his axe when killed |
+| `monster_th_dog` | Fast, pants as it runs. Bites and claws up close, leaps from 120 to 380 units away |
 | `monster_th_mosquito` | Flies around the player and spits blood |
 
 All of them flinch while they keep moving, stagger after a lot of damage in a
@@ -19,7 +19,7 @@ Single player with `sv_cheats 1`:
 
 | Command | Effect |
 | --- | --- |
-| `mob_spawn <name> [count] [passive]` | `fatty`, `executioner`, `dog`, `mosquito`, or any `monster_...` class, where you look. Up to 16; `passive` ones do not attack |
+| `mob_spawn <name> [count] [passive]` | `fatty`, `executioner`, `dog`, `mosquito`, or any `monster_...` or `einar_...` class, where you look. Up to 16; `passive` ones do not attack |
 | `mob_anim <sequence>`, `mob_anim off` | Loops one sequence on the mob you look at. An unknown name lists them all |
 | `mob_layer <sequence>` | Plays a sequence over what it is doing |
 | `mob_kill [parts]` | Kills all mobs. Parts: `head left_arm right_arm left_leg right_leg`, or `all` |
@@ -39,7 +39,17 @@ All four use wounds, dismemberment and ragdolls. A fatty or executioner cannot
 be sawn in half: `AllowsExecution()` returns `FALSE`, so the chainsaw's
 execution attack skips them. Its normal cutting attack still hurts them.
 
-Severed limbs and the dropped axe are not saved, like those of other enemies.
+Severed limbs are not saved, like those of other enemies.
+
+A dead mosquito can be picked up and thrown; see `dismemberment.md`.
+
+## The executioner's axe
+
+The axe he drops is the great cleaver, `weapon_pyramidaxe`. While it tumbles
+it is a physics prop; `dropped_axe` moves the hidden weapon along with it. Once
+it rests, or after 2.5 seconds, the prop is removed and the weapon appears in
+the same pose, ready to be picked up. With ragdolls off, or after loading a
+save made while it was tumbling, it lies flat on the floor instead.
 
 ## Animation events
 
@@ -49,6 +59,7 @@ Severed limbs and the dropped axe are not saved, like those of other enemies.
 | 3 | Swing sound |
 | 4 | Heavy hit, or the dog's jump |
 | 5, 6 | Voice, body hits the ground |
+| 7 | The dog's breath, once per running stride |
 | 2010, 2011, 2012 | Footstep: fatty, executioner, dog |
 
 The models are built by `tools/mobs` in the orchestration repository. The

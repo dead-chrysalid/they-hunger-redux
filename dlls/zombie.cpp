@@ -435,14 +435,16 @@ static BOOL PartPhysicsEnabled() {
 static BOOL BodyPickupEligible(CBaseEntity *body) {
     if(body && body->pev->iuser4==19782 && !(body->pev->effects & EF_NODRAW) && body->pev->dmgtime>gpGlobals->time)return TRUE;
     if(!body || body->pev->deadflag==DEAD_NO)return FALSE;
-    if(body->pev->iuser4==19781)return TRUE;
+    if(body->pev->iuser4==19781)return !body->pev->impulse; // set on props that turn into something else
     CBaseMonster *monster=body->MyMonsterPointer();
     if(!monster || !monster->m_fRagdoll)return FALSE;
-    const BOOL headcrab=FClassnameIs(body->pev,"monster_headcrab") || FClassnameIs(body->pev,"monster_babycrab");
+    static const char *const smallBodies[]={"monster_headcrab","monster_babycrab","monster_th_chicken","einar_hand","monster_th_mosquito"};
+    BOOL small=FALSE;
+    for(int i=0;i<(int)ARRAYSIZE(smallBodies) && !small;++i)small=FClassnameIs(body->pev,smallBodies[i]);
     const BOOL skeleton=FStrEq(STRING(body->pev->model),"models/characters/enemies/islave.mdl");
     BOOL allMissing=DismembermentHasParts(body->pev);
     for(int i=0;i<5 && allMissing;++i)allMissing=DismembermentMissing(monster,g_partGroups[i]);
-    return SH_BodyPickupEligible(TRUE,FALSE,headcrab!=FALSE,skeleton!=FALSE,allMissing!=FALSE);
+    return SH_BodyPickupEligible(TRUE,FALSE,small!=FALSE,skeleton!=FALSE,allMissing!=FALSE);
 }
 static float BodyPhysicsToken(CBaseEntity *body) {
     CBaseMonster *monster=body->MyMonsterPointer();
@@ -655,6 +657,10 @@ CBaseEntity *DismembermentDropProp(CBaseMonster *actor,const char *model,const c
     }
     if(!PilotPointTransform(actor,joint,rest,Vector(0,0,1),position,angles,outward)) return NULL;
     return SpawnPiece(model,position,angles,actor->pev->velocity*0.5f+Vector(RANDOM_FLOAT(-30,30),RANDOM_FLOAT(-30,30),40));
+}
+BOOL DismembermentPropPose(CBaseEntity *prop,Vector &position,Vector &angles) {
+    Vector outward;
+    return PilotPointTransform(prop,"dismemberment_root",g_vecZero,Vector(0,0,1),position,angles,outward);
 }
 void CZombie::DetachPart(int group,const Vector &direction) {DismembermentDetach(this,group,direction);}
 BOOL g_fSuppressDismembermentKill = FALSE;

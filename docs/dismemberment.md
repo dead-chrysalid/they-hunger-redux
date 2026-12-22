@@ -59,7 +59,7 @@ The short-lived hit tracker samples the actual physics pose and sweeps against
 server enemy hulls, with walls blocking the sweep. Repeat throws replace the
 previous tracker, so a single throw cannot score duplicate hits.
 
-Dead headcrabs, skeleton pieces including the remaining skeleton torso, and
+Dead headcrabs, chickens, crawling hands and mosquitoes, skeleton pieces including the remaining skeleton torso, and
 zombie torsos with all five anatomical parts removed are also eligible. Alive
 monsters and partially dismembered zombie corpses are excluded. Carrying a
 multi-body corpse preserves its relative collider poses and joint connections.
