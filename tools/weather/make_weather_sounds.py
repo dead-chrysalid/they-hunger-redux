@@ -56,66 +56,104 @@ def seamless(x, fade):
     x[:n] = head * w + tail * (1 - w)
     return x
 
+def noise_pats(n, rng, per_sec, lmin, lmax, lp_a, amp=(0.15, 1.0)):
+    """short broadband noise bursts: natural rain patter on ground/leaves/roof (no tonal sine pings)"""
+    out = np.zeros(n)
+    for _ in range(int(n / SR * per_sec)):
+        q = rng.integers(0, n - lmax - 1)
+        L = rng.integers(lmin, lmax)
+        env = np.exp(-np.arange(L) / (L / 4.0))
+        burst = lp(rng.standard_normal(L), lp_a) * env * rng.uniform(*amp)
+        out[q:q + L] += burst
+    return out
+
 def rain(seconds, rng, indoor):
     n = int(seconds * SR)
     hiss = rng.standard_normal(n)
     if indoor:
         body = lp(hiss, 0.05, 2) * 3.0                       # a muffled roar through the roof
+        pats = lp(noise_pats(n, rng, 140, 80, 320, 0.18), 0.18)
     else:
-        body = hp(lp(hiss, 0.55), 0.02) * 0.9 + lp(hiss, 0.12) * 0.6
-    # drops: tiny clicks, many of them
-    drops = np.zeros(n)
-    count = int(seconds * (180 if indoor else 900))
-    for _ in range(count):
-        p = rng.integers(0, n - 400)
-        L = rng.integers(40, 260 if not indoor else 400)
-        env = np.exp(-np.arange(L) / (L / 5.0))
-        f = rng.uniform(1500, 6000) if not indoor else rng.uniform(150, 700)
-        drops[p:p + L] += np.sin(2 * np.pi * f * np.arange(L) / SR) * env * rng.uniform(0.1, 1.0)
-    if indoor:
-        drops = lp(drops, 0.2)
+        body = hp(lp(hiss, 0.50), 0.02) * 0.9 + lp(hiss, 0.12) * 0.65
+        pats = hp(noise_pats(n, rng, 420, 40, 180, 0.45), 0.04)
     # slow swells
     t = np.arange(n) / SR
-    swell = 0.85 + 0.15 * np.sin(2 * np.pi * t / seconds * 2) * np.sin(2 * np.pi * t / seconds * 3 + 1)
-    x = (body + drops * (0.5 if indoor else 0.35)) * swell
+    swell = 0.88 + 0.12 * np.sin(2 * np.pi * t / seconds * 2) * np.sin(2 * np.pi * t / seconds * 3 + 1)
+    x = (body + pats * (0.35 if indoor else 0.25)) * swell
     return seamless(norm(x, 0.8), 0.8)
 
-def drops_layer(n, rng, per_sec, fmin, fmax, lmin, lmax, amp=(0.1, 1.0)):
-    out = np.zeros(n)
-    for _ in range(int(n / SR * per_sec)):
-        p = rng.integers(0, n - lmax - 1)
-        L = rng.integers(lmin, lmax)
-        env = np.exp(-np.arange(L) / (L / 5.0))
-        f = rng.uniform(fmin, fmax)
-        out[p:p + L] += np.sin(2 * np.pi * f * np.arange(L) / SR) * env * rng.uniform(*amp)
-    return out
-
 def soft_rain(seconds, rng, roof):
-    """steady light rain: the patter of single drops over a gentle hiss"""
+    """very gentle distant rain air bed (sits quietly behind spatialized 3D droplets)"""
     n = int(seconds * SR)
     hiss = rng.standard_normal(n)
     if roof:
-        knocks = lp(drops_layer(n, rng, 45, 120, 420, 200, 700), 0.25)
-        return seamless(norm(knocks + lp(hiss, 0.04, 2) * 0.4, 0.6), 0.5)
-    body = hp(lp(hiss, 0.35), 0.03) * 0.35
-    patter = drops_layer(n, rng, 260, 900, 4200, 60, 380)
-    # leaves: soft pats, a short noise burst each
-    pats = np.zeros(n)
-    for _ in range(int(seconds * 70)):
-        q = rng.integers(0, n - 600)
-        L = rng.integers(150, 550)
-        pats[q:q + L] += lp(rng.standard_normal(L), 0.3) * np.exp(-np.arange(L) / (L / 4.0)) * rng.uniform(0.2, 1.0)
-    x = body + patter * 0.55 + pats * 0.5
-    return seamless(norm(x, 0.7), 0.6)
+        body = lp(hiss, 0.035, 3) * 1.6
+        return seamless(norm(body, 0.45), 0.6)
+    # Warm, smooth, low-passed rain air — no harsh hiss, no tonal pings
+    body = hp(lp(hiss, 0.18, 2), 0.015) * 0.8 + lp(hiss, 0.06, 2) * 0.5
+    t = np.arange(n) / SR
+    swell = 0.92 + 0.08 * np.sin(2 * np.pi * t / seconds * 2 + 0.7)
+    return seamless(norm(body * swell, 0.45), 0.7)
 
 def drizzle(seconds, rng):
-    """drizzle: hardly a sound, a fine airy hiss and now and then a drip"""
+    """barely-there calm outdoor air bed for drizzle (spatialized 3D droplets do the rest)"""
     n = int(seconds * SR)
-    hiss = hp(lp(rng.standard_normal(n), 0.6), 0.15) * 0.25
+    hiss = rng.standard_normal(n)
+    body = hp(lp(hiss, 0.22, 2), 0.03)
     t = np.arange(n) / SR
-    hiss *= 0.75 + 0.25 * np.sin(2 * np.pi * t / seconds * 3)
-    drips = drops_layer(n, rng, 3.5, 1400, 3200, 900, 2600, (0.3, 1.0))
-    return seamless(norm(hiss + drips * 0.6, 0.5), 0.6)
+    body *= 0.90 + 0.10 * np.sin(2 * np.pi * t / seconds * 2)
+    return seamless(norm(body, 0.35), 0.7)
+
+def droplet_oneshot(rng, dur_ms, attack_ms, lp_a, hp_a, body_lp_a, body_mix, peak):
+    """One soft, organic, non-tonal raindrop impact (leaf/soil/wood/roof pat)."""
+    n = max(int(SR * dur_ms / 1000.0), 128)
+    t = np.arange(n) / SR
+    att = max(attack_ms / 1000.0, 0.001)
+    tau = max((dur_ms / 1000.0) * 0.24, 0.003)
+    env = np.minimum(1.0, t / att) * np.exp(-t / tau)
+    # Fade tail smoothly to zero so there is never an end click
+    tail = np.minimum(1.0, (n - 1 - np.arange(n)) / max(1.0, n * 0.15))
+    env *= tail
+    noise = rng.standard_normal(n)
+    pat = hp(lp(noise, lp_a, 2), hp_a)
+    body = lp(rng.standard_normal(n), body_lp_a, 2)
+    x = (pat + body * body_mix) * env
+    return norm(x, peak)
+
+def write_droplets(rng):
+    # 6 soft raindrop variants: gentle pats on leaves, wet grass, damp earth, wood
+    soft_specs = [
+        (36, 2.2, 0.24, 0.04, 0.07, 0.55, 0.55),  # soft leaf pat
+        (28, 1.8, 0.30, 0.05, 0.09, 0.40, 0.52),  # light damp soil pat
+        (42, 2.8, 0.18, 0.03, 0.06, 0.65, 0.50),  # warm muffled bush pat
+        (24, 1.5, 0.34, 0.06, 0.10, 0.30, 0.48),  # crisp-soft wet pavement tick
+        (32, 2.4, 0.22, 0.04, 0.08, 0.50, 0.52),  # gentle wood/bark pat
+        (38, 2.6, 0.26, 0.04, 0.06, 0.45, 0.50),  # soft foliage pat
+    ]
+    for i, sp in enumerate(soft_specs, 1):
+        write(f'drop_soft{i}.wav', droplet_oneshot(rng, *sp), loop=False)
+
+    # 6 drizzle variants: ultra-delicate, tiny, calming micro-pats
+    drizzle_specs = [
+        (22, 1.8, 0.32, 0.07, 0.10, 0.25, 0.42),
+        (18, 1.5, 0.38, 0.09, 0.11, 0.20, 0.40),
+        (26, 2.2, 0.26, 0.06, 0.08, 0.30, 0.42),
+        (20, 1.6, 0.35, 0.08, 0.09, 0.22, 0.38),
+        (24, 2.0, 0.28, 0.07, 0.09, 0.28, 0.40),
+        (16, 1.4, 0.40, 0.10, 0.12, 0.18, 0.38),
+    ]
+    for i, sp in enumerate(drizzle_specs, 1):
+        write(f'drop_drizzle{i}.wav', droplet_oneshot(rng, *sp), loop=False)
+
+    # 4 cozy muted roof tap variants (for soft rain overhead)
+    roof_specs = [
+        (46, 3.0, 0.10, 0.015, 0.04, 0.85, 0.55),
+        (38, 2.5, 0.12, 0.020, 0.05, 0.75, 0.52),
+        (52, 3.5, 0.08, 0.012, 0.035, 0.90, 0.55),
+        (42, 2.8, 0.11, 0.018, 0.045, 0.80, 0.50),
+    ]
+    for i, sp in enumerate(roof_specs, 1):
+        write(f'drop_roof{i}.wav', droplet_oneshot(rng, *sp), loop=False)
 
 def thunder(rng, close):
     dur = 7.5 if close else 6.0
@@ -194,6 +232,7 @@ def main():
     write('rain_soft_far.wav', seamless(norm(lp(soft, 0.07, 3), 0.7), 0.5), loop=True)
     write('rain_soft_in.wav', soft_rain(8.0, rng, True), loop=True)
     write('rain_drizzle_out.wav', drizzle(10.0, rng), loop=True)
+    write_droplets(rng)
     write('wind_storm.wav', wind(10.0, rng), loop=True)
     thunder_from_recording()
     print('ok')
