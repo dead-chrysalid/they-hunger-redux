@@ -115,7 +115,7 @@ def animate(a):
     run = source("walk", 31, 50, True)
     T = .5
     clip("run", T, lambda t: jaws(r, G(run(t / T)), -14 + 5 * sin(t, T, .2), 4 * sin(t, T, .4)), loop=True, activity="ACT_RUN",
-         speed=stride(a, run, T), events=[(.03, 2012, ""), (.22, 2012, "")], fade_in=.18)
+         speed=stride(a, run, T), events=[(.03, 2012, ""), (.06, 7, ""), (.22, 2012, "")], fade_in=.18)
     walk = source("crouchrun", 31, 60, True)
     Tw = .85
     clip("walk", Tw, lambda t: jaws(r, G(walk(t / Tw)), -4 + 2 * sin(t, Tw)), loop=True, activity="ACT_WALK",

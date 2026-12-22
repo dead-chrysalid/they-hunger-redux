@@ -100,7 +100,22 @@ def build():
         for j, grp in (("Arm1", ga), ("Arm2", ga), ("Hand", ga), ("Leg", gl), ("Leg1", gl), ("Foot", gl)):
             fit_hitbox(a, f"Bip01 {s} {j}", grp, [f"Bip01 {s} {j}"])
     a.human = Humanoid(r)
+    a.human.mesh = a.mesh.pick(~a.axe_tris)
     return a
+
+
+def front(human, y, z, fist=7.0):
+    """how far forward (chest space) a fist at this side and height has to be to clear the torso"""
+    if not hasattr(human, "torso"):
+        ids = [human.rig.index(f"Bip01 {n}") for n in ("Pelvis", "Spine", "Spine1", "Spine2")]
+        m = human.mesh
+        q = m.pos.reshape(-1, 3)[m.w.reshape(-1, m.w.shape[-1])[:, ids].sum(1) > .6]
+        zs = np.arange(36, 72, 3.0) * 1.0
+        rows = [q[np.abs(q[:, 2] - k) < 3] for k in zs]
+        human.torso = zs, [np.percentile(k[:, 0], 97) for k in rows], [np.percentile(np.abs(k[:, 1]), 97) for k in rows]
+    zs, xs, ys = human.torso
+    x, w = np.interp(z, zs, xs), np.interp(z, zs, ys) + fist
+    return (x + fist) * np.sqrt(max(1 - (y / w) ** 4, 0)) - 1e3 * (abs(y) >= w)
 
 
 def hold(human, p, grip, O, elbow, space="chest", both=True, hr=HOLD_R, hl=HOLD_L):
@@ -109,7 +124,14 @@ def hold(human, p, grip, O, elbow, space="chest", both=True, hr=HOLD_R, hl=HOLD_
     r = human.rig
     if space == "chest":
         Dc, Pc = p.delta("Bip01 Spine2")
-        g = Pc + Dc @ (np.asarray(grip, float) - r.head("Bip01 Spine2"))
+        grip = np.array(grip, float)
+        if both:
+            # the lower fist stays in front of the belly: push the axe out and slide that hand up a little
+            f = grip + O[:, 0] * (hl - hr)
+            need = max(front(human, f[1], f[2]) - f[0], 0.0)
+            grip[0] += .85 * need
+            hl += min(.15 * need / max(O[0, 0], .3), 5.0)
+        g = Pc + Dc @ (grip - r.head("Bip01 Spine2"))
         O = Dc @ O
         elbow = {s: Dc @ np.asarray(e, float) for s, e in elbow.items()}
     else:
@@ -150,8 +172,9 @@ CHOP = lambda h: aim(h, np.cross(rg.EY, h))      # blade leads a downward chop
 ELB = {L: (-.35, 1, -.75), R: (-.5, -1, -.6)}
 
 G = lambda x, y, z: np.array([x, y, z], float)
-LOW = (G(18, -10, 57), aim((.60, -.52, -.60), (.7, -.3, .6)))        # head hanging by his right boot
-HIGH = (G(15, -7, 69), aim((-.10, -.50, .86), (.75, -.6, -.2)))     # shouldered, ready to swing
+# One hold for everything outside a swing: shouldered, both fists clear of his chest. A second one (the
+# head hanging by his boot, say) would make every flinch or pause in a fight flip between the two.
+HIGH = (G(15, -7, 69), aim((-.10, -.50, .86), (.75, -.6, -.2)))
 
 PORT = (G(16, -6, 69), aim((-.02, -.60, .80), (.75, -.6, -.2)))    # same, held flatter for running
 
@@ -220,7 +243,7 @@ def animate(a):
         add(p, "spine", (0, -1.6 * k * b, 0)); add(p, "head", (0, 1.2 * k * b, 0))
         p["clav"] = {s: np.asarray(p["clav"][s], float) + (3 * k * b, 0) for s in (L, R)}
 
-    # --- idle: the axe hangs low, he shifts his weight under it
+    # --- idle: he shifts his weight under the shouldered axe
     T = 4.0
 
     def idle(t, p, n):
@@ -230,8 +253,8 @@ def animate(a):
         breathe(t, p, T / 2)
         n["turn"] = rg.rot(1.5 * sin(t, T, -.2), 1.5 * sin(t, T / 2, -.2), 0)
         n["grip"] = G(0, 0, .5 * sin(t, T / 2, -.1))
-    swingclip("idle", T, {}, {0: LOW}, post=idle, loop=True, activity="ACT_IDLE", weight=4)
-    HEFT = (G(17, -7, 66), aim((.35, -.72, .15), (.7, .3, .65)))
+    swingclip("idle", T, {}, {0: HIGH}, post=idle, loop=True, activity="ACT_IDLE", weight=4)
+    HEFT = (G(17, -6, 67), aim((.22, -.66, .62), (.85, .1, .3)))
 
     def idle2(t, p, n):
         breathe(t, p, 3.0)
@@ -239,7 +262,7 @@ def animate(a):
         "head": {0: (0, -10, 0), 1.4: (14, 2, -22), 2.6: (16, 4, -26), 3.6: (-16, -8, 12), 4.8: (-10, -8, 8), 6.0: (0, -10, 0)},
         "spine": {0: (0, 12, 0), 1.4: (0, 8, -10), 2.8: (0, 7, -12), 3.8: (0, 14, 4), 6.0: (0, 12, 0)},
         "pelvis": {0: (-1, 0, -2.5), 1.4: (-1, -1.6, -2.6), 2.8: (-1, -1.6, -2.6), 4.0: (-1, 1.2, -2.8), 6.0: (-1, 0, -2.5)},
-    }, {0: LOW, 1.3: HEFT, 1.7: (HEFT[0] + (0, 0, 1.5), aim((.35, -.72, .24), (.75, .3, .55))), 2.8: HEFT, 4.0: LOW},
+    }, {0: HIGH, 1.3: HEFT, 1.7: (HEFT[0] + (0, 0, 1.5), aim((.20, -.64, .70), (.85, .1, .2))), 2.8: HEFT, 4.0: HIGH},
         post=idle2, loop=True, activity="ACT_IDLE", weight=1)
 
     # --- walk and run
@@ -260,7 +283,7 @@ def animate(a):
             n["turn"] = rg.rot(3 * arm * sin(t, T, -.1), 4 * arm * sin(t, T / 2, -.40), 4 * arm * c)
         ev = [(.02, 2011, ""), (T / 2 + .02, 2011, "")]
         swingclip(name, T, {}, {0: carry}, post=post, loop=True, activity=act, speed=v, events=ev, fade_in=.25)
-    gait("walk", "ACT_WALK", 1.1, 55.0, .62, 3.5, 1.0, 5, LOW, 14, 30, -1.2, 2.0, 6, -1.8, 1.0)
+    gait("walk", "ACT_WALK", 1.1, 55.0, .62, 3.5, 1.0, 5, HIGH, 14, 30, -1.2, 2.0, 6, -1.8, 1.0)
     gait("run", "ACT_RUN", .68, 165.0, .37, 9.0, 2.0, 15, PORT, 6, 42, -1.8, 1.4, 10, -3.2, .8)
 
     for name, act, d in (("turn_left", "ACT_TURN_LEFT", 1), ("turn_right", "ACT_TURN_RIGHT", -1)):
@@ -271,7 +294,7 @@ def animate(a):
             f"feet.{trail}": {0: b[trail], .4: b[trail], .58: b[trail] + (0, 0, 3.5), .74: b[trail], .8: b[trail]},
             "spine": {0: (0, 12, 0), .25: (0, 13, 14 * d), .6: (0, 13, 8 * d), .8: (0, 12, 0)},
             "head": {0: (0, -10, 0), .2: (0, -10, 18 * d), .6: (0, -10, 8 * d), .8: (0, -10, 0)},
-        }, {0: LOW}, activity=act)
+        }, {0: HIGH}, activity=act)
 
     # --- attacks
     F = BASE["feet"]
@@ -334,14 +357,14 @@ def animate(a):
         "spine": {0: (0, 12, 0), .1: (6, -4, 16), .3: (2, 6, 7), .7: (0, 12, 0)},
         "head": {0: (0, -10, 0), .1: (-14, -20, 18), .3: (-4, -6, 6), .7: (0, -10, 0)},
         "pelvis": {0: (-1, 0, -2.5), .12: (-4, .5, -4), .7: (-1, 0, -2.5)},
-    }, {0: LOW, .12: (LOW[0] + (-1, 1, 3), aim((.55, -.35, -.6), (.7, -.3, .7))), .7: LOW}, activity="ACT_SMALL_FLINCH", fade_in=.06)
+    }, {0: HIGH, .12: (HIGH[0] + (-1, 1, 2), aim((-.22, -.36, .90), (.75, -.6, -.1))), .7: HIGH}, activity="ACT_SMALL_FLINCH", fade_in=.06)
     swingclip("flinch_heavy", 1.3, {
         "spine": {0: (0, 12, 0), .14: (-6, -20, -18), .5: (2, 22, -4), .75: (2, 24, 2), 1.3: (0, 12, 0)},
         "head": {0: (0, -10, 0), .14: (10, -26, -14), .5: (-4, 14, 6), 1.3: (0, -10, 0)},
         "pelvis": {0: (-1, 0, -2.5), .2: (-9, 0, -4.5), .5: (-12, 0, -7), .75: (-9, 0, -5), 1.3: (-1, 0, -2.5)},
         "feet.R": {0: F[R], .08: F[R], .26: (-14, -1, 5), .4: (-22, -1, 0), .85: (-22, -1, 0), 1.05: (-12, 0, 4), 1.22: F[R], 1.3: F[R]},
         "foot_rot.R": {0: (0, 0, -16), .4: (0, 14, -18), .85: (0, 20, -18), 1.22: (0, 0, -16)},
-    }, {0: LOW, .18: (G(18, -7, 69), aim((.6, -.5, -.1), (.7, .2, .7))), .55: (G(17, -7, 61), aim((.62, -.35, -.7), (.7, -.2, .7))), 1.3: LOW},
+    }, {0: HIGH, .18: (G(16, -7, 72), aim((-.30, -.48, .82), (.8, -.5, 0))), .55: (G(17, -6, 65), aim((.18, -.60, .78), (.8, -.3, 0))), 1.3: HIGH},
         activity="ACT_BIG_FLINCH", fade_in=.08)
 
     # --- alert: plants his feet and shows the axe
@@ -350,7 +373,7 @@ def animate(a):
         "head": {0: (0, -10, 0), .5: (6, 2, 0), .85: (-6, -18, 0), 1.0: (4, -20, 4), 1.15: (-4, -20, -4), 1.35: (0, -16, 0), 1.9: (0, -10, 0)},
         "pelvis": {0: (-1, 0, -2.5), .5: (-1, 0, -4), .85: (0, 0, -1.2), 1.4: (0, 0, -1.4), 1.9: (-1, 0, -2.5)},
         "clav.L": {0: (0, 16), .85: (10, 18), 1.4: (10, 18), 1.9: (0, 16)}, "clav.R": {0: (0, 12), .85: (10, 16), 1.4: (10, 16), 1.9: (0, 12)},
-    }, {0: LOW, .5: (G(18, -8, 64), aim((.75, -.6, .05), (.5, .5, .6))), .85: (G(18, -7, 72), aim((.1, -.75, .62), (.9, .1, .1))),
+    }, {0: HIGH, .5: (G(18, -7, 66), aim((.25, -.66, .62), (.85, .1, .2))), .85: (G(18, -7, 72), aim((.1, -.75, .62), (.9, .1, .1))),
         1.4: (G(18, -7, 72), aim((.1, -.72, .65), (.9, .1, .1))), 1.9: HIGH}, activity="ACT_THREAT_DISPLAY", events=[(.6, 5, "")])
 
     # --- deaths (ragdolls off). The game takes the axe out of his hands first.

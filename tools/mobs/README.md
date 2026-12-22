@@ -7,11 +7,12 @@ original `.mdl` files. Needs Python 3.11 with numpy and Pillow.
 python build.py                    # all of them, into the content repository
 python build.py dog --out DIR      # one, somewhere else
 python review.py dog out.png --clips run,leap --view 35,8/90,5
-python sounds.py                   # axe swings and wing loop
+python sounds.py                   # axe swings, wing loop and the dog's voice
 ```
 
 `review.py` draws a contact sheet without starting the game. Copy the built
-files to the runtime's `HungerRedux/models/characters/enemies` to see them there.
+files to the runtime's `HungerRedux/models/characters/enemies` (sounds:
+`HungerRedux/sound`) to use them there.
 
 | File | Contents |
 | --- | --- |
