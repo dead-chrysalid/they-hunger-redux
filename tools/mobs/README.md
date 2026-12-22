@@ -21,6 +21,7 @@ files to the runtime's `HungerRedux/models/characters/enemies` (sounds:
 | `rig.py`, `humanoid.py` | Skeleton, IK, clip helpers; the shared two-legged rig, with fingers for hands modelled flat |
 | `meshops.py`, `gore.py` | Welding, weights, subdivision, wound directions; body parts, stumps and caps |
 | `glb.py` | Writes the file and its settings |
+| `blender_test.py` | Not an enemy: exports a plain creature from Blender to test the loader |
 
 The originals are in the content repository, under
 `.workspace/modelsrc/mobs/source`. Do not edit the `.glb` files by hand: change

@@ -103,8 +103,9 @@ typedef struct
 typedef struct
 {
 	int32_t		dataindex;	// encoded image; only present while the model loads
-	int32_t		datasize;
-	char		extension[8];
+	int32_t		datasize;		// 0: a plain color
+	char		extension[4];
+	byte		color[4];
 } skel_texture_t;
 
 typedef struct

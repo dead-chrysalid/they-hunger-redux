@@ -149,6 +149,7 @@ qboolean Image_LoadMDL( const char *name, const byte *buffer, fs_offset_t filesi
 qboolean Image_LoadSPR( const char *name, const byte *buffer, fs_offset_t filesize );
 qboolean Image_LoadTGA( const char *name, const byte *buffer, fs_offset_t filesize );
 qboolean Image_LoadBMP( const char *name, const byte *buffer, fs_offset_t filesize );
+qboolean Image_LoadJPG( const char *name, const byte *buffer, fs_offset_t filesize );
 qboolean Image_LoadPNG( const char *name, const byte *buffer, fs_offset_t filesize );
 qboolean Image_LoadDDS( const char *name, const byte *buffer, fs_offset_t filesize );
 qboolean Image_LoadFNT( const char *name, const byte *buffer, fs_offset_t filesize );

@@ -21,6 +21,7 @@ animation events (MOB_AE_*) say when a blow lands or a foot touches down.
 #include "game.h"
 #include "dismemberment.h"
 #include "th_enemies.h"
+#include "model_viewer.h"
 #include "../game_shared/hud_effects_shared.h"
 
 #define MODEL_DIR	"models/characters/enemies/"
@@ -1875,6 +1876,7 @@ BOOL MobCommand( CBasePlayer *player, const char *command )
 	CModernMonster *mob = NULL;
 	CBaseMonster *any = NULL;
 
+	if( ModelViewer_Command( player, command )) return TRUE;
 	if( FStrEq( command, "mob_spawn" )) MobSpawn( player );
 	else if( FStrEq( command, "mob_anim" ))
 	{
@@ -1948,6 +1950,7 @@ BOOL MobCommand( CBasePlayer *player, const char *command )
 		Print( player, "mob_layer <sequence>       play a sequence over what it is doing\n" );
 		Print( player, "mob_kill [head left_arm right_arm left_leg right_leg | all]\n" );
 		Print( player, "mob_provoke                use its special attack (charge, leap, chop) next\n" );
+		Print( player, "mob_view <model> [sequence]    look at any model, all sequences in turn\n" );
 		Print( player, "mob_info, mob_remove\n" );
 	}
 	return TRUE;

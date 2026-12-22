@@ -207,6 +207,7 @@
     <ClCompile Include="gl_sprite.c" />
     <ClCompile Include="gl_studio.c" />
     <ClCompile Include="gl_skel.c" />
+    <ClCompile Include="gl_skel_debug.c" />
     <ClCompile Include="..\..\common\skel_pose.c" />
     <ClCompile Include="gl_ragdoll.c" />
     <ClCompile Include="gl_wounds.c" />

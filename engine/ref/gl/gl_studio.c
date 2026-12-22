@@ -172,6 +172,7 @@ void R_StudioInit( void )
 
 	// g-cont. cvar disabled by Valve
 //	gEngfuncs.Cvar_RegisterVariable( &r_shadows );
+	r_skel_debug = gEngfuncs.Cvar_Get( "r_skel_debug", "0", 0, "show skeletons: 1 joints + 2 hitboxes + 4 attachments + 8 names" );
 
 	g_studio.interpolate = true;
 	g_studio.framecount = 0;
@@ -1041,6 +1042,10 @@ static void R_StudioSetupBonesInner( cl_entity_t *e )
 	static vec3_t	pos2[MAXSTUDIOBONES];
 	static vec4_t	q2[MAXSTUDIOBONES];
 	const qboolean	skel = Skel_FromStudio( m_pStudioHeader ) != NULL;
+	const qboolean	debug = r_skel_debug->value != 0.0f;
+	static vec3_t	tracedpos[MAXSTUDIOBONES];
+	static vec4_t	tracedq[MAXSTUDIOBONES];
+	static matrix3x4	traced[MAXSTUDIOBONES];
 	int		i;
 
 	if( e->curstate.sequence >= m_pStudioHeader->numseq )
@@ -1054,6 +1059,11 @@ static void R_StudioSetupBonesInner( cl_entity_t *e )
 	for( i = 0; i < 2; i++ )
 		blend[i] = ( e->curstate.blending[i] * dadt + e->latched.prevblending[i] * ( 1.0f - dadt )) / 255.0f;
 	R_StudioSamplePose( e, RI.currentmodel, e->curstate.sequence, f, blend, pos, q );
+	if( debug )
+	{
+		memcpy( tracedpos, pos, m_pStudioHeader->numbones * sizeof( pos[0] ));
+		memcpy( tracedq, q, m_pStudioHeader->numbones * sizeof( q[0] ));
+	}
 
 	if( skel )
 	{
@@ -1125,6 +1135,13 @@ static void R_StudioSetupBonesInner( cl_entity_t *e )
 			Matrix3x4_Copy( g_studio.lighttransform[i], g_studio.bonestransform[i] );
 		}
 	}
+
+	for( i = 0; debug && i < m_pStudioHeader->numbones; i++ )
+	{
+		Matrix3x4_FromOriginQuat( bonematrix, tracedq[i], tracedpos[i] );
+		Matrix3x4_ConcatTransforms( traced[i], pbones[i].parent == -1 ? g_studio.rotationmatrix : traced[pbones[i].parent], bonematrix );
+	}
+	if( debug ) R_SkelDebugAdd( e, m_pStudioHeader, f, g_studio.bonestransform, traced );
 }
 
 /*
@@ -5172,7 +5189,17 @@ static void R_StudioLoadTexture( model_t *mod, studiohdr_t *phdr, mstudiotexture
 		Q_snprintf( texname, sizeof( texname ), "#%s/%s.%s", mdlname, ptexture->name, image->extension );
 		if( FBitSet( ENGINE_GET_PARM( PARM_FEATURES ), ENGINE_IMPROVED_LINETRACE ) && FBitSet( ptexture->flags, STUDIO_NF_MASKED ))
 			flags |= TF_KEEP_SOURCE;
-		ptexture->index = image->datasize ? GL_LoadTexture( texname, (byte *)phdr + image->dataindex, image->datasize, flags ) : 0;
+		if( image->datasize )
+			ptexture->index = GL_LoadTexture( texname, (byte *)phdr + image->dataindex, image->datasize, flags );
+		else
+		{
+			byte	pixels[4 * 4 * 4];
+			int	i;
+
+			for( i = 0; i < (int)sizeof( pixels ); i++ )
+				pixels[i] = ( i % 4 == 3 && !FBitSet( ptexture->flags, STUDIO_NF_MASKED )) ? 255 : image->color[i % 4];
+			ptexture->index = GL_CreateTexture( texname, 4, 4, pixels, flags );
+		}
 		if( !ptexture->index ) ptexture->index = tr.defaultTexture;
 		return;
 	}

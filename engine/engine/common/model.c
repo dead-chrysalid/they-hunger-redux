@@ -142,6 +142,11 @@ void Mod_Init( void )
 	Cmd_AddCommand( "mapstats", Mod_PrintWorldStats_f, "show stats for currently loaded map" );
 	Cmd_AddCommand( "modellist", Mod_Modellist_f, "display loaded models list" );
 
+	Cmd_AddCommand( "skel_info", Mod_SkelInfo_f, "check a .glb model and describe it" );
+	Cmd_AddCommand( "skel_new", Mod_SkelNew_f, "write a settings file for a .glb model" );
+	Cmd_AddCommand( "skel_reload", Mod_SkelReload_f, "load .glb models again" );
+	Cvar_RegisterVariable( &skel_watch );
+
 	Mod_ResetStudioAPI ();
 	Mod_InitStudioHull ();
 }
@@ -241,6 +246,25 @@ model_t *Mod_FindName( const char *filename, qboolean trackCRC )
 	mod_crcinfo[i].initialCRC = 0;
 
 	return mod;
+}
+
+// one that is in memory, or NULL
+model_t *Mod_FindLoaded( const char *name )
+{
+	int	i;
+
+	for( i = 0; i < mod_numknown; i++ )
+	{
+		if( mod_known[i].mempool && !Q_stricmp( mod_known[i].name, name ))
+			return &mod_known[i];
+	}
+	return NULL;
+}
+
+// the file was changed on purpose
+void Mod_ForgetChecksum( const model_t *mod )
+{
+	ClearBits( mod_crcinfo[mod - mod_known].flags, FCRC_CHECKSUM_DONE );
 }
 
 /*

@@ -195,6 +195,13 @@ void Mod_ClearStudioCache( void );
 // mod_skel.c
 //
 void Mod_LoadSkelModel( model_t *mod, const void *buffer, size_t length, qboolean *loaded );
+void Mod_WatchSkelModels( void );
+void Mod_SkelInfo_f( void );
+void Mod_SkelNew_f( void );
+void Mod_SkelReload_f( void );
+model_t *Mod_FindLoaded( const char *name );
+void Mod_ForgetChecksum( const model_t *mod );
+extern convar_t skel_watch;
 qboolean Mod_GetSkelBounds( const char *name, const void *buffer, size_t length, vec3_t mins, vec3_t maxs );
 
 //

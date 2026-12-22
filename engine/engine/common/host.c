@@ -684,6 +684,7 @@ void Host_Frame( float time )
 	Host_InputFrame ();  // input frame
 	Host_ClientBegin (); // begin client
 	Host_GetCommands (); // dedicated in
+	Mod_WatchSkelModels (); // between frames, nothing is using the models
 	Host_ServerFrame (); // server frame
 	Host_ClientFrame (); // client frame
 	HTTP_Run();			 // both server and client

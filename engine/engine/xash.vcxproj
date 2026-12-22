@@ -258,6 +258,7 @@
     <ClCompile Include="common\identification.c" />
     <ClCompile Include="common\imagelib\img_bmp.c" />
     <ClCompile Include="common\imagelib\img_dds.c" />
+    <ClCompile Include="common\imagelib\img_jpg.c" />
     <ClCompile Include="common\imagelib\img_main.c" />
     <ClCompile Include="common\imagelib\img_png.c" />
     <ClCompile Include="common\imagelib\img_quant.c" />

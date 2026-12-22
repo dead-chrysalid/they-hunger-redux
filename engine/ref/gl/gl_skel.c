@@ -26,6 +26,7 @@ typedef struct
 {
 	const cl_entity_t	*entity;
 	const model_t	*model;
+	const studiohdr_t	*header;		// changes when the model is reloaded
 	double		time;
 	int		sequence;
 	float		frame;
@@ -120,9 +121,10 @@ void R_SkelAnimate( cl_entity_t *e, model_t *mod, const studiohdr_t *hdr, float 
 	const float	elapsed = (float)( time - s->time );
 	int		i, j;
 
-	if( s->model != mod || elapsed < 0.0f || elapsed > SKEL_STALE )
+	if( s->model != mod || s->header != hdr || elapsed < 0.0f || elapsed > SKEL_STALE )
 	{
 		s->model = mod;
+		s->header = hdr;
 		s->fadetime = 0.0f;
 		s->springsready = 0;
 		s->springdelta = 0.0f;

@@ -22,8 +22,8 @@ Original plan by Neon, December 2026. Revised after a review of the code.
 | --- | --- | --- |
 | 1 | Backup, regression tests, tagged baseline | Done |
 | 2 | One repository for the code | Done, except the release pipeline |
-| 3 | Finish the `.glb` character tools | Next, mostly built |
-| 4 | Lua scripting, on the existing maps | |
+| 3 | Finish the `.glb` character tools | Done |
+| 4 | Lua scripting, on the existing maps | Next |
 | 5 | Mesh map prototype: one room, and a large world | |
 | 6 | Mesh maps, map converter, navigation mesh | Depends on 5 |
 | 7 | Sound, effects | Any time after 2 |
@@ -52,14 +52,13 @@ retire the release pipeline (`tools/StillHunger.*`, `project.json`).
 
 ### 3. Characters
 
-The `.glb` system works: four-bone skinning, cross-fades, layers, events,
-hitboxes, springs. Still missing:
+Done. Four-bone skinning, cross-fades, layers, events, hitboxes and springs were
+there; added were a readable `.anim.json` beside the model, animations shared
+between models, reloading while the game runs, a joint and hitbox view, and an
+in-game viewer for any file. A plain creature exported from Blender 5.2 with the
+default options works, also with a scaled armature.
 
-- An optional `.anim.json` next to the model that overrides the settings stored
-  in the `.glb`, so that a new export from Blender does not lose them
-- Hot reload and a bone and hitbox view
-- Animations shared between models
-- A test with a character exported straight from Blender
+The workflow is in `engine/Documentation/skeletal-animation.md`.
 
 ### 4. Lua
 

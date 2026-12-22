@@ -154,6 +154,7 @@ set (SVDLL_SOURCES
 	zombie.cpp
 	th_enemies.cpp
 	regress.cpp
+	model_viewer.cpp
 	../pm_shared/pm_debug.c
 	../pm_shared/pm_math.c
 	../pm_shared/pm_shared.c

@@ -16,4 +16,9 @@ void R_SkelAnimate( cl_entity_t *e, model_t *mod, const studiohdr_t *hdr, float 
 // lets a joint swing. call for every joint once its world transform is known, parents first
 void R_SkelSpring( const cl_entity_t *e, const studiohdr_t *hdr, int bone, matrix3x4 transform );
 
+// r_skel_debug: joints and hitboxes over the picture
+extern cvar_t *r_skel_debug;
+void R_SkelDebugAdd( const cl_entity_t *e, const studiohdr_t *hdr, float frame, const matrix3x4 *shown, const matrix3x4 *traced );
+void R_SkelDebugDraw( void );
+
 #endif//GL_SKEL_H

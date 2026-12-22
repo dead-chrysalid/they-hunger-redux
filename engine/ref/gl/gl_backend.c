@@ -16,6 +16,7 @@ GNU General Public License for more details.
 
 #include "gl_local.h"
 #include "xash3d_mathlib.h"
+#include "gl_skel.h"
 
 char		r_speeds_msg[MAX_SYSPATH];
 ref_speeds_t	r_stats;	// r_speeds counters
@@ -618,6 +619,8 @@ void R_ShowTextures( void )
 	int		charHeight, numTries = 0;
 	static qboolean	showHelp = true;
 	string		shortname;
+
+	R_SkelDebugDraw();	// this is the first call with the 2D projection over a finished picture
 
 	if( !CVAR_TO_BOOL( gl_showtextures ))
 		return;
