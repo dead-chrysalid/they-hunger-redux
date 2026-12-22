@@ -1250,27 +1250,21 @@ void RTGL1::VulkanDevice::Render( VkCommandBuffer cmd, const RgDrawFrameInfo& dr
 
         // the storm's rain (sky preset): needs the rain grid, else it would fall indoors
         {
-            float length = 1.0f, bright = 1.0f, wa = 0.4f, angle = 10.0f, splashes = 1.0f;
+            float length = 1.0f, bright = 1.0f, splashes = 1.0f;
             int   kind = 0;
             if( skyRuntime->effectiveValid )
             {
                 const auto& p = skyRuntime->effective;
                 length        = p.rainLength;
                 bright        = p.rainBrightness;
-                wa            = p.cloudWind * 0.0174532925f;
-                angle         = p.rainAngle;
                 splashes      = p.rainSplashes;
                 kind          = std::clamp( int( p.rainKind + 0.5f ), 0, 2 );
             }
             // how fast drops fall (units / s): a downpour's big drops ~9 m/s, rain ~6.5, drizzle ~2
-            const float fall  = kind == 0 ? 360.0f : ( kind == 1 ? 260.0f : 75.0f );
-            // leaning with the wind by the angle; a storm's gusts swing it
-            const float t     = float( currentFrameTime );
-            const float gust  = weather.wind * ( 0.5f + 0.5f * std::sin( t * 0.7f ) * std::sin( t * 0.31f + 2.0f ) );
-            const float lean  = std::tan( std::clamp( angle, -70.0f, 70.0f ) * 0.0174532925f ) * fall +
-                               gust * 0.35f * fall;
-            const float rain  = uniform->GetData()->rainGridValid ? weather.rain : 0.0f;
-            if( effectRain->Setup( args, rain, length, bright, std::cos( wa ) * lean, std::sin( wa ) * lean, splashes, float( kind ), fall ) )
+            // rain falls straight down (no wind lean/gust drift)
+            const float fall = kind == 0 ? 360.0f : ( kind == 1 ? 260.0f : 75.0f );
+            const float rain = uniform->GetData()->rainGridValid ? weather.rain : 0.0f;
+            if( effectRain->Setup( args, rain, length, bright, 0.0f, 0.0f, splashes, float( kind ), fall ) )
             {
                 accum = effectRain->Apply( args, accum );
             }

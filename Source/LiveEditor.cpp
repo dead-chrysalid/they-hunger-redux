@@ -2207,14 +2207,82 @@ void RTGL1::LiveEditor::DrawWeatherPanel( const RgDrawFrameInfo& drawInfo, Scene
                 }
                 decorate( "rainKind", ch );
             }
-            F( "Angle (deg)", "rainAngle", &SkyPreset::rainAngle, 0.0f, 60.0f, "%.0f", false,
-               "How far the rain leans from vertical, along the wind direction" );
             F( "Streak length", "rainLength", &SkyPreset::rainLength, 0.2f, 3.0f, "%.2f" );
             F( "Drop brightness", "rainBrightness", &SkyPreset::rainBrightness, 0.0f, 4.0f, "%.2f" );
             F( "Wet surfaces", "rainWetness", &SkyPreset::rainWetness, 0.0f, 1.0f, "%.2f" );
             F( "Splashes", "rainSplashes", &SkyPreset::rainSplashes, 0.0f, 2.0f, "%.2f" );
             F( "Ripples on water", "rainRipples", &SkyPreset::rainRipples, 0.0f, 2.0f, "%.2f" );
             F( "Haze", "rainHaze", &SkyPreset::rainHaze, 0.0f, 3.0f, "%.2f", false, "The rain greys the air outdoors" );
+        }
+    }
+    if( cvarHost.pfnGetValue && cvarHost.pfnSetValue &&
+        ImGui::CollapsingHeader( "Rain audio", ImGuiTreeNodeFlags_DefaultOpen ) )
+    {
+        auto cvarSlider = [ & ]( const char* label,
+                                 const char* cvarName,
+                                 float       lo,
+                                 float       hi,
+                                 const char* fmt,
+                                 const char* tip = nullptr ) {
+            float v = 0.0f;
+            if( !cvarHost.pfnGetValue( cvarHost.pUserData, cvarName, &v ) )
+            {
+                return;
+            }
+            if( ImGui::SliderFloat( label, &v, lo, hi, fmt ) )
+            {
+                cvarHost.pfnSetValue( cvarHost.pUserData, cvarName, v );
+            }
+            if( tip && ImGui::IsItemHovered() )
+            {
+                ImGui::SetTooltip( "%s", tip );
+            }
+        };
+
+        cvarSlider( "Weather volume", "cl_weather_volume", 0.0f, 2.0f, "%.2f",
+                    "Master volume for all rain, wind, and thunder" );
+
+        ImGui::Spacing();
+        ImGui::TextDisabled( "Soft rain (3D droplets)" );
+        cvarSlider( "Rain bed", "cl_weather_rain_bed", 0.0f, 1.0f, "%.2f",
+                    "Continuous distant rain air behind droplets (0 = droplets only)" );
+        cvarSlider( "Rain drops / sec", "cl_weather_rain_drops_rate", 0.0f, 25.0f, "%.1f",
+                    "Average soft rain droplets falling around you per second" );
+        cvarSlider( "Rain drop volume", "cl_weather_rain_drops_vol", 0.0f, 1.0f, "%.2f" );
+        cvarSlider( "Roof taps / sec", "cl_weather_roof_drops_rate", 0.0f, 15.0f, "%.1f",
+                    "Soft overhead roof taps per second when sheltered" );
+
+        ImGui::Spacing();
+        ImGui::TextDisabled( "Drizzle (3D droplets)" );
+        cvarSlider( "Drizzle bed", "cl_weather_drizzle_bed", 0.0f, 1.0f, "%.2f",
+                    "Continuous air bed for drizzle (0 = droplets only)" );
+        cvarSlider( "Drizzle drops / sec", "cl_weather_drizzle_drops_rate", 0.0f, 15.0f, "%.1f",
+                    "Average drizzle droplets falling around you per second" );
+        cvarSlider( "Drizzle drop volume", "cl_weather_drizzle_drops_vol", 0.0f, 1.0f, "%.2f" );
+
+        ImGui::Spacing();
+        ImGui::TextDisabled( "Droplet 3D scatter" );
+        cvarSlider( "Min distance", "cl_weather_drops_min_dist", 12.0f, 150.0f, "%.0f" );
+        cvarSlider( "Max distance", "cl_weather_drops_max_dist", 40.0f, 400.0f, "%.0f" );
+        cvarSlider( "Pitch spread", "cl_weather_drops_pitch_var", 0.0f, 40.0f, "%.0f%%",
+                    "Random pitch variation per droplet" );
+        cvarSlider( "Double-drop chance", "cl_weather_drops_cluster", 0.0f, 0.8f, "%.2f",
+                    "Chance of a soft quick second droplet (like drops off a leaf)" );
+
+        if( ImGui::Button( "Reset rain audio defaults" ) )
+        {
+            cvarHost.pfnSetValue( cvarHost.pUserData, "cl_weather_volume", 1.0f );
+            cvarHost.pfnSetValue( cvarHost.pUserData, "cl_weather_rain_bed", 0.16f );
+            cvarHost.pfnSetValue( cvarHost.pUserData, "cl_weather_rain_drops_rate", 6.5f );
+            cvarHost.pfnSetValue( cvarHost.pUserData, "cl_weather_rain_drops_vol", 0.26f );
+            cvarHost.pfnSetValue( cvarHost.pUserData, "cl_weather_drizzle_bed", 0.04f );
+            cvarHost.pfnSetValue( cvarHost.pUserData, "cl_weather_drizzle_drops_rate", 2.2f );
+            cvarHost.pfnSetValue( cvarHost.pUserData, "cl_weather_drizzle_drops_vol", 0.18f );
+            cvarHost.pfnSetValue( cvarHost.pUserData, "cl_weather_roof_drops_rate", 3.5f );
+            cvarHost.pfnSetValue( cvarHost.pUserData, "cl_weather_drops_min_dist", 45.0f );
+            cvarHost.pfnSetValue( cvarHost.pUserData, "cl_weather_drops_max_dist", 210.0f );
+            cvarHost.pfnSetValue( cvarHost.pUserData, "cl_weather_drops_pitch_var", 18.0f );
+            cvarHost.pfnSetValue( cvarHost.pUserData, "cl_weather_drops_cluster", 0.20f );
         }
     }
     if( ImGui::CollapsingHeader( "Lightning and wind", ImGuiTreeNodeFlags_DefaultOpen ) )
@@ -2230,7 +2298,7 @@ void RTGL1::LiveEditor::DrawWeatherPanel( const RgDrawFrameInfo& drawInfo, Scene
             sr.strikeRequest = true;
         }
         F( "Storm wind", "stormWind", &SkyPreset::stormWind, 0.0f, 1.0f, "%.2f", false,
-           "Gusts in the grass and trees, the fog and the rain" );
+           "Gusts in the grass, trees, and fog" );
         F( "Wind direction (deg)", "cloudWind", &SkyPreset::cloudWind, -180.0f, 180.0f, "%.0f" );
     }
 }
