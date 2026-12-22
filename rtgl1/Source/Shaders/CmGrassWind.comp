@@ -1,0 +1,88 @@
+// Grass wind: moves the tip of every blade (3 vertices per blade, tip last) of a static
+// wind range; the tip's rest position is in the first vertex's tangent (see Vegetation.cpp).
+// The BLAS of the range is refit afterwards (ASManager::RefitWindBLAS).
+
+#version 460
+
+#define VERTEX_BUFFER_WRITEABLE
+#define DESC_SET_GLOBAL_UNIFORM 0
+#define DESC_SET_VERTEX_DATA 1
+#include "ShaderCommonGLSLFunc.h"
+
+layout( local_size_x = 256, local_size_y = 1, local_size_z = 1 ) in;
+
+layout( push_constant ) uniform WindPush_BT
+{
+    uint  vertexBase;
+    uint  bladeCount;
+    float time;
+    float strength;
+    float dirX;
+    float dirY;
+    float speed;
+    float gust;
+} wp;
+
+void main()
+{
+    const uint b = gl_GlobalInvocationID.x;
+    if( b >= wp.bladeCount )
+    {
+        return;
+    }
+    const uint i0 = wp.vertexBase + b * 3;
+
+    const vec3 root = 0.5 * ( g_staticVertices[ i0 ].position.xyz + g_staticVertices[ i0 + 1 ].position.xyz );
+    const vec3 rest = g_staticVertices[ i0 ].tangent.xyz;
+    const float h   = max( rest.z - root.z, 1.0 );
+
+    const vec2 dir  = vec2( wp.dirX, wp.dirY );
+    const vec2 perp = vec2( -dir.y, dir.x );
+
+    // long waves rolling along the wind, slower gust fronts, a per-blade flutter
+    const float along = dot( root.xy, dir );
+    const float wave  = 0.5 + 0.5 * sin( along * 0.012 - wp.time * wp.speed );
+    const float front = 0.5 + 0.5 * sin( along * 0.0031 - wp.time * wp.speed * 0.37 + dot( root.xy, perp ) * 0.0017 );
+    const float seed  = fract( sin( dot( root.xy, vec2( 12.9898, 78.233 ) ) ) * 43758.5453 );
+    const float flut  = sin( wp.time * ( 5.0 + 3.0 * seed ) + seed * 6.2832 );
+
+    const float push = wp.strength * ( 0.25 + 0.75 * wave ) * mix( 1.0, 0.4 + 1.6 * front, wp.gust );
+    // scaled by blade height: the same bend angle for short and tall blades
+    const float k    = h / 14.0;
+    vec2  off        = ( dir * push + perp * flut * wp.strength * 0.15 ) * k;
+
+    // characters part the grass: tips pushed away from their feet and flattened
+    if( globalUniform.grassPush > 0.0 )
+    {
+        for( uint a = 0; a < globalUniform.grassActorCount; a++ )
+        {
+            const vec4  act = globalUniform.grassActors[ a ];
+            const vec2  d   = root.xy - act.xy;
+            const float dz  = root.z - act.z;
+            const float r   = act.w + h * 0.5;
+            const float dd  = dot( d, d );
+            if( dd >= r * r || dz < -24.0 || dz > 32.0 )
+            {
+                continue;
+            }
+            const float dist = sqrt( dd );
+            float       f    = 1.0 - dist / r;
+            f                = f * f * ( 3.0 - 2.0 * f ) * globalUniform.grassPush;
+            const vec2  away = dist > 0.01 ? d / dist : vec2( 1.0, 0.0 );
+            off += away * h * 0.95 * f;
+        }
+        const float l2 = length( off );
+        if( l2 > h * 0.98 )
+        {
+            off *= h * 0.98 / l2;
+        }
+    }
+
+    // keep the blade length roughly: lower the tip as it bends
+    const float l    = length( off );
+    const float drop = min( l * l / ( 2.0 * h ), h * 0.75 );
+
+    // last frame's tip for motion vectors (see getOnlyPrevPositions)
+    g_staticVertices[ i0 + 2 ].tangent.xyz  = g_staticVertices[ i0 + 2 ].position.xyz;
+    g_staticVertices[ i0 + 2 ].position.xyz = vec3( rest.xy + off, rest.z - drop );
+}

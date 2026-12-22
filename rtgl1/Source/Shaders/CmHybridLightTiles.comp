@@ -1,0 +1,183 @@
+// Copyright (c) 2026 They Hunger Redux contributors
+//
+// Permission is hereby granted, free of charge, to any person obtaining a copy
+// of this software and associated documentation files (the "Software"), to deal
+// in the Software without restriction, including without limitation the rights
+// to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+// copies of the Software, and to permit persons to whom the Software is
+// furnished to do so, subject to the following conditions:
+//
+// The above copyright notice and this permission notice shall be included in all
+// copies or substantial portions of the Software.
+//
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+// LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+// OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+// SOFTWARE.
+
+#version 460
+
+// Builds a compact per-16x16-tile list of regular lights overlapping each screen tile's
+// world-space AABB (using exact reach sphere, spot cone, and baked tight lit-AABB when ready).
+
+#define DESC_SET_FRAMEBUFFERS 0
+#define DESC_SET_GLOBAL_UNIFORM 1
+#define DESC_SET_LIGHT_SOURCES 2
+#define DESC_SET_SHADOW_MAP 3
+#include "ShaderCommonGLSLFunc.h"
+
+layout( local_size_x = HYBRID_LIGHT_TILE_SIZE,
+        local_size_y = HYBRID_LIGHT_TILE_SIZE,
+        local_size_z = 1 ) in;
+
+shared uint s_minX, s_minY, s_minZ;
+shared uint s_maxX, s_maxY, s_maxZ;
+shared uint s_hasValid;
+shared uint s_count;
+shared uint s_lights[ HYBRID_LIGHT_TILE_STRIDE ];
+
+void main()
+{
+    const uint  tid   = gl_LocalInvocationIndex;
+    const uvec2 tile  = gl_WorkGroupID.xy;
+    const ivec2 rPix  = ivec2( gl_GlobalInvocationID.xy );
+
+    if( tid == 0u )
+    {
+        s_minX     = 0xFFFFFFFFu;
+        s_minY     = 0xFFFFFFFFu;
+        s_minZ     = 0xFFFFFFFFu;
+        s_maxX     = 0u;
+        s_maxY     = 0u;
+        s_maxZ     = 0u;
+        s_hasValid = 0u;
+        s_count    = 0u;
+    }
+    barrier();
+
+    if( rPix.x < int( globalUniform.renderWidth ) && rPix.y < int( globalUniform.renderHeight ) )
+    {
+        const ivec2 chPix = getCheckerboardPix( rPix );
+        if( !isSkyPix( chPix ) )
+        {
+            const vec3 p = texelFetch( framebufSurfacePosition_Sampler, chPix, 0 ).xyz;
+            atomicMin( s_minX, shadowFloatToOrderedUint( p.x ) );
+            atomicMin( s_minY, shadowFloatToOrderedUint( p.y ) );
+            atomicMin( s_minZ, shadowFloatToOrderedUint( p.z ) );
+            atomicMax( s_maxX, shadowFloatToOrderedUint( p.x ) );
+            atomicMax( s_maxY, shadowFloatToOrderedUint( p.y ) );
+            atomicMax( s_maxZ, shadowFloatToOrderedUint( p.z ) );
+            s_hasValid = 1u;
+        }
+    }
+    barrier();
+
+    const uint tileIdx  = tile.y * globalUniform.hybridLightTilesW + tile.x;
+    const uint tileBase = tileIdx * HYBRID_LIGHT_TILE_STRIDE;
+
+    if( s_hasValid == 0u )
+    {
+        if( tid == 0u )
+        {
+            g_hybridLightTiles[ tileBase ] = 0u;
+        }
+        return;
+    }
+
+    const vec3  tileMin    = vec3( shadowOrderedUintToFloat( s_minX ),
+                                   shadowOrderedUintToFloat( s_minY ),
+                                   shadowOrderedUintToFloat( s_minZ ) );
+    const vec3  tileMax    = vec3( shadowOrderedUintToFloat( s_maxX ),
+                                   shadowOrderedUintToFloat( s_maxY ),
+                                   shadowOrderedUintToFloat( s_maxZ ) );
+    const vec3  tileCenter = 0.5 * ( tileMin + tileMax );
+    const float tileRadius = length( tileMax - tileCenter );
+
+    const uint lightCount = globalUniform.lightCount;
+    for( uint k = tid; k < lightCount; k += HYBRID_LIGHT_TILE_SIZE * HYBRID_LIGHT_TILE_SIZE )
+    {
+        const uint           idx = LIGHT_ARRAY_REGULAR_LIGHTS_OFFSET + k;
+        const ShLightEncoded l   = lightSources[ idx ];
+        const uint           lt  = l.lightType & LIGHT_TYPE_MASK;
+
+        if( lt == LIGHT_TYPE_SPHERE || lt == LIGHT_TYPE_SPOT )
+        {
+            const float reach = l.data_2.w;
+            if( reach > 0.0 )
+            {
+                const vec3 closest = clamp( l.data_0.xyz, tileMin, tileMax );
+                const vec3 d       = l.data_0.xyz - closest;
+                if( dot( d, d ) >= reach * reach )
+                {
+                    continue;
+                }
+            }
+
+            if( lt == LIGHT_TYPE_SPOT )
+            {
+                const vec3  v          = tileCenter - l.data_0.xyz;
+                const float vLen2      = dot( v, v );
+                const float proj       = dot( v, l.data_1.xyz );
+                const float cosO       = l.data_2.y;
+                const float sinO       = sqrt( max( 1.0 - cosO * cosO, 0.0 ) );
+                const float distToAxis = sqrt( max( vLen2 - proj * proj, 0.0 ) );
+                if( proj < -tileRadius || ( distToAxis * cosO - proj * sinO ) > tileRadius )
+                {
+                    continue;
+                }
+            }
+
+            // Tight baked lit-AABB culling (enclosed static lights cannot illuminate other rooms)
+            const uint shadowSlot = l.lightType >> 16;
+            if( globalUniform.hybridBakedShadows != 0 && shadowSlot != 0u )
+            {
+                const uint  b0 = ( shadowSlot - 1u ) * 2u;
+                const uvec4 lo = g_shadowLightBounds[ b0 ];
+                if( lo.w == 0u )
+                {
+                    const uvec4 hi   = g_shadowLightBounds[ b0 + 1u ];
+                    const vec3  lMin = vec3( shadowOrderedUintToFloat( lo.x ),
+                                             shadowOrderedUintToFloat( lo.y ),
+                                             shadowOrderedUintToFloat( lo.z ) ) - 32.0;
+                    const vec3  lMax = vec3( shadowOrderedUintToFloat( hi.x ),
+                                             shadowOrderedUintToFloat( hi.y ),
+                                             shadowOrderedUintToFloat( hi.z ) ) + 32.0;
+                    if( any( greaterThan( tileMin, lMax ) ) || any( lessThan( tileMax, lMin ) ) )
+                    {
+                        continue;
+                    }
+                }
+            }
+        }
+
+        const uint dst = atomicAdd( s_count, 1u );
+        if( dst < HYBRID_LIGHT_TILE_STRIDE - 1u )
+        {
+            s_lights[ dst ] = idx;
+        }
+    }
+    barrier();
+
+    const uint count = s_count;
+    if( count >= HYBRID_LIGHT_TILE_STRIDE )
+    {
+        if( tid == 0u )
+        {
+            g_hybridLightTiles[ tileBase ] = 0xFFFFFFFFu;
+        }
+    }
+    else
+    {
+        if( tid == 0u )
+        {
+            g_hybridLightTiles[ tileBase ] = count;
+        }
+        if( tid < count )
+        {
+            g_hybridLightTiles[ tileBase + 1u + tid ] = s_lights[ tid ];
+        }
+    }
+}

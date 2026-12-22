@@ -1,0 +1,120 @@
+#version 460
+
+layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
+
+layout(set = 0, binding = 0, rg32ui) uniform readonly uimage2D outlineSeeds;
+layout(set = 0, binding = 2, r8ui) uniform readonly uimage2D fullMask;
+layout(set = 0, binding = 3, r8ui) uniform readonly uimage2D visibleMask;
+layout(set = 0, binding = 4) uniform sampler2D privateDepthSampler;
+layout(set = 0, binding = 5) uniform sampler2D sceneDepthSampler;
+
+struct OutlineStyle
+{
+    vec4 tintOpacity;
+    float haloWidth;
+    uint selected;
+    uint xray;
+    uint padding;
+};
+layout(set = 0, binding = 6, std430) readonly buffer OutlineStyles_BT
+{
+    OutlineStyle styles[];
+};
+
+#define DESC_SET_FRAMEBUFFERS 1
+#include "ShaderCommonGLSLFunc.h"
+
+layout(push_constant) uniform OutlinePush_BT
+{
+    uint width; uint height; uint stepSize; uint diagnosticView;
+    float displayToInternal; float nearbyCoreWidth; float selectedCoreWidth; float coreIntensity;
+    float haloFalloff; float coreRed; float coreGreen; float coreBlue;
+    float cameraNear; float cameraFar; float depthTolerance; float padding;
+} outline;
+
+const uint COORD_MASK = 0x1FFFu;
+float linearDepth(float z)
+{
+    return (outline.cameraNear * outline.cameraFar) /
+           max(outline.cameraFar - z * (outline.cameraFar - outline.cameraNear), 0.00001);
+}
+void storeDiagnostic(ivec2 pixel, vec3 color)
+{
+    vec4 destination = imageLoad(framebufFinal, pixel);
+    destination.rgb = color;
+    imageStore(framebufFinal, pixel, destination);
+    imageStore(framebufReactivity, pixel, vec4(1.0));
+}
+vec3 styleTint(uint styleId) { return styles[styleId - 1u].tintOpacity.rgb; }
+
+void main()
+{
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = ivec2(outline.width, outline.height);
+    if (any(greaterThanEqual(pixel, size))) return;
+
+    uint fullStyle = imageLoad(fullMask, pixel).r;
+    uint visibleStyle = imageLoad(visibleMask, pixel).r;
+    if (outline.diagnosticView == 1u)
+    {
+        if (fullStyle != 0u) storeDiagnostic(pixel, styleTint(fullStyle));
+        return;
+    }
+    if (outline.diagnosticView == 2u)
+    {
+        if (visibleStyle != 0u) storeDiagnostic(pixel, styleTint(visibleStyle));
+        return;
+    }
+
+    uint seed = imageLoad(outlineSeeds, pixel).r;
+    uint styleId = seed >> 26u;
+    if (styleId == 0u) return;
+    ivec2 seedPixel = ivec2(int(seed & COORD_MASK), int((seed >> 13u) & COORD_MASK));
+    float distanceToSeed = length(vec2(pixel - seedPixel));
+    float haloWidth = clamp(ceil(styles[styleId - 1u].haloWidth * outline.displayToInternal),
+                            1.0, 63.0);
+    if (distanceToSeed > haloWidth + 0.5) return;
+    if (outline.diagnosticView == 3u)
+    {
+        if (distanceToSeed < 0.75) storeDiagnostic(pixel, vec3(1.0, 1.0, 0.0));
+        return;
+    }
+
+    OutlineStyle style = styles[styleId - 1u];
+    bool depthRejected = false;
+    if (style.xray == 0u)
+    {
+        float objectLinear = linearDepth(texelFetch(privateDepthSampler, seedPixel, 0).r);
+        float sceneLinear = linearDepth(texelFetch(sceneDepthSampler, pixel, 0).r);
+        float tolerance = max(0.02, objectLinear * outline.depthTolerance);
+        depthRejected = sceneLinear + tolerance < objectLinear;
+    }
+    if (outline.diagnosticView == 4u)
+    {
+        storeDiagnostic(pixel, depthRejected ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0));
+        return;
+    }
+    if (outline.diagnosticView == 5u)
+    {
+        storeDiagnostic(pixel, vec3(style.tintOpacity.a));
+        return;
+    }
+    if (depthRejected || fullStyle != 0u) return;
+
+    float coreWidthDisplay = style.selected != 0u ? outline.selectedCoreWidth : outline.nearbyCoreWidth;
+    float coreWidth = clamp(coreWidthDisplay * outline.displayToInternal, 0.1, haloWidth);
+    float core = exp2(-outline.haloFalloff * pow(distanceToSeed / coreWidth, 2.0));
+    float wide = exp2(-outline.haloFalloff * pow(distanceToSeed / haloWidth, 2.0));
+    float halo = max(wide - core, 0.0);
+    vec3 coreColor = vec3(outline.coreRed, outline.coreGreen, outline.coreBlue);
+    vec3 glow = style.tintOpacity.a *
+                (coreColor * outline.coreIntensity * core + style.tintOpacity.rgb * halo);
+    if (max(glow.r, max(glow.g, glow.b)) <= 0.0001) return;
+
+    vec4 destination = imageLoad(framebufFinal, pixel);
+    destination.rgb += glow;
+    imageStore(framebufFinal, pixel, destination);
+    vec4 reactive = imageLoad(framebufReactivity, pixel);
+    imageStore(framebufReactivity, pixel,
+               vec4(max(reactive.r, clamp(style.tintOpacity.a * (core + halo), 0.0, 1.0))));
+}

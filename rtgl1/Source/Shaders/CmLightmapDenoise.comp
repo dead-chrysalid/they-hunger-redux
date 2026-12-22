@@ -1,0 +1,146 @@
+// Copyright (c) 2026 They Hunger Redux contributors
+//
+// Permission is hereby granted, free of charge, to any person obtaining a copy
+// of this software and associated documentation files (the "Software"), to deal
+// in the Software without restriction, including without limitation the rights
+// to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+// copies of the Software, and to permit persons to whom the Software is
+// furnished to do so, subject to the following conditions:
+//
+// The above copyright notice and this permission notice shall be included in all
+// copies or substantial portions of the Software.
+//
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+// LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+// OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+// SOFTWARE.
+
+#version 460
+
+// Denoises a finished lightmap bake: an a-trous pass (5x5 taps, spread by 'step') over the
+// atlas, weighted by the texels' world positions and normals, so neighbors in the atlas that
+// aren't neighbors on the surface (other charts, other planes) don't mix.
+// Even passes read the atlas and write the accumulation image, odd passes the other way.
+
+#define DESC_SET_LIGHTMAP 0
+#include "ShaderCommonGLSLFunc.h"
+
+layout( local_size_x = 16, local_size_y = 16, local_size_z = 1 ) in;
+
+layout( push_constant ) uniform LightmapDenoisePush_BT
+{
+    uint  width;
+    uint  height;
+    uint  step;
+    uint  toAccum;
+    // world size of a texel
+    float texelSize;
+}
+push;
+
+vec3 decodeLightmapNormal( uint packed )
+{
+    const vec2 f = vec2( float( ( packed & 0xFFFFu ) - 1u ), float( ( packed >> 16 ) - 1u ) ) / 65534.0 * 2.0 - 1.0;
+    vec3       n = vec3( f.x, f.y, 1.0 - abs( f.x ) - abs( f.y ) );
+    if( n.z < 0.0 )
+    {
+        n.xy = ( 1.0 - abs( n.yx ) ) * vec2( n.x >= 0.0 ? 1.0 : -1.0, n.y >= 0.0 ? 1.0 : -1.0 );
+    }
+    return normalize( n );
+}
+
+// rgb: light, a: 1 if the texel is valid (not inside geometry, see the bake)
+vec4 loadSrc( ivec2 t )
+{
+    return push.toAccum != 0 ? imageLoad( g_lightmapAtlas, t ) : imageLoad( g_lightmapAccum, t );
+}
+
+void main()
+{
+    const ivec2 t = ivec2( gl_GlobalInvocationID.xy );
+    if( t.x >= int( push.width ) || t.y >= int( push.height ) )
+    {
+        return;
+    }
+
+    const uvec4 center = g_lightmapTexels[ uint( t.y ) * push.width + uint( t.x ) ];
+
+    vec4 result;
+    if( center.w == 0 )
+    {
+        // not on any surface: keep as is (never sampled, or only by bilinear filtering at
+        // a chart's border, which the rasterizer already fills)
+        result = loadSrc( t );
+    }
+    else
+    {
+        const vec3 p = uintBitsToFloat( center.xyz );
+        const vec3 n = decodeLightmapNormal( center.w );
+
+        const float kernel[ 3 ] = { 3.0 / 8.0, 1.0 / 4.0, 1.0 / 16.0 };
+        // spatial falloff in world units: a few texels
+        const float sigma    = max( push.texelSize, 1e-4 ) * 6.0;
+        const float invTwoS2 = 1.0 / ( 2.0 * sigma * sigma );
+
+        vec3  sum  = vec3( 0.0 );
+        const vec4 self = loadSrc( t );
+        float wsum = 0.0;
+
+        for( int y = -2; y <= 2; y++ )
+        {
+            for( int x = -2; x <= 2; x++ )
+            {
+                const ivec2 q = t + ivec2( x, y ) * int( push.step );
+                if( any( lessThan( q, ivec2( 0 ) ) ) ||
+                    any( greaterThanEqual( q, ivec2( push.width, push.height ) ) ) )
+                {
+                    continue;
+                }
+
+                const uvec4 other = g_lightmapTexels[ uint( q.y ) * push.width + uint( q.x ) ];
+                if( other.w == 0 )
+                {
+                    continue;
+                }
+
+                const vec3  pq = uintBitsToFloat( other.xyz );
+                const vec3  nq = decodeLightmapNormal( other.w );
+                const vec3  d  = pq - p;
+                const float dn = dot( n, d );
+
+                float w = kernel[ abs( x ) ] * kernel[ abs( y ) ];
+                w *= pow( max( dot( n, nq ), 0.0 ), 16.0 );
+                w *= exp( -dot( d, d ) * invTwoS2 );
+                // off the plane: a different surface
+                w *= exp( -dn * dn * invTwoS2 * 16.0 );
+
+                const vec4 src = loadSrc( q );
+                // texels inside geometry carry leaked light: never mix them in
+                w *= src.a > 0.5 ? 1.0 : 0.0;
+
+                if( w > 1e-6 )
+                {
+                    sum += src.rgb * w;
+                    wsum += w;
+                }
+            }
+        }
+
+        // an invalid texel with valid neighbours is filled from them (and valid from now on);
+        // one with none stays invalid and dark until a wider pass reaches it
+        result = wsum > 0.0 ? vec4( sum / wsum, 1.0 )
+                            : ( self.a > 0.5 ? self : vec4( 0.0, 0.0, 0.0, 0.0 ) );
+    }
+
+    if( push.toAccum != 0 )
+    {
+        imageStore( g_lightmapAccum, t, result );
+    }
+    else
+    {
+        imageStore( g_lightmapAtlas, t, result );
+    }
+}

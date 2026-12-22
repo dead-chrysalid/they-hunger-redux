@@ -1,0 +1,7 @@
+// Copyright (c) 2026 They Hunger Redux contributors
+// (license: see RtRaygenIndirect.inl)
+
+#version 460
+
+#define RT_RAYGEN_LIGHTMAP_BAKE
+#include "RtRaygenIndirect.inl"

@@ -1,0 +1,6 @@
+Upstream: https://github.com/CedricGuillemet/ImGuizmo
+Commit: dc25afb98bc3ebe00dfc9a23ba7235fead2ccb1d
+Commit date: 2026-07-17T16:02:55+02:00
+Files: src/ImGuizmo.cpp, src/ImGuizmo.h, LICENSE
+
+This snapshot is used only by the developer live editor.

@@ -1,0 +1,471 @@
+// Copyright (c) 2022 Sultim Tsyrendashiev
+//
+// Permission is hereby granted, free of charge, to any person obtaining a copy
+// of this software and associated documentation files (the "Software"), to deal
+// in the Software without restriction, including without limitation the rights
+// to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+// copies of the Software, and to permit persons to whom the Software is
+// furnished to do so, subject to the following conditions:
+//
+// The above copyright notice and this permission notice shall be included in all
+// copies or substantial portions of the Software.
+//
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+// LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+// OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+// SOFTWARE.
+
+#version 460
+
+#define MATERIAL_MAX_ALBEDO_LAYERS    0
+#define MATERIAL_LIGHTMAP_LAYER_INDEX -1
+
+#define DESC_SET_TLAS           0
+#define DESC_SET_FRAMEBUFFERS   1
+#define DESC_SET_GLOBAL_UNIFORM 2
+#define DESC_SET_VERTEX_DATA    3
+#define DESC_SET_TEXTURES       4
+#define DESC_SET_RANDOM         5
+#define DESC_SET_LIGHT_SOURCES  6
+#define DESC_SET_CUBEMAPS       7
+#define DESC_SET_RENDER_CUBEMAP 8
+#define DESC_SET_VOLUMETRIC     11
+#define DESC_SET_SHADOW_MAP     13
+#define LIGHT_SAMPLE_METHOD     ( LIGHT_SAMPLE_METHOD_VOLUME )
+// flashes and the flashlight light surfaces only
+#define LIGHT_SKIP_NO_SCATTERING
+#include "RaygenCommon.h"
+#include "Volumetric.h"
+#include "WeatherCommon.h"
+
+float volumeHash( vec3 p )
+{
+    p = fract( p * 0.1031 );
+    p += dot( p, p.zyx + 31.32 );
+    return fract( ( p.x + p.y ) * p.z );
+}
+
+float volumeValueNoise( const vec3 x )
+{
+    const vec3 i = floor( x );
+    vec3       f = fract( x );
+    f            = f * f * ( 3.0 - 2.0 * f );
+    return mix( mix( mix( volumeHash( i + vec3( 0, 0, 0 ) ), volumeHash( i + vec3( 1, 0, 0 ) ), f.x ),
+                     mix( volumeHash( i + vec3( 0, 1, 0 ) ), volumeHash( i + vec3( 1, 1, 0 ) ), f.x ),
+                     f.y ),
+                mix( mix( volumeHash( i + vec3( 0, 0, 1 ) ), volumeHash( i + vec3( 1, 0, 1 ) ), f.x ),
+                     mix( volumeHash( i + vec3( 0, 1, 1 ) ), volumeHash( i + vec3( 1, 1, 1 ) ), f.x ),
+                     f.y ),
+                f.z );
+}
+
+// Density multiplier (mean ~1): banks of thicker fog and clear gaps, drifting with the wind
+// and slowly folding into themselves (a warped fbm, flattened: fog lies in layers).
+float volumeDensityMultiplier( const vec3 world )
+{
+    const float amount = globalUniform.volumeNoiseAmount;
+    if( amount <= 0.0 || globalUniform.volumeNoiseScale <= 0.0 )
+    {
+        return 1.0;
+    }
+    const vec2  wdir = vec2( globalUniform.volumeWindX, globalUniform.volumeWindY );
+    const float tm   = mod( globalUniform.time, 2000.0 );
+    const vec3  wind = ( dot( wdir, wdir ) > 0.01 ? vec3( wdir, 0.03 ) : vec3( 1.0, 0.35, 0.03 ) ) *
+                      globalUniform.volumeNoiseSpeed * tm;
+    const vec3  q    = vec3( world.xy, world.z * 2.2 ) * globalUniform.volumeNoiseScale + wind;
+
+    // the warp churns slower than the drift
+    const vec3 qw   = q * 0.45 + vec3( 3.1, 7.7, 1.3 ) + vec3( 0.0, 0.0, tm * 0.02 );
+    const vec3 warp = vec3( volumeValueNoise( qw ), volumeValueNoise( qw + 11.7 ), 0.0 ) - 0.5;
+    const vec3 p    = q + warp * 1.6;
+
+    float n = 0.5 * volumeValueNoise( p ) + 0.3 * volumeValueNoise( p * 2.03 + 17.3 - wind * 0.5 ) +
+              0.2 * volumeValueNoise( p * 4.11 + 5.1 );
+    // contrast: banks and gaps instead of a uniform haze
+    const float m = 2.0 * smoothstep( 0.32, 0.72, n );
+    return max( mix( 1.0, m, amount ), 0.0 );
+}
+
+// The weather's fog at a point (scattering per unit): independent outdoor (weather) and indoor
+// (under roofs) density, ground mist outdoors, banks and gaps, and rain haze. open: 0..1 under the open sky.
+float volumeScatteringAt( const vec3 world, out float open )
+{
+    open = weather_openAir( world );
+    const vec4 F0 = globalUniform.weatherFog[ 0 ];
+    float      outD = globalUniform.volumeScattering;
+    if( F0.x > 0.0 && open > 0.0 )
+    {
+        const float above = weather_aboveGround( world );
+        if( above < 1e8 )
+        {
+            outD += globalUniform.volumeScattering * F0.x * exp( -max( above, 0.0 ) / max( F0.y, 1.0 ) );
+        }
+    }
+    const float inD = globalUniform.weatherFog[ 3 ].w > 0.5 ? F0.z : globalUniform.volumeScattering;
+    float       d   = mix( inD, outD, open );
+    d *= volumeDensityMultiplier( world );
+    return d * 0.001 + open * globalUniform.weatherFog[ 1 ].w * 0.0018;
+}
+
+vec3 volumeAmbientAt( const float open )
+{
+    if( globalUniform.weatherFog[ 3 ].w > 0.5 )
+    {
+        return mix( globalUniform.weatherFog[ 3 ].rgb, globalUniform.volumeAmbient.rgb, open );
+    }
+    return globalUniform.volumeAmbient.rgb;
+}
+
+// light that reaches fog under the open sky: the sky's own glow and the lightning
+vec3 volumeOutdoorLight( const float open )
+{
+    if( open <= 0.0 )
+    {
+        return vec3( 0.0 );
+    }
+    const vec3  skyGlow = globalUniform.weatherFog[ 1 ].rgb * globalUniform.weatherFog[ 0 ].w;
+    const float flash   = globalUniform.skyProc[ 18 ].w * globalUniform.skyProc[ 17 ].y;
+    return open * ( skyGlow + globalUniform.skyProc[ 19 ].rgb * flash * 0.02 );
+}
+
+// Fast 1-tap lookup into baked static shadow map for volumetric froxels
+bool volumeBakedStaticVisible( const vec3 pos, const ShLightEncoded encoded, const uint slot )
+{
+    const uint  cols  = globalUniform.shadowAtlasCols;
+    const ivec2 base  = ivec2( ( slot % cols ) * SHADOW_MAP_TILE_SIZE, ( slot / cols ) * SHADOW_MAP_TILE_SIZE );
+    const uint  ltype = encoded.lightType & LIGHT_TYPE_MASK;
+
+    if( ltype == LIGHT_TYPE_SPHERE )
+    {
+        const SphereLight sp  = decodeAsSphereLight( encoded );
+        const vec3        d   = pos - sp.center;
+        const float       len = length( d );
+        if( len <= sp.radius + 0.05 )
+        {
+            return true;
+        }
+        const vec2  uv    = shadowOctEncode( d / len );
+        const ivec2 local = clamp( ivec2( uv * float( SHADOW_MAP_TILE_SIZE ) ),
+                                   ivec2( 0 ),
+                                   ivec2( SHADOW_MAP_TILE_SIZE - 1 ) );
+        const float sd    = texelFetch( g_shadowAtlas_Sampler, base + local, 0 ).r;
+        return len <= sd + 1.0;
+    }
+    if( ltype == LIGHT_TYPE_SPOT )
+    {
+        const SpotLight sp  = decodeAsSpotLight( encoded );
+        const vec3      d   = pos - sp.center;
+        const float     len = length( d );
+        const float     z   = dot( d, sp.direction );
+        if( z <= 0.05 )
+        {
+            return true;
+        }
+        const float tanHalfFov =
+            sqrt( max( 1.0 - sp.cosAngleOuter * sp.cosAngleOuter, 1e-6 ) ) / max( sp.cosAngleOuter, 1e-4 );
+        const mat3 basis = getONB( sp.direction );
+        const vec2 uv    = vec2( dot( d, basis[ 0 ] ), dot( d, basis[ 1 ] ) ) / ( z * tanHalfFov ) * 0.5 + 0.5;
+        if( any( lessThan( uv, vec2( 0.0 ) ) ) || any( greaterThan( uv, vec2( 1.0 ) ) ) )
+        {
+            return true;
+        }
+        const ivec2 local = clamp( ivec2( uv * float( SHADOW_MAP_TILE_SIZE ) ),
+                                   ivec2( 0 ),
+                                   ivec2( SHADOW_MAP_TILE_SIZE - 1 ) );
+        const float sd    = texelFetch( g_shadowAtlas_Sampler, base + local, 0 ).r;
+        return len <= sd + 1.0;
+    }
+    return true;
+}
+
+// In-scattered light at a point from all lights: RIS over the light grid with the phase
+// function as the target, one shadow ray (or baked shadow map lookup) per sample.
+vec3 volumeInscatterAllLights( const vec3 pos, const vec3 toviewer, uint seed, int sampleCount )
+{
+    if( globalUniform.lightCount + globalUniform.directionalLightExists == 0 )
+    {
+        return vec3( 0.0 );
+    }
+
+    Surface s;
+    {
+        s.position        = pos;
+        s.instCustomIndex = 0;
+        s.roughness       = 1.0;
+        s.normal          = toviewer;
+        s.albedo          = vec3( 1.0 );
+        s.isSky           = false;
+        s.specularColor   = vec3( 0.04 );
+        s.toViewerDir     = toviewer;
+    }
+
+    vec3 sum = vec3( 0.0 );
+    for( int i = 0; i < sampleCount; i++ )
+    {
+        const vec2      pointRnd = rnd16_2( seed, RANDOM_SALT_LIGHT_POINT + 50 + i ) * 0.99;
+        const Reservoir r        = calcInitialReservoir(
+            seed, RANDOM_SALT_LIGHT_CHOOSE_INDIRECT_BASE + 37 * i, s, pointRnd );
+        if( !isReservoirValid( r ) )
+        {
+            continue;
+        }
+
+        // the sun / moon is controlled separately by volumeInscatterSun (volumeSunMult)
+        if( r.selected == LIGHT_ARRAY_DIRECTIONAL_LIGHT_OFFSET &&
+            globalUniform.directionalLightExists != 0 )
+        {
+            continue;
+        }
+
+        const LightSample light = sampleLight( lightSources[ r.selected ], pos, pointRnd );
+        const vec3 li = light.color * light.dw * calcSelectedSampleWeight( r ) *
+                        phaseFunction_Schlick( safeNormalize( light.position - pos ),
+                                               toviewer,
+                                               globalUniform.volumeAsymmetry );
+        if( getLuminance( li ) <= 0.0 || any( isnan( li ) ) || any( isinf( li ) ) )
+        {
+            continue;
+        }
+
+        const uint shadowSlot = lightSources[ r.selected ].lightType >> 16;
+        if( globalUniform.hybridBakedShadows != 0 && shadowSlot != 0u )
+        {
+            if( volumeBakedStaticVisible( pos, lightSources[ r.selected ], shadowSlot - 1u ) )
+            {
+                sum += li;
+            }
+        }
+        else if( !traceShadowRay( 0, pos, light.position, true ) )
+        {
+            sum += li;
+        }
+    }
+    return sum / float( max( sampleCount, 1 ) );
+}
+
+// The directional light, one shadow ray at a jittered point of its disk: shafts through
+// foliage / windows without the noise of competing with all other lights.
+vec3 volumeInscatterSun( const vec3 pos, const vec3 toviewer, uint seed )
+{
+    if( globalUniform.volumeSunMult <= 0.0 || globalUniform.directionalLightExists == 0 )
+    {
+        return vec3( 0.0 );
+    }
+    const vec2        pointRnd = rnd16_2( seed, RANDOM_SALT_LIGHT_POINT + 97 ) * 0.99;
+    const LightSample light    = sampleLight( lightSources[ LIGHT_ARRAY_DIRECTIONAL_LIGHT_OFFSET ], pos, pointRnd );
+    const vec3        li       = light.color * light.dw *
+                        phaseFunction_Schlick( safeNormalize( light.position - pos ), toviewer, globalUniform.volumeAsymmetry );
+    if( getLuminance( li ) <= 0.0 || any( isnan( li ) ) || any( isinf( li ) ) )
+    {
+        return vec3( 0.0 );
+    }
+    return traceShadowRay( 0, pos, light.position, true ) ? vec3( 0.0 ) : li * globalUniform.volumeSunMult;
+}
+
+vec3 traceDirectIllumination_SpecificLight( const vec3 from, inout vec3 out_lightdirection )
+{
+    if( globalUniform.volumeLightSourceIndex != LIGHT_INDEX_NONE )
+    {
+        LightSample light =
+            sampleLight( lightSources[ globalUniform.volumeLightSourceIndex ], from, vec2( 0 ) );
+
+        vec3 radiance = light.dw * light.color;
+
+        if( getLuminance( radiance ) > 0.0 )
+        {
+            bool isShadowed = traceShadowRay( 0, from, light.position, true );
+
+            out_lightdirection = safeNormalize( from - light.position );
+            return radiance * float( !isShadowed );
+        }
+    }
+    else if( globalUniform.volumeFallbackSrcExists != 0 )
+    {
+        bool isShadowed = traceShadowRay(
+            0, from, from - MAX_RAY_LENGTH * globalUniform.volumeFallbackSrcDirection.xyz, true );
+
+        out_lightdirection = globalUniform.volumeFallbackSrcDirection.xyz;
+        return globalUniform.volumeFallbackSrcColor.rgb * float( !isShadowed );
+    }
+
+    out_lightdirection = vec3( 0, -1, 0 );
+    return vec3( 0 );
+}
+
+void main()
+{
+    const ivec3 cell = ivec3( gl_LaunchIDEXT.xyz );
+
+    if( globalUniform.volumeEnableType != VOLUME_ENABLE_VOLUMETRIC )
+    {
+        imageStore( g_volumetric, cell, vec4( 0.0 ) );
+        if( globalUniform.illumVolumeEnable != 0 )
+        {
+            imageStore( g_illuminationVolume, cell, vec4( 0.0 ) );
+        }
+        return;
+    }
+
+    const vec3 cellCenter = volume_getCenter( cell );
+    vec3       center     = cellCenter;
+    const vec3 toviewer   = normalize( globalUniform.cameraPosition.xyz - center );
+
+    const int lightSamples = int( globalUniform.volumeLightSamples + 0.5 );
+
+    if( lightSamples > 0 )
+    {
+        // Early depth cull: skip froxels deeply buried behind solid geometry (never marched)
+        if( cell.z > 2 )
+        {
+            const vec2  cellMin = vec2( cell.xy ) / vec2( VOLUMETRIC_SIZE_X, VOLUMETRIC_SIZE_Y );
+            const vec2  cellMax = vec2( cell.xy + 1 ) / vec2( VOLUMETRIC_SIZE_X, VOLUMETRIC_SIZE_Y );
+            const vec2  res     = vec2( globalUniform.renderWidth, globalUniform.renderHeight );
+            const ivec2 maxPix  = ivec2( globalUniform.renderWidth - 1u, globalUniform.renderHeight - 1u );
+            const vec2  taps[ 5 ] = {
+                0.5 * ( cellMin + cellMax ),
+                vec2( cellMin.x, cellMin.y ),
+                vec2( cellMax.x, cellMin.y ),
+                vec2( cellMin.x, cellMax.y ),
+                vec2( cellMax.x, cellMax.y ),
+            };
+            float maxDepth = 0.0;
+            for( int k = 0; k < 5; k++ )
+            {
+                const ivec2 rp = clamp( ivec2( taps[ k ] * res ), ivec2( 0 ), maxPix );
+                const ivec2 cp = getCheckerboardPix( rp );
+                maxDepth       = max( maxDepth, texelFetch( framebufDepthWorld_Sampler, cp, 0 ).r );
+            }
+            const float nearZ = max( float( cell.z ) - 1.5, 0.0 ) / float( VOLUMETRIC_SIZE_Z );
+            const float nearDist =
+                mix( globalUniform.volumeCameraNear, globalUniform.volumeCameraFar, pow( nearZ, VOLUMETRIC_DISTANCE_POW ) );
+            if( nearDist > maxDepth + 48.0 )
+            {
+                imageStore( g_illuminationVolume, cell, vec4( 0.0 ) );
+                imageStore( g_volumetric, cell, vec4( 0.0 ) );
+                return;
+            }
+        }
+
+        // jittered inside the froxel, accumulated over frames with reprojection
+        uint seed = getRandomSeed( ivec2( cell.x + 61 * cell.z, cell.y + 19 * cell.z ),
+                                   globalUniform.frameId );
+        const vec3 jitter = rndBlueNoise8( seed, 0 ).xyz - 0.5;
+        const vec3 pos    = volume_getPositionT( ( vec3( cell ) + 0.5 + jitter ) /
+                                                     vec3( VOLUMETRIC_SIZE_X, VOLUMETRIC_SIZE_Y, VOLUMETRIC_SIZE_Z ),
+                                                 globalUniform.volumeViewProjInv,
+                                                 globalUniform.cameraPosition.xyz );
+
+        vec4 ndcPrev = globalUniform.volumeViewProj_Prev * vec4( cellCenter, 1.0 );
+        vec3 spPrev  = volume_toSamplePosition_T(
+            cellCenter, globalUniform.volumeViewProj_Prev, globalUniform.cameraPositionPrev.xyz );
+        bool historyValid = ndcPrev.w > 0.0 && all( greaterThan( spPrev, vec3( 0.0 ) ) ) &&
+                            all( lessThan( spPrev, vec3( 1.0 ) ) );
+        vec3 history = historyValid ? textureLod( g_illuminationVolume_Sampler_Prev, spPrev, 0.0 ).rgb
+                                    : vec3( 0.0 );
+        if( any( isnan( history ) ) || any( isinf( history ) ) )
+        {
+            historyValid = false;
+        }
+
+        vec3 inscatter;
+        {
+            const vec3 toviewer = normalize( globalUniform.cameraPosition.xyz - pos );
+            inscatter = globalUniform.volumeLightMult *
+                        volumeInscatterAllLights( pos, toviewer, seed, lightSamples );
+            inscatter += volumeInscatterSun( pos, toviewer, seed );
+
+            // the fallback source (no light list entry), as in the single light path
+            if( globalUniform.volumeFallbackSrcExists != 0 && globalUniform.directionalLightExists == 0 )
+            {
+                const vec3 dir = globalUniform.volumeFallbackSrcDirection.xyz;
+                if( !traceShadowRay( 0, pos, pos - MAX_RAY_LENGTH * dir, true ) )
+                {
+                    inscatter += globalUniform.volumeSunMult * globalUniform.volumeFallbackSrcColor.rgb *
+                                 phaseFunction_Schlick( -dir, toviewer, globalUniform.volumeAsymmetry );
+                }
+            }
+
+            const float alpha = historyValid ? ( 1.0 / 12.0 ) : 1.0;
+            inscatter         = mix( history, inscatter, alpha );
+        }
+
+        imageStore( g_illuminationVolume, cell, vec4( inscatter, 0.0 ) );
+
+        float       open;
+        const float scattering = volumeScatteringAt( cellCenter, open );
+        const vec3  lighting   = volumeAmbientAt( open ) + inscatter +
+                              volumeOutdoorLight( open );
+        imageStore( g_volumetric, cell, vec4( lighting * scattering, scattering ) );
+        return;
+    }
+
+    {
+        vec3  s      = volume_getCenter( cell + ivec3( 0, 0, 1 ) );
+        vec3  radius = ( center - s ) * 0.5;
+        uint  seed   = getRandomSeed( cell.xy, globalUniform.frameId );
+        float rnd    = rndBlueNoise8( seed, 0 ).x * 2 - 1;
+        center += radius * rnd;
+    }
+
+    vec3 lighting = globalUniform.volumeAmbient.rgb;
+    vec3 radiance = vec3( 0.0 );
+
+    if( false )
+    {
+        vec3 radiance_Prev = imageLoad( g_illuminationVolume, cell ).rgb;
+        if( any( isnan( radiance_Prev ) ) || any( isinf( radiance_Prev ) ) )
+        {
+            radiance_Prev = vec3( 0 );
+        }
+
+        uint seed =
+            getRandomSeed( ivec2( cell.x + cell.z, cell.y + 19 * cell.z ), globalUniform.frameId );
+
+        // TODO: processDirectIllumination without normals
+        vec3 n = safeNormalize( toviewer );
+
+        Surface s;
+        {
+            s.position        = center;
+            s.instCustomIndex = 0;
+            s.roughness       = 1.0;
+            s.normal          = n;
+            s.albedo          = vec3( 1.0 );
+            s.isSky           = false;
+            s.specularColor   = vec3( 0.04 );
+            s.toViewerDir     = toviewer;
+        }
+
+        vec3 tolight = vec3( 0, 1, 0 );
+
+        radiance += processDirectIllumination( seed, s, 0, tolight ) * 4 * M_PI;
+        radiance = mix( radiance_Prev, radiance, 0.05 );
+
+        lighting += globalUniform.volumeLightMult * radiance *
+                    phaseFunction_Schlick( tolight, toviewer, globalUniform.volumeAsymmetry );
+    }
+    else
+    {
+        vec3 lightdir;
+        radiance += traceDirectIllumination_SpecificLight( center, lightdir );
+
+        lighting += globalUniform.volumeLightMult * radiance *
+                    phaseFunction_Schlick( -lightdir, toviewer, globalUniform.volumeAsymmetry );
+    }
+
+
+    float open;
+    float scattering = volumeScatteringAt( cellCenter, open );
+    float absorbtion = 0.0;
+    lighting += volumeOutdoorLight( open );
+
+
+    imageStore( g_volumetric, cell, vec4( lighting * scattering, scattering + absorbtion ) );
+    if( globalUniform.illumVolumeEnable != 0 )
+    {
+        imageStore( g_illuminationVolume, cell, vec4( radiance, 0.0 ) );
+    }
+}

@@ -1,0 +1,158 @@
+// Copyright (c) 2026 They Still Hunger contributors
+// SPDX-License-Identifier: MIT
+
+#version 460
+
+struct EffectFilmLook_PushConst
+{
+    uint colorGradeEnabled;
+    uint filmGrainEnabled;
+    float saturation;
+    float vibrance;
+    float temperature;
+    float tint;
+    float redHueCenter;
+    float redHueWidth;
+    float redHueSoftness;
+    float redHueShift;
+    float redSaturation;
+    float redExposure;
+    float redMinSaturation;
+    float redMinLuminance;
+    float redMaxLuminance;
+    float grainIntensity;
+    float grainMean;
+    float grainVariance;
+    float grainSignalToNoise;
+    float grainSize;
+    float grainColorAmount;
+    float grainAnimationSpeed;
+};
+
+#define EFFECT_PUSH_CONST_T EffectFilmLook_PushConst
+#include "EfSimple.inl"
+
+const float PI = 3.14159265359;
+
+vec3 rgbToHcv(vec3 rgb)
+{
+    vec4 p = rgb.g < rgb.b ? vec4(rgb.bg, -1.0, 2.0 / 3.0)
+                           : vec4(rgb.gb, 0.0, -1.0 / 3.0);
+    vec4 q = rgb.r < p.x ? vec4(p.xyw, rgb.r) : vec4(rgb.r, p.yzx);
+    float chroma = q.x - min(q.w, q.y);
+    float hue = abs((q.w - q.y) / (6.0 * chroma + 1e-10) + q.z);
+    return vec3(hue, chroma, q.x);
+}
+
+vec3 rgbToHsl(vec3 rgb)
+{
+    vec3 hcv = rgbToHcv(rgb);
+    float lightness = hcv.z - hcv.y * 0.5;
+    float saturation = hcv.y / max(1.0000001 - abs(lightness * 2.0 - 1.0), 1e-6);
+    return vec3(hcv.x, saturation, lightness);
+}
+
+vec3 hslToRgb(vec3 hsl)
+{
+    hsl.x = fract(hsl.x);
+    hsl.yz = clamp(hsl.yz, vec2(0.0), vec2(1.0));
+    vec3 rgb = clamp(vec3(abs(hsl.x * 6.0 - 3.0) - 1.0,
+                          2.0 - abs(hsl.x * 6.0 - 2.0),
+                          2.0 - abs(hsl.x * 6.0 - 4.0)), 0.0, 1.0);
+    float chroma = (1.0 - abs(2.0 * hsl.z - 1.0)) * hsl.y;
+    return (rgb - 0.5) * chroma + hsl.z;
+}
+
+float hueDistance(float a, float b)
+{
+    float d = abs(fract(a) - fract(b));
+    return min(d, 1.0 - d);
+}
+
+float hash12(vec2 value)
+{
+    vec3 p3 = fract(vec3(value.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+}
+
+vec3 whiteBalance(vec3 color, float temperature, float tint, float lightness)
+{
+    const vec3 warm = hslToRgb(vec3(0.06111, 1.0, lightness));
+    const vec3 cool = hslToRgb(vec3(0.56111, 1.0, lightness));
+    const vec3 green = hslToRgb(vec3(0.31111, 1.0, lightness));
+    const vec3 magenta = hslToRgb(vec3(0.81111, 1.0, lightness));
+    color = mix(color, temperature >= 0.0 ? warm : cool, abs(temperature));
+    return mix(color, tint >= 0.0 ? green : magenta, abs(tint));
+}
+
+vec3 applyColorGrade(vec3 color)
+{
+    color = clamp(color, vec3(0.0), vec3(1.0));
+    vec3 hsl = rgbToHsl(color);
+    color = whiteBalance(color, push.custom.temperature, push.custom.tint, hsl.z);
+    hsl = rgbToHsl(clamp(color, vec3(0.0), vec3(1.0)));
+    hsl.y = clamp(hsl.y + hsl.y * push.custom.saturation, 0.0, 1.0);
+    hsl.y = pow(max(hsl.y, 1e-6), exp2(-push.custom.vibrance));
+
+    const float hueWeight = 1.0 - smoothstep(push.custom.redHueWidth,
+                                              push.custom.redHueWidth +
+                                                  max(push.custom.redHueSoftness, 1e-5),
+                                              hueDistance(hsl.x, push.custom.redHueCenter));
+    const float saturationWeight = smoothstep(push.custom.redMinSaturation,
+                                               min(push.custom.redMinSaturation + 0.15, 1.0),
+                                               hsl.y);
+    const float lowWeight = smoothstep(push.custom.redMinLuminance,
+                                       min(push.custom.redMinLuminance + 0.1, 1.0),
+                                       hsl.z);
+    const float highWeight = 1.0 - smoothstep(max(push.custom.redMaxLuminance - 0.1, 0.0),
+                                              push.custom.redMaxLuminance,
+                                              hsl.z);
+    const float redWeight = hueWeight * saturationWeight * lowWeight * highWeight;
+
+    hsl.x = fract(hsl.x + push.custom.redHueShift * redWeight);
+    hsl.y = clamp(hsl.y + hsl.y * push.custom.redSaturation * redWeight, 0.0, 1.0);
+    color = hslToRgb(hsl);
+    return clamp(color * exp2(push.custom.redExposure * redWeight), vec3(0.0), vec3(1.0));
+}
+
+vec3 applyFilmGrain(vec3 color, ivec2 pix)
+{
+    const float frame = floor(globalUniform.time * push.custom.grainAnimationSpeed * 60.0);
+    const vec2 cell = floor(vec2(pix) / push.custom.grainSize);
+    const float u1 = max(hash12(cell + vec2(frame * 0.7548777, frame * 0.569841)), 0.0001);
+    const float u2 = hash12(cell.yx + vec2(frame * 0.438289, frame * 0.283187));
+    const float invertedLuma = clamp(1.0 - dot(color, vec3(1.0 / 3.0)), 0.0, 1.0);
+    const float signalWeight = push.custom.grainSignalToNoise > 0.0
+        ? pow(invertedLuma, push.custom.grainSignalToNoise)
+        : 1.0;
+    const float variance = push.custom.grainVariance * push.custom.grainVariance * signalWeight;
+    const float gaussian = variance * sqrt(-log(u1)) * cos(2.0 * PI * u2) +
+                           push.custom.grainMean;
+    const float mono = mix(1.0 + push.custom.grainIntensity,
+                           1.0 - push.custom.grainIntensity,
+                           gaussian);
+
+    vec3 colored = vec3(mono);
+    if(push.custom.grainColorAmount > 0.0)
+    {
+        const float r = hash12(cell + vec2(frame, 17.0));
+        const float g = hash12(cell + vec2(31.0, frame));
+        const float b = hash12(cell + vec2(frame + 47.0, frame + 73.0));
+        vec3 colorNoise = 1.0 + (vec3(r, g, b) - 0.5) *
+                                (2.0 * push.custom.grainIntensity);
+        colored = mix(colored, colorNoise, push.custom.grainColorAmount);
+    }
+    return max(color * colored, vec3(0.0));
+}
+
+void main()
+{
+    const ivec2 pix = ivec2(gl_GlobalInvocationID.xy);
+    if(!effect_isPixValid(pix)) return;
+
+    vec3 color = effect_loadFromSource(pix);
+    if(push.custom.colorGradeEnabled != 0) color = applyColorGrade(color);
+    if(push.custom.filmGrainEnabled != 0) color = applyFilmGrain(color, pix);
+    effect_storeToTarget(color, pix);
+}

@@ -1,0 +1,95 @@
+// Copyright (c) 2026 They Hunger Redux contributors
+//
+// Permission is hereby granted, free of charge, to any person obtaining a copy
+// of this software and associated documentation files (the "Software"), to deal
+// in the Software without restriction, including without limitation the rights
+// to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+// copies of the Software, and to permit persons to whom the Software is
+// furnished to do so, subject to the following conditions:
+//
+// The above copyright notice and this permission notice shall be included in all
+// copies or substantial portions of the Software.
+//
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+// LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+// OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+// SOFTWARE.
+
+// Re-applies materials to NRD (ReLAX) output; same composition as the last
+// SVGF a-trous iteration. NRD output is in regular pixel space.
+
+#version 460
+
+#define DESC_SET_FRAMEBUFFERS 0
+#define DESC_SET_GLOBAL_UNIFORM 1
+#include "ShaderCommonGLSLFunc.h"
+#include "BRDF.h"
+
+layout( local_size_x = COMPUTE_SVGF_ATROUS_GROUP_SIZE_X,
+        local_size_y = COMPUTE_SVGF_ATROUS_GROUP_SIZE_X,
+        local_size_z = 1 ) in;
+
+void main()
+{
+    const ivec2 pix = ivec2( gl_GlobalInvocationID.x, gl_GlobalInvocationID.y );
+    if( pix.x >= uint( globalUniform.renderWidth ) || pix.y >= uint( globalUniform.renderHeight ) )
+    {
+        return;
+    }
+
+    const ivec2 chPix = getCheckerboardPix( pix );
+
+    vec3 albedo     = texelFetch( framebufAlbedo_Sampler, pix, 0 ).rgb;
+    vec3 throughput = texelFetch( framebufThroughput_Sampler, chPix, 0 ).rgb;
+    if( ( globalUniform.debugShowFlags & DEBUG_SHOW_FLAG_ALBEDO_WHITE ) != 0 )
+    {
+        albedo = vec3( 1.0 );
+    }
+
+    vec3 illuminated;
+
+    if( !isSkyPix( chPix ) )
+    {
+        const float metallic = texelFetch( framebufMetallicRoughness_Sampler, chPix, 0 ).x;
+
+        // diffuse = direct + indirect; specular already has the rough-surface fallback
+        const vec3 diffuse  = max( vec3( 0.0 ), texelFetch( framebufNrdDiffOut_Sampler, pix, 0 ).rgb );
+        const vec3 specular = max( vec3( 0.0 ), texelFetch( framebufNrdSpecOut_Sampler, pix, 0 ).rgb );
+
+        const vec3 ro_s = getSpecularColor( albedo, metallic );
+        const vec3 ro_d = albedo * ( 1.0 - metallic );
+
+        illuminated = diffuse * ro_d + specular * ro_s;
+
+        if( ( globalUniform.debugShowFlags & ( DEBUG_SHOW_FLAG_ONLY_DIRECT_DIFFUSE |
+                                                DEBUG_SHOW_FLAG_ONLY_INDIRECT_DIFFUSE ) ) != 0 )
+        {
+            // NRD denoises direct and indirect diffuse together
+            illuminated = diffuse * albedo;
+        }
+        else if( ( globalUniform.debugShowFlags & DEBUG_SHOW_FLAG_ONLY_SPECULAR ) != 0 )
+        {
+            illuminated = specular * ro_s;
+        }
+
+        illuminated *= throughput;
+        illuminated *= getMaterialAmbient( albedo );
+    }
+    else
+    {
+        illuminated = albedo * throughput;
+    }
+
+    // even with classic shading, use RT illumination to calc exposure
+    imageStore( framebufHistogramInput, pix, vec4( max( 0.0, getLuminance( illuminated ) ) ) );
+
+    if( classicShading( pix ) )
+    {
+        illuminated = albedo * throughput;
+    }
+
+    imageStore( framebufPreFinal, pix, vec4( max( vec3( 0.0 ), illuminated ), 0 ) );
+}

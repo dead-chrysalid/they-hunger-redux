@@ -1,0 +1,123 @@
+// Copyright (c) 2026 They Still Hunger contributors
+// SPDX-License-Identifier: MIT
+
+// Display-space part of the film look: print blacks / whites, fade, vignette, flicker,
+// gate weave, film grain and posterization with ordered dither.
+// Parameters: globalUniform.look*
+
+#version 460
+
+struct EffectRetroLook_PushConst
+{
+    uint unused;
+};
+
+#define EFFECT_PUSH_CONST_T EffectRetroLook_PushConst
+#include "EfSimple.inl"
+
+float look_hash12( vec2 p )
+{
+    vec3 p3 = fract( vec3( p.xyx ) * 0.1031 );
+    p3 += dot( p3, p3.yzx + 33.33 );
+    return fract( ( p3.x + p3.y ) * p3.z );
+}
+
+float look_hash11( float p )
+{
+    p = fract( p * 0.1031 );
+    p *= p + 33.33;
+    p *= p + p;
+    return fract( p );
+}
+
+// triangular distributed [-1..1], smooth between cells: grain clumps of the given size
+float look_grainNoise( vec2 q )
+{
+    const vec2 i = floor( q );
+    vec2       f = fract( q );
+    f            = f * f * ( 3.0 - 2.0 * f );
+
+#define LOOK_TRI( c ) ( look_hash12( c ) + look_hash12( ( c ) + vec2( 113.1, 71.7 ) ) - 1.0 )
+    const float a = LOOK_TRI( i );
+    const float b = LOOK_TRI( i + vec2( 1, 0 ) );
+    const float c = LOOK_TRI( i + vec2( 0, 1 ) );
+    const float d = LOOK_TRI( i + vec2( 1, 1 ) );
+#undef LOOK_TRI
+    return mix( mix( a, b, f.x ), mix( c, d, f.x ), f.y );
+}
+
+float look_bayer4( ivec2 p )
+{
+    const int m[ 16 ] = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
+    return ( float( m[ ( p.y & 3 ) * 4 + ( p.x & 3 ) ] ) + 0.5 ) / 16.0;
+}
+
+void main()
+{
+    const ivec2 pix = ivec2( gl_GlobalInvocationID.xy );
+    if( !effect_isPixValid( pix ) )
+    {
+        return;
+    }
+
+    const vec2  size  = vec2( effect_getFramebufSize() );
+    const float time  = globalUniform.time;
+    const float frame = floor( time * 24.0 ); // film frame rate for the per-frame artifacts
+
+    // gate weave: slow drift plus a small per-frame jolt
+    ivec2 src = pix;
+    if( globalUniform.lookWeave > 0.0 )
+    {
+        vec2 o = vec2( sin( time * 1.7 ) + 0.5 * sin( time * 4.3 + 1.3 ),
+                       sin( time * 1.3 + 2.1 ) + 0.5 * sin( time * 3.7 ) ) / 1.5;
+        o += ( vec2( look_hash11( frame ), look_hash11( frame + 17.0 ) ) - 0.5 ) * 0.6;
+        src = effect_clampPix( pix + ivec2( round( o * globalUniform.lookWeave ) ) );
+    }
+
+    const vec3 w = vec3( 0.2126, 0.7152, 0.0722 );
+    vec3       g = pow( max( effect_loadFromSource( src ), vec3( 0.0 ) ), vec3( 1.0 / 2.2 ) );
+
+    // projector flicker
+    if( globalUniform.lookFlicker > 0.0 )
+    {
+        const float f = ( look_hash11( frame ) - 0.5 ) * 0.10 + sin( time * 2.3 ) * 0.02;
+        g *= 1.0 + f * globalUniform.lookFlicker;
+    }
+
+    // vignette, aspect corrected
+    if( globalUniform.lookVignette > 0.0 )
+    {
+        const vec2  d = ( ( vec2( pix ) + 0.5 ) / size - 0.5 ) * vec2( size.x / size.y, 1.0 );
+        const float r = length( d ) / length( vec2( 0.5 * size.x / size.y, 0.5 ) );
+        g *= 1.0 - globalUniform.lookVignette * smoothstep( 0.35, 1.05, r );
+    }
+
+    // faded stock
+    g = mix( g, vec3( dot( g, w ) ), globalUniform.lookFade );
+
+    // film grain: midtones (negative film) or shadows (video noise)
+    if( globalUniform.lookGrain > 0.0 )
+    {
+        const vec2  q = vec2( pix ) / globalUniform.lookGrainSize +
+                       vec2( look_hash11( frame ), look_hash11( frame + 5.0 ) ) * 1000.0;
+        const float n = look_grainNoise( q );
+        const float l = clamp( dot( g, w ), 0.0, 1.0 );
+        const float response =
+            mix( 4.0 * l * ( 1.0 - l ), ( 1.0 - l ) * ( 1.0 - l ), globalUniform.lookGrainShadows );
+        g += n * globalUniform.lookGrain * 0.2 * response;
+    }
+
+    // print black / white level
+    g = globalUniform.lookBlackLift + clamp( g, 0.0, 1.0 ) *
+                                          ( globalUniform.lookWhiteClip - globalUniform.lookBlackLift );
+
+    // limited colors
+    if( globalUniform.lookPosterize > 0.0 )
+    {
+        const float levels = max( globalUniform.lookPosterize - 1.0, 1.0 );
+        const float dither = ( look_bayer4( pix ) - 0.5 ) * globalUniform.lookDither;
+        g                  = floor( clamp( g, 0.0, 1.0 ) * levels + 0.5 + dither ) / levels;
+    }
+
+    effect_storeToTarget( pow( clamp( g, 0.0, 1.0 ), vec3( 2.2 ) ), pix );
+}
