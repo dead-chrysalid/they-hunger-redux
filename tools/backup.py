@@ -216,10 +216,13 @@ def unsaved_live_edits():
     repo = REPOS['content']
     found = []
     tracked = git(repo, 'ls-files', '-z', 'HungerRedux/pickups', 'HungerRedux/mapfixes', 'rt/data', 'rt/scenes').split('\0')
+    # a map script is new content that the repository may not know yet
+    scripts = [*(LIVE / 'HungerRedux/maps').glob('*/script.lua'), *(LIVE / 'HungerRedux/scripts').glob('**/*.lua')]
+    tracked += [f.relative_to(LIVE).as_posix() for f in scripts]
     for f in tracked:
-        if not f.endswith(('.txt', '.json', '.gltf')) or not (LIVE / f).exists() or not (repo / f).exists():
+        if not f.endswith(('.txt', '.json', '.gltf', '.lua')) or not (LIVE / f).exists():
             continue
-        a, b = (repo / f).read_bytes(), (LIVE / f).read_bytes()
+        a, b = (repo / f).read_bytes() if (repo / f).exists() else b'', (LIVE / f).read_bytes()
         if a != b and a.replace(b'\r\n', b'\n') != b.replace(b'\r\n', b'\n'):
             found.append(f)
     return found
