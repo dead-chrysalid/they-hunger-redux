@@ -1,0 +1,48 @@
+# Regression tests
+
+`tools/regress.py` runs the game by itself and compares what happens with a
+saved baseline. Run it before and after a change:
+
+```powershell
+python tools/regress.py            # the deployed game
+python tools/regress.py --built    # the last build, before it is deployed
+```
+
+| Check | What it does | What it catches |
+| --- | --- | --- |
+| `world` | Loads every map without graphics and lets it run for three seconds | Crashes, missing or changed entities, changed collision, new console errors |
+| `play` | Opens three small windows, walks the same path in every map, saves, loads and changes level | Changed movement, broken saves and level changes, black or very different pictures |
+
+Leave the `play` windows alone while they run. A window that falls silent for
+25 seconds is closed and reported as stuck.
+
+## When something differs
+
+If the change was not intended, it is a regression. If it was, save the new
+state as the baseline:
+
+```powershell
+python tools/regress.py --accept
+python tools/regress.py world --maps they18,they23 --accept    # only these
+```
+
+The baseline describes the mod's maps, so it is in the private content
+repository under `.workspace/regress`. Commit it together with the change.
+
+## What it cannot tell
+
+- Whether a fight, a scripted scene or a puzzle still works from start to end
+- How the game feels, sounds, or performs (`tools/Bench.ps1` measures speed)
+- Small visual changes: pictures are compared at 64 by 36 pixels
+
+## How it works
+
+The game code has two console commands for this, in `dlls/regress.cpp` of the
+SDK. Both need `sv_cheats 1`. `test_run` writes the reports of the `world`
+check. `test_state` prints the player's position and the number of entities.
+
+Each process runs in its own folder under `work/regress`, with links to the
+runtime's data and its own settings and saves. The playtest runtime is only read.
+
+Collision queries use fixed positions, so the same ones can later be put to a
+different collision system and the answers compared.

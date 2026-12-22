@@ -1,0 +1,431 @@
+"""Regression checks: run the game by itself and compare what happens with a saved baseline.
+
+    python tools/regress.py                 # every check, about two and a half minutes
+    python tools/regress.py world           # maps, entities and collision, without graphics
+    python tools/regress.py play            # movement, save and load, level changes, rendering
+    python tools/regress.py --built         # test the last build before it is deployed
+    python tools/regress.py --accept        # the differences are intended: make them the new baseline
+
+See docs/regression-tests.md. The game runs in its own folders under
+work/regress, so settings and saves of the playtest runtime are never touched.
+"""
+import argparse
+import concurrent.futures as cf
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+from collections import Counter
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+BASELINE = ROOT / 'repos/content/.workspace/regress'
+SANDBOX = ROOT / 'work/regress'
+STATE = json.loads((ROOT / 'work/active-feature.json').read_text(encoding='utf-8-sig'))
+
+# Data folders the game only reads
+LINKED = ['events', 'gfx', 'looks', 'mapfixes', 'media', 'models', 'pickups', 'resource', 'sound', 'sprites']
+FILES = ['*.wad', 'delta.lst', 'gameinfo.txt', 'skill.cfg', 'titles.txt', 'weapon_guide_framing.txt']
+
+# Console lines that mean something is wrong. Known ones are part of the baseline.
+TROUBLE = re.compile(r"error|can't|cannot|couldn't|could not|missing|invalid|failed|unknown|not found|no such|overflow|"
+                     r'bad |stuck|warning|unable|out of', re.I)
+# ... except these, which depend on the moment or the computer
+NOISE = re.compile(r'Schedule Failed|Failed to move|xashcomm|TEST |rt_bench|Benchmark|networking|network|Server IP|'
+                   r'Hot-reloaded|config\.cfg|rt\.cfg|video\.cfg|game\.cfg|userconfig|room_type|autoexec|joystick|vgui|gamepad', re.I)
+
+WORLD_WORKERS = 6
+WORLD_SECONDS = 3.0
+PLAY_WORKERS = 3
+SILENCE = 25    # seconds without console output that mean the game is stuck
+
+
+# --- folders to run in ---------------------------------------------------------------------------
+
+def is_link(path):
+    try:
+        os.readlink(path)
+        return True
+    except OSError:
+        return False
+
+
+def link(target, path):
+    target = Path(os.path.realpath(target))
+    if is_link(path):
+        if Path(os.path.realpath(path)) == target:
+            return
+        os.rmdir(path)      # removes the link, not what it points to
+    subprocess.run(['cmd', '/c', 'mklink', '/J', str(path), str(target)], check=True, capture_output=True)
+
+
+def refresh(src, dst):
+    s = src.stat()
+    if dst.exists() and dst.stat().st_size == s.st_size and abs(dst.stat().st_mtime - s.st_mtime) < 0.01:
+        return
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(src, dst)
+
+
+def binaries(runtime, built):
+    """Where each program file comes from: the runtime, or the build folders of the active worktrees."""
+    found = {f'rt_bin/{f.name}': f for f in (runtime / 'rt_bin').iterdir() if f.is_file()}
+    for side in ('dlls/einar_amd64.dll', 'cl_dlls/client_amd64.dll'):
+        found[f'HungerRedux/{side}'] = runtime / 'HungerRedux' / side
+    if built:
+        tree = {k: ROOT / v['worktree'] for k, v in STATE['components'].items()}
+        for name, path in {
+            'rt_bin/RayTracedGL1.dll': tree['rtgl1'] / 'Build/x64-Release/Release/RayTracedGL1.dll',
+            'rt_bin/ref_gl.dll': tree['engine'] / 'ref/gl/x64/Release/ref_gl.dll',
+            'rt_bin/xash.dll': tree['engine'] / 'engine/x64/Release/xash.dll',
+            'HungerRedux/dlls/einar_amd64.dll': tree['sdk'] / 'build/dlls/Release/einar_amd64.dll',
+            'HungerRedux/cl_dlls/client_amd64.dll': tree['sdk'] / 'build/cl_dll/Release/client_amd64.dll',
+        }.items():
+            if path.exists():
+                found[name] = path
+    return found
+
+
+def sandbox(name, runtime, programs):
+    box = SANDBOX / name
+    game, live = box / 'HungerRedux', runtime / 'HungerRedux'
+    (game / 'maps/graphs').mkdir(parents=True, exist_ok=True)
+    (box / 'rt').mkdir(exist_ok=True)
+    for rel, src in programs.items():
+        refresh(src, box / rel)
+    link(runtime / 'valve', box / 'valve')
+    for d in LINKED:
+        if (live / d).exists():
+            link(live / d, game / d)
+    for d in ('data', 'mat', 'scenes', 'shaders', 'textures'):
+        if (runtime / 'rt' / d).exists():
+            link(runtime / 'rt' / d, box / 'rt' / d)
+    for f in (runtime / 'rt').glob('*.ktx2'):
+        refresh(f, box / 'rt' / f.name)
+    for pattern in FILES:
+        for f in live.glob(pattern):
+            refresh(f, game / f.name)
+    # the game may rewrite node graphs, so it gets copies
+    for f in [*(live / 'maps').glob('*.bsp'), *(live / 'maps').glob('*.txt'), *(live / 'maps/graphs').glob('*.n*')]:
+        refresh(f, game / f.relative_to(live))
+    for f in ('config.cfg', 'rt.cfg', 'video.cfg', 'config.cfg.bak', 'rt.cfg.bak', 'video.cfg.bak'):
+        (game / f).unlink(missing_ok=True)
+    if (runtime / 'RayTracedGL1.json').exists():
+        refresh(runtime / 'RayTracedGL1.json', box / 'RayTracedGL1.json')
+    return box
+
+
+def launch(box, args, timeout):
+    """Run the game and return its console output and how it ended. Closes it when it falls silent."""
+    log = box / 'output.txt'
+    with open(log, 'wb') as out:
+        p = subprocess.Popen([str(box / 'rt_bin/xash3d.exe'), '-game', 'HungerRedux', '-noip', *args],
+                             cwd=box, stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
+        started = heard = time.time()
+        size, end = 0, None
+        while end is None:
+            try:
+                code = p.wait(1)
+                end = 'ok' if code == 0 else f'exit code {code & 0xffffffff:#x}'
+            except subprocess.TimeoutExpired:
+                now, grown = time.time(), log.stat().st_size
+                if grown != size:
+                    size, heard = grown, now
+                if now - heard > SILENCE or now - started > timeout:
+                    p.kill()
+                    p.wait()
+                    end = f'stuck, closed after {now - started:.0f} s'
+    return log.read_text(encoding='utf-8', errors='replace'), end
+
+
+def split(items, sizes, n):
+    """Share the maps out so that every process has about the same work."""
+    parts = [[0, []] for _ in range(n)]
+    for item in sorted(items, key=lambda i: -sizes[i]):
+        part = min(parts, key=lambda p: p[0])
+        part[0] += sizes[item]
+        part[1].append(item)
+    return [p[1] for p in parts if p[1]]
+
+
+def trouble(text):
+    """Distinct console complaints, per map."""
+    found, current = {}, None
+    for line in text.splitlines():
+        line = re.sub(r'^\[[^\]]*\] ?', '', re.sub(r'\^\d', '', line)).strip()
+        if line.startswith('Spawn Server: '):
+            current = line[14:].strip()
+        elif current and TROUBLE.search(line) and not NOISE.search(line):
+            found.setdefault(current, set()).add(re.sub(r'-?\d+\.\d+|\b\d{2,}\b', '#', line)[:200])
+    return found
+
+
+# --- maps without graphics ------------------------------------------------------------------------
+
+def finished(report):
+    return report.exists() and report.read_text(encoding='utf-8', errors='replace').rstrip().endswith('done')
+
+
+def world(runtime, programs, maps):
+    out = SANDBOX / 'world'
+    shutil.rmtree(out, ignore_errors=True)
+    out.mkdir(parents=True)
+    sizes = {m: 2_000_000 + (runtime / f'HungerRedux/maps/{m}.bsp').stat().st_size for m in maps}
+
+    def work(i, part):
+        box = sandbox(f'world{i}', runtime, programs)
+        (box / 'HungerRedux/regress.cfg').write_text(
+            'sv_cheats 1\nskill 1\nsys_ticrate 100\n'
+            f'test_run "{(box / "maps.lst").as_posix()}" "{out.as_posix()}" {WORLD_SECONDS}\n')
+        text, ends, left = '', {}, part
+        while left:
+            (box / 'maps.lst').write_text('\n'.join(left))
+            more, end = launch(box, ['-dedicated', '-dev', '2', '+map', left[0], '+exec', 'regress.cfg'], 30 + 12 * len(left))
+            text += more
+            left = [m for m in left if not finished(out / f'{m}.txt')]
+            if left:
+                ends[left[0]] = end     # this one broke the run, go on with the others
+                left = left[1:]
+        return part, text, ends
+
+    results, problems = {}, []
+    with cf.ThreadPoolExecutor(WORLD_WORKERS) as pool:
+        for part, text, ends in pool.map(lambda a: work(*a), enumerate(split(maps, sizes, WORLD_WORKERS))):
+            complaints = trouble(text)
+            for m in part:
+                if m in ends:
+                    problems.append(f'{m}: did not finish ({ends[m]})')
+                    continue
+                lines = (out / f'{m}.txt').read_text(encoding='utf-8', errors='replace').splitlines()
+                results[m] = {
+                    # what has no class name is left over from the map before
+                    'ent': sorted(l for l in lines if l.startswith('ent ') and not l.startswith('ent  ')),
+                    'collision': [l for l in lines if l.startswith(('point ', 'trace ', 'brush '))],
+                    'after': {l.split()[1]: int(l.split()[2]) for l in lines if l.startswith('after ') and '(unnamed)' not in l},
+                    'console': sorted(complaints.get(m, ())),
+                }
+    return results, problems
+
+
+def numbers_differ(a, b, tolerance):
+    a, b = a.split(), b.split()
+    if len(a) != len(b):
+        return True
+    for x, y in zip(a, b):
+        if x != y:
+            try:
+                if abs(float(x) - float(y)) > tolerance:
+                    return True
+            except ValueError:
+                return True
+    return False
+
+
+def compare_world(old, new):
+    found = []
+    for m in sorted(old.keys() | new.keys()):
+        if m not in new:
+            continue    # reported as unfinished
+        if m not in old:
+            found.append(f'{m}: not in the baseline')
+            continue
+        a, b = old[m], new[m]
+        gone, extra = Counter(a['ent']) - Counter(b['ent']), Counter(b['ent']) - Counter(a['ent'])
+        if gone or extra:
+            found.append(f'{m}: spawned entities differ, {sum(gone.values())} gone, {sum(extra.values())} new')
+            found += [f'    - {l[4:]}' for l in list(gone)[:3]] + [f'    + {l[4:]}' for l in list(extra)[:3]]
+        if len(a['collision']) != len(b['collision']):
+            found.append(f'{m}: {len(a["collision"])} collision checks became {len(b["collision"])}')
+        else:
+            bad = [(x, y) for x, y in zip(a['collision'], b['collision']) if x != y and numbers_differ(x, y, 0.001)]
+            if bad:
+                found.append(f'{m}: {len(bad)} of {len(a["collision"])} collision checks differ')
+                found += [f'    - {bad[0][0]}', f'    + {bad[0][1]}']
+        for c in sorted(a['after'].keys() | b['after'].keys()):
+            x, y = a['after'].get(c, 0), b['after'].get(c, 0)
+            if abs(x - y) > max(2, 0.1 * max(x, y)):
+                found.append(f'{m}: after {WORLD_SECONDS:.0f} s there are {y} {c}, there were {x}')
+        for line in sorted(set(b['console']) - set(a['console'])):
+            found.append(f'{m}: new console message: {line}')
+    return found
+
+
+# --- playing the maps -----------------------------------------------------------------------------
+
+# Buttons and how long they are held, in frames of 1/50 s. The same walk on every map.
+WALK = [
+    ('forward', ['+forward'], 60),
+    ('jump', ['+jump'], 5),
+    ('land', ['-jump'], 45),
+    ('strafe', ['-forward', '+moveright'], 50),
+    ('back', ['-moveright', '+back'], 50),
+    ('duck', ['+duck'], 40),
+    ('stand', ['-duck', '-back'], 40),
+]
+PICTURE = (64, 36)
+
+
+def bsp_entities(path):
+    data = path.read_bytes()
+    offset, length = (int.from_bytes(data[p:p + 4], 'little') for p in (4, 8))
+    for block in re.findall(r'\{(.*?)\}', data[offset:offset + length].decode('latin1'), re.S):
+        yield dict(re.findall(r'"([^"]*)"\s+"([^"]*)"', block))
+
+
+def level_change(runtime, name, maps):
+    for e in bsp_entities(runtime / f'HungerRedux/maps/{name}.bsp'):
+        if e.get('classname') == 'trigger_changelevel' and e.get('map', '').lower() in maps and e.get('landmark'):
+            return e['map'].lower(), e['landmark']
+    return None
+
+
+def play_script(runtime, name, maps, out):
+    lines = [f'map {name}', f'@waitmap {name}', '@wait 5', 'god', 'notarget', '@wait 95', 'test_state start']
+    for label, buttons, frames in WALK:
+        lines += [*buttons, f'@wait {frames}', f'test_state {label}']
+    lines += [f'rt_bench_capture "{(out / (name + ".png")).as_posix()}"', '@wait 5',
+              'test_state saved', 'save regress', '@wait 10', 'load regress', f'@waitmap {name}', '@wait 10', 'test_state loaded']
+    change = level_change(runtime, name, maps)
+    if change:
+        # Do not wait for a map by name: the player can arrive inside the next level change and travel on.
+        lines += [f'changelevel2 {change[0]} {change[1]}', '@wait 40', f'test_state from_{name}']
+    return lines
+
+
+def picture(path):
+    from PIL import Image
+    with Image.open(path) as image:
+        return list(image.convert('L').resize(PICTURE, Image.BOX).tobytes())
+
+
+def play(runtime, programs, maps):
+    out = SANDBOX / 'play'
+    shutil.rmtree(out, ignore_errors=True)
+    out.mkdir(parents=True)
+    sizes = {m: 1 for m in maps}
+
+    def work(i, part):
+        box = sandbox(f'play{i}', runtime, programs)
+        lines = ['sv_cheats 1', 'skill 1', 'rt_vsync 0', 'fps_max 1000', 'host_framerate 0.02', 'cl_inv_showcase 0',
+                 'volume 0', 'MP3Volume 0']
+        for m in part:
+            lines += play_script(runtime, m, maps, out)
+        (box / 'script.txt').write_text('\n'.join([*lines, '@wait 5', 'quit']) + '\n')
+        (box / 'HungerRedux/regress.cfg').write_text(f'rt_bench_run "{(box / "script.txt").as_posix()}"\n')
+        return part, *launch(box, ['-windowed', '-width', '640', '-height', '360', '-dev', '1', '-log', '+exec', 'regress.cfg'],
+                             60 + 15 * len(part))
+
+    results, problems = {}, []
+    with cf.ThreadPoolExecutor(PLAY_WORKERS) as pool:
+        for part, text, end in pool.map(lambda a: work(*a), enumerate(split(maps, sizes, PLAY_WORKERS))):
+            complaints, states, visited = trouble(text), {}, []
+            for line in text.splitlines():
+                w = line.split()
+                if line.startswith('Spawn Server: '):
+                    visited.append(w[2].lower())
+                if len(w) > 4 and w[0] == 'TEST':
+                    state = states.setdefault((w[1][5:], w[1]) if w[1].startswith('from_') else (w[2], w[1]), {'player': '', 'count': {}, 'visited': []})
+                    if w[3] == 'player':
+                        state['player'] = ' '.join(w[4:])
+                        state['visited'], visited = visited, []
+                    elif w[3] == 'count':
+                        state['count'][' '.join(w[4:-1])] = int(w[-1])
+            for m in part:
+                mine = {label: s for (where, label), s in states.items() if where == m}
+                wanted = ['start', *[w[0] for w in WALK], 'saved', 'loaded', *([f'from_{m}'] if level_change(runtime, m, maps) else [])]
+                absent = [w for w in wanted if w not in mine]
+                if absent:
+                    problems.append(f'{m}: stopped before "{absent[0]}" ({end})')
+                    continue
+                change = level_change(runtime, m, maps)
+                if change and change[0] not in mine[f'from_{m}']['visited']:
+                    problems.append(f'{m}: the level change to {change[0]} did not happen')
+                png = out / f'{m}.png'
+                if not png.exists():
+                    problems.append(f'{m}: no screenshot')
+                    continue
+                results[m] = {'states': mine, 'picture': picture(png), 'console': sorted(complaints.get(m, ()))}
+            if end != 'ok':
+                problems.append(f'the game closed badly after {part[-1]}: {end}')
+    return results, problems
+
+
+def compare_play(old, new):
+    found = []
+    for m, b in sorted(new.items()):
+        saved, loaded = b['states']['saved'], b['states']['loaded']
+        for c in sorted(saved['count'].keys() | loaded['count'].keys()):
+            x, y = saved['count'].get(c, 0), loaded['count'].get(c, 0)
+            # some things are never saved, gibs for example: the baseline shows the same then
+            known = m in old and [old[m]['states'][w]['count'].get(c, 0) for w in ('saved', 'loaded')] == [x, y]
+            if abs(x - y) > max(2, 0.1 * max(x, y)) and not known:
+                found.append(f'{m}: {x} {c} saved, {y} loaded')
+        if max(b['picture']) < 8:
+            found.append(f'{m}: the picture is black')
+        if m not in old:
+            found.append(f'{m}: not in the baseline')
+            continue
+        a = old[m]
+        for label, s in b['states'].items():
+            if label not in a['states'] or label.startswith('from_'):
+                continue
+            if numbers_differ(a['states'][label]['player'], s['player'], 1.0):
+                found += [f'{m}: the walk differs at "{label}"', f'    - {a["states"][label]["player"]}', f'    + {s["player"]}']
+                break
+        off = sum(abs(x - y) for x, y in zip(a['picture'], b['picture'])) / len(b['picture'])
+        if off > 12:
+            found.append(f'{m}: the picture changed ({off:.0f} of 255 on average), see work/regress/play/{m}.png')
+        for line in sorted(set(b['console']) - set(a['console'])):
+            found.append(f'{m}: new console message: {line}')
+    return found
+
+
+# --- command line ---------------------------------------------------------------------------------
+
+CHECKS = {'world': (world, compare_world), 'play': (play, compare_play)}
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('checks', nargs='*', metavar='check', help='world, play (default: both)')
+    ap.add_argument('--maps', help='only these, separated by commas')
+    ap.add_argument('--runtime', type=Path, default=ROOT / STATE['runtime'])
+    ap.add_argument('--built', action='store_true', help='use the build output of the active worktrees, not the deployed files')
+    ap.add_argument('--accept', action='store_true', help='save the results as the new baseline')
+    args = ap.parse_args()
+    if set(args.checks) - CHECKS.keys():
+        ap.error('the checks are: ' + ', '.join(CHECKS))
+    maps = sorted(p.stem.lower() for p in (args.runtime / 'HungerRedux/maps').glob('*.bsp') if p.stem != 'menu')
+    chosen = sorted(set(args.maps.lower().split(',')) & set(maps)) if args.maps else maps
+    if not chosen:
+        ap.error('no such map')
+    programs, failed = binaries(args.runtime, args.built), False
+
+    for name in args.checks or CHECKS:
+        run, compare = CHECKS[name]
+        started, path = time.time(), BASELINE / f'{name}.json'
+        old = json.loads(path.read_text(encoding='utf-8')) if path.exists() else {}
+        new, problems = run(args.runtime, programs, chosen)
+        if args.accept:
+            if problems:
+                print('\n'.join(problems))
+                raise SystemExit('Not saved: a baseline needs a run without failures.')
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps({**old, **new}, indent=0, sort_keys=True), encoding='utf-8')
+            print(f'{name}: {len(new)} maps saved as the baseline, {time.time() - started:.0f} s')
+            continue
+        found = problems + compare({m: v for m, v in old.items() if m in chosen}, new)
+        failed |= bool(found)
+        print(f'{name}: {len(new)} of {len(chosen)} maps ran, {time.time() - started:.0f} s, '
+              + (f'{sum(not f.startswith("    ") for f in found)} differences' if found else 'no differences'))
+        print('\n'.join('  ' + f for f in found[:80]))
+        if len(found) > 80:
+            print(f'  and {len(found) - 80} more lines')
+    return 1 if failed else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
