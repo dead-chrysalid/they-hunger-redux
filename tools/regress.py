@@ -21,7 +21,9 @@ import time
 from collections import Counter
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+# the main checkout, also when this runs from a worktree
+ROOT = Path(subprocess.run(['git', '-C', str(Path(__file__).resolve().parent), 'rev-parse', '--path-format=absolute',
+                            '--git-common-dir'], capture_output=True, text=True, check=True).stdout.strip()).parent
 BASELINE = ROOT / 'repos/content/.workspace/regress'
 SANDBOX = ROOT / 'work/regress'
 STATE = json.loads((ROOT / 'work/active-feature.json').read_text(encoding='utf-8-sig'))
@@ -71,18 +73,22 @@ def refresh(src, dst):
 
 
 def binaries(runtime, built):
-    """Where each program file comes from: the runtime, or the build folders of the active worktrees."""
+    """Where each program file comes from: the runtime, or the build folders of the active feature."""
     found = {f'rt_bin/{f.name}': f for f in (runtime / 'rt_bin').iterdir() if f.is_file()}
     for side in ('dlls/einar_amd64.dll', 'cl_dlls/client_amd64.dll'):
         found[f'HungerRedux/{side}'] = runtime / 'HungerRedux' / side
+    found['rt/shaders'] = runtime / 'rt/shaders'
     if built:
-        tree = {k: ROOT / v['worktree'] for k, v in STATE['components'].items()}
+        code = ROOT / STATE['source']
         for name, path in {
-            'rt_bin/RayTracedGL1.dll': tree['rtgl1'] / 'Build/x64-Release/Release/RayTracedGL1.dll',
-            'rt_bin/ref_gl.dll': tree['engine'] / 'ref/gl/x64/Release/ref_gl.dll',
-            'rt_bin/xash.dll': tree['engine'] / 'engine/x64/Release/xash.dll',
-            'HungerRedux/dlls/einar_amd64.dll': tree['sdk'] / 'build/dlls/Release/einar_amd64.dll',
-            'HungerRedux/cl_dlls/client_amd64.dll': tree['sdk'] / 'build/cl_dll/Release/client_amd64.dll',
+            'rt_bin/RayTracedGL1.dll': code / 'rtgl1/Build/x64-Release/Release/RayTracedGL1.dll',
+            'rt_bin/ref_gl.dll': code / 'engine/ref/gl/x64/Release/ref_gl.dll',
+            'rt_bin/menu.dll': code / 'mainui/x64/Release/menu.dll',
+            'rt_bin/xash.dll': code / 'engine/engine/x64/Release/xash.dll',
+            'HungerRedux/dlls/einar_amd64.dll': code / 'sdk/build/dlls/Release/einar_amd64.dll',
+            'HungerRedux/cl_dlls/client_amd64.dll': code / 'sdk/build/cl_dll/Release/client_amd64.dll',
+            # shaders have to match the renderer
+            'rt/shaders': code / 'rtgl1/Build/x64-Release/shaders',
         }.items():
             if path.exists():
                 found[name] = path
@@ -95,12 +101,12 @@ def sandbox(name, runtime, programs):
     (game / 'maps/graphs').mkdir(parents=True, exist_ok=True)
     (box / 'rt').mkdir(exist_ok=True)
     for rel, src in programs.items():
-        refresh(src, box / rel)
+        (link if src.is_dir() else refresh)(src, box / rel)
     link(runtime / 'valve', box / 'valve')
     for d in LINKED:
         if (live / d).exists():
             link(live / d, game / d)
-    for d in ('data', 'mat', 'scenes', 'shaders', 'textures'):
+    for d in ('data', 'mat', 'scenes', 'textures'):
         if (runtime / 'rt' / d).exists():
             link(runtime / 'rt' / d, box / 'rt' / d)
     for f in (runtime / 'rt').glob('*.ktx2'):
@@ -393,7 +399,7 @@ def main():
     ap.add_argument('checks', nargs='*', metavar='check', help='world, play (default: both)')
     ap.add_argument('--maps', help='only these, separated by commas')
     ap.add_argument('--runtime', type=Path, default=ROOT / STATE['runtime'])
-    ap.add_argument('--built', action='store_true', help='use the build output of the active worktrees, not the deployed files')
+    ap.add_argument('--built', action='store_true', help='use what was built last, not the deployed files')
     ap.add_argument('--accept', action='store_true', help='save the results as the new baseline')
     args = ap.parse_args()
     if set(args.checks) - CHECKS.keys():

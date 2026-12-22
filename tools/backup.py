@@ -20,7 +20,9 @@ import tarfile
 import tempfile
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+# the main checkout, also when this runs from a worktree
+ROOT = Path(subprocess.run(['git', '-C', str(Path(__file__).resolve().parent), 'rev-parse', '--path-format=absolute',
+                            '--git-common-dir'], capture_output=True, text=True, check=True).stdout.strip()).parent
 REPOS = {
     'tooling': ROOT,
     'content': ROOT / 'repos/content',

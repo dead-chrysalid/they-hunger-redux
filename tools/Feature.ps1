@@ -1,23 +1,23 @@
 <#
 .SYNOPSIS
-    Feature worktree & runtime manager for They Hunger Redux.
+    Features of They Hunger Redux: one git worktree with all the code, one runnable game.
 
 .DESCRIPTION
-    Single source of truth for the active dev runtime and component worktrees
-    (stored in work/active-feature.json).
+    A feature <name> is the branch <name>, checked out in work/<name>-src, and the
+    game in work/<name>. work/active-feature.json says which one is active.
 
     Subcommands:
-      status                                         Show active feature, branches, and dirty state
-      use    -Name <feat>                            Switch active-feature.json to an existing feature
-      new    -Name <feat> [-From <base>]             Branch from active (or -From) feature & create work/<feat> runtime
-             [-Components rtgl1,engine,mainui] [-IncludeDirty]
-      build  [-Name <feat>] [-Components ...]        Build requested components and deploy to the feature runtime
-      deploy [-Name <feat>]                          Copy already-built DLLs and .spv shaders to the feature runtime
+      status                                  Show the active feature and what is uncommitted
+      use    -Name <feat>                     Make an existing feature the active one
+      new    -Name <feat> [-IncludeDirty]     Branch from the active feature and set up its game
+      build  [-Components rtgl1,engine,mainui,sdk] [-NoDeploy]
+                                              Build (default: everything) and deploy into the active game
+      deploy                                  Copy what is already built into the active game
 
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File tools\Feature.ps1 status
-    powershell -NoProfile -ExecutionPolicy Bypass -File tools\Feature.ps1 new -Name fog-fix -Components rtgl1,engine
-    powershell -NoProfile -ExecutionPolicy Bypass -File tools\Feature.ps1 build -Components rtgl1
+    powershell -NoProfile -ExecutionPolicy Bypass -File tools\Feature.ps1 new -Name fog-fix
+    powershell -NoProfile -ExecutionPolicy Bypass -File tools\Feature.ps1 build -Components sdk
 #>
 param(
     [Parameter(Mandatory, Position = 0)]
@@ -25,14 +25,16 @@ param(
     [string]$Action,
 
     [string]$Name = '',
-    [string]$From = '',
-    [string[]]$Components = @('rtgl1', 'engine'),
+    [string[]]$Components = @('rtgl1', 'engine', 'mainui', 'sdk'),
     [switch]$IncludeDirty,
+    [switch]$NoDeploy,
     [switch]$Rebuild
 )
 
 $ErrorActionPreference = 'Stop'
-$RepoRoot   = Split-Path -Parent $PSScriptRoot
+# the main checkout holds work/, dependencies/ and repos/content, also when this runs from a worktree
+$RepoRoot   = Split-Path -Parent (git -C $PSScriptRoot rev-parse --path-format=absolute --git-common-dir)
+$RepoRoot   = [IO.Path]::GetFullPath($RepoRoot)
 $WorkRoot   = Join-Path $RepoRoot 'work'
 $StateFile  = Join-Path $WorkRoot 'active-feature.json'
 $MSBuildExe = 'C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\MSBuild\Current\Bin\MSBuild.exe'
@@ -69,24 +71,14 @@ function Write-ActiveState($obj) {
     Set-Content -LiteralPath $StateFile -Value $json -Encoding UTF8
 }
 
-function Get-RepoForComponent([string]$comp) {
-    return (Join-Path $RepoRoot "repos\$comp")
+function Get-SourceRoot($state) {
+    $abs = Join-Path $RepoRoot $state.source
+    if (-not (Test-Path -LiteralPath (Join-Path $abs 'engine'))) { throw "No code in $abs" }
+    return $abs
 }
 
-function Get-WorktreeStatus([string]$relPath) {
-    $abs = Join-Path $RepoRoot $relPath
-    if (-not (Test-Path -LiteralPath $abs)) { return @{ exists = $false } }
-    $branch = (git -C $abs rev-parse --abbrev-ref HEAD 2>$null)
-    $rev    = (git -C $abs rev-parse --short HEAD 2>$null)
-    # Ignore submodule dirty indicator on 3rdparty/mainui inside engine worktree
-    $dirtyLines = @(git -C $abs status --porcelain --ignore-submodules=all 2>$null | Where-Object { $_ -ne '' })
-    return @{
-        exists = $true
-        path   = $abs
-        branch = $branch
-        rev    = $rev
-        dirty  = $dirtyLines.Count
-    }
+function Get-DirtyFiles([string]$abs, [string]$folder = '.') {
+    return @(git -C $abs status --porcelain -- $folder 2>$null | Where-Object { $_ -ne '' })
 }
 
 function New-Junction([string]$linkPath, [string]$targetPath) {
@@ -104,158 +96,86 @@ function Resolve-JunctionTarget([string]$path) {
     return $path
 }
 
-function Test-NewerDirtyHeaders([string]$absPath, [string]$outputDll) {
+# MSBuild tracks headers, but not reliably when they are reached through another project's folder
+function Test-NewerDirtyHeaders([string[]]$folders, [string]$outputDll) {
     if (-not (Test-Path -LiteralPath $outputDll)) { return $false }
     $dllTime = (Get-Item -LiteralPath $outputDll).LastWriteTime
-    $lines = @(git -C $absPath status --porcelain --ignore-submodules=all 2>$null | Where-Object { $_ -ne '' })
-    foreach ($line in $lines) {
-        $rel = $line.Substring(3).Trim('"')
-        if ($rel -match '\.(h|hpp|inl)$') {
-            $full = Join-Path $absPath $rel
-            if ((Test-Path -LiteralPath $full) -and ((Get-Item -LiteralPath $full).LastWriteTime -gt $dllTime)) {
-                return $true
-            }
+    foreach ($folder in $folders) {
+        foreach ($line in (Get-DirtyFiles $folder)) {
+            $full = Join-Path $SourceRoot $line.Substring(3).Trim('"')
+            if ($full -match '\.(h|hpp|inl)$' -and (Test-Path -LiteralPath $full) -and
+                (Get-Item -LiteralPath $full).LastWriteTime -gt $dllTime) { return $true }
         }
     }
     return $false
 }
 
 function Invoke-Status {
-    $st = Read-ActiveState
+    $st  = Read-ActiveState
+    $src = Get-SourceRoot $st
     Write-Host "Active feature : $($st.name)"
-    Write-Host "Runtime        : $($st.runtime) (base: $($st.base))"
-    Write-Host "Components:"
-    $activePaths = @{}
-    foreach ($prop in $st.components.PSObject.Properties) {
-        $c    = $prop.Name
-        $info = $prop.Value
-        $activePaths[$info.worktree.ToLowerInvariant()] = $true
-        $ws   = Get-WorktreeStatus $info.worktree
-        if (-not $ws.exists) {
-            Write-Host ("  {0,-8} {1,-24} [MISSING]" -f $c, $info.worktree)
-        } else {
-            $flag = if ($ws.dirty -gt 0) { "DIRTY ($($ws.dirty) files)" } else { "clean" }
-            Write-Host ("  {0,-8} {1,-24} branch={2,-18} @{3}  [{4}]" -f $c, $info.worktree, $ws.branch, $ws.rev, $flag)
+    Write-Host "Game           : $($st.runtime) (from: $($st.base))"
+    Write-Host "Code           : $($st.source)  branch=$(git -C $src rev-parse --abbrev-ref HEAD) @$(git -C $src rev-parse --short HEAD)"
+    $dirty = Get-DirtyFiles $src
+    if ($dirty.Count -eq 0) { Write-Host 'Uncommitted    : nothing' }
+    else {
+        Write-Host "Uncommitted    : $($dirty.Count) files"
+        $dirty | ForEach-Object { $_.Substring(3).Trim('"').Split('/')[0] } | Group-Object | ForEach-Object {
+            Write-Host ("  {0,-10} {1}" -f $_.Name, $_.Count)
         }
     }
-    # Warn if any non-active component worktree has uncommitted changes
-    $otherDirty = @()
-    Get-ChildItem -LiteralPath $WorkRoot -Directory | Where-Object { $_.Name -match '-(rtgl1|engine|mainui|sdk)$' } | ForEach-Object {
-        $rel = "work/$($_.Name)"
-        if (-not $activePaths.ContainsKey($rel.ToLowerInvariant())) {
-            $ws = Get-WorktreeStatus $rel
-            if ($ws.exists -and $ws.dirty -gt 0) {
-                $otherDirty += "$rel ($($ws.dirty) dirty files, branch=$($ws.branch))"
-            }
-        }
+    $others = Get-ChildItem -LiteralPath $WorkRoot -Directory | Where-Object {
+        (Test-Path -LiteralPath (Join-Path $_.FullName '.git')) -and $_.FullName -ne [IO.Path]::GetFullPath($src)
     }
-    if ($otherDirty.Count -gt 0) {
-        Write-Host "WARNING: Other worktrees outside active feature have uncommitted changes:" -ForegroundColor Yellow
-        foreach ($d in $otherDirty) { Write-Host "  ! $d" -ForegroundColor Yellow }
+    foreach ($o in $others) {
+        $n = @(git -C $o.FullName status --porcelain --ignore-submodules=all 2>$null | Where-Object { $_ -ne '' }).Count
+        if ($n -gt 0) { Write-Host "  ! work/$($o.Name) has $n uncommitted files" -ForegroundColor Yellow }
     }
 }
 
 function Invoke-Use {
-    if (-not $Name) { throw "Specify -Name <feature>" }
-    $rtRel = "work/$Name"
-    $rtAbs = Join-Path $RepoRoot $rtRel
-    if (-not (Test-Path -LiteralPath $rtAbs)) { throw "Runtime folder does not exist: $rtAbs" }
-
-    $prev = if (Test-Path -LiteralPath $StateFile) { Read-ActiveState } else { $null }
-    $comps = [ordered]@{}
-    foreach ($c in @('rtgl1', 'engine', 'mainui', 'sdk')) {
-        $cand = "work/$Name-$c"
-        if (Test-Path -LiteralPath (Join-Path $RepoRoot $cand)) {
-            $ws = Get-WorktreeStatus $cand
-            $comps[$c] = [ordered]@{ worktree = $cand; branch = $ws.branch }
-        } elseif ($prev -and $prev.components.$c) {
-            $comps[$c] = [ordered]@{ worktree = $prev.components.$c.worktree; branch = $prev.components.$c.branch }
-        }
+    if (-not $Name) { throw 'Specify -Name <feature>' }
+    if (-not (Test-Path -LiteralPath (Join-Path $WorkRoot $Name))) { throw "No game in work/$Name" }
+    $source = "work/$Name-src"
+    if (-not (Test-Path -LiteralPath (Join-Path $RepoRoot $source))) {
+        throw "No code in $source. Features from before the repositories were joined have none; see docs/monorepo.md."
     }
-    $newState = [ordered]@{
-        name       = $Name
-        runtime    = $rtRel
-        base       = if ($prev) { $prev.name } else { '' }
-        components = $comps
-    }
-    Write-ActiveState $newState
-    Write-Host "Switched active feature to '$Name'."
+    $prev = if (Test-Path -LiteralPath $StateFile) { (Read-ActiveState).name } else { '' }
+    Write-ActiveState ([ordered]@{ name = $Name; runtime = "work/$Name"; base = $prev; source = $source })
     Invoke-Status
 }
 
 function Invoke-New {
-    if (-not $Name) { throw "Specify -Name <feature>" }
+    if (-not $Name) { throw 'Specify -Name <feature>' }
     $baseState = Read-ActiveState
-    $baseName  = if ($From) { $From } else { $baseState.name }
-    $baseRt    = Join-Path $WorkRoot $baseName
-    if (-not (Test-Path -LiteralPath $baseRt)) { throw "Base runtime not found: $baseRt" }
+    $baseName  = $baseState.name
+    $baseRt    = Join-Path $RepoRoot $baseState.runtime
+    $baseSrc   = Get-SourceRoot $baseState
 
     $newRtRel = "work/$Name"
     $newRtAbs = Join-Path $RepoRoot $newRtRel
-    if (Test-Path -LiteralPath $newRtAbs) { throw "Runtime already exists: $newRtAbs" }
+    $newSrcRel = "work/$Name-src"
+    $newSrcAbs = Join-Path $RepoRoot $newSrcRel
+    foreach ($p in $newRtAbs, $newSrcAbs) { if (Test-Path -LiteralPath $p) { throw "Already exists: $p" } }
 
-    # Check base worktrees for uncommitted changes before branching
-    foreach ($c in $Components) {
-        $baseComp = $baseState.components.$c
-        if ($baseComp) {
-            $ws = Get-WorktreeStatus $baseComp.worktree
-            if ($ws.exists -and $ws.dirty -gt 0 -and -not $IncludeDirty) {
-                throw "Base worktree '$($baseComp.worktree)' has $($ws.dirty) uncommitted files. Commit them first or pass -IncludeDirty to carry them over."
-            }
-        }
+    $dirty = Get-DirtyFiles $baseSrc
+    if ($dirty.Count -gt 0 -and -not $IncludeDirty) {
+        throw "$($baseState.source) has $($dirty.Count) uncommitted files. Commit them first, or pass -IncludeDirty to carry them over."
     }
 
-    # Create component worktrees branched from base feature HEAD
-    $newComps = [ordered]@{}
-    foreach ($c in @('rtgl1', 'engine', 'mainui', 'sdk')) {
-        $baseComp = $baseState.components.$c
-        if ($Components -contains $c) {
-            $wtRel  = "work/$Name-$c"
-            $wtAbs  = Join-Path $RepoRoot $wtRel
-            $repo   = Get-RepoForComponent $c
-            $startRef = 'HEAD'
-            if ($baseComp) {
-                $ws = Get-WorktreeStatus $baseComp.worktree
-                if ($ws.exists) { $startRef = $ws.rev }
-            }
-            if (Test-Path -LiteralPath $wtAbs) { throw "Worktree already exists: $wtAbs" }
-
-            Write-Host "Creating worktree $wtRel on branch '$Name' from $startRef..."
-            # for-each-ref stays silent when the branch is missing (rev-parse's stderr is fatal under PS 5.1 + Stop)
-            $branchExists = (git -C $repo for-each-ref --format='%(refname)' "refs/heads/$Name")
-            if ($branchExists) {
-                git -C $repo worktree add $wtAbs $Name
-            } else {
-                git -C $repo worktree add -b $Name $wtAbs $startRef
-            }
-            if ($LASTEXITCODE -ne 0) { throw "git worktree add failed for $c" }
-
-            if ($IncludeDirty -and $baseComp) {
-                $baseAbs = Join-Path $RepoRoot $baseComp.worktree
-                $patchFile = Join-Path $env:TEMP "feature-$Name-$c.patch"
-                git -C $baseAbs diff --ignore-submodules=all --output="$patchFile"
-                if ((Test-Path -LiteralPath $patchFile) -and (Get-Item $patchFile).Length -gt 0) {
-                    Write-Host "Applying uncommitted diff from $($baseComp.worktree) to $wtRel..."
-                    git -C $wtAbs apply "$patchFile"
-                }
-            }
-            $newComps[$c] = [ordered]@{ worktree = $wtRel; branch = $Name }
-        } elseif ($baseComp) {
-            $newComps[$c] = [ordered]@{ worktree = $baseComp.worktree; branch = $baseComp.branch }
+    git -C $baseSrc worktree add -b $Name $newSrcAbs HEAD
+    if ($LASTEXITCODE -ne 0) { throw 'git worktree add failed' }
+    if ($dirty.Count -gt 0) {
+        $patchFile = Join-Path $env:TEMP "feature-$Name.patch"
+        git -C $baseSrc diff HEAD --binary --output="$patchFile"
+        if ((Get-Item -LiteralPath $patchFile).Length -gt 0) {
+            git -C $newSrcAbs apply "$patchFile"
+            if ($LASTEXITCODE -ne 0) { throw "Could not carry over the uncommitted changes; they are in $patchFile" }
         }
-    }
-
-    # Wire mainui junction inside new engine worktree if both exist
-    if (($Components -contains 'engine') -and $newComps.Contains('mainui')) {
-        $engMainUi = Join-Path $RepoRoot "$($newComps['engine'].worktree)\3rdparty\mainui"
-        $targetUi  = Join-Path $RepoRoot $newComps['mainui'].worktree
-        if (Test-Path -LiteralPath $engMainUi) { Remove-Item -LiteralPath $engMainUi -Recurse -Force }
-        New-Junction $engMainUi $targetUi
-
-        $miniutlDst = Join-Path $targetUi 'miniutl'
-        $miniutlSrc = Join-Path $WorkRoot 'inventory-mainui\miniutl'
-        if (-not (Test-Path -LiteralPath $miniutlDst) -and (Test-Path -LiteralPath $miniutlSrc)) {
-            New-Junction $miniutlDst $miniutlSrc
+        foreach ($f in (git -C $baseSrc -c core.quotepath=off ls-files --others --exclude-standard)) {
+            $to = Join-Path $newSrcAbs $f
+            New-Item -ItemType Directory -Force -Path (Split-Path -Parent $to) | Out-Null
+            Copy-Item -LiteralPath (Join-Path $baseSrc $f) -Destination $to
         }
     }
 
@@ -287,10 +207,10 @@ function Invoke-New {
     }
 
     $newState = [ordered]@{
-        name       = $Name
-        runtime    = $newRtRel
-        base       = $baseName
-        components = $newComps
+        name    = $Name
+        runtime = $newRtRel
+        base    = $baseName
+        source  = $newSrcRel
     }
     Write-ActiveState $newState
     Write-Host "Created and activated feature '$Name'."
@@ -307,9 +227,12 @@ function Invoke-Build {
         throw "No components specified to build. Pass -Components rtgl1,engine,mainui,sdk"
     }
 
-    $rtglPath   = Join-Path $RepoRoot $st.components.rtgl1.worktree
-    $enginePath = Join-Path $RepoRoot $st.components.engine.worktree
-    $sdkPath    = if ($st.components.sdk) { Join-Path $RepoRoot $st.components.sdk.worktree } else { '' }
+    $script:SourceRoot = Get-SourceRoot $st
+    $rtglPath   = Join-Path $SourceRoot 'rtgl1'
+    $enginePath = Join-Path $SourceRoot 'engine'
+    $mainuiPath = Join-Path $SourceRoot 'mainui'
+    $sdkPath    = Join-Path $SourceRoot 'sdk'
+    $sharedPath = Join-Path $SourceRoot 'shared'
     $builtAny   = $false
     $buildStart = (Get-Date).AddSeconds(-2)
 
@@ -329,14 +252,19 @@ function Invoke-Build {
                 "-DRG_SHARC_SDK_PATH=$($deps -replace '\\','/')/SHARC-v1.6.5.0" `
                 '-DRG_WITH_SHADERS=ON' `
                 '-DRG_WITH_IMGUI=ON' `
+                '-DRG_WITH_EXAMPLES=OFF' `
                 '-DRG_WITH_EXPORTS=ON'
             if ($LASTEXITCODE -ne 0) { throw 'RTGL1 CMake configure failed' }
         }
         Write-Host "Building RTGL1 Shaders..."
         Invoke-MsBuild (Join-Path $buildDir 'Shaders.vcxproj') @('/p:BuildProjectReferences=false')
+        # the libraries it links; project references are off below, so that the shaders are not built twice
+        foreach ($lib in 'Source\glfw\src\glfw.vcxproj', 'ImGui.vcxproj') {
+            Invoke-MsBuild (Join-Path $buildDir $lib) @('/p:BuildProjectReferences=false')
+        }
         $rtglOut   = Join-Path $buildDir 'Release\RayTracedGL1.dll'
         $rtglExtra = @('/p:BuildProjectReferences=false')
-        if ($Rebuild -or (Test-NewerDirtyHeaders $rtglPath $rtglOut)) {
+        if ($Rebuild -or (Test-NewerDirtyHeaders @($rtglPath) $rtglOut)) {
             Write-Host "Building RayTracedGL1.dll (clean rebuild: headers modified)..."
             $rtglExtra += '/t:Rebuild'
         } else {
@@ -350,7 +278,7 @@ function Invoke-Build {
     if ($Components -contains 'engine') {
         $engOut   = Join-Path $enginePath 'ref\gl\x64\Release\ref_gl.dll'
         $engExtra = @("`"/p:RTGL1_SDK_PATH=$rtglPath`"")
-        if ($Rebuild -or (Test-NewerDirtyHeaders $enginePath $engOut) -or (Test-NewerDirtyHeaders $rtglPath $engOut)) {
+        if ($Rebuild -or (Test-NewerDirtyHeaders @($enginePath, $rtglPath, $sharedPath) $engOut)) {
             Write-Host "Building ref_gl.dll (clean rebuild: headers modified)..."
             $engExtra += '/t:Rebuild'
         } else {
@@ -358,15 +286,9 @@ function Invoke-Build {
         }
         Invoke-MsBuild (Join-Path $enginePath 'ref\gl\ref_gl.vcxproj') $engExtra
 
-        # The opus sources are a submodule, which git leaves empty in a worktree.
-        $opusDir = Join-Path $enginePath '3rdparty\opus\opus'
-        if (-not (Test-Path -LiteralPath (Join-Path $opusDir 'include'))) {
-            if (Test-Path -LiteralPath $opusDir) { Remove-Item -LiteralPath $opusDir -Force }
-            New-Junction $opusDir (Join-Path $RepoRoot 'repos\engine\3rdparty\opus\opus')
-        }
         $xashOut   = Join-Path $enginePath 'engine\x64\Release\xash.dll'
         $xashExtra = @("`"/p:XashRtSdl2SdkPath=$(Join-Path $RepoRoot 'dependencies\SDL2_VC')`"")
-        if ($Rebuild -or (Test-NewerDirtyHeaders $enginePath $xashOut)) {
+        if ($Rebuild -or (Test-NewerDirtyHeaders @($enginePath, $sharedPath) $xashOut)) {
             Write-Host "Building xash.dll (clean rebuild: headers modified)..."
             $xashExtra += '/t:Rebuild'
         } else {
@@ -377,39 +299,39 @@ function Invoke-Build {
     }
 
     if ($Components -contains 'mainui') {
-        $mainuiPath = Join-Path $RepoRoot $st.components.mainui.worktree
-        $uiOut   = Join-Path $enginePath '3rdparty\mainui\x64\Release\menu.dll'
+        $uiOut   = Join-Path $mainuiPath 'x64\Release\menu.dll'
         $uiExtra = @()
-        if ($Rebuild -or (Test-NewerDirtyHeaders $mainuiPath $uiOut)) {
+        if ($Rebuild -or (Test-NewerDirtyHeaders @($mainuiPath, $enginePath) $uiOut)) {
             Write-Host "Building menu.dll (clean rebuild: headers modified)..."
             $uiExtra += '/t:Rebuild'
         } else {
             Write-Host "Building menu.dll..."
         }
-        Invoke-MsBuild (Join-Path $enginePath '3rdparty\mainui\menu.vcxproj') $uiExtra
+        Invoke-MsBuild (Join-Path $mainuiPath 'menu.vcxproj') $uiExtra
         $builtAny = $true
     }
 
     if ($Components -contains 'sdk') {
-        if (-not $sdkPath) { throw "No sdk worktree configured in active-feature.json" }
         $sdkBuild = Join-Path $sdkPath 'build'
         if (-not (Test-Path -LiteralPath (Join-Path $sdkBuild 'CMakeCache.txt'))) {
             Write-Host "Configuring SDK in $sdkBuild..."
             & cmake -S $sdkPath -B $sdkBuild -G 'Visual Studio 17 2022' -A x64 -D64BIT=ON
             if ($LASTEXITCODE -ne 0) { throw 'SDK CMake configure failed' }
         }
+        # both DLLs link this small library, and project references are off below
+        Invoke-MsBuild (Join-Path $sdkBuild 'game_shared\vcs_info.vcxproj')
         $clOut = Join-Path $sdkBuild 'cl_dll\Release\client_amd64.dll'
         $svOut = Join-Path $sdkBuild 'dlls\Release\einar_amd64.dll'
         $clExtra = @('/p:BuildProjectReferences=false')
         $svExtra = @('/p:BuildProjectReferences=false')
-        if ($Rebuild -or (Test-NewerDirtyHeaders $sdkPath $clOut)) {
+        if ($Rebuild -or (Test-NewerDirtyHeaders @($sdkPath, $sharedPath) $clOut)) {
             Write-Host "Building client_amd64.dll (clean rebuild: headers modified)..."
             $clExtra += '/t:Rebuild'
         } else {
             Write-Host "Building client_amd64.dll..."
         }
         Invoke-MsBuild (Join-Path $sdkBuild 'cl_dll\client.vcxproj') $clExtra
-        if ($Rebuild -or (Test-NewerDirtyHeaders $sdkPath $svOut)) {
+        if ($Rebuild -or (Test-NewerDirtyHeaders @($sdkPath, $sharedPath) $svOut)) {
             Write-Host "Building einar_amd64.dll (clean rebuild: headers modified)..."
             $svExtra += '/t:Rebuild'
         } else {
@@ -423,6 +345,7 @@ function Invoke-Build {
         throw "No components were built."
     }
 
+    if ($NoDeploy) { return }
     Invoke-Deploy
 
     # Verify every requested component actually produced a fresh deployed binary
@@ -454,9 +377,12 @@ function Invoke-Deploy {
         throw "xash3d.exe is currently running from $rtAbs. Close it before deploying."
     }
 
-    $rtglPath   = Join-Path $RepoRoot $st.components.rtgl1.worktree
-    $enginePath = Join-Path $RepoRoot $st.components.engine.worktree
-    $sdkPath    = if ($st.components.sdk) { Join-Path $RepoRoot $st.components.sdk.worktree } else { '' }
+    $script:SourceRoot = Get-SourceRoot $st
+    $rtglPath   = Join-Path $SourceRoot 'rtgl1'
+    $enginePath = Join-Path $SourceRoot 'engine'
+    $mainuiPath = Join-Path $SourceRoot 'mainui'
+    $sdkPath    = Join-Path $SourceRoot 'sdk'
+    $sharedPath = Join-Path $SourceRoot 'shared'
     $deployed   = @()
 
     $rtglDll = Join-Path $rtglPath 'Build\x64-Release\Release\RayTracedGL1.dll'
@@ -480,7 +406,7 @@ function Invoke-Deploy {
         Copy-Item $xashDll $rtBin -Force
         $deployed += (Join-Path $rtBin 'xash.dll')
     }
-    foreach ($cand in @((Join-Path $enginePath '3rdparty\mainui\x64\Release\menu.dll'), (Join-Path $enginePath 'x64\Release\menu.dll'))) {
+    foreach ($cand in @((Join-Path $mainuiPath 'x64\Release\menu.dll'), (Join-Path $enginePath 'x64\Release\menu.dll'))) {
         if (Test-Path -LiteralPath $cand) {
             Copy-Item $cand $rtBin -Force
             $deployed += (Join-Path $rtBin 'menu.dll')
