@@ -168,3 +168,7 @@ solver from 400 limb bodies to zero after settling. The measured first 60 frames
 cost about 239 ms of physics time total; the frozen 60-frame loop was below 0.01 ms.
 This excludes skinning, mesh submission and RT acceleration-structure/render costs.
 Gameplay performance still needs user feedback.
+
+Loose props are also kept inside the world: their centre may not cross a static
+brush face in a physics step. Before, a pile of pieces could squeeze one through
+the floor. `PropTunnelTests` covers it.

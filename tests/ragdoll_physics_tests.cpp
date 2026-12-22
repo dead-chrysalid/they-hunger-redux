@@ -585,11 +585,31 @@ static void PileTest(const std::string &directory) {
     Check(!RD_Frozen(4),"settled pile corpse cannot wake");
     std::cout<<"PASS overlapping 12-corpse pile: finite poses, floor contact, joints, eventual freeze and wake; first 8 seconds "<<elapsed<<" ms\n";
 }
+// The world has no volume, so a thin piece driven hard at the floor, or a heap of
+// pieces born inside each other, used to end up under it and fall forever.
+static void PropTunnelTests() {
+    Floor();auto rig=Synthetic();
+    float points[8][3];
+    for(int i=0;i<8;++i) {
+        points[i][0]=(i&1)?9.0f:-9.0f;points[i][1]=(i&2)?4.0f:-4.0f;points[i][2]=(i&4)?1.0f:-1.0f;
+    }
+    float slam[3]={40,0,-1200},zero[3]={};
+    Check(RD_CreateProp(1,1,rig.count,rig.bones,rig.pose,8,points,slam,zero),"thin prop creation failed");
+    Step(60,4);float lo[3],hi[3];RD_Bounds(1,lo,hi);
+    Check(lo[2]>-20,"fast thin prop went through the floor");
+    Floor();
+    for(int i=0;i<3;++i) rig.pose[i][2][3]-=44;
+    for(int i=1;i<=14;++i) Check(RD_CreateProp(i,1,rig.count,rig.bones,rig.pose,8,points,slam,zero),"heap prop creation failed");
+    Step(60,8);
+    for(int i=1;i<=14;++i) { RD_Bounds(i,lo,hi);Check(lo[2]>-26,"heaped prop was squeezed through the floor"); }
+    std::cout<<"PASS thin and heaped props stay above the floor\n";
+}
 int main(int argc,char **argv) {
     try {
         StateTests();
         DismembermentTests();
         PropTests();
+        PropTunnelTests();
         TimeoutTests();
         DisableTests();
         CarryPartTests();

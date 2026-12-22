@@ -544,6 +544,32 @@ extern "C" void RD_Blast(const float *origin,float radius,float strength) {
         }
     }
 }
+// The world is a shell of triangles with nothing behind it. A piece squeezed under
+// a pile can be pushed through and fall forever, so its centre never crosses a
+// static face. Movers are left out: a door that swept over a piece must let it out.
+struct StaticRay : btCollisionWorld::ClosestRayResultCallback {
+    StaticRay(const btVector3 &from,const btVector3 &to) : ClosestRayResultCallback(from,to) {
+        m_collisionFilterGroup=CorpseGroup;m_collisionFilterMask=WorldGroup;
+    }
+    btScalar addSingleResult(btCollisionWorld::LocalRayResult &result,bool worldSpace) override {
+        if(result.m_collisionObject->isKinematicObject()) return m_closestHitFraction;
+        return ClosestRayResultCallback::addSingleResult(result,worldSpace);
+    }
+};
+static void KeepInWorld(btDynamicsWorld &world,Part &part) {
+    auto &body=*part.body;
+    btTransform end=body.getWorldTransform();
+    const btVector3 start=part.stepStart.getOrigin();
+    if((end.getOrigin()-start).length2()<1e-12f) return;
+    StaticRay hit(start,end.getOrigin());
+    world.rayTest(start,end.getOrigin(),hit);
+    if(!hit.hasHit()) return;
+    end.setOrigin(start);
+    body.setWorldTransform(end);body.setInterpolationWorldTransform(end);
+    const btVector3 velocity=body.getLinearVelocity();const btScalar inward=velocity.dot(hit.m_hitNormalWorld);
+    if(inward<0) body.setLinearVelocity(velocity-hit.m_hitNormalWorld*inward);
+    world.updateSingleAabb(&body);
+}
 extern "C" void RD_Step(double time, float gravity) {
     if (!physics || !std::isfinite(time)) return;
     auto &p = *physics;
@@ -618,7 +644,7 @@ extern "C" void RD_Step(double time, float gravity) {
                 }
                 if(!d->held && d->prop)d->parts[0].body->setCcdMotionThreshold(d->grenade?0.01f:0);
             }
-            for(auto &part:d->parts) if(part.fittedBoot) part.stepStart=part.body->getWorldTransform();
+            for(auto &part:d->parts) if(part.fittedBoot || d->prop) part.stepStart=part.body->getWorldTransform();
         }
         p.world.stepSimulation((btScalar)step, 0);
         for (auto &d : p.dolls) if (!d->frozen) {
@@ -629,6 +655,7 @@ extern "C" void RD_Step(double time, float gravity) {
                 if(velocity.length2()>maxSpeed*maxSpeed)part.body->setLinearVelocity(velocity*(maxSpeed/velocity.length()));
                 if(spin.length2()>30*30)part.body->setAngularVelocity(spin*(30/spin.length()));
             }
+            if(d->prop && !d->held && !d->grenade) KeepInWorld(p.world,d->parts[0]);
             // Bullet's built-in CCD sweeps an inscribed sphere and misses the
             // toe/sole of a rotating boot. Sweep the full box against brushes.
             for(auto &part:d->parts) if(part.fittedBoot) {
