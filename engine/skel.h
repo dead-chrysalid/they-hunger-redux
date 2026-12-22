@@ -133,6 +133,13 @@ static inline const skel_header_t *Skel_FromStudio( const studiohdr_t *hdr )
 	return ( skel->id == IDSKELHEADER && skel->version == SKEL_VERSION ) ? skel : NULL;
 }
 
+// One for each vertex: the way out of the body, as long as a wound may be deep there. Unlike the normals they
+// are the same for all vertices at one point, so moving a surface along them never tears it.
+static inline const vec3_t *Skel_SinkVectors( const studiohdr_t *hdr, const mstudiomodel_t *submodel )
+{
+	return Skel_FromStudio( hdr ) ? (const vec3_t *)((const byte *)hdr + submodel->normindex ) + submodel->numnorms : NULL;
+}
+
 #define SKEL_DATA( hdr, type, offset )	((const type *)((const byte *)( hdr ) + ( offset )))
 
 #endif//SKEL_H

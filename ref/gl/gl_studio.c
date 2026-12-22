@@ -2585,6 +2585,7 @@ typedef struct
 	float	u, v;
 	float	w;
 	float	sink;		// 0..1, times the depth setting
+	float	maxdepth;		// no deeper than the body is thick here
 	float	ga, gb;		// normal tilt along the triangle's two edges, times the depth setting
 } woundcv_t;
 
@@ -2614,6 +2615,13 @@ static struct
 	woundcache_t *out;
 } s_woundTri;
 
+// which way the surface sinks at each vertex, and how far it may. Must not differ between
+// vertices at the same point or wounds open gaps along hard edges. Legacy models share their
+// normals, modern ones bring vectors for it
+static vec3_t s_woundDir[MAXSTUDIOVERTS];
+static float s_woundLimit[MAXSTUDIOVERTS];
+static const vec3_t *s_woundDirs;	// s_woundDir or the normals
+
 static float R_StudioWoundAmount( const vec3_t p )
 {
 	float sum = 0.0f;
@@ -2629,6 +2637,33 @@ static float R_StudioWoundAmount( const vec3_t p )
 			sum += s->strength * ( 1.0f - sqrtf( d2 ) / s->radius );
 	}
 	return Q_min( sum, 1.0f );
+}
+
+// Whether an edge gets split. Only its own two ends decide, so the triangles on both sides always agree
+// and no gap can open between a split and an unsplit neighbour.
+static qboolean R_StudioWoundSplitsEdge( const woundvert_t *a, const woundvert_t *b, float tess2 )
+{
+	vec3_t d;
+	float len2;
+	int i;
+	// (nothing to gain inside a wound's saturated, flat-bottomed middle)
+	if( a->w >= 0.98f && b->w >= 0.98f )
+		return false;
+	VectorSubtract( b->p, a->p, d );
+	len2 = DotProduct( d, d );
+	if( len2 <= tess2 )
+		return false;
+	for( i = 0; i < s_woundCount; i++ )
+	{
+		vec3_t to, q;
+		float f;
+		VectorSubtract( s_woundList[i].center, a->p, to );
+		f = bound( 0.0f, DotProduct( to, d ) / len2, 1.0f );
+		VectorMA( a->p, f, d, q );
+		if( VectorDistance2( q, s_woundList[i].center ) < s_woundList[i].radius * s_woundList[i].radius )
+			return true;
+	}
+	return false;
 }
 
 static qboolean R_StudioWoundNear( const woundvert_t *a, const woundvert_t *b, const woundvert_t *c )
@@ -2718,6 +2753,7 @@ static void R_StudioWoundRecord( const woundvert_t *v )
 	o->v = v->v;
 	o->w = v->w;
 	o->sink = 0.0f;
+	o->maxdepth = s_woundLimit[o->vi[0]] * ( 1.0f - v->b1 - v->b2 ) + s_woundLimit[o->vi[1]] * v->b1 + s_woundLimit[o->vi[2]] * v->b2;
 	o->ga = o->gb = 0.0f;
 	if( v->w > 0.0f )
 	{
@@ -2749,21 +2785,67 @@ static void R_StudioWoundRecord( const woundvert_t *v )
 static void R_StudioWoundTriangle( const woundvert_t *a, const woundvert_t *b, const woundvert_t *c,
 	int depth, float tess2 )
 {
-	// (a triangle wholly in a wound's saturated, flat-bottomed middle gains nothing from more detail)
-	if( depth < 4 &&
-		!( a->w >= 0.98f && b->w >= 0.98f && c->w >= 0.98f ) &&
-		Q_max( Q_max( VectorDistance2( a->p, b->p ), VectorDistance2( b->p, c->p )), VectorDistance2( c->p, a->p )) > tess2 &&
-		R_StudioWoundNear( a, b, c ))
+	const woundvert_t *v[3] = { a, b, c };
+	woundvert_t m[3], g;
+	qboolean cut[3];
+	int i, count = 0;
+
+	for( i = 0; i < 3; i++ )
 	{
-		woundvert_t ab, bc, ca;
-		R_StudioWoundMid( a, b, &ab );
-		R_StudioWoundMid( b, c, &bc );
-		R_StudioWoundMid( c, a, &ca );
-		R_StudioWoundTriangle( a, &ab, &ca, depth + 1, tess2 );
-		R_StudioWoundTriangle( &ab, b, &bc, depth + 1, tess2 );
-		R_StudioWoundTriangle( &ca, &bc, c, depth + 1, tess2 );
-		R_StudioWoundTriangle( &ab, &bc, &ca, depth + 1, tess2 );
+		cut[i] = depth < 12 && R_StudioWoundSplitsEdge( v[i], v[( i + 1 ) % 3], tess2 );
+		if( !cut[i] ) continue;
+		R_StudioWoundMid( v[i], v[( i + 1 ) % 3], &m[i] );
+		count++;
+	}
+
+	if( count == 3 )
+	{
+		R_StudioWoundTriangle( a, &m[0], &m[2], depth + 1, tess2 );
+		R_StudioWoundTriangle( &m[0], b, &m[1], depth + 1, tess2 );
+		R_StudioWoundTriangle( &m[2], &m[1], c, depth + 1, tess2 );
+		R_StudioWoundTriangle( &m[0], &m[1], &m[2], depth + 1, tess2 );
 		return;
+	}
+	if( count == 2 )
+	{
+		// k: the corner between the two split edges
+		const int k = cut[0] && cut[1] ? 1 : cut[1] ? 2 : 0;
+		const int n = ( k + 1 ) % 3, p = ( k + 2 ) % 3;	// edge k leaves k, edge p arrives there
+		R_StudioWoundTriangle( v[k], &m[k], &m[p], depth + 1, tess2 );
+		R_StudioWoundTriangle( &m[k], v[n], &m[p], depth + 1, tess2 );
+		R_StudioWoundTriangle( &m[p], v[n], v[p], depth + 1, tess2 );
+		return;
+	}
+	if( count == 1 )
+	{
+		const int k = cut[0] ? 0 : cut[1] ? 1 : 2;
+		R_StudioWoundTriangle( v[k], &m[k], v[( k + 2 ) % 3], depth + 1, tess2 );
+		R_StudioWoundTriangle( &m[k], v[( k + 1 ) % 3], v[( k + 2 ) % 3], depth + 1, tess2 );
+		return;
+	}
+
+	// a wound in the middle that reaches no edge
+	if( depth < 12 && a->w <= 0.0f && b->w <= 0.0f && c->w <= 0.0f && R_StudioWoundNear( a, b, c ) &&
+		Q_max( Q_max( VectorDistance2( a->p, b->p ), VectorDistance2( b->p, c->p )), VectorDistance2( c->p, a->p )) > tess2 )
+	{
+		for( i = 0; i < 3; i++ )
+		{
+			g.p[i] = ( a->p[i] + b->p[i] + c->p[i] ) * ( 1.0f / 3.0f );
+			g.n[i] = a->n[i] + b->n[i] + c->n[i];
+		}
+		VectorNormalize( g.n );
+		g.u = ( a->u + b->u + c->u ) * ( 1.0f / 3.0f );
+		g.v = ( a->v + b->v + c->v ) * ( 1.0f / 3.0f );
+		g.b1 = ( a->b1 + b->b1 + c->b1 ) * ( 1.0f / 3.0f );
+		g.b2 = ( a->b2 + b->b2 + c->b2 ) * ( 1.0f / 3.0f );
+		g.w = R_StudioWoundAmount( g.p );
+		if( g.w > 0.0f )
+		{
+			R_StudioWoundTriangle( a, b, &g, depth + 1, tess2 );
+			R_StudioWoundTriangle( b, c, &g, depth + 1, tess2 );
+			R_StudioWoundTriangle( c, a, &g, depth + 1, tess2 );
+			return;
+		}
 	}
 	R_StudioWoundRecord( a );
 	R_StudioWoundRecord( b );
@@ -2979,9 +3061,14 @@ static void R_StudioDrawWoundMesh( short *ptricmds, float s, float t, qboolean f
 				VectorNormalize( nn );
 				if( depth > 0.0f && o->w > 0.0f )
 				{
-					VectorMA( out->position, -depth * o->sink, nn, out->position );
+					const float deep = Q_min( depth, o->maxdepth );
+					vec3_t dir;
 					for( k = 0; k < 3; k++ )
-						nn[k] += depth * ( o->ga * e1[k] + o->gb * e2[k] );
+						dir[k] = b0 * s_woundDirs[o->vi[0]][k] + o->b1 * s_woundDirs[o->vi[1]][k] + o->b2 * s_woundDirs[o->vi[2]][k];
+					VectorNormalize( dir );
+					VectorMA( out->position, -deep * o->sink, dir, out->position );
+					for( k = 0; k < 3; k++ )
+						nn[k] += deep * ( o->ga * e1[k] + o->gb * e2[k] );
 					VectorNormalize( nn );
 				}
 				VectorCopy( nn, out->normal );
@@ -3022,9 +3109,14 @@ static void R_StudioDrawWoundMesh( short *ptricmds, float s, float t, qboolean f
 		VectorNormalize( n );
 		if( depth > 0.0f && o->w > 0.0f )
 		{
-			VectorMA( p, -depth * o->sink, n, p );
+			const float deep = Q_min( depth, o->maxdepth );
+			vec3_t dir;
 			for( k = 0; k < 3; k++ )
-				n[k] += depth * ( o->ga * e1[k] + o->gb * e2[k] );
+				dir[k] = b0 * s_woundDirs[o->vi[0]][k] + o->b1 * s_woundDirs[o->vi[1]][k] + o->b2 * s_woundDirs[o->vi[2]][k];
+			VectorNormalize( dir );
+			VectorMA( p, -deep * o->sink, dir, p );
+			for( k = 0; k < 3; k++ )
+				n[k] += deep * ( o->ga * e1[k] + o->gb * e2[k] );
 			VectorNormalize( n );
 		}
 		pglColor4f( b0 * l0[0] + o->b1 * l1[0] + o->b2 * l2[0],
@@ -3243,6 +3335,23 @@ static void R_StudioDrawPoints( void )
 		{
 			for( i = 0; i < m_pSubModel->numverts; i++ )
 				R_StudioScaleViewmodelPoint( g_studio.verts[i], scale );
+		}
+	}
+
+	if( g_studio.numwounds > 0 )
+	{
+		const vec3_t *sinks = Skel_SinkVectors( m_pStudioHeader, m_pSubModel );
+		const mstudioboneweight_t *pweights = (const mstudioboneweight_t *)((byte *)m_pStudioHeader + m_pSubModel->blendvertinfoindex );
+		matrix3x4 skinMat;
+
+		s_woundDirs = sinks ? s_woundDir : g_studio.norms;
+		for( i = 0; i < m_pSubModel->numverts; i++ )
+		{
+			s_woundLimit[i] = sinks ? VectorLength( sinks[i] ) : 1000.0f;
+			if( !sinks ) continue;
+			R_StudioComputeSkinMatrix( &pweights[i], skinMat );
+			Matrix3x4_VectorRotate( skinMat, sinks[i], s_woundDir[i] );
+			VectorNormalize( s_woundDir[i] );
 		}
 	}
 

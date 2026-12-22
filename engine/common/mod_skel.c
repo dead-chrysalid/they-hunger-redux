@@ -699,6 +699,7 @@ typedef struct
 {
 	vec3_t			point;
 	vec3_t			normal;
+	vec3_t			sink;
 	mstudioboneweight_t		weight;
 } skel_vertex_t;
 
@@ -860,6 +861,18 @@ static const cgltf_accessor *Skel_Attribute( const cgltf_primitive *prim, cgltf_
 	return NULL;
 }
 
+static const cgltf_accessor *Skel_CustomAttribute( const cgltf_primitive *prim, const char *name )
+{
+	size_t	i;
+
+	for( i = 0; i < prim->attributes_count; i++ )
+	{
+		if( prim->attributes[i].type == cgltf_attribute_type_custom && prim->attributes[i].name && !Q_strcmp( prim->attributes[i].name, name ))
+			return prim->attributes[i].data;
+	}
+	return NULL;
+}
+
 // four weights that add up to 255, strongest first
 static void Skel_ReadWeights( const skel_compiler_t *c, const cgltf_skin *skin, const cgltf_accessor *joints, const cgltf_accessor *weights, size_t index, mstudioboneweight_t *out )
 {
@@ -974,6 +987,7 @@ static qboolean Skel_WriteModel( skel_compiler_t *c, int model, const cgltf_mesh
 			const cgltf_primitive	*src = &meshes[m]->primitives[p];
 			const cgltf_accessor	*points = Skel_Attribute( src, cgltf_attribute_type_position );
 			const cgltf_accessor	*normals = Skel_Attribute( src, cgltf_attribute_type_normal );
+			const cgltf_accessor	*sinks = Skel_CustomAttribute( src, "_SINK" );
 			const cgltf_accessor	*uvs = Skel_Attribute( src, cgltf_attribute_type_texcoord );
 			const cgltf_accessor	*joints = Skel_Attribute( src, cgltf_attribute_type_joints );
 			const cgltf_accessor	*weights = Skel_Attribute( src, cgltf_attribute_type_weights );
@@ -1001,6 +1015,14 @@ static qboolean Skel_WriteModel( skel_compiler_t *c, int model, const cgltf_mesh
 				Skel_Direction( value, local );
 				Matrix3x4_VectorRotate( place, local, vertex.normal );
 				VectorNormalize( vertex.normal );
+
+				// without the attribute wounds are as deep as the settings say
+				VectorScale( vertex.normal, 1000.0f, vertex.sink );
+				if( sinks && cgltf_accessor_read_float( sinks, n, value, 3 ))
+				{
+					Skel_Position( value, local );
+					Matrix3x4_VectorRotate( place, local, vertex.sink );
+				}
 
 				if( skin && joints && weights )
 					Skel_ReadWeights( c, skin, joints, weights, n, &vertex.weight );
@@ -1042,15 +1064,15 @@ static qboolean Skel_WriteModel( skel_compiler_t *c, int model, const cgltf_mesh
 		goto done;
 	}
 
-	// a normal for each vertex, so both share the weights
-	offset = Skel_Alloc( c, numvertices * ( 2 * sizeof( vec3_t ) + sizeof( mstudioboneweight_t ) + 1 ));
+	// a normal for each vertex, so both share the weights. The sink vectors follow, see Skel_SinkVectors
+	offset = Skel_Alloc( c, numvertices * ( 3 * sizeof( vec3_t ) + sizeof( mstudioboneweight_t ) + 1 ));
 	{
 		mstudiomodel_t	*out = AT( mstudiomodel_t, model );
 
 		out->numverts = out->numnorms = numvertices;
 		out->vertindex = offset;
 		out->normindex = out->vertindex + numvertices * sizeof( vec3_t );
-		out->blendvertinfoindex = out->blendnorminfoindex = out->normindex + numvertices * sizeof( vec3_t );
+		out->blendvertinfoindex = out->blendnorminfoindex = out->normindex + 2 * numvertices * sizeof( vec3_t );
 		out->vertinfoindex = out->norminfoindex = out->blendvertinfoindex + numvertices * sizeof( mstudioboneweight_t );
 
 		for( i = 0; i < numvertices; i++ )
@@ -1059,6 +1081,7 @@ static qboolean Skel_WriteModel( skel_compiler_t *c, int model, const cgltf_mesh
 
 			VectorCopy( vertex->point, AT( vec3_t, out->vertindex )[i] );
 			VectorCopy( vertex->normal, AT( vec3_t, out->normindex )[i] );
+			VectorCopy( vertex->sink, AT( vec3_t, out->normindex )[numvertices + i] );
 			AT( mstudioboneweight_t, out->blendvertinfoindex )[i] = vertex->weight;
 			AT( byte, out->vertinfoindex )[i] = vertex->weight.bone[0];
 

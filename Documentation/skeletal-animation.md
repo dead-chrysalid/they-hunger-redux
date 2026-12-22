@@ -50,6 +50,15 @@ Very low-poly surfaces show dark, triangle-shaped patches under ray traced
 light, because whole faces turn away from a lamp that their smooth normals
 face. Give round shapes enough triangles (`meshops.subdivide` does this).
 
+### Wounds
+
+The renderer pushes the surface inward around a wound. The optional vertex
+attribute `_SINK` (three floats, glTF axes) says which way and at most how far,
+in metres. Vertices that share a position must share it, also across
+meshes, or the surface tears open. Make it short where the mesh is thin, such
+as sleeves and collars, or the wound comes out on the other side. Without the
+attribute the normal is used, which opens gaps along hard edges.
+
 ### Animations
 
 Each glTF animation is one sequence with the same name. Its `extras`:
