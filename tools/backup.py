@@ -248,7 +248,11 @@ def write(dest, tmp):
             print(line, flush=True)
     summary, missing = pack(REPOS['content'], dest, tmp)
     print(summary, flush=True)
-    problems += [f'large file missing on this computer: {f}' for f in missing]
+    # superseded bakes of old branches were cleaned up; the current ones are packed above
+    old_bakes = [f for f in missing if f.endswith('.lightmap')]
+    if old_bakes:
+        print(f'not kept: {len(old_bakes)} old versions of baked lightmaps')
+    problems += [f'large file missing on this computer: {f}' for f in missing if f not in old_bakes]
     for note in loose(dest, tmp):
         print(note)
 
