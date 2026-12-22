@@ -4204,17 +4204,27 @@ SV_AddLiquidVisibility
 
 Map vis treats water surfaces as walls, which was fine while water was opaque. The ray-traced
 renderer shows what is under (or above) the water, so entities on the other side of a visible
-water surface must be sent too: for every water face, if the leaf on one side is visible, merge
-the PVS of the leaf on the other side.
+water surface must be sent too: for every water face, if the leaf on one side is visible, the
+other side becomes visible. Looking into the water opens the whole connected body of water
+(the leaf just under one face often cannot see the deeper parts of a pool or river); looking
+out of it merges the PVS of the air leaf above the face.
 =============
 */
-#define SV_MAX_LIQUID_LINKS 1024
+byte *Mod_DecompressPVS( const byte *in, int visbytes ); // mod_bmodel.c, not in a shared header
+
+#define SV_MAX_LIQUID_LINKS 4096
 static struct
 {
 	model_t	*model;
+	int	spawncount;			// the world model is always the same slot: rebuild per map
 	int	count;
 	int	cluster[SV_MAX_LIQUID_LINKS];	// visible cluster on this side
-	vec3_t	point[SV_MAX_LIQUID_LINKS];	// a point on the other side
+	int	pool[SV_MAX_LIQUID_LINKS];	// body of water on the other side, or -1 for air
+	vec3_t	point[SV_MAX_LIQUID_LINKS];	// a point on the other side (air links)
+	int	numpools;
+	int	rowbytes;
+	byte	*poolvis;			// per pool: its clusters and everything they see
+	int	*leafpool;			// per leaf: its pool, or -1
 } sv_liquid;
 
 static qboolean SV_IsLiquidLeaf( const mleaf_t *leaf )
@@ -4222,17 +4232,90 @@ static qboolean SV_IsLiquidLeaf( const mleaf_t *leaf )
 	return leaf && ( leaf->contents == CONTENTS_WATER || leaf->contents == CONTENTS_SLIME || leaf->contents == CONTENTS_LAVA );
 }
 
+static qboolean SV_LeafsTouch( const mleaf_t *a, const mleaf_t *b )
+{
+	int	k;
+
+	for( k = 0; k < 3; k++ )
+	{
+		if( a->minmaxs[k] > b->minmaxs[3 + k] + 1.0f || b->minmaxs[k] > a->minmaxs[3 + k] + 1.0f )
+			return false;
+	}
+	return true;
+}
+
+// group the liquid leafs into connected bodies of water and gather each body's visibility
+static void SV_BuildLiquidPools( model_t *mod )
+{
+	int	i, j, k, top, *stack;
+
+	sv_liquid.leafpool = Mem_Malloc( host.mempool, sizeof( int ) * ( mod->numleafs + 1 ));
+	stack = Mem_Malloc( host.mempool, sizeof( int ) * ( mod->numleafs + 1 ));
+	for( i = 0; i <= mod->numleafs; i++ )
+		sv_liquid.leafpool[i] = -1;
+
+	for( i = 1; i <= mod->numleafs; i++ )
+	{
+		if( sv_liquid.leafpool[i] >= 0 || !SV_IsLiquidLeaf( &mod->leafs[i] ) || mod->leafs[i].cluster < 0 )
+			continue;
+		sv_liquid.leafpool[i] = sv_liquid.numpools;
+		stack[0] = i;
+		top = 1;
+		while( top > 0 )
+		{
+			const mleaf_t *leaf = &mod->leafs[stack[--top]];
+			for( j = 1; j <= mod->numleafs; j++ )
+			{
+				if( sv_liquid.leafpool[j] >= 0 || !SV_IsLiquidLeaf( &mod->leafs[j] ) || mod->leafs[j].cluster < 0 )
+					continue;
+				if( !SV_LeafsTouch( leaf, &mod->leafs[j] ))
+					continue;
+				sv_liquid.leafpool[j] = sv_liquid.numpools;
+				stack[top++] = j;
+			}
+		}
+		sv_liquid.numpools++;
+	}
+	Mem_Free( stack );
+
+	sv_liquid.rowbytes = world.visbytes;
+	Con_Reportf( "SV_BuildLiquidPools: %d leafs, %d bodies, %d vis bytes\n", mod->numleafs, sv_liquid.numpools, sv_liquid.rowbytes );
+	if( !sv_liquid.numpools || sv_liquid.rowbytes <= 0 )
+		return;
+
+	sv_liquid.poolvis = Mem_Calloc( host.mempool, (size_t)sv_liquid.numpools * sv_liquid.rowbytes );
+	for( i = 1; i <= mod->numleafs; i++ )
+	{
+		const mleaf_t	*leaf = &mod->leafs[i];
+		byte		*row, *vis;
+
+		if( sv_liquid.leafpool[i] < 0 || sv_liquid.leafpool[i] >= sv_liquid.numpools || !leaf->compressed_vis )
+			continue;
+		row = sv_liquid.poolvis + (size_t)sv_liquid.leafpool[i] * sv_liquid.rowbytes;
+		vis = Mod_DecompressPVS( leaf->compressed_vis, world.visbytes );
+		for( k = 0; k < sv_liquid.rowbytes; k++ )
+			row[k] |= vis[k];
+		if(( leaf->cluster >> 3 ) < sv_liquid.rowbytes )
+			SETVISBIT( row, leaf->cluster );
+	}
+}
+
 static void SV_AddLiquidLink( const mleaf_t *from, const mleaf_t *to, const vec3_t toPoint )
 {
-	int	i;
+	model_t	*mod = sv.worldmodel;
+	int	i, pool = -1;
 
 	if( !from || !to || from->cluster < 0 || to->cluster < 0 || from->cluster == to->cluster )
 		return;
 
+	if( SV_IsLiquidLeaf( to ) && sv_liquid.poolvis )
+		pool = sv_liquid.leafpool[to - mod->leafs];
+
 	for( i = 0; i < sv_liquid.count; i++ )
 	{
-		if( sv_liquid.cluster[i] == from->cluster &&
-		    Mod_PointInLeaf( sv_liquid.point[i], sv.worldmodel->nodes )->cluster == to->cluster )
+		if( sv_liquid.cluster[i] != from->cluster || sv_liquid.pool[i] != pool )
+			continue;
+		if( pool >= 0 || Mod_PointInLeaf( sv_liquid.point[i], mod->nodes )->cluster == to->cluster )
 			return;
 	}
 
@@ -4240,6 +4323,7 @@ static void SV_AddLiquidLink( const mleaf_t *from, const mleaf_t *to, const vec3
 		return;
 
 	sv_liquid.cluster[sv_liquid.count] = from->cluster;
+	sv_liquid.pool[sv_liquid.count] = pool;
 	VectorCopy( toPoint, sv_liquid.point[sv_liquid.count] );
 	sv_liquid.count++;
 }
@@ -4249,11 +4333,21 @@ static void SV_BuildLiquidLinks( void )
 	model_t	*mod = sv.worldmodel;
 	int	i, j;
 
+	if( sv_liquid.poolvis )
+		Mem_Free( sv_liquid.poolvis );
+	if( sv_liquid.leafpool )
+		Mem_Free( sv_liquid.leafpool );
+	sv_liquid.poolvis = NULL;
+	sv_liquid.leafpool = NULL;
+	sv_liquid.numpools = 0;
 	sv_liquid.model = mod;
+	sv_liquid.spawncount = svs.spawncount;
 	sv_liquid.count = 0;
 
-	if( !mod || !mod->surfaces || !mod->visdata )
+	if( !mod || !mod->surfaces || !mod->visdata || !mod->leafs )
 		return;
+
+	SV_BuildLiquidPools( mod );
 
 	for( i = 0; i < mod->nummodelsurfaces; i++ )
 	{
@@ -4294,20 +4388,28 @@ static void SV_BuildLiquidLinks( void )
 		SV_AddLiquidLink( inLeaf, outLeaf, outside );
 	}
 
-	Con_Reportf( "SV_BuildLiquidLinks: %d air/liquid visibility links\n", sv_liquid.count );
+	Con_Reportf( "SV_BuildLiquidLinks: %d air/liquid visibility links, %d bodies of liquid\n", sv_liquid.count, sv_liquid.numpools );
 }
 
 static void SV_AddLiquidVisibility( byte *visbuffer, int visbytes )
 {
-	int	i;
+	int	i, k;
 
-	if( sv_liquid.model != sv.worldmodel )
+	if( sv_liquid.model != sv.worldmodel || sv_liquid.spawncount != svs.spawncount )
 		SV_BuildLiquidLinks();
 
 	for( i = 0; i < sv_liquid.count; i++ )
 	{
-		if( CHECKVISBIT( visbuffer, sv_liquid.cluster[i] ))
-			Mod_FatPVS( sv_liquid.point[i], 2.0f, visbuffer, visbytes, true, false );
+		if( !CHECKVISBIT( visbuffer, sv_liquid.cluster[i] ))
+			continue;
+		if( sv_liquid.pool[i] >= 0 )
+		{
+			const byte *row = sv_liquid.poolvis + (size_t)sv_liquid.pool[i] * sv_liquid.rowbytes;
+			const int bytes = Q_min( visbytes, sv_liquid.rowbytes );
+			for( k = 0; k < bytes; k++ )
+				visbuffer[k] |= row[k];
+		}
+		else Mod_FatPVS( sv_liquid.point[i], 2.0f, visbuffer, visbytes, true, false );
 	}
 }
 
