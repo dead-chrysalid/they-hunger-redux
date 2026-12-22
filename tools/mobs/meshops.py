@@ -181,25 +181,98 @@ def loops_from_segments(segs, eps=1e-2):
     return loops
 
 
-def vertex_normals(mesh, crease=60.0):
-    """per-corner normals: area-weighted over welded points, split where faces differ by more than `crease`"""
-    pts, idx = weld(mesh.pos)
-    fn = np.cross(mesh.pos[:, 1] - mesh.pos[:, 0], mesh.pos[:, 2] - mesh.pos[:, 0])
-    unit = fn / np.maximum(np.linalg.norm(fn, axis=1, keepdims=True), 1e-9)
-    faces = [[] for _ in pts]
-    for t in range(len(idx)):
+class Surface:
+    """Normals and wound depths. Pieces of a model are looked up in the `whole` it was cut from, so both sides
+    of a border agree; only points that the whole does not have (a cut) are worked out from the piece."""
+    REACH = 9.0           # how far to look for the other side of the body
+    DEEPEST = 4.0
+
+    def __init__(self, whole=None):
+        self.whole, self.sinks = whole, None
+
+    @staticmethod
+    def faces(pos):
+        fn = np.cross(pos[:, 1] - pos[:, 0], pos[:, 2] - pos[:, 0])
+        return fn, fn / np.maximum(np.linalg.norm(fn, axis=1, keepdims=True), 1e-9)
+
+    def pool(self, mesh):
+        """(points, corner index of the piece, triangles around each point, their positions)"""
+        if self.whole is None or self.whole is mesh:
+            pts, idx = weld(mesh.pos)
+            return pts, idx, idx, mesh.pos
+        n = len(self.whole)
+        pts, idx = weld(np.concatenate([self.whole.pos, mesh.pos]))
+        around = idx.copy()
+        # own faces count only at points that the whole does not have
+        known = np.zeros(len(pts), bool)
+        known[idx[:n]] = True
+        around[n:][known[idx[n:]]] = -1
+        return pts, idx[n:], around, np.concatenate([self.whole.pos, mesh.pos])
+
+    def normals(self, mesh, crease=60.0):
+        """per corner, area-weighted, split where faces differ by more than `crease`"""
+        pts, idx, around, pos = self.pool(mesh)
+        fn, unit = self.faces(pos)
+        own = self.faces(mesh.pos)[1]
+        faces = [[] for _ in pts]
+        for t, tri in enumerate(around):
+            for p in tri:
+                if p >= 0:
+                    faces[p].append(t)
+        cosc = np.cos(np.radians(crease))
+        out = np.zeros_like(mesh.pos)
+        for t in range(len(idx)):
+            for c in range(3):
+                f = np.array(faces[idx[t, c]])
+                k = f[unit[f] @ own[t] > cosc]
+                v = fn[k].sum(0) if len(k) else own[t]
+                l = np.linalg.norm(v)
+                out[t, c] = v / l if l > 1e-9 else own[t]
+        return out
+
+    def sink(self, mesh):
+        """Per corner: the direction out of the body times how far a wound may sink there. One value for each
+        point, so a wound never tears the surface, and less than half of the local thickness, so the two
+        sides of a sheet of cloth never pass each other."""
+        pts, idx, around, pos = self.pool(mesh)
+        fn, unit = self.faces(pos)
+        n = np.zeros_like(pts)
         for c in range(3):
-            faces[idx[t, c]].append(t)
-    cosc = np.cos(np.radians(crease))
-    out = np.zeros_like(mesh.pos)
-    for t in range(len(idx)):
-        for c in range(3):
-            f = np.array(faces[idx[t, c]])
-            k = f[unit[f] @ unit[t] > cosc]
-            v = fn[k].sum(0) if len(k) else fn[t]
-            l = np.linalg.norm(v)
-            out[t, c] = v / l if l > 1e-9 else unit[t]
-    return out
+            k = around[:, c] >= 0
+            np.add.at(n, around[k, c], fn[k])
+        size = np.linalg.norm(n, axis=1)
+        n /= np.maximum(size, 1e-9)[:, None]
+        centre = pos.mean(1)
+        radius = np.linalg.norm(pos - centre[:, None], axis=2).max(1)
+        depth = np.zeros(len(pts))
+        for p in np.unique(idx):
+            if size[p] < 1e-9:
+                continue
+            near = np.linalg.norm(centre - pts[p], axis=1) < radius + self.REACH
+            near &= unit @ n[p] < -.2
+            q = closest_on_triangles(pts[p], pos[near]) - pts[p]
+            d = np.linalg.norm(q, axis=1)
+            d = d[(d > 1e-3) & (q @ n[p] < -.4 * d)]
+            depth[p] = min(.42 * d.min(), self.DEEPEST) if len(d) else self.DEEPEST
+        return (n * depth[:, None])[idx]
+
+
+def closest_on_triangles(p, tri):
+    """closest point to p on each of (T,3,3)"""
+    a, b, c = tri[:, 0], tri[:, 1], tri[:, 2]
+
+    def seg(u, v):
+        d = v - u
+        t = np.clip(((p - u) * d).sum(1) / np.maximum((d * d).sum(1), 1e-12), 0, 1)
+        return u + d * t[:, None]
+    n = np.cross(b - a, c - a)
+    nn = np.maximum((n * n).sum(1), 1e-12)
+    flat = p - n * (((p - a) * n).sum(1) / nn)[:, None]
+    side = lambda u, v: (np.cross(v - u, flat - u) * n).sum(1) >= 0
+    inside = side(a, b) & side(b, c) & side(c, a)
+    best = np.stack([seg(a, b), seg(b, c), seg(c, a)])
+    k = np.linalg.norm(best - p, axis=2).argmin(0)
+    return np.where(inside[:, None], flat, best[k, np.arange(len(tri))])
 
 
 def subdivide(pos, uv, tex, alpha=0.6, crease=80.0, longest=0.0):

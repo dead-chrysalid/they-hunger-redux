@@ -54,7 +54,7 @@ def build(name, out):
         "gore": {"parts_model": f"models/characters/enemies/{name}_parts.glb",
                  "parts": [{"bodygroup": p["name"], "hitgroup": p["group"], "joint": p["joint"], "joints": p["joints"],
                             "stump_joint": p["stump"], "point": glb.r4(p["point"]), "normal": glb.r4(p["normal"])} for p in a.parts]}}
-    glb.export(os.path.join(out, name + ".glb"), name, r, a.groups, a.textures, a.clips, {k: v for k, v in info.items() if v})
+    glb.export(os.path.join(out, name + ".glb"), name, r, a.groups, a.textures, a.clips, {k: v for k, v in info.items() if v}, a.mesh)
     groups, boxes = {}, []
     for p in a.parts:
         rr, m = loose(p["point"], p["piece"])

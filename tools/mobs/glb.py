@@ -106,8 +106,10 @@ def slerp_err(a, b, u, v):
     return 2 * np.arccos(np.clip(np.abs((q * v).sum(1)), 0, 1))
 
 
-def write_mesh(w, name, mesh, skin, materials):
-    pos, nrm = mesh.pos.reshape(-1, 3), mo.vertex_normals(mesh).reshape(-1, 3)
+def write_mesh(w, name, mesh, skin, materials, surface):
+    # rounded, so that points which belong together are equal bit for bit
+    pos, nrm = np.round(mesh.pos.reshape(-1, 3), 4), surface.normals(mesh).reshape(-1, 3)
+    sink = surface.sink(mesh).reshape(-1, 3)
     uv = mesh.uv.reshape(-1, 2)
     order = np.argsort(-mesh.w.reshape(len(pos), -1), 1)[:, :4]
     if order.shape[1] < 4:
@@ -121,13 +123,14 @@ def write_mesh(w, name, mesh, skin, materials):
     prims = []
     for t in np.unique(mesh.tex):
         c = np.repeat(mesh.tex == t, 3)
-        rows = np.concatenate([pos[c], nrm[c], uv[c], order[c], ww[c]], 1)
+        rows = np.concatenate([pos[c], nrm[c], uv[c], order[c], ww[c], sink[c]], 1)
         _, first, inv = np.unique(np.round(rows, 4), axis=0, return_index=True, return_inverse=True)
         k = np.where(c)[0][first]
         inv = inv.ravel()
         prims.append({"attributes": {
             "POSITION": w.accessor((vec(pos[k]) * M).astype("f4"), "VEC3", 34962, True),
             "NORMAL": w.accessor(vec(nrm[k]).astype("f4"), "VEC3", 34962),
+            "_SINK": w.accessor((vec(sink[k]) * M).astype("f4"), "VEC3", 34962),
             "TEXCOORD_0": w.accessor(uv[k].astype("f4"), "VEC2", 34962),
             "JOINTS_0": w.accessor(order[k].astype("u1"), "VEC4", 34962),
             "WEIGHTS_0": w.accessor(ww[k].astype("f4"), "VEC4", 34962)},
@@ -142,8 +145,10 @@ def r4(v):
     return [round(float(x), 4) for x in np.ravel(v)]
 
 
-def export(path, name, rig, groups, textures, clips=(), info=None):
-    """groups: {bodygroup: [(submodel, Mesh | None)]}; info: game metadata for the scene extras"""
+def export(path, name, rig, groups, textures, clips=(), info=None, whole=None):
+    """groups: {bodygroup: [(submodel, Mesh | None)]}; info: game metadata for the scene extras;
+    whole: the uncut mesh the submodels come from, see meshops.Surface"""
+    surface = mo.Surface(whole)
     w = Writer()
     used = sorted({int(t) for g in groups.values() for _, m in g if m is not None for t in np.unique(m.tex)})
     materials = {}
@@ -181,7 +186,7 @@ def export(path, name, rig, groups, textures, clips=(), info=None):
                 models.append(None)
             else:
                 full = f"{g}.{sn}"
-                verts += write_mesh(w, full, m, 0, materials)
+                verts += write_mesh(w, full, m, 0, materials, surface)
                 models.append(full)
         bodygroups.append({"name": g, "models": models})
     keys = 0

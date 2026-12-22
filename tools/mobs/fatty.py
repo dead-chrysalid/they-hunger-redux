@@ -4,9 +4,17 @@ import numpy as np
 import meshops as mo
 import rig as rg
 from asset import Asset, canonical, chain_assign, one_hot, fit_hitbox
-from humanoid import Humanoid, Gait, L, R
+from humanoid import Humanoid, Gait, SIDE, L, R
 
 S = 1.1
+
+
+def hand_points(side):
+    """knuckles, middle joints, fingertips, thumb root and thumb tip in the space of a hand joint. The two hands
+    mirror each other, but the right one was modelled a little further out from its wrist."""
+    p = np.array([(2.3, 0, 1.2), (5.0, 0, .8), (7.9, 0, .4), (-1.2, -2.3, -1.2), (2.4, -4.8, -3.2)])
+    return p * (1, side, 1) + (0 if side > 0 else 1.2, 0, 0)
+
 
 
 def build():
@@ -15,7 +23,7 @@ def build():
     keep = src.tex == 0          # texture 1 is the text stuck under his foot
     v, uv = v[keep] * S, src.uv[keep]
     v[..., 2] -= v[..., 2].min()
-    v, uv, bone_t = mo.subdivide(v, uv, np.where(keep)[0])   # bone_t: source triangle of each new one
+    v, uv, _ = mo.subdivide(v, uv, np.where(keep)[0])
     a.textures = [("fatty", src.textures[0])]
 
     r = a.rig
@@ -36,13 +44,21 @@ def build():
         r.add(f"Bip01 {s} Leg1", f"Bip01 {s} Leg", P(.6, 7.7, 20) * (1, y, 1), P(-2.2, 9.7, 5.5) * (1, y, 1))
         r.add(f"Bip01 {s} Foot", f"Bip01 {s} Leg1", P(-2.2, 9.7, 5.5) * (1, y, 1), P(5, 10.7, 1.5) * (1, y, 1))
 
+    a.human = Humanoid(r)
+    for s, y in ((L, 1), (R, -1)):
+        a.human.add_fingers(s, *hand_points(y))
+
     pts, idx = mo.weld(v)
     u = pts / S
-    bone = np.array([src.bones[b][6:] for b in src.cbone]).reshape(-1, 3)[bone_t]
+    # sleeves and hands have their own areas in the texture, so their seam is the exact border of the arm
+    mu, mv = uv.mean(1).T
+    sleeve = (mu > .655) & (mv > .375) & (mv < .63)
+    hand = (np.abs(v[..., 1]).min(1) / S > 20)
     arm_pt = np.zeros(len(pts), bool)
-    arm_pt[idx[np.isin(bone, ["L UpperArm", "L Forearm", "L Hand", "R UpperArm", "R Forearm", "R Hand"])]] = True
-    arm_pt |= (np.abs(u[:, 1]) > 11.8) & (u[:, 2] > 44)
-    arm_pt &= (np.abs(u[:, 1]) > 9.5) & (u[:, 2] > 36)
+    arm_pt[idx[sleeve | hand]] = True
+    arm_pt &= np.abs(u[:, 1]) > 9.0
+    coat_pt = np.zeros(len(pts), bool)
+    coat_pt[idx[~(sleeve | hand)]] = True
     name = np.empty(len(pts), object)
     torso = ["Bip01 Pelvis", "Bip01 Spine", "Bip01 Spine1", "Bip01 Spine2", "Bip01 Neck", "Bip01 Head"]
     name[:] = chain_assign(r, pts, torso)
@@ -58,9 +74,26 @@ def build():
     g = np.exp(-(((u[:, 1]) / 8.5) ** 2 + ((u[:, 2] - 44.5) / 8) ** 2)) * np.clip((u[:, 0] - 1) / 6, 0, 1)
     g[arm_pt] = 0
     w = mo.smooth_weights(w, idx, 5)
+    # The side of the coat hangs from the shoulders and must not follow the arm: it would be dragged out
+    # through the sleeve. Below the armpit nothing of it moves with the arm.
+    hold = one_hot(r, chain_assign(r, pts, ["Bip01 Pelvis", "Bip01 Spine", "Bip01 Spine1", "Bip01 Spine2"]))
+    hold = mo.smooth_weights(hold, idx, 5)
+    for s in (L, R):
+        ids = [r.index(f"Bip01 {s} {j}") for j in ("Arm", "Arm1", "Arm2", "Hand")]
+        free = np.clip((u[:, 2] - 50) / 9, 0, 1) * np.where(arm_pt, .8, .55)     # what the coat lets go
+        free = np.where(coat_pt, free, 1.0)
+        gone = w[:, ids].sum(1) * (1 - free)
+        w[:, ids] *= free[:, None]
+        w += hold * gone[:, None]
+    # the turned-up collar ends are loose pieces, stiff on the chest
+    isl = mo.islands(idx, len(pts))
+    small = np.bincount(isl)[isl] < 200
+    w[small] = one_hot(r, ["Bip01 Spine2"])
     b = r.index("belly")
     w *= (1 - .85 * g)[:, None]
     w[:, b] += .85 * g
+    for s, y in ((L, 1), (R, -1)):
+        w = a.human.finger_weights(s, w, pts, *hand_points(y))
     a.mesh = mo.Mesh(v, uv, np.zeros(len(v), int), mo.limit_weights(w)[idx])
 
     fit_hitbox(a, "Bip01 Head", 1, ["Bip01 Head", "Bip01 Neck"])
@@ -69,8 +102,7 @@ def build():
     fit_hitbox(a, "Bip01 Pelvis", 3, ["Bip01 Pelvis"])
     for s, ga, gl in ((L, 4, 6), (R, 5, 7)):
         for j, grp in (("Arm1", ga), ("Arm2", ga), ("Hand", ga), ("Leg", gl), ("Leg1", gl), ("Foot", gl)):
-            fit_hitbox(a, f"Bip01 {s} {j}", grp, [f"Bip01 {s} {j}"])
-    a.human = Humanoid(r)
+            fit_hitbox(a, f"Bip01 {s} {j}", grp, [f"Bip01 {s} {j}"] + ([f"Bip01 {s} Finger{k}" for k in ("0", "01", "1")] if j == "Hand" else []))
     return a
 
 
@@ -78,7 +110,7 @@ def build():
 
 REST = dict(pelvis=(-1, 0, -2.2), hips=(0, 4, 0), spine=(0, 14, 0), neck=(0, 8, 0), head=(0, -12, 0),
             hands={L: (3, -11.5, -9.5), R: (3, 11.5, -9.5)}, elbow={L: (-1, .7, 0), R: (-1, -.7, 0)},
-            feet={L: (1.5, 0, 0), R: (-1.5, 0, 0)}, foot_rot={L: (0, 0, 8), R: (0, 0, -10)})
+            feet={L: (1.5, 0, 0), R: (-1.5, 0, 0)}, foot_rot={L: (0, 0, 8), R: (0, 0, -10)}, grip={L: .22, R: .28})
 
 
 def animate(a):
@@ -173,6 +205,7 @@ def animate(a):
             f"hands.{s}": {0: y((3, 11.5, -9.5)), .28: y((-8, 0, 6)), .52: y((-16, -1, 17)), .64: y((12, 0, 15)), .74: y((22, 18, 9)), .92: y((14, 38, -2)), 1.15: y((9, 32, -9)), 1.7: y((3, 11.5, -9.5))},
             f"elbow.{s}": {0: y((-1, -.7, 0)), .5: y((-.6, -1, .1)), .74: y((-.5, -1, .3)), 1.0: y((-.2, -1, .2)), 1.7: y((-1, -.7, 0))},
             f"hands.{o}": {0: y((3, -11.5, -9.5)), .5: y((12, -13, -2)), .74: y((-6, -9, -5)), 1.0: y((-8, -9, -5)), 1.7: y((3, -11.5, -9.5))},
+            f"grip.{s}": {0: .25, .35: 1, 1.1: 1, 1.5: .25, 1.7: .25},
             f"clav.{s}": {0: (0, 0), .5: (12, -14), .74: (8, 16), 1.0: (2, 16), 1.7: (0, 0)},
             "extra.belly": {0: (0, 0, 0), .5: (0, -3, 10 * k), .8: (0, 8, -14 * k), 1.0: (0, -4, 6 * k), 1.3: (0, 3, -3 * k), 1.7: (0, 0, 0)},
         }), activity="ACT_MELEE_ATTACK1", weight=weight,
@@ -191,11 +224,98 @@ def animate(a):
         "hands.R": {0: REST["hands"][R], .5: (12, 21, 4), .88: ov[R], .97: (14, 21, 30), 1.06: dn[R], 1.22: (17, 21, -19), 1.6: (14, 19, -16), 2.2: REST["hands"][R]},
         "elbow.L": {0: (-1, .7, 0), .5: (-.3, 1, -.3), .9: (-.1, 1, .4), 1.06: (-.3, 1, .1), 2.2: (-1, .7, 0)},
         "elbow.R": {0: (-1, -.7, 0), .5: (-.3, -1, -.3), .9: (-.1, -1, .4), 1.06: (-.3, -1, .1), 2.2: (-1, -.7, 0)},
+        "grip.L": {0: .22, .5: 1, 1.5: 1, 2.0: .22, 2.2: .22}, "grip.R": {0: .28, .5: 1, 1.5: 1, 2.0: .28, 2.2: .28},
         "clav.L": {0: (0, 0), .88: (26, 0), 1.1: (2, 14), 2.2: (0, 0)},
         "clav.R": {0: (0, 0), .88: (26, 0), 1.1: (2, 14), 2.2: (0, 0)},
         "feet.L": {0: (1.5, 0, 0), .7: (1.5, 0, 0), .9: (6, 1, 3), 1.04: (10, 1, 0), 1.7: (10, 1, 0), 1.9: (5, 0, 2.5), 2.1: (1.5, 0, 0)},
         "extra.belly": {0: (0, 0, 0), .9: (0, -8, 0), 1.12: (0, 14, 0), 1.3: (0, -6, 0), 1.5: (0, 4, 0), 2.2: (0, 0, 0)},
     }), activity="ACT_MELEE_ATTACK2", events=[(.75, 3, ""), (1.05, 4, "")], fade_in=.2, fade_out=.35)
+
+    # --- the charge: rears up and screams, drops his head, thunders off
+    LOWERED = dict(REST, pelvis=(4, 0, -5.5), hips=(0, 12, 0), spine=(0, 34, 0), neck=(0, -8, 0), head=(0, -30, 0),
+                   hands={L: (3, -15.5, 6), R: (3, 15.5, 6)}, elbow={L: (-1, .75, -.25), R: (-1, -.75, -.25)}, grip={L: 1, R: 1})
+    low = lambda k: LOWERED[k]
+    clip("charge_windup", 1.5, keyed(H, REST, {
+        "pelvis": {0: (-1, 0, -2.2), .25: (-3, 0, -4), .5: (-3, 0, -.6), .9: (-4, -3, -1.2), 1.12: (-2, 1, -4.5), 1.5: low("pelvis")},
+        "hips": {0: (0, 4, 0), .5: (0, -6, 0), .95: (0, -4, 4), 1.5: low("hips")},
+        "spine": {0: (0, 14, 0), .22: (0, 28, 0), .5: (0, -20, 0), .9: (3, -24, -6), 1.12: (0, 16, 0), 1.3: (0, 38, 0), 1.5: low("spine")},
+        "neck": {0: (0, 8, 0), .5: (0, -6, 0), 1.5: low("neck")},
+        "head": {0: (0, -12, 0), .22: (0, 4, 0), .5: (0, -24, 0), .62: (6, -26, 8), .74: (-6, -26, -8), .86: (5, -26, 6), 1.0: (0, -24, 0), 1.5: low("head")},
+        "hands.L": {0: REST["hands"][L], .22: (10, -14, -4), .52: (-10, -1, 13), .9: (-12, 1, 15), 1.15: (6, -8, 8), 1.5: low("hands")[L]},
+        "hands.R": {0: REST["hands"][R], .22: (10, 14, -4), .52: (-10, 1, 13), .9: (-12, -1, 15), 1.15: (6, 8, 8), 1.5: low("hands")[R]},
+        "elbow.L": {0: (-1, .7, 0), .5: (-.6, .5, -.7), .95: (-.6, .5, -.7), 1.5: low("elbow")[L]},
+        "elbow.R": {0: (-1, -.7, 0), .5: (-.6, -.5, -.7), .95: (-.6, -.5, -.7), 1.5: low("elbow")[R]},
+        "clav.L": {0: (0, 0), .5: (14, -12), .95: (14, -14), 1.5: (4, 4)},
+        "clav.R": {0: (0, 0), .5: (14, -12), .95: (14, -14), 1.5: (4, 4)},
+        # claws spread for the scream, then fists
+        "grip.L": {0: .22, .3: .05, .95: .1, 1.15: 1, 1.5: 1}, "grip.R": {0: .28, .3: .05, .95: .1, 1.15: 1, 1.5: 1},
+        # one stamp before he goes
+        "feet.R": {0: (-1.5, 0, 0), .7: (-1.5, 0, 0), .92: (2, 0, 9), 1.08: (-6, 0, 0), 1.5: (-6, 0, 0)},
+        "foot_rot.R": {0: (0, 0, -10), .7: (0, 0, -10), .9: (0, 16, -10), 1.08: (0, 0, -8), 1.5: (0, 0, -8)},
+        "extra.belly": {0: (0, 0, 0), .5: (0, -10, 0), .62: (0, -4, 0), .74: (0, -10, 0), 1.1: (0, 12, 0), 1.25: (0, -6, 0), 1.5: (0, 0, 0)},
+    }), activity="ACT_RANGE_ATTACK1", events=[(.4, 8, ""), (1.08, 2010, "")], fade_in=.2)
+
+    T, v = .46, 285.0
+    G = Gait(T, v, stance=.27, lift=8.0, centre=1.0, width=-1.5, heel=10, toe=38)
+
+    def charge(t, p):
+        fl, rl = G.foot(t, 0, L); fr, rr = G.foot(t, .5, R)
+        p["feet"], p["foot_rot"] = {L: fl, R: fr}, {L: (0, rl[1], 4), R: (0, rr[1], -5)}
+        s = sin(t, T, .115)                       # +1 on the left leg
+        s2 = sin(t, T / 2, .02)                   # down on each landing, up in the air between
+        c = np.cos(2 * np.pi * (t / T - .13))     # left leg in front
+        add(p, "pelvis", (0, 2.2 * s, -1.2 - 1.9 * s2))
+        add(p, "hips", (4 * s, 2 * s2, -12 * c))
+        add(p, "spine", (-8 * s, 4 * s2, 24 * c))
+        add(p, "head", (3 * s, -4 * s2, -10 * c))
+        for sd, k in ((L, -1), (R, 1)):
+            f = k * c                             # +1: fist in front of the chest, -1: elbow behind him
+            y = SIDE[sd]
+            add(p, f"hands.{sd}", (2 + 9.5 * f, y * (-1.5 - 3 * f), 3 + 6.5 * f))
+            add(p, f"elbow.{sd}", (0, y * -.15 * f, -.35 * f))
+        p["clav"] = {L: (5 - 3 * s2, 4 - 9 * c), R: (5 - 3 * s2, 4 + 9 * c)}
+        p["extra"] = {"belly": (6 * sin(t, T, -.1), 10 * sin(t, T / 2, -.3), 0)}
+    clip("charge", T, keyed(H, LOWERED, {}, charge), loop=True, activity="ACT_SPECIAL_ATTACK1", speed=v,
+         events=[(.02, 2010, ""), (T / 2 + .02, 2010, "")], fade_in=.16)
+
+    # missed or rammed through: digs his heels in, nearly topples, catches his breath
+    clip("charge_stop", 1.7, keyed(H, REST, {
+        "pelvis": {0: low("pelvis"), .16: (-5, 0, -8), .45: (-3, 0, -7), .7: (4, 0, -5), 1.0: (2, 0, -4.4), 1.7: (-1, 0, -2.2)},
+        "hips": {0: low("hips"), .16: (0, -16, 0), .45: (0, -8, 0), .7: (0, 10, 0), 1.7: (0, 4, 0)},
+        "spine": {0: low("spine"), .18: (0, -4, 0), .45: (0, 8, 4), .72: (0, 38, 0), 1.05: (0, 34, 0), 1.7: (0, 14, 0)},
+        "head": {0: low("head"), .2: (0, 4, 0), .7: (0, -16, 0), 1.05: (0, 8, 0), 1.7: (0, -12, 0)},
+        "hands.L": {0: low("hands")[L], .2: (14, -4, 10), .45: (12, -2, 8), .75: (16, -14, -2), 1.1: (12, -14, -8), 1.7: REST["hands"][L]},
+        "hands.R": {0: low("hands")[R], .2: (14, 4, 12), .45: (12, 2, 6), .75: (16, 14, -2), 1.1: (12, 14, -8), 1.7: REST["hands"][R]},
+        "grip.L": {0: 1, .15: 0, .6: 0, 1.2: .22, 1.7: .22}, "grip.R": {0: 1, .15: 0, .6: 0, 1.2: .28, 1.7: .28},
+        "elbow.L": {0: low("elbow")[L], .3: (-.4, 1, -.4), 1.7: REST["elbow"][L]},
+        "elbow.R": {0: low("elbow")[R], .3: (-.4, -1, -.4), 1.7: REST["elbow"][R]},
+        "feet.L": {0: (4, 0, 2), .1: (15, 1, 0), .6: (15, 1, 0), .8: (9, 1, 3), .95: (1.5, 0, 0), 1.7: (1.5, 0, 0)},
+        "feet.R": {0: (-6, 0, 3), .14: (6, -1, 0), .5: (6, -1, 0), .66: (10, -1, 3), .8: (12, -1, 0), 1.15: (12, -1, 0), 1.35: (4, 0, 3), 1.5: (-1.5, 0, 0)},
+        "foot_rot.L": {0: (0, 0, 6), .12: (0, -18, 8), .5: (0, -4, 8), .7: (0, 0, 8), 1.7: (0, 0, 8)},
+        "foot_rot.R": {0: (0, 20, -8), .16: (0, -14, -10), .5: (0, 0, -10), 1.7: (0, 0, -10)},
+        "extra.belly": {0: (0, 0, 0), .16: (0, 18, 0), .34: (0, -10, 0), .52: (0, 8, 0), .75: (0, -6, 0), 1.0: (0, 3, 0), 1.7: (0, 0, 0)},
+    }, lambda t, p: breathe(t, p, .85, 1.3 * min(t / .8, 1))), activity="ACT_LAND", events=[(.1, 2010, ""), (.8, 2010, "")], fade_in=.08)
+
+    # a wall: bounces off, reels, holds his head
+    clip("charge_crash", 3.2, keyed(H, REST, {
+        "pelvis": {0: (8, 0, -5), .08: (9, 0, -7), .3: (-7, 0, -5), .55: (-13, 3, -9), 1.0: (-12, -3, -8), 1.6: (-9, 3, -6), 2.2: (-5, -2, -4.5), 3.2: (-1, 0, -2.2)},
+        "hips": {0: (0, 8, 0), .3: (0, -16, 0), .6: (4, -8, 6), 1.1: (-5, 6, -6), 1.7: (4, 4, 5), 2.3: (-2, 4, -2), 3.2: (0, 4, 0)},
+        "spine": {0: (0, 26, 8), .07: (0, 6, 12), .3: (0, -24, -6), .65: (8, 10, 10), 1.1: (-10, 30, -10), 1.7: (9, 28, 8), 2.3: (-4, 22, -4), 3.2: (0, 14, 0)},
+        "neck": {0: (0, -4, 0), .3: (0, -10, 0), .7: (0, 12, 0), 2.4: (0, 12, 0), 3.2: (0, 8, 0)},
+        "head": {0: (0, -30, 20), .07: (0, -6, 26), .3: (10, -30, -10), .65: (-12, 14, 12), 1.1: (14, 20, -14), 1.7: (-14, 18, 14), 2.2: (10, 10, -10), 2.6: (-6, 0, 6), 3.2: (0, -12, 0)},
+        "hands.L": {0: (18, -18, 14), .1: (18, -16, 16), .35: (14, 2, 12), .8: (10, -20, 24), 1.9: (10, -21, 23), 2.5: (10, -14, 0), 3.2: REST["hands"][L]},
+        "hands.R": {0: (18, 18, 12), .1: (18, 16, 14), .35: (14, -2, 14), .8: (8, 6, -6), 1.3: (10, 4, 2), 1.9: (6, 10, -8), 3.2: REST["hands"][R]},
+        "grip.L": {0: .1, .5: .1, .9: .45, 2.0: .45, 3.2: .22}, "grip.R": {0: .1, .5: .1, 1.2: .28, 3.2: .28},
+        "elbow.L": {0: (-.4, 1, .2), .8: (-.1, 1, -.5), 1.9: (-.1, 1, -.5), 3.2: REST["elbow"][L]},
+        "elbow.R": {0: (-.4, -1, .2), .8: (-.8, -.8, 0), 3.2: REST["elbow"][R]},
+        "clav.L": {0: (10, 12), .3: (8, -8), .8: (14, 6), 1.9: (14, 6), 3.2: (0, 0)},
+        "clav.R": {0: (10, 12), .3: (8, -8), .8: (0, 0), 3.2: (0, 0)},
+        "feet.L": {0: (6, 0, 0), .16: (6, 0, 0), .32: (-6, 1, 5), .46: (-15, 2, 0), 1.0: (-15, 2, 0), 1.18: (-12, 5, 3), 1.34: (-10, 5, 0), 2.0: (-10, 5, 0), 2.2: (-3, 2, 3), 2.38: (1.5, 0, 0), 3.2: (1.5, 0, 0)},
+        "feet.R": {0: (-4, 0, 0), .42: (-4, 0, 0), .58: (-14, -2, 5), .72: (-20, -3, 0), 1.5: (-20, -3, 0), 1.68: (-14, -4, 3), 1.84: (-9, -3, 0), 2.6: (-9, -3, 0), 2.8: (-4, 0, 2.5), 2.95: (-1.5, 0, 0), 3.2: (-1.5, 0, 0)},
+        "foot_rot.L": {0: (0, 22, 8), .32: (0, 10, 8), .46: (0, 0, 14), 3.2: (0, 0, 8)},
+        "foot_rot.R": {0: (0, 34, -8), .5: (0, 20, -10), .72: (0, 0, -16), 3.2: (0, 0, -10)},
+        "extra.belly": {0: (0, 0, 0), .07: (0, 26, 0), .22: (0, -14, 0), .38: (0, 12, 0), .56: (0, -8, 6), .8: (0, 5, -4), 1.2: (0, 0, 4), 1.8: (0, 0, -3), 3.2: (0, 0, 0)},
+    }), activity="ACT_SPECIAL_ATTACK2", events=[(.44, 2010, ""), (.72, 2010, ""), (1.34, 2010, ""), (1.84, 2010, "")], fade_in=.04, fade_out=.35)
 
     # --- reactions
     clip("flinch", .8, keyed(H, REST, {

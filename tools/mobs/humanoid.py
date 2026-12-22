@@ -17,12 +17,48 @@ class Humanoid:
         self.knee_bind, self.elbow_bind = knee_pole, elbow_pole
         self.miss = 0.0
 
+    fingers = {}          # {side: [(joint, axis at the bind pose, degrees when closed)]}
+
+    def add_fingers(self, side, knuckle, middle, tip, thumb, thumb_tip):
+        """Joints that close a hand modelled flat: all fingers together in two rows, and the thumb.
+        Points in the hand's joint space; the palm faces -Z there and the thumb is on the side of `thumb`."""
+        r, hand = self.rig, f"Bip01 {side} Hand"
+        B = r.bind[r.index(hand)]
+        at = lambda p: B[:3, :3] @ np.asarray(p, float) + B[:3, 3]
+        way = np.sign(thumb[1])
+        r.add(f"Bip01 {side} Finger0", hand, at(knuckle), at(middle), up=B[:3, 2])
+        r.add(f"Bip01 {side} Finger01", f"Bip01 {side} Finger0", at(middle), at(tip), up=B[:3, 2])
+        r.add(f"Bip01 {side} Finger1", hand, at(thumb), at(thumb_tip), up=B[:3, 2])
+        curl = B[:3, 1]
+        self.fingers = dict(self.fingers)
+        self.fingers[side] = [(f"Bip01 {side} Finger0", curl, 82), (f"Bip01 {side} Finger01", curl, 98),
+                              (f"Bip01 {side} Finger1", rg.unit(B[:3, :3] @ np.array([-.55 * way, .12, -.83 * way])), 62)]
+
+    def finger_weights(self, side, w, pts, knuckle, middle, tip, thumb_from, thumb_to, blend=.7):
+        """moves weight from the hand to its fingers"""
+        r, h = self.rig, self.rig.index(f"Bip01 {side} Hand")
+        M = np.linalg.inv(r.bind[h])
+        q = pts @ M[:3, :3].T + M[:3, 3]
+        up = lambda x, a: np.clip((x - a) / (2 * blend) + .5, 0, 1)
+        a, b = np.asarray(thumb_from, float), np.asarray(thumb_to, float)
+        f = ((q - a) @ (b - a)) / ((b - a) @ (b - a))
+        off = np.linalg.norm(q - a - np.clip(f, 0, 1.2)[:, None] * (b - a), axis=1)
+        thumb = np.clip((f + .1) / .35, 0, 1) * (off < 1.7) * (q[:, 0] < b[0] + 1)
+        first, second = up(q[:, 0], knuckle[0]) * (1 - thumb), up(q[:, 0], middle[0]) * (1 - thumb)
+        own = w[:, h].copy()
+        w[:, h] = own * (1 - first - thumb)
+        w[:, r.index(f"Bip01 {side} Finger0")] = own * (first - second)
+        w[:, r.index(f"Bip01 {side} Finger01")] = own * second
+        w[:, r.index(f"Bip01 {side} Finger1")] = own * thumb
+        return w
+
     def pose(self, pelvis=(0, 0, 0), hips=(0, 0, 0), spine=(0, 0, 0), chest=(0, 0, 0), neck=(0, 0, 0), head=(0, 0, 0),
              feet=None, foot_rot=None, knee=None, hands=None, hand_rot=None, elbow=None, clav=None, space="chest",
-             extra=None):
+             extra=None, grip=None):
         """Angles are (roll, pitch, yaw) in degrees. spine is spread over the three spine joints, chest adds to the
         top one. feet/hands: {L: offset, R: offset}; feet are offsets of the ankle from its bind place in the world,
         hands are offsets of the wrist from its bind place in chest space (or world with space='world').
+        grip: {side: 0 open .. 1 fist}, see add_fingers.
         clav: {side: (raise, forward)}. elbow/knee: {side: pole direction} in chest / hip space."""
         r = self.rig
         p = rg.Pose(r)
@@ -66,6 +102,9 @@ class Humanoid:
                 if space == "chest":
                     hr = Dc @ hr
             self.miss = max(self.miss, p.ik(*names, t, pole, self.elbow_bind, hr))
+        for s, g in (grip or {}).items():
+            for n, axis, full in self.fingers.get(s, ()):
+                p.rotate(n, rg.axis_angle(axis, np.radians(full * float(np.ravel(g)[0]))))
         for n, v in (extra or {}).items():
             p.rotate(n, rg.rot(*v))
         return p

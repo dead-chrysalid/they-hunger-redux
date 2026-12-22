@@ -2,7 +2,8 @@
 
 mosquito/wings_loop.wav     whine, loops through its cue marker
 executioner/axe_swing1/2    a heavy blade through the air
-mutantdog/*                 the hound's voice through mutate(), and panting for the run with the same treatment
+fatty/*                     battle cry, and what he runs into
+mutantdog/*                 the hound's voice made deeper and more strained, see mutate(), and panting for the run
 """
 import os
 import struct
@@ -82,55 +83,120 @@ def wander(rng, n, seconds):
     return x / (np.abs(x).max() + 1e-9)
 
 
-def mutate(x, seed, shriek=.55, low=.66, top=1250.0):
-    """The dog's voice: a deeper copy, a torn ring-modulated copy, and a shriek that rides on the loudness of
-    the original and keeps cracking down an octave."""
+def bend(x, k):
+    """speed() with a rate that changes over time: k has one value for each output sample"""
+    at = np.cumsum(k) - k[0]
+    return np.interp(at[at < len(x) - 1], np.arange(len(x)), x)
+
+
+def pitch(x, k, seed=0):
+    """Pitch by k at the same length: overlapping grains, each slid to where it fits the one before."""
+    y = speed(x, k)
+    grain, hop, slide = int(.05 * RATE), int(.0125 * RATE), int(.007 * RATE)
+    win = np.hanning(grain)
+    out, sums = np.zeros(len(x) + grain), np.full(len(x) + grain, 1e-3)
+    y = np.pad(y, (slide, grain + slide))
+    span = len(y) - grain - 2 * slide
+    last = None
+    for at in range(0, len(x), hop):
+        src = slide + int(at / k) % max(span, 1)
+        best = src
+        if last is not None:
+            tries = range(src - slide, src + slide, 4)
+            best = max(tries, key=lambda q: float(y[q:q + grain - hop] @ last))
+        g = y[best:best + grain]
+        out[at:at + grain] += g * win
+        sums[at:at + grain] += win
+        last = y[best + hop:best + grain]
+    return (out / sums)[:len(x)]
+
+
+def throat(x, formants):
+    """resonances of a mouth: [(Hz, width, gain)]"""
+    f = np.fft.rfftfreq(len(x), 1 / RATE)
+    g = sum(a * np.exp(-.5 * ((f - c) / w) ** 2) for c, w, a in formants)
+    return np.fft.irfft(np.fft.rfft(x) * g, len(x))
+
+
+def norm(x):
+    return x / (np.sqrt(np.mean(x ** 2)) + 1e-9)
+
+
+def mutate(x, seed, yelp, screech=.4, low=.86):
+    """The dog's voice, all of it from the recording: a deeper body, the same cry strained upwards on top, a
+    yelp that breaks through where he is loudest, and air. No oscillators: steady tones and ring modulation sound like machinery."""
     rng = np.random.default_rng(seed)
-    deep = speed(x, low)
+    n = int(len(x) / low)
+    deep = bend(x, low * (1 + .05 * wander(rng, n, .16)))
     n = len(deep)
-    t = np.arange(n) / RATE
-    body = np.interp(np.linspace(0, len(x) - 1, n), np.arange(len(x)), x)       # same length, brighter
-    env = smooth(np.abs(body), .03)
+    env = smooth(np.abs(deep), .03)
     env /= env.max() + 1e-9
-    ring = np.sin(2 * np.pi * np.cumsum(148 + 55 * wander(rng, n, .05)) / RATE)
-    torn = np.tanh(3 * speed(np.pad(x, (0, len(x))), 1.22)[:n].copy()) if len(x) * 2 / 1.22 > n else np.tanh(3 * body)
-    torn = np.pad(torn, (0, n - len(torn))) * ring
-
-    # pitch climbs with the effort, shakes, and breaks into its subharmonic now and then
-    f = top * (.62 + .55 * smooth(env, .06)) * (1 + .07 * wander(rng, n, .05) + .022 * np.sin(2 * np.pi * 27 * t))
-    f *= np.where(wander(rng, n, .045) > .45, .5, 1.0)
-    ph = 2 * np.pi * np.cumsum(f) / RATE
-    cry = sum(np.sin(ph * h + .8 * np.sin(ph * .5)) / h ** .8 for h in (1, 2, 3, 4))
-    cry *= .72 + .28 * np.tanh(2 * np.sin(2 * np.pi * np.cumsum(83 + 25 * wander(rng, n, .04)) / RATE))   # rasp
-    cry = band(cry + .28 * rng.standard_normal(n), 900, 5200) * env ** 1.4
-    norm = lambda y: y / (np.sqrt(np.mean(y ** 2)) + 1e-9)
-    out = norm(deep) + .7 * norm(torn) + shriek * 1.9 * norm(cry)
-    out = np.tanh(out / np.abs(out).max() * 2.6)
-    # a short hard throat, no real room
-    wet = np.pad(out, (0, int(.09 * RATE)))
-    for d, g in ((.0031, .35), (.0083, -.28), (.021, .22), (.047, .14), (.081, .07)):
-        k = int(d * RATE)
-        wet[k:k + n] += g * out
-    fade = int(.02 * RATE)
-    wet[-fade:] *= np.linspace(1, 0, fade)
-    return wet
+    # two strained voices that drift apart: close to a third and a sixth above
+    high = pitch(deep, 1.75 + .1 * rng.random()) + .7 * pitch(deep, 2.6 + .2 * rng.random())
+    high = band(bend(np.pad(high, (0, n // 8)), 1 + .035 * wander(rng, n, .07))[:n], 900, 5000)
+    high = np.pad(high, (0, n - len(high)))
+    air = throat(rng.standard_normal(n), [(1100, 350, 1), (2500, 600, .7), (3900, 700, .3)])
+    y = bend(np.resize(yelp, 2 * n), .92 * (1 + .09 * wander(rng, n, .09)) * (.9 + .25 * smooth(env, .1)))[:n]
+    y = np.pad(y, (0, n - len(y)))
+    # loose vocal folds: uneven flutter, never a steady buzz
+    flutter = 1 + .30 * wander(rng, n, .018) + .15 * wander(rng, n, .05)
+    out = norm(deep) * flutter + screech * (norm(high) * env ** .6 + .9 * norm(y) * env ** 1.6) + .22 * screech * norm(air) * env
+    out = np.tanh(out / np.abs(out).max() * 1.5)
+    fade = int(.03 * RATE)
+    out[-fade:] *= np.linspace(1, 0, fade)
+    return out
 
 
-def pant(seed, dur=.50):
-    """one stride of heavy breath: out with a voiced wheeze, in with a thin whistle"""
+def pant(seed, growl, dur=.50):
+    """one stride of heavy breath: a hoarse push out, a thinner pull in, with a little of his growl in it"""
     rng = np.random.default_rng(seed)
     n = int(RATE * dur)
     t = np.arange(n) / n
     noise = rng.standard_normal(n)
     hump = lambda a, b, k=1.0: np.clip(np.sin(np.pi * np.clip((t - a) / (b - a), 0, 1) ** k), 0, 1)
-    out, back = hump(.0, .54, .6) ** 1.2, hump(.56, .97, 1.2) ** 1.3
-    air = band(noise, 380, 1500) * out * 1.6 + band(noise, 1500, 4200) * (out * .5 + back)
-    # loose flesh rattling in the throat
-    rattle = .6 + .4 * np.sin(2 * np.pi * np.cumsum(38 + 14 * wander(rng, n, .05)) / RATE)
-    voice = np.sin(2 * np.pi * np.cumsum(150 + 60 * out + 12 * wander(rng, n, .02)) / RATE)
-    x = air / np.abs(air).max() * rattle + .45 * np.tanh(3 * voice) * out
-    x = mutate(x / np.abs(x).max(), seed + 50, shriek=.34, low=.999, top=1000 + 90 * (seed % 4))
-    return x[:n] * np.minimum(1, np.minimum(np.arange(n), np.arange(n)[::-1]) / (.012 * RATE))
+    out, back = hump(.0, .52, .6) ** 1.3, hump(.57, .97, 1.2) ** 1.5
+    d = 1 + .08 * rng.uniform(-1, 1)
+    x = norm(throat(noise, [(480 * d, 170, 1), (1150 * d, 260, .7), (2300 * d, 500, .3)])) * out
+    x += .5 * norm(throat(noise, [(900 * d, 260, 1), (1900 * d, 380, .8), (3200 * d, 600, .35)])) * back
+    x *= 1 + .35 * wander(rng, n, .012)
+    at = rng.integers(0, max(len(growl) - n, 1))
+    g = np.resize(growl[at:at + n], n)
+    x += .55 * norm(g) * out ** 1.5
+    return np.tanh(x * .5) * np.minimum(1, np.minimum(np.arange(n), np.arange(n)[::-1]) / (.012 * RATE))
+
+
+def over(n, *layers):
+    """mixes (sound, level, delay in seconds) into n samples"""
+    out = np.zeros(n)
+    for x, level, delay in layers:
+        at = int(delay * RATE)
+        x = x[:max(n - at, 0)] / np.abs(x).max() * level
+        out[at:at + len(x)] += x
+    return out
+
+
+def bellow(k, seed):
+    """fatty's battle cry: a man's scream far too deep for a man, with a second throat below it"""
+    rng = np.random.default_rng(seed)
+    scream = load("thambs/manscream1.wav")
+    n = int(len(scream) / k)
+    x = over(n + int(.25 * RATE), (bend(scream, k * (1 + .03 * wander(rng, n, .12))), 1.0, 0),
+             (speed(load("thambs/manscream2.wav"), k * .62), .75, .05), (speed(load("zombie/zo_alert30.wav"), .8)[int(.7 * RATE):], .5, .1))
+    x = np.tanh(x * 1.6) * np.minimum(1, np.arange(len(x)) / (.05 * RATE))
+    fade = int(.35 * RATE)
+    x[-fade:] *= np.linspace(1, 0, fade) ** 1.5
+    return x
+
+
+def impact(stone):
+    """half a ton of meat against a man, or against a wall"""
+    n = int((1.3 if stone else .8) * RATE)
+    slap = speed(load("debris/dismemberment/flesh3.wav"), .62)
+    low = np.sin(2 * np.pi * np.cumsum(38 + 50 * np.exp(-np.arange(n) / (.04 * RATE))) / RATE) * np.exp(-np.arange(n) / (.14 * RATE))
+    layers = [(low, 1.0, 0), (slap, .7, 0), (speed(load("zork/leftfoot2.wav"), .75), .7, .01)]
+    if stone:
+        layers += [(speed(load("thambs/bustconcrete2.wav"), .8), .7, .015)]
+    return np.tanh(1.5 * over(n, *layers))
 
 
 DOG = ("idle1", "idle2", "idle3", "alert1", "alert2", "alert3", "attack1", "attack3",
@@ -141,10 +207,16 @@ if __name__ == "__main__":
     save("mosquito/wings_loop.wav", wings(), loop=0, peak=.55)
     save("executioner/axe_swing1.wav", swing(1, .62, 160, 1100))
     save("executioner/axe_swing2.wav", swing(2, .74, 130, 900))
+    save("fatty/charge1.wav", bellow(.80, 300), peak=.95)
+    save("fatty/charge2.wav", bellow(.72, 301), peak=.95)
+    save("fatty/ram.wav", impact(False), peak=.95)
+    save("fatty/crash.wav", impact(True), peak=.95)
+    yelp = load("houndeye/he_die1.wav")
     for i, k in enumerate(DOG):
         kind = k[:-1]
-        save(f"mutantdog/{k}.wav", mutate(load(f"houndeye/he_{k}.wav"), 100 + i, low=.72, top=1500 if kind in ("pain", "die") else 1250,
-                                          shriek={"idle": .32, "alert": .6, "attack": .6, "pain": .7, "die": .7}[kind]),
-             peak=.55 if kind == "idle" else .9)
+        save(f"mutantdog/{k}.wav", mutate(load(f"houndeye/he_{k}.wav"), 100 + i, yelp,
+                                          screech={"idle": .15, "alert": .42, "attack": .5, "pain": .5, "die": .3}[kind]),
+             peak=.5 if kind == "idle" else .85)
+    growl = speed(load("houndeye/he_idle2.wav"), .8)
     for i in range(4):
-        save(f"mutantdog/breath{i + 1}.wav", pant(200 + i), peak=.6)
+        save(f"mutantdog/breath{i + 1}.wav", pant(200 + i, growl), peak=.5)

@@ -81,6 +81,40 @@ def cap(loops, normal, tex, J, joint, bulge=.10):
     return mo.Mesh(P, U, np.full(len(P), tex), w)
 
 
+SCRAP = .15       # pieces smaller than this part of the biggest one do not belong to a cut limb
+
+
+def mainland(region, body, limb):
+    """Drops patches of `limb` that hang on the body but not on the limb itself (a coat's side panel under an
+    arm). Things that are loose in the whole model as well, such as needles, stay with the limb."""
+    P, idx = mo.weld(np.concatenate([region.pos, body.pos]))
+    ri, bi = idx[:len(region)], idx[len(region):]
+    whole = np.bincount(mo.islands(bi, len(P))[bi[:, 0]], minlength=len(P))
+    size_of = whole[mo.islands(bi, len(P))[ri[:, 0]]]                  # triangles of the piece in the whole model
+    patch = mo.islands(ri[limb], len(P))[ri[limb][:, 0]]
+    n = np.bincount(patch)
+    out = limb.copy()
+    out[limb] = (n[patch] > SCRAP * n.max()) | (size_of[limb] < .5 * len(body))
+    return out
+
+
+def crumble(far, loops):
+    """Cloth that pokes through the cutting plane beside the limb stays on the body, uncapped.
+    Returns (limb, crumbs, loops of the limb)."""
+    rim = [np.asarray(l) for l in loops]
+    if len(rim) < 2:
+        return far, far.pick(np.zeros(len(far), bool)), loops
+    P, idx = mo.weld(np.concatenate([far.pos.reshape(-1, 3)] + rim))
+    tri = idx[:3 * len(far)].reshape(-1, 3)
+    isl = mo.islands(tri, len(P))
+    size = np.bincount(isl[tri[:, 0]], minlength=len(P))
+    own, at = [], 3 * len(far)
+    for l in rim:
+        own.append(isl[idx[at]]); at += len(l)
+    crumb = np.isin(isl[tri[:, 0]], [k for k in own if size[k] < SCRAP * size.max()])
+    return far.pick(~crumb), far.pick(crumb), [l for l, k in zip(loops, own) if size[k] >= SCRAP * size.max()]
+
+
 def cut(asset, specs, tint=(1, 1, 1), bone=True):
     """specs: [(group name, first severed joints, stump joint, point, normal)]; the plane normal points
     away from the body, everything of those joints beyond it comes off."""
@@ -103,16 +137,16 @@ def cut(asset, specs, tint=(1, 1, 1), bone=True):
         n = rg.unit(normal)
         d = (region.pos - point) @ n
         # only what really belongs to the limb is cut; a bit of belly in front of the plane is not
-        limb = g.mean(1) > .3
+        limb = mainland(region, m, g.mean(1) > .3)
         whole, rest = region.pick(limb), region.pick(~limb)
         far, near, segs = mo.clip(whole, point, n)
-        near = near + rest
+        far, crumbs, loops = crumble(far, mo.loops_from_segments(segs))
+        near = near + crumbs + rest
         si = r.index(stump_joint)
         nw = near.w.copy()
         nw[..., si] += nw[..., ids].sum(-1)
         nw[..., ids] = 0
         near.w = nw
-        loops = mo.loops_from_segments(segs)
         near_cap = cap(loops, n, flesh, J, si)
         far_cap = cap(loops, -n, flesh, J, ids[0])
         stump = near + near_cap if near_cap else near
