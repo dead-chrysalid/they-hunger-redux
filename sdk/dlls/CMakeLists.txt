@@ -155,6 +155,7 @@ set (SVDLL_SOURCES
 	th_enemies.cpp
 	regress.cpp
 	model_viewer.cpp
+	script.cpp
 	../pm_shared/pm_debug.c
 	../pm_shared/pm_math.c
 	../pm_shared/pm_shared.c
@@ -190,6 +191,16 @@ if(USE_VOICEMGR)
 else()
 	add_definitions(-DNO_VOICEGAMEMGR)
 endif()
+
+# Lua, built as C++ so that its errors unwind our functions properly
+file(GLOB LUA_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/../external/lua/src/*.c)
+set_source_files_properties(${LUA_SOURCES} PROPERTIES LANGUAGE CXX)
+if(MSVC)
+	set_source_files_properties(${LUA_SOURCES} PROPERTIES COMPILE_OPTIONS "/TP;/W1")
+endif()
+list(APPEND SVDLL_SOURCES ${LUA_SOURCES})
+include_directories(../external/lua ../external/lua/src)
+add_definitions(-DLUA_USER_H="hunger_lua_config.h")
 
 add_library (${SVDLL_LIBRARY} SHARED ${SVDLL_SOURCES})
 target_link_libraries(${SVDLL_LIBRARY} vcs_info)

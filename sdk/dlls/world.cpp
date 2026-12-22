@@ -23,6 +23,7 @@
 #include "extdll.h"
 #include "util.h"
 #include "cbase.h"
+#include "script.h"
 #include "pickup_layout.h"
 #include "map_fixes.h"
 #include "nodes.h"
@@ -423,17 +424,20 @@ void SaveGlobalState( SAVERESTOREDATA *pSaveData )
 {
 	CSave saveHelper( pSaveData );
 	gGlobalState.Save( saveHelper );
+	Script_SaveCampaign( saveHelper );
 }
 
 void RestoreGlobalState( SAVERESTOREDATA *pSaveData )
 {
 	CRestore restoreHelper( pSaveData );
 	gGlobalState.Restore( restoreHelper );
+	Script_RestoreCampaign( restoreHelper );
 }
 
 void ResetGlobalState( void )
 {
 	gGlobalState.ClearStates();
+	Script_NewGame();
 	gInitHUD = TRUE;	// Init the HUD on a new game / load game
 }
 

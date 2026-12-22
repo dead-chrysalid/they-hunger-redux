@@ -117,6 +117,11 @@ def sandbox(name, runtime, programs):
     # the game may rewrite node graphs, so it gets copies
     for f in [*(live / 'maps').glob('*.bsp'), *(live / 'maps').glob('*.txt'), *(live / 'maps/graphs').glob('*.n*')]:
         refresh(f, game / f.relative_to(live))
+    # map scripts, and none that a check has left here
+    for f in [*(game / 'maps').glob('*/script.lua'), *(game / 'scripts').glob('**/*.lua')]:
+        f.unlink()
+    for f in [*(live / 'maps').glob('*/script.lua'), *(live / 'scripts').glob('**/*.lua')]:
+        refresh(f, game / f.relative_to(live))
     for f in ('config.cfg', 'rt.cfg', 'video.cfg', 'config.cfg.bak', 'rt.cfg.bak', 'video.cfg.bak'):
         (game / f).unlink(missing_ok=True)
     if (runtime / 'RayTracedGL1.json').exists():
@@ -391,12 +396,97 @@ def compare_play(old, new):
 
 # --- command line ---------------------------------------------------------------------------------
 
-CHECKS = {'world': (world, compare_world), 'play': (play, compare_play)}
+# --- the script runtime ---------------------------------------------------------------------------
+
+SCRIPT = Path(__file__).with_name('regress-script.lua')
+SCRIPT_MAPS = ('they22', 'they21', 'asylum_entry_mark')
+
+
+SETUP = ['sv_cheats 1', 'skill 1', 'rt_vsync 0', 'fps_max 1000', 'host_framerate 0.02', 'cl_inv_showcase 0', 'volume 0', 'MP3Volume 0']
+
+# What someone does to a script while the game runs: (what the console shows before the edit, the script then)
+WAITING = 'include("lib")\nstage("start", function()\n\tprint("NOW 0", twice(2))\n\twait(6)\n\t%s\nend)\n'
+EDITS = [
+    (None, WAITING % 'print("FAIL")'),
+    ('NOW 0 4', WAITING % 'print("FAIL"'),
+    ('the version from before goes on', WAITING % 'print("PASS goes on with the new version")\n\twait(1)\n\tprint("NOW 1")\n\twait(6)'),
+    ('NOW 1', 'include("lib")\nstage("start", function()\n\tprint(random(5) and "PASS starts again")\n\tprint("NOW 2")\n\twait(30)\nend)\n'),
+    ('NOW 2', ''),
+]
+EDITED = ["not reloaded, the version from before goes on", 'PASS goes on with the new version', '"start" was changed since it started', 'PASS starts again']
+
+
+def play_lines(box, lines, timeout):
+    (box / 'script.txt').write_text('\n'.join([*SETUP, *lines, 'quit']) + '\n')
+    (box / 'HungerRedux/regress.cfg').write_text(f'rt_bench_run "{(box / "script.txt").as_posix()}"\n')
+    text, end = launch(box, ['-windowed', '-width', '640', '-height', '360', '-dev', '1', '-log', '+exec', 'regress.cfg'], timeout)
+    return re.sub(r'\^\d', '', text), end
+
+
+def script_edits(runtime, programs, here):
+    box = sandbox('script-edits', runtime, programs)
+    path, out = box / 'HungerRedux/maps' / here / 'script.lua', box / 'output.txt'
+    path.parent.mkdir(exist_ok=True)
+    (box / 'HungerRedux/scripts').mkdir(exist_ok=True)
+    (box / 'HungerRedux/scripts/lib.lua').write_text('function twice(n) return n * 2 end\n')
+    path.write_text(EDITS[0][1])
+    out.unlink(missing_ok=True)
+    with cf.ThreadPoolExecutor(1) as pool:
+        game = pool.submit(play_lines, box, [f'map {here}', f'@waitmap {here}', '@wait 1200'], 60)
+        for sign, new in EDITS[1:]:
+            while not game.done() and not (out.exists() and sign in out.read_text(encoding='utf-8', errors='replace')):
+                time.sleep(0.05)
+            path.write_text(new)
+        text, end = game.result()
+    return [f'editing: was not printed: {w}' for w in EDITED if w not in text] + ([f'editing: {end}'] if end != 'ok' else []) \
+        + (['editing: an old version went on'] if 'script: FAIL' in text else [])
+
+
+def script(runtime, programs, maps):
+    """tools/regress-script.lua checks itself. Needs no baseline."""
+    here = SCRIPT_MAPS[0]
+    if here not in maps:
+        return {}, []
+    with cf.ThreadPoolExecutor(2) as pool:
+        both = [pool.submit(f, runtime, programs, here) for f in (script_checks, script_edits)]
+        return {here: {}}, [p for b in both for p in b.result()]
+
+
+def script_checks(runtime, programs, here):
+    _, there, landmark = SCRIPT_MAPS
+    source = SCRIPT.read_text(encoding='utf-8')
+    box = sandbox('script', runtime, programs)
+    for m in (here, there):
+        (box / 'HungerRedux/maps' / m).mkdir(exist_ok=True)
+        (box / 'HungerRedux/maps' / m / 'script.lua').write_text(source, encoding='utf-8')
+    bad = [n for n in re.findall(r'^stage\("([^"]+)"', source, re.M) if n.startswith('bad ') or n == 'circle']
+    lines = [f'map {here}', f'@waitmap {here}', '@wait 5', 'god', 'notarget', '@wait 450',
+             'script_stage ambush', 'script_stage long', '@wait 40', 'script_info', 'save luacheck', '@wait 20', 'load luacheck',
+             f'@waitmap {here}', '@wait 10', 'script_info', '@wait 250',
+             *[f'script_stage "{b}"' for b in bad], '@wait 20', 'script_info',
+             f'changelevel2 {there} {landmark}', '@wait 60', f'changelevel2 {here} {landmark}', '@wait 60', 'script_stage back', '@wait 20']
+    text, end = play_lines(box, lines, 90)
+    problems = [] if end == 'ok' else [f'the game closed badly: {end}']
+    for name in dict.fromkeys(re.findall(r'check\("([^"]+)"', source)):
+        passed, failed = text.count(f'PASS {name}\n'), text.count(f'FAIL {name}\n')
+        if failed or passed != 1:
+            problems.append(f'{name}: ' + ('failed' if failed else f'ran {passed} times instead of once'))
+    for wanted in re.findall(r'^-- expect: (.+)$', source, re.M):
+        if not re.search(re.escape(wanted).replace('LINE', r'\d+'), text):
+            problems.append(f'was not printed: {wanted}')
+    return problems
+
+
+def compare_nothing(old, new):
+    return []
+
+
+CHECKS = {'script': (script, compare_nothing), 'world': (world, compare_world), 'play': (play, compare_play)}
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('checks', nargs='*', metavar='check', help='world, play (default: both)')
+    ap.add_argument('checks', nargs='*', metavar='check', help='script, world, play (default: all)')
     ap.add_argument('--maps', help='only these, separated by commas')
     ap.add_argument('--runtime', type=Path, default=ROOT / STATE['runtime'])
     ap.add_argument('--built', action='store_true', help='use what was built last, not the deployed files')

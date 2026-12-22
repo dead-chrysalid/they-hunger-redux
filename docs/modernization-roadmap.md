@@ -23,7 +23,7 @@ Original plan by Neon, December 2026. Revised after a review of the code.
 | 1 | Backup, regression tests, tagged baseline | Done |
 | 2 | One repository for the code | Done, except the release pipeline |
 | 3 | Finish the `.glb` character tools | Done |
-| 4 | Lua scripting, on the existing maps | Next |
+| 4 | Lua scripting, on the existing maps | Done |
 | 5 | Mesh map prototype: one room, and a large world | |
 | 6 | Mesh maps, map converter, navigation mesh | Depends on 5 |
 | 7 | Sound, effects | Any time after 2 |
@@ -62,13 +62,14 @@ The workflow is in `engine/Documentation/skeletal-animation.md`.
 
 ### 4. Lua
 
-Lua 5.4 in the server DLL, `maps/<name>/script.lua`, coroutines, and calls in
-both directions between Lua and entities. It does not need mesh maps.
+Done, see [lua-scripting.md](lua-scripting.md). Lua 5.4 in the server DLL,
+`maps/<name>/script.lua`, stages that can wait, and calls in both directions
+between Lua and entities.
 
-Coroutines cannot be saved. Scripts keep their progress in a `state` table and
-are written as named stages; after loading, a script starts again at its current
-stage. This has to be part of the design from the first version, because players
-can save in the middle of an ambush.
+The plan was that a stage starts again from its top after loading, because
+coroutines cannot be saved. It turned out better: the runtime notes what a stage
+did and was told, repeats that without effect after loading, and goes on at the
+exact `wait` where the game was saved.
 
 ### 5. Mesh map prototype
 

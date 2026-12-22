@@ -26,6 +26,7 @@
 #include "extdll.h"
 #include "util.h"
 #include "cbase.h"
+#include "script.h"
 #include "pickup_layout.h"
 #include "regress.h"
 #include "map_fixes.h"
@@ -889,6 +890,7 @@ void ServerDeactivate( void )
 	// Peform any shutdown operations here...
 	//
 	WeaponSpreadResetAllRuntimeState();
+	Script_MapEnded();
 }
 
 void ServerActivate( edict_t *pEdictList, int edictCount, int clientMax )
@@ -932,6 +934,7 @@ void ServerActivate( edict_t *pEdictList, int edictCount, int clientMax )
 	// the renderer's placed trees (rt/scenes/<map>/<map>.trees.json)
 	extern void TreeColliders_Rebuild( void );
 	TreeColliders_Rebuild();
+	Script_MapStarted();
 	Regress_MapStarted();
 }
 
@@ -988,6 +991,7 @@ void ParmsChangeLevel( void )
 void StartFrame( void )
 {
 	PickupLayout_Frame();
+	Script_Frame();
 	Regress_Frame();
 	//ALERT( at_console, "SV_Physics( %g, frametime %g )\n", gpGlobals->time, gpGlobals->frametime );
 	struct EditorPlayerState

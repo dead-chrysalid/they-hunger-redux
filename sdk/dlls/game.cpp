@@ -19,6 +19,7 @@
 #include "pickup_layout.h"
 #include "regress.h"
 #include "model_viewer.h"
+#include "script.h"
 void Turret_RegisterCvars( void ); // func_tank.cpp
 #include "vcs_info.h"
 
@@ -654,6 +655,7 @@ void GameDLLInit( void )
 	PickupLayout_RegisterCommands();
 	Regress_RegisterCommands();
 	ModelViewer_RegisterCommands();
+	Script_RegisterCommands();
 	Turret_RegisterCvars();
 	g_psv_gravity = CVAR_GET_POINTER( "sv_gravity" );
 	g_psv_aim = CVAR_GET_POINTER( "sv_aim" );

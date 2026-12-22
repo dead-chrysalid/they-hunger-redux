@@ -23,6 +23,7 @@
 #include "extdll.h"
 #include "util.h"
 #include "cbase.h"
+#include "script.h"
 #include "saverestore.h"
 #include "nodes.h"
 #include "doors.h"
@@ -188,6 +189,7 @@ void FireTargets( const char *targetName, CBaseEntity *pActivator, CBaseEntity *
 		return;
 
 	ALERT( at_aiconsole, "Firing: (%s)\n", targetName );
+	Script_Fired( targetName, pActivator, useType, value );
 
 	for( ; ; )
 	{
