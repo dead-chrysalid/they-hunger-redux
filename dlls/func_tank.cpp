@@ -292,6 +292,23 @@ public:
 
 LINK_ENTITY_TO_CLASS( mountedgun_prop, CMountedGunProp )
 
+// Vertical mounting shaft/pedestal under a static mountedgun (models/mountedgun_post.mdl).
+class CMountedGunPost : public CBaseEntity
+{
+public:
+	void Spawn( void )
+	{
+		Precache();
+		pev->movetype = MOVETYPE_NONE;
+		pev->solid = SOLID_NOT;
+		SET_MODEL( edict(), "models/mountedgun_post.mdl" );
+		UTIL_SetOrigin( pev, pev->origin );
+	}
+	void Precache( void ) { PRECACHE_MODEL( "models/mountedgun_post.mdl" ); }
+};
+
+LINK_ENTITY_TO_CLASS( mountedgun_post, CMountedGunPost )
+
 void CFuncTank::Spawn( void )
 {
 	Precache();
