@@ -1,0 +1,1484 @@
+/***
+*
+*	Copyright (c) 1996-2002, Valve LLC. All rights reserved.
+*	
+*	This product contains software technology licensed from Id 
+*	Software, Inc. ("Id Technology").  Id Technology (c) 1996 Id Software, Inc. 
+*	All Rights Reserved.
+*
+*   Use, distribution, and modification of this source code and/or resulting
+*   object code is restricted to non-commercial enhancements to products from
+*   Valve LLC.  All other use, distribution, or modification is prohibited
+*   without written permission from Valve LLC.
+*
+****/
+#pragma once
+#if !defined(WEAPONS_H)
+#define WEAPONS_H
+
+#include "effects.h"
+
+class CBasePlayer;
+extern int gmsgWeapPickup;
+
+void DeactivateSatchels( CBasePlayer *pOwner );
+
+// Contact Grenade / Timed grenade / Satchel Charge
+class CGrenade : public CBaseMonster
+{
+public:
+	void Spawn( void );
+
+	typedef enum { SATCHEL_DETONATE = 0, SATCHEL_RELEASE } SATCHELCODE;
+
+	static CGrenade *ShootTimed( entvars_t *pevOwner, Vector vecStart, Vector vecVelocity, float time );
+	static CGrenade *ShootContact( entvars_t *pevOwner, Vector vecStart, Vector vecVelocity );
+	static CGrenade *ShootSatchelCharge( entvars_t *pevOwner, Vector vecStart, Vector vecVelocity );
+	static void UseSatchelCharges( entvars_t *pevOwner, SATCHELCODE code );
+
+	void Explode( Vector vecSrc, Vector vecAim );
+	virtual void Explode( TraceResult *pTrace, int bitsDamageType );
+	void EXPORT Smoke( void );
+
+	void EXPORT BounceTouch( CBaseEntity *pOther );
+	void EXPORT SlideTouch( CBaseEntity *pOther );
+	void EXPORT ExplodeTouch( CBaseEntity *pOther );
+	void EXPORT DangerSoundThink( void );
+	void EXPORT PreDetonate( void );
+	void EXPORT Detonate( void );
+	void EXPORT DetonateUse( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE useType, float value );
+	void EXPORT TumbleThink( void );
+	BOOL SyncRigidPhysics();
+	int Save( CSave &save );
+	int Restore( CRestore &restore );
+	float ExplosionEffectDamage() const;
+	static TYPEDESCRIPTION m_SaveData[];
+	BOOL m_fRigidGrenade = FALSE;
+	// Zero retains the legacy radius/effects for rockets, contact grenades and satchels.
+	float m_flBlastRadius = 0.0f;
+
+	virtual void BounceSound( void );
+	virtual int	BloodColor( void ) { return DONT_BLEED; }
+	virtual void Killed( entvars_t *pevAttacker, int iGib );
+
+	BOOL m_fRegisteredSound;// whether or not this grenade has issued its DANGER sound to the world sound list yet.
+};
+
+// constant items
+#define ITEM_HEALTHKIT		1
+#define ITEM_ANTIDOTE		2
+#define ITEM_SECURITY		3
+#define ITEM_BATTERY		4
+
+#ifndef MELEE_IDLE_ANIM
+#ifdef CROWBAR_IDLE_ANIM
+#define MELEE_IDLE_ANIM CROWBAR_IDLE_ANIM
+#else
+#define MELEE_IDLE_ANIM 0
+#endif
+#endif
+
+#define WEAPON_NONE				0
+#define WEAPON_UMBRELLA			1
+#define WEAPON_CROWBAR			WEAPON_UMBRELLA // compatibility with old maps/saves
+#define WEAPON_BERETTA			2
+#define WEAPON_GLOCK			WEAPON_BERETTA
+#define WEAPON_DEAGLE			3
+#define WEAPON_PYTHON			WEAPON_DEAGLE
+#define WEAPON_M4A1				4
+#define WEAPON_MP5				WEAPON_M4A1
+#define WEAPON_KNIFE			5
+#define WEAPON_VULCAN			WEAPON_KNIFE
+#define WEAPON_SCOUT				6
+#define WEAPON_CROSSBOW			WEAPON_SCOUT
+#define WEAPON_MOSSBERG			7
+#define WEAPON_SHOTGUN			WEAPON_MOSSBERG
+#define WEAPON_RPG				8
+#define WEAPON_TESLA				9
+#define WEAPON_GAUSS			WEAPON_TESLA
+#define WEAPON_CHAINSAW			24
+#define WEAPON_HORNETGUN		11
+#define WEAPON_HANDGRENADE		12
+#define WEAPON_TRIPMINE			13
+#define	WEAPON_SATCHEL			14
+#define	WEAPON_SNARK			15
+#define WEAPON_UZI				17
+#define WEAPON_AP9			WEAPON_UZI
+#define WEAPON_VALVEBAT			18
+#define WEAPON_SHOVEL			WEAPON_VALVEBAT
+#define WEAPON_AWP				19
+#define WEAPON_SNIPER			WEAPON_AWP
+#define WEAPON_G3SG1				20
+#define WEAPON_TFCSNIPER		WEAPON_G3SG1
+#define WEAPON_FIVESEVEN		21
+#define WEAPON_TAURUS			WEAPON_FIVESEVEN
+#define WEAPON_M60				22
+#define WEAPON_CHAINGUN			WEAPON_M60
+#define WEAPON_SYRINGE			23
+#define WEAPON_MEDKIT			WEAPON_SYRINGE
+
+#define WEAPON_ALLWEAPONS		(~(1<<WEAPON_SUIT))
+
+#define WEAPON_SUIT				31	// ?????
+
+// They Hunger Redux arsenal (weapon_arsenal.cpp) on the historic ID numbers,
+// so saves, HUD bitfields and per-ID spread/recoil tuning stay valid
+#define WEAPON_COLT1902			WEAPON_BERETTA
+#define WEAPON_LUGER			WEAPON_DEAGLE
+#define WEAPON_WEBLEY			WEAPON_FIVESEVEN
+#define WEAPON_TOMMY			WEAPON_M4A1
+#define WEAPON_WINCHESTER		WEAPON_MOSSBERG
+#define WEAPON_K43				WEAPON_AWP
+#define WEAPON_AXE				WEAPON_VALVEBAT	// fire axe
+#define WEAPON_PYRAMIDAXE		WEAPON_KNIFE	// great cleaver
+#define WEAPON_TNT				WEAPON_HANDGRENADE
+
+enum RosterWeaponState
+{
+	ROSTER_STATE_ADS = 1 << 0,
+	ROSTER_STATE_SILENCED = 1 << 1,
+	ROSTER_STATE_LASER = 1 << 2,
+	ROSTER_STATE_SNEAK = 1 << 3,
+	ROSTER_STATE_TRIGGER_HELD = 1 << 4,
+	ROSTER_STATE_SPRINT = 1 << 5,
+	ROSTER_STATE_CHAINSAW_ATTACK = 1 << 6,
+	ROSTER_STATE_STEALTH_CRIT = 1 << 7,
+	ROSTER_STATE_SIGHT = 1 << 8
+};
+
+enum WeaponAbilityKind
+{
+	WEAPON_ABILITY_NONE = 0,
+	WEAPON_ABILITY_SILENCER,
+	WEAPON_ABILITY_LASER,
+	WEAPON_ABILITY_STEALTH,
+	WEAPON_ABILITY_SIGHT,
+	WEAPON_ABILITY_MASSACRE,
+	WEAPON_ABILITY_COUNT
+};
+
+#define MAX_NORMAL_BATTERY	100
+
+#include "../game_shared/weapon_spread_shared.h"
+
+// weapon weight factors (for auto-switching)   (-1 = noswitch)
+#define UMBRELLA_WEIGHT		0
+#define CROWBAR_WEIGHT		UMBRELLA_WEIGHT // compatibility with old code/configs
+#define GLOCK_WEIGHT		10
+#define PYTHON_WEIGHT		15
+#define MP5_WEIGHT			15
+#define SHOTGUN_WEIGHT		15
+#define CROSSBOW_WEIGHT		10
+#define RPG_WEIGHT			20
+#define GAUSS_WEIGHT		20
+#define CHAINSAW_WEIGHT		20
+#define HORNETGUN_WEIGHT	15
+#define HANDGRENADE_WEIGHT	5
+#define SNARK_WEIGHT		5
+#define SATCHEL_WEIGHT		-10
+#define TRIPMINE_WEIGHT		-10
+#define SHOVEL_WEIGHT			0
+#define AP9_WEIGHT			15
+#define TAURUS_WEIGHT			15
+#define SNIPER_WEIGHT			15
+#define CHAINGUN_WEIGHT			15
+#define SYRINGE_WEIGHT			15
+#define MEDKIT_WEIGHT			SYRINGE_WEIGHT
+
+// weapon clip/carry ammo capacities
+#define URANIUM_MAX_CARRY		100
+#define	_9MM_MAX_CARRY			250
+#define _357_MAX_CARRY			36
+#define BUCKSHOT_MAX_CARRY		125
+#define BOLT_MAX_CARRY			50
+#define ROCKET_MAX_CARRY		5
+#define HANDGRENADE_MAX_CARRY	10
+#define SATCHEL_MAX_CARRY		5
+#define TRIPMINE_MAX_CARRY		5
+#define SNARK_MAX_CARRY			15
+#define HORNET_MAX_CARRY		8
+#define M203_GRENADE_MAX_CARRY	10
+#define AP9_MAX_CARRY			200
+#define TAURUS_MAX_CARRY		80
+#define SNIPER_MAX_CARRY		50
+#define CHAINGUN_MAX_CARRY		250
+#define SYRINGE_MAX_CARRY		9
+#define MEDKIT_MAX_CARRY		SYRINGE_MAX_CARRY
+
+// the maximum amount of ammo each weapon's clip can hold
+#define WEAPON_NOCLIP			-1
+
+//#define UMBRELLA_MAX_CLIP		WEAPON_NOCLIP
+#define GLOCK_MAX_CLIP			17
+#define PYTHON_MAX_CLIP			6
+#define MP5_MAX_CLIP			50
+#define SHOTGUN_MAX_CLIP		8
+#define CROSSBOW_MAX_CLIP		5
+#define RPG_MAX_CLIP			1
+#define GAUSS_MAX_CLIP			WEAPON_NOCLIP
+#define CHAINSAW_MAX_CLIP		WEAPON_NOCLIP
+#define HORNETGUN_MAX_CLIP		WEAPON_NOCLIP
+#define HANDGRENADE_MAX_CLIP	WEAPON_NOCLIP
+#define SATCHEL_MAX_CLIP		WEAPON_NOCLIP
+#define TRIPMINE_MAX_CLIP		WEAPON_NOCLIP
+#define SNARK_MAX_CLIP			WEAPON_NOCLIP
+#define AP9_MAX_CLIP			40
+#define TAURUS_MAX_CLIP			10
+#define SNIPER_MAX_CLIP			5
+#define CHAINGUN_MAX_CLIP		100
+#define SYRINGE_MAX_CLIP		WEAPON_NOCLIP
+#define MEDKIT_MAX_CLIP			SYRINGE_MAX_CLIP
+
+// the default amount of ammo that comes with each gun when it spawns
+#define GLOCK_DEFAULT_GIVE			17
+#define PYTHON_DEFAULT_GIVE			6
+#define MP5_DEFAULT_GIVE			25
+#define MP5_DEFAULT_GIVE_MP			MP5_MAX_CLIP
+#define MP5_M203_DEFAULT_GIVE		0
+#define SHOTGUN_DEFAULT_GIVE		12
+#define CROSSBOW_DEFAULT_GIVE		5
+#define RPG_DEFAULT_GIVE			1
+#define GAUSS_DEFAULT_GIVE			20
+#define CHAINSAW_DEFAULT_GIVE		25
+#define HANDGRENADE_DEFAULT_GIVE	5
+#define SATCHEL_DEFAULT_GIVE		1
+#define TRIPMINE_DEFAULT_GIVE		1
+#define SNARK_DEFAULT_GIVE			5
+#define HIVEHAND_DEFAULT_GIVE		8
+#define AP9_DEFAULT_GIVE			80
+#define TAURUS_DEFAULT_GIVE			20
+#define SNIPER_DEFAULT_GIVE			5
+#define CHAINGUN_DEFAULT_GIVE			100
+#define SYRINGE_DEFAULT_GIVE		8
+#define MEDKIT_DEFAULT_GIVE			SYRINGE_DEFAULT_GIVE
+
+// The amount of ammo given to a player by an ammo item.
+#define AMMO_URANIUMBOX_GIVE	20
+#define AMMO_GLOCKCLIP_GIVE		GLOCK_MAX_CLIP
+#define AMMO_357BOX_GIVE		PYTHON_MAX_CLIP
+#define AMMO_MP5CLIP_GIVE		MP5_MAX_CLIP
+#define AMMO_CHAINBOX_GIVE		200
+#define AMMO_M203BOX_GIVE		2
+#define AMMO_BUCKSHOTBOX_GIVE	12
+#define AMMO_CROSSBOWCLIP_GIVE	CROSSBOW_MAX_CLIP
+#define AMMO_RPGCLIP_GIVE		RPG_MAX_CLIP
+#define AMMO_URANIUMBOX_GIVE	20
+#define AMMO_GAS_GIVE	25
+#define AMMO_SNARKBOX_GIVE		5
+#define AMMO_AP9_GIVE			AP9_MAX_CLIP
+#define AMMO_TAURUS_GIVE		TAURUS_MAX_CLIP
+#define AMMO_SNIPER_GIVE		SNIPER_MAX_CLIP
+#define AMMO_CHAINGUN_GIVE		CHAINGUN_MAX_CLIP
+
+// bullet types
+typedef	enum
+{
+	BULLET_NONE = 0,
+	BULLET_PLAYER_9MM, // glock
+	BULLET_PLAYER_MP5, // mp5
+	BULLET_PLAYER_357, // python
+	BULLET_PLAYER_BUCKSHOT, // shotgun
+	BULLET_PLAYER_MELEE, // melee swipe
+	BULLET_MONSTER_9MM,
+	BULLET_MONSTER_MP5,
+	BULLET_MONSTER_12MM
+} Bullet;
+
+#define ITEM_FLAG_SELECTONEMPTY		1
+#define ITEM_FLAG_NOAUTORELOAD		2
+#define ITEM_FLAG_NOAUTOSWITCHEMPTY	4
+#define ITEM_FLAG_LIMITINWORLD		8
+#define ITEM_FLAG_EXHAUSTIBLE		16 // A player can totally exhaust their ammo supply and lose this weapon
+#define ITEM_FLAG_NOAUTOSWITCHTO	32
+
+#define WEAPON_IS_ONTARGET 0x40
+
+typedef struct
+{
+	int		iSlot;
+	int		iPosition;
+	const char	*pszAmmo1;	// ammo 1 type
+	int		iMaxAmmo1;		// max ammo 1
+	const char	*pszAmmo2;	// ammo 2 type
+	int		iMaxAmmo2;		// max ammo 2
+	const char	*pszName;
+	int		iMaxClip;
+	int		iId;
+	int		iFlags;
+	int		iWeight;// this value used to determine this weapon's importance in autoselection.
+} ItemInfo;
+
+typedef struct
+{
+	const char *pszName;
+	int iId;
+} AmmoInfo;
+
+// Items that the player has in their inventory that they can use
+class CBasePlayerItem : public CBaseAnimating
+{
+public:
+	virtual void SetObjectCollisionBox( void );
+
+	virtual int		Save( CSave &save );
+	virtual int		Restore( CRestore &restore );
+
+	static	TYPEDESCRIPTION m_SaveData[];
+
+	virtual int AddToPlayer( CBasePlayer *pPlayer );	// return TRUE if the item you want the item added to the player inventory
+	virtual int AddDuplicate( CBasePlayerItem *pItem ) { return FALSE; }	// return TRUE if you want your duplicate removed from world
+	void EXPORT DestroyItem( void );
+	void EXPORT DefaultTouch( CBaseEntity *pOther );	// default weapon touch
+	void EXPORT FallThink ( void );// when an item is first spawned, this think is run to determine when the object has hit the ground.
+	void EXPORT Materialize( void );// make a weapon visible and tangible
+	void EXPORT AttemptToMaterialize( void );  // the weapon desires to become visible and tangible, if the game rules allow for it
+	CBaseEntity* Respawn ( void );// copy a weapon
+	void FallInit( void );
+	void CheckRespawn( void );
+	virtual int GetItemInfo(ItemInfo *p) { return 0; };	// returns 0 if struct not filled out
+	virtual BOOL CanDeploy( void ) { return TRUE; };
+	virtual BOOL Deploy( )								// returns is deploy was successful
+		 { return TRUE; };
+
+	virtual BOOL CanHolster( void ) { return TRUE; };// can this weapon be put away right now?
+	virtual void Holster( int skiplocal = 0 );
+	virtual void UpdateItemInfo( void ) { return; };
+
+	virtual void ItemPreFrame( void )	{ return; }		// called each frame by the player PreThink
+	virtual void ItemPostFrame( void ) { return; }		// called each frame by the player PostThink
+
+	virtual void Drop( void );
+	virtual void Kill( void );
+	virtual void AttachToPlayer ( CBasePlayer *pPlayer );
+
+	virtual int PrimaryAmmoIndex() { return -1; };
+	virtual int SecondaryAmmoIndex() { return -1; };
+
+	virtual int UpdateClientData( CBasePlayer *pPlayer ) { return 0; }
+	virtual int InteractionKind( CBasePlayer *pPlayer )
+	{
+		return m_pPlayer || ( pev->effects & EF_NODRAW ) ? INTERACTION_NONE : INTERACTION_WEAPON;
+	}
+	virtual void InteractionUse( CBasePlayer *pPlayer ) { DefaultTouch( (CBaseEntity *)pPlayer ); }
+
+	virtual CBasePlayerItem *GetWeaponPtr( void ) { return NULL; };
+	virtual BOOL IsReloading( void ) const { return FALSE; }
+
+	static ItemInfo ItemInfoArray[ MAX_WEAPONS ];
+	static AmmoInfo AmmoInfoArray[ MAX_AMMO_SLOTS ];
+
+	CBasePlayer	*m_pPlayer;
+	CBasePlayerItem *m_pNext;
+	int		m_iId;												// WEAPON_???
+
+	virtual int iItemSlot( void ) { return 0; }			// return 0 to MAX_ITEMS_SLOTS, used in hud
+
+	int			iItemPosition( void ) { return ItemInfoArray[ m_iId ].iPosition; }
+	const char	*pszAmmo1( void )	{ return ItemInfoArray[ m_iId ].pszAmmo1; }
+	int			iMaxAmmo1( void )	{ return ItemInfoArray[ m_iId ].iMaxAmmo1; }
+	const char	*pszAmmo2( void )	{ return ItemInfoArray[ m_iId ].pszAmmo2; }
+	int			iMaxAmmo2( void )	{ return ItemInfoArray[ m_iId ].iMaxAmmo2; }
+	const char	*pszName( void )	{ return ItemInfoArray[ m_iId ].pszName; }
+	int			iMaxClip( void )	{ return ItemInfoArray[ m_iId ].iMaxClip; }
+	int			iWeight( void )		{ return ItemInfoArray[ m_iId ].iWeight; }
+	int			iFlags( void )		{ return ItemInfoArray[ m_iId ].iFlags; }
+
+	// int		m_iIdPrimary;										// Unique Id for primary ammo
+	// int		m_iIdSecondary;										// Unique Id for secondary ammo
+};
+
+// inventory items that 
+class CBasePlayerWeapon : public CBasePlayerItem
+{
+public:
+	virtual int		Save( CSave &save );
+	virtual int		Restore( CRestore &restore );
+
+	static	TYPEDESCRIPTION m_SaveData[];
+
+	// generic weapon versions of CBasePlayerItem calls
+	virtual int AddToPlayer( CBasePlayer *pPlayer );
+	virtual int AddDuplicate( CBasePlayerItem *pItem );
+
+	virtual int ExtractAmmo( CBasePlayerWeapon *pWeapon ); //{ return TRUE; };			// Return TRUE if you can add ammo to yourself when picked up
+	virtual int ExtractClipAmmo( CBasePlayerWeapon *pWeapon );// { return TRUE; };			// Return TRUE if you can add ammo to yourself when picked up
+
+	virtual int AddWeapon( void ) { ExtractAmmo( this ); return TRUE; };	// Return TRUE if you want to add yourself to the player
+
+	// generic "shared" ammo handlers
+	BOOL AddPrimaryAmmo( int iCount, char *szName, int iMaxClip, int iMaxCarry );
+	BOOL AddSecondaryAmmo( int iCount, char *szName, int iMaxCarry );
+
+	virtual void UpdateItemInfo( void ) {};	// updates HUD state
+
+	int m_iPlayEmptySound;
+	int m_fFireOnEmpty;		// True when the gun is empty and the player is still holding down the
+							// attack key(s)
+	virtual BOOL PlayEmptySound( void );
+	virtual void ResetEmptySound( void );
+
+	virtual void SendWeaponAnim( int iAnim, int skiplocal = 1, int body = 0 );  // skiplocal is 1 if client is predicting weapon animations
+
+	virtual BOOL CanDeploy( void );
+	virtual BOOL IsUseable( void );
+	BOOL DefaultDeploy( const char *szViewModel, const char *szWeaponModel, int iAnim, const char *szAnimExt, int skiplocal = 0, int body = 0 );
+	int DefaultReload( int iClipSize, int iAnim, float fDelay, int body = 0 );
+
+	virtual void ItemPostFrame( void );	// called each frame by the player PostThink
+	// called by CBasePlayerWeapons ItemPostFrame()
+	virtual void PrimaryAttack( void ) { return; }				// do "+ATTACK"
+	virtual void SecondaryAttack( void ) { return; }			// do "+ATTACK2"
+	virtual void Reload( void ) { return; }						// do "+RELOAD"
+	virtual void WeaponIdle( void ) { return; }					// called when no buttons pressed
+	virtual int UpdateClientData( CBasePlayer *pPlayer );		// sends hud info to client dll, if things have changed
+	virtual void RetireWeapon( void );
+	virtual BOOL ShouldWeaponIdle( void ) {return FALSE; };
+	virtual void Holster( int skiplocal = 0 );
+	virtual BOOL UseDecrement( void ) { return FALSE; };
+
+	void UpdateSpreadRecovery( void );
+	void ResetSpread( float flBaseSpread = -1.0f );
+	void ApplyShotSpreadKick( float flSpreadAdd = -1.0f );
+	float GetCurrentSpread( void );
+	const WeaponSpreadTuning& GetSpreadTuning( void ) const;
+	BOOL UsesDynamicCrosshair( void ) const;
+	BOOL IsSpreadAiming( void ) const;
+	BOOL IsSpreadSprinting( void ) const;
+	Vector GetRecoilAdjustedAimVector( const Vector& vecAiming );
+	void ApplyShotRecoilKick( float flEventScale = 1.0f );
+
+	int	PrimaryAmmoIndex(); 
+	int	SecondaryAmmoIndex(); 
+
+	void PrintState( void );
+
+	virtual CBasePlayerItem *GetWeaponPtr( void ) { return (CBasePlayerItem *)this; };
+	BOOL IsReloading( void ) const { return m_fInReload || m_fInSpecialReload; }
+	//float GetNextAttackDelay( float delay );
+
+	float m_flPumpTime;
+	int		m_fInSpecialReload;									// Are we in the middle of a reload for the shotguns
+	float	m_flNextPrimaryAttack;								// soonest time ItemPostFrame will call PrimaryAttack
+	float	m_flNextSecondaryAttack;							// soonest time ItemPostFrame will call SecondaryAttack
+	float	m_flTimeWeaponIdle;									// soonest time ItemPostFrame will call WeaponIdle
+	int		m_iPrimaryAmmoType;									// "primary" ammo index into players m_rgAmmo[]
+	int		m_iSecondaryAmmoType;								// "secondary" ammo index into players m_rgAmmo[]
+	int		m_iClip;											// number of shots left in the primary weapon clip, -1 it not used
+	int		m_iClientClip;										// the last version of m_iClip sent to hud dll
+	int		m_iClientWeaponState;								// the last version of the weapon state sent to hud dll (is current weapon, is on target)
+	int		m_fInReload;										// Are we in the middle of a reload;
+
+	int		m_iDefaultAmmo;// how much ammo you get when you pick up this weapon as placed by a level designer.
+
+	// hle time creep vars
+	//float	m_flPrevPrimaryAttack;
+	//float	m_flLastFireTime;
+};
+
+class CBasePlayerAmmo : public CBaseEntity
+{
+public:
+	virtual void Spawn( void );
+	void EXPORT DefaultTouch( CBaseEntity *pOther ); // default weapon touch
+	virtual BOOL AddAmmo( CBaseEntity *pOther ) { return TRUE; };
+	virtual int InteractionKind( CBasePlayer *pPlayer )
+	{
+		return ( pev->effects & EF_NODRAW ) ? INTERACTION_NONE : INTERACTION_AMMO;
+	}
+	virtual void InteractionUse( CBasePlayer *pPlayer ) { DefaultTouch( (CBaseEntity *)pPlayer ); }
+
+	CBaseEntity* Respawn( void );
+	void EXPORT Materialize( void );
+};
+
+extern DLL_GLOBAL	short	g_sModelIndexLaser;// holds the index for the laser beam
+extern DLL_GLOBAL	const char *g_pModelNameLaser;
+
+extern DLL_GLOBAL	short	g_sModelIndexLaserDot;// holds the index for the laser beam dot
+extern DLL_GLOBAL	short	g_sModelIndexFireball;// holds the index for the fireball
+extern DLL_GLOBAL	short	g_sModelIndexSmoke;// holds the index for the smoke cloud
+extern DLL_GLOBAL	short	g_sModelIndexWExplosion;// holds the index for the underwater explosion
+extern DLL_GLOBAL	short	g_sModelIndexBubbles;// holds the index for the bubbles model
+extern DLL_GLOBAL	short	g_sModelIndexBloodDrop;// holds the sprite index for blood drops
+extern DLL_GLOBAL	short	g_sModelIndexBloodSpray;// holds the sprite index for blood spray (bigger)
+
+extern void ClearMultiDamage(void);
+extern void ApplyMultiDamage(entvars_t* pevInflictor, entvars_t* pevAttacker );
+extern void AddMultiDamage( entvars_t *pevInflictor, CBaseEntity *pEntity, float flDamage, int bitsDamageType);
+
+extern void DecalGunshot( TraceResult *pTrace, int iBulletType );
+extern void DecalTeslaShot( TraceResult *pTrace );
+extern void SpawnBlood(Vector vecSpot, int bloodColor, float flDamage);
+extern int DamageDecal( CBaseEntity *pEntity, int bitsDamageType );
+extern void RadiusDamage( Vector vecSrc, entvars_t *pevInflictor, entvars_t *pevAttacker, float flDamage, float flRadius, int iClassIgnore, int bitsDamageType );
+
+typedef struct 
+{
+	CBaseEntity		*pEntity;
+	float			amount;
+	int				type;
+} MULTIDAMAGE;
+
+extern MULTIDAMAGE gMultiDamage;
+
+#define LOUD_GUN_VOLUME			1000
+#define NORMAL_GUN_VOLUME		600
+#define QUIET_GUN_VOLUME		200
+
+#define	BRIGHT_GUN_FLASH		512
+#define NORMAL_GUN_FLASH		256
+#define	DIM_GUN_FLASH			128
+
+#define BIG_EXPLOSION_VOLUME	2048
+#define NORMAL_EXPLOSION_VOLUME	1024
+#define SMALL_EXPLOSION_VOLUME	512
+
+#define	WEAPON_ACTIVITY_VOLUME	64
+
+#define VECTOR_CONE_1DEGREES	Vector( 0.00873, 0.00873, 0.00873 )
+#define VECTOR_CONE_2DEGREES	Vector( 0.01745, 0.01745, 0.01745 )
+#define VECTOR_CONE_3DEGREES	Vector( 0.02618, 0.02618, 0.02618 )
+#define VECTOR_CONE_4DEGREES	Vector( 0.03490, 0.03490, 0.03490 )
+#define VECTOR_CONE_5DEGREES	Vector( 0.04362, 0.04362, 0.04362 )
+#define VECTOR_CONE_6DEGREES	Vector( 0.05234, 0.05234, 0.05234 )
+#define VECTOR_CONE_7DEGREES	Vector( 0.06105, 0.06105, 0.06105 )
+#define VECTOR_CONE_8DEGREES	Vector( 0.06976, 0.06976, 0.06976 )
+#define VECTOR_CONE_9DEGREES	Vector( 0.07846, 0.07846, 0.07846 )
+#define VECTOR_CONE_10DEGREES	Vector( 0.08716, 0.08716, 0.08716 )
+#define VECTOR_CONE_15DEGREES	Vector( 0.13053, 0.13053, 0.13053 )
+#define VECTOR_CONE_20DEGREES	Vector( 0.17365, 0.17365, 0.17365 )
+
+//=========================================================
+// CWeaponBox - a single entity that can store weapons
+// and ammo. 
+//=========================================================
+class CWeaponBox : public CBaseEntity
+{
+	void Precache( void );
+	void Spawn( void );
+	void Touch( CBaseEntity *pOther );
+	void KeyValue( KeyValueData *pkvd );
+	BOOL IsEmpty( void );
+	int  GiveAmmo( int iCount, const char *szName, int iMax, int *pIndex = NULL );
+	void SetObjectCollisionBox( void );
+
+public:
+	virtual int InteractionKind( CBasePlayer *pPlayer ) { return INTERACTION_ITEM; }
+	virtual void InteractionUse( CBasePlayer *pPlayer ) { Touch( (CBaseEntity *)pPlayer ); }
+	void EXPORT Kill ( void );
+	int		Save( CSave &save );
+	int		Restore( CRestore &restore );
+	static	TYPEDESCRIPTION m_SaveData[];
+
+	BOOL HasWeapon( CBasePlayerItem *pCheckItem );
+	BOOL PackWeapon( CBasePlayerItem *pWeapon );
+	BOOL PackAmmo( int iszName, int iCount );
+
+	CBasePlayerItem	*m_rgpPlayerItems[MAX_ITEM_TYPES];// one slot for each 
+
+	string_t m_rgiszAmmo[MAX_AMMO_SLOTS];// ammo names
+	int	m_rgAmmo[MAX_AMMO_SLOTS];// ammo quantities
+
+	int m_cAmmoTypes;// how many ammo types packed into this box (if packed by a level designer)
+};
+
+#if CLIENT_DLL
+bool bIsMultiplayer ( void );
+void LoadVModel ( const char *szViewModel, CBasePlayer *m_pPlayer );
+#endif
+
+class CGlock : public CBasePlayerWeapon
+{
+public:
+	void Spawn( void );
+	void Precache( void );
+	int iItemSlot( void ) { return 2; }
+	int GetItemInfo( ItemInfo *p );
+	int AddToPlayer( CBasePlayer *pPlayer );
+
+	void PrimaryAttack( void );
+	void SecondaryAttack( void );
+	void GlockFire( float flSpread, float flCycleTime, BOOL fUseAutoAim );
+	BOOL Deploy( void );
+	void Reload( void );
+	void ItemPostFrame( void );
+	void WeaponIdle( void );
+
+	virtual BOOL UseDecrement( void )
+	{ 
+#if CLIENT_WEAPONS
+		return TRUE;
+#else
+		return FALSE;
+#endif
+	}
+
+	void Holster( int skiplocal = 0 );
+
+private:
+	BOOL m_fInADS;
+	BOOL m_fADSMoveSlowApplied;
+	float m_flADSOldMaxSpeed;
+	int m_iShell;
+
+	unsigned short m_usFireGlock1;
+	unsigned short m_usFireGlock2;
+};
+
+class CUmbrella : public CBasePlayerWeapon
+{
+public:
+	void Spawn( void );
+	void Precache( void );
+	int iItemSlot( void ) { return 1; }
+	void EXPORT Smack( void );
+	int GetItemInfo( ItemInfo *p );
+	int AddToPlayer( CBasePlayer *pPlayer );
+
+	void PrimaryAttack( void );
+	void SecondaryAttack( void );
+	void ItemPreFrame( void );
+	void ItemPostFrame( void );
+	void EXPORT LightWindupComplete( void );
+	void EXPORT LightSwingImpact( void );
+	void EXPORT LightRecoveryComplete( void );
+	void EXPORT LightComboDelayComplete( void );
+	void EXPORT LightDrawComplete( void );
+	void StartLightHit( int iHit );
+	void StartLightComboDelay( int iHit );
+	void StartLightDraw( void );
+	void EXPORT StrongStartComplete( void );
+	void EXPORT StrongSwingImpact( void );
+	void ReleaseStrongAttack( void );
+	void FinishStrongAttack( float flRecoveryTime );
+	void ApplyStrongChargeModifiers( void );
+	void ClearStrongChargeModifiers( void );
+	void StrongDashForward( void );
+	void ApplyStrongDash( void );
+	int Swing( BOOL fStrong = FALSE, BOOL fDelaySmack = TRUE );
+	BOOL Deploy( void );
+	void Holster( int skiplocal = 0 );
+#if MELEE_IDLE_ANIM
+	void WeaponIdle();
+#endif
+#if !CLIENT_DLL
+	int Save( CSave &save );
+	int Restore( CRestore &restore );
+	static TYPEDESCRIPTION m_SaveData[];
+#endif
+	BOOL m_fPlayFirstDraw;
+	BOOL m_fCanFidget;
+	int m_iStrongState;
+	BOOL m_fStrongQueuedRelease;
+	int m_iLightState;
+	BOOL m_fStrongMoveSlowApplied;
+	float m_flStrongOldMaxSpeed;
+	BOOL m_fStrongFOVApplied;
+	float m_flStrongDashEndTime;
+	Vector m_vecStrongDashDir;
+	TraceResult m_trHit;
+
+	virtual BOOL UseDecrement( void )
+	{ 
+#if CLIENT_WEAPONS
+		return TRUE;
+#else
+		return FALSE;
+#endif
+	}
+};
+
+class CPython : public CBasePlayerWeapon
+{
+public:
+	void Spawn( void );
+	void Precache( void );
+	int iItemSlot( void ) { return 2; }
+	int GetItemInfo(ItemInfo *p);
+	int AddToPlayer( CBasePlayer *pPlayer );
+	void PrimaryAttack( void );
+	void SecondaryAttack( void );
+	BOOL Deploy( void );
+	void Holster( int skiplocal = 0 );
+	void Reload( void );
+	void ItemPostFrame( void );
+	void WeaponIdle( void );
+#if !CLIENT_DLL
+	int Save( CSave &save );
+	int Restore( CRestore &restore );
+	static TYPEDESCRIPTION m_SaveData[];
+#endif
+	float m_flSoundDelay;
+
+	virtual BOOL UseDecrement( void )
+	{
+#if CLIENT_WEAPONS
+		return TRUE;
+#else
+		return FALSE;
+#endif
+	}
+
+private:
+	BOOL m_fInADS;
+	BOOL m_fADSMoveSlowApplied;
+	float m_flADSOldMaxSpeed;
+	unsigned short m_usFirePython;
+};
+
+class CMP5 : public CBasePlayerWeapon
+{
+public:
+	void Spawn( void );
+	void Precache( void );
+	int iItemSlot( void ) { return 3; }
+	int GetItemInfo(ItemInfo *p);
+	int AddToPlayer( CBasePlayer *pPlayer );
+
+	void PrimaryAttack( void );
+	void SecondaryAttack( void );
+	int SecondaryAmmoIndex( void );
+	BOOL Deploy( void );
+	void Holster( int skiplocal = 0 );
+	void Reload( void );
+	void ItemPostFrame( void );
+	void WeaponIdle( void );
+	float m_flNextAnimTime;
+	int m_iShell;
+
+	virtual BOOL UseDecrement( void )
+	{ 
+#if CLIENT_WEAPONS
+		return TRUE;
+#else
+		return FALSE;
+#endif
+	}
+
+private:
+	BOOL m_fInADS;
+	BOOL m_fADSMoveSlowApplied;
+	float m_flADSOldMaxSpeed;
+	unsigned short m_usMP5;
+	unsigned short m_usMP52;
+};
+
+class CCrossbow : public CBasePlayerWeapon
+{
+public:
+	void Spawn( void );
+	void Precache( void );
+	int iItemSlot( ) { return 3; }
+	int GetItemInfo(ItemInfo *p);
+
+	void FireBolt( void );
+	void FireSniperBolt( void );
+	void PrimaryAttack( void );
+	void SecondaryAttack( void );
+	int AddToPlayer( CBasePlayer *pPlayer );
+	BOOL Deploy( );
+	void Holster( int skiplocal = 0 );
+	void Reload( void );
+	void ItemPostFrame( void );
+	void WeaponIdle( void );
+
+	int m_fInZoom; // don't save this
+
+	virtual BOOL UseDecrement( void )
+	{ 
+#if CLIENT_WEAPONS
+		return TRUE;
+#else
+		return FALSE;
+#endif
+	}
+private:
+	BOOL m_fInADS;
+	BOOL m_fADSMoveSlowApplied;
+	float m_flADSOldMaxSpeed;
+};
+
+class CShotgun : public CBasePlayerWeapon
+{
+public:
+#if !CLIENT_DLL
+	int		Save( CSave &save );
+	int		Restore( CRestore &restore );
+	static	TYPEDESCRIPTION m_SaveData[];
+#endif
+	void Spawn( void );
+	void Precache( void );
+	int iItemSlot( ) { return 3; }
+	int GetItemInfo(ItemInfo *p);
+	int AddToPlayer( CBasePlayer *pPlayer );
+
+	void PrimaryAttack( void );
+	void SecondaryAttack( void );
+	BOOL Deploy( );
+	void Holster( int skiplocal = 0 );
+	void Reload( void );
+	void WeaponIdle( void );
+	void ItemPostFrame( void );
+	int m_fInReload;
+	float m_flNextReload;
+	int m_iShell;
+
+	virtual BOOL UseDecrement( void )
+	{
+#if CLIENT_WEAPONS
+		return TRUE;
+#else
+		return FALSE;
+#endif
+	}
+
+private:
+	BOOL m_fInADS;
+	BOOL m_fADSMoveSlowApplied;
+	BOOL m_fReloadExitRequested;
+	float m_flADSOldMaxSpeed;
+	
+	unsigned short m_usDoubleFire;
+	unsigned short m_usSingleFire;
+};
+
+class CLaserSpot : public CBaseEntity
+{
+	void Spawn( void );
+	void Precache( void );
+
+	int	ObjectCaps( void ) { return FCAP_DONT_SAVE; }
+
+public:
+	void Suspend( float flSuspendTime );
+	void EXPORT Revive( void );
+
+	static CLaserSpot *CreateSpot( void );
+};
+
+class CRpg : public CBasePlayerWeapon
+{
+public:
+#if !CLIENT_DLL
+	int		Save( CSave &save );
+	int		Restore( CRestore &restore );
+	static	TYPEDESCRIPTION m_SaveData[];
+#endif
+	void Spawn( void );
+	void Precache( void );
+	void Reload( void );
+	int iItemSlot( void ) { return 4; }
+	int GetItemInfo(ItemInfo *p);
+	int AddToPlayer( CBasePlayer *pPlayer );
+
+	BOOL Deploy( void );
+	BOOL CanHolster( void );
+	void Holster( int skiplocal = 0 );
+
+	void PrimaryAttack( void );
+	void SecondaryAttack( void );
+	void WeaponIdle( void );
+
+	void UpdateSpot( void );
+	BOOL ShouldWeaponIdle( void ) { return TRUE; };
+
+	CLaserSpot *m_pSpot;
+	int m_fSpotActive;
+	int m_cActiveRockets;// how many missiles in flight from this launcher right now?
+
+	virtual BOOL UseDecrement( void )
+	{ 
+#if CLIENT_WEAPONS
+		return TRUE;
+#else
+		return FALSE;
+#endif
+	}
+};
+
+class CRpgRocket : public CGrenade
+{
+public:
+	int		Save( CSave &save );
+	int		Restore( CRestore &restore );
+	static	TYPEDESCRIPTION m_SaveData[];
+	void Spawn( void );
+	void Precache( void );
+	void EXPORT FollowThink( void );
+	void EXPORT IgniteThink( void );
+	void EXPORT RocketTouch( CBaseEntity *pOther );
+	static CRpgRocket *CreateRpgRocket( Vector vecOrigin, Vector vecAngles, CBaseEntity *pOwner, CRpg *pLauncher );
+	void Explode( TraceResult *pTrace, int bitsDamageType );
+	inline CRpg *GetLauncher( void );
+
+	int m_iTrail;
+	float m_flIgniteTime;
+	EHANDLE m_hLauncher; // handle back to the launcher that fired me. 
+};
+
+class CGauss : public CBasePlayerWeapon
+{
+public:
+#if !CLIENT_DLL
+	int		Save( CSave &save );
+	int		Restore( CRestore &restore );
+	static	TYPEDESCRIPTION m_SaveData[];
+#endif
+	void Spawn( void );
+	void Precache( void );
+	int iItemSlot( void ) { return 4; }
+	int GetItemInfo(ItemInfo *p);
+	int AddToPlayer( CBasePlayer *pPlayer );
+
+	BOOL Deploy( void );
+	void Holster( int skiplocal = 0  );
+
+	void PrimaryAttack( void );
+	void SecondaryAttack( void );
+	void WeaponIdle( void );
+
+	void StartFire( void );
+	void Fire( Vector vecOrigSrc, Vector vecDirShooting, float flDamage );
+	float GetFullChargeTime( void );
+
+	virtual BOOL UseDecrement( void )
+	{ 
+#if CLIENT_WEAPONS
+		return TRUE;
+#else
+		return FALSE;
+#endif
+	}
+
+private:
+	int m_fInAttack;
+	int m_iBalls;
+	int m_iGlow;
+	int m_iBeam;
+	int m_iSoundState; // don't save this
+
+	// was this weapon just fired primary or secondary?
+	// we need to know so we can pick the right set of effects.
+	BOOL m_fPrimaryFire;
+	unsigned short m_usGaussFire;
+	unsigned short m_usGaussSpin;
+};
+
+class CChainsaw : public CBasePlayerWeapon
+{
+public:
+	void BeginMassacre( void );
+	void UpdateMassacre( void );
+	void EndMassacre( void );
+	BOOL IsMassacreRunning( void ) const;
+	BOOL IsMassacreActive( void ) const;
+	float MassacreRemaining( void ) const;
+	BOOL IsExecutionRunning( void ) const;
+	void UpdateExecution( void );
+	void EndExecution( BOOL fSendEndAnim = FALSE );
+	CBaseEntity *FindExecutionTarget( void );
+	float m_flMassacreStart;
+	float m_flMassacreEnd;
+	BOOL m_fMassacreActivated;
+	BOOL m_fMassacreRevved;
+	void Spawn( void );
+	void Precache( void );
+	int iItemSlot( void ) { return 1; }
+	int GetItemInfo( ItemInfo *p );
+	int AddToPlayer( CBasePlayer *pPlayer );
+	void AttachToPlayer( CBasePlayer *pPlayer );
+
+	BOOL Deploy( void );
+	void EXPORT DeploySoundThink( void );
+	BOOL CanHolster( void );
+	void Holster( int skiplocal = 0 );
+
+	void EndAttack( BOOL fSendAnim = TRUE );
+	void ItemPostFrame( void );
+	void PrimaryAttack( void );
+	void SecondaryAttack( void );
+	void EXPORT SecondaryAttackTick( void );
+	void WeaponIdle( void );
+
+	BOOL HasAmmo( void );
+
+	BOOL UseAmmo( int count );
+	BOOL FindChainsawDecalTrace( TraceResult &tr, Vector &vecSrc, Vector &vecEnd );
+	BOOL EntityIntersectsChainsawHitbox( CBaseEntity *pEntity, const Vector &vecSrc, const Vector &vecForward, const Vector &vecRight, const Vector &vecUp );
+	BOOL IsEntityVisibleToChainsawHitbox( CBaseEntity *pEntity, const Vector &vecSrc );
+	BOOL ChainsawAttack( float flDamageScale, BOOL fPlayHitSounds );
+#if !CLIENT_DLL
+	int Save( CSave &save );
+	int Restore( CRestore &restore );
+	static TYPEDESCRIPTION m_SaveData[];
+#endif
+	int m_fInAttack;
+	float m_flNextPrimaryHit;
+	float m_flNextPrimaryLoop;
+	float m_flDeploySoundTime;
+	float m_flNextIdleSound;
+	int m_iSecondarySwing;
+	BOOL m_fSecondaryTickPending;
+	BOOL m_fDeploySoundPending;
+	BOOL m_fInSprint;
+	BOOL m_fUnderwater;
+	// Transient cutting & execution feedback state (not saved)
+	float m_flNextCutSound;
+	float m_flNextCutMist;
+	int m_iLastCutHitType; // 0 = air, 1 = flesh/bone, 2 = world/metal
+	int m_iPrimaryTickCount;
+	EHANDLE m_hExecTarget;
+	float m_flExecStart;
+	float m_flExecNextTick;
+	int m_iExecPhase;
+	float m_flWhiffEnd;
+	Vector m_vecExecGoal;
+
+	virtual BOOL UseDecrement( void )
+	{
+#if CLIENT_WEAPONS
+		return TRUE;
+#else
+		return FALSE;
+#endif
+	}
+};
+/*
+class CHgun : public CBasePlayerWeapon
+{
+public:
+#if !CLIENT_DLL
+	int		Save( CSave &save );
+	int		Restore( CRestore &restore );
+	static	TYPEDESCRIPTION m_SaveData[];
+#endif
+	void Spawn( void );
+	void Precache( void );
+	int iItemSlot( void ) { return 4; }
+	int GetItemInfo(ItemInfo *p);
+	int AddToPlayer( CBasePlayer *pPlayer );
+
+	void PrimaryAttack( void );
+	void SecondaryAttack( void );
+	BOOL Deploy( void );
+	BOOL IsUseable( void );
+	void Holster( int skiplocal = 0 );
+	void Reload( void );
+	void WeaponIdle( void );
+	float m_flNextAnimTime;
+
+	float m_flRechargeTime;
+
+	int m_iFirePhase;
+
+	virtual BOOL UseDecrement( void )
+	{ 
+#if CLIENT_WEAPONS
+		return TRUE;
+#else
+		return FALSE;
+#endif
+	}
+private:
+	unsigned short m_usHornetFire;
+};
+*/
+class CHandGrenade : public CBasePlayerWeapon
+{
+public:
+	void Spawn( void );
+	void Precache( void );
+	int iItemSlot( void ) { return 5; }
+	int GetItemInfo(ItemInfo *p);
+
+	void PrimaryAttack( void );
+	BOOL Deploy( void );
+	BOOL CanHolster( void );
+	void Holster( int skiplocal = 0 );
+	void WeaponIdle( void );
+	static CGrenade *ShootTimed( entvars_t *pevOwner, Vector vecStart, Vector vecVelocity, float time );
+
+	virtual BOOL UseDecrement( void )
+	{ 
+#if CLIENT_WEAPONS
+		return TRUE;
+#else
+		return FALSE;
+#endif
+	}
+private:
+	float m_flStartThrow;
+	float m_flReleaseThrow;
+};
+
+class CSatchel : public CBasePlayerWeapon
+{
+public:
+#if !CLIENT_DLL
+	int		Save( CSave &save );
+	int		Restore( CRestore &restore );
+	static	TYPEDESCRIPTION m_SaveData[];
+#endif
+	void Spawn( void );
+	void Precache( void );
+	int iItemSlot( void ) { return 5; }
+	int GetItemInfo(ItemInfo *p);
+	int AddToPlayer( CBasePlayer *pPlayer );
+	void PrimaryAttack( void );
+	void SecondaryAttack( void );
+	int AddDuplicate( CBasePlayerItem *pOriginal );
+	BOOL CanDeploy( void );
+	BOOL Deploy( void );
+	BOOL IsUseable( void );
+
+	void Holster( int skiplocal = 0 );
+	void WeaponIdle( void );
+	void Throw( void );
+
+	virtual BOOL UseDecrement( void )
+	{ 
+#if CLIENT_WEAPONS
+		return TRUE;
+#else
+		return FALSE;
+#endif
+	}
+private:
+	int m_chargeReady;
+};
+
+class CTripmine : public CBasePlayerWeapon
+{
+public:
+	void Spawn( void );
+	void Precache( void );
+	int iItemSlot( void ) { return 5; }
+	int GetItemInfo(ItemInfo *p);
+	void SetObjectCollisionBox( void )
+	{
+		//!!!BUGBUG - fix the model!
+		pev->absmin = pev->origin + Vector(-16, -16, -5);
+		pev->absmax = pev->origin + Vector(16, 16, 28); 
+	}
+
+	void PrimaryAttack( void );
+	BOOL Deploy( void );
+	void Holster( int skiplocal = 0 );
+	void WeaponIdle( void );
+
+	virtual BOOL UseDecrement( void )
+	{ 
+#if CLIENT_WEAPONS
+		return TRUE;
+#else
+		return FALSE;
+#endif
+	}
+};
+
+class CSqueak : public CBasePlayerWeapon
+{
+public:
+	void Spawn( void );
+	void Precache( void );
+	int iItemSlot( void ) { return 5; }
+	int GetItemInfo(ItemInfo *p);
+
+	void PrimaryAttack( void );
+	void SecondaryAttack( void );
+	BOOL Deploy( void );
+	void Holster( int skiplocal = 0 );
+	void WeaponIdle( void );
+	int m_fJustThrown;
+
+	virtual BOOL UseDecrement( void )
+	{
+#if CLIENT_WEAPONS
+		return TRUE;
+#else
+		return FALSE;
+#endif
+	}
+};
+
+class CWeaponEinarShovel : public CBasePlayerWeapon
+{
+public:
+#if !CLIENT_DLL
+	int Save( CSave &save );
+	int Restore( CRestore &restore );
+	static TYPEDESCRIPTION m_SaveData[];
+#endif
+	void Spawn();
+	void Precache();
+	int iItemSlot() { return 1; }
+	void EXPORT SwingImpact();
+	void EXPORT SecondaryAttackImpact();
+	void EXPORT Smack();
+	int GetItemInfo( ItemInfo *p );
+	int AddToPlayer( CBasePlayer *pPlayer );
+
+	void ItemPostFrame();
+	void PrimaryAttack();
+	void SecondaryAttack();
+	void AdvanceAttackState( BOOL fPrimaryDown );
+	void StartPrimarySwing();
+	void FinishAttackState();
+	void Swing();
+	BOOL FindShovelDecalTrace( TraceResult &tr, Vector &vecSrc, Vector &vecEnd, float flRange );
+	BOOL EntityIntersectsShovelHitbox( CBaseEntity *pEntity, const Vector &vecSrc, const Vector &vecForward, const Vector &vecRight, const Vector &vecUp, float flRange, float flHalfWidth, float flHalfHeight );
+	BOOL IsEntityVisibleToShovelHitbox( CBaseEntity *pEntity, const Vector &vecSrc );
+	BOOL ShovelAttack( BOOL fPrimary, float flDamageScale, float flTraceRange, float flHitboxRange, float flHitboxHalfWidth, float flHitboxHalfHeight );
+	BOOL LightSwing();
+	BOOL Deploy();
+	void Holster( int skiplocal = 0 );
+#if MELEE_IDLE_ANIM
+	void WeaponIdle();
+#endif
+	int m_fInAttack;
+	float m_flAttackStateTime;
+	TraceResult m_trHit;
+
+	virtual BOOL UseDecrement()
+	{
+#if CLIENT_WEAPONS
+		return TRUE;
+#else
+		return FALSE;
+#endif
+	}
+};
+
+class CWeaponEinarAP9 : public CBasePlayerWeapon
+{
+public:
+#if !CLIENT_DLL
+	int Save( CSave &save );
+	int Restore( CRestore &restore );
+	static TYPEDESCRIPTION m_SaveData[];
+#endif
+	void Spawn();
+	void Precache();
+	int iItemSlot() { return 2; }
+	int GetItemInfo( ItemInfo *p );
+	int AddToPlayer( CBasePlayer *pPlayer );
+
+	void PrimaryAttack();
+	void SecondaryAttack();
+	void AP9Fire( float flSpread, float flCycleTime, BOOL fUseAutoAim );
+	BOOL Deploy();
+	void Holster( int skiplocal = 0 );
+	void Reload();
+	void ItemPostFrame();
+	void WeaponIdle();
+	BOOL ShouldWeaponIdle() { return TRUE; }
+	int m_iShell;
+
+	virtual BOOL UseDecrement()
+	{
+#if CLIENT_WEAPONS
+		return TRUE;
+#else
+		return FALSE;
+#endif
+	}
+private:
+	BOOL m_fInADS;
+	BOOL m_fADSMoveSlowApplied;
+	float m_flADSOldMaxSpeed;
+	int		m_iBurstShots;
+	unsigned short m_usFireAP9;
+};
+
+class CWeaponEinarTaurus : public CBasePlayerWeapon
+{
+public:
+	void Spawn();
+	void Precache();
+	int iItemSlot() { return 2; }
+	int GetItemInfo( ItemInfo *p );
+	int AddToPlayer( CBasePlayer *pPlayer );
+
+	void PrimaryAttack();
+	void SecondaryAttack();
+	void TaurusFire( float flSpread, float flCycleTime, BOOL fUseAutoAim );
+	BOOL Deploy();
+	void Holster( int skiplocal = 0 );
+	void Reload();
+	void ItemPostFrame();
+	void WeaponIdle();
+
+	virtual BOOL UseDecrement()
+	{
+#if CLIENT_WEAPONS
+		return TRUE;
+#else
+		return FALSE;
+#endif
+	}
+private:
+	BOOL m_fInADS;
+	BOOL m_fADSMoveSlowApplied;
+	float m_flADSOldMaxSpeed;
+	int m_iShell;
+	unsigned short m_usFireTaurus;
+};
+
+class CWeaponEinarSniper : public CBasePlayerWeapon
+{
+public:
+#if !CLIENT_DLL
+	int Save( CSave &save );
+	int Restore( CRestore &restore );
+	static TYPEDESCRIPTION m_SaveData[];
+#endif
+	void Spawn();
+	void Precache();
+	int iItemSlot() { return 3; }
+	int AddToPlayer( CBasePlayer *pPlayer );
+	void PrimaryAttack();
+	void SecondaryAttack();
+	void Holster( int skiplocal = 0 );
+	int GetItemInfo( ItemInfo *p );
+	BOOL Deploy();
+	void Reload();
+	void ItemPostFrame();
+	void WeaponIdle();
+
+	virtual BOOL UseDecrement()
+	{
+#if CLIENT_WEAPONS
+		return TRUE;
+#else
+		return FALSE;
+#endif
+	}
+private:
+	BOOL m_fInADS;
+	BOOL m_fADSMoveSlowApplied;
+	float m_flADSOldMaxSpeed;
+	int m_fInZoom;
+	unsigned short m_usFireSniper;
+};
+
+class CWeaponEinarTFCSniper : public CBasePlayerWeapon
+{
+public:
+#if !CLIENT_DLL
+	int Save( CSave &save );
+	int Restore( CRestore &restore );
+	static TYPEDESCRIPTION m_SaveData[];
+#endif
+	void Spawn();
+	void Precache();
+	int iItemSlot() { return 3; }
+	int AddToPlayer( CBasePlayer *pPlayer );
+	void PrimaryAttack();
+	void SecondaryAttack();
+	void Holster( int skiplocal = 0 );
+	int GetItemInfo( ItemInfo *p );
+	BOOL Deploy();
+	void Reload();
+	void ItemPostFrame();
+	void WeaponIdle();
+
+	virtual BOOL UseDecrement()
+	{
+#if CLIENT_WEAPONS
+		return TRUE;
+#else
+		return FALSE;
+#endif
+	}
+private:
+	BOOL m_fInADS;
+	BOOL m_fADSMoveSlowApplied;
+	BOOL m_fReloadExitRequested;
+	float m_flADSOldMaxSpeed;
+	int m_fInZoom;
+	float m_flNextReload;
+	unsigned short m_usFireSniper;
+};
+
+class CWeaponEinarChaingun : public CBasePlayerWeapon
+{
+public:
+#if !CLIENT_DLL
+	int Save( CSave &save );
+	int Restore( CRestore &restore );
+	static TYPEDESCRIPTION m_SaveData[];
+#endif
+	void Spawn();
+	void Precache();
+	int iItemSlot() { return 4; }
+	int AddToPlayer( CBasePlayer *pPlayer );
+	int GetItemInfo(ItemInfo *p);
+
+	void PrimaryAttack();
+	void SecondaryAttack();
+	BOOL Deploy();
+	void Holster(int skiplocal = 0);
+	void Reload();
+	void WeaponIdle();
+
+	virtual BOOL UseDecrement()
+	{
+#if CLIENT_WEAPONS
+		return TRUE;
+#else
+		return FALSE;
+#endif
+	}
+
+	void SpinUp();
+	void SpinDown();
+	void Fire( float flSpread, float flCycleTime, BOOL fUseAutoAim );
+
+private:
+	int m_fInAttack;
+	int m_iShell;
+
+	unsigned short m_usFireChaingun1;
+	unsigned short m_usFireChaingun2;
+};
+
+class CWeaponSyringe : public CBasePlayerWeapon
+{
+public:
+#if !CLIENT_DLL
+	int Save( CSave &save );
+	int Restore( CRestore &restore );
+	static TYPEDESCRIPTION m_SaveData[];
+#endif
+	void Spawn();
+	void Precache();
+	int iItemSlot() { return 5; }
+	int AddToPlayer( CBasePlayer *pPlayer );
+	int AddDuplicate( CBasePlayerItem *pOriginal );
+	int GetItemInfo( ItemInfo *p );
+
+	void PrimaryAttack();
+	void SecondaryAttack();
+	void Use();
+	void InjectionOverlayThink();
+	void InjectionHealThink();
+	void InjectionDeployThink();
+	void Heal();
+	void Reload();
+	BOOL Deploy();
+	void Holster( int skiplocal = 0 );
+	void WeaponIdle();
+	BOOL PlayEmptySound();
+
+	virtual BOOL UseDecrement()
+	{
+#if CLIENT_WEAPONS
+		return TRUE;
+#else
+		return FALSE;
+#endif
+	}
+private:
+	int m_fInAttack;
+};
+#endif // WEAPONS_H

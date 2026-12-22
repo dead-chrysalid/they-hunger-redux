@@ -1,0 +1,109 @@
+/***
+*
+*	Copyright (c) 1996-2002, Valve LLC. All rights reserved.
+*	
+*	This product contains software technology licensed from Id 
+*	Software, Inc. ("Id Technology").  Id Technology (c) 1996 Id Software, Inc. 
+*	All Rights Reserved.
+*
+*   Use, distribution, and modification of this source code and/or resulting
+*   object code is restricted to non-commercial enhancements to products from
+*   Valve LLC.  All other use, distribution, or modification is prohibited
+*   without written permission from Valve LLC.
+*
+****/
+//
+// flashlight.cpp
+//
+// implementation of CHudFlashlight class
+//
+
+#include "hud.h"
+#include "cl_util.h"
+#include "parsemsg.h"
+
+#include <string.h>
+#include <stdio.h>
+
+DECLARE_MESSAGE( m_Flash, FlashBat )
+DECLARE_MESSAGE( m_Flash, Flashlight )
+
+#define BAT_NAME "sprites/%d_Flashlight.spr"
+
+int CHudFlashlight::Init( void )
+{
+	m_fFade = 0;
+	m_fOn = 0;
+
+	HOOK_MESSAGE( Flashlight );
+	HOOK_MESSAGE( FlashBat );
+
+	m_iFlags |= HUD_ACTIVE;
+
+	gHUD.AddHudElem( this );
+
+	return 1;
+}
+
+void CHudFlashlight::Reset( void )
+{
+	m_fFade = 0;
+	m_fOn = 0;
+	m_iBat = 100;
+	m_flBat = 1.0f;
+}
+
+int CHudFlashlight::VidInit( void )
+{
+	m_hSprite1 = m_hSprite2 = m_hBeam = 0;
+	m_prc1 = m_prc2 = m_prcBeam = NULL;
+	m_iWidth = 0;
+
+	return 1;
+}
+
+int CHudFlashlight::MsgFunc_FlashBat( const char *pszName,  int iSize, void *pbuf )
+{
+	BEGIN_READ( pbuf, iSize );
+	int x = READ_BYTE();
+	m_iBat = x;
+	m_flBat = ( (float)x ) / 100.0f;
+
+	return 1;
+}
+
+int CHudFlashlight::MsgFunc_Flashlight( const char *pszName,  int iSize, void *pbuf )
+{
+	BEGIN_READ( pbuf, iSize );
+	m_fOn = READ_BYTE();
+	int x = READ_BYTE();
+	m_iBat = x;
+	m_flBat = ( (float)x ) / 100.0f;
+
+	return 1;
+}
+
+int CHudFlashlight::Draw( float flTime )
+{
+	return 1; // no flashlight battery display in the inventory HUD
+	static bool show = ( gHUD.m_iHideHUDDisplay & ( HIDEHUD_FLASHLIGHT | HIDEHUD_ALL ) );
+	if( show != !( gHUD.m_iHideHUDDisplay & ( HIDEHUD_FLASHLIGHT | HIDEHUD_ALL ) ) )
+	{
+		show = !( gHUD.m_iHideHUDDisplay & ( HIDEHUD_FLASHLIGHT | HIDEHUD_ALL ) );
+		if( gMobileEngfuncs )
+		{
+			gMobileEngfuncs->pfnTouchHideButtons( "flashlight", !show );
+		}
+	}
+	if( !show )
+		return 1;
+
+	if( gEngfuncs.IsSpectateOnly() )
+		return 1;
+
+	if( !( gHUD.m_iWeaponBits & ( 1 << ( WEAPON_SUIT ) ) ) )
+		return 1;
+
+	// Flashlight state is now represented by the health device glass overlay.
+	return 1;
+}
