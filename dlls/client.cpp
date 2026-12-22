@@ -27,6 +27,7 @@
 #include "util.h"
 #include "cbase.h"
 #include "pickup_layout.h"
+#include "regress.h"
 #include "map_fixes.h"
 #include "saverestore.h"
 #include "player.h"
@@ -931,6 +932,7 @@ void ServerActivate( edict_t *pEdictList, int edictCount, int clientMax )
 	// the renderer's placed trees (rt/scenes/<map>/<map>.trees.json)
 	extern void TreeColliders_Rebuild( void );
 	TreeColliders_Rebuild();
+	Regress_MapStarted();
 }
 
 /*
@@ -986,6 +988,7 @@ void ParmsChangeLevel( void )
 void StartFrame( void )
 {
 	PickupLayout_Frame();
+	Regress_Frame();
 	//ALERT( at_console, "SV_Physics( %g, frametime %g )\n", gpGlobals->time, gpGlobals->frametime );
 	struct EditorPlayerState
 	{

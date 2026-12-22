@@ -17,6 +17,7 @@
 #include "util.h"
 #include "game.h"
 #include "pickup_layout.h"
+#include "regress.h"
 void Turret_RegisterCvars( void ); // func_tank.cpp
 #include "vcs_info.h"
 
@@ -650,6 +651,7 @@ void GameDLLInit( void )
 	TreeColliders_Init();
 	g_engfuncs.pfnAddServerCommand("ragdoll_checksettings", Ragdoll_QueueSettingsCheck);
 	PickupLayout_RegisterCommands();
+	Regress_RegisterCommands();
 	Turret_RegisterCvars();
 	g_psv_gravity = CVAR_GET_POINTER( "sv_gravity" );
 	g_psv_aim = CVAR_GET_POINTER( "sv_aim" );
