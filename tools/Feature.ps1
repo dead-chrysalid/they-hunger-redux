@@ -221,7 +221,8 @@ function Invoke-New {
             if (Test-Path -LiteralPath $wtAbs) { throw "Worktree already exists: $wtAbs" }
 
             Write-Host "Creating worktree $wtRel on branch '$Name' from $startRef..."
-            $branchExists = (git -C $repo rev-parse --verify "refs/heads/$Name" 2>$null)
+            # for-each-ref stays silent when the branch is missing (rev-parse's stderr is fatal under PS 5.1 + Stop)
+            $branchExists = (git -C $repo for-each-ref --format='%(refname)' "refs/heads/$Name")
             if ($branchExists) {
                 git -C $repo worktree add $wtAbs $Name
             } else {
@@ -356,6 +357,22 @@ function Invoke-Build {
             Write-Host "Building ref_gl.dll..."
         }
         Invoke-MsBuild (Join-Path $enginePath 'ref\gl\ref_gl.vcxproj') $engExtra
+
+        # The opus sources are a submodule, which git leaves empty in a worktree.
+        $opusDir = Join-Path $enginePath '3rdparty\opus\opus'
+        if (-not (Test-Path -LiteralPath (Join-Path $opusDir 'include'))) {
+            if (Test-Path -LiteralPath $opusDir) { Remove-Item -LiteralPath $opusDir -Force }
+            New-Junction $opusDir (Join-Path $RepoRoot 'repos\engine\3rdparty\opus\opus')
+        }
+        $xashOut   = Join-Path $enginePath 'engine\x64\Release\xash.dll'
+        $xashExtra = @("`"/p:XashRtSdl2SdkPath=$(Join-Path $RepoRoot 'dependencies\SDL2_VC')`"")
+        if ($Rebuild -or (Test-NewerDirtyHeaders $enginePath $xashOut)) {
+            Write-Host "Building xash.dll (clean rebuild: headers modified)..."
+            $xashExtra += '/t:Rebuild'
+        } else {
+            Write-Host "Building xash.dll..."
+        }
+        Invoke-MsBuild (Join-Path $enginePath 'engine\xash.vcxproj') $xashExtra -UseMP
         $builtAny = $true
     }
 
@@ -378,7 +395,7 @@ function Invoke-Build {
         $sdkBuild = Join-Path $sdkPath 'build'
         if (-not (Test-Path -LiteralPath (Join-Path $sdkBuild 'CMakeCache.txt'))) {
             Write-Host "Configuring SDK in $sdkBuild..."
-            & cmake -S $sdkPath -B $sdkBuild -G 'Visual Studio 17 2022' -A x64
+            & cmake -S $sdkPath -B $sdkBuild -G 'Visual Studio 17 2022' -A x64 -D64BIT=ON
             if ($LASTEXITCODE -ne 0) { throw 'SDK CMake configure failed' }
         }
         $clOut = Join-Path $sdkBuild 'cl_dll\Release\client_amd64.dll'
@@ -412,7 +429,7 @@ function Invoke-Build {
     $rtAbs = Join-Path $RepoRoot $st.runtime
     $expected = @{
         rtgl1  = @((Join-Path $rtAbs 'rt_bin\RayTracedGL1.dll'))
-        engine = @((Join-Path $rtAbs 'rt_bin\ref_gl.dll'))
+        engine = @((Join-Path $rtAbs 'rt_bin\ref_gl.dll'), (Join-Path $rtAbs 'rt_bin\xash.dll'))
         mainui = @((Join-Path $rtAbs 'rt_bin\menu.dll'))
         sdk    = @((Join-Path $rtAbs 'HungerRedux\cl_dlls\client_amd64.dll'), (Join-Path $rtAbs 'HungerRedux\dlls\einar_amd64.dll'))
     }
@@ -457,6 +474,11 @@ function Invoke-Deploy {
             $deployed += (Join-Path $rtBin 'ref_gl.dll')
             break
         }
+    }
+    $xashDll = Join-Path $enginePath 'engine\x64\Release\xash.dll'
+    if (Test-Path -LiteralPath $xashDll) {
+        Copy-Item $xashDll $rtBin -Force
+        $deployed += (Join-Path $rtBin 'xash.dll')
     }
     foreach ($cand in @((Join-Path $enginePath '3rdparty\mainui\x64\Release\menu.dll'), (Join-Path $enginePath 'x64\Release\menu.dll'))) {
         if (Test-Path -LiteralPath $cand) {
