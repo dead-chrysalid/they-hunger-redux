@@ -1,0 +1,448 @@
+/*
+StbFont.cpp -- stb_truetype font renderer
+Copyright (C) 2017 a1batross
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+*/
+#if defined(MAINUI_USE_STB)
+#include <stdarg.h>
+
+#ifndef _WIN32
+#include <stdint.h>
+#include <unistd.h>
+#endif
+
+#include "FontManager.h"
+#define STB_TRUETYPE_IMPLEMENTATION
+#define STBTT_STATIC
+
+#ifdef __GNUC__
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wunused-function"
+#endif
+
+#include "StbFont.h"
+
+#ifdef __GNUC__
+#pragma GCC diagnostic pop
+#endif
+
+#include "Utils.h"
+
+CStbFont::CStbFont() : CBaseFont(),
+	m_szRealFontFile(), m_pFontData( NULL ), m_bLoadedFromGameFS( false )
+{
+}
+
+CStbFont::~CStbFont()
+{
+	if( m_bLoadedFromGameFS )
+		EngFuncs::COM_FreeFile( m_pFontData );
+	else delete [] m_pFontData;
+}
+
+bool CStbFont::FindFontDataFile(const char *name, int tall, int weight, int flags, char *dataFile, int dataFileChars)
+{
+	if( UIFontLooksLikeGamePath( name ))
+	{
+		Q_strncpy( dataFile, name, dataFileChars );
+		return true;
+	}
+
+#if defined(__ANDROID__)
+	const char *fontFileName, *fontFileNamePost = NULL;
+
+	// Silly code to load fonts on Android.
+	// TODO: Find a way to find fonts on Android
+	if( !strcmp( name, "Roboto" ) || !strcmp( name, "RobotoCondensed" ) )
+	{
+		fontFileName = name;
+		if( weight > 500 )
+		{
+			if( flags & FONT_ITALIC )
+				fontFileNamePost = "BoldItalic";
+			else
+				fontFileNamePost = "Bold";
+		}
+		else if( weight < 400 )
+		{
+			if( flags & FONT_ITALIC )
+				fontFileNamePost = "LightItalic";
+			else
+				fontFileNamePost = "Light";
+		}
+		else
+		{
+			if( flags & FONT_ITALIC )
+				fontFileNamePost = "Italic";
+			else
+				fontFileNamePost = "Regular";
+		}
+	}
+	else // DroidSans
+	{
+		fontFileName = "DroidSans";
+		if( weight > 500 )
+			fontFileNamePost = "Bold";
+	}
+
+	if( fontFileNamePost )
+		snprintf( dataFile, dataFileChars, "/system/fonts/%s-%s.ttf", fontFileName, fontFileNamePost );
+	else
+		snprintf( dataFile, dataFileChars, "/system/fonts/%s.ttf", fontFileName );
+
+	if( access( dataFile, R_OK ) != 0 )
+	{
+		fontFileNamePost = NULL;
+		// fallback to droid sans, if requested font is not droid sans
+		if( strcmp( name, "DroidSans" ) )
+		{
+			fontFileName = "DroidSans";
+			if( weight > 500 )
+				fontFileNamePost = "Bold";
+
+			if( fontFileNamePost )
+				snprintf( dataFile, dataFileChars, "/system/fonts/%s-%s.ttf", fontFileName, fontFileNamePost );
+			else
+				snprintf( dataFile, dataFileChars, "/system/fonts/%s.ttf", fontFileName );
+
+			if( access( dataFile, R_OK ) != 0 )
+			{
+				return false; // can't even fallback to droid sans
+			}
+		}
+		else
+		{
+			return false; // can't even fallback to droid sans
+		}
+	}
+
+	return true;
+#elif defined __linux__ // call fontconfig
+	char cmd[256];
+	int len = 0;
+	FILE *fp;
+
+	len = snprintf( cmd, sizeof( cmd ) - len, "fc-match -f %%{file} \"%s\"", name );
+	if( flags & FONT_ITALIC )
+		len += snprintf( cmd + len, sizeof( cmd ) - len, ":style=Italic" );
+
+	if( weight > 500 )
+		len += snprintf( cmd + len, sizeof( cmd ) - len, ":weight=%d", weight );
+
+	cmd[len] = 0;
+
+	if( (fp = popen( cmd, "r") ) == NULL )
+	{
+		Con_DPrintf( "fontconfig: Error opening pipe!\n" );
+		return false;
+	}
+
+	fgets( dataFile, dataFileChars, fp );
+
+	if( pclose(fp) )
+	{
+		Con_DPrintf( "fontconfig: Command not found or exited with error status\n" );
+        return false;
+    }
+
+	Con_DPrintf( "fontconfig: %s -> %s\n", name, dataFile );
+
+	// fallback with empty fontname if font not found
+	if( strlen( dataFile ) < 2 )
+	{
+		if( name[0] )
+			return FindFontDataFile( "", tall, weight, flags, dataFile, dataFileChars );
+		else
+			return false;
+	}
+
+	return true;
+#elif defined(__APPLE__)
+	const char *fontFileName, *fontFileNamePost = NULL;
+
+	// Silly code to load fonts on OSX.
+	// TODO: Find a way to find fonts on OSX
+	if( !strcmp( name, "Trebuchet MS" ) )
+	{
+		fontFileName = name;
+		if( weight > 500 )
+		{
+			if( flags & FONT_ITALIC )
+				fontFileNamePost = "Bold Italic";
+			else
+				fontFileNamePost = "Bold";
+		}
+		else
+		{
+			if( flags & FONT_ITALIC )
+				fontFileNamePost = "Italic";
+		}
+	}
+	else // DroidSans
+	{
+		fontFileName = "Tahoma";
+		if( weight > 500 )
+			fontFileNamePost = "Bold";
+	}
+
+	if( fontFileNamePost )
+		snprintf( dataFile, dataFileChars, "/Library/Fonts/%s %s.ttf", fontFileName, fontFileNamePost );
+	else
+		snprintf( dataFile, dataFileChars, "/Library/Fonts/%s.ttf", fontFileName );
+
+	if( access( dataFile, R_OK ) != 0 )
+	{
+		fontFileNamePost = NULL;
+		// fallback to Tahoma, if requested font is not droid sans
+		if( strcmp( name, "Tahoma" ) )
+		{
+			fontFileName = "Tahoma";
+			if( weight > 500 )
+				fontFileNamePost = "Bold";
+
+			if( fontFileNamePost )
+				snprintf( dataFile, dataFileChars, "/Library/Fonts/%s %s.ttf", fontFileName, fontFileNamePost );
+			else
+				snprintf( dataFile, dataFileChars, "/Library/Fonts/%s.ttf", fontFileName );
+
+			if( access( dataFile, R_OK ) != 0 )
+			{
+				return false; // can't even fallback to Tahoma
+			}
+		}
+		else
+		{
+			return false; // can't even fallback to Tahoma
+		}
+	}
+
+	return true;
+#elif defined _WIN32
+	if( !strcmp( name, "Arial" ) )
+        snprintf( dataFile, dataFileChars, "%s\\Fonts\\arial.ttf", getenv( "WINDIR" ) );
+    else if( !strcmp( name, "Consolas" ) )
+        snprintf( dataFile, dataFileChars, "%s\\Fonts\\consola.ttf", getenv( "WINDIR" ) );
+	else
+		snprintf( dataFile, dataFileChars, "%s\\Fonts\\trebucbd.ttf", getenv( "WINDIR" ) );
+	return true;
+#else
+	// strcpy( dataFile, "/usr/share/fonts/truetype/droid/DroidSans.ttf");
+	// return true;
+#error "Can't find fonts!"
+#endif
+}
+
+bool CStbFont::LoadFontData( const char *name )
+{
+	if( UIFontLooksLikeGamePath( name ) && EngFuncs::FileExists( name ))
+	{
+		int len = 0;
+		m_pFontData = EngFuncs::COM_LoadFile( name, &len );
+		if( !m_pFontData || len <= 0 )
+		{
+			Con_DPrintf( "Unable to load game font %s\n", name );
+			return false;
+		}
+
+		m_bLoadedFromGameFS = true;
+		Q_strncpy( m_szRealFontFile, name, sizeof( m_szRealFontFile ));
+		return true;
+	}
+
+	if( !FindFontDataFile( name, m_iTall, m_iWeight, m_iFlags, m_szRealFontFile, 4096 ) )
+	{
+		Con_DPrintf( "Unable to find font named %s\n", name );
+		m_szName[0] = 0;
+		return false;
+	}
+
+	FILE *fd = fopen( m_szRealFontFile, "rb" );
+	if( !fd )
+	{
+		Con_DPrintf( "Unable to open font %s!\n", m_szRealFontFile );
+		return false;
+	}
+
+	fseek( fd, 0, SEEK_END );
+	size_t len = ftell( fd );
+	fseek( fd, 0, SEEK_SET );
+
+	m_pFontData = new byte[len + 1];
+	size_t red = fread( m_pFontData, 1, len, fd );
+	fclose( fd );
+	if( red != len )
+	{
+		Con_DPrintf( "Unable to read font file %s!\n", m_szRealFontFile );
+		return false;
+	}
+
+	m_bLoadedFromGameFS = false;
+	return true;
+}
+
+bool CStbFont::IsValidGlyphIndex( int glyphId ) const
+{
+	return glyphId > 0 && glyphId < m_fontInfo.numGlyphs;
+}
+
+bool CStbFont::Create(const char *name, int tall, int weight, int blur, float brighten, int outlineSize, int scanlineOffset, float scanlineScale, int flags)
+{
+	Q_strncpy( m_szName, name, sizeof( m_szName ) );
+	m_iTall = tall;
+	m_iWeight = weight;
+	m_iFlags = flags;
+
+	m_iBlur = blur;
+	m_fBrighten = brighten;
+
+	m_iOutlineSize = outlineSize;
+
+	m_iScanlineOffset = scanlineOffset;
+	m_fScanlineScale = scanlineScale;
+
+	if( !LoadFontData( name ))
+		return false;
+
+	const int fontOffset = stbtt_GetFontOffsetForIndex( m_pFontData, 0 );
+	if( fontOffset < 0 || !stbtt_InitFont( &m_fontInfo, m_pFontData, fontOffset ) )
+	{
+		Con_DPrintf( "Unable to create font %s!\n", m_szRealFontFile );
+		m_szName[0] = 0;
+		return false;
+	}
+
+	// HACKHACK: for some reason size scales between ft2 and stbtt are different
+	scale = stbtt_ScaleForPixelHeight(&m_fontInfo, tall + 2);
+	int x0, y0, x1, y1;
+
+	stbtt_GetFontVMetrics(&m_fontInfo, &m_iAscent, NULL, NULL );
+	m_iAscent *= scale;
+
+	stbtt_GetFontBoundingBox( &m_fontInfo, &x0, &y0, &x1, &y1 );
+	m_iHeight = (( y1 - y0 ) * scale); // maybe wrong!
+	m_iMaxCharWidth = (( x1 - x0 ) * scale); // maybe wrong!
+
+	return true;
+}
+
+void CStbFont::GetCharRGBA(int ch, Point pt, Size sz, unsigned char *rgba, Size &drawSize )
+{
+	if( !HasChar( ch ))
+	{
+		drawSize.w = 0;
+		drawSize.h = 0;
+		return;
+	}
+
+	byte *buf, *dst;
+	int a, b, c;
+
+	GetCharABCWidths( ch, a, b, c ); // speed up cache
+
+	int bm_top, bm_left, bm_rows, bm_width;
+
+	buf = stbtt_GetCodepointBitmap( &m_fontInfo, scale, scale, ch, &bm_width, &bm_rows, &bm_left, &bm_top );
+
+	// see where we should start rendering
+	const int pushDown = m_iAscent + bm_top;
+	const int pushLeft = bm_left;
+
+	// set where we start copying from
+	int ystart = 0;
+	if( pushDown < 0 )
+		ystart = -pushDown;
+
+	int xstart = 0;
+	if( pushLeft < 0 )
+		xstart = -pushLeft;
+
+	int yend = bm_rows;
+	if( pushDown + yend > sz.h )
+		yend += sz.h - ( pushDown + yend );
+
+	int xend = bm_width;
+	if( pushLeft + xend > sz.w )
+		xend += sz.w - ( pushLeft + xend );
+
+	buf = &buf[ ystart * bm_width ];
+	dst = rgba + 4 * sz.w * ( ystart + pushDown );
+
+	// iterate through copying the generated dib into the texture
+	for (int j = ystart; j < yend; j++, dst += 4 * sz.w, buf += bm_width )
+	{
+		unsigned int *xdst = (unsigned int*)(dst + 4 * ( m_iBlur + m_iOutlineSize ));
+		for (int i = xstart; i < xend; i++, xdst++)
+		{
+			if( buf[i] > 0 )
+			{
+				// paint white and alpha
+				*xdst = PackRGBA( 0xFF, 0xFF, 0xFF, buf[i] );
+			}
+			else
+			{
+				// paint black and null alpha
+				*xdst = 0;
+			}
+		}
+	}
+
+	drawSize.w = xend - xstart + m_iBlur * 2 + m_iOutlineSize * 2;
+	drawSize.h = yend - ystart + m_iBlur * 2 + m_iOutlineSize * 2;
+
+	ApplyBlur( sz, rgba );
+	ApplyOutline( Point( xstart, ystart ), sz, rgba );
+	ApplyScanline( sz, rgba );
+	ApplyStrikeout( sz, rgba );
+}
+
+void CStbFont::GetCharABCWidthsNoCache(int ch, int &a, int &b, int &c)
+{
+	int glyphId = stbtt_FindGlyphIndex( &m_fontInfo, ch );
+
+	int x0, x1;
+	int width, horiBearingX, horiAdvance;
+
+	a = b = c = 0;
+
+	if( !IsValidGlyphIndex( glyphId ) )
+	{
+		return;
+	}
+
+	if( !stbtt_GetGlyphBox( &m_fontInfo, glyphId, &x0, NULL, &x1, NULL ))
+	{
+		x0 = 0;
+		x1 = 0;
+	}
+
+	stbtt_GetGlyphHMetrics( &m_fontInfo, glyphId, &horiAdvance, &horiBearingX );
+	width = x1 - x0;
+
+	a = horiBearingX * scale;
+
+	// HACKHACK: stbtt does not support hinting,
+	// so we add 1 pixel margin here and stbtt
+	// won't look bad on too small screen resolutions
+	b = width * scale + 1;
+
+	c = (horiAdvance - horiBearingX - width) * scale;
+}
+
+bool CStbFont::HasChar(int ch) const
+{
+	if( ch == ' ' )
+		return true;
+
+	return IsValidGlyphIndex( stbtt_FindGlyphIndex( &m_fontInfo, ch ) );
+}
+
+#endif // WIN32 && MAINUI_USE_FREETYPE
