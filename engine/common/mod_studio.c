@@ -19,6 +19,7 @@ GNU General Public License for more details.
 #include "r_studioint.h"
 #include "library.h"
 #include "ref_common.h"
+#include "skel_pose.h"
 
 typedef int (*STUDIOAPI)( int, sv_blending_interface_t**, server_studio_api_t*,  float (*transform)[3][4], float (*bones)[MAXSTUDIOBONES][3][4] );
 
@@ -640,25 +641,17 @@ void *R_StudioGetAnim( studiohdr_t *m_pStudioHeader, model_t *m_pSubModel, mstud
 
 /*
 ====================
-StudioSetupBones
+Mod_StudioSamplePose
 
-NOTE: pEdict is unused
+Parent-relative pose of a sequence with controllers and blends applied.
+The only part of the bone setup that depends on the model format.
 ====================
 */
-static void SV_StudioSetupBones( model_t *pModel,	float frame, int sequence, const vec3_t angles, const vec3_t origin,
-	const byte *pcontroller, const byte *pblending, int iBone, const edict_t *pEdict )
+static void Mod_StudioSamplePose( model_t *pModel, int sequence, float f, int boneused[], int numbones,
+	const byte *pcontroller, const byte *pblending, float pos[][3], vec4_t *q )
 {
-	int		i, j, numbones = 0;
-	int		boneused[MAXSTUDIOBONES];
-	float		f = 0.0;
-
-	mstudiobone_t	*pbones;
-	mstudioseqdesc_t	*pseqdesc;
+	mstudioseqdesc_t	*pseqdesc = (mstudioseqdesc_t *)((byte *)mod_studiohdr + mod_studiohdr->seqindex) + sequence;
 	mstudioanim_t	*panim;
-
-	static float	pos[MAXSTUDIOBONES][3];
-	static vec4_t	q[MAXSTUDIOBONES];
-	matrix3x4		bonematrix;
 
 	static float	pos2[MAXSTUDIOBONES][3];
 	static vec4_t	q2[MAXSTUDIOBONES];
@@ -667,37 +660,18 @@ static void SV_StudioSetupBones( model_t *pModel,	float frame, int sequence, con
 	static float	pos4[MAXSTUDIOBONES][3];
 	static vec4_t	q4[MAXSTUDIOBONES];
 
-	if( sequence < 0 || sequence >= mod_studiohdr->numseq )
+	if( Skel_FromStudio( mod_studiohdr ))
 	{
-		// only show warn if sequence that out of range was specified intentionally
-		if( sequence > mod_studiohdr->numseq )
-			Con_Reportf( S_WARN "SV_StudioSetupBones: sequence %i/%i out of range for model %s\n", sequence, mod_studiohdr->numseq, pModel->name );
-		sequence = 0;
+		const float	blend[2] = { pblending[0] / 255.0f, pblending[1] / 255.0f };
+		float		adj[MAXSTUDIOCONTROLLERS] = { 0.0f };
+
+		Mod_StudioCalcBoneAdj( adj, pcontroller );
+		Skel_SampleSequence( mod_studiohdr, sequence, f, blend, pos, q );
+		Skel_AdjustPose( mod_studiohdr, adj, pos, q );
+		return;
 	}
 
-	pseqdesc = (mstudioseqdesc_t *)((byte *)mod_studiohdr + mod_studiohdr->seqindex) + sequence;
-	pbones = (mstudiobone_t *)((byte *)mod_studiohdr + mod_studiohdr->boneindex);
 	panim = R_StudioGetAnim( mod_studiohdr, pModel, pseqdesc );
-
-	if( iBone < -1 || iBone >= mod_studiohdr->numbones )
-		iBone = 0;
-
-	if( iBone == -1 )
-	{
-		numbones = mod_studiohdr->numbones;
-		for( i = 0; i < mod_studiohdr->numbones; i++ )
-			boneused[(numbones - i) - 1] = i;
-	}
-	else
-	{
-		// only the parent bones
-		for( i = iBone; i != -1; i = pbones[i].parent )
-			boneused[numbones++] = i;
-	}
-
-	if( pseqdesc->numframes > 1 )
-		f = ( frame * ( pseqdesc->numframes - 1 )) / 256.0f;
-
 	Mod_StudioCalcRotations( boneused, numbones, pcontroller, pos, q, pseqdesc, panim, f );
 
 	if( pseqdesc->numblends > 1 )
@@ -726,7 +700,60 @@ static void SV_StudioSetupBones( model_t *pModel,	float frame, int sequence, con
 			R_StudioSlerpBones( mod_studiohdr->numbones, q, pos, q3, pos3, s );
 		}
 	}
+}
 
+/*
+====================
+StudioSetupBones
+
+NOTE: pEdict is unused
+====================
+*/
+static void SV_StudioSetupBones( model_t *pModel,	float frame, int sequence, const vec3_t angles, const vec3_t origin,
+	const byte *pcontroller, const byte *pblending, int iBone, const edict_t *pEdict )
+{
+	int		i, j, numbones = 0;
+	int		boneused[MAXSTUDIOBONES];
+	float		f = 0.0;
+
+	mstudiobone_t	*pbones;
+	mstudioseqdesc_t	*pseqdesc;
+
+	static float	pos[MAXSTUDIOBONES][3];
+	static vec4_t	q[MAXSTUDIOBONES];
+	matrix3x4		bonematrix;
+
+	if( sequence < 0 || sequence >= mod_studiohdr->numseq )
+	{
+		// only show warn if sequence that out of range was specified intentionally
+		if( sequence > mod_studiohdr->numseq )
+			Con_Reportf( S_WARN "SV_StudioSetupBones: sequence %i/%i out of range for model %s\n", sequence, mod_studiohdr->numseq, pModel->name );
+		sequence = 0;
+	}
+
+	pseqdesc = (mstudioseqdesc_t *)((byte *)mod_studiohdr + mod_studiohdr->seqindex) + sequence;
+	pbones = (mstudiobone_t *)((byte *)mod_studiohdr + mod_studiohdr->boneindex);
+
+	if( iBone < -1 || iBone >= mod_studiohdr->numbones )
+		iBone = 0;
+
+	if( iBone == -1 )
+	{
+		numbones = mod_studiohdr->numbones;
+		for( i = 0; i < mod_studiohdr->numbones; i++ )
+			boneused[(numbones - i) - 1] = i;
+	}
+	else
+	{
+		// only the parent bones
+		for( i = iBone; i != -1; i = pbones[i].parent )
+			boneused[numbones++] = i;
+	}
+
+	if( pseqdesc->numframes > 1 )
+		f = ( frame * ( pseqdesc->numframes - 1 )) / 256.0f;
+
+	Mod_StudioSamplePose( pModel, sequence, f, boneused, numbones, pcontroller, pblending, pos, q );
 	Matrix3x4_CreateFromEntity( studio_transform, angles, origin, 1.0f );
 
 	for( j = numbones - 1; j >= 0; j-- )
@@ -941,11 +968,12 @@ qboolean Mod_GetStudioBounds( const char *name, vec3_t mins, vec3_t maxs )
 {
 	int	result = false;
 	byte	*f;
+	fs_offset_t	length = 0;
 
-	if( !Q_strstr( name, "models" ) || !Q_strstr( name, ".mdl" ))
+	if( !Q_strstr( name, "models" ) || ( !Q_strstr( name, ".mdl" ) && !Q_strstr( name, ".glb" )))
 		return false;
 
-	f = FS_LoadFile( name, NULL, false );
+	f = FS_LoadFile( name, &length, false );
 	if( !f ) return false;
 
 	if( *(uint *)f == IDSTUDIOHEADER )
@@ -954,6 +982,10 @@ qboolean Mod_GetStudioBounds( const char *name, vec3_t mins, vec3_t maxs )
 		VectorClear( maxs );
 		Mod_StudioComputeBounds( f, mins, maxs, false );
 		result = true;
+	}
+	else if( *(uint *)f == IDGLBHEADER )
+	{
+		result = Mod_GetSkelBounds( name, f, length, mins, maxs );
 	}
 	Mem_Free( f );
 
@@ -1028,6 +1060,43 @@ studiohdr_t *R_StudioLoadHeader( model_t *mod, const void *buffer )
 	}
 
 	return (studiohdr_t *)buffer;
+}
+
+/*
+=================
+Mod_FinishStudioModel
+
+model fields that follow from the studio header, common to both formats
+=================
+*/
+void Mod_FinishStudioModel( model_t *mod )
+{
+	studiohdr_t	*phdr = (studiohdr_t *)mod->cache.data;
+
+	// setup bounding box
+	if( !VectorCompare( vec3_origin, phdr->bbmin ))
+	{
+		// clipping bounding box
+		VectorCopy( phdr->bbmin, mod->mins );
+		VectorCopy( phdr->bbmax, mod->maxs );
+	}
+	else if( !VectorCompare( vec3_origin, phdr->min ))
+	{
+		// movement bounding box
+		VectorCopy( phdr->min, mod->mins );
+		VectorCopy( phdr->max, mod->maxs );
+	}
+	else
+	{
+		// well compute bounds from vertices and round to nearest even values
+		Mod_StudioComputeBounds( phdr, mod->mins, mod->maxs, true );
+		RoundUpHullSize( mod->mins );
+		RoundUpHullSize( mod->maxs );
+	}
+
+	mod->numframes = Mod_StudioBodyVariations( mod );
+	mod->radius = RadiusFromBounds( mod->mins, mod->maxs );
+	mod->flags = phdr->flags; // copy header flags
 }
 
 /*
@@ -1113,30 +1182,7 @@ void Mod_LoadStudioModel( model_t *mod, const void *buffer, qboolean *loaded )
 		phdr = loadmodel->cache.data;
 	}
 
-	// setup bounding box
-	if( !VectorCompare( vec3_origin, phdr->bbmin ))
-	{
-		// clipping bounding box
-		VectorCopy( phdr->bbmin, loadmodel->mins );
-		VectorCopy( phdr->bbmax, loadmodel->maxs );
-	}
-	else if( !VectorCompare( vec3_origin, phdr->min ))
-	{
-		// movement bounding box
-		VectorCopy( phdr->min, loadmodel->mins );
-		VectorCopy( phdr->max, loadmodel->maxs );
-	}
-	else
-	{
-		// well compute bounds from vertices and round to nearest even values
-		Mod_StudioComputeBounds( phdr, loadmodel->mins, loadmodel->maxs, true );
-		RoundUpHullSize( loadmodel->mins );
-		RoundUpHullSize( loadmodel->maxs );
-	}
-
-	loadmodel->numframes = Mod_StudioBodyVariations( loadmodel );
-	loadmodel->radius = RadiusFromBounds( loadmodel->mins, loadmodel->maxs );
-	loadmodel->flags = phdr->flags; // copy header flags
+	Mod_FinishStudioModel( loadmodel );
 
 	if( loaded ) *loaded = true;
 }

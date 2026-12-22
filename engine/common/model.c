@@ -18,6 +18,7 @@ GNU General Public License for more details.
 #include "xash3d_mathlib.h"
 #include "alias.h"
 #include "studio.h"
+#include "skel.h"
 #include "wadfile.h"
 #include "world.h"
 #include "enginefeatures.h"
@@ -297,6 +298,9 @@ model_t *Mod_LoadModel( model_t *mod, qboolean crash )
 	{
 	case IDSTUDIOHEADER:
 		Mod_LoadStudioModel( mod, buf, &loaded );
+		break;
+	case IDGLBHEADER:
+		Mod_LoadSkelModel( mod, buf, length, &loaded );
 		break;
 	case IDSPRITEHEADER:
 		Mod_LoadSpriteModel( mod, buf, &loaded, 0 );

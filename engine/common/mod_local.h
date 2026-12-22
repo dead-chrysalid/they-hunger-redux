@@ -173,6 +173,7 @@ void Mod_ReleaseHullPolygons( void );
 // mod_studio.c
 //
 void Mod_LoadStudioModel( model_t *mod, const void *buffer, qboolean *loaded );
+void Mod_FinishStudioModel( model_t *mod );
 void Mod_UnloadStudioModel( model_t *mod );
 void Mod_InitStudioAPI( void );
 void Mod_InitStudioHull( void );
@@ -189,6 +190,12 @@ void *R_StudioGetAnim( studiohdr_t *m_pStudioHeader, model_t *m_pSubModel, mstud
 void Mod_StudioComputeBounds( void *buffer, vec3_t mins, vec3_t maxs, qboolean ignore_sequences );
 int Mod_HitgroupForStudioHull( int index );
 void Mod_ClearStudioCache( void );
+
+//
+// mod_skel.c
+//
+void Mod_LoadSkelModel( model_t *mod, const void *buffer, size_t length, qboolean *loaded );
+qboolean Mod_GetSkelBounds( const char *name, const void *buffer, size_t length, vec3_t mins, vec3_t maxs );
 
 //
 // mod_sprite.c

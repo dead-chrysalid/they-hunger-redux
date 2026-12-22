@@ -4,6 +4,7 @@
 #include "gl_wounds.h"
 #include "studio.h"
 #include "gl_ragdoll.h"
+#include "gl_skel.h"
 #include "ragdoll_physics.h"
 
 #define RD_MARKER 19780
@@ -198,6 +199,19 @@ int EXPORT Ragdoll_Bone(int entity,int bone,float *origin,float *angles) {
     if(origin) Matrix3x4_OriginFromMatrix(pose[bone],origin);
     if(angles) Matrix3x4_AnglesFromMatrix(pose[bone],angles);
     return 1;
+}
+// Mesh vertices in the space of the bone that moves them. Weighted models keep
+// them in model space, so they are converted into a buffer valid until the next call.
+static const vec3_t *R_RagdollVertices(const studiohdr_t *header,const mstudiomodel_t *model) {
+    static vec3_t local[MAXSTUDIOVERTS];
+    const vec3_t *vertices=(const vec3_t *)((const byte *)header+model->vertindex);
+    const byte *bones=(const byte *)header+model->vertinfoindex;
+    const mstudioboneinfo_t *info=(const mstudioboneinfo_t *)((const byte *)header+header->boneindex+header->numbones*sizeof(mstudiobone_t));
+    int i;
+    if(!FBitSet(header->flags,STUDIO_HAS_BONEWEIGHTS) || !FBitSet(header->flags,STUDIO_HAS_BONEINFO) || !model->blendvertinfoindex) return vertices;
+    if(model->numverts>MAXSTUDIOVERTS) return vertices;
+    for(i=0;i<model->numverts;++i) Matrix3x4_VectorTransform(info[bones[i]].poseToBone,vertices[i],local[i]);
+    return local;
 }
 static unsigned int R_RagdollRig(studiohdr_t *header) {
     unsigned int hash = 2166136261u;
@@ -401,6 +415,7 @@ void R_RagdollNewMap(void) {
     matrix3x4 identity;
     RD_Reset();
     memset(poses, 0, sizeof(poses)); memset(brushes, 0, sizeof(brushes));
+    R_SkelNewMap();
     mapReady = 0;
     R_BloodPoolsReset();
     R_RagdollInit();
@@ -555,7 +570,7 @@ void R_RagdollBones(cl_entity_t *e, studiohdr_t *header, matrix3x4 *pose) {
                 if(parts[b].base<=0 || parts[b].nummodels<=0 || e->curstate.body<0) return;
                 selected=(e->curstate.body/parts[b].base)%parts[b].nummodels;
                 RD_FitFootHitboxes(header->numbones,bones,models[selected].numverts,
-                    (const float (*)[3])((byte *)header+models[selected].vertindex),
+                    R_RagdollVertices(header,&models[selected]),
                     (byte *)header+models[selected].vertinfoindex,header->numhitboxes,boxes);
             }
         }
@@ -569,7 +584,7 @@ void R_RagdollBones(cl_entity_t *e, studiohdr_t *header, matrix3x4 *pose) {
                 mstudiomodel_t *models=(mstudiomodel_t *)((byte *)header+parts[b].modelindex);
                 if(parts[b].base<=0 || parts[b].nummodels<=0 || e->curstate.body<0) return;
                 m=(e->curstate.body/parts[b].base)%parts[b].nummodels;
-                vec3_t *vertices=(vec3_t *)((byte *)header+models[m].vertindex);
+                const vec3_t *vertices=R_RagdollVertices(header,&models[m]);
                 byte *vertexBones=(byte *)header+models[m].vertinfoindex;
                 if(models[m].numverts>8192-pointCount) return;
                 for(v=0;v<models[m].numverts;++v) {

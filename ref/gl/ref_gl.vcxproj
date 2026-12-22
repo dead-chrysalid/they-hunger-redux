@@ -206,6 +206,8 @@
     <ClCompile Include="gl_rsurf.c" />
     <ClCompile Include="gl_sprite.c" />
     <ClCompile Include="gl_studio.c" />
+    <ClCompile Include="gl_skel.c" />
+    <ClCompile Include="..\..\common\skel_pose.c" />
     <ClCompile Include="gl_ragdoll.c" />
     <ClCompile Include="gl_wounds.c" />
     <ClCompile Include="gl_weather.c" />

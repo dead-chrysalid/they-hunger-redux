@@ -23,6 +23,7 @@ GNU General Public License for more details.
 #include "pmtrace.h"
 #include "viewmodel_scale.h"
 #include "gl_ragdoll.h"
+#include "gl_skel.h"
 #include "gl_wounds.h"
 
 #define EVENT_CLIENT	5000	// less than this value it's a server-side studio events
@@ -904,6 +905,60 @@ void R_StudioCalcRotations( cl_entity_t *e, float pos[][3], vec4_t *q, mstudiose
 
 /*
 ====================
+StudioSamplePose
+
+Parent-relative pose of a sequence, controllers included. The only part of the
+bone setup that depends on the model format. blend is 0..1 for both blending
+values, or NULL to use the first blend only.
+====================
+*/
+static void R_StudioSamplePose( cl_entity_t *e, model_t *mod, int sequence, float f, const float *blend, float pos[][3], vec4_t *q )
+{
+	mstudioseqdesc_t	*pseqdesc = (mstudioseqdesc_t *)((byte *)m_pStudioHeader + m_pStudioHeader->seqindex) + sequence;
+	mstudioanim_t	*panim;
+	static vec3_t	pos2[MAXSTUDIOBONES];
+	static vec4_t	q2[MAXSTUDIOBONES];
+	static vec3_t	pos3[MAXSTUDIOBONES];
+	static vec4_t	q3[MAXSTUDIOBONES];
+	static vec3_t	pos4[MAXSTUDIOBONES];
+	static vec4_t	q4[MAXSTUDIOBONES];
+
+	if( Skel_FromStudio( m_pStudioHeader ))
+	{
+		static const float	first[2] = { 0.0f, 0.0f };
+		float		adj[MAXSTUDIOCONTROLLERS] = { 0.0f };
+
+		R_StudioCalcBoneAdj( R_StudioEstimateInterpolant( e ), adj, e->curstate.controller, e->latched.prevcontroller, e->mouth.mouthopen );
+		Skel_SampleSequence( m_pStudioHeader, sequence, f, blend ? blend : first, pos, q );
+		Skel_AdjustPose( m_pStudioHeader, adj, pos, q );
+		return;
+	}
+
+	panim = gEngfuncs.R_StudioGetAnim( m_pStudioHeader, mod, pseqdesc );
+	R_StudioCalcRotations( e, pos, q, pseqdesc, panim, f );
+
+	if( !blend || pseqdesc->numblends <= 1 )
+		return;
+
+	panim += m_pStudioHeader->numbones;
+	R_StudioCalcRotations( e, pos2, q2, pseqdesc, panim, f );
+	gEngfuncs.R_StudioSlerpBones( m_pStudioHeader->numbones, q, pos, q2, pos2, blend[0] );
+
+	if( pseqdesc->numblends == 4 )
+	{
+		panim += m_pStudioHeader->numbones;
+		R_StudioCalcRotations( e, pos3, q3, pseqdesc, panim, f );
+
+		panim += m_pStudioHeader->numbones;
+		R_StudioCalcRotations( e, pos4, q4, pseqdesc, panim, f );
+
+		gEngfuncs.R_StudioSlerpBones( m_pStudioHeader->numbones, q3, pos3, q4, pos4, blend[0] );
+		gEngfuncs.R_StudioSlerpBones( m_pStudioHeader->numbones, q, pos, q3, pos3, blend[1] );
+	}
+}
+
+/*
+====================
 StudioMergeBones
 
 ====================
@@ -913,7 +968,6 @@ void R_StudioMergeBones( cl_entity_t *e, model_t *m_pSubModel )
 	int		i, j;
 	mstudiobone_t	*pbones;
 	mstudioseqdesc_t	*pseqdesc;
-	mstudioanim_t	*panim;
 	matrix3x4		bonematrix;
 	static vec4_t	q[MAXSTUDIOBONES];
 	static float	pos[MAXSTUDIOBONES][3];
@@ -926,8 +980,7 @@ void R_StudioMergeBones( cl_entity_t *e, model_t *m_pSubModel )
 
 	f = R_StudioEstimateFrame( e, pseqdesc );
 
-	panim = gEngfuncs.R_StudioGetAnim( m_pStudioHeader, m_pSubModel, pseqdesc );
-	R_StudioCalcRotations( e, pos, q, pseqdesc, panim, f );
+	R_StudioSamplePose( e, m_pSubModel, e->curstate.sequence, f, NULL, pos, q );
 	pbones = (mstudiobone_t *)((byte *)m_pStudioHeader + m_pStudioHeader->boneindex);
 
 	for( i = 0; i < m_pStudioHeader->numbones; i++ )
@@ -978,19 +1031,16 @@ void R_StudioSetupBones( cl_entity_t *e )
 
 static void R_StudioSetupBonesInner( cl_entity_t *e )
 {
-	float		f;
+	float		f, dadt;
+	vec2_t		blend;
 	mstudiobone_t	*pbones;
 	mstudioseqdesc_t	*pseqdesc;
-	mstudioanim_t	*panim;
 	matrix3x4		bonematrix;
 	static vec3_t	pos[MAXSTUDIOBONES];
 	static vec4_t	q[MAXSTUDIOBONES];
 	static vec3_t	pos2[MAXSTUDIOBONES];
 	static vec4_t	q2[MAXSTUDIOBONES];
-	static vec3_t	pos3[MAXSTUDIOBONES];
-	static vec4_t	q3[MAXSTUDIOBONES];
-	static vec3_t	pos4[MAXSTUDIOBONES];
-	static vec4_t	q4[MAXSTUDIOBONES];
+	const qboolean	skel = Skel_FromStudio( m_pStudioHeader ) != NULL;
 	int		i;
 
 	if( e->curstate.sequence >= m_pStudioHeader->numseq )
@@ -1000,77 +1050,24 @@ static void R_StudioSetupBonesInner( cl_entity_t *e )
 
 	f = R_StudioEstimateFrame( e, pseqdesc );
 
-	panim = gEngfuncs.R_StudioGetAnim( m_pStudioHeader, RI.currentmodel, pseqdesc );
-	R_StudioCalcRotations( e, pos, q, pseqdesc, panim, f );
+	dadt = R_StudioEstimateInterpolant( e );
+	for( i = 0; i < 2; i++ )
+		blend[i] = ( e->curstate.blending[i] * dadt + e->latched.prevblending[i] * ( 1.0f - dadt )) / 255.0f;
+	R_StudioSamplePose( e, RI.currentmodel, e->curstate.sequence, f, blend, pos, q );
 
-	if( pseqdesc->numblends > 1 )
+	if( skel )
 	{
-		float	s;
-		float	dadt;
-
-		panim += m_pStudioHeader->numbones;
-		R_StudioCalcRotations( e, pos2, q2, pseqdesc, panim, f );
-
-		dadt = R_StudioEstimateInterpolant( e );
-		s = (e->curstate.blending[0] * dadt + e->latched.prevblending[0] * (1.0f - dadt)) / 255.0f;
-
-		gEngfuncs.R_StudioSlerpBones( m_pStudioHeader->numbones, q, pos, q2, pos2, s );
-
-		if( pseqdesc->numblends == 4 )
-		{
-			panim += m_pStudioHeader->numbones;
-			R_StudioCalcRotations( e, pos3, q3, pseqdesc, panim, f );
-
-			panim += m_pStudioHeader->numbones;
-			R_StudioCalcRotations( e, pos4, q4, pseqdesc, panim, f );
-
-			s = (e->curstate.blending[0] * dadt + e->latched.prevblending[0] * (1.0f - dadt)) / 255.0f;
-			gEngfuncs.R_StudioSlerpBones( m_pStudioHeader->numbones, q3, pos3, q4, pos4, s );
-
-			s = (e->curstate.blending[1] * dadt + e->latched.prevblending[1] * (1.0f - dadt)) / 255.0f;
-			gEngfuncs.R_StudioSlerpBones( m_pStudioHeader->numbones, q, pos, q3, pos3, s );
-		}
+		// fades and layers
+		R_SkelAnimate( e, RI.currentmodel, m_pStudioHeader, f, g_studio.time, pos, q );
+		e->latched.prevframe = f;
 	}
-
-	if( g_studio.interpolate && e->latched.sequencetime && ( e->latched.sequencetime + 0.2f > g_studio.time ) && ( e->latched.prevsequence < m_pStudioHeader->numseq ))
+	else if( g_studio.interpolate && e->latched.sequencetime && ( e->latched.sequencetime + 0.2f > g_studio.time ) && ( e->latched.prevsequence < m_pStudioHeader->numseq ))
 	{
-		// blend from last sequence
-		static vec3_t	pos1b[MAXSTUDIOBONES];
-		static vec4_t	q1b[MAXSTUDIOBONES];
-		float		s;
-
-		pseqdesc = (mstudioseqdesc_t *)((byte *)m_pStudioHeader + m_pStudioHeader->seqindex) + e->latched.prevsequence;
-		panim = gEngfuncs.R_StudioGetAnim( m_pStudioHeader, RI.currentmodel, pseqdesc );
-
-		// clip prevframe
-		R_StudioCalcRotations( e, pos1b, q1b, pseqdesc, panim, e->latched.prevframe );
-
-		if( pseqdesc->numblends > 1 )
-		{
-			panim += m_pStudioHeader->numbones;
-			R_StudioCalcRotations( e, pos2, q2, pseqdesc, panim, e->latched.prevframe );
-
-			s = (e->latched.prevseqblending[0]) / 255.0f;
-			gEngfuncs.R_StudioSlerpBones( m_pStudioHeader->numbones, q1b, pos1b, q2, pos2, s );
-
-			if( pseqdesc->numblends == 4 )
-			{
-				panim += m_pStudioHeader->numbones;
-				R_StudioCalcRotations( e, pos3, q3, pseqdesc, panim, e->latched.prevframe );
-
-				panim += m_pStudioHeader->numbones;
-				R_StudioCalcRotations( e, pos4, q4, pseqdesc, panim, e->latched.prevframe );
-
-				s = (e->latched.prevseqblending[0]) / 255.0f;
-				gEngfuncs.R_StudioSlerpBones( m_pStudioHeader->numbones, q3, pos3, q4, pos4, s );
-
-				s = (e->latched.prevseqblending[1]) / 255.0f;
-				gEngfuncs.R_StudioSlerpBones( m_pStudioHeader->numbones, q1b, pos1b, q3, pos3, s );
-			}
-		}
-
-		s = 1.0f - ( g_studio.time - e->latched.sequencetime ) / 0.2f;
-		gEngfuncs.R_StudioSlerpBones( m_pStudioHeader->numbones, q, pos, q1b, pos1b, s );
+		// blend from last sequence, clip prevframe
+		for( i = 0; i < 2; i++ )
+			blend[i] = e->latched.prevseqblending[i] / 255.0f;
+		R_StudioSamplePose( e, RI.currentmodel, e->latched.prevsequence, e->latched.prevframe, blend, pos2, q2 );
+		gEngfuncs.R_StudioSlerpBones( m_pStudioHeader->numbones, q, pos, q2, pos2, 1.0f - ( g_studio.time - e->latched.sequencetime ) / 0.2f );
 	}
 	else
 	{
@@ -1088,10 +1085,7 @@ static void R_StudioSetupBonesInner( cl_entity_t *e )
 		if( m_pPlayerInfo->gaitsequence >= m_pStudioHeader->numseq )
 			m_pPlayerInfo->gaitsequence = 0;
 
-		pseqdesc = (mstudioseqdesc_t *)((byte *)m_pStudioHeader + m_pStudioHeader->seqindex) + m_pPlayerInfo->gaitsequence;
-
-		panim = gEngfuncs.R_StudioGetAnim( m_pStudioHeader, RI.currentmodel, pseqdesc );
-		R_StudioCalcRotations( e, pos2, q2, pseqdesc, panim, m_pPlayerInfo->gaitframe );
+		R_StudioSamplePose( e, RI.currentmodel, m_pPlayerInfo->gaitsequence, m_pPlayerInfo->gaitframe, NULL, pos2, q2 );
 
 		for( i = 0; i < m_pStudioHeader->numbones; i++ )
 		{
@@ -1123,6 +1117,12 @@ static void R_StudioSetupBonesInner( cl_entity_t *e )
 		{
 			Matrix3x4_ConcatTransforms( g_studio.bonestransform[i], g_studio.bonestransform[pbones[i].parent], bonematrix );
 			Matrix3x4_ConcatTransforms( g_studio.lighttransform[i], g_studio.lighttransform[pbones[i].parent], bonematrix );
+		}
+
+		if( skel )
+		{
+			R_SkelSpring( e, m_pStudioHeader, i, g_studio.bonestransform[i] );
+			Matrix3x4_Copy( g_studio.lighttransform[i], g_studio.bonestransform[i] );
 		}
 	}
 }
@@ -3277,7 +3277,8 @@ static void R_StudioDrawPoints( void )
 	}
 
 #if XASH_RAYTRACING
-    if( RT_CVAR_TO_BOOL( rt_norms_studio ) )
+    // modern models bring one authored normal for each vertex
+    if( RT_CVAR_TO_BOOL( rt_norms_studio ) && !Skel_FromStudio( m_pStudioHeader ) )
     {
         R_StudioGenerateNormals();
     }
@@ -5048,6 +5049,24 @@ static void R_StudioLoadTexture( model_t *mod, studiohdr_t *phdr, mstudiotexture
 	int		flags = 0;
 	char		texname[128], name[128], mdlname[128];
 	texture_t		*tx = NULL;
+
+	const skel_header_t	*skel = Skel_FromStudio( phdr );
+
+	if( skel )
+	{
+		// modern models embed complete image files
+		const skel_texture_t *image = SKEL_DATA( phdr, skel_texture_t, skel->textureindex )
+			+ ( ptexture - (mstudiotexture_t *)((byte *)phdr + phdr->textureindex));
+
+		Q_strncpy( mdlname, mod->name, sizeof( mdlname ));
+		COM_StripExtension( mdlname );
+		Q_snprintf( texname, sizeof( texname ), "#%s/%s.%s", mdlname, ptexture->name, image->extension );
+		if( FBitSet( ENGINE_GET_PARM( PARM_FEATURES ), ENGINE_IMPROVED_LINETRACE ) && FBitSet( ptexture->flags, STUDIO_NF_MASKED ))
+			flags |= TF_KEEP_SOURCE;
+		ptexture->index = image->datasize ? GL_LoadTexture( texname, (byte *)phdr + image->dataindex, image->datasize, flags ) : 0;
+		if( !ptexture->index ) ptexture->index = tr.defaultTexture;
+		return;
+	}
 
 	if( ptexture->flags & STUDIO_NF_NORMALMAP )
 		flags |= (TF_NORMALMAP);
