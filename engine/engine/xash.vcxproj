@@ -50,7 +50,7 @@
       </PrecompiledHeader>
       <WarningLevel>Level3</WarningLevel>
       <DebugInformationFormat>EditAndContinue</DebugInformationFormat>
-      <AdditionalIncludeDirectories>server;client;client\vgui;..\bin\engine;.;..\bin\engine\common;common;..\bin\engine\common\imagelib;common\imagelib;..\bin\filesystem;..\filesystem;..\bin\public;..\public;..\bin\common;..\common;..\bin\pm_shared;..\pm_shared;..\bin\3rdparty\opus\opus\include;..\3rdparty\opus\opus\include;..\3rdparty\cgltf;$(XashRtSdl2SdkPath)\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>..\..\shared;server;client;client\vgui;..\bin\engine;.;..\bin\engine\common;common;..\bin\engine\common\imagelib;common\imagelib;..\bin\filesystem;..\filesystem;..\bin\public;..\public;..\bin\common;..\common;..\bin\pm_shared;..\pm_shared;..\bin\3rdparty\opus\opus\include;..\3rdparty\opus\opus\include;..\3rdparty\cgltf;$(XashRtSdl2SdkPath)\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <Optimization>Disabled</Optimization>
     </ClCompile>
     <Link>
@@ -65,7 +65,7 @@
       <PrecompiledHeader>
       </PrecompiledHeader>
       <WarningLevel>Level3</WarningLevel>
-      <AdditionalIncludeDirectories>server;client;client\vgui;..\bin\engine;.;..\bin\engine\common;common;..\bin\engine\common\imagelib;common\imagelib;..\bin\filesystem;..\filesystem;..\bin\public;..\public;..\bin\common;..\common;..\bin\pm_shared;..\pm_shared;..\bin\3rdparty\opus\opus\include;..\3rdparty\opus\opus\include;..\3rdparty\cgltf;$(XashRtSdl2SdkPath)\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>..\..\shared;server;client;client\vgui;..\bin\engine;.;..\bin\engine\common;common;..\bin\engine\common\imagelib;common\imagelib;..\bin\filesystem;..\filesystem;..\bin\public;..\public;..\bin\common;..\common;..\bin\pm_shared;..\pm_shared;..\bin\3rdparty\opus\opus\include;..\3rdparty\opus\opus\include;..\3rdparty\cgltf;$(XashRtSdl2SdkPath)\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <WholeProgramOptimization>true</WholeProgramOptimization>
       <FavorSizeOrSpeed>Speed</FavorSizeOrSpeed>
     </ClCompile>

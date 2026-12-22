@@ -333,6 +333,9 @@ if (RG_WITH_IMGUI)
 endif()
 
 # Json parser - glaze
+# its two dependencies come from this repository, not from the network
+set(CPM_fmt_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/Source/fmt")
+set(CPM_nanorange_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/Source/nanorange")
 add_subdirectory(Source/glaze)
 target_link_libraries(RayTracedGL1 PRIVATE glaze::glaze)
 

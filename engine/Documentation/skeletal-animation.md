@@ -12,7 +12,7 @@ bodygroups, ragdolls and dismemberment work the same way for both formats.
 | File | Job |
 | --- | --- |
 | `engine/common/mod_skel.c` | Compiles a `.glb` when it loads |
-| `engine/skel.h` | The compiled format, shared with the game code (keep the SDK copy identical) |
+| `shared/skel.h` | The compiled format, shared with the game code |
 | `common/skel_pose.c` | Samples clips: step, linear and cubic keys, blend grids, controllers |
 | `ref/gl/gl_skel.c` | Client playback: cross-fades, overlay layers, springs |
 | `ref/gl/gl_studio.c` | `R_StudioSamplePose` picks the sampler; the rest of the renderer is shared |

@@ -174,7 +174,7 @@ else()
 		../external/openbsd/strlcat.c)
 endif()
 
-include_directories (. hunger wpn_shared ../common ../engine ../pm_shared ../game_shared ../public)
+include_directories (../../shared . hunger wpn_shared ../common ../engine ../pm_shared ../game_shared ../public)
 
 if(MSVC)
 	set(SVDLL_SOURCES

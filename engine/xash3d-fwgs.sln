@@ -15,7 +15,7 @@ Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "xash", "engine\xash.vcxproj
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "ref_gl", "ref\gl\ref_gl.vcxproj", "{C0F6D706-8EEC-4DD2-B558-9CF55836AF2C}"
 EndProject
-Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "menu", "3rdparty\mainui\menu.vcxproj", "{A225097B-8EFD-4C17-9F90-1F509764722E}"
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "menu", "..\mainui\menu.vcxproj", "{A225097B-8EFD-4C17-9F90-1F509764722E}"
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "xash3d", "game_launch\xash3d.vcxproj", "{6006F941-65C9-4F4F-B7CA-F28A681F0273}"
 	ProjectSection(ProjectDependencies) = postProject
