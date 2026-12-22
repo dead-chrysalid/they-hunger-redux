@@ -33,6 +33,7 @@ animation events (MOB_AE_*) say when a blow lands or a foot touches down.
 #define MOB_AE_VOICE		5
 #define MOB_AE_THUD		6	// body hits the floor
 #define MOB_AE_BREATH		7	// one heavy breath per stride
+#define MOB_AE_SCREAM		8	// battle cry before a charge
 #define MOB_AE_STEP_FATTY	2010
 #define MOB_AE_STEP_EXECUTIONER	2011
 #define MOB_AE_STEP_DOG	2012
@@ -52,8 +53,11 @@ static const char *g_stepSounds[] = { "player/pl_dirt1.wav", "player/pl_dirt2.wa
 static const char *g_thudSounds[] = { "common/bodydrop3.wav", "common/bodydrop4.wav" };
 static const char *g_axeSounds[] = { "executioner/axe_swing1.wav", "executioner/axe_swing2.wav" };
 static const char *g_biteSounds[] = { "houndeye/rex_bite1.wav", "houndeye/rex_bite2.wav", "houndeye/rex_bite3.wav" };
+static const char *g_chargeSounds[] = { "fatty/charge1.wav", "fatty/charge2.wav" };
 static const char *g_breathSounds[] = { "mutantdog/breath1.wav", "mutantdog/breath2.wav", "mutantdog/breath3.wav", "mutantdog/breath4.wav" };
 
+#define RAM_SOUND		"fatty/ram.wav"
+#define CRASH_SOUND		"fatty/crash.wav"
 #define AXE_GROUND_SOUND	"weapons/valvebat/tomahawk_wall.wav"
 #define WINGS_SOUND		"mosquito/wings_loop.wav"
 #define SPIT_SOUND		"bullchicken/bc_attack2.wav"
@@ -84,6 +88,7 @@ public:
 	virtual const MobVoice &Voice( void ) = 0;
 	virtual float StaggerDamage( void ) { return 60.0f; }	// this much in a short time breaks its attack
 	virtual BOOL CanStagger( void ) { return TRUE; }
+	virtual void Provoke( void ) {}	// debug: use the special attack at the next chance
 
 	void Precache( void );
 	void SpawnModel( float health );
@@ -496,25 +501,54 @@ void CModernMonster::Killed( entvars_t *pevAttacker, int iGib )
 
 //=========================================================
 // Fatty: slow, tired, hits like a truck
+//
+// Somebody who stays out of his reach for a while makes him scream and charge. He aims only until he
+// starts running and then goes dead straight: through his victim, past it, or into a wall that stuns him.
 //=========================================================
+#define CHARGE_MIN_RANGE	130.0f
+#define CHARGE_MAX_RANGE	700.0f
+#define CHARGE_OVERRUN	200.0f	// how far he runs past where his victim stood
+#define CHARGE_STEP		8.0f
+
+enum { CHARGE_NONE = 0, CHARGE_WINDUP, CHARGE_RUN, CHARGE_END };
+
 class CFatty : public CModernMonster
 {
 public:
-	void Spawn( void ) { SpawnModel( GetSkillCvar( "sk_th_fatty_health" )); }
+	void Spawn( void );
 	const char *ModelName( void ) { return MODEL_DIR "fatty.glb"; }
 	const MobVoice &Voice( void );
 	float StaggerDamage( void ) { return 110.0f; }
 	BOOL AllowsExecution( void ) { return FALSE; }
+	void Precache( void );
+	BOOL CanStagger( void ) { return m_iCharge < CHARGE_RUN; }
+	void Provoke( void ) { m_flPatience = 0.0f; }
 	void SetYawSpeed( void ) { pev->yaw_speed = m_Activity == ACT_WALK ? 70 : 50; }
+	BOOL CheckRangeAttack1( float flDot, float flDist );
+	Schedule_t *GetScheduleOfType( int Type );
+	void ScheduleChange( void ) { m_iCharge = CHARGE_NONE; }
+	void StartTask( Task_t *pTask );
+	void RunTask( Task_t *pTask );
+	void RunAI( void );
 	BOOL CheckMeleeAttack1( float flDot, float flDist ) { return flDist <= 68.0f && flDot >= 0.7f && !SlamReady( ); }
 	BOOL CheckMeleeAttack2( float flDot, float flDist ) { return flDist <= 68.0f && flDot >= 0.7f && SlamReady( ); }
 	void HandleAnimEvent( MonsterEvent_t *pEvent );
 	int Save( CSave &save );
 	int Restore( CRestore &restore );
 	static TYPEDESCRIPTION m_SaveData[];
+	CUSTOM_SCHEDULES;
 private:
 	BOOL SlamReady( void ) { return gpGlobals->time >= m_flNextSlam; }
-	float m_flNextSlam;
+	void Satisfied( float low, float high ) { m_flPatience = RANDOM_FLOAT( low, high ); }
+	void ChargeMove( float distance );
+	BOOL Ram( void );
+	void EndCharge( Activity activity );
+
+	float	m_flNextSlam;
+	float	m_flPatience;	// seconds in sight of an enemy until he charges
+	int	m_iCharge;
+	float	m_flChargeLeft;	// units
+	float	m_flChargeSpeed;
 };
 
 LINK_ENTITY_TO_CLASS( monster_th_fatty, CFatty )
@@ -522,8 +556,219 @@ LINK_ENTITY_TO_CLASS( monster_th_fatty, CFatty )
 TYPEDESCRIPTION CFatty::m_SaveData[] =
 {
 	DEFINE_FIELD( CFatty, m_flNextSlam, FIELD_TIME ),
+	DEFINE_FIELD( CFatty, m_flPatience, FIELD_FLOAT ),
+	DEFINE_FIELD( CFatty, m_iCharge, FIELD_INTEGER ),
+	DEFINE_FIELD( CFatty, m_flChargeLeft, FIELD_FLOAT ),
+	DEFINE_FIELD( CFatty, m_flChargeSpeed, FIELD_FLOAT ),
 };
 IMPLEMENT_SAVERESTORE( CFatty, CModernMonster )
+
+// the whole charge is one task, see RunTask
+static Task_t tlFattyCharge[] =
+{
+	{ TASK_STOP_MOVING, 0.0f },
+	{ TASK_RANGE_ATTACK1, 0.0f },
+};
+
+static Schedule_t slFattyCharge[] =
+{
+	{ tlFattyCharge, ARRAYSIZE( tlFattyCharge ), 0, 0, "Fatty Charge" },
+};
+
+DEFINE_CUSTOM_SCHEDULES( CFatty )
+{
+	slFattyCharge,
+};
+IMPLEMENT_CUSTOM_SCHEDULES( CFatty, CModernMonster )
+
+void CFatty::Spawn( void )
+{
+	SpawnModel( GetSkillCvar( "sk_th_fatty_health" ));
+	Satisfied( 5.0f, 8.0f );
+}
+
+void CFatty::Precache( void )
+{
+	CModernMonster::Precache();
+	PRECACHE_SOUND_ARRAY( g_chargeSounds );
+	PRECACHE_SOUND( RAM_SOUND );
+	PRECACHE_SOUND( CRASH_SOUND );
+}
+
+Schedule_t *CFatty::GetScheduleOfType( int Type )
+{
+	if( Type == SCHED_RANGE_ATTACK1 )
+		return slFattyCharge;
+	return CModernMonster::GetScheduleOfType( Type );
+}
+
+void CFatty::RunAI( void )
+{
+	CModernMonster::RunAI();
+	if( m_iCharge == CHARGE_NONE && m_hEnemy != 0 && HasConditions( bits_COND_SEE_ENEMY ))
+		m_flPatience -= 0.1f;
+}
+
+BOOL CFatty::CheckRangeAttack1( float flDot, float flDist )
+{
+	if( m_flPatience > 0.0f || m_hEnemy == 0 || !FBitSet( pev->flags, FL_ONGROUND ) || flDot < 0.8f || flDist < CHARGE_MIN_RANGE || flDist > CHARGE_MAX_RANGE )
+		return FALSE;
+	if( fabs( m_hEnemy->pev->absmin.z - pev->absmin.z ) > 40.0f ) return FALSE;
+
+	// room for all of him, apart from steps
+	TraceResult tr;
+	const Vector from = pev->origin + Vector( 0, 0, 40 );
+	Vector to = m_hEnemy->pev->origin;
+	to.z = m_hEnemy->pev->absmin.z + 40.0f;
+	UTIL_TraceHull( from, to, dont_ignore_monsters, head_hull, edict(), &tr );
+	return tr.flFraction == 1.0f || tr.pHit == m_hEnemy->edict();
+}
+
+void CFatty::StartTask( Task_t *pTask )
+{
+	if( pTask->iTask == TASK_RANGE_ATTACK1 )
+	{
+		m_iCharge = CHARGE_WINDUP;
+		m_IdealActivity = ACT_RANGE_ATTACK1;
+		return;
+	}
+	CModernMonster::StartTask( pTask );
+}
+
+void CFatty::RunTask( Task_t *pTask )
+{
+	if( pTask->iTask != TASK_RANGE_ATTACK1 )
+	{
+		CModernMonster::RunTask( pTask );
+		return;
+	}
+	switch( m_iCharge )
+	{
+	case CHARGE_WINDUP:
+		if( m_hEnemy == 0 || !m_hEnemy->IsAlive( ))
+		{
+			TaskComplete();
+			break;
+		}
+		MakeIdealYaw( m_hEnemy->pev->origin );
+		ChangeYaw( 110 );
+		if( m_Activity == ACT_RANGE_ATTACK1 && m_fSequenceFinished )
+		{
+			const float distance = ( m_hEnemy->pev->origin - pev->origin ).Length2D();
+			m_iCharge = CHARGE_RUN;
+			m_IdealActivity = ACT_SPECIAL_ATTACK1;
+			m_flChargeLeft = Clamp( 320.0f, distance + CHARGE_OVERRUN, CHARGE_MAX_RANGE + CHARGE_OVERRUN );
+			m_flChargeSpeed = 120.0f;
+			pev->ideal_yaw = pev->angles.y;	// no more steering
+		}
+		break;
+	case CHARGE_RUN:
+		if( m_Activity != ACT_SPECIAL_ATTACK1 ) break;
+		m_flChargeSpeed = Q_min( m_flChargeSpeed + 90.0f, m_flGroundSpeed );
+		ChargeMove( m_flChargeSpeed * 0.1f );
+		if( m_iCharge == CHARGE_RUN && m_flChargeLeft <= 0.0f ) EndCharge( ACT_LAND );
+		break;
+	default:
+		// skids to a halt
+		if( m_IdealActivity == ACT_LAND && m_flChargeSpeed > 20.0f )
+		{
+			m_flChargeSpeed *= 0.55f;
+			for( float left = m_flChargeSpeed * 0.1f; left > 0.0f; left -= CHARGE_STEP )
+				if( !WALK_MOVE( edict(), pev->angles.y, Q_min( left, CHARGE_STEP ), WALKMOVE_NORMAL )) break;
+		}
+		if( m_Activity == m_IdealActivity && m_fSequenceFinished ) TaskComplete();
+		break;
+	}
+}
+
+void CFatty::EndCharge( Activity activity )
+{
+	m_iCharge = CHARGE_END;
+	m_IdealActivity = activity;
+	Satisfied( 8.0f, 13.0f );
+}
+
+// Whoever is in front of his belly gets run over. TRUE if somebody was.
+BOOL CFatty::Ram( void )
+{
+	Vector forward, right, up;
+	UTIL_MakeVectorsPrivate( Vector( 0, pev->angles.y, 0 ), forward, right, up );
+	BOOL hit = FALSE;
+
+	CBaseEntity *victim = NULL;
+	while(( victim = UTIL_FindEntityInSphere( victim, Center(), 90.0f )) != NULL )
+	{
+		if( victim == this || victim->pev->takedamage == DAMAGE_NO || !FBitSet( victim->pev->flags, FL_CLIENT | FL_MONSTER ) || !victim->IsAlive( ))
+			continue;
+		if( victim != (CBaseEntity *)m_hEnemy && IRelationship( victim ) < R_DL ) continue;
+		if( victim->pev->absmin.z > pev->absmax.z || victim->pev->absmax.z < pev->absmin.z ) continue;
+		const Vector to = victim->pev->origin - pev->origin;
+		const float half = victim->pev->size.x * 0.5f, side = -DotProduct( to, right );
+		const float ahead = DotProduct( to, forward );
+		if( ahead < 0.0f || ahead > pev->maxs.x + half + 14.0f || fabs( side ) > pev->maxs.y + half + 4.0f ) continue;
+
+		// off his feet and thrown clear, more to the side the further off the middle he was hit
+		victim->pev->velocity = forward * 460.0f - right * ( side * 6.0f ) + up * 250.0f;
+		ClearBits( victim->pev->flags, FL_ONGROUND );
+		if( victim->IsPlayer( ))
+			victim->pev->punchangle = Vector( -28, side > 0.0f ? -12 : 12, side > 0.0f ? 24 : -24 );
+		SpawnBlood( victim->Center() - forward * 8.0f, victim->BloodColor(), 40 );
+		victim->TakeDamage( pev, pev, GetSkillCvar( "sk_th_fatty_dmg_charge" ), DMG_CLUB );
+		hit = TRUE;
+	}
+	if( hit )
+	{
+		EMIT_SOUND_DYN( edict(), CHAN_WEAPON, RAM_SOUND, 1.0f, ATTN_NORM, 0, RANDOM_LONG( 94, 104 ));
+		UTIL_ScreenShake( pev->origin, 14.0f, 80.0f, 0.9f, 360.0f );
+	}
+	return hit;
+}
+
+void CFatty::ChargeMove( float distance )
+{
+	UTIL_MakeVectors( Vector( 0, pev->angles.y, 0 ));
+	const Vector forward = gpGlobals->v_forward;
+
+	for( ; distance > 0.0f; distance -= CHARGE_STEP )
+	{
+		const float step = Q_min( distance, CHARGE_STEP );
+		if( Ram( ))
+		{
+			EndCharge( ACT_LAND );
+			return;
+		}
+		if( WALK_MOVE( edict(), pev->angles.y, step, WALKMOVE_NORMAL ))
+		{
+			m_flChargeLeft -= step;
+			continue;
+		}
+
+		TraceResult tr;
+		const Vector from = pev->origin + Vector( 0, 0, 20 );
+		TRACE_MONSTER_HULL( edict(), from, from + forward * ( step + 8.0f ), dont_ignore_monsters, edict(), &tr );
+		CBaseEntity *thing = tr.flFraction < 1.0f || tr.fStartSolid ? CBaseEntity::Instance( tr.pHit ) : NULL;
+		if( thing && thing->pev->takedamage != DAMAGE_NO && !FBitSet( thing->pev->flags, FL_CLIENT | FL_MONSTER ))
+		{
+			// crates, planks and glass do not stop him
+			thing->TakeDamage( pev, pev, 200.0f, DMG_CLUB );
+			if( thing->pev->solid == SOLID_NOT || FBitSet( thing->pev->flags, FL_KILLME ))
+			{
+				UTIL_ScreenShake( pev->origin, 6.0f, 60.0f, 0.5f, 320.0f );
+				return;	// its remains only let him through on the next think
+			}
+		}
+		if( thing && !FBitSet( thing->pev->flags, FL_MONSTER ) && DotProduct( tr.vecPlaneNormal, forward ) < -0.4f )
+		{
+			// a wall
+			EMIT_SOUND_DYN( edict(), CHAN_WEAPON, CRASH_SOUND, 1.0f, ATTN_NORM, 0, RANDOM_LONG( 94, 104 ));
+			UTIL_ScreenShake( pev->origin, 12.0f, 70.0f, 1.0f, 520.0f );
+			PainSound();
+			EndCharge( ACT_SPECIAL_ATTACK2 );
+		}
+		else EndCharge( ACT_LAND );	// a ledge, a friend, or just a graze
+		return;
+	}
+}
 
 const MobVoice &CFatty::Voice( void )
 {
@@ -552,18 +797,29 @@ void CFatty::HandleAnimEvent( MonsterEvent_t *pEvent )
 	{
 		const float side = pEvent->event == MOB_AE_HIT1 ? 1.0f : -1.0f;
 		if( Strike( 62.0f, 0.5f, GetSkillCvar( "sk_th_fatty_dmg_fist" ), DMG_CLUB, Vector( 6, 10 * side, -16 * side ), Vector( 150, 170 * side, 60 )))
+		{
 			PlayRandom( CHAN_WEAPON, g_fistSounds, ARRAYSIZE( g_fistSounds ), 1.0f, 72 );
+			Satisfied( 6.0f, 10.0f );
+		}
 		break;
 	}
 	case MOB_AE_HEAVY:
 		m_flNextSlam = gpGlobals->time + RANDOM_FLOAT( 6.0f, 10.0f );
 		if( Strike( 66.0f, 0.4f, GetSkillCvar( "sk_th_fatty_dmg_slam" ), DMG_CLUB, Vector( 22, 0, 0 ), Vector( 260, 0, 120 )))
+		{
 			PlayRandom( CHAN_WEAPON, g_fistSounds, ARRAYSIZE( g_fistSounds ), 1.0f, 58 );
+			Satisfied( 6.0f, 10.0f );
+		}
 		PlayRandom( CHAN_BODY, g_thudSounds, ARRAYSIZE( g_thudSounds ), 1.0f, 62 );
 		UTIL_ScreenShake( pev->origin, 7.0f, 60.0f, 0.7f, 320.0f );
 		break;
 	case MOB_AE_STEP_FATTY:
-		Step( 0.8f, 58, 1.2f );
+		if( m_iCharge == CHARGE_RUN ) Step( 1.0f, 50, 3.5f );
+		else Step( 0.8f, 58, 1.2f );
+		break;
+	case MOB_AE_SCREAM:
+		EMIT_SOUND_DYN( edict(), CHAN_VOICE, g_chargeSounds[RANDOM_LONG( 0, ARRAYSIZE( g_chargeSounds ) - 1 )], 1.0f, 0.5f, 0, RANDOM_LONG( 96, 104 ));
+		UTIL_ScreenShake( pev->origin, 3.0f, 90.0f, 1.2f, 420.0f );
 		break;
 	case MOB_AE_THUD:
 		UTIL_ScreenShake( pev->origin, 4.0f, 50.0f, 0.5f, 260.0f );
@@ -701,6 +957,7 @@ public:
 	const char *ModelName( void ) { return MODEL_DIR "executioner.glb"; }
 	const MobVoice &Voice( void );
 	float StaggerDamage( void ) { return 90.0f; }
+	void Provoke( void ) { m_flNextChop = 0.0f; }
 	BOOL AllowsExecution( void ) { return FALSE; }
 	void SetYawSpeed( void ) { pev->yaw_speed = m_Activity == ACT_RUN ? 150 : 100; }
 	BOOL CheckMeleeAttack1( float flDot, float flDist ) { return flDist <= 88.0f && flDot >= 0.6f && !ChopReady( ); }
@@ -811,6 +1068,7 @@ public:
 	void SetYawSpeed( void ) { pev->yaw_speed = m_Activity == ACT_RUN ? 260 : 180; }
 	BOOL CheckMeleeAttack1( float flDot, float flDist ) { return flDist <= 72.0f && flDot >= 0.7f; }
 	BOOL CheckMeleeAttack2( float, float ) { return FALSE; }
+	void Provoke( void ) { m_flNextLeap = 0.0f; }
 	BOOL CheckRangeAttack1( float flDot, float flDist );
 	Schedule_t *GetScheduleOfType( int Type );
 	void StartTask( Task_t *pTask );
@@ -1652,6 +1910,10 @@ BOOL MobCommand( CBasePlayer *player, const char *command )
 			any->TakeDamage( player->pev, player->pev, any->pev->health + 10.0f, DMG_GENERIC | DMG_NEVERGIB );
 		}
 	}
+	else if( FStrEq( command, "mob_provoke" ))
+	{
+		if(( mob = AimedMob( player )) != NULL ) mob->Provoke();
+	}
 	else if( FStrEq( command, "mob_remove" ))
 	{
 		while(( any = NextSpawned( any )) != NULL )
@@ -1685,6 +1947,7 @@ BOOL MobCommand( CBasePlayer *player, const char *command )
 		Print( player, "mob_anim <sequence|off>    loop a sequence on the mob you look at\n" );
 		Print( player, "mob_layer <sequence>       play a sequence over what it is doing\n" );
 		Print( player, "mob_kill [head left_arm right_arm left_leg right_leg | all]\n" );
+		Print( player, "mob_provoke                use its special attack (charge, leap, chop) next\n" );
 		Print( player, "mob_info, mob_remove\n" );
 	}
 	return TRUE;

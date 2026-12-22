@@ -285,6 +285,7 @@ static cvar_t sk_th_enemies[] =
 	TH_SKILL( "fatty_health", "260", "350", "350" ),
 	TH_SKILL( "fatty_dmg_fist", "20", "30", "30" ),
 	TH_SKILL( "fatty_dmg_slam", "32", "45", "45" ),
+	TH_SKILL( "fatty_dmg_charge", "38", "55", "55" ),
 	TH_SKILL( "executioner_health", "320", "450", "450" ),
 	TH_SKILL( "executioner_dmg_swing", "26", "38", "38" ),
 	TH_SKILL( "executioner_dmg_chop", "42", "60", "60" ),
