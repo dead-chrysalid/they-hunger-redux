@@ -1,5 +1,6 @@
 #include "common.h"
 #include "mesh_vis.h"
+#include "mesh_edit.h"
 #include "client.h"
 #include "library.h"
 #include "cl_tent.h"
@@ -345,6 +346,7 @@ static ref_api_t gEngfuncs =
 	Mod_LineSurface,
 	MeshVis_LightMatters,
 	Mod_CreatePolygonsForHull,
+	MapEdit_State,
 
 	R_StudioSlerpBones,
 	R_StudioCalcBoneQuaternion,

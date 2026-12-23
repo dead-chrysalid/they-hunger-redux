@@ -35,6 +35,8 @@ typedef struct
 
 struct mesh_s
 {
+	mesh_t		*next;		// a map that is edited is made of parts, each with a tree of its own
+	poolhandle_t	pool;
 	int		numtris;
 	int		numnodes;
 	mesh_tri_t	*tris;
@@ -55,7 +57,7 @@ typedef struct
 	float	fraction;	// how far it can go
 	float	contact;	// when it touches the first one, that is a bit later
 	vec3_t	normal;		// of what is touched first
-	int	tri;
+	const mesh_tri_t	*tri;
 } mesh_sweep_t;
 
 static mclipnode_t	mesh_clipnode[2];	// only its address matters
@@ -73,7 +75,11 @@ mesh_t *Mesh_ForHull( const hull_t *hull )
 
 int Mesh_NumTriangles( const mesh_t *mesh )
 {
-	return mesh ? mesh->numtris : 0;
+	int	count = 0;
+
+	for( ; mesh; mesh = mesh->next )
+		count += mesh->numtris;
+	return count;
 }
 
 /*
@@ -211,18 +217,18 @@ static const float *Mesh_SurfaceVertex( const model_t *mod, const msurface_t *su
 	return mod->vertexes[e >= 0 ? mod->edges[e].v[0] : mod->edges[-e].v[1]].position;
 }
 
-mesh_t *Mesh_Build( poolhandle_t pool, const model_t *mod )
+static void Mesh_Fill( mesh_t *mesh, const model_t *mod, int first, int numsurfaces )
 {
-	mesh_t	*mesh = Mem_Calloc( pool, sizeof( *mesh ));
 	int	i, j, count = 0;
 
-	for( i = 0; i < mod->nummodelsurfaces; i++ )
+	for( i = first; i < first + numsurfaces; i++ )
 		count += Q_max( 0, mod->surfaces[mod->firstmodelsurface + i].numedges - 2 );
 
-	mesh->world = mod->name[0] != '*';
-	mesh->tris = Mem_Malloc( pool, Q_max( count, 1 ) * sizeof( mesh_tri_t ));
+	mesh->sky = false;
+	mesh->numtris = 0;
+	mesh->tris = Mem_Malloc( mesh->pool, Q_max( count, 1 ) * sizeof( mesh_tri_t ));
 
-	for( i = 0; i < mod->nummodelsurfaces; i++ )
+	for( i = first; i < first + numsurfaces; i++ )
 	{
 		const msurface_t	*surf = &mod->surfaces[mod->firstmodelsurface + i];
 		const char	*texture = surf->texinfo && surf->texinfo->texture ? surf->texinfo->texture->name : "";
@@ -262,11 +268,76 @@ mesh_t *Mesh_Build( poolhandle_t pool, const model_t *mod )
 		}
 	}
 
-	mesh->nodes = Mem_Calloc( pool, Q_max( mesh->numtris * 2, 1 ) * sizeof( mesh_node_t ));
+	mesh->nodes = Mem_Calloc( mesh->pool, Q_max( mesh->numtris * 2, 1 ) * sizeof( mesh_node_t ));
 	mesh->numnodes = 1;
 	mesh->nodes[0].count = mesh->numtris;
 	Mesh_Split( mesh, 0, 0 );
+}
+
+mesh_t *Mesh_BuildPart( poolhandle_t pool, const model_t *mod, int first, int numsurfaces )
+{
+	mesh_t	*mesh = Mem_Calloc( pool, sizeof( *mesh ));
+
+	mesh->pool = pool;
+	mesh->world = mod->name[0] != '*';
+	Mesh_Fill( mesh, mod, first, numsurfaces );
 	return mesh;
+}
+
+mesh_t *Mesh_Build( poolhandle_t pool, const model_t *mod )
+{
+	return Mesh_BuildPart( pool, mod, 0, mod->nummodelsurfaces );
+}
+
+void Mesh_Join( mesh_t *mesh, mesh_t *part )
+{
+	while( mesh->next ) mesh = mesh->next;
+	mesh->next = part;
+}
+
+static mesh_t *Mesh_Part( mesh_t *mesh, int part )
+{
+	for( ; mesh && part > 0; part-- ) mesh = mesh->next;
+	return mesh;
+}
+
+qboolean Mesh_HasPart( const mesh_t *mesh, int part )
+{
+	return Mesh_Part( (mesh_t *)mesh, part ) != NULL;
+}
+
+void Mesh_RebuildPart( mesh_t *mesh, int part, const model_t *mod, int first, int numsurfaces )
+{
+	mesh = Mesh_Part( mesh, part );
+	if( !mesh ) return;
+	Mem_Free( mesh->tris );
+	Mem_Free( mesh->nodes );
+	Mesh_Fill( mesh, mod, first, numsurfaces );
+}
+
+void Mesh_MovePart( mesh_t *mesh, int part, const vec3_t delta )
+{
+	int	i, j;
+
+	mesh = Mesh_Part( mesh, part );
+	if( !mesh || !mesh->numtris ) return;
+	for( i = 0; i < mesh->numtris; i++ )
+		for( j = 0; j < 3; j++ )
+			VectorAdd( mesh->tris[i].v[j], delta, mesh->tris[i].v[j] );
+	for( i = 0; i < mesh->numnodes; i++ )
+	{
+		VectorAdd( mesh->nodes[i].mins, delta, mesh->nodes[i].mins );
+		VectorAdd( mesh->nodes[i].maxs, delta, mesh->nodes[i].maxs );
+	}
+}
+
+void Mesh_PartBounds( const mesh_t *mesh, int part, vec3_t mins, vec3_t maxs )
+{
+	mesh = Mesh_Part( (mesh_t *)mesh, part );
+	ClearBounds( mins, maxs );
+	if( !mesh || !mesh->numtris ) return;
+	VectorCopy( mesh->nodes[0].mins, mins );
+	VectorCopy( mesh->nodes[0].maxs, maxs );
 }
 
 /*
@@ -583,7 +654,7 @@ static qboolean Mesh_HitFlat( mesh_hit_t *h, const vec3_t size, const vec3_t mov
 	return false;
 }
 
-static void Mesh_SweepBoxTri( mesh_sweep_t *s, const mesh_tri_t *tri, int index )
+static void Mesh_SweepBoxTri( mesh_sweep_t *s, const mesh_tri_t *tri )
 {
 	const float	slope = fabsf( tri->normal[2] );
 	const vec3_t	none = { 0.0f, 0.0f, 0.0f };
@@ -633,12 +704,12 @@ static void Mesh_SweepBoxTri( mesh_sweep_t *s, const mesh_tri_t *tri, int index 
 	if( h.time < s->contact )
 	{
 		s->contact = h.time;
-		s->tri = index;
+		s->tri = tri;
 		VectorCopy( h.normal, s->normal );
 	}
 }
 
-static void Mesh_SweepPointTri( mesh_sweep_t *s, const mesh_tri_t *tri, int index )
+static void Mesh_SweepPointTri( mesh_sweep_t *s, const mesh_tri_t *tri )
 {
 	const float	side = DotProduct( s->start, tri->normal ) - DotProduct( tri->v[0], tri->normal );
 	const float	toward = DotProduct( s->move, tri->normal );
@@ -667,26 +738,15 @@ static void Mesh_SweepPointTri( mesh_sweep_t *s, const mesh_tri_t *tri, int inde
 	if( f < s->contact )
 	{
 		s->contact = f;
-		s->tri = index;
+		s->tri = tri;
 		VectorScale( tri->normal, side >= 0.0f ? 1.0f : -1.0f, s->normal );
 	}
 }
 
-static void Mesh_Sweep( const mesh_t *mesh, mesh_sweep_t *s, const vec3_t start, const vec3_t end, const vec3_t size, int ignore )
+static void Mesh_SweepPart( const mesh_t *mesh, mesh_sweep_t *s, int ignore )
 {
 	int	stack[MESH_STACK], depth = 0, i;
 	float	enter;
-
-	VectorCopy( start, s->start );
-	VectorSubtract( end, start, s->move );
-	VectorCopy( size, s->size );
-	for( i = 0; i < 3; i++ )
-		s->inverse[i] = s->move[i] != 0.0f ? 1.0f / s->move[i] : 0.0f;
-	s->point = VectorIsNull( size );
-	s->startsolid = s->allsolid = false;
-	s->fraction = s->contact = 1.0f;
-	s->tri = -1;
-	VectorClear( s->normal );
 
 	if( !mesh->numtris || !Mesh_SweepHitsBox( s, mesh->nodes[0].mins, mesh->nodes[0].maxs, &enter ))
 		return;
@@ -700,8 +760,8 @@ static void Mesh_Sweep( const mesh_t *mesh, mesh_sweep_t *s, const vec3_t start,
 			for( i = node->first; i < node->first + node->count; i++ )
 			{
 				if( FBitSet( mesh->tris[i].flags, ignore )) continue;
-				if( s->point ) Mesh_SweepPointTri( s, &mesh->tris[i], i );
-				else Mesh_SweepBoxTri( s, &mesh->tris[i], i );
+				if( s->point ) Mesh_SweepPointTri( s, &mesh->tris[i] );
+				else Mesh_SweepBoxTri( s, &mesh->tris[i] );
 			}
 		}
 		else
@@ -723,6 +783,24 @@ static void Mesh_Sweep( const mesh_t *mesh, mesh_sweep_t *s, const vec3_t start,
 	}
 }
 
+static void Mesh_Sweep( const mesh_t *mesh, mesh_sweep_t *s, const vec3_t start, const vec3_t end, const vec3_t size, int ignore )
+{
+	int	i;
+
+	VectorCopy( start, s->start );
+	VectorSubtract( end, start, s->move );
+	VectorCopy( size, s->size );
+	for( i = 0; i < 3; i++ )
+		s->inverse[i] = s->move[i] != 0.0f ? 1.0f / s->move[i] : 0.0f;
+	s->point = VectorIsNull( size );
+	s->startsolid = s->allsolid = false;
+	s->fraction = s->contact = 1.0f;
+	s->tri = NULL;
+	VectorClear( s->normal );
+	for( ; mesh; mesh = mesh->next )
+		Mesh_SweepPart( mesh, s, ignore );
+}
+
 /*
 ------------------------------------------------------------------------------
 	what a place is made of
@@ -736,15 +814,15 @@ static int Mesh_Side( const mesh_t *mesh, const vec3_t p, const vec3_t direction
 
 	VectorMA( p, 131072.0f, direction, end );
 	Mesh_Sweep( mesh, &s, p, end, vec3_origin, MESH_FENCE|MESH_CLIP );
-	if( s.tri < 0 ) return 0;
-	if( FBitSet( mesh->tris[s.tri].flags, MESH_SKY )) return 1;	// open, whichever side it shows
-	return DotProduct( mesh->tris[s.tri].normal, direction ) > 0.0f ? -1 : 1;
+	if( !s.tri ) return 0;
+	if( FBitSet( s.tri->flags, MESH_SKY )) return 1;	// open, whichever side it shows
+	return DotProduct( s.tri->normal, direction ) > 0.0f ? -1 : 1;
 }
 
 // Shots that hit the sky end just behind it, and the game asks if they are in the sky
 #define SKY_DEPTH		1.0f
 
-static qboolean Mesh_NearSky( const mesh_t *mesh, const vec3_t p )
+static qboolean Mesh_NearSkyPart( const mesh_t *mesh, const vec3_t p )
 {
 	int	stack[MESH_STACK], depth = 0, i;
 
@@ -770,6 +848,13 @@ static qboolean Mesh_NearSky( const mesh_t *mesh, const vec3_t p )
 				&& Mesh_InTriangle( tri->v, tri->normal, p )) return true;
 		}
 	}
+	return false;
+}
+
+static qboolean Mesh_NearSky( const mesh_t *mesh, const vec3_t p )
+{
+	for( ; mesh; mesh = mesh->next )
+		if( Mesh_NearSkyPart( mesh, p )) return true;
 	return false;
 }
 
@@ -830,7 +915,7 @@ void Mesh_HullTrace( const hull_t *hull, const vec3_t p1, const vec3_t p2, pmtra
 		s.allsolid = Mesh_PointContents( mesh, end ) == CONTENTS_SOLID;
 	}
 
-	if( point && s.tri >= 0 && FBitSet( mesh->tris[s.tri].flags, MESH_SKY ))
+	if( point && s.tri && FBitSet( s.tri->flags, MESH_SKY ))
 		s.fraction = Q_min( 1.0f, s.fraction + ( DIST_EPSILON + SKY_DEPTH ) / Q_max( fabsf( DotProduct( s.move, s.normal )), 0.001f ));
 
 	trace->startsolid = s.startsolid;
@@ -838,7 +923,7 @@ void Mesh_HullTrace( const hull_t *hull, const vec3_t p1, const vec3_t p2, pmtra
 	trace->inopen = !s.allsolid;
 	trace->fraction = s.fraction;
 	VectorLerp( p1, s.fraction, p2, trace->endpos );
-	if( s.tri >= 0 )
+	if( s.tri )
 	{
 		VectorCopy( s.normal, trace->plane.normal );
 		trace->plane.dist = DotProduct( trace->endpos, s.normal );
@@ -851,7 +936,7 @@ int Mesh_LineSurface( const mesh_t *mesh, const vec3_t p1, const vec3_t p2, floa
 
 	Mesh_Sweep( mesh, &s, p1, p2, vec3_origin, MESH_CLIP );
 	if( fraction ) *fraction = s.fraction;
-	return s.tri >= 0 ? mesh->tris[s.tri].surface : -1;
+	return s.tri ? s.tri->surface : -1;
 }
 
 float Mesh_Line( const mesh_t *mesh, const vec3_t p1, const vec3_t p2 )
@@ -871,6 +956,12 @@ void Mesh_Bounds( const mesh_t *mesh, vec3_t mins, vec3_t maxs )
 {
 	VectorCopy( mesh->nodes[0].mins, mins );
 	VectorCopy( mesh->nodes[0].maxs, maxs );
+	for( mesh = mesh->next; mesh; mesh = mesh->next )
+	{
+		if( !mesh->numtris ) continue;
+		AddPointToBounds( mesh->nodes[0].mins, mins, maxs );
+		AddPointToBounds( mesh->nodes[0].maxs, mins, maxs );
+	}
 }
 
 uint Mesh_Hash( const mesh_t *mesh )
@@ -878,20 +969,26 @@ uint Mesh_Hash( const mesh_t *mesh )
 	uint	hash = 2166136261u;
 	int	i, j;
 
-	for( i = 0; i < mesh->numtris; i++ )
+	for( ; mesh; mesh = mesh->next )
 	{
-		const uint	*v = (const uint *)mesh->tris[i].v;
+		for( i = 0; i < mesh->numtris; i++ )
+		{
+			const uint	*v = (const uint *)mesh->tris[i].v;
 
-		for( j = 0; j < 9; j++ ) hash = ( hash ^ v[j] ) * 16777619u;
-		hash = ( hash ^ mesh->tris[i].flags ) * 16777619u;
+			for( j = 0; j < 9; j++ ) hash = ( hash ^ v[j] ) * 16777619u;
+			hash = ( hash ^ mesh->tris[i].flags ) * 16777619u;
+		}
 	}
 	return hash;
 }
 
 int Mesh_TriangleBox( const mesh_t *mesh, int index, vec3_t mins, vec3_t maxs )
 {
-	const mesh_tri_t	*tri = &mesh->tris[index];
+	const mesh_tri_t	*tri;
 
+	for( ; mesh->next && index >= mesh->numtris; mesh = mesh->next )
+		index -= mesh->numtris;
+	tri = &mesh->tris[index];
 	ClearBounds( mins, maxs );
 	Mesh_AddTri( tri, mins, maxs );
 	return tri->flags;

@@ -24,6 +24,7 @@ GNU General Public License for more details.
 #include "mesh_trace.h"
 #include "mesh_vis.h"
 #include "mesh_map.h"
+#include "mesh_edit.h"
 #include "client.h"
 #include "server.h"			// LUMP_ error codes
 #include "ref_common.h"
@@ -1150,7 +1151,8 @@ static void Mod_CreateFaceBevels( msurface_t *surf )
 	else contents = CONTENTS_SOLID;
 
 	size = sizeof( mfacebevel_t ) + surf->numedges * sizeof( mplane_t );
-	facebevel = (byte *)Mem_Calloc( loadmodel->mempool, size );
+	if( surf->info->bevel ) memset( facebevel = (byte *)surf->info->bevel, 0, size );	// the face was changed
+	else facebevel = (byte *)Mem_Calloc( loadmodel->mempool, size );
 	fb = (mfacebevel_t *)facebevel;
 	facebevel += sizeof( mfacebevel_t );
 	fb->edges = (mplane_t *)facebevel;
@@ -2279,6 +2281,45 @@ static void Mod_LoadTexInfo( dbspmodel_t *bmod )
 Mod_LoadSurfaces
 =================
 */
+// what a face does because of its texture
+static int Mod_SurfaceFlags( const mtexinfo_t *texinfo )
+{
+	const texture_t	*tex = texinfo->texture;
+	int		flags = 0;
+
+	if( !Q_strncmp( tex->name, "sky", 3 ))
+		SetBits( flags, SURF_DRAWSKY );
+
+	if(( tex->name[0] == '*' && Q_stricmp( tex->name, "*default" )) || tex->name[0] == '!' )
+		SetBits( flags, SURF_DRAWTURB );
+
+	if( !Host_IsQuakeCompatible( ))
+	{
+		if( !Q_strncmp( tex->name, "water", 5 ) || !Q_strnicmp( tex->name, "laser", 5 ))
+			SetBits( flags, SURF_DRAWTURB );
+	}
+
+	if( !Q_strncmp( tex->name, "scroll", 6 ))
+		SetBits( flags, SURF_CONVEYOR );
+
+	if( FBitSet( texinfo->flags, TEX_SCROLL ))
+		SetBits( flags, SURF_CONVEYOR );
+
+	// g-cont. added a combined conveyor-transparent
+	if( !Q_strncmp( tex->name, "{scroll", 7 ))
+		SetBits( flags, SURF_CONVEYOR|SURF_TRANSPARENT );
+
+	if( tex->name[0] == '{' )
+		SetBits( flags, SURF_TRANSPARENT );
+
+	if( FBitSet( texinfo->flags, TEX_SPECIAL ))
+		SetBits( flags, SURF_DRAWTILED );
+
+	if( FBitSet( texinfo->flags, TEX_NODRAW ))
+		SetBits( flags, SURF_NODRAW );
+	return flags;
+}
+
 static void Mod_LoadSurfaces( dbspmodel_t *bmod )
 {
 	int		test_lightsize = -1;
@@ -2299,8 +2340,6 @@ static void Mod_LoadSurfaces( dbspmodel_t *bmod )
 
 	for( i = 0; i < bmod->numsurfaces; i++, out++, info++ )
 	{
-		texture_t	*tex;
-
 		// setup crosslinks between two parts of msurface_t
 		out->info = info;
 		info->surf = out;
@@ -2342,38 +2381,7 @@ static void Mod_LoadSurfaces( dbspmodel_t *bmod )
 			lightofs = in->lightofs;
 		}
 
-		tex = out->texinfo->texture;
-
-		if( !Q_strncmp( tex->name, "sky", 3 ))
-			SetBits( out->flags, SURF_DRAWSKY );
-
-		if(( tex->name[0] == '*' && Q_stricmp( tex->name, "*default" )) || tex->name[0] == '!' )
-			SetBits( out->flags, SURF_DRAWTURB );
-
-		if( !Host_IsQuakeCompatible( ))
-		{
-			if( !Q_strncmp( tex->name, "water", 5 ) || !Q_strnicmp( tex->name, "laser", 5 ))
-				SetBits( out->flags, SURF_DRAWTURB );
-		}
-
-		if( !Q_strncmp( tex->name, "scroll", 6 ))
-			SetBits( out->flags, SURF_CONVEYOR );
-
-		if( FBitSet( out->texinfo->flags, TEX_SCROLL ))
-			SetBits( out->flags, SURF_CONVEYOR );
-
-		// g-cont. added a combined conveyor-transparent
-		if( !Q_strncmp( tex->name, "{scroll", 7 ))
-			SetBits( out->flags, SURF_CONVEYOR|SURF_TRANSPARENT );
-
-		if( tex->name[0] == '{' )
-			SetBits( out->flags, SURF_TRANSPARENT );
-
-		if( FBitSet( out->texinfo->flags, TEX_SPECIAL ))
-			SetBits( out->flags, SURF_DRAWTILED );
-
-		if( FBitSet( out->texinfo->flags, TEX_NODRAW ))
-			SetBits( out->flags, SURF_NODRAW );
+		SetBits( out->flags, Mod_SurfaceFlags( out->texinfo ));
 
 		Mod_CalcSurfaceBounds( out );
 		Mod_CalcSurfaceExtents( out );
@@ -3024,6 +3032,128 @@ qboolean Mod_TestBmodelLumps( const char *name, const byte *mod_base, qboolean s
 
 /*
 =================
+Mod_EditFace
+
+For the map editor. Every face of a map from a .glb is a triangle that shares nothing with others: it can be changed in
+place. The renderer has to hear of it afterwards. uv: in texels. No points: an empty face
+=================
+*/
+void Mod_EditFace( model_t *mod, int face, const vec3_t v[3], const float uv[3][2], int texture, int flags )
+{
+	msurface_t	*surf = &mod->surfaces[face];
+	model_t		*const before = loadmodel;
+	static const int	order[3] = { 0, 2, 1 };	// as in Map_AddFace
+	int		i;
+
+	loadmodel = mod;
+	surf->texinfo->texture = mod->textures[bound( 0, texture, mod->numtextures - 1 )];
+	surf->texinfo->flags = TEX_SPECIAL|flags;
+	if( v )
+	{
+		const double	size[2] = { surf->texinfo->texture->width, surf->texinfo->texture->height };
+		dplane_t		plane;
+		float		repeats[3][2], vecs[2][4];
+
+		for( i = 0; i < 3; i++ )
+		{
+			repeats[i][0] = uv[i][0] / size[0];
+			repeats[i][1] = uv[i][1] / size[1];
+		}
+		if( Map_FacePlane( v, (const float (*)[2])repeats, size, &plane, vecs ))
+		{
+			VectorCopy( plane.normal, surf->plane->normal );
+			surf->plane->dist = plane.dist;
+			surf->plane->type = plane.type;
+			surf->plane->signbits = SignbitsForPlane( plane.normal );
+			memcpy( surf->texinfo->vecs, vecs, sizeof( vecs ));
+		}
+		else v = NULL;
+	}
+	if( !v ) surf->texinfo->flags = TEX_SPECIAL|TEX_NODRAW|TEX_NOTSOLID;
+	surf->flags = ( surf->flags & SURF_PLANEBACK ) | Mod_SurfaceFlags( surf->texinfo );
+
+	for( i = 0; i < 3; i++ )
+	{
+		mvertex_t	*vertex = Mod_GetVertexByNumber( mod, surf->firstedge + i );
+
+		if( v ) VectorCopy( v[order[i]], vertex->position );
+		else VectorClear( vertex->position );
+	}
+	Mod_CalcSurfaceBounds( surf );
+	Mod_CalcSurfaceExtents( surf );
+	Mod_CreateFaceBevels( surf );
+	loadmodel = before;
+}
+
+// flags: TEX_NODRAW, TEX_NOTSOLID
+void Mod_EditFlags( model_t *mod, int face, int flags )
+{
+	msurface_t	*surf = &mod->surfaces[face];
+
+	surf->texinfo->flags = flags;
+	surf->flags = ( surf->flags & SURF_PLANEBACK ) | Mod_SurfaceFlags( surf->texinfo );
+}
+
+void Mod_EditPolys( model_t *mod, int first, int count )
+{
+	model_t	*const before = loadmodel;
+	int	i;
+
+	if( !ref.initialized || !ref.dllFuncs.RT_MapFace ) return;
+	loadmodel = mod;
+	for( i = first; i < first + count; i++ )
+		ref.dllFuncs.RT_MapFace( mod, &mod->surfaces[i] );
+	loadmodel = before;
+}
+
+void Mod_EditMove( model_t *mod, int first, int count, const vec3_t delta )
+{
+	int	f, i;
+
+	for( f = first; f < first + count; f++ )
+	{
+		msurface_t	*surf = &mod->surfaces[f];
+		glpoly_t		*poly;
+		decal_t		*decal;
+
+		for( i = 0; i < surf->numedges; i++ )
+		{
+			mvertex_t	*vertex = Mod_GetVertexByNumber( mod, surf->firstedge + i );
+
+			VectorAdd( vertex->position, delta, vertex->position );
+		}
+		surf->plane->dist += DotProduct( surf->plane->normal, delta );
+		for( i = 0; i < 2; i++ )
+		{
+			surf->texinfo->vecs[i][3] -= DotProduct( surf->texinfo->vecs[i], delta );
+			surf->info->lmvecs[i][3] -= DotProduct( surf->info->lmvecs[i], delta );
+		}
+		VectorAdd( surf->info->mins, delta, surf->info->mins );
+		VectorAdd( surf->info->maxs, delta, surf->info->maxs );
+		VectorAdd( surf->info->origin, delta, surf->info->origin );
+		if( surf->info->bevel )
+		{
+			mfacebevel_t	*bevel = surf->info->bevel;
+
+			VectorAdd( bevel->origin, delta, bevel->origin );
+			for( i = 0; i < bevel->numedges; i++ )
+				bevel->edges[i].dist += DotProduct( bevel->edges[i].normal, delta );
+		}
+		for( poly = surf->polys; poly; poly = poly->next )
+			for( i = 0; i < poly->numverts; i++ )
+				VectorAdd( poly->verts[i], delta, poly->verts[i] );
+		for( decal = surf->pdecals; decal; decal = decal->pnext )
+		{
+			VectorAdd( decal->position, delta, decal->position );
+			for( poly = decal->polys; poly; poly = poly->next )
+				for( i = 0; i < poly->numverts; i++ )
+					VectorAdd( poly->verts[i], delta, poly->verts[i] );
+		}
+	}
+}
+
+/*
+=================
 Mod_UseMeshCollision
 
 collide with the surfaces instead of the solid parts of the tree
@@ -3038,7 +3168,7 @@ static void Mod_UseMeshCollision( model_t *world, qboolean mesh )
 	for( i = 0; i < world->numsubmodels; i++ )
 	{
 		model_t	*mod = i ? Mod_FindName( va( "*%i", i ), false ) : world;
-		mesh_t	*tris = Mesh_Build( world->mempool, mod );
+		mesh_t	*tris = i ? Mesh_Build( world->mempool, mod ) : MapEdit_BuildCollision( world );
 
 		// a map with a tree keeps it for points: it knows the water
 		for( j = i || mesh ? 0 : 1; j < MAX_MAP_HULLS; j++ )
@@ -3083,6 +3213,7 @@ void Mod_LoadBrushModel( model_t *mod, const void *buffer, qboolean *loaded )
 		return; // there were errors
 
 	if( world.loading ) worldmodel = mod;
+	if( world.loading ) MapEdit_Attach( mod );
 	if( world.loading && ( srcmodel.picturesize || Sys_CheckParm( "-meshcollision" )))
 		Mod_UseMeshCollision( mod, srcmodel.picturesize > 0 );
 

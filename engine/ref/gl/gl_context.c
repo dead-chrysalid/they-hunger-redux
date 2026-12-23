@@ -1273,6 +1273,13 @@ ref_interface_t gReffuncs =
 	RT_EditorSetEnabledImpl,
 	RT_EditorHandleInputImpl,
 	RT_EditorGetStatusImpl,
+#if XASH_RAYTRACING
+	RT_MapFace,
+	RT_MapPieces,
+	RT_MapEntities,
+#else
+	NULL, NULL, NULL,
+#endif
 };
 
 int EXPORT GetRefAPI( int version, ref_interface_t *funcs, ref_api_t *engfuncs, ref_globals_t *globals )

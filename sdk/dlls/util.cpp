@@ -2035,8 +2035,48 @@ int CSave::WriteEntVars( const char *pname, entvars_t *pev )
 	return WriteFields( pname, pev, gEntvarsDescription, ENTVARS_COUNT );
 }
 
+// The map editor moves an area of the map with everything in it (engine/engine/server/sv_edit.c). What an entity saves is
+// also the list of the places that it remembers
+static const float *s_mapShift;
+
+extern "C" EXPORT void MapEdit_ShiftEntity( edict_t *pent, const float *delta )
+{
+	CBaseEntity *pEntity = CBaseEntity::Instance( pent );
+	const Vector before = pent->v.origin, move( delta[0], delta[1], delta[2] );
+
+	if( pEntity )
+	{
+		CSave save( NULL );
+
+		s_mapShift = delta;
+		pEntity->Save( save );
+		s_mapShift = NULL;
+	}
+	pent->v.origin = before + move;	// also when it was 0 0 0
+	pent->v.absmin = pent->v.absmin + move;
+	pent->v.absmax = pent->v.absmax + move;
+}
+
 int CSave::WriteFields( const char *pname, void *pBaseData, TYPEDESCRIPTION *pFields, int fieldCount )
 {
+	if( s_mapShift )
+	{
+		for( int f = 0; f < fieldCount; f++ )
+		{
+			float *place = (float *)( (char *)pBaseData + pFields[f].fieldOffset );
+
+			if( pFields[f].fieldType != FIELD_POSITION_VECTOR ) continue;
+			for( int k = 0; k < pFields[f].fieldSize; k++, place += 3 )
+			{
+				if( place[0] == 0.0f && place[1] == 0.0f && place[2] == 0.0f ) continue;	// not set
+				place[0] += s_mapShift[0];
+				place[1] += s_mapShift[1];
+				place[2] += s_mapShift[2];
+			}
+		}
+		return 1;
+	}
+
 	int i, j, actualCount, emptyCount;
 	TYPEDESCRIPTION	*pTest;
 	int entityArray[MAX_ENTITYARRAY];

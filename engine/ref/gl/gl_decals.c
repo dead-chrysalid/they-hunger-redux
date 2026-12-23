@@ -113,6 +113,11 @@ static void R_DecalUnlink( decal_t *pdecal )
 	pdecal->polys = NULL;
 }
 
+void R_DecalsRemoveFromSurface( msurface_t *surf )
+{
+	while( surf->pdecals ) R_DecalUnlink( surf->pdecals );
+}
+
 // Just reuse next decal in list
 // A decal that spans multiple surfaces will use multiple decal_t pool entries,
 // as each surface needs it's own.
