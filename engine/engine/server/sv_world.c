@@ -237,6 +237,23 @@ hull_t *SV_HullForBsp( edict_t *ent, const vec3_t mins, const vec3_t maxs, vec3_
 
 	VectorSubtract( maxs, mins, size );
 
+	// a map from a .glb has no hulls of fixed sizes: everything collides as big as it is
+	if( FBitSet( model->flags, MODEL_MESH ))
+	{
+		static hull_t	exact[4];
+		static int	next;
+
+		hull = &exact[next++ & 3];
+		*hull = model->hulls[0];
+		if( ent->v.solid != SOLID_PORTAL )
+		{
+			VectorCopy( mins, hull->clip_mins );
+			VectorCopy( maxs, hull->clip_maxs );
+		}
+		VectorCopy( ent->v.origin, offset );
+		return hull;
+	}
+
 #ifdef RANDOM_HULL_NULLIZATION
 	// author: The FiEctro
 	hull = &model->hulls[COM_RandomLong( 0, 0 )];

@@ -86,7 +86,7 @@ r = 24; mesh('round pillar', [(300 + r*math.cos(a), 180 + r*math.sin(a), z) for 
      [(i, (i+1) % 16, (i+1) % 16 + 16, i + 16) for i in range(16)], metal)
 box('clip', (-64, 200, 0), (-32, 296, 96), clip)
 box('door', (513, -32, 0), (519, 32, 112), wood, origin=(516, 0, 56), classname='func_door', angle=90, speed=100, wait=3, lip=4, movesnd=1, stopsnd=1)
-box('crate', (0, 100, 0), (40, 140, 40), wood, origin=(20, 120, 20), classname='func_pushable', health=30, material=1, friction=50)
+box('crate', (0, 100, 0), (40, 140, 40), wood, origin=(20, 120, 20), classname='func_pushable', targetname='crate', health=30, material=1, friction=50)
 box('trigger', (560, -128, 0), (700, 128, 100), trigger, classname='trigger_once', target='entered')
 point('hello', (600, 0, 80), classname='game_text', targetname='entered', message='The trigger works', x=-1.0, y=.4, holdtime=3.0, color=(255, 255, 255), channel=1)
 point('player', (-300, -100, 40), classname='info_player_start')

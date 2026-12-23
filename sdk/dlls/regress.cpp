@@ -11,6 +11,8 @@
 //
 // test_state <label>
 //   Prints the player and a summary of the map, for scripts that play the game.
+// test_place <x> <y> <z> [yaw] [pitch]
+//   Puts the player there.
 
 #include "extdll.h"
 #include "util.h"
@@ -243,6 +245,18 @@ void Test_Run_f( void )
 	}
 }
 
+void Test_Place_f( void )
+{
+	if( !g_enable_cheats || g_enable_cheats->value == 0 || CMD_ARGC() < 4 ) return;
+	if( CBaseEntity *p = UTIL_PlayerByIndex( 1 ))
+	{
+		UTIL_SetOrigin( p->pev, Vector( atof( CMD_ARGV( 1 )), atof( CMD_ARGV( 2 )), atof( CMD_ARGV( 3 ))));
+		p->pev->velocity = g_vecZero;
+		p->pev->angles = p->pev->v_angle = Vector( CMD_ARGC() > 5 ? atof( CMD_ARGV( 5 )) : 0, CMD_ARGC() > 4 ? atof( CMD_ARGV( 4 )) : 0, 0 );
+		p->pev->fixangle = TRUE;
+	}
+}
+
 void Test_State_f( void )
 {
 	if( !g_enable_cheats || g_enable_cheats->value == 0 ) return;
@@ -268,6 +282,7 @@ void Regress_RegisterCommands( void )
 {
 	g_engfuncs.pfnAddServerCommand( "test_run", Test_Run_f );
 	g_engfuncs.pfnAddServerCommand( "test_state", Test_State_f );
+	g_engfuncs.pfnAddServerCommand( "test_place", Test_Place_f );
 }
 
 void Regress_MapStarted( void )

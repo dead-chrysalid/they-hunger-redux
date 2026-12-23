@@ -527,14 +527,14 @@ static qboolean Mesh_ClipPlane( mesh_clip_t *c, const vec3_t move, const vec3_t 
 }
 
 // A flat face grows by the radius to all sides, with square corners. True when the shape touches it from the start
-static qboolean Mesh_HitFlat( mesh_hit_t *h, const vec3_t move, qboolean *endtouches )
+static qboolean Mesh_HitFlat( mesh_hit_t *h, const vec3_t size, const vec3_t move, qboolean *endtouches )
 {
 	mesh_clip_t	c = { -1.0f, 1.0f };
 	int		i, axis;
 
 	for( axis = 0; axis < 3; axis++ )
 	{
-		const float	grow = axis == 2 ? h->reach : h->radius;
+		const float	grow = size[axis];
 		vec3_t		normal = { 0.0f, 0.0f, 0.0f };
 
 		normal[axis] = 1.0f;
@@ -571,13 +571,13 @@ static void Mesh_SweepBoxTri( mesh_sweep_t *s, const mesh_tri_t *tri, int index 
 
 	for( i = 0; i < 3; i++ )
 		VectorSubtract( tri->v[i], s->start, h.v[i] );
-	h.radius = s->size[0];
+	h.radius = Q_min( s->size[0], s->size[1] );
 	h.time = 1.0f;
 
 	if( slope >= FLAT_NORMAL )
 	{
 		h.reach = s->size[2];
-		starttouches = Mesh_HitFlat( &h, s->move, &endtouches );
+		starttouches = Mesh_HitFlat( &h, s->size, s->move, &endtouches );
 	}
 	else
 	{
