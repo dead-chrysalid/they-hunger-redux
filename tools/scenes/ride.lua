@@ -298,5 +298,6 @@ stage("strike", function()
 	motor("radio", nil)
 	sound("ride/splash.wav", nil, 1)
 	wait(3.4)
-	go_map("they2", "telespot1")
+	-- underwater, with what the original switches on there
+	go_map("they2", "telespot1", "playerbox crashhurt")
 end)

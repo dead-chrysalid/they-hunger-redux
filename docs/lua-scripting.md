@@ -137,7 +137,7 @@ and the keys below.
 | `usable(who, yes)` | See `usable` above |
 | `lightning()` | A flash in the sky |
 | `bolt(from, to, width, seconds)` | A bolt of lightning between two places |
-| `go_map(map, name)` | A level change to an entity of that name in the other map |
+| `go_map(map, name, fire)` | Starts the other map at the entity of that name, without what the player carries. `fire`: names to fire there, separated by spaces |
 | `fade_in(seconds, red, green, blue)` | From that color instead of black |
 
 All of it is saved, so a scene continues after loading. The opening ride uses everything here: `tools/scenes/ride.lua`.

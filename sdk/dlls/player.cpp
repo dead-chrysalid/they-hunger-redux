@@ -3523,6 +3523,7 @@ USES AND SETS GLOBAL g_pLastSpawn
 */
 edict_t *EntSelectSpawnPoint( CBaseEntity *pPlayer )
 {
+	if( edict_t *arrival = Cinema_Arrival( )) return arrival;
 	CBaseEntity *pSpot;
 	edict_t *player;
 

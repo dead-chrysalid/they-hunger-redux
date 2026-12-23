@@ -1065,7 +1065,7 @@ int LuaBolt( lua_State *L )
 
 int LuaGoMap( lua_State *L )
 {
-	Cinema_GoTo( luaL_checkstring( L, 1 ), luaL_optstring( L, 2, "" ));
+	Cinema_GoTo( luaL_checkstring( L, 1 ), luaL_optstring( L, 2, "" ), luaL_optstring( L, 3, "" ));
 	return 0;
 }
 
