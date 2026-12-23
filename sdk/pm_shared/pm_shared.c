@@ -946,6 +946,17 @@ int PM_FlyMove( void )
 			break;
 		}
 
+		// The same plane again, although we go along it: a short move is bent by rounding, the more so the farther
+		// from the middle of the world. It would count as a third plane and stop us in slanted corners. Get off it
+		for( i = 0; i < numplanes; i++ )
+			if( DotProduct( trace.plane.normal, planes[i] ) > 0.99f )
+				break;
+		if( i < numplanes )
+		{
+			VectorAdd( pmove->velocity, trace.plane.normal, pmove->velocity );
+			continue;
+		}
+
 		// Set up next clipping plane
 		VectorCopy( trace.plane.normal, planes[numplanes] );
 		numplanes++;

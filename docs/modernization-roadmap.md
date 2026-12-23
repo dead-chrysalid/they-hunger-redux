@@ -92,6 +92,9 @@ water, a door and a zombie works, ray traced with Blender's own lights.
 - **Visibility** works itself out in the background. The speed of large maps is done: 393,160 triangles run as fast as 19,180.
   The [converter](converting-maps.md) for the original maps is done, too, and it
   joins neighbouring maps into one level.
+- **Joining for good** is done by hand in Blender: `tools/blender_map.py` makes a project of complete, movable maps and plays
+  it, see [joining maps](joining-maps.md). Order agreed with Neon: connect the maps, then repair the scripts, then details.
+  Streaming and more speed come after the first big map exists. Original scenes go to Lua when a map needs it, not before.
 
 ### 6. Mesh maps
 

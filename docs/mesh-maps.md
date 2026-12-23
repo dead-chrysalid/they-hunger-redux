@@ -9,7 +9,7 @@ walk around in it.
 3. Type `map <name>` in the console. After another export type it again.
 
 If there is also a `maps/<name>.bsp`, the `.glb` wins. The original maps work as before.
-They can be [converted](converting-maps.md) to be edited, extended and joined in Blender.
+They can be [converted](converting-maps.md) to be edited and extended in Blender, and [joined](joining-maps.md) there.
 
 `tools/mesh-map-room.py` makes a room with one of everything below. To look at it in Blender, run the script in the
 Scripting tab, or import `tools/regress-room.glb`.

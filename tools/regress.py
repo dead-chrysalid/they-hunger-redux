@@ -769,6 +769,27 @@ def likeness(asked, new, before):
             'console': sorted(set(new['console']).difference(*(b['console'] for b in before)))}
 
 
+PROJECTS = ['they4', 'they5']       # one at a time, so that each stays in its place
+
+
+def blender(runtime, programs, maps):
+    """The same for a map that became a Blender project and was written back from there"""
+    sys.path.insert(0, str(Path(__file__).parent))
+    import blender_map
+    maps = [m for m in PROJECTS if m in maps]
+    files, ask = {}, {}
+    baseline = json.loads((BASELINE / 'world.json').read_text(encoding='utf-8'))
+    (SANDBOX / 'converted').mkdir(parents=True, exist_ok=True)
+    for m in maps:
+        project = SANDBOX / f'converted/{m}.blend'
+        blender_map.build(runtime, [m], project)
+        files[m] = SANDBOX / f'converted/{m} from blender.glb'
+        blender_map.export(project, files[m])
+        ask[m] = [l for l in baseline[m]['collision'] if not l.startswith('brush ')]    # they are numbered differently now
+    found, problems = world(runtime, programs, maps, ask, 'blender', files)
+    return {m: likeness(ask[m], new, [baseline[m]]) for m, new in found.items()}, problems
+
+
 def compare_convert(old, new):
     found = []
     for m, b in new.items():
@@ -787,12 +808,12 @@ def compare_convert(old, new):
     return found
 
 
-CHECKS = {'script': (script, compare_nothing), 'room': (room, compare_room), 'world': (world, compare_world), 'convert': (convert, compare_convert), 'play': (play, compare_play)}
+CHECKS = {'script': (script, compare_nothing), 'room': (room, compare_room), 'world': (world, compare_world), 'convert': (convert, compare_convert), 'blender': (blender, compare_convert), 'play': (play, compare_play)}
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('checks', nargs='*', metavar='check', help='script, room, world, convert, play (default: all)')
+    ap.add_argument('checks', nargs='*', metavar='check', help='script, room, world, convert, blender, play (default: all)')
     ap.add_argument('--maps', help='only these, separated by commas')
     ap.add_argument('--runtime', type=Path, default=ROOT / STATE['runtime'])
     ap.add_argument('--built', action='store_true', help='use what was built last, not the deployed files')

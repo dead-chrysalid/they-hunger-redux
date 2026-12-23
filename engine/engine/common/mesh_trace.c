@@ -52,8 +52,9 @@ typedef struct
 	qboolean	point;
 	qboolean	startsolid;
 	qboolean	allsolid;
-	float	fraction;
-	vec3_t	normal;
+	float	fraction;	// how far it can go
+	float	contact;	// when it touches the first one, that is a bit later
+	vec3_t	normal;		// of what is touched first
 	int	tri;
 } mesh_sweep_t;
 
@@ -275,7 +276,7 @@ mesh_t *Mesh_Build( poolhandle_t pool, const model_t *mod )
 */
 static qboolean Mesh_SweepHitsBox( const mesh_sweep_t *s, const vec3_t mins, const vec3_t maxs, float *enter )
 {
-	float	near_ = 0.0f, far_ = s->fraction;
+	float	near_ = 0.0f, far_ = s->contact;
 	int	i;
 
 	for( i = 0; i < 3; i++ )
@@ -311,11 +312,17 @@ static qboolean Mesh_SweepHitsBox( const mesh_sweep_t *s, const vec3_t mins, con
 		slopes one can walk on	a thin capsule: the feet are nearly a point
 		walls, steep slopes		a capsule as wide as the box
 	For each triangle the shape is fixed, so the places where one can be do not depend on how one got there.
+
+	Who slides along a corner touches two surfaces all the time, and numbers are rounded. So being TOUCH_SLOP inside
+	of something is still outside, and a move that is parallel to a surface up to rounding doesn't run into it.
 ------------------------------------------------------------------------------
 */
 #define FLAT_NORMAL		0.9995f
 #define WALK_NORMAL		0.7f
 #define FOOT_RADIUS		4.0f
+#define TOUCH_SLOP		0.02f
+#define EDGE_LATER		0.0001f	// when a surface and an edge are touched at once, it's the surface
+#define PARALLEL		0.00001f	// how much of a move goes toward the surface
 
 typedef struct
 {
@@ -323,6 +330,8 @@ typedef struct
 	float	radius;
 	float	reach;		// half length of the line inside the capsule, or half height of the box
 	float	time;		// 0-1, of the contact
+	float	parallel;		// a move toward a surface that is not longer is none
+	qboolean	face;		// touched the triangle itself and not its edge
 	vec3_t	normal;
 } mesh_hit_t;
 
@@ -383,18 +392,19 @@ static qboolean Mesh_CapsuleTouches( const mesh_hit_t *h, const vec3_t normal, c
 {
 	vec3_t	line = { 0.0f, 0.0f, h->reach * 2.0f }, low = { place[0], place[1], place[2] - h->reach }, edge;
 	float	d1 = DotProduct( low, normal ) - DotProduct( h->v[0], normal ), d2 = d1 + line[2] * normal[2];
+	const float	radius = h->radius - TOUCH_SLOP;
 	int	i;
 
-	if( Q_min( d1, d2 ) >= h->radius || Q_max( d1, d2 ) <= -h->radius ) return false;
+	if( Q_min( d1, d2 ) >= radius || Q_max( d1, d2 ) <= -radius ) return false;
 	for( i = 0; i < 3; i++ )
 	{
 		VectorSubtract( h->v[( i + 1 ) % 3], h->v[i], edge );
-		if( Mesh_LineDistance( low, line, h->v[i], edge ) < h->radius * h->radius ) return true;
+		if( Mesh_LineDistance( low, line, h->v[i], edge ) < radius * radius ) return true;
 	}
 	// not near an edge, so the middle of the triangle is what is left
-	if( Mesh_InTriangle( h->v, normal, low ) && fabsf( d1 ) < h->radius ) return true;
+	if( Mesh_InTriangle( h->v, normal, low ) && fabsf( d1 ) < radius ) return true;
 	low[2] += line[2];
-	if( Mesh_InTriangle( h->v, normal, low ) && fabsf( d2 ) < h->radius ) return true;
+	if( Mesh_InTriangle( h->v, normal, low ) && fabsf( d2 ) < radius ) return true;
 	if( d1 * d2 >= 0.0f ) return false;
 	low[2] -= line[2] * d2 / ( d2 - d1 );
 	return Mesh_InTriangle( h->v, normal, low );
@@ -411,8 +421,9 @@ static void Mesh_HitLine( mesh_hit_t *h, const vec3_t move, const vec3_t a, cons
 	float		t, along;
 	vec3_t		normal;
 
-	if( ee < 1e-6f || aa <= 1e-6f * ee || cc < 0.0f || bb >= 0.0f || root < 0.0f ) return;
-	t = ( -bb - sqrtf( root )) / aa;
+	if( ee < 1e-6f || aa <= 1e-6f * ee || -bb <= h->parallel * h->radius * ee || root < 0.0f ) return;
+	if( cc < -2.0f * TOUCH_SLOP * h->radius * ee ) return;	// inside
+	t = cc > 0.0f ? ( -bb - sqrtf( root )) / aa : 0.0f;
 	along = ( ae + t * me ) / ee;
 	if( t >= h->time || along < 0.0f || along > 1.0f ) return;
 	normal[0] = t * move[0] - a[0] - along * edge[0];
@@ -429,8 +440,8 @@ static void Mesh_HitCorner( mesh_hit_t *h, const vec3_t move, const vec3_t a )
 	float		t;
 	vec3_t		normal;
 
-	if( cc < 0.0f || bb >= 0.0f || root < 0.0f ) return;
-	t = ( -bb - sqrtf( root )) / aa;
+	if( cc < -2.0f * TOUCH_SLOP * h->radius || -bb <= h->parallel * h->radius || root < 0.0f ) return;
+	t = cc > 0.0f ? ( -bb - sqrtf( root )) / aa : 0.0f;
 	if( t >= h->time ) return;
 	VectorScale( move, t, normal );
 	VectorSubtract( normal, a, normal );
@@ -454,8 +465,8 @@ static void Mesh_HitSide( mesh_hit_t *h, const vec3_t move, const vec3_t a, cons
 		distance = -distance;
 	}
 	toward = -DotProduct( move, normal );
-	if( distance < h->radius || toward <= 0.0f ) return;
-	t = ( distance - h->radius ) / toward;
+	if( distance < h->radius - TOUCH_SLOP || toward <= h->parallel ) return;
+	t = Q_max( distance - h->radius, 0.0f ) / toward;
 	if( t >= h->time ) return;
 	u = (( t * move[0] - a[0] ) * edge[0] + ( t * move[1] - a[1] ) * edge[1] ) / flat;
 	if( u < 0.0f || u > 1.0f ) return;
@@ -469,15 +480,17 @@ static void Mesh_HitCapsule( mesh_hit_t *h, const vec3_t move, const vec3_t norm
 	const float	offset = h->radius + h->reach * fabsf( normal[2] ), toward = -DotProduct( move, normal ) * side;
 	int		i, k;
 
-	if( fabsf( distance ) >= offset && toward > 0.0f )
+	if( fabsf( distance ) >= offset - TOUCH_SLOP && toward > h->parallel )
 	{
-		const float	t = ( fabsf( distance ) - offset ) / toward;
+		const float	t = Q_max( fabsf( distance ) - offset, 0.0f ) / toward;
 		vec3_t		contact, out;
 
 		VectorScale( normal, side, out );
 		VectorMAM( t, move, -h->radius, out, contact );
 		contact[2] -= out[2] > 0.0f ? h->reach : out[2] < 0.0f ? -h->reach : 0.0f;
 		if( Mesh_InTriangle( h->v, normal, contact )) Mesh_Contact( h, t, out );
+		h->face = h->time < 1.0f;
+		if( h->face ) return;	// its edges come later
 	}
 
 	for( i = 0; i < 3; i++ )
@@ -505,9 +518,18 @@ typedef struct
 } mesh_clip_t;
 
 // false when the move stays on the outside of the plane
-static qboolean Mesh_ClipPlane( mesh_clip_t *c, const vec3_t move, const vec3_t normal, float distance )
+static qboolean Mesh_ClipPlane( mesh_clip_t *c, const vec3_t move, const vec3_t normal, float distance, float parallel )
 {
-	const float	d1 = -distance, d2 = DotProduct( move, normal ) - distance;
+	const float	toward = -DotProduct( move, normal );
+	float		d1 = -distance, d2 = d1 - toward;
+
+	if( d1 < 0.0f && d1 >= -TOUCH_SLOP )
+	{
+		// on the surface
+		if( toward <= parallel ) d1 = d2 = 0.0f;
+		else d1 = 0.0f;
+	}
+	else if( d1 >= 0.0f && toward <= parallel ) d2 = d1;
 
 	if( d1 >= 0.0f ) c->startout = true;
 	if( d2 >= 0.0f ) c->endout = true;
@@ -538,9 +560,9 @@ static qboolean Mesh_HitFlat( mesh_hit_t *h, const vec3_t size, const vec3_t mov
 		vec3_t		normal = { 0.0f, 0.0f, 0.0f };
 
 		normal[axis] = 1.0f;
-		if( !Mesh_ClipPlane( &c, move, normal, Q_max( h->v[0][axis], Q_max( h->v[1][axis], h->v[2][axis] )) + grow )) return false;
+		if( !Mesh_ClipPlane( &c, move, normal, Q_max( h->v[0][axis], Q_max( h->v[1][axis], h->v[2][axis] )) + grow, h->parallel )) return false;
 		normal[axis] = -1.0f;
-		if( !Mesh_ClipPlane( &c, move, normal, grow - Q_min( h->v[0][axis], Q_min( h->v[1][axis], h->v[2][axis] )))) return false;
+		if( !Mesh_ClipPlane( &c, move, normal, grow - Q_min( h->v[0][axis], Q_min( h->v[1][axis], h->v[2][axis] )), h->parallel )) return false;
 	}
 	for( i = 0; i < 3; i++ )
 	{
@@ -549,7 +571,7 @@ static qboolean Mesh_HitFlat( mesh_hit_t *h, const vec3_t size, const vec3_t mov
 
 		VectorNormalize( normal );
 		if( DotProduct( third, normal ) > DotProduct( a, normal )) VectorNegate( normal, normal );
-		if( !Mesh_ClipPlane( &c, move, normal, DotProduct( a, normal ) + h->radius )) return false;
+		if( !Mesh_ClipPlane( &c, move, normal, DotProduct( a, normal ) + h->radius, h->parallel )) return false;
 	}
 	if( !c.startout )
 	{
@@ -557,6 +579,7 @@ static qboolean Mesh_HitFlat( mesh_hit_t *h, const vec3_t size, const vec3_t mov
 		return true;
 	}
 	if( c.enter >= 0.0f && c.enter < c.leave ) Mesh_Contact( h, c.enter, c.normal );
+	h->face = fabsf( h->normal[2] ) > 0.5f;
 	return false;
 }
 
@@ -573,6 +596,9 @@ static void Mesh_SweepBoxTri( mesh_sweep_t *s, const mesh_tri_t *tri, int index 
 		VectorSubtract( tri->v[i], s->start, h.v[i] );
 	h.radius = Q_min( s->size[0], s->size[1] );
 	h.time = 1.0f;
+	h.face = false;
+	h.parallel = VectorLength( s->move ) * PARALLEL;
+	VectorClear( h.normal );
 
 	if( slope >= FLAT_NORMAL )
 	{
@@ -599,10 +625,14 @@ static void Mesh_SweepBoxTri( mesh_sweep_t *s, const mesh_tri_t *tri, int index 
 	// stop a bit before the surface, like the hulls of a BSP
 	into = -DotProduct( s->move, h.normal );
 	if( into <= 0.0f ) return;
-	h.time = Q_max( h.time - DIST_EPSILON / into, 0.0f );
-	if( h.time < s->fraction )
+	s->fraction = Q_min( s->fraction, Q_max( h.time - DIST_EPSILON / into, 0.0f ));
+
+	// Close to a wall the fraction is 0 for all that is near. The normal has to be that of the wall and not of
+	// an edge in it, which would be touched a bit later: they differ, and that wedges the player in a corner
+	if( !h.face ) h.time += EDGE_LATER;
+	if( h.time < s->contact )
 	{
-		s->fraction = h.time;
+		s->contact = h.time;
 		s->tri = index;
 		VectorCopy( h.normal, s->normal );
 	}
@@ -633,10 +663,10 @@ static void Mesh_SweepPointTri( mesh_sweep_t *s, const mesh_tri_t *tri, int inde
 		if( DotProduct( to, out ) > EDGE_TOLERANCE * VectorLength( edge )) return;
 	}
 
-	f = Q_max(( d1 - DIST_EPSILON ) / ( d1 - d2 ), 0.0f );
-	if( f < s->fraction )
+	s->fraction = Q_min( s->fraction, Q_max(( d1 - DIST_EPSILON ) / ( d1 - d2 ), 0.0f ));
+	if( f < s->contact )
 	{
-		s->fraction = f;
+		s->contact = f;
 		s->tri = index;
 		VectorScale( tri->normal, side >= 0.0f ? 1.0f : -1.0f, s->normal );
 	}
@@ -654,7 +684,7 @@ static void Mesh_Sweep( const mesh_t *mesh, mesh_sweep_t *s, const vec3_t start,
 		s->inverse[i] = s->move[i] != 0.0f ? 1.0f / s->move[i] : 0.0f;
 	s->point = VectorIsNull( size );
 	s->startsolid = s->allsolid = false;
-	s->fraction = 1.0f;
+	s->fraction = s->contact = 1.0f;
 	s->tri = -1;
 	VectorClear( s->normal );
 

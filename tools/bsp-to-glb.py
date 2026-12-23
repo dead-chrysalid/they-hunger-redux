@@ -302,6 +302,7 @@ class Glb:
         self.lights, self.bytes, self.materials, self.images, self.groups = [], bytearray(), {}, {}, {}
         self.shift = np.zeros(3)                # of the map that is written now
         self.models = 0                         # that the game will count, *1 and so on
+        self.root = None                        # an object that everything written now belongs to
 
     def view(self, data):
         self.bytes += b'\0' * (-len(self.bytes) % 4)
@@ -366,10 +367,13 @@ class Glb:
 
     def node(self, group, name, at=(0, 0, 0), rotation=None, extras=None, **more):
         """Groups are only there to keep Blender's list of objects tidy."""
+        if self.root:
+            group = f'{group} of {self.root}'
         if group not in self.groups:
             self.json['nodes'].append({'name': group, 'children': []})
             self.groups[group] = len(self.json['nodes']) - 1
-            self.json['scenes'][0]['nodes'].append(self.groups[group])
+            above = self.json['nodes'][self.groups[self.root]]['children'] if self.root else self.json['scenes'][0]['nodes']
+            above.append(self.groups[group])
         node = {'name': name, **more}
         at = np.asarray(at, float) + self.shift
         if any(at):
@@ -382,6 +386,13 @@ class Glb:
             self.models += 1
         self.json['nodes'].append(node)
         self.json['nodes'][self.groups[group]]['children'].append(len(self.json['nodes']) - 1)
+
+    def part(self, name, at):
+        """From here on everything belongs to one object, which can be moved."""
+        self.root, self.shift = name, np.zeros(3)
+        self.json['nodes'].append({'name': name, 'children': [], 'translation': [at[1] * UNIT, at[2] * UNIT, at[0] * UNIT]})
+        self.groups[name] = len(self.json['nodes']) - 1
+        self.json['scenes'][0]['nodes'].append(self.groups[name])
 
     def light(self, name, kind, color, intensity, at, forward=None, cones=None, extras=None):
         light = {'name': name, 'type': kind, 'color': color, 'intensity': intensity}
@@ -436,6 +447,7 @@ class Converter:
         # as a part of a joined map
         self.offset, self.seams, self.parts = np.zeros(3), [], [self]       # seams: (seam, which side is this map, the other maps there)
         self.names, self.styles, self.left_out, self.entries, self.more = {}, {}, set(), [], {}
+        self.apart = None                       # where the map is when it is not joined yet
         self.notes, self.missing = Counter(), set()
         self.tree = Tree(self.bsp, 0)
         self.waits = any(dict(e).get('classname') == 'trigger_auto' for e in self.bsp.entities)
@@ -1124,7 +1136,10 @@ class Converter:
         return out
 
     def run(self):
-        self.glb.shift = self.offset
+        if self.apart is None:
+            self.glb.shift = self.offset
+        else:
+            self.glb.part(self.map, self.apart)
         self.glb.node('world', self.map, mesh=self.glb.mesh(self.map, self.surfaces(0, np.zeros(3), liquids=False)))
         self.liquids()
         self.clips()
@@ -1160,8 +1175,9 @@ def covers(corners, points, margin=0.5):
 class Joiner:
     """Puts maps together that are parts of one place."""
 
-    def __init__(self, game, maps, wads, whole=False):
-        self.whole = whole
+    def __init__(self, game, maps, wads, whole=False, apart=False):
+        """whole: cut nothing. apart: put them next to each other, complete, each on an object of its own (tools/blender_map.py)"""
+        self.whole, self.apart, self.gates = whole or apart, apart, []
         self.glb = Glb()
         self.parts = [Converter(game, m, wads, self.glb) for m in maps]
         self.warnings, self.names, self.used = [], set(), set()
@@ -1188,11 +1204,32 @@ class Joiner:
                     left.remove(part)
                     break
             else:
+                if self.apart:                  # somewhere, spread() finds a free place
+                    placed.append(left.pop(0))
+                    continue
                 raise SystemExit(f'{", ".join(p.map for p in left)}: no level change shows the same place as in {", ".join(p.map for p in placed)}. '
                                  'Such maps are not next to each other.')
         self.parts = placed
         for part in placed:
             part.parts = placed
+
+    def spread(self, gap=768):
+        """Move the maps away from each other until none is over another. Each stays on its side as far as that goes."""
+        boxes = [np.array([p.bsp.models[0]['mins'], p.bsp.models[0]['maxs']])[:, :2] + p.offset[:2] for p in self.parts]
+        moved, tries = True, 0
+        while moved and tries < 1000:
+            moved, tries = False, tries + 1
+            for i in range(1, len(boxes)):
+                for k in range(i):
+                    over = np.minimum(boxes[i][1], boxes[k][1]) - np.maximum(boxes[i][0], boxes[k][0]) + gap
+                    if over.min() <= 0.5:
+                        continue
+                    axis = int(np.argmin(over))
+                    way = 1 if boxes[i][:, axis].mean() >= boxes[k][:, axis].mean() else -1
+                    boxes[i][:, axis] += way * over[axis]
+                    moved = True
+        for part, box in zip(self.parts, boxes):
+            part.apart = np.array([*np.round((box[0] - part.bsp.models[0]['mins'][:2]) / 16) * 16, part.offset[2]])
 
     def differing(self, before, part, low, high):
         """Points in front of surfaces that only one side has."""
@@ -1269,7 +1306,9 @@ class Joiner:
                     to = next((p for p in self.parts if p.map.lower() == keys.get('map', '').lower()), None)
                     if to and part.leads_on(keys):
                         here, there = part.around(keys)[0] + part.offset, to.around({**keys, 'model': '*0'})[0] + to.offset
-                        if np.abs(here - there).max() < 4:
+                        if self.apart:
+                            self.gates.append((keys['landmark'].lower(), part, to, middle - part.offset, here - part.offset))
+                        if self.apart or np.abs(here - there).max() < 4:
                             part.left_out.add(index)
                             if self.parts.index(to) > number:
                                 to.entries.append((part, keys['model']))
@@ -1286,7 +1325,8 @@ class Joiner:
                 if name in ('info_player_start', 'info_player_coop') and number:
                     part.left_out.add(index)
                     continue
-                twin = next((k for k in kept if k[2]['classname'] == name and np.abs(k[3] - middle).max() < 4 and np.abs(k[4] - half).max() < 4
+                # maps that are apart stay complete, whoever puts them together decides what goes
+                twin = None if self.apart else next((k for k in kept if k[2]['classname'] == name and np.abs(k[3] - middle).max() < 4 and np.abs(k[4] - half).max() < 4
                              and k[2].get('target', '').lower() == keys.get('target', '').lower()), None)
                 entry = (part, index, keys, middle, half)
                 if twin:
@@ -1363,8 +1403,14 @@ class Joiner:
         if not self.whole:
             self.seams()
         gone = self.entities()
+        if self.apart:
+            self.spread()
         for part in self.parts:
             part.run()
+        # objects without a class: the game doesn't care, tools/blender reads them
+        for mark, part, to, middle, landmark in self.gates:
+            self.glb.root, self.glb.shift = part.map, np.zeros(3)
+            self.glb.node('gates', f'{mark}: {part.map} to {to.map}', middle, extras={'gate': mark, 'to': to.map})
         if len(self.used) > 200:
             self.warnings.append(f'{len(self.used)} of 223 light styles are taken')
         for part in self.parts:
