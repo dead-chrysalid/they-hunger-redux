@@ -150,7 +150,7 @@ char* READ_STRING( void )
 
 float READ_COORD( void )
 {
-	return (float)( READ_SHORT() * ( 1.0 / 8 ) );
+	return READ_FLOAT();	// MSG_WriteCoord of the engine
 }
 
 float READ_ANGLE( void )

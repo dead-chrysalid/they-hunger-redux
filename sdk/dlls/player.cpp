@@ -275,7 +275,7 @@ void LinkUserMessages( void )
 	gmsgFlashlight = REG_USER_MSG( "Flashlight", 2 );
 	gmsgFlashBattery = REG_USER_MSG( "FlashBat", 1 );
 	gmsgHealth = REG_USER_MSG( "Health", 1 );
-	gmsgDamage = REG_USER_MSG( "Damage", 12 );
+	gmsgDamage = REG_USER_MSG( "Damage", 18 );
 	gmsgBattery = REG_USER_MSG( "Battery", 2);
 	gmsgTrain = REG_USER_MSG( "Train", 1 );
 	//gmsgHudText = REG_USER_MSG( "HudTextPro", -1 );
@@ -315,13 +315,13 @@ void LinkUserMessages( void )
 	gmsgInventory = REG_USER_MSG( "Inventory", -1 );
 	gmsgInvPickup = REG_USER_MSG( "InvPickup", 3 );
 	gmsgGrenadeCook = REG_USER_MSG( "GrenadeCook", 2 );
-	gmsgRosterTrail = REG_USER_MSG( "RosterTrail", 14 ); // shooter + six coordinates + bullet type
-	gmsgWaterSplash = REG_USER_MSG( "WaterSplash", 7 ); // surface + strength x 40
-	gmsgTeslaShot = REG_USER_MSG( "TeslaShot", 13 );
+	gmsgRosterTrail = REG_USER_MSG( "RosterTrail", 26 ); // shooter + six coordinates + bullet type
+	gmsgWaterSplash = REG_USER_MSG( "WaterSplash", 13 ); // surface + strength x 40
+	gmsgTeslaShot = REG_USER_MSG( "TeslaShot", 25 );
 	gmsgRosterRecoil = REG_USER_MSG( "RosterRecoil", 5 ); // weapon id + shared random seed
 	gmsgWeaponAbility = REG_USER_MSG( "WpnAbility", 2 ); // ability kind + active state
 	gmsgGuideUnlock = REG_USER_MSG( "GuideUnlock", 2 ); // guide kind + entry index
-	gmsgImpactHit = REG_USER_MSG( "ImpactHit", 14 ); // entity, point, direction, damage, kind, blood color
+	gmsgImpactHit = REG_USER_MSG( "ImpactHit", 20 ); // entity, point, direction, damage, kind, blood color
 
 	gmsgStatusText = REG_USER_MSG( "StatusText", -1 );
 	gmsgStatusValue = REG_USER_MSG( "StatusValue", 3 );
@@ -5160,7 +5160,7 @@ Vector CBasePlayer::GetAutoaimVector( float flDelta )
 	}
 
 	Vector vecSrc = GetGunPosition();
-	float flDist = 8192.0f;
+	float flDist = WORLD_LIMIT;
 
 	// always use non-sticky autoaim
 	// UNDONE: use sever variable to chose!

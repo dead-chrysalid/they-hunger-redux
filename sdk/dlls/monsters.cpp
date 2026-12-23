@@ -418,7 +418,7 @@ CSound *CBaseMonster::PBestSound( void )
 {	
 	int iThisSound; 
 	int iBestSound = -1;
-	float flBestDist = 8192;// so first nearby sound will become best so far.
+	float flBestDist = WORLD_LIMIT;// so first nearby sound will become best so far.
 	float flDist;
 	CSound *pSound;
 
@@ -472,7 +472,7 @@ CSound *CBaseMonster::PBestScent( void )
 {
 	int iThisScent; 
 	int iBestScent = -1;
-	float flBestDist = 8192;// so first nearby smell will become best so far.
+	float flBestDist = WORLD_LIMIT;// so first nearby smell will become best so far.
 	float flDist;
 	CSound *pSound;
 
@@ -2409,7 +2409,7 @@ CBaseEntity *CBaseMonster::BestVisibleEnemy( void )
 	int		iDist;
 	int		iBestRelationship;
 
-	iNearest = 8192;// so first visible entity will become the closest.
+	iNearest = (int)WORLD_LIMIT;// so first visible entity will become the closest.
 	pNextEnt = m_pLink;
 	pReturn = NULL;
 	iBestRelationship = R_NO;

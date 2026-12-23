@@ -209,7 +209,7 @@ int CSatchel::AddDuplicate( CBasePlayerItem *pOriginal )
 			nSatchelsInPocket = pOriginal->m_pPlayer->m_rgAmmo[pOriginal->PrimaryAmmoIndex()];
 			ent = NULL;
 
-			while( ( ent = UTIL_FindEntityInSphere( ent, pOriginal->m_pPlayer->pev->origin, 4096 )) != NULL )
+			while( ( ent = UTIL_FindEntityInSphere( ent, pOriginal->m_pPlayer->pev->origin, WORLD_LIMIT )) != NULL )
 			{
 				if( FClassnameIs( ent->pev, "monster_satchel" ))
 					nNumSatchels += ent->pev->owner == pOriginal->m_pPlayer->edict();
@@ -366,7 +366,7 @@ void CSatchel::PrimaryAttack( void )
 
 			CBaseEntity *pSatchel = NULL;
 
-			while( ( pSatchel = UTIL_FindEntityInSphere( pSatchel, m_pPlayer->pev->origin, 4096 )) != NULL )
+			while( ( pSatchel = UTIL_FindEntityInSphere( pSatchel, m_pPlayer->pev->origin, WORLD_LIMIT )) != NULL )
 			{
 				if( FClassnameIs( pSatchel->pev, "monster_satchel" ))
 				{
@@ -415,7 +415,7 @@ void CSatchel::SecondaryAttack( void )
 
 			CBaseEntity *pSatchel = NULL;
 
-			while( ( pSatchel = UTIL_FindEntityInSphere( pSatchel, m_pPlayer->pev->origin, 4096 )) != NULL )
+			while( ( pSatchel = UTIL_FindEntityInSphere( pSatchel, m_pPlayer->pev->origin, WORLD_LIMIT )) != NULL )
 			{
 				if( FClassnameIs( pSatchel->pev, "monster_satchel" ))
 				{

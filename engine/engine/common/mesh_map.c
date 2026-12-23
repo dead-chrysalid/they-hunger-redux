@@ -9,6 +9,7 @@ everything collides with the triangles (mesh_trace.c). See Documentation/mesh-ma
 #include "xash3d_mathlib.h"
 #include "mesh_map.h"
 #include "gltf.h"
+#include "world_size.h"
 #include "wadfile.h"
 
 #define MAP_MAX_TEXTURES	1024
@@ -661,6 +662,18 @@ static byte *Map_Build( map_compiler_t *c, size_t *size )
 		Map_Write( c, "{\n" );
 		Map_WriteKey( c, "classname", "worldspawn" );
 		Map_WriteExtras( c, &worldkeys );
+		if( !Map_HasKey( &worldkeys, "MaxRange" ))
+		{
+			const dmodel_t	*world = (const dmodel_t *)c->lumps[LUMP_MODELS].data;
+			vec3_t		size;
+
+			// as far as one can see
+			VectorSubtract( world->maxs, world->mins, size );
+			Map_WriteKey( c, "MaxRange", va( "%.0f", Q_max( 4096.0f, ceilf( VectorLength( size )))));
+			for( i = 0; i < 3; i++ )
+				if( world->mins[i] < -WORLD_LIMIT || world->maxs[i] > WORLD_LIMIT ) break;
+			if( i < 3 ) Con_Printf( S_WARN "%s: the world is outside of the limits of %g units\n", c->path, WORLD_LIMIT );
+		}
 		if( c->wads[0] && !Map_HasKey( &worldkeys, "wad" )) Map_WriteKey( c, "wad", c->wads );
 		Map_Write( c, "}\n" );
 		Json_Free( &worldkeys );

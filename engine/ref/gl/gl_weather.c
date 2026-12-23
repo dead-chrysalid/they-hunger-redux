@@ -15,12 +15,13 @@ deep inside), and how close a rained-on roof is overhead.
 #if XASH_RAYTRACING
 #include "gl_weather.h"
 
-#define RC_CELL     32.0f
+#define RC_CELL     32.0f // in worlds that fit into RC_MAX_SIDE of them
 #define RC_MAX_SIDE 768
 
 static int16_t *rc_grid;
 static int      rc_w, rc_h;
 static float    rc_ox, rc_oy;
+static float    rc_cell = RC_CELL;
 static void    *rc_model; // the world the grid was built for
 static qboolean rc_strike;
 
@@ -147,7 +148,7 @@ static void RC_Build( void )
 {
 	model_t *world = WORLDMODEL;
 	int      x, y;
-	float    sizeX, sizeY, cell = RC_CELL;
+	float    sizeX, sizeY, cell;
 
 	if( rc_grid )
 	{
@@ -161,6 +162,7 @@ static void RC_Build( void )
 
 	sizeX = world->maxs[0] - world->mins[0];
 	sizeY = world->maxs[1] - world->mins[1];
+	cell  = rc_cell = Q_max( RC_CELL, ceilf( Q_max( sizeX, sizeY ) / ( RC_MAX_SIDE - 1 )));
 	rc_w  = bound( 1, (int)ceilf( sizeX / cell ) + 1, RC_MAX_SIDE );
 	rc_h  = bound( 1, (int)ceilf( sizeY / cell ) + 1, RC_MAX_SIDE );
 	rc_ox = world->mins[0];
@@ -255,14 +257,14 @@ void R_WeatherFillSky( RgDrawFrameSkyParams *sky )
 	sky->rainCeilingHeight  = rc_h;
 	sky->rainCeilingOriginX = rc_ox;
 	sky->rainCeilingOriginY = rc_oy;
-	sky->rainCeilingCell    = RC_CELL;
+	sky->rainCeilingCell    = rc_cell;
 }
 
 // where the rain lands at (x, y), 32767: never
 static float RC_At( float x, float y )
 {
-	const int cx = (int)floorf(( x - rc_ox ) / RC_CELL );
-	const int cy = (int)floorf(( y - rc_oy ) / RC_CELL );
+	const int cx = (int)floorf(( x - rc_ox ) / rc_cell );
+	const int cy = (int)floorf(( y - rc_oy ) / rc_cell );
 	int       v;
 	if( !rc_grid || cx < 0 || cy < 0 || cx >= rc_w || cy >= rc_h )
 		return 32767.0f;

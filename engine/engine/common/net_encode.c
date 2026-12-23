@@ -17,6 +17,7 @@ GNU General Public License for more details.
 #include "netchan.h"
 #include "xash3d_mathlib.h"
 #include "net_encode.h"
+#include "world_size.h"
 #include "event_api.h"
 #include "usercmd.h"
 #include "pm_movevars.h"
@@ -749,6 +750,43 @@ void Delta_ParseTable( char **delta_script, delta_info_t *dt, const char *encode
 	dt->bInitialized = true; // table is ok
 }
 
+// delta.lst has room for the original world of 4096 units. Give positions as many bits as the world needs now
+static void Delta_WidenPositions( void )
+{
+	static const struct { const char *table; const char *fields[5]; } positions[] =
+	{
+		{ "clientdata_t", { "origin" }},
+		{ "event_t", { "origin" }},
+		{ "entity_state_t", { "origin", "startpos", "endpos", "mins", "maxs" }},
+		{ "entity_state_player_t", { "origin", "mins", "maxs" }},
+		{ "custom_entity_state_t", { "origin", "angles" }},	// a beam ends at its angles
+	};
+	int	i, j, k;
+
+	for( i = 0; i < (int)ARRAYSIZE( positions ); i++ )
+	{
+		delta_info_t	*dt = Delta_FindStruct( positions[i].table );
+
+		for( j = 0; dt && j < dt->numFields; j++ )
+		{
+			delta_t	*field = &dt->pFields[j];
+			const char	*index = Q_strchr( field->name, '[' );
+			int	fraction = 0;
+
+			if( !index || !FBitSet( field->flags, DT_FLOAT )) continue;
+			for( k = 0; k < 5 && positions[i].fields[k]; k++ )
+			{
+				const size_t	length = Q_strlen( positions[i].fields[k] );
+
+				if( length != (size_t)( index - field->name ) || Q_strncmp( field->name, positions[i].fields[k], length )) continue;
+				while(( 1 << fraction ) < field->multiplier ) fraction++;
+				SetBits( field->flags, DT_SIGNED );
+				field->bits = Q_max( field->bits, 1 + WORLD_LIMIT_BITS + fraction );
+			}
+		}
+	}
+}
+
 void Delta_InitFields( void )
 {
 	byte *afile;
@@ -800,6 +838,7 @@ void Delta_InitFields( void )
 		if( fieldIndex >= 0 )
 			SetBits( dt->pFields[fieldIndex].flags, DT_SIGNED );
 	}
+	Delta_WidenPositions();
 }
 
 void Delta_Init( void )
@@ -832,9 +871,7 @@ void Delta_Init( void )
 	Delta_AddField( "movevars_t", "stepsize", DT_FLOAT|DT_SIGNED, 16, 16.0f, 1.0f );
 	Delta_AddField( "movevars_t", "maxvelocity", DT_FLOAT|DT_SIGNED, 16, 8.0f, 1.0f );
 
-	if( FBitSet( host.features, ENGINE_WRITE_LARGE_COORD ))
-		Delta_AddField( "movevars_t", "zmax", DT_FLOAT|DT_SIGNED, 18, 1.0f, 1.0f );
-	else Delta_AddField( "movevars_t", "zmax", DT_FLOAT|DT_SIGNED, 16, 1.0f, 1.0f );
+	Delta_AddField( "movevars_t", "zmax", DT_FLOAT|DT_SIGNED, WORLD_LIMIT_BITS + 3, 1.0f, 1.0f );
 
 	Delta_AddField( "movevars_t", "waveHeight", DT_FLOAT|DT_SIGNED, 16, 16.0f, 1.0f );
 	Delta_AddField( "movevars_t", "skyName", DT_STRING, 1, 1.0f, 1.0f );

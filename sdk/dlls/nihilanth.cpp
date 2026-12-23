@@ -736,7 +736,7 @@ void CNihilanth::NextActivity()
 
 		CBaseEntity *pEnt = NULL;
 		CBaseEntity *pRecharger = NULL;
-		float flDist = 8192;
+		float flDist = WORLD_LIMIT;
 
 		sprintf( szName, "%s%d", m_szRechargerTarget, m_iLevel );
 
@@ -1453,7 +1453,7 @@ void CNihilanthHVR::ZapThink( void )
 	pev->nextthink = gpGlobals->time + 0.05f;
 
 	// check world boundaries
-	if( m_hEnemy == 0 ||  pev->origin.x < -4096 || pev->origin.x > 4096 || pev->origin.y < -4096 || pev->origin.y > 4096 || pev->origin.z < -4096 || pev->origin.z > 4096 )
+	if( m_hEnemy == 0 ||  !UTIL_InWorld( pev->origin ) )
 	{
 		SetTouch( NULL );
 		UTIL_Remove( this );
@@ -1590,7 +1590,7 @@ void CNihilanthHVR::TeleportThink( void )
 	pev->nextthink = gpGlobals->time + 0.1f;
 
 	// check world boundaries
-	if( m_hEnemy == 0 || !m_hEnemy->IsAlive() || pev->origin.x < -4096 || pev->origin.x > 4096 || pev->origin.y < -4096 || pev->origin.y > 4096 || pev->origin.z < -4096 || pev->origin.z > 4096 )
+	if( m_hEnemy == 0 || !m_hEnemy->IsAlive() || !UTIL_InWorld( pev->origin ) )
 	{
 		STOP_SOUND( edict(), CHAN_WEAPON, "x/x_teleattack1.wav" );
 		UTIL_Remove( this );

@@ -19,6 +19,7 @@
 // Misc utility code
 //
 #if !defined(ACTIVITY_H)
+#include "world_size.h"
 #include "activity.h"
 #endif
 
@@ -243,6 +244,11 @@ extern CBaseEntity	*UTIL_FindEntityGeneric(const char *szName, Vector &vecSrc, f
 extern CBaseEntity	*UTIL_PlayerByIndex( int playerIndex );
 
 #define UTIL_EntitiesInPVS(pent)			(*g_engfuncs.pfnEntitiesInPVS)(pent)
+// inside of the largest world, not of this map
+inline bool UTIL_InWorld( const Vector &pos )
+{
+	return pos.x > -WORLD_LIMIT && pos.x < WORLD_LIMIT && pos.y > -WORLD_LIMIT && pos.y < WORLD_LIMIT && pos.z > -WORLD_LIMIT && pos.z < WORLD_LIMIT;
+}
 extern void			UTIL_MakeVectors		(const Vector &vecAngles);
 
 // Pass in an array of pointers and an array size, it fills the array and returns the number inserted

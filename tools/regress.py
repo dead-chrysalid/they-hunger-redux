@@ -1,6 +1,7 @@
 """Regression checks: run the game by itself and compare what happens with a saved baseline.
 
     python tools/regress.py                 # every check, about two and a half minutes
+    python tools/regress.py room            # a map made in Blender
     python tools/regress.py world           # maps, entities and collision, without graphics
     python tools/regress.py play            # movement, save and load, level changes, rendering
     python tools/regress.py --built         # test the last build before it is deployed
@@ -484,12 +485,98 @@ def compare_nothing(old, new):
     return []
 
 
-CHECKS = {'script': (script, compare_nothing), 'world': (world, compare_world), 'play': (play, compare_play)}
+
+
+# --- a map from Blender --------------------------------------------------------------------------
+# tools/mesh-map-room.py makes the room. The second one is the same, 20000 units away.
+ROOMS = {'regress-room': 0, 'regress-room-far': 20000}
+CRATE, ZOMBIE = ('script_run print("%s", pos("%s"))' % (n.upper(), n) for n in ('crate', 'zombie'))
+
+
+def walk(label, place, frames, *more):
+    """Put the player there (x, y, z, yaw), walk forward, look where they are."""
+    return [('place', place), '@wait 5', '+forward', f'@wait {frames}', '-forward', *more, f'test_state {label}']
+
+
+ROOM_STEPS = [
+    'test_state start', CRATE, ZOMBIE,
+    *walk('stairs', (10, -345, 40, 0), 100),
+    *walk('slope', (14, -320, 40, 180), 25, '@wait 30'), '@wait 50', 'test_state slope_rest',
+    *walk('steep', (-370, -320, 37, 180), 60),
+    *walk('ladder', (376, -190, 37, 270), 100),
+    ('place', (-320, 192, 40, 0)), '@wait 60', 'test_state water', '+jump', '@wait 60', '-jump', 'test_state swim',
+    *walk('door', (460, 0, 37, 0), 110),
+    *walk('push', (-60, 120, 37, 0), 55), CRATE,
+    *walk('clip', (-120, 250, 37, 0), 40),
+    *walk('pillar', (230, 170, 37, 0), 60),
+    ('place', (250, -100, 37, 0)), '@wait 250', ZOMBIE, 'save regress', '@wait 10', 'load regress', '@waitmap', '@wait 20', 'test_state loaded',
+]
+ROOM_WANTED = [     # what should be true, with p[label] = x, y, z of the player
+    ('stands on the floor', lambda p, w, c, z: abs(p['start'][2] - 36.031) < .01),
+    ('climbs the stairs', lambda p, w, c, z: abs(p['stairs'][2] - 164.031) < .01),
+    ('walks up 30 degrees', lambda p, w, c, z: p['slope'][2] > 80),
+    ('stands still on it', lambda p, w, c, z: p['slope'] == p['slope_rest']),
+    ('can not walk up 50 degrees', lambda p, w, c, z: p['steep'][2] < 80),
+    ('climbs the ladder', lambda p, w, c, z: abs(p['ladder'][2] - 164.031) < .01),
+    ('sinks in the pool', lambda p, w, c, z: w['water'] == 3 and p['water'][2] < -60),
+    ('swims up', lambda p, w, c, z: p['swim'][2] > -20),
+    ('opens the door and walks to the wall', lambda p, w, c, z: abs(p['door'][0] - 751.969) < .1),
+    ('pushes the crate, straight', lambda p, w, c, z: c[1][0] > c[0][0] + 60 and abs(c[1][1] - c[0][1]) < 1 and abs(c[1][2] - c[0][2]) < 2),
+    ('is stopped by the invisible wall', lambda p, w, c, z: abs(p['clip'][0] + 80.031) < .1),
+    ('slides along the round pillar', lambda p, w, c, z: p['pillar'][0] > 270 and p['pillar'][1] < 155),
+    ('the zombie comes', lambda p, w, c, z: abs(z[0][0] - z[1][0]) + abs(z[0][1] - z[1][1]) > 40),
+    ('is in the same place after loading', lambda p, w, c, z: abs(p['loaded'][0] - 250) < 40 and abs(p['loaded'][2] - 36.031) < .1),
+]
+
+
+def room(runtime, programs, maps):
+    """A map made in Blender: everything to walk on, and once more far away from the middle of the world."""
+    def one(name):
+        box, shift = sandbox(name, runtime, programs), ROOMS[name]
+        folder = box / 'HungerRedux/maps' / name
+        folder.mkdir(parents=True, exist_ok=True)
+        refresh(Path(__file__).with_name(name + '.glb'), folder / 'world.glb')
+        (folder / 'script.lua').write_text('-- only here for script_run\n')
+        lines = [f'map {name}', f'@waitmap {name}', '@wait 60']
+        for step in ROOM_STEPS:
+            if step[0] == 'place':
+                x, y, z, yaw = step[1]
+                step = f'test_place {x + shift} {y + shift} {z} {yaw}'
+            lines.append(step.replace('@waitmap', f'@waitmap {name}'))
+        text, end = play_lines(box, [*lines, f'rt_bench_capture "{(box / "room.png").as_posix()}"', '@wait 5'], 60)
+        if end != 'ok':
+            return [f'{name}: {end}']
+        p, w, c, z = {}, {}, [], []
+        for line in text.splitlines():
+            v = line.split()
+            at = lambda i: (float(v[i]) - shift, float(v[i + 1]) - shift, float(v[i + 2]))
+            if line.startswith('TEST') and v[3] == 'player':
+                p[v[1]], w[v[1]] = at(5), int(v[v.index('water', 5) + 1])
+            elif line.startswith('script: CRATE'):
+                c.append(at(2))
+            elif line.startswith('script: ZOMBIE'):
+                z.append(at(2))
+        found = []
+        for what, test in ROOM_WANTED:
+            try:
+                fine = test(p, w, c, z)
+            except (KeyError, IndexError):
+                fine = False
+            if not fine:
+                found.append(f'{name}: not true: {what}')
+        if 'The trigger works' not in text and re.search(r'^TEST door \S+ count trigger_once', text, re.M):
+            found.append(f'{name}: the trigger did not work')
+        return found + ([f'    {p} {c} {z}'] if found else [])
+    with cf.ThreadPoolExecutor(2) as pool:
+        return {n: {} for n in ROOMS}, [f for part in pool.map(one, ROOMS) for f in part]
+
+
+CHECKS = {'script': (script, compare_nothing), 'room': (room, compare_nothing), 'world': (world, compare_world), 'play': (play, compare_play)}
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('checks', nargs='*', metavar='check', help='script, world, play (default: all)')
+    ap.add_argument('checks', nargs='*', metavar='check', help='script, room, world, play (default: all)')
     ap.add_argument('--maps', help='only these, separated by commas')
     ap.add_argument('--runtime', type=Path, default=ROOT / STATE['runtime'])
     ap.add_argument('--built', action='store_true', help='use what was built last, not the deployed files')
