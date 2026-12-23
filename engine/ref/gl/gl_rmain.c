@@ -1428,30 +1428,7 @@ void R_BeginFrame( qboolean clearScene )
 
     {
         char mapname_storage[ 64 ] = "";
-
-        char* mapname = NULL;
-        if( WORLDMODEL )
-        {
-            {
-                assert( sizeof( WORLDMODEL->name ) == sizeof( mapname_storage ) );
-                memcpy( mapname_storage, WORLDMODEL->name, sizeof( mapname_storage ) );
-                mapname_storage[ sizeof( mapname_storage ) - 1 ] = '\0';
-            }
-            mapname = mapname_storage;
-
-            // try skip "maps/"
-            if( Q_strncmp( mapname, "maps/", 5 ) == 0 )
-            {
-                mapname += 5;
-            }
-
-            // try remove ".bsp" at the end
-            char* e = Q_strstr( mapname, ".bsp" );
-            if( e != NULL )
-            {
-                *e = '\0';
-            }
-        }
+        const char* mapname = WORLDMODEL ? RT_MapName( mapname_storage, sizeof( mapname_storage ) ) : NULL;
 
 		RgStartFrameInfo info = {
             .pMapName               = mapname,

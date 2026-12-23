@@ -161,6 +161,10 @@ void R_PushDlights( void )
 	if( RI.currententity )
 		RI.currentmodel = RI.currententity->model;
 
+	// only for lightmaps, which a map from Blender doesn't have. All of its surfaces are in one leaf
+	if( WORLDMODEL && FBitSet( WORLDMODEL->flags, MODEL_MESH ))
+		return;
+
 	for( i = 0; i < MAX_DLIGHTS; i++, l++ )
 	{
 		l = gEngfuncs.GetDynamicLight( i );

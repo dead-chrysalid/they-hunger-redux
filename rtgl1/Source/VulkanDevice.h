@@ -153,6 +153,10 @@ public:
     bool EditorSubmitInput( const RgEditorInputEvent* event );
     void EditorGetStatus( RgEditorStatus* status ) const;
     void GetWeather( RgWeatherState* state ) const;
+    void ProvideMapGeometry( const char*                pMapName,
+                             const RgMeshInfo*          pMesh,
+                             const RgMeshPrimitiveInfo* pPrimitives,
+                             uint32_t                   primitiveCount );
     bool IsStaticMeshLoaded( const char* pMeshName ) const;
     void EditorRetrySave();
 

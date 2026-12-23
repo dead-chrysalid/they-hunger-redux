@@ -491,6 +491,7 @@ def compare_nothing(old, new):
 # tools/mesh-map-room.py makes the room. The second one is the same, 20000 units away.
 # The third run is in that one, too, and watches sounds and effects.
 ROOMS = {'regress-room': ('regress-room', 0), 'regress-room-far': ('regress-room-far', 20000), 'regress-room-effects': ('regress-room-far', 20000)}
+BSP = 'they1'    # any original map
 CRATE, ZOMBIE = ('script_run print("%s", pos("%s"))' % (n.upper(), n) for n in ('crate', 'zombie'))
 
 
@@ -582,13 +583,23 @@ def room(runtime, programs, maps):
                 x, y, z, yaw = step[1]
                 step = f'test_place {x + shift} {y + shift} {z} {yaw}'
             lines.append(step.replace('@waitmap', f'@waitmap {name}'))
-        text, end = play_lines(box, [*lines, f'rt_bench_capture "{(box / "room.png").as_posix()}"', '@wait 5'], 60)
+        pictures = {}
+        if not name.endswith('effects'):
+            # the renderer keeps the map: look at it, go to an original map, come back, open the editor
+            refresh(runtime / f'HungerRedux/maps/{BSP}.bsp', box / f'HungerRedux/maps/{BSP}.bsp')
+            for when, before in (('first', []), ('later', [f'map {BSP}', f'@waitmap {BSP}', '@wait 20', f'map {name}', f'@waitmap {name}',
+                                                           '@wait 60', 'rt_editor_toggle', '@wait 30', 'rt_editor_toggle'])):
+                pictures[when] = box / f'{when}.png'
+                pictures[when].unlink(missing_ok=True)
+                lines += [*before, f'test_place {-200 + shift} {-60 + shift} 37 0', '@wait 300',
+                          f'test_place {-200 + shift} {-60 + shift} 37 0', '@wait 10', f'rt_bench_capture "{pictures[when].as_posix()}"', '@wait 5']
+        text, end = play_lines(box, lines, 60)
         saved = [f.name for f in scenes.rglob('*') if f.is_file()]
         shutil.rmtree(scenes)
         if end != 'ok':
-            return [f'{name}: {end}']
+            return {}, [f'{name}: {end}']
         if name.endswith('effects'):
-            return effects(name, text) + [f'{name}: opening the editor saved {f}' for f in saved]
+            return {}, effects(name, text) + [f'{name}: opening the editor saved {f}' for f in saved]
         p, w, c, z = {}, {}, [], []
         for line in text.splitlines():
             v = line.split()
@@ -609,12 +620,28 @@ def room(runtime, programs, maps):
                 found.append(f'{name}: not true: {what}')
         if 'The trigger works' not in text and re.search(r'^TEST door \S+ count trigger_once', text, re.M):
             found.append(f'{name}: the trigger did not work')
-        return found + ([f'    {p} {c} {z}'] if found else [])
+        found += [f'{name}: opening the editor saved {f}' for f in saved]
+        found += [f'{name}: no picture ({when})' for when, path in pictures.items() if not path.exists()]
+        return ({when: picture(path) for when, path in pictures.items() if path.exists()},
+                found + ([f'    {p} {c} {z}'] if found else []))
     with cf.ThreadPoolExecutor(PLAY_WORKERS) as pool:
-        return {n: {} for n in ROOMS}, [f for part in pool.map(one, ROOMS) for f in part]
+        results = dict(zip(ROOMS, pool.map(one, ROOMS)))
+    return {n: r[0] for n, r in results.items()}, [f for r in results.values() for f in r[1]]
 
 
-CHECKS = {'script': (script, compare_nothing), 'room': (room, compare_nothing), 'world': (world, compare_world), 'play': (play, compare_play)}
+def compare_room(old, new):
+    found = []
+    for name, pictures in new.items():
+        for when, b in pictures.items():
+            # all four are of the same place
+            a = old.get('regress-room', {}).get('first')
+            off = sum(abs(x - y) for x, y in zip(a, b)) / len(b) if a else 255
+            if off > 12:
+                found.append(f'{name}: the picture changed ({off:.0f} of 255 on average), see work/regress/{name}/{when}.png')
+    return found
+
+
+CHECKS = {'script': (script, compare_nothing), 'room': (room, compare_room), 'world': (world, compare_world), 'play': (play, compare_play)}
 
 
 def main():
@@ -646,7 +673,7 @@ def main():
             path.write_text(json.dumps({**old, **new}, indent=0, sort_keys=True), encoding='utf-8')
             print(f'{name}: {len(new)} maps saved as the baseline, {time.time() - started:.0f} s')
             continue
-        found = problems + compare({m: v for m, v in old.items() if m in chosen}, new)
+        found = problems + compare({m: v for m, v in old.items() if m in chosen or m in ROOMS}, new)
         failed |= bool(found)
         print(f'{name}: {len(new)} of {len(chosen)} maps ran, {time.time() - started:.0f} s, '
               + (f'{sum(not f.startswith("    ") for f in found)} differences' if found else 'no differences'))

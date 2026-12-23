@@ -1232,9 +1232,14 @@ void R_RenderBrushPoly( msurface_t *fa, int cull_type )
 
         pglNormal3fv( faceNormal );
     }
+	// maps from Blender have holes in every {texture, not only in entities with the right rendermode
+	const qboolean holes = FBitSet( WORLDMODEL->flags, MODEL_MESH ) && FBitSet( fa->flags, SURF_TRANSPARENT ) &&
+		RI.currententity->curstate.rendermode == kRenderNormal;
+	if( holes ) pglEnable( GL_ALPHA_TEST );
 #endif
 	DrawGLPoly( fa->polys, 0.0f, 0.0f );
 #if XASH_RAYTRACING
+	if( holes ) pglDisable( GL_ALPHA_TEST );
     rt_state.curBrushSurface        = -1;
     rt_state.curBrushSurfaceIsWater = false;
     rt_state.curBrushSurfaceIsAnimated = false;
@@ -3387,6 +3392,219 @@ void R_DrawTriangleOutlines( void )
 	pglEnable( GL_TEXTURE_2D );
 }
 
+#if XASH_RAYTRACING
+/*
+=============================================================
+
+	MAPS FROM BLENDER
+
+The renderer gets the map once and keeps it on the graphics card. Only what moves is drawn in each frame: water, sky,
+animated textures; and the decals.
+
+=============================================================
+*/
+static struct
+{
+	msurface_t	**moving;
+	int		nummoving;
+} rt_map;
+
+// the name of the map for the renderer: without folder and extension
+const char *RT_MapName( char *buffer, size_t size )
+{
+	const char	*name = WORLDMODEL->name;
+	char		*ext;
+
+	if( !Q_strncmp( name, "maps/", 5 )) name += 5;
+	Q_strncpy( buffer, name, size );
+	if(( ext = Q_strstr( buffer, ".bsp" )) != NULL ) *ext = '\0';
+	return buffer;
+}
+
+static qboolean RT_IsMovingSurface( const msurface_t *surf )
+{
+	const texture_t	*t = surf->texinfo->texture;
+
+	// see R_RenderBrushPoly
+	return FBitSet( surf->flags, SURF_DRAWTURB|SURF_DRAWSKY|SURF_CONVEYOR ) || ( t->anim_total > 0 && t->name[0] != '-' );
+}
+
+static qboolean RT_IsMapKept( void )
+{
+	return FBitSet( WORLDMODEL->flags, MODEL_MESH ) && rgUtilIsStaticMeshLoaded( rg_instance, WORLDMODEL->name );
+}
+
+void RT_ProvideMapGeometry( void )
+{
+	const uint32_t		maxvertices = 1 << 19;	// of one part
+	const double		start = gEngfuncs.pfnTime();
+	model_t			*world = WORLDMODEL;
+	RgMeshPrimitiveInfo		*parts;
+	RgPrimitiveVertex		*vertices;
+	uint32_t			*indices;
+	int			i, numparts = 0, maxparts, numvertices = 0, numindices = 0;
+	msurface_t		*surf;
+	char			name[64];
+	RgMeshInfo mesh =
+	{
+		.uniqueObjectID = 0,	// the entity
+		.pMeshName = world->name,
+		.transform = RG_TRANSFORM_IDENTITY,
+		.isExportable = true,
+	};
+
+	if( rt_map.moving ) Mem_Free( rt_map.moving );
+	memset( &rt_map, 0, sizeof( rt_map ));
+
+	if( !FBitSet( world->flags, MODEL_MESH ))
+		return;
+
+	// sort by texture
+	for( i = 0; i < world->nummodelsurfaces; i++ )
+	{
+		surf = &world->surfaces[world->firstmodelsurface + i];
+		if( !surf->texinfo || !surf->texinfo->texture || FBitSet( surf->flags, SURF_NODRAW ))
+			continue;
+
+		if( RT_IsMovingSurface( surf ))
+		{
+			rt_map.nummoving++;
+			continue;
+		}
+		if( !surf->polys ) continue;
+		surf->texturechain = surf->texinfo->texture->texturechain;
+		surf->texinfo->texture->texturechain = surf;
+		numvertices += surf->polys->numverts;
+		numindices += ( surf->polys->numverts - 2 ) * 3;
+	}
+
+	if( rt_map.nummoving )
+	{
+		rt_map.moving = Mem_Malloc( r_temppool, rt_map.nummoving * sizeof( *rt_map.moving ));
+		rt_map.nummoving = 0;
+		for( i = 0; i < world->nummodelsurfaces; i++ )
+		{
+			surf = &world->surfaces[world->firstmodelsurface + i];
+			if( surf->texinfo && surf->texinfo->texture && !FBitSet( surf->flags, SURF_NODRAW ) && RT_IsMovingSurface( surf ))
+				rt_map.moving[rt_map.nummoving++] = surf;
+		}
+	}
+
+	maxparts = world->numtextures + numvertices / ( maxvertices / 2 ) + 1;
+	parts = Mem_Calloc( r_temppool, maxparts * sizeof( *parts ));
+	vertices = Mem_Calloc( r_temppool, ( numvertices + 1 ) * sizeof( *vertices ));
+	indices = Mem_Malloc( r_temppool, ( numindices + 1 ) * sizeof( *indices ));
+	numvertices = numindices = 0;
+
+	for( i = 0; i < world->numtextures; i++ )
+	{
+		texture_t			*t = world->textures[i];
+		RgMeshPrimitiveInfo		*part = NULL;
+
+		if( !t ) continue;
+
+		for( surf = t->texturechain; surf; surf = surf->texturechain )
+		{
+			const glpoly_t	*p = surf->polys;
+			const float	*v = p->verts[0];
+			int		j;
+
+			if( !part || part->vertexCount + p->numverts > maxvertices )
+			{
+				part = &parts[numparts];
+				part->primitiveIndexInMesh = numparts++;
+				part->pPrimitiveNameInMesh = part->pTextureName = R_GetTexture( t->gl_texturenum )->name;
+				part->flags = RT_CVAR_TO_BOOL( rt_norms_brush ) ? RG_MESH_PRIMITIVE_DONT_GENERATE_NORMALS : 0;
+				if( FBitSet( surf->flags, SURF_TRANSPARENT ))
+					part->flags |= RG_MESH_PRIMITIVE_ALPHA_TESTED;
+				part->color = rgUtilPackColorByte4D( 255, 255, 255, 255 );
+				part->pVertices = &vertices[numvertices];
+				part->pIndices = &indices[numindices];
+			}
+
+			for( j = 2; j < p->numverts; j++ )
+			{
+				// the other way around: so the renderer wants the front
+				indices[numindices++] = part->vertexCount;
+				indices[numindices++] = part->vertexCount + j;
+				indices[numindices++] = part->vertexCount + j - 1;
+			}
+			part->indexCount += ( p->numverts - 2 ) * 3;
+
+			for( j = 0; j < p->numverts; j++, v += VERTEXSIZE )
+			{
+				RgPrimitiveVertex	*out = &vertices[numvertices++];
+
+				VectorCopy( v, out->position );
+				VectorScale( surf->plane->normal, FBitSet( surf->flags, SURF_PLANEBACK ) ? -1.0f : 1.0f, out->normal );
+				out->tangent[2] = 1.0f;
+				out->texCoord[0] = v[3];
+				out->texCoord[1] = v[4];
+				out->color = part->color;
+			}
+			part->vertexCount += p->numverts;
+		}
+		t->texturechain = NULL;
+	}
+
+	if( numparts )
+	{
+		RgResult	r = rgProvideMapGeometry( rg_instance, RT_MapName( name, sizeof( name )), &mesh, parts, numparts );
+		RG_CHECK( r );
+	}
+
+	Mem_Free( indices );
+	Mem_Free( vertices );
+	Mem_Free( parts );
+	gEngfuncs.Con_Reportf( "Map for the graphics card: %i triangles in %i parts, %i moving surfaces, %.3f sec\n",
+		numindices / 3, numparts, rt_map.nummoving, gEngfuncs.pfnTime() - start );
+}
+
+// instead of R_RecursiveWorldNode, when the renderer has the map
+static void RT_ChainMovingSurfaces( void )
+{
+	msurface_t	*decals[MAX_DECAL_SURFS];
+	int		i, count;
+
+	for( i = 0; i < WORLDMODEL->numleafs; i++ )
+	{
+		if( WORLDMODEL->leafs[i+1].efrags )
+			gEngfuncs.R_StoreEfrags( &WORLDMODEL->leafs[i+1].efrags, tr.realframecount );
+	}
+
+	for( i = 0; i < rt_map.nummoving; i++ )
+	{
+		msurface_t	*surf = rt_map.moving[i];
+
+		surf->visframe = tr.framecount;
+		if( R_CullSurface( surf, &RI.frustum, RI.frustum.clipFlags ))
+			continue;
+
+		if( FBitSet( surf->flags, SURF_DRAWSKY ))
+		{
+			surf->texturechain = skychain;
+			skychain = surf;
+		}
+		else
+		{
+			surf->texturechain = surf->texinfo->texture->texturechain;
+			surf->texinfo->texture->texturechain = surf;
+		}
+	}
+
+	count = R_DecalSurfaces( WORLDMODEL, decals, ARRAYSIZE( decals ));
+	for( i = 0; i < count && tr.num_draw_decals < MAX_DECAL_SURFS; i++ )
+	{
+		// a moving one is added when it's drawn
+		if( RT_IsMovingSurface( decals[i] )) continue;
+
+		decals[i]->visframe = tr.framecount;
+		if( !R_CullSurface( decals[i], &RI.frustum, RI.frustum.clipFlags ))
+			tr.draw_decals[tr.num_draw_decals++] = decals[i];
+	}
+}
+#endif // XASH_RAYTRACING
+
 /*
 =============
 R_DrawWorld
@@ -3419,6 +3637,10 @@ void R_DrawWorld( void )
 	start = gEngfuncs.pfnTime();
 	if( RI.drawOrtho )
 		R_DrawWorldTopView( WORLDMODEL->nodes, RI.frustum.clipFlags );
+#if XASH_RAYTRACING
+	else if( RT_IsMapKept( ))
+		RT_ChainMovingSurfaces();
+#endif
 	else R_RecursiveWorldNode( WORLDMODEL->nodes, RI.frustum.clipFlags );
 	end = gEngfuncs.pfnTime();
 

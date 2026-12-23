@@ -25,7 +25,11 @@
 
 #include "CmdLabel.h"
 #include "GeomInfoManager.h"
+#include "GltfExporter.h"
 #include "GltfImporter.h"
+#include "TextureManager.h"
+#include "TextureMeta.h"
+#include "Utils.h"
 #include "RgException.h"
 #include "UniqueID.h"
 
@@ -433,8 +437,11 @@ void RTGL1::Scene::NewScene( VkCommandBuffer           cmd,
                              uint32_t                  frameIndex,
                              const GltfImporter&       staticScene,
                              TextureManager&           textureManager,
-                             const TextureMetaManager& textureMeta )
+                             const TextureMetaManager& textureMeta,
+                             MapGeometry*              mapGeometry,
+                             float                     oneGameUnitInMeters )
 {
+    mapGeometryLights.clear();
     staticUniqueIDs.clear();
     movers.clear();
     staticMeshNames.clear();
@@ -459,11 +466,98 @@ void RTGL1::Scene::NewScene( VkCommandBuffer           cmd,
     {
         debug::Info( "New scene is empty" );
     }
+    // unless the scene file has the map itself
+    if( mapGeometry && !staticMeshNames.contains( mapGeometry->meshName ) )
+    {
+        UploadMapGeometry( frameIndex, *mapGeometry, textureManager, textureMeta, oneGameUnitInMeters );
+    }
 
     debug::Info( "Rebuilding static geometry. Waiting device idle..." );
     asManager->SubmitStaticGeometry( makingStatic );
 
     debug::Info( "Static geometry was rebuilt" );
+}
+
+void RTGL1::Scene::UploadMapGeometry( uint32_t                  frameIndex,
+                                      MapGeometry&              geometry,
+                                      const TextureManager&     textureManager,
+                                      const TextureMetaManager& textureMeta,
+                                      float                     oneGameUnitInMeters )
+{
+    const RgMeshInfo mesh = {
+        .uniqueObjectID = geometry.uniqueObjectID,
+        .pMeshName      = geometry.meshName.c_str(),
+        .transform      = geometry.transform,
+        .isExportable   = true,
+    };
+    size_t                                       triangles = 0;
+    std::vector< RgSpotLightUploadInfo >         lights;
+    std::vector< PositionNormal > temp;
+
+    for( MapGeometry::Primitive& src : geometry.primitives )
+    {
+        src.textures = textureManager.GetMaterialTextures( src.textureName.c_str() );
+
+        // as the game made it: the rules for textures may be different in the next rebuild
+        auto                vertices = src.vertices;
+        RgEditorInfo        editor   = {};
+        RgMeshPrimitiveInfo prim     = {
+                .pPrimitiveNameInMesh = src.name.c_str(),
+                .primitiveIndexInMesh = src.index,
+                .flags                = src.flags,
+                .pVertices            = vertices.data(),
+                .vertexCount          = uint32_t( vertices.size() ),
+                .pIndices             = src.indices.data(),
+                .indexCount           = uint32_t( src.indices.size() ),
+                .pTextureName         = src.textureName.c_str(),
+                .textureFrame         = 0,
+                .color                = src.color,
+                .emissive             = src.emissive,
+                .pEditorInfo          = &editor,
+        };
+        if( !textureMeta.Modify( prim, editor, true ) )
+        {
+            continue;
+        }
+
+        // as for the scenes of the other maps
+        const auto  meta  = textureMeta.Access( src.textureName.c_str() );
+        const float angle = meta ? meta->smoothNormalsAngle : TextureMeta{}.smoothNormalsAngle;
+        if( angle > 0.0f && !( meta && meta->forceGenerateNormals ) &&
+            !( prim.flags & RG_MESH_PRIMITIVE_FORCE_EXACT_NORMALS ) )
+        {
+            SmoothNormals( vertices, src.indices, std::cos( Utils::DegToRad( angle ) ) );
+            prim.flags |= RG_MESH_PRIMITIVE_DONT_GENERATE_NORMALS;
+        }
+
+        if( UploadPrimitive( frameIndex, mesh, prim, textureManager, true ) == UploadResult::Fail )
+        {
+            debug::Warning( "Map geometry: can't upload {} triangles with the texture {}",
+                            src.indices.size() / 3,
+                            src.textureName );
+            continue;
+        }
+        triangles += src.indices.size() / 3;
+
+        if( editor.attachedLightExists && editor.attachedLightEvenOnDynamic )
+        {
+            editor.attachedLight.intensity =
+                Utils::IntensityFromNonMetric( editor.attachedLight.intensity, oneGameUnitInMeters );
+            GltfExporter::MakeLightsForPrimitiveDynamic( mesh, prim, oneGameUnitInMeters, temp, lights );
+            for( RgSpotLightUploadInfo& l : lights )
+            {
+                const auto hash =
+                    std::hash< std::string >{}( geometry.meshName + src.textureName +
+                                                std::to_string( mapGeometryLights.size() ) );
+                l.uniqueID     = uint64_t( hash % UINT32_MAX ) << 16ull;
+                l.isExportable = false;
+                mapGeometryLights.push_back( l );
+            }
+            temp.clear();
+            lights.clear();
+        }
+    }
+    debug::Info( "Map geometry: {} triangles in {} parts", triangles, geometry.primitives.size() );
 }
 
 const std::shared_ptr< RTGL1::ASManager >& RTGL1::Scene::GetASManager()
@@ -608,6 +702,21 @@ void RTGL1::SceneImportExport::CheckForNewScene( std::string_view    mapName,
                                                  TextureManager&     textureManager,
                                                  TextureMetaManager& textureMeta )
 {
+    const bool hasGeometry = mapGeometry && mapGeometry->mapName == mapName;
+    if( hasGeometry && currentMap == mapName )
+    {
+        // the static geometry refers to textures by their slots, and the game may have loaded them again
+        for( const auto& p : mapGeometry->primitives )
+        {
+            const MaterialTextures now = textureManager.GetMaterialTextures( p.textureName.c_str() );
+            if( !std::ranges::equal( now.indices, p.textures.indices ) )
+            {
+                reimportRequested = true;
+                break;
+            }
+        }
+    }
+
     if( currentMap != mapName || reimportRequested )
     {
         reimportRequested = false;
@@ -623,7 +732,13 @@ void RTGL1::SceneImportExport::CheckForNewScene( std::string_view    mapName,
                 GetImportMapName().empty() ? std::filesystem::path{} : MakeGltfPath( GetImportMapName() ),
                 MakeWorldTransform(), GetWorldScale() );
 
-            scene.NewScene( cmd, frameIndex, staticScene, textureManager, textureMeta );
+            scene.NewScene( cmd,
+                            frameIndex,
+                            staticScene,
+                            textureManager,
+                            textureMeta,
+                            hasGeometry ? mapGeometry.get() : nullptr,
+                            GetWorldScale() );
         }
         debug::Verbose( "New scene is ready" );
     }
@@ -635,6 +750,33 @@ void RTGL1::SceneImportExport::TryExport( TextureManager& textureManager )
     {
         exporter->ExportToFiles( MakeGltfPath( GetExportMapName() ), textureManager );
         exporter.reset();
+    }
+}
+
+void RTGL1::SceneImportExport::SetMapGeometry( std::unique_ptr< MapGeometry > geometry )
+{
+    // the same map again, for example from a saved game: nothing to rebuild
+    const auto same = []( const MapGeometry& a, const MapGeometry& b ) {
+        const auto bytes = []< typename T >( const std::vector< T >& x, const std::vector< T >& y ) {
+            return x.size() == y.size() &&
+                   ( x.empty() || std::memcmp( x.data(), y.data(), x.size() * sizeof( T ) ) == 0 );
+        };
+        return a.mapName == b.mapName && a.meshName == b.meshName && a.uniqueObjectID == b.uniqueObjectID &&
+               std::memcmp( &a.transform, &b.transform, sizeof( a.transform ) ) == 0 &&
+               std::ranges::equal( a.primitives, b.primitives, [ & ]( const auto& x, const auto& y ) {
+                   return x.name == y.name && x.textureName == y.textureName && x.index == y.index &&
+                          x.flags == y.flags && x.color == y.color && x.emissive == y.emissive &&
+                          bytes( x.vertices, y.vertices ) && bytes( x.indices, y.indices );
+               } );
+    };
+    if( mapGeometry && geometry && same( *mapGeometry, *geometry ) )
+    {
+        return;
+    }
+    mapGeometry = std::move( geometry );
+    if( mapGeometry && mapGeometry->mapName == currentMap )
+    {
+        RequestReimport();
     }
 }
 

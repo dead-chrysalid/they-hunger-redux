@@ -85,24 +85,30 @@ collision, to compare the two.
 Positions can go 131072 units (3.3 km) from the middle in every direction. The limit is one number in
 `shared/world_size.h`. It also holds for `.bsp` maps, whose limit was 4096 units.
 
-Every triangle of the map is still sent to the graphics card in every frame. Measured on open landscapes, with nothing
-else in them (960 x 540, so the numbers show the cost of the map and not of the picture):
+The map is handed to the graphics card once, when it starts. Only water, sky, moving textures and entities are sent in
+every frame. So the number of triangles hardly matters for the speed. Measured on open landscapes, with nothing else in
+them (960 x 540, so the numbers show the cost of the map and not of the picture):
 
-| Triangles | Loading | A frame takes |
-| --- | --- | --- |
-| 19,180 | 0.03 s | under 7 ms, the 144 Hz limit |
-| 103,200 | 0.12 s | 19 ms, about 53 frames per second |
+| Triangles | Loading | The graphics card needs | A frame takes |
+| --- | --- | --- | --- |
+| 19,180 | 0.03 s | 2.6 ms | 7 ms, the 144 Hz limit |
+| 103,200 | 0.13 s | 2.6 ms | 7 ms, the 144 Hz limit |
+| 393,160 | 0.45 s | 2.5 ms | 7 ms, the 144 Hz limit |
 
-The largest map of the campaign has 25,000 triangles. So the size in units is no problem any more, but stay well below
-100,000 triangles until the map is kept on the graphics card (step 6 of the roadmap).
+The largest map of the campaign has 25,000 triangles. The renderer has room for 4 million corners in one map: more than
+a million triangles. Entities with a mesh are still sent every frame, so make big things that never move a part of the
+world.
+
+Faces that meet at less than 40 degrees are shaded smoothly, as on the original maps. `smoothNormalsAngle` in
+`textures.json` changes that for a material; 0 keeps every face flat. The normals from Blender are not used yet.
 
 ## What is missing
 
 This is a prototype. These are planned for step 6 of the [roadmap](modernization-roadmap.md):
 
-- **Speed of large maps**, see above.
 - **Visibility.** The whole map is seen, and all monsters are awake. Rooms and portals will change that.
 - **Baked light.** Indirect light comes from the ray tracing only, without the baked part of the original maps.
+- **Classic graphics** (`rt_classic 1`) are black: that mode only shows lightmaps, and these maps have none.
 - **Paths for monsters.** They walk straight to where they want to go and around small obstacles. There is no
   navigation mesh, and node entities have not been tested here.
 - **Converting** original maps to `.glb`.
@@ -116,6 +122,8 @@ This is a prototype. These are planned for step 6 of the [roadmap](modernization
 | `engine/engine/common/mesh_map.c` | Turns the `.glb` into a BSP2 file in memory: one leaf, no hulls. All code that reads maps goes on working |
 | `engine/engine/common/mesh_trace.c` | Collision with triangles, in a tree of boxes |
 | `engine/engine/common/gltf.c` | Reading glTF, shared with characters |
+| `engine/ref/gl/gl_rsurf.c`, `RT_ProvideMapGeometry` | Hands the map to the renderer, once |
+| `rtgl1/Source/MapGeometry.h`, `Scene.cpp` | Keeps it, and builds it again after changes in F10 or `textures.json` |
 | `shared/world_size.h` | The size of the world |
 
 `python tools/regress.py room` walks through the test room, once in the middle of the world and once 20000 units away.

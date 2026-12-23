@@ -325,6 +325,7 @@ void DrawSingleDecal( decal_t *pDecal, msurface_t *fa );
 void R_EntityRemoveDecals( model_t *mod );
 void DrawDecalsBatch( void );
 void R_ClearDecals( void );
+int R_DecalSurfaces( const model_t *model, msurface_t **surfaces, int max );
 
 //
 // gl_draw.c
@@ -494,6 +495,8 @@ void R_ClearSkyBox( void );
 void R_DrawSkyBox( void );
 #if XASH_RAYTRACING
 qboolean RT_IsOpenWorld( void );
+const char *RT_MapName( char *buffer, size_t size );
+void RT_ProvideMapGeometry( void );
 #endif
 void R_DrawClouds( void );
 void EmitWaterPolys( msurface_t *warp, qboolean reverse );

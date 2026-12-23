@@ -24,6 +24,7 @@
 
 #include "Const.h"
 #include "LiveEditorLogic.h"
+#include "MapGeometry.h"
 #include "Matrix.h"
 #include "Scene.h"
 #include "Vegetation.h"
@@ -375,6 +376,8 @@ namespace
     // Per vertex: average the distinct face planes that meet at its position within
     // the angle of the vertex's own face. Planes are counted once, so a face split into
     // several triangles doesn't outweigh its neighbours.
+} // the importer isn't the only user
+
     void SmoothNormals( std::vector< RgPrimitiveVertex >& vertices,
                         const std::vector< uint32_t >&    indices,
                         float                             cosThreshold )
@@ -490,6 +493,8 @@ namespace
         }
     }
 
+namespace
+{
     std::vector< uint32_t > GatherIndices( const cgltf_primitive& prim,
                                            const cgltf_node&      node,
                                            std::string_view       gltfPath )

@@ -468,11 +468,14 @@ Loads in the map and all submodels
 */
 model_t *Mod_LoadWorld( const char *name, qboolean preload )
 {
+	static int	filetime;
+	const int		newtime = Map_FileTime( name, false );
 	model_t	*pworld;
 
-	// already loaded?
-	if( !Q_stricmp( mod_known->name, name ))
+	// already loaded? A map from Blender may be a new version of it. Only the server looks: the client uses the same model
+	if( !Q_stricmp( mod_known->name, name ) && ( sv.state != ss_loading || newtime == filetime ))
 		return mod_known;
+	filetime = newtime;
 
 	// free sequence files on studiomodels
 	Mod_PurgeStudioCache();

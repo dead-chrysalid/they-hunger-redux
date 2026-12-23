@@ -61,6 +61,23 @@ void R_ClearDecals( void )
 	gDecalCount = 0;
 }
 
+// the surfaces of a model that have decals
+int R_DecalSurfaces( const model_t *model, msurface_t **surfaces, int max )
+{
+	const msurface_t	*first = model->surfaces + model->firstmodelsurface;
+	int		i, count = 0;
+
+	for( i = 0; i < MAX_RENDER_DECALS && count < max; i++ )
+	{
+		msurface_t	*surf = gDecalPool[i].psurface;
+
+		// a surface has a list of decals: take it once, for the first of them
+		if( surf && surf->pdecals == &gDecalPool[i] && surf >= first && surf < first + model->nummodelsurfaces )
+			surfaces[count++] = surf;
+	}
+	return count;
+}
+
 // unlink pdecal from any surface it's attached to
 static void R_DecalUnlink( decal_t *pdecal )
 {

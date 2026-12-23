@@ -1490,6 +1490,14 @@ typedef struct RgWeatherState
     uint32_t rainKind;      // 0 heavy, 1 soft rain, 2 drizzle
 } RgWeatherState;
 RGAPI RgResult RGCONV rgUtilGetWeather( RgInstance instance, RgWeatherState* pState );
+// The geometry of a map without a scene file. It is copied, and becomes static geometry when a frame with this
+// RgStartFrameInfo::pMapName starts. From then on rgUtilIsStaticMeshLoaded is true for the mesh, and what is
+// uploaded for it every frame is ignored. Call it at each map start: the same geometry again costs nothing.
+RGAPI RgResult RGCONV rgProvideMapGeometry( RgInstance                 instance,
+                                            const char*                pMapName,
+                                            const RgMeshInfo*          pMesh,
+                                            const RgMeshPrimitiveInfo* pPrimitives,
+                                            uint32_t                   primitiveCount );
 RGAPI RgBool32 RGCONV rgUtilIsStaticMeshLoaded( RgInstance instance, const char* pMeshName );
 
 

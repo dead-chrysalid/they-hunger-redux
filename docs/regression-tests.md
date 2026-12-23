@@ -11,7 +11,7 @@ python tools/regress.py --built    # the last build, before it is deployed
 | Check | What it does | What it catches |
 | --- | --- | --- |
 | `script` | Runs `tools/regress-script.lua`, which checks itself, saves in the middle of its stages, and edits a script while the game runs | Broken Lua functions, scripts that don't survive a saved game |
-| `room` | Walks through a test room made in Blender: stairs, slopes, ladder, water, door, crate, zombie, save and load. Once in the middle of the world, once 20,000 units away. Then falls, shoots and splashes there, and looks for the sounds and effects. Checks itself | Broken Blender maps, positions that are cut off in large worlds, missing blood, trails, splashes and sounds |
+| `room` | Walks through a test room made in Blender: stairs, slopes, ladder, water, door, crate, zombie, save and load. Once in the middle of the world, once 20,000 units away. Then falls, shoots and splashes there, and looks for the sounds and effects. Compares pictures of the room, also after a visit to an original map and to F10 | Broken or invisible Blender maps, positions that are cut off in large worlds, missing blood, trails, splashes and sounds |
 | `world` | Loads every map without graphics and lets it run for three seconds | Crashes, missing or changed entities, changed collision, new console errors |
 | `play` | Opens three small windows, walks the same path in every map, saves, loads and changes level | Changed movement, broken saves and level changes, black or very different pictures |
 

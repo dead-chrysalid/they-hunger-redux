@@ -25,6 +25,7 @@
 #include "GltfImporter.h"
 #include "LightmapUnwrap.h"
 #include "LightManager.h"
+#include "MapGeometry.h"
 #include "VertexPreprocessing.h"
 #include "TextureMeta.h"
 #include "Vegetation.h"
@@ -157,7 +158,11 @@ public:
                    uint32_t                  frameIndex,
                    const GltfImporter&       staticScene,
                    TextureManager&           textureManager,
-                   const TextureMetaManager& textureMeta );
+                   const TextureMetaManager& textureMeta,
+                   MapGeometry*              mapGeometry,
+                   float                     oneGameUnitInMeters );
+    // lights of the glowing textures on the map geometry; upload them every frame
+    const std::vector< RgSpotLightUploadInfo >& GetMapGeometryLights() const { return mapGeometryLights; }
 
     const std::shared_ptr< ASManager >&           GetASManager();
     const std::shared_ptr< VertexPreprocessing >& GetVertexPreprocessing();
@@ -190,6 +195,12 @@ public:
     }
 
 private:
+    void UploadMapGeometry( uint32_t                  frameIndex,
+                            MapGeometry&              geometry,
+                            const TextureManager&     textureManager,
+                            const TextureMetaManager& textureMeta,
+                            float                     oneGameUnitInMeters );
+
     TreeEditData treeEdit;
     GroundGrid   groundGrid;
     uint64_t     groundGridGeneration = 0;
@@ -217,6 +228,7 @@ private:
     rgl::unordered_set< std::string > staticMeshNames;
     std::vector< GenericLight >       staticLights;
     std::vector< GenericLight >       mapLights;
+    std::vector< RgSpotLightUploadInfo > mapGeometryLights;
     std::optional< std::vector< GenericLight > > editorLights;
     std::vector< PickPrimitive > staticPickPrimitives;
     std::vector< PickPrimitive > dynamicPickPrimitives;
@@ -267,6 +279,7 @@ public:
     void TryExport( TextureManager& textureManager );
 
     void RequestReimport();
+    void SetMapGeometry( std::unique_ptr< MapGeometry > geometry );
     void OnFileChanged( FileType type, const std::filesystem::path& filepath ) override;
 
     void          RequestExport();
@@ -286,6 +299,7 @@ private:
     std::filesystem::path scenesFolder;
 
     bool reimportRequested{ false };
+    std::unique_ptr< MapGeometry > mapGeometry{};
 
     bool                            exportRequested{ false };
     std::unique_ptr< GltfExporter > exporter{};

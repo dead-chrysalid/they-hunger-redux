@@ -138,6 +138,10 @@ VkCommandBuffer RTGL1::VulkanDevice::BeginFrame( const RgStartFrameInfo& info )
                                              *scene,
                                              *textureManager,
                                              *textureMetaManager );
+        for( RgSpotLightUploadInfo l : scene->GetMapGeometryLights() )
+        {
+            UploadLight( &l );
+        }
         scene->SubmitStaticLights(
             frameIndex,
             *lightManager,
@@ -1486,6 +1490,40 @@ bool RTGL1::VulkanDevice::EditorSubmitInput( const RgEditorInputEvent* event )
         return false;
     }
     return liveEditor->SubmitInput( *event, *scene );
+}
+
+void RTGL1::VulkanDevice::ProvideMapGeometry( const char*                pMapName,
+                                              const RgMeshInfo*          pMesh,
+                                              const RgMeshPrimitiveInfo* pPrimitives,
+                                              uint32_t                   primitiveCount )
+{
+    if( Utils::IsCstrEmpty( pMapName ) || !pMesh || Utils::IsCstrEmpty( pMesh->pMeshName ) ||
+        ( primitiveCount > 0 && !pPrimitives ) )
+    {
+        throw RgException( RG_RESULT_WRONG_FUNCTION_ARGUMENT, "Argument is null" );
+    }
+
+    auto geometry = std::make_unique< MapGeometry >( MapGeometry{
+        .mapName        = pMapName,
+        .meshName       = pMesh->pMeshName,
+        .uniqueObjectID = pMesh->uniqueObjectID,
+        .transform      = pMesh->transform,
+    } );
+    for( const RgMeshPrimitiveInfo& p : std::span( pPrimitives, primitiveCount ) )
+    {
+        geometry->primitives.push_back( MapGeometry::Primitive{
+            .name        = Utils::SafeCstr( p.pPrimitiveNameInMesh ),
+            .textureName = Utils::SafeCstr( p.pTextureName ),
+            .index       = p.primitiveIndexInMesh,
+            .flags       = p.flags,
+            .color       = p.color,
+            .emissive    = p.emissive,
+            .vertices    = { p.pVertices, p.pVertices + p.vertexCount },
+            .indices     = { p.pIndices, p.pIndices + p.indexCount },
+            .textures    = {},
+        } );
+    }
+    sceneImportExport->SetMapGeometry( std::move( geometry ) );
 }
 
 void RTGL1::VulkanDevice::GetWeather( RgWeatherState* state ) const

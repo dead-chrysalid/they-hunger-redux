@@ -295,6 +295,20 @@ RgResult rgUtilGetWeather( RgInstance instance, RgWeatherState* pState )
     return Call( instance, &RTGL1::VulkanDevice::GetWeather, pState );
 }
 
+RgResult rgProvideMapGeometry( RgInstance                 instance,
+                               const char*                pMapName,
+                               const RgMeshInfo*          pMesh,
+                               const RgMeshPrimitiveInfo* pPrimitives,
+                               uint32_t                   primitiveCount )
+{
+    return Call( instance,
+                 &RTGL1::VulkanDevice::ProvideMapGeometry,
+                 pMapName,
+                 pMesh,
+                 pPrimitives,
+                 primitiveCount );
+}
+
 RgBool32 rgUtilIsStaticMeshLoaded( RgInstance instance, const char* pMeshName )
 {
     auto* dev = TryGetDevice( instance );
