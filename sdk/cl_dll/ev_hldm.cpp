@@ -26,6 +26,7 @@
 
 #include "eventscripts.h"
 #include "ev_hldm.h"
+#include "effect_messages.h"
 
 #include "r_efx.h"
 #include "event_api.h"
@@ -513,13 +514,13 @@ void EV_HLDM_CreateTracer( int idx, float *vecSrc, float *end, float *forward, f
 
 int EV_RosterTrail( const char *name, int size, void *buffer )
 {
-	if( !buffer || ( size != 13 && size != 14 )) return 1;
+	if( !buffer || size != TRAIL_MESSAGE_SIZE ) return 1;
 	BEGIN_READ( buffer, size );
 	const int shooter = READ_BYTE();
 	vec3_t start, end, angles, forward, right, up;
 	for( int i = 0; i < 3; ++i ) start[i] = READ_COORD();
 	for( int i = 0; i < 3; ++i ) end[i] = READ_COORD();
-	const int bulletType = size == 14 ? READ_BYTE() : BULLET_PLAYER_9MM;
+	const int bulletType = READ_BYTE();
 	VectorSubtract( end, start, forward );
 	VectorAngles( forward, angles );
 	AngleVectors( angles, forward, right, up );
@@ -531,7 +532,7 @@ int EV_RosterTrail( const char *name, int size, void *buffer )
 // a hit on a bleeding monster: blood spray here, the wound and the flinch in the renderer
 int EV_ImpactHit( const char *name, int size, void *buffer )
 {
-	if( !buffer || size != 14 ) return 1;
+	if( !buffer || size != IMPACT_MESSAGE_SIZE ) return 1;
 	BEGIN_READ( buffer, size );
 	const int entity = READ_SHORT();
 	vec3_t point, dir;
@@ -559,7 +560,7 @@ int EV_RosterRecoil( const char *name, int size, void *buffer )
 
 int EV_TeslaShot( const char *name, int size, void *buffer )
 {
-	if( !buffer || size != 13 ) return 1;
+	if( !buffer || size != TESLA_MESSAGE_SIZE ) return 1;
 	BEGIN_READ( buffer, size );
 	const int shooter = READ_BYTE();
 	vec3_t start, end;

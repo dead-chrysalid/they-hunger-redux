@@ -95,6 +95,7 @@ const char *const g_TexturePaths[TEX_COUNT] =
 HSPRITE g_Textures[TEX_COUNT];
 
 cvar_t *cl_fx_enable;
+cvar_t *cl_fx_trace;
 cvar_t *cl_fx_flash_scale;
 cvar_t *cl_fx_flash_life;
 cvar_t *cl_fx_flash_brightness;
@@ -679,6 +680,7 @@ static void WeaponFx_ImpactTest_f( void )
 void WeaponFx_Init( void )
 {
 	gEngfuncs.pfnAddCommand( "fx_impact_test", WeaponFx_ImpactTest_f );
+	cl_fx_trace = CVAR_CREATE( "cl_fx_trace", "0", 0 );
 	cl_fx_enable = CVAR_CREATE( "cl_fx_enable", "1", FCVAR_ARCHIVE );
 	cl_fx_flash_scale = CVAR_CREATE( "cl_fx_flash_scale", "1", FCVAR_ARCHIVE );
 	cl_fx_flash_life = CVAR_CREATE( "cl_fx_flash_life", "0.06", FCVAR_ARCHIVE );
@@ -769,8 +771,16 @@ void WeaponFx_Trail( const float *start, const float *end, float strength )
 	SpawnTrail( start, end, strength );
 }
 
+// cl_fx_trace 1: effects in the console, for tests
+static void TraceFx( const char *what, const float *at )
+{
+	if( cl_fx_trace->value )
+		gEngfuncs.Con_Printf( "FX %s %.0f %.0f %.0f\n", what, at[0], at[1], at[2] );
+}
+
 void WeaponFx_Tracer( int shooter, const float *start, const float *end )
 {
+	TraceFx( "tracer", end );
 	cl_entity_t *local = gEngfuncs.GetLocalPlayer();
 	const bool firstPerson = local && shooter == local->index && !CL_IsThirdPerson();
 	if( !firstPerson )
@@ -805,6 +815,7 @@ void WeaponFx_Tracer( int shooter, const float *start, const float *end )
 // strength: ~0.3 a bullet, 1 a body, 3 an explosion
 void WeaponFx_WaterSplash( const float *surface, float strength, bool sound )
 {
+	TraceFx( "splash", surface );
 	if( !cl_fx_enable->value )
 		return;
 	strength = Q_max( 0.1f, Q_min( 4.0f, strength ));
@@ -854,6 +865,7 @@ void WeaponFx_WaterSplash( const float *surface, float strength, bool sound )
 
 void WeaponFx_Impact( int entity, const float *point, const float *dir, int damage, int kind, int bloodColor )
 {
+	TraceFx( "blood", point );
 	enum { KIND_BULLET, KIND_SLASH, KIND_CLUB, KIND_BLAST, KIND_SPRAY };
 	vec3_t d = { dir[0], dir[1], dir[2] };
 	if( VectorNormalize( d ) < 0.01f )

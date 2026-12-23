@@ -14,7 +14,9 @@ everything collides with the triangles (mesh_trace.c). See Documentation/mesh-ma
 
 #define MAP_MAX_TEXTURES	1024
 #define MAP_MAX_MODELS	1024
-#define MAP_LIGHT_SCALE	( 255.0f / 1000.0f )	// lumen to the fourth number of _light, see rt_light_s
+// Blender counts 683 lumen for each watt, but nobody means that: lamps of 100 to 1000 W are usual there. With this a lamp
+// of 40 W is as bright as a common one of the campaign (_light 70). The game adapts to a sun as it is
+#define MAP_LIGHT_SCALE	( 255.0f / 100000.0f )	// lumen to the fourth number of _light
 #define MAP_SUN_SCALE	( 255.0f / 7000.0f )	// the same for the sun, see rt_sun
 #define MAP_FAR		1048576.0f
 

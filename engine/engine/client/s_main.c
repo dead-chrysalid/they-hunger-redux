@@ -38,6 +38,7 @@ int   		paintedtime; 	// sample PAIRS
 static CVAR_DEFINE( s_volume, "volume", "0.7", FCVAR_ARCHIVE|FCVAR_FILTERABLE, "sound volume" );
 CVAR_DEFINE( s_musicvolume, "MP3Volume", "1.0", FCVAR_ARCHIVE|FCVAR_FILTERABLE, "background music volume" );
 static CVAR_DEFINE( s_mixahead, "_snd_mixahead", "0.12", FCVAR_FILTERABLE, "how much sound to mix ahead of time" );
+static CVAR_DEFINE_AUTO( s_trace, "0", 0, "print every sound that starts, for tests" );
 static CVAR_DEFINE_AUTO( s_show, "0", FCVAR_ARCHIVE|FCVAR_FILTERABLE, "show playing sounds" );
 CVAR_DEFINE_AUTO( s_lerping, "0", FCVAR_ARCHIVE|FCVAR_FILTERABLE, "apply interpolation to sound output" );
 static CVAR_DEFINE( s_ambient_level, "ambient_level", "0.3", FCVAR_ARCHIVE|FCVAR_FILTERABLE, "volume of environment noises (water and wind)" );
@@ -516,6 +517,8 @@ static void S_StartSoundWithMixGain( const vec3_t pos, int ent, int chan, sound_
 	}
 
 	if( !pos ) pos = refState.vieworg;
+	if( s_trace.value )
+		Con_Printf( "SOUND %s entity %i\n", sfx->name, ent );
 
 	if( chan == CHAN_STREAM )
 		SetBits( flags, SND_STOP_LOOPING );
@@ -1941,6 +1944,7 @@ qboolean S_Init( void )
 	Cvar_RegisterVariable( &s_musicvolume );
 	Cvar_RegisterVariable( &s_mixahead );
 	Cvar_RegisterVariable( &s_show );
+	Cvar_RegisterVariable( &s_trace );
 	Cvar_RegisterVariable( &s_lerping );
 	Cvar_RegisterVariable( &s_ambient_level );
 	Cvar_RegisterVariable( &s_ambient_fade );

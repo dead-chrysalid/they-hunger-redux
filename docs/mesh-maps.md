@@ -37,6 +37,17 @@ Properties > New, then the gear to set the name and type.)
 - A moving object turns around its origin in Blender.
 - Copies called `name.001` are fine. Names of objects don't matter to the game.
 
+## Lights
+
+Export with the lighting mode **Standard**, which is Blender's default.
+
+| Light | In the game |
+| --- | --- |
+| Point or spot, 40 W | As bright as a common lamp of the campaign (`_light` 70). A big hall needs 400 W and more |
+| Sun, strength 1 | Bright daylight (`_light` 25). The campaign has 14 to 45 |
+
+A custom property `_light` on the light (`red green blue brightness`) sets the value of the game directly.
+
 ## Materials
 
 The color image of the material (PNG or JPEG) is used, or the plain base color.

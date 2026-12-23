@@ -489,7 +489,8 @@ def compare_nothing(old, new):
 
 # --- a map from Blender --------------------------------------------------------------------------
 # tools/mesh-map-room.py makes the room. The second one is the same, 20000 units away.
-ROOMS = {'regress-room': 0, 'regress-room-far': 20000}
+# The third run is in that one, too, and watches sounds and effects.
+ROOMS = {'regress-room': ('regress-room', 0), 'regress-room-far': ('regress-room-far', 20000), 'regress-room-effects': ('regress-room-far', 20000)}
 CRATE, ZOMBIE = ('script_run print("%s", pos("%s"))' % (n.upper(), n) for n in ('crate', 'zombie'))
 
 
@@ -511,6 +512,38 @@ ROOM_STEPS = [
     *walk('pillar', (230, 170, 37, 0), 60),
     ('place', (250, -100, 37, 0)), '@wait 250', ZOMBIE, 'save regress', '@wait 10', 'load regress', '@waitmap', '@wait 20', 'test_state loaded',
 ]
+def act(label, place, *steps):
+    return [f'echo MARK_{label}', ('place', place), *steps]
+
+
+FIRE = ['@wait 20', '+attack', '@wait 15', '-attack', '@wait 40']
+EFFECT_STEPS = [
+    's_trace 1', 'cl_fx_trace 1', 'script_run give("weapon_tommy")', '@wait 30', 'weapon_tommy', '@wait 60',
+    *act('floor', (-200, -60, 340, 0), '@wait 100'),
+    *act('crate', (20, 120, 340, 0), '@wait 100'),
+    *act('pool', (-320, 192, 340, 0), '@wait 80'),
+    *act('wall', (-100, -100, 37, 180), *FIRE),
+    *act('shot_pool', (-160, 192, 37, '180 35'), *FIRE),
+    *act('zombie', (300, 60, 37, '0 5'), '+attack', '@wait 100', '-attack', '@wait 60'),
+    'echo MARK_end',
+]
+EFFECTS_WANTED = {      # what the console should show after each action
+    'floor': [r'SOUND player/pl_fallpain', r'SOUND player/pl_step'],
+    'crate': [r'SOUND player/pl_fallpain', r'SOUND player/pl_step'],
+    'pool': [r'FX splash 19680 20192 -\d+', r'SOUND water/body'],
+    'wall': [r'FX tracer 194\d\d ', r'SOUND weapons/ump45'],
+    'shot_pool': [r'FX splash 197\d\d 2019\d -\d+', r'SOUND water/bullet'],
+    'zombie': [r'FX tracer', r'FX blood 20\d\d\d ', r'SOUND weapons/bullet_hit'],
+}
+
+
+def effects(name, text):
+    """Sounds and effects are made by the client, from messages of the server and from what it knows of the map."""
+    parts = dict(re.findall(r'^MARK_(\w+)[^\n]*\n(.*?)(?=^MARK_)', text, re.M | re.S))
+    return [f'{name}: no "{want}" after the action "{act}"' for act, wants in EFFECTS_WANTED.items() for want in wants
+            if not re.search(want, parts.get(act, ''))]
+
+
 ROOM_WANTED = [     # what should be true, with p[label] = x, y, z of the player
     ('stands on the floor', lambda p, w, c, z: abs(p['start'][2] - 36.031) < .01),
     ('climbs the stairs', lambda p, w, c, z: abs(p['stairs'][2] - 164.031) < .01),
@@ -532,13 +565,13 @@ ROOM_WANTED = [     # what should be true, with p[label] = x, y, z of the player
 def room(runtime, programs, maps):
     """A map made in Blender: everything to walk on, and once more far away from the middle of the world."""
     def one(name):
-        box, shift = sandbox(name, runtime, programs), ROOMS[name]
+        box, (file, shift) = sandbox(name, runtime, programs), ROOMS[name]
         folder = box / 'HungerRedux/maps' / name
         folder.mkdir(parents=True, exist_ok=True)
-        refresh(Path(__file__).with_name(name + '.glb'), folder / 'world.glb')
+        refresh(Path(__file__).with_name(file + '.glb'), folder / 'world.glb')
         (folder / 'script.lua').write_text('-- only here for script_run\n')
         lines = [f'map {name}', f'@waitmap {name}', '@wait 60']
-        for step in ROOM_STEPS:
+        for step in EFFECT_STEPS if name.endswith('effects') else ROOM_STEPS:
             if step[0] == 'place':
                 x, y, z, yaw = step[1]
                 step = f'test_place {x + shift} {y + shift} {z} {yaw}'
@@ -546,6 +579,8 @@ def room(runtime, programs, maps):
         text, end = play_lines(box, [*lines, f'rt_bench_capture "{(box / "room.png").as_posix()}"', '@wait 5'], 60)
         if end != 'ok':
             return [f'{name}: {end}']
+        if name.endswith('effects'):
+            return effects(name, text)
         p, w, c, z = {}, {}, [], []
         for line in text.splitlines():
             v = line.split()
@@ -567,7 +602,7 @@ def room(runtime, programs, maps):
         if 'The trigger works' not in text and re.search(r'^TEST door \S+ count trigger_once', text, re.M):
             found.append(f'{name}: the trigger did not work')
         return found + ([f'    {p} {c} {z}'] if found else [])
-    with cf.ThreadPoolExecutor(2) as pool:
+    with cf.ThreadPoolExecutor(PLAY_WORKERS) as pool:
         return {n: {} for n in ROOMS}, [f for part in pool.map(one, ROOMS) for f in part]
 
 

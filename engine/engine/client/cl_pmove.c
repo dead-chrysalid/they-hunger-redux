@@ -424,6 +424,12 @@ static void CL_CopyEntityToPhysEnt( physent_t *pe, entity_state_t *state, qboole
 	VectorCopy( state->vuser4, pe->vuser4 );
 }
 
+static qboolean CL_CanCollide( const model_t *model )
+{
+	// models of maps from Blender have triangles and no hulls
+	return model->hulls[1].lastclipnode || model->type == mod_studio || FBitSet( model->flags, MODEL_MESH );
+}
+
 /*
 ====================
 CL_AddLinksToPmove
@@ -456,7 +462,7 @@ void CL_AddLinksToPmove( frame_t *frame )
 		if(( state->owner != 0 ) && ( state->owner == cl.playernum + 1 ))
 			continue;
 
-		if(( model->hulls[1].lastclipnode || model->type == mod_studio ) && clgame.pmove->numvisent < MAX_PHYSENTS )
+		if( CL_CanCollide( model ) && clgame.pmove->numvisent < MAX_PHYSENTS )
 		{
 			pe = &clgame.pmove->visents[clgame.pmove->numvisent];
 			CL_CopyEntityToPhysEnt( pe, state, true );
@@ -485,7 +491,7 @@ void CL_AddLinksToPmove( frame_t *frame )
 		}
 		else
 		{
-			if( !model->hulls[1].lastclipnode && model->type != mod_studio )
+			if( !CL_CanCollide( model ))
 				continue;
 
 			// reserve slots for all the clients

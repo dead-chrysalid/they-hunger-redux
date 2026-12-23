@@ -1278,9 +1278,12 @@ static void SendWaterSplash( const Vector &surface, float strength )
 // a shot from the air that ends in water splashes where it went in
 void WaterSplash_Line( const Vector &from, const Vector &to, float strength )
 {
-	if( IsLiquidPoint( from ) || !IsLiquidPoint( to ))
-		return;
 	Vector dry = from, wet = to;
+	// the water of a map from Blender may end a little above the ground
+	if( !IsLiquidPoint( wet ))
+		wet = to - ( to - from ).Normalize() * 4.0f;
+	if( IsLiquidPoint( from ) || !IsLiquidPoint( wet ))
+		return;
 	for( int i = 0; i < 14; ++i )
 	{
 		const Vector mid = ( dry + wet ) * 0.5f;
