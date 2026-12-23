@@ -31,6 +31,7 @@ Properties > New, then the gear to set the name and type.)
 | Crate to push | A mesh with `classname` = `func_pushable` |
 | Lamp, spot, sun | Blender's own lights. More custom properties are possible: `targetname`, `style` |
 | Sky and other settings of the map | An empty with `classname` = `worldspawn`, or custom properties of the **scene**: `skyname`, `message`, `MaxRange` |
+| A current under water | Empties with `classname` = `info_current`, each with `target` = the `targetname` of the next one, `speed` (units per second there) and `radius` (how far from the line it reaches). Whoever swims into it is carried along; the view turns with the bends. More than 220 is faster than a player can swim |
 | Another weather from here on | A closed box with `classname` = `trigger_weather`, see [converting maps](converting-maps.md) |
 
 - The keys are the same as in the old editors, so everything that works in the campaign works here, with

@@ -42,6 +42,7 @@
 #include "hltv.h"
 #include "movement_speed_shared.h"
 #include "cinema.h"
+#include "current.h"
 #include "dismemberment.h"
 
 // #define DUCKFIX
@@ -2589,6 +2590,7 @@ void CBasePlayer::PreThink( void )
     else pev->iuser4 &= ~( PM_PLAYER_MASSACRE_LOCKED | PM_PLAYER_MASSACRE_CHARGING );
 	ItemPreFrame();
 	WaterMove();
+	Current_Player( this );
 	UpdateTeslaWaterDamage();
 	if( m_pActiveItem && m_pActiveItem->IsReloading() )
 		pev->iuser4 |= PM_PLAYER_WEAPON_RELOADING;

@@ -28,6 +28,7 @@
 #include "cbase.h"
 #include "script.h"
 #include "cinema.h"
+#include "current.h"
 #include "pickup_layout.h"
 #include "regress.h"
 #include "map_fixes.h"
@@ -938,6 +939,7 @@ void ServerActivate( edict_t *pEdictList, int edictCount, int clientMax )
 	extern void Weather_MapStarted( void );
 	Weather_MapStarted();
 	Cinema_MapStarted();
+	Current_Reset();
 	Script_MapStarted();
 	Regress_MapStarted();
 }

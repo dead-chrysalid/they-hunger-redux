@@ -156,6 +156,7 @@ set (SVDLL_SOURCES
 	regress.cpp
 	model_viewer.cpp
 	cinema.cpp
+	current.cpp
 	script.cpp
 	../pm_shared/pm_debug.c
 	../pm_shared/pm_math.c
