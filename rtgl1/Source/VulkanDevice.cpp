@@ -1862,10 +1862,15 @@ void RTGL1::VulkanDevice::DrawFrame( const RgDrawFrameInfo* pOriginalInfo )
                                            std::max( illum.groundDitherCell, 0.0f ) );
             lightmapBakeThisFrame = lightmap->PrepareForFrame( scene->GetLightmapLayout(),
                                                                scene->GetLightmapGeneration(),
-                                                               !!illum.lightmapBake,
+                                                               // starts a frame later if lamps are missing in this one
+                                                               illum.lightmapBake && !lightManager->IsLeavingOut(),
                                                                illum.lightmapBakeSamples,
                                                                illum.hybridEnable && illum.hybridIndirectSource ==
                                                                    HYBRID_INDIRECT_BAKED );
+            lightManager->SetLeaveOut( illum.hybridEnable &&
+                                       illum.hybridIndirectSource == HYBRID_INDIRECT_BAKED &&
+                                       lightmap->IsAvailable() && !lightmap->IsBaking() &&
+                                       !illum.lightmapBake );
             shadowBakeJobCount = staticShadowMap->PrepareForFrame(
                 cmd,
                 currentFrameState.GetFrameIndex(),

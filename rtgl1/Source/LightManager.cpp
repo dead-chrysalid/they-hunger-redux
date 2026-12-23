@@ -413,6 +413,11 @@ void RTGL1::LightManager::Add( uint32_t frameIndex, const RgSphericalLightUpload
         return;
     }
 
+    if( leaveOut && info.isExportable && !info.extra.isVolumetric && !lightMatters( &info.position ) )
+    {
+        return;
+    }
+
     AddInternal( frameIndex,
                  info.uniqueID,
                  WithLightFlags( info, EncodeAsSphereLight( info, CalculateLightStyle( info, lightstyles ) ) ) );
@@ -440,6 +445,11 @@ void RTGL1::LightManager::Add( uint32_t frameIndex, const RgPolygonalLightUpload
 void RTGL1::LightManager::Add( uint32_t frameIndex, const RgSpotLightUploadInfo& info )
 {
     if( IsLightColorTooDim( info ) || info.radius < 0.0f || info.angleOuter <= 0.0f )
+    {
+        return;
+    }
+
+    if( leaveOut && info.isExportable && !info.extra.isVolumetric && !lightMatters( &info.position ) )
     {
         return;
     }

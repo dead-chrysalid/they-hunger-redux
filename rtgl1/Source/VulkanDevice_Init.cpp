@@ -385,6 +385,7 @@ RTGL1::VulkanDevice::VulkanDevice( const RgInstanceCreateInfo* info )
     lightManager = std::make_shared< LightManager >( 
         device, 
         memAllocator );
+    lightManager->SetLightMatters( info->pfnLightMatters );
 
     staticShadowMap = std::make_shared< StaticShadowMap >(
         device, *cmdManager, memAllocator, *shaderManager, *framebuffers, *uniform, *lightManager );

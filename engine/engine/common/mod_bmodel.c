@@ -22,6 +22,7 @@ GNU General Public License for more details.
 #include "world.h"
 #include "enginefeatures.h"
 #include "mesh_trace.h"
+#include "mesh_vis.h"
 #include "mesh_map.h"
 #include "client.h"
 #include "server.h"			// LUMP_ error codes
@@ -3050,6 +3051,7 @@ static void Mod_UseMeshCollision( model_t *world, qboolean mesh )
 			Mesh_SetHull( &mod->hulls[j], tris );
 		}
 		if( mesh ) SetBits( mod->flags, MODEL_MESH );
+		if( mesh && !i ) MeshVis_Start( tris, world->name );
 		triangles += Mesh_NumTriangles( tris );
 	}
 	Con_Reportf( "Collision: %i triangles in %i models, %.3f sec\n", triangles, world->numsubmodels, Sys_DoubleTime() - started );

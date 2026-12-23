@@ -177,6 +177,8 @@ typedef struct RgFloat4D
     float data[ 4 ];
 } RgFloat4D;
 
+typedef RgBool32 ( *PFN_rgLightMatters )( const RgFloat3D* pPosition );
+
 typedef struct RgInstanceCreateInfo
 {
     // Application name.
@@ -205,6 +207,9 @@ typedef struct RgInstanceCreateInfo
     PFN_rgPrint                 pfnPrint;
     // Custom user data that is passed to pfnUserPrint.
     void*                       pUserPrintData;
+    // Optional. Returns false if a lamp at that position lights nothing that the camera can see: it is left out
+    // then, while the indirect light comes from the lightmap.
+    PFN_rgLightMatters          pfnLightMatters;
     RgMessageSeverityFlags      allowedMessages;
 
     // How many texture layers should be used to get albedo color for primary rays / indrect illumination.

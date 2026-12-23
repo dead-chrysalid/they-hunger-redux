@@ -314,6 +314,7 @@ typedef struct ref_api_s
 	struct world_static_s *(*GetWorld)( void ); // returns &world
 	mleaf_t *(*Mod_PointInLeaf)( const vec3_t p, mnode_t *node );
 	struct msurface_s *(*Mod_LineSurface)( model_t *mod, const vec3_t p1, const vec3_t p2, float *fraction ); // only for MODEL_MESH
+	qboolean (*Mod_LightMatters)( const vec3_t eye, const vec3_t light );	// false: it lights nothing that can be seen. Only MODEL_MESH knows
 	void (*Mod_CreatePolygonsForHull)( int hullnum );
 
 	// studio models

@@ -823,3 +823,46 @@ int Mesh_LineSurface( const mesh_t *mesh, const vec3_t p1, const vec3_t p2, floa
 	if( fraction ) *fraction = s.fraction;
 	return s.tri >= 0 ? mesh->tris[s.tri].surface : -1;
 }
+
+float Mesh_Line( const mesh_t *mesh, const vec3_t p1, const vec3_t p2 )
+{
+	mesh_sweep_t	s;
+
+	Mesh_Sweep( mesh, &s, p1, p2, vec3_origin, MESH_CLIP|MESH_FENCE );
+	return s.fraction;
+}
+
+qboolean Mesh_IsOpen( const mesh_t *mesh, const vec3_t p )
+{
+	return Mesh_PointContents( mesh, p ) != CONTENTS_SOLID;
+}
+
+void Mesh_Bounds( const mesh_t *mesh, vec3_t mins, vec3_t maxs )
+{
+	VectorCopy( mesh->nodes[0].mins, mins );
+	VectorCopy( mesh->nodes[0].maxs, maxs );
+}
+
+uint Mesh_Hash( const mesh_t *mesh )
+{
+	uint	hash = 2166136261u;
+	int	i, j;
+
+	for( i = 0; i < mesh->numtris; i++ )
+	{
+		const uint	*v = (const uint *)mesh->tris[i].v;
+
+		for( j = 0; j < 9; j++ ) hash = ( hash ^ v[j] ) * 16777619u;
+		hash = ( hash ^ mesh->tris[i].flags ) * 16777619u;
+	}
+	return hash;
+}
+
+int Mesh_TriangleBox( const mesh_t *mesh, int index, vec3_t mins, vec3_t maxs )
+{
+	const mesh_tri_t	*tri = &mesh->tris[index];
+
+	ClearBounds( mins, maxs );
+	Mesh_AddTri( tri, mins, maxs );
+	return tri->flags;
+}

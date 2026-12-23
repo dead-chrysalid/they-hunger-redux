@@ -14,6 +14,7 @@ GNU General Public License for more details.
 */
 #include "common.h"
 #include "mod_local.h"
+#include "mesh_vis.h"
 #include "mesh_map.h"
 #include "sprite.h"
 #include "xash3d_mathlib.h"
@@ -106,6 +107,9 @@ void Mod_FreeModel( model_t *mod )
 	if( !mod || !COM_CheckStringEmpty( mod->name ) )
 		return;
 
+	if( mod->type == mod_brush && FBitSet( mod->flags, MODEL_WORLD ) && FBitSet( mod->flags, MODEL_MESH ))
+		MeshVis_Stop();	// it looks at the triangles
+
 	if( mod->type != mod_brush || mod->name[0] != '*' )
 	{
 		Mod_FreeUserData( mod );
@@ -143,6 +147,7 @@ void Mod_Init( void )
 	Cmd_AddCommand( "mapstats", Mod_PrintWorldStats_f, "show stats for currently loaded map" );
 	Cmd_AddCommand( "modellist", Mod_Modellist_f, "display loaded models list" );
 
+	MeshVis_Init();
 	Cmd_AddCommand( "skel_info", Mod_SkelInfo_f, "check a .glb model and describe it" );
 	Cmd_AddCommand( "skel_new", Mod_SkelNew_f, "write a settings file for a .glb model" );
 	Cmd_AddCommand( "skel_reload", Mod_SkelReload_f, "load .glb models again" );

@@ -1,4 +1,5 @@
 #include "common.h"
+#include "mesh_vis.h"
 #include "client.h"
 #include "library.h"
 #include "cl_tent.h"
@@ -342,6 +343,7 @@ static ref_api_t gEngfuncs =
 	pfnGetWorld,
 	Mod_PointInLeaf,
 	Mod_LineSurface,
+	MeshVis_LightMatters,
 	Mod_CreatePolygonsForHull,
 
 	R_StudioSlerpBones,

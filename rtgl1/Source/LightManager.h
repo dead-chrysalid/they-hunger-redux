@@ -66,6 +66,11 @@ public:
     uint32_t GetLightIndexForShaders( uint32_t frameIndex, uint64_t* pLightUniqueId ) const;
     void     SetShadowSlot( uint32_t frameIndex, uint64_t uniqueId, uint32_t slotPlusOne );
 
+    // Leave out the lamps of the map that light nothing in sight. Not while a lightmap is baked: that needs all
+    void SetLightMatters( PFN_rgLightMatters f ) { lightMatters = f; }
+    void SetLeaveOut( bool on ) { leaveOut = on && lightMatters; }
+    bool IsLeavingOut() const { return leaveOut; }
+
     void Add( uint32_t frameIndex, const RgSphericalLightUploadInfo& info );
     void Add( uint32_t frameIndex, const RgPolygonalLightUploadInfo& info );
     void Add( uint32_t frameIndex, const RgDirectionalLightUploadInfo& info );
@@ -113,6 +118,9 @@ private:
 
     rgl::unordered_map< UniqueLightID, LightArrayIndex >
         uniqueIDToArrayIndex[ MAX_FRAMES_IN_FLIGHT ];
+
+    PFN_rgLightMatters lightMatters = nullptr;
+    bool               leaveOut     = false;
 
     uint32_t regLightCount;
     uint32_t regLightCount_Prev;

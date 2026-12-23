@@ -15,6 +15,7 @@ GNU General Public License for more details.
 
 #include "common.h"
 #include "server.h"
+#include "mesh_vis.h"
 #include "mesh_map.h"
 #include "net_encode.h"
 #include "event_flags.h"
@@ -1775,6 +1776,25 @@ int SV_CheckClientPVS( int check, qboolean bMergePVS )
 
 /*
 =================
+SV_NearClientInMeshMap
+
+=================
+*/
+static qboolean SV_NearClientInMeshMap( edict_t *client, edict_t *ent )
+{
+	vec3_t	eye;
+	byte	*set;
+
+	if( sv_novis->value ) return true;
+	// near enough to be heard
+	if( VectorDistance( client->v.origin, ent->v.origin ) < 768.0f ) return true;
+	VectorAdd( client->v.origin, client->v.view_ofs, eye );
+	set = MeshVis_Seen( eye, false );
+	return !set || MeshVis_BoxSeen( set, NUM_FOR_EDICT( ent ), ent->v.absmin, ent->v.absmax );
+}
+
+/*
+=================
 pfnFindClientInPVS
 
 =================
@@ -1823,6 +1843,9 @@ edict_t* GAME_EXPORT pfnFindClientInPVS( edict_t *pEdict )
 	{
 		VectorAdd( pEdict->v.origin, pEdict->v.view_ofs, view );
 	}
+
+	if( FBitSet( sv.worldmodel->flags, MODEL_MESH ) && !SV_NearClientInMeshMap( pClient, pEdict ))
+		return svgame.edicts;	// far away and out of sight: it sleeps
 
 	leaf = Mod_PointInLeaf( view, sv.worldmodel->nodes );
 
@@ -4474,6 +4497,8 @@ so we can't use a single PVS point
 byte *pfnSetFatPVS( const float *org )
 {
 	qboolean	fullvis = false;
+	const float	*seen = NULL;
+	static vec3_t	viewPos;
 
 	if( !sv.worldmodel->visdata || sv_novis->value || !org || CL_DisableVisibility( ))
 		fullvis = true;
@@ -4481,7 +4506,7 @@ byte *pfnSetFatPVS( const float *org )
 	// portals can't change viewpoint!
 	if( !FBitSet( sv.hostflags, SVF_MERGE_VISIBILITY ))
 	{
-		vec3_t	viewPos, offset;
+		vec3_t	offset;
 
 		ASSERT( pfnGetCurrentPlayer() != -1 );
 
@@ -4505,11 +4530,21 @@ byte *pfnSetFatPVS( const float *org )
 		if( !fullvis )
 			SV_AddLiquidVisibility( fatpvs, world.fatbytes );
 		VectorCopy( viewPos, viewPoint[pfnGetCurrentPlayer()] );
+		seen = viewPos;
 	}
 	else
 	{
 		// merge PVS
 		Mod_FatPVS( org, FATPVS_RADIUS, fatpvs, world.fatbytes, true, fullvis );
+		seen = org;
+	}
+
+	// a map from Blender finds out itself what can be seen
+	if( FBitSet( sv.worldmodel->flags, MODEL_MESH ) && seen && !sv_novis->value && !CL_DisableVisibility( ))
+	{
+		byte	*set = MeshVis_Seen( seen, FBitSet( sv.hostflags, SVF_MERGE_VISIBILITY ) != 0 );
+
+		if( set ) return set;
 	}
 
 	return fatpvs;
@@ -4590,6 +4625,13 @@ int GAME_EXPORT pfnCheckVisibility( const edict_t *ent, byte *pset )
 
 	if( FBitSet( ent->v.flags, FL_CUSTOMENTITY ) && ent->v.owner && FBitSet( ent->v.owner->v.flags, FL_CLIENT ))
 		ent = ent->v.owner;	// upcast beams to my owner
+
+	if( MeshVis_IsSet( pset ))
+	{
+		if( ent->v.movetype == MOVETYPE_FOLLOW && SV_IsValidEdict( ent->v.aiment ))
+			ent = ent->v.aiment;
+		return MeshVis_BoxSeen( pset, NUM_FOR_EDICT( ent ), ent->v.absmin, ent->v.absmax );
+	}
 
 	if( ent->headnode < 0 )
 	{

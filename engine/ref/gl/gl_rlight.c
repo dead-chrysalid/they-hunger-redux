@@ -1092,6 +1092,12 @@ qboolean RT_IsOpenWorld( void )
     return WORLDMODEL && FBitSet( WORLDMODEL->flags, MODEL_MESH ) && g_lights.sun_exists;
 }
 
+// for the lamps of a map from Blender
+RgBool32 RT_LightMatters( const RgFloat3D* position )
+{
+    return !WORLDMODEL || !FBitSet( WORLDMODEL->flags, MODEL_MESH ) || gEngfuncs.Mod_LightMatters( RI.vieworg, position->data );
+}
+
 void RT_UploadAllLights()
 {
     rt_state.flashlight_uniqueid = RT_ID_LIGHTNONE;

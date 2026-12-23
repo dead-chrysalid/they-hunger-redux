@@ -1048,6 +1048,8 @@ void GL_RemoveCommands( void )
 }
 
 
+RgBool32 RT_LightMatters( const RgFloat3D* position );
+
 static void PrintMessage( const char* pMessage, RgMessageSeverityFlags severity, void* pUserData )
 {
     if( severity & RG_MESSAGE_SEVERITY_VERBOSE )
@@ -1109,6 +1111,7 @@ qboolean R_Init( void )
             .pOverrideFolderPath = "rt/",
 
             .pfnPrint = PrintMessage,
+            .pfnLightMatters = RT_LightMatters,
     #ifdef NDEBUG
             .allowedMessages = RG_MESSAGE_SEVERITY_WARNING | RG_MESSAGE_SEVERITY_ERROR,
     #else
