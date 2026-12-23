@@ -55,7 +55,8 @@ void Cinema_SetPath( const char *name, const std::vector<Vector> &points );
 bool Cinema_HasPath( const char *name );
 void Cinema_Seat( CCineActor *actor, const Vector &eye, const Vector &limits );	// NULL: get out
 bool Cinema_Seated( CBasePlayer *player, Vector *eye, Vector *look );	// where a seated player really looks
-void Cinema_GoTo( const char *map, const char *spot );
+void Cinema_GoTo( const char *map, const char *spot, const char *fire );
+edict_t *Cinema_Arrival( void );		// where the player starts, after go_map
 void Cinema_RegisterMessages( void );
 void Cinema_MapStarted( void );
 void Cinema_Frame( void );

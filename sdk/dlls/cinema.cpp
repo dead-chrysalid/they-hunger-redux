@@ -21,7 +21,9 @@ to it, then the player, so that nothing lags behind by a frame.
 #include "skel.h"
 #include "interaction_shared.h"
 #include "cinema.h"
+#include "shake.h"
 
+#include <stdlib.h>
 #include <map>
 #include <string>
 
@@ -66,7 +68,6 @@ namespace
 {
 int gmsgSeat;
 bool tellClient;
-std::string arrival;		// where the player starts in the next map
 
 // --- paths --------------------------------------------------------------------------------------
 
@@ -481,10 +482,37 @@ bool Cinema_Seated( CBasePlayer *player, Vector *eye, Vector *look )
 	return true;
 }
 
-void Cinema_GoTo( const char *map, const char *spot )
+// The DLL is loaded again for the next map, which forgets its variables and its cvars. So where to start there waits in
+// the environment of the process: "map|place|names to fire"
+namespace
 {
-	arrival = spot ? spot : "";
+const char *const ARRIVAL = "HUNGER_ARRIVAL";
+
+bool Arrival( std::string *spot, std::string *fire )
+{
+	const char *waiting = getenv( ARRIVAL );
+	const std::string all = waiting ? waiting : "";
+	const size_t a = all.find( '|' ), b = a == std::string::npos ? a : all.find( '|', a + 1 );
+	if( b == std::string::npos || stricmp( all.substr( 0, a ).c_str(), STRING( gpGlobals->mapname ))) return false;
+	*spot = all.substr( a + 1, b - a - 1 );
+	*fire = all.substr( b + 1 );
+	return true;
+}
+}
+
+void Cinema_GoTo( const char *map, const char *spot, const char *fire )
+{
+	_putenv_s( ARRIVAL, ( std::string( map ) + "|" + spot + "|" + fire ).c_str( ));
 	SERVER_COMMAND( UTIL_VarArgs( "map %s\n", map ));
+}
+
+edict_t *Cinema_Arrival( void )
+{
+	std::string spot, fire;
+	if( !Arrival( &spot, &fire ) || spot.empty( )) return NULL;
+	CBaseEntity *place = UTIL_FindEntityByTargetname( NULL, spot.c_str( ));
+	if( !place ) ALERT( at_console, "go_map: there is no \"%s\" here\n", spot.c_str( ));
+	return place ? place->edict() : NULL;
 }
 
 void Cinema_RegisterMessages( void ) { gmsgSeat = REG_USER_MSG( "Seat", -1 ); }
@@ -498,17 +526,17 @@ void Cinema_Frame( void )
 	last = now;
 
 	CBasePlayer *player = Player();
-	if( !arrival.empty() && player && now > 1.05f )
+	std::string spot, fire;
+	if( player && now > 1.3f && Arrival( &spot, &fire ))
 	{
-		CBaseEntity *spot = UTIL_FindEntityByTargetname( NULL, arrival.c_str( ));
-		if( spot )
+		_putenv_s( ARRIVAL, "" );
+		UTIL_ScreenFadeAll( g_vecZero, 3, 0.3f, 255, FFADE_IN );
+		for( size_t at = 0; at < fire.size(); )
 		{
-			UTIL_SetOrigin( player->pev, spot->pev->origin );
-			player->pev->angles = player->pev->v_angle = Vector( 0, spot->pev->angles.y, 0 );
-			player->pev->fixangle = TRUE;
+			const size_t end = Q_min( fire.find( ' ', at ), fire.size( ));
+			if( end > at ) FireTargets( fire.substr( at, end - at ).c_str(), player, player, USE_TOGGLE, 0 );
+			at = end + 1;
 		}
-		else ALERT( at_console, "go_map: there is no \"%s\" here\n", arrival.c_str( ));
-		arrival.clear();
 	}
 
 	for( CCineActor *a = NextActor( NULL ); a; a = NextActor( a )) if( a->m_hParent == 0 ) a->Move( dt );

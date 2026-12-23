@@ -65,7 +65,14 @@ def stage(runtime, box, scene, code, config=False):
     if data.exists() and not R.is_link(data):
         data.rename(aside)
     try:
-        R.sandbox(box.name, runtime, programs(runtime, code))
+        found = programs(runtime, code)
+        # to be played: shaders of its own, so that the next build does not change them
+        shaders = found.pop('rt/shaders') if config else None
+        if config and R.is_link(box / 'rt/shaders'):
+            os.rmdir(box / 'rt/shaders')
+        R.sandbox(box.name, runtime, found)
+        if config:
+            shutil.copytree(shaders, box / 'rt/shaders', dirs_exist_ok=True)
     finally:
         R.SANDBOX, R.LINKED = keep
         if aside.exists():
