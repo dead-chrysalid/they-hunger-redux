@@ -18,6 +18,7 @@ GNU General Public License for more details.
 #include "studio.h"
 #include "xash3d_mathlib.h"
 #include "ref_params.h"
+#include "skel.h"
 
 /*
 =============================================================================
@@ -1067,6 +1068,88 @@ void RT_TryAddBeamLight( vec3_t pos, uint8_t r, uint8_t g, uint8_t b )
 }
 
 
+// lamps of models, from their .glb file: skel_light_t
+static struct
+{
+    skel_light_t light;
+    vec3_t       position, direction;
+    uint32_t     id;
+} rt_modellights[ 128 ];
+static uint32_t rt_modellights_count = 0;
+
+void RT_AddModelLights( const cl_entity_t* e, const studiohdr_t* hdr, const matrix3x4* bones )
+{
+    const skel_header_t* skel = Skel_FromStudio( hdr );
+
+    for( int i = 0; skel && i < skel->numlights; i++ )
+    {
+        const skel_light_t* src = SKEL_DATA( hdr, skel_light_t, skel->lightindex ) + i;
+
+        if( src->submodel >= 0 && src->bodypart >= 0 )
+        {
+            const mstudiobodyparts_t* part = SKEL_DATA( hdr, mstudiobodyparts_t, hdr->bodypartindex ) + src->bodypart;
+            if( ( e->curstate.body / part->base ) % part->nummodels != src->submodel )
+                continue;
+        }
+        if( rt_modellights_count >= RT_ARRAYSIZE( rt_modellights ) )
+            return;
+
+        rt_modellights[ rt_modellights_count ].light = *src;
+        rt_modellights[ rt_modellights_count ].id    = ( uint32_t )( e->index * SKEL_MAX_LIGHTS + i );
+        Matrix3x4_VectorTransform( bones[ src->bone ], src->position, rt_modellights[ rt_modellights_count ].position );
+        Matrix3x4_VectorRotate( bones[ src->bone ], src->direction, rt_modellights[ rt_modellights_count ].direction );
+        rt_modellights_count++;
+    }
+}
+
+static void RT_UploadModelLights( uint32_t firstid )
+{
+    for( uint32_t i = 0; i < rt_modellights_count; i++ )
+    {
+        const skel_light_t* src = &rt_modellights[ i ].light;
+        const RgColor4DPacked32 color = rgUtilPackColorByte4D( ( uint8_t )bound( 0.0f, src->color[ 0 ], 255.0f ),
+                                                               ( uint8_t )bound( 0.0f, src->color[ 1 ], 255.0f ),
+                                                               ( uint8_t )bound( 0.0f, src->color[ 2 ], 255.0f ), 255 );
+        const float radius = src->radius > 0.0f ? src->radius : METRIC_TO_QUAKEUNIT( RT_CVAR_TO_FLOAT( rt_light_radius ) );
+        // the same scale as the lamps of a map
+        const float intensity = RT_CVAR_TO_FLOAT( rt_light_s ) * src->intensity / 255.0f;
+        const RgLightExtraInfo extra = { .exists = true, .lightstyle = -1, .noScattering = !src->scatters, .ambient = -1 };
+
+        if( src->outer > 0.0f )
+        {
+            RgSpotLightUploadInfo info = {
+                .uniqueID     = firstid + rt_modellights[ i ].id,
+                .isExportable = false,
+                .extra        = extra,
+                .color        = color,
+                .intensity    = intensity,
+                .position     = RT_VEC3( rt_modellights[ i ].position ),
+                .direction    = RT_VEC3( rt_modellights[ i ].direction ),
+                .radius       = radius,
+                .angleOuter   = src->outer,
+                .angleInner   = src->inner,
+            };
+            RgResult r = rgUploadSpotLight( rg_instance, &info );
+            RG_CHECK( r );
+        }
+        else
+        {
+            RgSphericalLightUploadInfo info = {
+                .uniqueID     = firstid + rt_modellights[ i ].id,
+                .isExportable = false,
+                .extra        = extra,
+                .color        = color,
+                .intensity    = intensity,
+                .position     = RT_VEC3( rt_modellights[ i ].position ),
+                .radius       = radius,
+            };
+            RgResult r = rgUploadSphericalLight( rg_instance, &info );
+            RG_CHECK( r );
+        }
+    }
+    rt_modellights_count = 0;
+}
+
 extern cl_entity_t* rt_trament;
 
     #define VectorPow( in, pw, out )                  \
@@ -1084,6 +1167,7 @@ extern cl_entity_t* rt_trament;
     #define RT_IDBASE_PARTICLELIGHT	1024
     #define RT_IDBASE_BEAMLIGHT     2048
     #define RT_IDBASE_STATICLIGHT   2176
+    #define RT_IDBASE_MODELLIGHT    65536
 
 
 // The world of a map from Blender doesn't have to be closed: a sun is enough to see the sky where nothing is
@@ -1336,6 +1420,8 @@ void RT_UploadAllLights()
         RgResult r = rgUploadSphericalLight( rg_instance, &info );
         RG_CHECK( r );
     }
+
+    RT_UploadModelLights( RT_IDBASE_MODELLIGHT );
 
 	rt_particlelights_count = 0;
     rt_beamlights_count     = 0;

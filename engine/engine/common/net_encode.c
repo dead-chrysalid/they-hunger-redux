@@ -779,6 +779,8 @@ static void Delta_WidenPositions( void )
 				const size_t	length = Q_strlen( positions[i].fields[k] );
 
 				if( length != (size_t)( index - field->name ) || Q_strncmp( field->name, positions[i].fields[k], length )) continue;
+				// steps of 1/8 are visible when one model sits on another that moves
+				if( i == 2 && k == 0 ) field->multiplier = Q_max( field->multiplier, 256.0f );
 				while(( 1 << fraction ) < field->multiplier ) fraction++;
 				SetBits( field->flags, DT_SIGNED );
 				field->bits = Q_max( field->bits, 1 + WORLD_LIMIT_BITS + fraction );

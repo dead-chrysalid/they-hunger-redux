@@ -21,6 +21,7 @@ See Documentation/skeletal-animation.md for the asset conventions.
 #define SKEL_VERSION	1
 
 #define SKEL_MAX_SPRINGS	32
+#define SKEL_MAX_LIGHTS	16
 #define SKEL_MAX_BLENDS		16	// clips in one blend grid
 
 // clip and sequence flags
@@ -87,6 +88,21 @@ typedef struct
 	float		limit;		// largest deflection, radians
 } skel_spring_t;
 
+// a lamp that is part of the model and moves with a joint
+typedef struct
+{
+	int32_t		bone;
+	vec3_t		position;		// in joint space
+	vec3_t		direction;	// in joint space, of a spot
+	float		color[3];
+	float		intensity;	// as _light of a map's lamp
+	float		inner, outer;	// radians to the edge of the cone, outer 0: shines everywhere
+	float		radius;		// of the source, units. 0: like the lamps of maps
+	int32_t		bodypart;		// shines only while this body part ...
+	int32_t		submodel;		// ... shows this choice. -1: always
+	int32_t		scatters;		// seen in fog
+} skel_light_t;
+
 // where a body part comes off, in model space at the bind pose
 typedef struct
 {
@@ -121,6 +137,7 @@ typedef struct
 	int32_t		numparts, partindex;
 	int32_t		textureindex;
 	char		partsmodel[64];	// model with the detached pieces, one bodygroup for each part
+	int32_t		numlights, lightindex;
 } skel_header_t;
 
 // NULL for the legacy format

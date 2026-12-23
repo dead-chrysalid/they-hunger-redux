@@ -4946,6 +4946,10 @@ static int R_StudioDrawModel( int flags )
 
 		R_StudioSetRemapColors( g_nTopColor, g_nBottomColor );
 
+#if XASH_RAYTRACING
+		if( RI.currententity->index > 0 && RI.currententity != gEngfuncs.GetViewModel( ))
+			RT_AddModelLights( RI.currententity, m_pStudioHeader, (const matrix3x4 *)g_studio.bonestransform );
+#endif
 		R_StudioRenderModel();
 
 		if( RI.currententity == gEngfuncs.GetViewModel( ))

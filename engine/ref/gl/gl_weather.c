@@ -26,6 +26,7 @@ static void    *rc_model; // the world the grid was built for
 static qboolean rc_strike;
 
 static cvar_t *rt_weather_rain;
+static cvar_t *rt_shelter;
 static cvar_t *rt_weather_wind;
 static cvar_t *rt_weather_flash;
 static cvar_t *rt_weather_strikes;
@@ -38,6 +39,18 @@ static cvar_t *rt_weather_roof;
 static cvar_t *rt_weather_preview;
 static cvar_t *rt_weather_zone;
 static cvar_t *rt_weather_rain_kind;
+
+// The player sits in something that moves. Its roof is put into the grid for this frame, so that no rain falls
+// inside, and splashes on it
+#define RC_MAX_ROOF 64
+static struct
+{
+	int16_t *at, was;
+} rc_roof[RC_MAX_ROOF];
+static int      rc_roofs;
+static qboolean rc_inside; // ... and sky would be above it
+
+static void     RC_Shelter( const vec3_t eye );
 
 // a vertical walk down the BSP: leaves from the top down
 typedef struct
@@ -225,6 +238,7 @@ static void R_WeatherStrike_f( void )
 void R_WeatherInit( void )
 {
 	gEngfuncs.Cmd_AddCommand( "rt_weather_strike", R_WeatherStrike_f, "a lightning strike now (sky presets with weather)" );
+	rt_shelter             = gEngfuncs.Cvar_Get( "rt_shelter", "", 0, "set by the client: entity the player sits in, x and y from, to, height of its roof" );
 	rt_weather_rain        = gEngfuncs.Cvar_Get( "rt_weather_rain", "0", 0, "rain of the sky preset (0..1)" );
 	rt_weather_wind        = gEngfuncs.Cvar_Get( "rt_weather_wind", "0", 0, "storm wind of the sky preset (0..1)" );
 	rt_weather_flash       = gEngfuncs.Cvar_Get( "rt_weather_flash", "0", 0, "current lightning flash (0..1)" );
@@ -243,6 +257,7 @@ void R_WeatherInit( void )
 void R_WeatherNewMap( void )
 {
 	rc_model = NULL; // rebuilt on the next frame
+	rc_roofs = 0;
 }
 
 void R_WeatherFillSky( RgDrawFrameSkyParams *sky )
@@ -270,6 +285,7 @@ void R_WeatherFillSky( RgDrawFrameSkyParams *sky )
 		RC_Build();
 	if( !rc_grid )
 		return;
+	RC_Shelter( RI.vieworg );
 	sky->pRainCeiling       = rc_grid;
 	sky->rainCeilingWidth   = rc_w;
 	sky->rainCeilingHeight  = rc_h;
@@ -293,6 +309,51 @@ static float RC_At( float x, float y )
 static qboolean RC_Open( const vec3_t p )
 {
 	return RC_At( p[0], p[1] ) <= p[2] + 4.0f;
+}
+
+static void RC_Shelter( const vec3_t eye )
+{
+	int          entity, x, y, x0, x1, y0, y1;
+	float        box[4], height, reach, s, c;
+	cl_entity_t *e;
+
+	while( rc_roofs > 0 )
+	{
+		rc_roofs--;
+		*rc_roof[rc_roofs].at = rc_roof[rc_roofs].was;
+	}
+	rc_inside = false;
+	if( !rc_grid || !rt_shelter->string[0] ||
+		sscanf( rt_shelter->string, "%d %f %f %f %f %f", &entity, &box[0], &box[1], &box[2], &box[3], &height ) != 6 )
+		return;
+	e = gEngfuncs.GetEntityByIndex( entity );
+	if( !e )
+		return;
+
+	rc_inside = RC_Open( eye );
+	SinCos( DEG2RAD( e->curstate.angles[1] ), &s, &c );
+	reach = sqrtf( Q_max( box[0] * box[0], box[2] * box[2] ) + Q_max( box[1] * box[1], box[3] * box[3] )) + rc_cell;
+	x0 = (int)floorf(( e->curstate.origin[0] - reach - rc_ox ) / rc_cell );
+	x1 = (int)floorf(( e->curstate.origin[0] + reach - rc_ox ) / rc_cell );
+	y0 = (int)floorf(( e->curstate.origin[1] - reach - rc_oy ) / rc_cell );
+	y1 = (int)floorf(( e->curstate.origin[1] + reach - rc_oy ) / rc_cell );
+	for( y = Q_max( y0, 0 ); y <= Q_min( y1, rc_h - 1 ); y++ )
+	{
+		for( x = Q_max( x0, 0 ); x <= Q_min( x1, rc_w - 1 ); x++ )
+		{
+			const float dx = rc_ox + ( x + 0.5f ) * rc_cell - e->curstate.origin[0];
+			const float dy = rc_oy + ( y + 0.5f ) * rc_cell - e->curstate.origin[1];
+			const float f = dx * c + dy * s, l = dy * c - dx * s, half = rc_cell * 0.5f;
+			int16_t    *at = &rc_grid[y * rc_w + x];
+			const int   roof = (int)( e->curstate.origin[2] + height ) & ~1;
+
+			if( f < box[0] - half || f > box[2] + half || l < box[1] - half || l > box[3] + half ) continue;
+			if( *at >= roof || rc_roofs == RC_MAX_ROOF ) continue;
+			rc_roof[rc_roofs].at = at;
+			rc_roof[rc_roofs++].was = *at;
+			*at = (int16_t)roof;
+		}
+	}
 }
 
 // the first solid or sky leaf on p1 -> p2 (fractions f1 .. f2 of the whole ray)
@@ -457,6 +518,12 @@ void R_WeatherAfterFrame( RgInstance instance, const float *vieworg )
 	if( state.rain > 0.0f || state.flash > 0.0f || state.strikeCount > 0 )
 	{
 		RC_Listen( vieworg, &a, &d, &r );
+		if( rc_inside )
+		{
+			// drumming on the roof, and the rest through closed windows
+			r = 1.0f;
+			d = a * 0.25f;
+		}
 		k = 1.0f - expf( -dt / 0.35f );
 		audible += ( a - audible ) * k;
 		direct += ( d - direct ) * k;
@@ -473,7 +540,7 @@ void R_WeatherAfterFrame( RgInstance instance, const float *vieworg )
 	gEngfuncs.Cvar_SetValue( rt_weather_outdoor->name, bound( 0.0f, audible, 1.0f ));
 	gEngfuncs.Cvar_SetValue( rt_weather_muffle->name, audible > 0.001f ? bound( 0.0f, 1.0f - direct / audible, 1.0f ) : 1.0f );
 	gEngfuncs.Cvar_SetValue( rt_weather_roof->name, bound( 0.0f, roof, 1.0f ));
-	gEngfuncs.Cvar_SetValue( rt_weather_exposed->name, RC_Open( vieworg ) ? 1.0f : 0.0f );
+	gEngfuncs.Cvar_SetValue( rt_weather_exposed->name, RC_Open( vieworg ) && !rc_inside ? 1.0f : 0.0f );
 }
 
 #endif // XASH_RAYTRACING

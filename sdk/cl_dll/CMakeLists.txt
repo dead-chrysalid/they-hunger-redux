@@ -95,6 +95,7 @@ set (CLDLL_SOURCES
 	hud_text.cpp
 	hud_v6_cvars.cpp
 	turret_hud.cpp
+	cinema.cpp
 	hud_spectator.cpp
 	hud_update.cpp
 	in_camera.cpp

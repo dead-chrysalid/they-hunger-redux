@@ -40,6 +40,7 @@
 #include "demo.h"
 #include "demo_api.h"
 #include "turret_hud.h"
+#include "cinema.h"
 #include "water_fx.h"
 #include "weather_fx.h"
 
@@ -561,6 +562,7 @@ void CHud::Init( void )
 	m_Stamina.Init();
 	m_Inventory.Init();
 	m_Interaction.Init();
+	Cinema_HookMessages();
 	m_Flash.Init();
 	m_Message.Init();
 	m_StatusBar.Init();
@@ -727,6 +729,7 @@ void CHud::VidInit( void )
 	m_Stamina.VidInit();
 	m_Inventory.VidInit();
 	m_Interaction.VidInit();
+	Cinema_Reset();
 	m_Flash.VidInit();
 	m_Message.VidInit();
 	m_StatusBar.VidInit();

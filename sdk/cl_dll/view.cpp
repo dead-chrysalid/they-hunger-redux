@@ -67,6 +67,7 @@ void VectorAngles( const float *forward, float *angles );
 #include "com_model.h"
 #include "../game_shared/weapon_recoil_shared.h"
 #include "turret_hud.h"
+#include "cinema.h"
 
 extern engine_studio_api_t IEngineStudio;
 
@@ -2805,6 +2806,7 @@ void DLLEXPORT V_CalcRefdef( struct ref_params_s *pparams )
 	else if( !pparams->paused )
 	{
 		V_CalcNormalRefdef( pparams );
+		Cinema_View( pparams );
 	}
 
 	RTEditor_OverrideView( pparams );

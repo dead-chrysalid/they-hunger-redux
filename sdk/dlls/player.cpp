@@ -41,6 +41,7 @@
 #include "pm_shared.h"
 #include "hltv.h"
 #include "movement_speed_shared.h"
+#include "cinema.h"
 #include "dismemberment.h"
 
 // #define DUCKFIX
@@ -310,6 +311,7 @@ void LinkUserMessages( void )
 	gmsgKillEffect = REG_USER_MSG( "KillEffect", 1 );
 	gmsgStamina = REG_USER_MSG( "Stamina", 5 );
 	gmsgInteraction = REG_USER_MSG( "Interaction", -1 );
+	Cinema_RegisterMessages();
 	gmsgTurret = REG_USER_MSG( "Turret", TURRET_MESSAGE_SIZE );
     gmsgBodyCarry = REG_USER_MSG("BodyCarry",1);
 	gmsgItemSlot = REG_USER_MSG( "ItemSlot", 4 );
@@ -661,9 +663,10 @@ static CBaseEntity *BuildInteractionState( CBasePlayer *player,
 	const float searchRadius = Q_max( outlineCandidateRadius, actorCandidateRadius );
 	const float useRange = Q_max( 1.0f, sv_interact_use_range.value );
 	const float aimDot = Q_max( -1.0f, Q_min( sv_interact_aim_dot.value, 1.0f ) );
-	const Vector eye = player->EyePosition();
+	Vector eye = player->EyePosition(), look = player->pev->v_angle;
+	Cinema_Seated( player, &eye, &look );
 
-	UTIL_MakeVectors( player->pev->v_angle );
+	UTIL_MakeVectors( look );
 	const Vector rayEnd = eye + gpGlobals->v_forward * useRange;
 
 	CBaseEntity *best = NULL;
@@ -4846,6 +4849,7 @@ void CBasePlayer::UpdateClientData( void )
 	{
 		m_fInitHUD = FALSE;
 		gInitHUD = FALSE;
+		Cinema_PlayerJoined();
 
 		MESSAGE_BEGIN( MSG_ONE, gmsgResetHUD, NULL, pev );
 			WRITE_BYTE( 0 );

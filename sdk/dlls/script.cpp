@@ -19,6 +19,7 @@ between two runs has to go through the log: that is what CallOp is for.
 #include "skill.h"
 #include "gamerules.h"
 #include "script.h"
+#include "cinema.h"
 
 #include "lua.h"
 #include "lauxlib.h"
@@ -874,9 +875,197 @@ int LuaFadeOut( lua_State *L )
 	return 0;
 }
 
+// fade_in(seconds, red, green, blue): from that color instead of black
 int LuaFadeIn( lua_State *L )
 {
-	UTIL_ScreenFadeAll( Vector( 0, 0, 0 ), (float)luaL_checknumber( L, 1 ), 0, 255, FFADE_IN );
+	const Vector color( (float)luaL_optnumber( L, 2, 0 ), (float)luaL_optnumber( L, 3, 0 ), (float)luaL_optnumber( L, 4, 0 ));
+	UTIL_ScreenFadeAll( color, (float)luaL_checknumber( L, 1 ), 0, 255, FFADE_IN );
+	return 0;
+}
+
+// --- scenes: actors and seats, see cinema.cpp
+
+std::vector<CCineActor *> Actors( lua_State *L, int index, const char *op )
+{
+	std::vector<CCineActor *> found;
+	const std::vector<CBaseEntity *> all = Who( L, index );
+	if( all.empty( )) WarnNobody( L, op, index );
+	for( CBaseEntity *e : all )
+	{
+		if( CCineActor *a = Cinema_Actor( e )) found.push_back( a );
+		else luaL_error( L, "%s: that is a %s, not a cine_actor", op, STRING( e->pev->classname ));
+	}
+	return found;
+}
+
+float Field( lua_State *L, int table, const char *key, float other )
+{
+	if( !lua_istable( L, table )) return other;
+	lua_getfield( L, table, key );
+	const float value = lua_isnil( L, -1 ) ? other : (float)luaL_checknumber( L, -1 );
+	lua_pop( L, 1 );
+	return value;
+}
+
+Vector Three( lua_State *L, int index )
+{
+	luaL_checktype( L, index, LUA_TTABLE );
+	return Vector( Number( L, index, 1 ), Number( L, index, 2 ), Number( L, index, 3 ));
+}
+
+// anim(who, sequence, {speed = 1, layer = true}) returns how long it takes
+int LuaAnim( lua_State *L )
+{
+	const char *name = luaL_checkstring( L, 2 );
+	const float speed = Field( L, 3, "speed", 1 );
+	bool layer = false;
+	if( lua_istable( L, 3 )) { lua_getfield( L, 3, "layer" ); layer = lua_toboolean( L, -1 ) != 0; lua_pop( L, 1 ); }
+	float seconds = 0;
+	for( CCineActor *a : Actors( L, 1, "anim" ))
+	{
+		seconds = a->Play( name, speed, layer );
+		if( seconds < 0 ) return luaL_error( L, "%s has no animation \"%s\"", STRING( a->pev->model ), name );
+	}
+	lua_pushnumber( L, seconds );
+	return 1;
+}
+
+// part(who, group, number): which choice of a bodygroup is shown
+int LuaPart( lua_State *L )
+{
+	const char *group = luaL_checkstring( L, 2 );
+	const int value = (int)luaL_checkinteger( L, 3 );
+	for( CCineActor *a : Actors( L, 1, "part" ))
+		if( !a->SetPart( group, value )) return luaL_error( L, "%s has no bodygroup \"%s\"", STRING( a->pev->model ), group );
+	return 0;
+}
+
+// attach(who, parent, {forward, left, up}, {up, left, roll}); without a parent it lets go
+int LuaAttach( lua_State *L )
+{
+	CBaseEntity *parent = NULL;
+	if( !lua_isnoneornil( L, 2 ))
+	{
+		const std::vector<CBaseEntity *> found = Who( L, 2 );
+		if( found.empty( )) return WarnNobody( L, "attach", 2 );
+		parent = found[0];
+	}
+	for( CCineActor *a : Actors( L, 1, "attach" ))
+		a->Attach( parent, parent ? Three( L, 3 ) : a->pev->origin, !parent ? a->pev->angles : lua_istable( L, 4 ) ? Three( L, 4 ) : g_vecZero );
+	return 0;
+}
+
+// glide(who, place, seconds, {up, left, roll}, height of the arc): in the parent's space if there is one
+int LuaGlide( lua_State *L )
+{
+	const Vector to = Three( L, 2 );
+	const float seconds = (float)luaL_checknumber( L, 3 ), arc = (float)luaL_optnumber( L, 5, 0 );
+	Vector turn;
+	const bool turns = lua_istable( L, 4 );
+	if( turns ) turn = Three( L, 4 );
+	for( CCineActor *a : Actors( L, 1, "glide" )) a->Glide( to, seconds, turns ? &turn : NULL, arc );
+	return 0;
+}
+
+// face(who, whom, degrees per second); nobody: stops
+int LuaFace( lua_State *L )
+{
+	CBaseEntity *whom = NULL;
+	if( !lua_isnoneornil( L, 2 ))
+	{
+		const std::vector<CBaseEntity *> found = Who( L, 2 );
+		if( found.empty( )) return WarnNobody( L, "face", 2 );
+		whom = found[0];
+	}
+	for( CCineActor *a : Actors( L, 1, "face" )) { a->m_hFacing = whom; a->m_flTurnSpeed = (float)luaL_optnumber( L, 3, 60 ); }
+	return 0;
+}
+
+// drive(who, path, speed, acceleration, start)
+int LuaDrive( lua_State *L )
+{
+	const char *path = luaL_checkstring( L, 2 );
+	if( !Cinema_HasPath( path )) return luaL_error( L, "there is no path \"%s\"", path );
+	for( CCineActor *a : Actors( L, 1, "drive" ))
+		a->Drive( path, (float)luaL_checknumber( L, 3 ), (float)luaL_optnumber( L, 4, 0 ), (float)luaL_optnumber( L, 5, -1 ));
+	return 0;
+}
+
+// usable(who, true or false): lights up when looked at, and then fires its target. Else it is not seen
+int LuaUsable( lua_State *L )
+{
+	const bool usable = lua_toboolean( L, 2 ) != 0;
+	for( CCineActor *a : Actors( L, 1, "usable" )) a->SetUsable( usable );
+	return 0;
+}
+
+int LuaDriven( lua_State *L )
+{
+	const std::vector<CBaseEntity *> found = Who( L, 1 );
+	CCineActor *a = found.empty() ? NULL : Cinema_Actor( found[0] );
+	lua_pushnumber( L, a ? a->m_flDistance : 0 );
+	return 1;
+}
+
+// motor(who, file, pitch at rest, pitch at 500 units/s, volume); without a file it stops
+int LuaMotor( lua_State *L )
+{
+	const char *file = lua_isnoneornil( L, 2 ) ? NULL : luaL_checkstring( L, 2 );
+	for( CCineActor *a : Actors( L, 1, "motor" ))
+		a->Motor( file, (float)luaL_optnumber( L, 3, 100 ), (float)luaL_optnumber( L, 4, 100 ), (float)luaL_optnumber( L, 5, 1 ));
+	return 0;
+}
+
+int LuaSilence( lua_State *L )
+{
+	const char *file = luaL_checkstring( L, 2 );
+	for( CBaseEntity *e : Who( L, 1 ))
+		for( int channel = CHAN_AUTO; channel <= CHAN_STATIC; ++channel ) STOP_SOUND( e->edict(), channel, file );
+	return 0;
+}
+
+// seat(actor, {forward, left, up}, {side = 120, up = 60, down = 60}); seat() gets out
+int LuaSeat( lua_State *L )
+{
+	if( lua_isnoneornil( L, 1 )) { Cinema_Seat( NULL, g_vecZero, g_vecZero ); return 0; }
+	const std::vector<CCineActor *> found = Actors( L, 1, "seat" );
+	if( !found.empty( )) Cinema_Seat( found[0], Three( L, 2 ), Vector( Field( L, 3, "side", 120 ), Field( L, 3, "up", 60 ), Field( L, 3, "down", 60 )));
+	return 0;
+}
+
+// a flash of lightning in the sky, from weather that has lightning
+int LuaLightning( lua_State * )
+{
+	if( CBasePlayer *player = Player( )) CLIENT_COMMAND( player->edict(), "rt_weather_strike\n" );
+	return 0;
+}
+
+// bolt({x, y, z}, {x, y, z}, width, seconds)
+int LuaBolt( lua_State *L )
+{
+	const Vector from = Three( L, 1 ), to = Three( L, 2 );
+	const int sprite = PRECACHE_MODEL( "sprites/lgtning.spr" );
+	MESSAGE_BEGIN( MSG_BROADCAST, SVC_TEMPENTITY );
+		WRITE_BYTE( TE_BEAMPOINTS );
+		for( const Vector &v : { from, to } ) { WRITE_COORD( v.x ); WRITE_COORD( v.y ); WRITE_COORD( v.z ); }
+		WRITE_SHORT( sprite );
+		WRITE_BYTE( 0 );
+		WRITE_BYTE( 20 );
+		WRITE_BYTE( (int)( luaL_optnumber( L, 4, 0.3 ) * 10 ));
+		WRITE_BYTE( (int)luaL_optnumber( L, 3, 60 ));
+		WRITE_BYTE( 60 );
+		WRITE_BYTE( 200 );
+		WRITE_BYTE( 215 );
+		WRITE_BYTE( 255 );
+		WRITE_BYTE( 255 );
+		WRITE_BYTE( 0 );
+	MESSAGE_END();
+	return 0;
+}
+
+int LuaGoMap( lua_State *L )
+{
+	Cinema_GoTo( luaL_checkstring( L, 1 ), luaL_optstring( L, 2, "" ));
 	return 0;
 }
 
@@ -1022,11 +1211,16 @@ const Op ops[] =
 	{ "start", LuaStart, ACTS }, { "stop", LuaStop, ACTS }, { "print", LuaPrint, ACTS },
 	{ "has", LuaHas, ASKS }, { "running", LuaRunning, ASKS }, { "count", LuaCount, ASKS }, { "exists", LuaExists, ASKS }, { "alive", LuaAlive, ASKS },
 	{ "health", LuaHealth, ASKS }, { "pos", LuaPos, ASKS }, { "class", LuaClass, ASKS }, { "name", LuaName, ASKS }, { "find", LuaFind, ASKS },
+	{ "anim", LuaAnim, ACTS }, { "part", LuaPart, ACTS }, { "attach", LuaAttach, ACTS }, { "glide", LuaGlide, ACTS }, { "face", LuaFace, ACTS },
+	{ "drive", LuaDrive, ACTS }, { "motor", LuaMotor, ACTS }, { "silence", LuaSilence, ACTS }, { "seat", LuaSeat, ACTS },
+	{ "usable", LuaUsable, ACTS },
+	{ "lightning", LuaLightning, ACTS }, { "bolt", LuaBolt, ACTS }, { "go_map", LuaGoMap, ACTS }, { "driven", LuaDriven, ASKS },
 	{ "distance", LuaDistance, ASKS }, { "random", LuaRandom, ASKS }, { "difficulty", LuaDifficulty, ASKS }, { "time", LuaTime, ASKS },
 };
 
 const char prelude[] =
 	"function wait_dead(who, timeout) return wait_until(function() return alive(who) == 0 end, timeout) end\n"
+	"function wait_driven(who, far, timeout) return wait_until(function() return driven(who) >= far end, timeout) end\n"
 	"function wait_near(who, range, timeout) return wait_until(function() return distance(player, who) <= range end, timeout) end\n";
 
 // --- loading a script ---------------------------------------------------------------------------
@@ -1104,6 +1298,25 @@ int LuaPrecache( lua_State *L )
 	return 0;
 }
 
+// path(name, {{x, y, z}, ...}) for drive()
+int LuaPath( lua_State *L )
+{
+	if( current || looking ) return luaL_error( L, "path() belongs at the top of the script" );
+	const char *name = luaL_checkstring( L, 1 );
+	luaL_checktype( L, 2, LUA_TTABLE );
+	std::vector<Vector> points;
+	const lua_Integer count = (lua_Integer)lua_rawlen( L, 2 );
+	for( lua_Integer i = 1; i <= count; ++i )
+	{
+		lua_rawgeti( L, 2, i );
+		points.push_back( Three( L, lua_gettop( L )));
+		lua_pop( L, 1 );
+	}
+	if( points.size() < 2 ) return luaL_error( L, "path \"%s\" needs two points at least", name );
+	Cinema_SetPath( name, points );
+	return 0;
+}
+
 int Traceback( lua_State *L )
 {
 	luaL_traceback( L, L, lua_tostring( L, 1 ), 1 );
@@ -1150,7 +1363,7 @@ void Library( lua_State *L )
 	lua_pop( L, 1 );
 
 	const luaL_Reg plain[] = { { "wait", LuaWait }, { "wait_until", LuaWaitUntil }, { "wait_for", LuaWaitFor }, { "go", LuaGo },
-		{ "stage", LuaStage }, { "on", LuaOn }, { "include", LuaInclude }, { "precache", LuaPrecache } };
+		{ "stage", LuaStage }, { "on", LuaOn }, { "include", LuaInclude }, { "precache", LuaPrecache }, { "path", LuaPath } };
 	for( const luaL_Reg &r : plain ) lua_register( L, r.name, r.func );
 
 	for( int global = 0; global < 2; ++global )
