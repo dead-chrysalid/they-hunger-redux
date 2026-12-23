@@ -59,6 +59,25 @@ vec3 weather_landing( const vec2 xy )
     return vec3( float( raw & ~1 ), float( raw & 1 ), 1.0 );
 }
 
+// A cell knows only its highest point: how far below that open ground facing n can lie in the same cell
+float weather_cellSlack( const vec2 xy, const vec3 n )
+{
+    if( n.z < 0.35 )
+    {
+        return 6.0;
+    }
+    float cell = globalUniform.rainCoarseCell;
+    if( globalUniform.rainGridValid != 0 )
+    {
+        const vec2 g = ( xy - vec2( globalUniform.rainGridOriginX, globalUniform.rainGridOriginY ) ) / globalUniform.rainGridCell;
+        if( all( greaterThanEqual( g, vec2( 0.0 ) ) ) && all( lessThan( g, vec2( 64.0 ) ) ) )
+        {
+            cell = globalUniform.rainGridCell;
+        }
+    }
+    return 6.0 + cell * ( abs( n.x ) + abs( n.y ) ) / n.z;
+}
+
 // 0..1: the air at p is under the open sky
 float weather_openAirAt( const vec3 p )
 {
@@ -107,7 +126,7 @@ float weather_wetness( const vec3 p, const vec3 n )
     // walls: whether the air just off them is rained on (not under an overhang)
     const vec3  q = p + n * mix( 2.0, 18.0, 1.0 - clamp( n.z, 0.0, 1.0 ) );
     const vec3  l = weather_landing( q.xy );
-    if( l.z < 0.5 || l.x > 1e8 || q.z < l.x - 6.0 )
+    if( l.z < 0.5 || l.x > 1e8 || q.z < l.x - weather_cellSlack( q.xy, n ) )
     {
         return 0.0;
     }

@@ -823,6 +823,7 @@ void RT_ParseStaticLightEntities( void );
 void RT_UploadAllLights( void );
 void RT_TryAddParticleLight( const cl_entity_t* e );
 void RT_TryAddBeamLight( vec3_t pos, uint8_t r, uint8_t g, uint8_t b );
+void RT_AddModelLights( const cl_entity_t *e, const studiohdr_t *hdr, const matrix3x4 *bones );
 void RT_BindLightmapTexture( int texnum );
 void RT_ResetChapterLogo( void );
 void RT_TryFindTramLights( void );

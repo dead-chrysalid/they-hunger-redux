@@ -27,6 +27,7 @@
 #include "util.h"
 #include "cbase.h"
 #include "script.h"
+#include "cinema.h"
 #include "pickup_layout.h"
 #include "regress.h"
 #include "map_fixes.h"
@@ -936,6 +937,7 @@ void ServerActivate( edict_t *pEdictList, int edictCount, int clientMax )
 	TreeColliders_Rebuild();
 	extern void Weather_MapStarted( void );
 	Weather_MapStarted();
+	Cinema_MapStarted();
 	Script_MapStarted();
 	Regress_MapStarted();
 }
@@ -994,6 +996,7 @@ void StartFrame( void )
 {
 	PickupLayout_Frame();
 	Script_Frame();
+	Cinema_Frame();
 	Regress_Frame();
 	//ALERT( at_console, "SV_Physics( %g, frametime %g )\n", gpGlobals->time, gpGlobals->frametime );
 	struct EditorPlayerState

@@ -1073,7 +1073,7 @@ static qboolean Skel_WriteModel( skel_compiler_t *c, int model, const cgltf_mesh
 			AT( mstudiomesh_t, meshindex )[prim].numtris = numtris;
 			AT( mstudiomesh_t, meshindex )[prim].triindex = offset;
 			AT( mstudiomesh_t, meshindex )[prim].skinref = Skel_MaterialIndex( c, src->material );
-			AT( mstudiomesh_t, meshindex )[prim].numnorms = numvertices;
+			AT( mstudiomesh_t, meshindex )[prim].numnorms = 0;	// all are counted with the first, below
 		}
 	}
 
@@ -1089,6 +1089,7 @@ static qboolean Skel_WriteModel( skel_compiler_t *c, int model, const cgltf_mesh
 		mstudiomodel_t	*out = AT( mstudiomodel_t, model );
 
 		out->numverts = out->numnorms = numvertices;
+		if( out->nummesh > 0 ) AT( mstudiomesh_t, out->meshindex )[0].numnorms = numvertices;
 		out->vertindex = offset;
 		out->normindex = out->vertindex + numvertices * sizeof( vec3_t );
 		out->blendvertinfoindex = out->blendnorminfoindex = out->normindex + 2 * numvertices * sizeof( vec3_t );
@@ -1512,7 +1513,7 @@ static const char *const skel_animationkeys[] =
 static const char *const skel_modelkeys[] =
 {
 	"scale", "turn", "offset", "animations", "animations_from", "eye", "hull", "bounds", "hitboxes", "attachments", "controllers",
-	"masks", "springs", "bodygroups", "skins", "gore", NULL
+	"masks", "springs", "bodygroups", "skins", "gore", "lights", NULL
 };
 
 // Which animations the model has and what the settings say about each. The model's own come first and win
@@ -2036,6 +2037,46 @@ static void Skel_WriteGore( skel_compiler_t *c )
 	SKEL->partindex = parts;
 }
 
+static void Skel_WriteLights( skel_compiler_t *c )
+{
+	const int	list = Json_Get( &c->json, c->root, "lights" );
+	const int	count = Q_min( Json_Count( &c->json, list ), SKEL_MAX_LIGHTS );
+	const int	lights = Skel_Alloc( c, count * sizeof( skel_light_t ));
+	int	i, j, out = 0;
+
+	for( i = 0; i < count; i++ )
+	{
+		const int		token = Json_Item( &c->json, list, i );
+		skel_light_t	*light = AT( skel_light_t, lights ) + out;
+		char		group[MAXSTUDIONAME] = "";
+
+		light->bone = Skel_JointKey( c, token, "joint" );
+		if( light->bone < 0 ) continue;
+		VectorSet( light->color, 255.0f, 255.0f, 255.0f );
+		VectorSet( light->direction, 1.0f, 0.0f, 0.0f );
+		Json_Vector( &c->json, Json_Get( &c->json, token, "position" ), light->position );
+		Json_Vector( &c->json, Json_Get( &c->json, token, "direction" ), light->direction );
+		VectorNormalize( light->direction );
+		Json_Vector( &c->json, Json_Get( &c->json, token, "color" ), light->color );
+		light->intensity = Json_Float( &c->json, token, "intensity", 70.0f );
+		light->outer = DEG2RAD( bound( 0.0f, Json_Float( &c->json, token, "outer", 0.0f ), 89.0f ));
+		light->inner = DEG2RAD( bound( 0.0f, Json_Float( &c->json, token, "inner", 0.0f ), 89.0f ));
+		light->inner = Q_min( light->inner, light->outer );
+		light->radius = Json_Float( &c->json, token, "radius", 0.0f );
+		light->scatters = Json_Float( &c->json, token, "scatters", 0.0f ) != 0.0f;
+		light->bodypart = light->submodel = -1;
+		if( Json_String( &c->json, token, "bodygroup", group, sizeof( group )))
+		{
+			for( j = 0; j < HDR->numbodyparts; j++ )
+				if( !Q_strcmp( AT( mstudiobodyparts_t, HDR->bodypartindex )[j].name, group )) light->bodypart = j;
+			light->submodel = (int)Json_Float( &c->json, token, "choice", 1.0f );
+		}
+		out++;
+	}
+	SKEL->numlights = out;
+	SKEL->lightindex = lights;
+}
+
 // what a sequence can cover, from its joints and the vertices around them
 static void Skel_SequenceBounds( const skel_compiler_t *c, int sequence, vec3_t mins, vec3_t maxs )
 {
@@ -2216,6 +2257,7 @@ static qboolean Skel_Compile( skel_compiler_t *c )
 	if( !Skel_WriteBodyparts( c )) return false;
 	if( !Skel_WriteHitboxes( c )) return false;
 	Skel_WriteGore( c );
+	Skel_WriteLights( c );
 	if( !Skel_WriteAnimations( c )) return false;
 	Skel_WriteMaterials( c );
 	HDR->length = c->size;
