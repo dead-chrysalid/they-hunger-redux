@@ -29,7 +29,7 @@ struct edict_s
 	int		headnode;		// -1 to use normal leaf check
 
 	int		num_leafs;
-	short		leafnums[MAX_ENT_LEAFS];
+	int		leafnums[MAX_ENT_LEAFS];
 
 	float		freetime;		// sv.time when the object was freed
 	

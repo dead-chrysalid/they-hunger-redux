@@ -118,6 +118,31 @@ static void RC_Walk( rc_walk_t *w, mnode_t *node, float x, float y, float z0, fl
 	}
 }
 
+// The same for a map from a .glb. Rain falls through sky and cards, and lands on what shows its face to it. The back
+// of a ceiling means a room without a roof on top: dry
+static void RC_WalkMesh( rc_walk_t *w, model_t *world, float x, float y )
+{
+	vec3_t from = { x, y, world->maxs[2] + 16.0f }, to = { x, y, world->mins[2] - 16.0f };
+	int    i;
+
+	for( i = 0; i < 32 && from[2] > to[2]; i++ )
+	{
+		float       fraction;
+		msurface_t *surf = gEngfuncs.Mod_LineSurface( world, from, to, &fraction );
+		if( !surf )
+			return;
+		from[2] += fraction * ( to[2] - from[2] ) - 0.5f;
+		if( FBitSet( surf->flags, SURF_DRAWSKY|SURF_TRANSPARENT ))
+			continue;
+		if( ( FBitSet( surf->flags, SURF_PLANEBACK ) ? -surf->plane->normal[2] : surf->plane->normal[2] ) > 0.0f )
+		{
+			w->result = from[2] + 0.5f;
+			w->done   = true;
+		}
+		return;
+	}
+}
+
 static void RC_Build( void )
 {
 	model_t *world = WORLDMODEL;
@@ -157,6 +182,9 @@ static void RC_Build( void )
 				const float py = rc_oy + ( y + 0.25f + 0.5f * ( s >> 1 )) * cell;
 				rc_walk_t   w  = { 0 };
 				w.result = 32767.0f;
+				if( FBitSet( world->flags, MODEL_MESH ))
+					RC_WalkMesh( &w, world, px, py );
+				else
 				RC_Walk( &w, world->nodes, px, py, world->maxs[2] + 16.0f, world->mins[2] - 16.0f );
 				if( !w.done && w.seenSky && w.open )
 					w.result = world->mins[2];
@@ -288,6 +316,13 @@ static float RC_Trace( const vec3_t from, const vec3_t dir, float len, int *cont
 	if( !WORLDMODEL || !WORLDMODEL->nodes )
 		return len;
 	VectorMA( from, len, dir, to );
+	if( FBitSet( WORLDMODEL->flags, MODEL_MESH ))
+	{
+		msurface_t *surf = gEngfuncs.Mod_LineSurface( WORLDMODEL, from, to, &frac );
+		if( surf )
+			*contents = FBitSet( surf->flags, SURF_DRAWSKY ) ? CONTENTS_SKY : CONTENTS_SOLID;
+		return frac * len;
+	}
 	RC_Trace_r( WORLDMODEL->nodes, 0.0f, 1.0f, from, to, &frac, contents );
 	return frac * len;
 }

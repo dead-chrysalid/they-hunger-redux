@@ -16,6 +16,7 @@ GNU General Public License for more details.
 #include "common.h"
 #include "xash3d_mathlib.h"
 #include "pm_local.h"
+#include "mesh_trace.h"
 #include "ref_common.h"
 
 #undef FRAC_EPSILON
@@ -112,6 +113,12 @@ msurface_t *PM_RecursiveSurfCheck( model_t *mod, mnode_t *node, vec3_t p1, vec3_
 	int		i, side;
 	msurface_t	*surf;
 	vec3_t		mid;
+
+	if( Mesh_ForHull( &mod->hulls[0] ))
+	{
+		i = Mesh_LineSurface( Mesh_ForHull( &mod->hulls[0] ), p1, p2, NULL );
+		return i >= 0 ? &mod->surfaces[mod->firstmodelsurface + i] : NULL;
+	}
 loc0:
 	if( node->contents < 0 )
 		return NULL;
@@ -245,6 +252,15 @@ int PM_TestLine_r( model_t *mod, mnode_t *node, vec_t p1f, vec_t p2f, const vec3
 	float	frac, midf;
 	int	i, r, side;
 	vec3_t	mid;
+
+	if( Mesh_ForHull( &mod->hulls[0] ))
+	{
+		i = Mesh_LineSurface( Mesh_ForHull( &mod->hulls[0] ), start, stop, &frac );
+		if( i < 0 ) return CONTENTS_EMPTY;
+		trace->surface = &mod->surfaces[mod->firstmodelsurface + i];
+		trace->fraction = frac;
+		return trace->contents = FBitSet( trace->surface->flags, SURF_DRAWSKY ) ? CONTENTS_SKY : CONTENTS_SOLID;
+	}
 loc0:
 	if( node->contents < 0 )
 	{

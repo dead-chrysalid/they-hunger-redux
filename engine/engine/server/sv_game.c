@@ -15,6 +15,7 @@ GNU General Public License for more details.
 
 #include "common.h"
 #include "server.h"
+#include "mesh_map.h"
 #include "net_encode.h"
 #include "event_flags.h"
 #include "library.h"
@@ -848,6 +849,21 @@ static char *SV_ReadEntityScript( const char *filename, int *flags )
 	*flags = 0;
 
 	Q_snprintf( bspfilename, sizeof( bspfilename ), "maps/%s.bsp", filename );
+
+	if( Map_IsMesh( bspfilename ))
+	{
+		byte	*map = Map_LoadFile( bspfilename, NULL, false );
+
+		SetBits( *flags, MAP_IS_EXIST );
+		if( !map )
+		{
+			SetBits( *flags, MAP_INVALID_VERSION );
+			return NULL;
+		}
+		ents = copystring( (char *)map + ((dheader_t *)map )->lumps[LUMP_ENTITIES].fileofs );
+		Mem_Free( map );
+		return ents;
+	}
 
 	f = FS_Open( bspfilename, "rb", false );
 	if( !f ) return NULL;

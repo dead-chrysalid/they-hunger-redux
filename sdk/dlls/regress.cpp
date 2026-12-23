@@ -112,8 +112,38 @@ bool WorldBounds( const char *map, Vector &low, Vector &high )
 	return found;
 }
 
+// The places above are chosen by what is solid. To compare another way to collide, the questions have to be the
+// recorded ones: <folder>/<map>.ask has lines of an earlier report, and is answered instead.
+bool AnswerRecorded( FILE *f, const char *map )
+{
+	FILE *ask = fopen(( run.folder + "/" + map + ".ask" ).c_str(), "r" );
+	if( !ask ) return false;
+	char line[256], kind[16], model[16];
+	while( fgets( line, sizeof( line ), ask ))
+	{
+		Vector a, b;
+		int hull;
+		if( sscanf( line, "point %f %f %f", &a.x, &a.y, &a.z ) == 3 )
+		{
+			fprintf( f, "point %.3f %.3f %.3f  %d\n", a.x, a.y, a.z, (int)POINT_CONTENTS( a ));
+			continue;
+		}
+		if( sscanf( line, "%15s %15s %d %f %f %f %f %f %f", kind, model, &hull, &a.x, &a.y, &a.z, &b.x, &b.y, &b.z ) != 9 ) continue;
+		edict_t *target = INDEXENT( 0 );
+		for( int i = 1; model[0] == '*' && i < gpGlobals->maxEntities; ++i )
+		{
+			edict_t *e = INDEXENT( i );
+			if( e && !e->free && FStrEq( STRING( e->v.model ), model )) { target = e; break; }
+		}
+		WriteTrace( f, kind, model, hull, a, b, target );
+	}
+	fclose( ask );
+	return true;
+}
+
 void WriteCollision( FILE *f, const char *map )
 {
+	if( AnswerRecorded( f, map )) return;
 	edict_t *world = INDEXENT( 0 );
 	Random random( map );
 	Vector low, high;

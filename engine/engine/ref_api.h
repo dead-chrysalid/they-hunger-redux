@@ -34,7 +34,7 @@ GNU General Public License for more details.
 // 2. FS functions are removed, instead we have full fs_api_t
 // 3. Renderer-specific extensions used by the ray-tracing backend.
 // 4. Developer live-editor input and status bridge.
-#define REF_API_VERSION 4
+#define REF_API_VERSION 5
 
 
 #define TF_SKY		(TF_SKYSIDE|TF_NOMIPMAP)
@@ -60,6 +60,7 @@ GNU General Public License for more details.
 #define MODEL_LIQUID		BIT( 2 )	// model has only point hull
 #define MODEL_TRANSPARENT		BIT( 3 )	// have transparent surfaces
 #define MODEL_COLORED_LIGHTING	BIT( 4 )	// lightmaps stored as RGB
+#define MODEL_MESH			BIT( 5 )	// map from a .glb: the tree holds nothing, use Mod_LineSurface
 #define MODEL_ENGINE_SPRITE		BIT( 28 )	// renderer texture is owned by an engine built-in sprite
 #define MODEL_WORLD			BIT( 29 )	// it's a worldmodel
 #define MODEL_CLIENT		BIT( 30 )	// client sprite
@@ -312,6 +313,7 @@ typedef struct ref_api_s
 	qboolean (*Mod_BoxVisible)( const vec3_t mins, const vec3_t maxs, const byte *visbits );
 	struct world_static_s *(*GetWorld)( void ); // returns &world
 	mleaf_t *(*Mod_PointInLeaf)( const vec3_t p, mnode_t *node );
+	struct msurface_s *(*Mod_LineSurface)( model_t *mod, const vec3_t p1, const vec3_t p2, float *fraction ); // only for MODEL_MESH
 	void (*Mod_CreatePolygonsForHull)( int hullnum );
 
 	// studio models

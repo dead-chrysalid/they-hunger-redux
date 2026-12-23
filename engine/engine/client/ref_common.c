@@ -341,6 +341,7 @@ static ref_api_t gEngfuncs =
 	Mod_BoxVisible,
 	pfnGetWorld,
 	Mod_PointInLeaf,
+	Mod_LineSurface,
 	Mod_CreatePolygonsForHull,
 
 	R_StudioSlerpBones,

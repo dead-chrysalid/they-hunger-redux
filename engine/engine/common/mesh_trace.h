@@ -1,0 +1,33 @@
+/*
+mesh_trace.h - collision with triangles
+*/
+#ifndef MESH_TRACE_H
+#define MESH_TRACE_H
+
+#include "com_model.h"
+#include "pm_defs.h"
+
+// flags of a triangle
+#define MESH_SKY		BIT( 0 )
+#define MESH_CLIP		BIT( 1 )	// stops things with a size, not points: as the CLIP texture does
+#define MESH_FENCE		BIT( 2 )	// a card with holes, not the surface of something solid
+
+struct mesh_s;
+typedef struct mesh_s mesh_t;
+
+mesh_t *Mesh_Build( poolhandle_t pool, const model_t *mod );
+
+// let a hull use the triangles instead of its clipnodes. Its size is clip_mins and clip_maxs
+void Mesh_SetHull( hull_t *hull, mesh_t *mesh );
+mesh_t *Mesh_ForHull( const hull_t *hull );
+
+// the same as PM_RecursiveHullCheck and PM_HullPointContents
+void Mesh_HullTrace( const hull_t *hull, const vec3_t p1, const vec3_t p2, pmtrace_t *trace );
+int Mesh_HullContents( const hull_t *hull, const vec3_t p );
+
+// index of the first surface on the line, relative to the model, or -1
+int Mesh_LineSurface( const mesh_t *mesh, const vec3_t p1, const vec3_t p2, float *fraction );
+
+int Mesh_NumTriangles( const mesh_t *mesh );
+
+#endif//MESH_TRACE_H

@@ -748,7 +748,7 @@ static void R_DecalNodeSurfaces( model_t *model, mnode_t *node, decalinfo_t *dec
 	for( i = 0; i < node->numsurfaces; i++, surf++ )
 	{
 		// never apply decals on the water or sky surfaces
-		if( surf->flags & (SURF_DRAWTURB|SURF_DRAWSKY|SURF_CONVEYOR))
+		if( surf->flags & (SURF_DRAWTURB|SURF_DRAWSKY|SURF_CONVEYOR|SURF_NODRAW))
 			continue;
 
 		if( surf->flags & SURF_TRANSPARENT && !glState.stencilEnabled )
@@ -893,7 +893,23 @@ void R_DecalShoot( int textureIndex, int entityIndex, int modelIndex, vec3_t pos
 	decalInfo.m_decalWidth = width / decalInfo.m_scale;
 	decalInfo.m_decalHeight = height / decalInfo.m_scale;
 
-	R_DecalNode( model, &model->nodes[hull->firstclipnode], &decalInfo );
+	if( FBitSet( model->flags, MODEL_MESH ))
+	{
+		msurface_t	*surf = model->surfaces + model->firstmodelsurface;
+		int		i;
+
+		for( i = 0; i < model->nummodelsurfaces; i++, surf++ )
+		{
+			const float	*mins = surf->info->mins, *maxs = surf->info->maxs, *p = decalInfo.m_Position;
+			const float	r = decalInfo.m_Size;
+
+			if( surf->flags & (SURF_DRAWTURB|SURF_DRAWSKY|SURF_CONVEYOR|SURF_NODRAW)) continue;
+			if( p[0] < mins[0] - r || p[1] < mins[1] - r || p[2] < mins[2] - r ) continue;
+			if( p[0] > maxs[0] + r || p[1] > maxs[1] + r || p[2] > maxs[2] + r ) continue;
+			if( fabsf( PlaneDiff( p, surf->plane )) < DECAL_DISTANCE ) R_DecalSurface( surf, &decalInfo );
+		}
+	}
+	else R_DecalNode( model, &model->nodes[hull->firstclipnode], &decalInfo );
 }
 
 // Build the vertex list for a decal on a surface and clip it to the surface.

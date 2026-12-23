@@ -21,6 +21,7 @@ GNU General Public License for more details.
 #include "enginefeatures.h"
 #include "studio.h"
 #include "world.h"
+#include "mesh_trace.h"
 
 #define PM_AllowHitBoxTrace( model, hull ) ( model && model->type == mod_studio && ( FBitSet( model->flags, STUDIO_TRACE_HITBOX ) || hull == 2 ))
 
@@ -136,6 +137,8 @@ int PM_HullPointContents( hull_t *hull, int num, const vec3_t p )
 
 	if( !hull || !hull->planes )	// fantom bmodels?
 		return CONTENTS_NONE;
+	if( Mesh_ForHull( hull ))
+		return Mesh_HullContents( hull, p );
 
 	while( num >= 0 )
 	{
@@ -214,6 +217,12 @@ qboolean PM_RecursiveHullCheck( hull_t *hull, int num, float p1f, float p2f, vec
 	float		frac, midf;
 	int		side;
 	vec3_t		mid;
+
+	if( Mesh_ForHull( hull ))
+	{
+		Mesh_HullTrace( hull, p1, p2, trace );
+		return trace->fraction == 1.0f;
+	}
 loc0:
 	// check for empty
 	if( num < 0 )

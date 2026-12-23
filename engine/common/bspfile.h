@@ -16,7 +16,7 @@ GNU General Public License for more details.
 #ifndef BSPFILE_H
 #define BSPFILE_H
 
-//#define SUPPORT_BSP2_FORMAT		// allow to loading Darkplaces BSP2 maps (with broke binary compatibility)
+#define SUPPORT_BSP2_FORMAT		// 32-bit numbers in maps, for the ones from a .glb. leafnums in sdk/engine/edict.h has to match
 
 /*
 ==============================================================================
@@ -53,6 +53,7 @@ BRUSH MODELS
 #define SURF_DRAWTILED		BIT( 5 )		// face without lighmap
 #define SURF_CONVEYOR		BIT( 6 )		// scrolled texture (was SURF_DRAWBACKGROUND)
 #define SURF_UNDERWATER		BIT( 7 )		// caustics
+#define SURF_NODRAW		BIT( 9 )		// only collides
 #define SURF_TRANSPARENT		BIT( 8 )		// it's a transparent texture (was SURF_DONTWARP)
 
 // lightstyle management
@@ -65,13 +66,13 @@ BRUSH MODELS
 #ifdef SUPPORT_BSP2_FORMAT
 #define MAX_MAP_MODELS		2048		// embedded models
 #define MAX_MAP_ENTSTRING		0x200000		// 2 Mb should be enough
-#define MAX_MAP_PLANES		131072		// can be increased without problems
+#define MAX_MAP_PLANES		0x100001		// can be increased without problems
 #define MAX_MAP_NODES		262144		// can be increased without problems
 #define MAX_MAP_CLIPNODES		524288		// can be increased without problems
 #define MAX_MAP_LEAFS		131072		// CRITICAL STUFF to run ad_sepulcher!!!
-#define MAX_MAP_VERTS		524288		// can be increased without problems
-#define MAX_MAP_FACES		262144		// can be increased without problems
-#define MAX_MAP_MARKSURFACES		524288		// can be increased without problems
+#define MAX_MAP_VERTS		0x300000		// can be increased without problems
+#define MAX_MAP_FACES		0x100000		// can be increased without problems
+#define MAX_MAP_MARKSURFACES		0x100000		// can be increased without problems
 #else
 // increased to match PrimeXT compilers
 #define MAX_MAP_MODELS		1024		// embedded models
@@ -87,8 +88,8 @@ BRUSH MODELS
 
 #define MAX_MAP_ENTITIES		8192		// network limit
 #define MAX_MAP_TEXINFO		MAX_MAP_FACES	// in theory each face may have personal texinfo
-#define MAX_MAP_EDGES		0x100000		// can be increased but not needs
-#define MAX_MAP_SURFEDGES		0x200000		// can be increased but not needs
+#define MAX_MAP_EDGES		0x300001		// can be increased but not needs
+#define MAX_MAP_SURFEDGES		0x300000		// can be increased but not needs
 #define MAX_MAP_TEXTURES		2048		// can be increased but not needs
 #define MAX_MAP_MIPTEX		0x2000000		// 32 Mb internal textures data
 #define MAX_MAP_LIGHTING		0x2000000		// 32 Mb lightmap raw data (can contain deluxemaps)
@@ -124,7 +125,7 @@ BRUSH MODELS
 #define LUMP_AINODEGRAPH		7	// node graph that stored into the bsp (userdata)
 #define LUMP_SHADOWMAP		8	// contains shadow map for direct light
 #define LUMP_VERTEX_LIGHT		9	// store vertex lighting for statics
-#define LUMP_UNUSED0		10	// one lump reserved for me
+#define LUMP_MAPPICTURES		10	// pictures of the materials, only in maps from a .glb (mesh_map.h)
 #define LUMP_UNUSED1		11	// one lump reserved for me
 #define EXTRA_LUMPS			12	// count of the extra lumps
 
@@ -134,6 +135,9 @@ BRUSH MODELS
 #define TEX_AXIAL_LUXELS		BIT( 2 )	// force world luxels to axial positive scales
 #define TEX_EXTRA_LIGHTMAP		BIT( 3 )	// bsp31 legacy - using 8 texels per luxel instead of 16 texels per luxel
 #define TEX_SCROLL			BIT( 6 )	// Doom special FX
+#define TEX_NODRAW			BIT( 8 )	// maps from a .glb: only collides
+#define TEX_CLIP			BIT( 9 )	// stops monsters and players, not shots
+#define TEX_NOTSOLID		BIT( 10 )	// only seen
 
 #define IsLiquidContents( cnt )	( cnt == CONTENTS_WATER || cnt == CONTENTS_SLIME || cnt == CONTENTS_LAVA )
 

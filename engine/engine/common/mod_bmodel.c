@@ -21,6 +21,8 @@ GNU General Public License for more details.
 #include "wadfile.h"
 #include "world.h"
 #include "enginefeatures.h"
+#include "mesh_trace.h"
+#include "mesh_map.h"
 #include "client.h"
 #include "server.h"			// LUMP_ error codes
 #include "ref_common.h"
@@ -116,6 +118,8 @@ typedef struct
 
 	byte			*shadowdata;
 	size_t			shadowdatasize;
+	byte			*pictures;	// of the materials of a .glb
+	size_t			picturesize;
 
 	byte			*entdata;
 	size_t			entdatasize;
@@ -203,6 +207,7 @@ static mlumpinfo_t		extlumps[EXTRA_LUMPS] =
 { LUMP_LIGHTVECS, 0, MAX_MAP_LIGHTING, sizeof( byte ), -1, "deluxmaps", USE_EXTRAHEADER, (const void **)&srcmodel.deluxdata, &srcmodel.deluxdatasize },
 { LUMP_FACEINFO,  0, MAX_MAP_FACEINFO, sizeof( dfaceinfo_t ), -1, "faceinfos", CHECK_OVERFLOW|USE_EXTRAHEADER, (const void **)&srcmodel.faceinfo, &srcmodel.numfaceinfo },
 { LUMP_SHADOWMAP, 0, MAX_MAP_LIGHTING / 3, sizeof( byte ), -1, "shadowmap", USE_EXTRAHEADER, (const void **)&srcmodel.shadowdata, &srcmodel.shadowdatasize },
+{ LUMP_MAPPICTURES, 0, 0x40000000, sizeof( byte ), -1, "pictures", USE_EXTRAHEADER, (const void **)&srcmodel.pictures, &srcmodel.picturesize },
 };
 
 /*
@@ -1650,7 +1655,7 @@ static void Mod_LoadEntities( dbspmodel_t *bmod )
 		COM_ReplaceExtension( entfilename, ".ent" );
 
 		// make sure what entity patch is never than bsp
-		ft1 = FS_FileTime( loadmodel->name, false );
+		ft1 = Map_FileTime( loadmodel->name, false );
 		ft2 = FS_FileTime( entfilename, true );
 
 		if( ft2 != -1 )
@@ -2032,6 +2037,29 @@ static void Mod_LoadTextures( dbspmodel_t *bmod )
 				}
 			}
 
+			// materials of a .glb have a picture or a color. Its name is what a .mip would have, so the ray tracer
+			// finds the same replacements for it
+			if( bmod->picturesize && !tx->gl_texturenum && ( (const dmappicture_t *)bmod->pictures )[i].extension[0] )
+			{
+				const dmappicture_t	*picture = &((const dmappicture_t *)bmod->pictures )[i];
+				rgbdata_t		*pic = FS_LoadImage( va( "#%s.%s", mt->name, picture->extension ), bmod->pictures + picture->offset, picture->size );
+
+				if( pic )
+				{
+					tx->gl_texturenum = ref.dllFuncs.GL_LoadTextureFromBuffer( va( "#maps/%s.mip", mt->name ), pic, txFlags, false );
+					FS_FreeImage( pic );
+				}
+			}
+			else if( bmod->picturesize && !tx->gl_texturenum && Q_strncmp( mt->name, "sky", 3 ))
+			{
+				const dmappicture_t	*picture = &((const dmappicture_t *)bmod->pictures )[i];
+				byte		pixels[4 * 4 * 4];
+
+				for( j = 0; j < (int)sizeof( pixels ); j++ )
+					pixels[j] = j % 4 == 3 ? 255 : picture->color[j % 4];
+				tx->gl_texturenum = ref.dllFuncs.GL_CreateTexture( va( "#maps/%s.mip", mt->name ), 4, 4, pixels, txFlags );
+			}
+
 			// wad failed, so use internal texture (if present)
 			if( mt->offsets[0] > 0 && !tx->gl_texturenum )
 			{
@@ -2343,6 +2371,9 @@ static void Mod_LoadSurfaces( dbspmodel_t *bmod )
 		if( FBitSet( out->texinfo->flags, TEX_SPECIAL ))
 			SetBits( out->flags, SURF_DRAWTILED );
 
+		if( FBitSet( out->texinfo->flags, TEX_NODRAW ))
+			SetBits( out->flags, SURF_NODRAW );
+
 		Mod_CalcSurfaceBounds( out );
 		Mod_CalcSurfaceExtents( out );
 		Mod_CreateFaceBevels( out );
@@ -2619,6 +2650,8 @@ Mod_LoadVisibility
 */
 static void Mod_LoadVisibility( dbspmodel_t *bmod )
 {
+	if( bmod->picturesize ) return;	// everything is visible
+
 	loadmodel->visdata = Mem_Malloc( loadmodel->mempool, bmod->visdatasize );
 	memcpy( loadmodel->visdata, bmod->visdata, bmod->visdatasize );
 }
@@ -2990,6 +3023,49 @@ qboolean Mod_TestBmodelLumps( const char *name, const byte *mod_base, qboolean s
 
 /*
 =================
+Mod_UseMeshCollision
+
+collide with the surfaces instead of the solid parts of the tree
+=================
+*/
+static void Mod_UseMeshCollision( model_t *world, qboolean mesh )
+{
+	static const int	sizes[MAX_MAP_HULLS] = { 2, 0, 3, 1 };	// as in Mod_SetupHull, in the order of host.player_mins
+	const double	started = Sys_DoubleTime();
+	int		i, j, triangles = 0;
+
+	for( i = 0; i < world->numsubmodels; i++ )
+	{
+		model_t	*mod = i ? Mod_FindName( va( "*%i", i ), false ) : world;
+		mesh_t	*tris = Mesh_Build( world->mempool, mod );
+
+		// a map with a tree keeps it for points: it knows the water
+		for( j = i || mesh ? 0 : 1; j < MAX_MAP_HULLS; j++ )
+		{
+			if( j )
+			{
+				VectorCopy( host.player_mins[sizes[j]], mod->hulls[j].clip_mins );
+				VectorCopy( host.player_maxs[sizes[j]], mod->hulls[j].clip_maxs );
+			}
+			Mesh_SetHull( &mod->hulls[j], tris );
+		}
+		if( mesh ) SetBits( mod->flags, MODEL_MESH );
+		triangles += Mesh_NumTriangles( tris );
+	}
+	Con_Reportf( "Collision: %i triangles in %i models, %.3f sec\n", triangles, world->numsubmodels, Sys_DoubleTime() - started );
+}
+
+// the first surface on a line. For the renderer, which can't use the tree of a map from a .glb
+msurface_t *Mod_LineSurface( model_t *mod, const vec3_t p1, const vec3_t p2, float *fraction )
+{
+	const mesh_t	*mesh = Mesh_ForHull( &mod->hulls[0] );
+	const int		surface = mesh ? Mesh_LineSurface( mesh, p1, p2, fraction ) : -1;
+
+	return surface >= 0 ? &mod->surfaces[mod->firstmodelsurface + surface] : NULL;
+}
+
+/*
+=================
 Mod_LoadBrushModel
 =================
 */
@@ -3005,6 +3081,8 @@ void Mod_LoadBrushModel( model_t *mod, const void *buffer, qboolean *loaded )
 		return; // there were errors
 
 	if( world.loading ) worldmodel = mod;
+	if( world.loading && ( srcmodel.picturesize || Sys_CheckParm( "-meshcollision" )))
+		Mod_UseMeshCollision( mod, srcmodel.picturesize > 0 );
 
 	if( loaded ) *loaded = true;	// all done
 }

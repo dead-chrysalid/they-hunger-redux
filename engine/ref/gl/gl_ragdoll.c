@@ -368,6 +368,7 @@ static void R_RagdollMesh(int key, model_t *model, const matrix3x4 transform, in
         vec3_t a, b, c;
         int edge, index;
         if (s->numedges < 3 || (s->flags & (SURF_DRAWSKY | SURF_DRAWTURB))) continue;
+        if (s->texinfo && (s->texinfo->flags & (TEX_CLIP | TEX_NOTSOLID))) continue;
         edge = model->surfedges[s->firstedge];
         index = model->edges[abs(edge)].v[edge < 0 ? 1 : 0];
         VectorCopy(model->vertexes[index].position, a);

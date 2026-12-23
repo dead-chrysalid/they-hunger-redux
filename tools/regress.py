@@ -180,10 +180,13 @@ def finished(report):
     return report.exists() and report.read_text(encoding='utf-8', errors='replace').rstrip().endswith('done')
 
 
-def world(runtime, programs, maps):
+def world(runtime, programs, maps, ask=None):
+    """ask: recorded collision queries to answer instead of choosing new ones, {map: lines}"""
     out = SANDBOX / 'world'
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
+    for m, lines in (ask or {}).items():
+        (out / f'{m}.ask').write_text('\n'.join(lines) + '\n')
     sizes = {m: 2_000_000 + (runtime / f'HungerRedux/maps/{m}.bsp').stat().st_size for m in maps}
 
     def work(i, part):

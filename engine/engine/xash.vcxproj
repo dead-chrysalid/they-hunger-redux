@@ -274,6 +274,9 @@
     <ClCompile Include="common\mod_sprite.c" />
     <ClCompile Include="common\mod_studio.c" />
     <ClCompile Include="common\mod_skel.c" />
+    <ClCompile Include="common\mesh_trace.c" />
+    <ClCompile Include="common\mesh_map.c" />
+    <ClCompile Include="common\gltf.c" />
     <ClCompile Include="..\common\skel_pose.c" />
     <ClCompile Include="common\net_buffer.c" />
     <ClCompile Include="common\net_chan.c" />

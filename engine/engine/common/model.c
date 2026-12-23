@@ -14,6 +14,7 @@ GNU General Public License for more details.
 */
 #include "common.h"
 #include "mod_local.h"
+#include "mesh_map.h"
 #include "sprite.h"
 #include "xash3d_mathlib.h"
 #include "alias.h"
@@ -299,7 +300,7 @@ model_t *Mod_LoadModel( model_t *mod, qboolean crash )
 	COM_FixSlashes( tempname );
 
 	started = Sys_DoubleTime();
-	buf = FS_LoadFile( tempname, &length, false );
+	buf = Map_LoadFile( tempname, &length, false );
 	readFinished = Sys_DoubleTime();
 
 	if( !buf )

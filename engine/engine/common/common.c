@@ -23,6 +23,7 @@ GNU General Public License for more details.
 #include "client.h"
 #include "library.h"
 #include "sequence.h"
+#include "mesh_map.h"
 
 static const char *file_exts[] =
 {
@@ -727,7 +728,7 @@ byte* GAME_EXPORT COM_LoadFileForMe( const char *filename, int *pLength )
 	Q_strncpy( name, filename, sizeof( name ));
 	COM_FixSlashes( name );
 
-	pfile = FS_LoadFile( name, &iLength, false );
+	pfile = Map_LoadFile( name, &iLength, false );
 	if( pLength ) *pLength = (int)iLength;
 
 	if( pfile )
@@ -944,8 +945,8 @@ int GAME_EXPORT COM_CompareFileTime( const char *filename1, const char *filename
 
 	if( filename1 && filename2 )
 	{
-		int ft1 = FS_FileTime( filename1, false );
-		int ft2 = FS_FileTime( filename2, false );
+		int ft1 = Map_FileTime( filename1, false );
+		int ft2 = Map_FileTime( filename2, false );
 
 		// one of files is missing
 		if( ft1 == -1 || ft2 == -1 )
