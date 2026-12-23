@@ -158,6 +158,7 @@ public:
     void ProvideMapGeometry( const char*                pMapName,
                              const char*                pLookLikeMap,
                              const char*                pPlants,
+                             uint32_t                   bakeKey,
                              const RgMeshInfo*          pMesh,
                              const RgMeshPrimitiveInfo* pPrimitives,
                              uint32_t                   primitiveCount );

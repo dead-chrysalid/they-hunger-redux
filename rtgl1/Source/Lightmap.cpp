@@ -521,7 +521,8 @@ void RTGL1::Lightmap::UpdateDescriptors()
 bool RTGL1::Lightmap::PrepareForFrame( const std::shared_ptr< LightmapLayout >& layout,
                                        uint64_t                                 layoutGeneration,
                                        bool                                     bake,
-                                       uint32_t                                 bakeTargetSamples )
+                                       uint32_t                                 bakeTargetSamples,
+                                       bool                                     used )
 {
     if( generation != layoutGeneration )
     {
@@ -532,7 +533,9 @@ bool RTGL1::Lightmap::PrepareForFrame( const std::shared_ptr< LightmapLayout >& 
         DestroyResources();
 
         available = false;
-        baking    = false;
+        baking     = false;
+        autoBakeIn = 0;
+        autoBaking = false;
         // a bake request that is still on applies to the new scene too
         bakeWasRequested = false;
         if( layout && layout->width > 0 && layout->height > 0 )
@@ -542,6 +545,7 @@ bool RTGL1::Lightmap::PrepareForFrame( const std::shared_ptr< LightmapLayout >& 
             filePath   = layout->filePath;
             texelSize  = layout->texelsPerUnit > 0.0f ? 1.0f / layout->texelsPerUnit : 1.0f;
             available  = TryLoad( *layout );
+            autoBakeIn = layout->bakeIfMissing && !available ? 60 : 0;
         }
         else
         {
@@ -552,6 +556,12 @@ bool RTGL1::Lightmap::PrepareForFrame( const std::shared_ptr< LightmapLayout >& 
     }
 
     const bool hasLayout = layoutHash != 0;
+
+    if( autoBakeIn > 0 && used && --autoBakeIn == 0 )
+    {
+        autoBaking = true;
+    }
+    bake = bake || autoBaking;
 
     // rising edge restarts the bake
     if( bake && !bakeWasRequested && hasLayout )
@@ -670,8 +680,9 @@ void RTGL1::Lightmap::OnFrameEnd()
 
     if( bakeSamples >= bakeTarget )
     {
-        baking    = false;
-        available = true;
+        baking     = false;
+        autoBaking = false;
+        available  = true;
         Save();
     }
 }
@@ -827,6 +838,12 @@ void RTGL1::Lightmap::Save() const
         .samples    = bakeSamples,
         .probeCount = probeCount,
     };
+
+    {
+        // a map from Blender may have no folder yet
+        std::error_code ec;
+        std::filesystem::create_directories( filePath.parent_path(), ec );
+    }
 
     auto tmp = filePath;
     tmp += ".tmp";

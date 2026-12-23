@@ -168,7 +168,8 @@ public:
                             const TextureManager&     textureManager,
                             const TextureMetaManager& textureMeta,
                             float                     oneGameUnitInMeters,
-                            const HiddenTriangle&     hidden );
+                            const HiddenTriangle&     hidden,
+                            const std::filesystem::path& lightmapFile );
     // lights of the glowing textures on the map geometry; upload them every frame
     const std::vector< RgSpotLightUploadInfo >& GetMapGeometryLights() const { return mapGeometryLights; }
 

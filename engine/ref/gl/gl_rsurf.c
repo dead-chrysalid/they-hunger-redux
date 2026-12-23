@@ -3470,6 +3470,24 @@ static void RT_PlantsOfMap( char *entities, char *out, size_t size )
 	}
 }
 
+// a number that changes with the lights of the map: baked light is only good for the lights it was made with
+static uint32_t RT_BakeKey( const char *entities )
+{
+	uint32_t		key = 2166136261u;
+	const char	*start, *end;
+
+	for( start = Q_strchr( entities, '{' ); start; start = Q_strchr( end, '{' ))
+	{
+		const char	*light;
+
+		if(( end = Q_strchr( start, '}' )) == NULL ) break;
+		light = Q_strstr( start, "\"classname\" \"light" );
+		if( !light || light > end ) continue;
+		for( ; start < end; start++ ) key = ( key ^ (byte)*start ) * 16777619u;
+	}
+	return key;
+}
+
 static qboolean RT_IsMovingSurface( const msurface_t *surf )
 {
 	const texture_t	*t = surf->texinfo->texture;
@@ -3603,7 +3621,7 @@ void RT_ProvideMapGeometry( void )
 		RgResult	r;
 
 		RT_PlantsOfMap( world->entities, plants, sizeof( plants ));
-		r = rgProvideMapGeometry( rg_instance, RT_MapName( name, sizeof( name )), like, plants, &mesh, parts, numparts );
+		r = rgProvideMapGeometry( rg_instance, RT_MapName( name, sizeof( name )), like, plants, RT_BakeKey( world->entities ), &mesh, parts, numparts );
 		RG_CHECK( r );
 	}
 

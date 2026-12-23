@@ -128,7 +128,7 @@ GNU General Public License for more details.
 #define MAX_USER_MESSAGES		197		// another 58 messages reserved for engine routines
 #define MAX_DLIGHTS			32		// dynamic lights (rendered per one frame)
 #define MAX_ELIGHTS			64		// entity only point lights
-#define MAX_LIGHTSTYLES		64		// original quake limit
+#define MAX_LIGHTSTYLES		256		// sent as a byte. Joined maps need one for each group of lamps that is switched
 #define MAX_RENDER_DECALS		4096		// max rendering decals per a level
 
 // sound proto

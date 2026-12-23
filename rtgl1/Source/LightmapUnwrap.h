@@ -60,6 +60,8 @@ struct LightmapLayout
     std::vector< LightmapTexel > texels;
     // where the baked result is stored
     std::filesystem::path filePath;
+    // bake by itself if there is no result for this hash yet
+    bool bakeIfMissing = false;
 
     // Light probes over the scene's bounds, for surfaces without lightmap UVs (models):
     // probeDims[0] * probeDims[1] * probeDims[2] probes, x-major, at

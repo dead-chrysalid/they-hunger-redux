@@ -108,9 +108,17 @@ def sandbox(name, runtime, programs):
     for d in LINKED:
         if (live / d).exists():
             link(live / d, game / d)
-    for d in ('data', 'mat', 'scenes', 'textures'):
+    for d in ('data', 'mat', 'textures'):
         if (runtime / 'rt' / d).exists():
             link(runtime / 'rt' / d, box / 'rt' / d)
+    # a map from Blender saves its baked light, F10 its lights: not into the real scenes
+    scenes = box / 'rt/scenes'
+    if is_link(scenes):
+        os.rmdir(scenes)
+    scenes.mkdir(exist_ok=True)
+    for d in (runtime / 'rt/scenes').iterdir():
+        if d.is_dir() and not (live / 'maps' / d.name / 'world.glb').exists():
+            link(d, scenes / d.name)
     for f in (runtime / 'rt').glob('*.ktx2'):
         refresh(f, box / 'rt' / f.name)
     for pattern in FILES:
@@ -574,10 +582,11 @@ def room(runtime, programs, maps):
     """A map made in Blender: everything to walk on, and once more far away from the middle of the world."""
     def one(name):
         box, (file, shift) = sandbox(name, runtime, programs), ROOMS[name]
-        # opening the editor must not save anything, and if it does, then not into the real scenes
-        scenes = box / 'rt/scenes'
-        os.rmdir(scenes)        # the link
-        scenes.mkdir()
+        # opening the editor must not save anything. The baked light is made anew each time
+        scenes = box / 'rt/scenes' / name
+        assert not is_link(scenes)
+        if scenes.exists():
+            shutil.rmtree(scenes)
         folder = box / 'HungerRedux/maps' / name
         folder.mkdir(parents=True, exist_ok=True)
         refresh(Path(__file__).with_name(file + '.glb'), folder / 'world.glb')
@@ -599,8 +608,7 @@ def room(runtime, programs, maps):
                 lines += [*before, f'test_place {-200 + shift} {-60 + shift} 37 0', '@wait 300',
                           f'test_place {-200 + shift} {-60 + shift} 37 0', '@wait 10', f'rt_bench_capture "{pictures[when].as_posix()}"', '@wait 5']
         text, end = play_lines(box, lines, 60)
-        saved = [f.name for f in scenes.rglob('*') if f.is_file()]
-        shutil.rmtree(scenes)
+        saved = [f.name for f in scenes.rglob('*') if f.is_file() and f.suffix != '.lightmap']
         if end != 'ok':
             return {}, [f'{name}: {end}']
         if name.endswith('effects'):

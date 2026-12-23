@@ -1500,12 +1500,14 @@ RGAPI RgResult RGCONV rgUtilGetWeather( RgInstance instance, RgWeatherState* pSt
 // RgStartFrameInfo::pMapName starts. From then on rgUtilIsStaticMeshLoaded is true for the mesh, and what is
 // uploaded for it every frame is ignored. Call it at each map start: the same geometry again costs nothing.
 // pLookLikeMap, or null: this other map's weather and settings are used where the map has none of its own.
+// bakeKey: any number that changes with the lights of the map. The indirect light is baked again when it or the geometry did.
 // pPlants, or null: trees and forest edges of other maps (rt/scenes/<map>/) that grow in this one, unless it has its own:
 // a line "<map> <x> <y> <z> <yaw>" for each, and "<map>*<n> *<m>" if what was brush model n of that map is m here.
 RGAPI RgResult RGCONV rgProvideMapGeometry( RgInstance                 instance,
                                             const char*                pMapName,
                                             const char*                pLookLikeMap,
                                             const char*                pPlants,
+                                            uint32_t                   bakeKey,
                                             const RgMeshInfo*          pMesh,
                                             const RgMeshPrimitiveInfo* pPrimitives,
                                             uint32_t                   primitiveCount );

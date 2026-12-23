@@ -1586,6 +1586,7 @@ std::string_view RTGL1::VulkanDevice::SceneMetaName() const
 void RTGL1::VulkanDevice::ProvideMapGeometry( const char*                pMapName,
                                               const char*                pLookLikeMap,
                                               const char*                pPlants,
+                                              uint32_t                   bakeKey,
                                               const RgMeshInfo*          pMesh,
                                               const RgMeshPrimitiveInfo* pPrimitives,
                                               uint32_t                   primitiveCount )
@@ -1600,6 +1601,8 @@ void RTGL1::VulkanDevice::ProvideMapGeometry( const char*                pMapNam
         .mapName        = pMapName,
         .lookLikeMap    = Utils::SafeCstr( pLookLikeMap ),
         .plants         = Utils::SafeCstr( pPlants ),
+        .bakeKey        = bakeKey,
+        .contentHash    = 0,
         .meshName       = pMesh->pMeshName,
         .uniqueObjectID = pMesh->uniqueObjectID,
         .transform      = pMesh->transform,
@@ -1617,6 +1620,24 @@ void RTGL1::VulkanDevice::ProvideMapGeometry( const char*                pMapNam
             .indices     = { p.pIndices, p.pIndices + p.indexCount },
             .textures    = {},
         } );
+    }
+    {
+        uint64_t   hash = 14695981039346656037ull;
+        const auto add  = [ &hash ]( const void* data, size_t size ) {
+            hash = ( hash ^ std::hash< std::string_view >{}( { static_cast< const char* >( data ), size } ) ) *
+                   1099511628211ull;
+        };
+        add( &geometry->transform, sizeof( geometry->transform ) );
+        for( const MapGeometry::Primitive& p : geometry->primitives )
+        {
+            add( p.name.data(), p.name.size() );
+            add( p.textureName.data(), p.textureName.size() );
+            const uint32_t numbers[] = { p.index, p.flags, p.color, std::bit_cast< uint32_t >( p.emissive ) };
+            add( numbers, sizeof( numbers ) );
+            add( p.vertices.data(), p.vertices.size() * sizeof( p.vertices[ 0 ] ) );
+            add( p.indices.data(), p.indices.size() * sizeof( p.indices[ 0 ] ) );
+        }
+        geometry->contentHash = hash;
     }
     sceneImportExport->SetMapGeometry( std::move( geometry ) );
 }
@@ -1842,7 +1863,9 @@ void RTGL1::VulkanDevice::DrawFrame( const RgDrawFrameInfo* pOriginalInfo )
             lightmapBakeThisFrame = lightmap->PrepareForFrame( scene->GetLightmapLayout(),
                                                                scene->GetLightmapGeneration(),
                                                                !!illum.lightmapBake,
-                                                               illum.lightmapBakeSamples );
+                                                               illum.lightmapBakeSamples,
+                                                               illum.hybridEnable && illum.hybridIndirectSource ==
+                                                                   HYBRID_INDIRECT_BAKED );
             shadowBakeJobCount = staticShadowMap->PrepareForFrame(
                 cmd,
                 currentFrameState.GetFrameIndex(),

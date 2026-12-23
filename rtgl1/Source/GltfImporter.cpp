@@ -1634,7 +1634,8 @@ void RTGL1::GltfImporter::UploadToScene( VkCommandBuffer           cmd,
             frameIndex, *mapGeometry, textureManager, textureMeta, oneGameUnitInMeters,
             [ & ]( const std::string& textureName, const RgFloat3D& centre ) {
                 return !hiddenWallFaces.empty() && isWallTexture( textureName ) && onWallFace( centre );
-            } );
+            },
+            std::filesystem::path( gltfPath ).replace_extension( ".lightmap" ) );
     }
 
     // procedural vegetation (rt/data/vegetation.json): grass on ground textures, ...
@@ -2205,7 +2206,7 @@ void RTGL1::GltfImporter::UploadToScene( VkCommandBuffer           cmd,
             }
             const RgLightExtraInfo extra = {
                 .exists = true,
-                .lightstyle = std::clamp( light.lightstyle, 0, 63 ),
+                .lightstyle = std::clamp( light.lightstyle, 0, 255 ),
                 .isVolumetric = light.isVolumetric,
                 .ambient = light.ambient,
             };

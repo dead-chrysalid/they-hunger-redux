@@ -59,7 +59,8 @@ public:
     bool PrepareForFrame( const std::shared_ptr< LightmapLayout >& layout,
                           uint64_t                                 layoutGeneration,
                           bool                                     bake,
-                          uint32_t                                 bakeTargetSamples );
+                          uint32_t                                 bakeTargetSamples,
+                          bool                                     used );
 
     void FillUniform( ShGlobalUniform& gu ) const;
 
@@ -160,6 +161,9 @@ private:
     uint32_t bakeSamples      = 0;
     uint32_t bakeTarget       = 0;
     bool     saveAfterFrame   = false;
+    // frames until a missing lightmap is baked: lights, sky and moving parts have to be there first
+    uint32_t autoBakeIn = 0;
+    bool     autoBaking = false;
 };
 
 }

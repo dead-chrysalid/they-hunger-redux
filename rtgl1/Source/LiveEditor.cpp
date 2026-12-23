@@ -3989,7 +3989,7 @@ void RTGL1::LiveEditor::DrawLightProperties( const RgDrawFrameInfo& drawInfo, Sc
 
     auto& extra = LightExtra( editable.value );
     extra.exists = true;
-    const bool lightstyleChanged = ImGui::SliderInt( "Lightstyle", &extra.lightstyle, 0, 63 );
+    const bool lightstyleChanged = ImGui::SliderInt( "Lightstyle", &extra.lightstyle, 0, 255 );
     if( ImGui::IsItemActivated() ) BeginLightAction();
     if( lightstyleChanged )
     {
@@ -5420,7 +5420,7 @@ RTGL1::EditorGltfLight RTGL1::LiveEditor::ToEditorGltfLight(
         .direction = { direction.data[ 0 ], direction.data[ 1 ], direction.data[ 2 ] },
         .color = { color[ 0 ], color[ 1 ], color[ 2 ] },
         .intensity = LightIntensity( editable.value ),
-        .lightstyle = std::clamp( extra.lightstyle, 0, 63 ),
+        .lightstyle = std::clamp( extra.lightstyle, 0, 255 ),
         .isVolumetric = extra.isVolumetric != 0,
         .ambient = extra.ambient,
     };
@@ -5521,7 +5521,7 @@ std::string RTGL1::LiveEditor::SerializeLights( const std::vector< EditableLight
         json += "            \"outerConeAngle\": " + JsonFloat( outer ) + ",\n";
         json += "            \"rt_source_radius\": " + JsonFloat( sourceRadius ) + ",\n";
         json += "            \"rt_angular_diameter_degrees\": " + JsonFloat( angular ) + ",\n";
-        json += "            \"lightstyle\": " + std::to_string( std::clamp( extra.lightstyle, 0, 63 ) ) + ",\n";
+        json += "            \"lightstyle\": " + std::to_string( std::clamp( extra.lightstyle, 0, 255 ) ) + ",\n";
         json += std::string( "            \"isVolumetric\": " ) + ( extra.isVolumetric ? "true" : "false" ) + ",\n";
         json += "            \"ambient\": " + std::to_string( extra.ambient ) + "\n";
         json += "        }";
@@ -5584,7 +5584,7 @@ std::string RTGL1::LiveEditor::SerializePunctualLights(
         json += "                \"rt_angular_diameter_degrees\": " +
                 JsonFloat( angularDiameter ) + ",\n";
         json += "                \"lightstyle\": " +
-                std::to_string( std::clamp( extra.lightstyle, 0, 63 ) ) + ",\n";
+                std::to_string( std::clamp( extra.lightstyle, 0, 255 ) ) + ",\n";
         json += std::string( "                \"isVolumetric\": " ) +
                 ( extra.isVolumetric ? "true" : "false" ) + ",\n";
         json += "                \"ambient\": " + std::to_string( extra.ambient ) + "\n";

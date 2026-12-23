@@ -477,7 +477,8 @@ void RTGL1::Scene::UploadMapGeometry( uint32_t                  frameIndex,
                                       const TextureManager&     textureManager,
                                       const TextureMetaManager& textureMeta,
                                       float                     oneGameUnitInMeters,
-                                      const HiddenTriangle&     hidden )
+                                      const HiddenTriangle&     hidden,
+                                      const std::filesystem::path& lightmapFile )
 {
     const RgMeshInfo mesh = {
         .uniqueObjectID = geometry.uniqueObjectID,
@@ -488,6 +489,34 @@ void RTGL1::Scene::UploadMapGeometry( uint32_t                  frameIndex,
     size_t                                       triangles = 0;
     std::vector< RgSpotLightUploadInfo >         lights;
     std::vector< PositionNormal > temp;
+
+    if( !geometry.lightmap )
+    {
+        // with all triangles, also the ones that vegetation hides: so that editing it keeps the baked light valid
+        std::vector< LightmapPrimitive > parts;
+        for( const MapGeometry::Primitive& src : geometry.primitives )
+        {
+            parts.push_back( { .vertices = src.vertices, .indices = src.indices, .transform = geometry.transform } );
+        }
+        auto layout = std::make_shared< LightmapLayout >();
+        if( UnwrapLightmap( parts, 2048, geometry.mapName, *layout ) )
+        {
+            for( size_t i = 0; i < parts.size(); i++ )
+            {
+                geometry.primitives[ i ].vertices   = std::move( parts[ i ].vertices );
+                geometry.primitives[ i ].indices    = std::move( parts[ i ].indices );
+                geometry.primitives[ i ].lightmapUV = std::move( parts[ i ].lightmapUV );
+            }
+            layout->hash          = ( layout->hash ^ geometry.bakeKey ) * 1099511628211ull;
+            layout->filePath      = lightmapFile;
+            layout->bakeIfMissing = true;
+        }
+        geometry.lightmap = std::move( layout );
+    }
+    if( geometry.lightmap->width > 0 )
+    {
+        SetLightmapLayout( geometry.lightmap );
+    }
 
     for( MapGeometry::Primitive& src : geometry.primitives )
     {
@@ -517,6 +546,16 @@ void RTGL1::Scene::UploadMapGeometry( uint32_t                  frameIndex,
             continue;
         }
         RgEditorInfo        editor   = {};
+        if( src.lightmapUV.size() == vertices.size() )
+        {
+            editor.layer1Exists = true;
+            editor.layer1       = {
+                      .pTexCoord    = src.lightmapUV.data(),
+                      .pTextureName = nullptr,
+                      .blend        = RG_TEXTURE_LAYER_BLEND_TYPE_SHADE,
+                      .color        = rgUtilPackColorByte4D( 255, 255, 255, 255 ),
+            };
+        }
         RgMeshPrimitiveInfo prim     = {
                 .pPrimitiveNameInMesh = src.name.c_str(),
                 .primitiveIndexInMesh = src.index,
@@ -777,17 +816,9 @@ void RTGL1::SceneImportExport::SetMapGeometry( std::unique_ptr< MapGeometry > ge
 {
     // the same map again, for example from a saved game: nothing to rebuild
     const auto same = []( const MapGeometry& a, const MapGeometry& b ) {
-        const auto bytes = []< typename T >( const std::vector< T >& x, const std::vector< T >& y ) {
-            return x.size() == y.size() &&
-                   ( x.empty() || std::memcmp( x.data(), y.data(), x.size() * sizeof( T ) ) == 0 );
-        };
-        return a.mapName == b.mapName && a.lookLikeMap == b.lookLikeMap && a.plants == b.plants && a.meshName == b.meshName && a.uniqueObjectID == b.uniqueObjectID &&
-               std::memcmp( &a.transform, &b.transform, sizeof( a.transform ) ) == 0 &&
-               std::ranges::equal( a.primitives, b.primitives, [ & ]( const auto& x, const auto& y ) {
-                   return x.name == y.name && x.textureName == y.textureName && x.index == y.index &&
-                          x.flags == y.flags && x.color == y.color && x.emissive == y.emissive &&
-                          bytes( x.vertices, y.vertices ) && bytes( x.indices, y.indices );
-               } );
+        return a.mapName == b.mapName && a.lookLikeMap == b.lookLikeMap && a.plants == b.plants &&
+               a.meshName == b.meshName && a.uniqueObjectID == b.uniqueObjectID && a.bakeKey == b.bakeKey &&
+               a.contentHash == b.contentHash && a.primitives.size() == b.primitives.size();
     };
     if( mapGeometry && geometry && same( *mapGeometry, *geometry ) )
     {
