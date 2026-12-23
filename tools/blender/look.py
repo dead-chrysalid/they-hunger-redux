@@ -27,7 +27,10 @@ def main():
     # lines and markers are not rendered: give the ways a thickness
     for ob in list(scene.objects):
         if 'skip' in ob and ob.type == 'MESH':
-            a, b = (m.object.matrix_world.translation for m in ob.modifiers if m.type == 'HOOK')
+            ends = [m.object.matrix_world.translation for m in ob.modifiers if m.type == 'HOOK' and m.object]
+            if len(ends) != 2:              # a marker was deleted: this way is done
+                continue
+            a, b = ends
             curve = bpy.data.curves.new('tube', 'CURVE')
             curve.dimensions, curve.bevel_depth = '3D', 24 * UNIT
             spline = curve.splines.new('POLY')
