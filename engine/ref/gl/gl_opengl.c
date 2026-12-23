@@ -2867,6 +2867,10 @@ static void TryBeginBatch( RgUtilImScratchTopology glbegin_topology )
                                 : 0.0f,
             .pEditorInfo  = NULL,
         };
+        // white smoke, see RsWorld.frag
+        if( prim.emissive == 0.0f && prim.pTextureName &&
+            ( Q_strstr( prim.pTextureName, "fx/smoke" ) || Q_strstr( prim.pTextureName, "fx/trail_smoke" )))
+            prim.emissive = -1.0f;
 
         TryBeginBatch_Finalize( curtype, &mesh, &prim );
     }

@@ -1918,6 +1918,13 @@ void RTGL1::GltfImporter::UploadToScene( VkCommandBuffer           cmd,
                 }
             }
         }
+        if( worldTris.empty() )
+        {
+            // only lights in here, the game has the map: nothing to compare with
+            e.exists  = true;
+            e.ambient = -1;
+            return e;
+        }
         const float lim2 = fillLightDistance * fillLightDistance;
         const float P[ 3 ] = { pos.data[ 0 ], pos.data[ 1 ], pos.data[ 2 ] };
         for( const auto& t : worldTris )

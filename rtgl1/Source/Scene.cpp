@@ -72,6 +72,7 @@ void RTGL1::Scene::PrepareForFrame( VkCommandBuffer cmd,
 
     makingDynamic = asManager->BeginDynamicGeometry( cmd, frameIndex );
     dynamicUniqueIDs.clear();
+    mapLights.clear();
     dynamicPickPrimitives.clear();
     editorDynamicCaptureThisFrame = editorDynamicCaptureRequested;
     editorDynamicCaptureRequested = false;
@@ -218,6 +219,8 @@ RTGL1::UploadResult RTGL1::Scene::UploadLight( uint32_t               frameIndex
     {
         if( isExportable )
         {
+            std::visit( [ this ]( auto&& specific ) { mapLights.push_back( *specific ); }, light );
+
             if( StaticLightExists( light ) )
             {
                 return UploadResult::ExportableStatic;

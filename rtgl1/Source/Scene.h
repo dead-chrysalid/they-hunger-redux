@@ -166,6 +166,8 @@ public:
         const RgDrawFrameIlluminationParams& params ) const;
 
     const std::vector< GenericLight >& GetStaticLights() const { return staticLights; }
+    // what the game uploaded in this frame for the map itself: the lights of a map without a scene file
+    const std::vector< GenericLight >& GetMapLights() const { return mapLights; }
     void SetEditorLights( std::optional< std::vector< GenericLight > > lights );
     const std::vector< PickPrimitive >& GetStaticPickPrimitives() const { return staticPickPrimitives; }
     const std::vector< PickPrimitive >& GetDynamicPickPrimitives() const { return dynamicPickPrimitives; }
@@ -214,6 +216,7 @@ private:
     rgl::unordered_set< uint64_t >    staticUniqueIDs;
     rgl::unordered_set< std::string > staticMeshNames;
     std::vector< GenericLight >       staticLights;
+    std::vector< GenericLight >       mapLights;
     std::optional< std::vector< GenericLight > > editorLights;
     std::vector< PickPrimitive > staticPickPrimitives;
     std::vector< PickPrimitive > dynamicPickPrimitives;

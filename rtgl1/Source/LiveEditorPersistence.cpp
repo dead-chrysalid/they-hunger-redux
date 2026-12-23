@@ -370,8 +370,11 @@ bool SetObjectProperty( std::string&                     text,
 } // namespace
 
 RTGL1::LiveEditorDocument::LiveEditorDocument( std::filesystem::path _path,
-                                               std::filesystem::path _backupRoot )
-    : path( std::move( _path ) ), backupRoot( std::move( _backupRoot ) )
+                                               std::filesystem::path _backupRoot,
+                                               std::string           _newText )
+    : path( std::move( _path ) )
+    , backupRoot( std::move( _backupRoot ) )
+    , newText( std::move( _newText ) )
 {
 }
 
@@ -398,7 +401,7 @@ bool RTGL1::LiveEditorDocument::Load( std::string& error )
         std::error_code existsError;
         if( !std::filesystem::exists( path, existsError ) && !existsError )
         {
-            text = "{\n    \"version\": 0,\n    \"array\": []\n}\n";
+            text = newText;
             hasDiskWriteTime = false;
             diskExisted = false;
             diskSize = 0;

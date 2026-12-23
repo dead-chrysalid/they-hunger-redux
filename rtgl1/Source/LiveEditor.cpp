@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "LiveEditor.h"
+#include "Const.h"
 
 #include "DrawFrameInfo.h"
 #include "GltfImporter.h"
@@ -1040,7 +1041,11 @@ void RTGL1::LiveEditor::OnMap( std::string_view mapName,
     sceneTexturesDocument =
         std::make_unique< LiveEditorDocument >( textureMeta.GetScenePath(), backupFolder );
     gltfDocument = std::make_unique< LiveEditorDocument >(
-        sceneImportExport.MakeGltfPath( currentMap ), backupFolder );
+        sceneImportExport.MakeGltfPath( currentMap ),
+        backupFolder,
+        "{\n    \"asset\": { \"version\": \"2.0\", \"generator\": \"RT editor\" },\n"
+        "    \"scene\": 0,\n    \"scenes\": [ { \"nodes\": [ 0 ] } ],\n"
+        "    \"nodes\": [ { \"name\": \"" RTGL1_MAIN_ROOT_NODE "\" } ]\n}\n" );
 
     std::string error;
     for( auto* document : { scenesDocument.get(),
@@ -1295,7 +1300,17 @@ void RTGL1::LiveEditor::SeedLights( const Scene& scene )
     }
     lights.clear();
     size_t index = 1;
-    for( const GenericLight& value : scene.GetStaticLights() )
+    // a map from Blender has no scene file before the first change here: start with its own lights. An empty list
+    // that was saved is meant to be empty
+    bool saved = false;
+    if( gltfDocument )
+    {
+        const auto stored = json_parser::ReadEditorGltf( gltfDocument->Path() );
+        saved             = stored && stored->rt_suppress_original_lights;
+    }
+    const auto& source =
+        scene.GetStaticLights().empty() && !saved ? scene.GetMapLights() : scene.GetStaticLights();
+    for( const GenericLight& value : source )
     {
         if( std::holds_alternative< RgPolygonalLightUploadInfo >( value ) )
         {
@@ -1336,6 +1351,7 @@ void RTGL1::LiveEditor::SeedLights( const Scene& scene )
     }
     lightsSeeded = true;
     normalizeVolumetricOnNextFrame = true;
+    debug::Info( "Editor: starts with {} lights", lights.size() );
 }
 
 void RTGL1::LiveEditor::ApplyLights( Scene& scene ) const
@@ -3231,6 +3247,8 @@ void RTGL1::LiveEditor::NormalizeVolumetricAfterLoad( Scene& scene )
     if( !NormalizeVolumetric() ) return;
 
     ApplyLights( scene );
+    // looking is not a change: a file would take the lights over from the map
+    if( gltfDocument && !gltfDocument->IsOnDisk() ) return;
     if( gltfDocument ) gltfDocument->BeginAction();
     if( SaveLights() ) needsGltfMirror = false;
     ShowVolumetricChange( previous );

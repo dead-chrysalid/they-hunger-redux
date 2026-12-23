@@ -525,6 +525,7 @@ EFFECT_STEPS = [
     *act('wall', (-100, -100, 37, 180), *FIRE),
     *act('shot_pool', (-160, 192, 37, '180 35'), *FIRE),
     *act('zombie', (300, 60, 37, '0 5'), '+attack', '@wait 100', '-attack', '@wait 60'),
+    'echo MARK_editor', '@wait 10', 'rt_editor_toggle', '@wait 60', 'rt_editor_toggle', '@wait 10',
     'echo MARK_end',
 ]
 EFFECTS_WANTED = {      # what the console should show after each action
@@ -533,6 +534,7 @@ EFFECTS_WANTED = {      # what the console should show after each action
     'pool': [r'FX splash 19680 20192 -\d+', r'SOUND water/body'],
     'wall': [r'FX tracer 194\d\d ', r'SOUND weapons/ump45'],
     'shot_pool': [r'FX splash 197\d\d 2019\d -\d+', r'SOUND water/bullet'],
+    'editor': [r'Editor: starts with 3 lights'],
     'zombie': [r'FX tracer', r'FX blood 20\d\d\d ', r'SOUND weapons/bullet_hit'],
 }
 
@@ -566,6 +568,10 @@ def room(runtime, programs, maps):
     """A map made in Blender: everything to walk on, and once more far away from the middle of the world."""
     def one(name):
         box, (file, shift) = sandbox(name, runtime, programs), ROOMS[name]
+        # opening the editor must not save anything, and if it does, then not into the real scenes
+        scenes = box / 'rt/scenes'
+        os.rmdir(scenes)        # the link
+        scenes.mkdir()
         folder = box / 'HungerRedux/maps' / name
         folder.mkdir(parents=True, exist_ok=True)
         refresh(Path(__file__).with_name(file + '.glb'), folder / 'world.glb')
@@ -577,10 +583,12 @@ def room(runtime, programs, maps):
                 step = f'test_place {x + shift} {y + shift} {z} {yaw}'
             lines.append(step.replace('@waitmap', f'@waitmap {name}'))
         text, end = play_lines(box, [*lines, f'rt_bench_capture "{(box / "room.png").as_posix()}"', '@wait 5'], 60)
+        saved = [f.name for f in scenes.rglob('*') if f.is_file()]
+        shutil.rmtree(scenes)
         if end != 'ok':
             return [f'{name}: {end}']
         if name.endswith('effects'):
-            return effects(name, text)
+            return effects(name, text) + [f'{name}: opening the editor saved {f}' for f in saved]
         p, w, c, z = {}, {}, [], []
         for line in text.splitlines():
             v = line.split()

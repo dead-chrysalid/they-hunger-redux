@@ -58,6 +58,7 @@ void main()
     vec4 textureSample = getTextureSample( rasterizerFragInfo.textureIndex, vertTexCoord );
     vec4 ldrColor = baseColor() * textureSample;
     bool selfLit = rasterizerFragInfo.emissiveMult > 0.0;
+    bool whiteSmoke = rasterizerFragInfo.emissiveMult < 0.0;
 
     outReactivity = 0.9 * ldrColor.a;
     outColor      = ldrColor;
@@ -87,7 +88,10 @@ void main()
         else
 #endif
         {
-            outColor.rgb *= max( vec3( 1 ), tonemapping.avgLuminance );
+            // The average is that of common, grey surfaces. White smoke in the same light is brighter, or it can't be
+            // told from the walls. Dark scenes stay as they are: there the 1 is brighter than anything around.
+            float light = max( 1.0, tonemapping.avgLuminance * ( whiteSmoke ? 2.5 : 1.0 ) );
+            outColor.rgb *= light;
         }
     }
 
@@ -102,7 +106,7 @@ void main()
         {
             ldrEmis = ldrColor.rgb;
         }
-        ldrEmis *= rasterizerFragInfo.emissiveMult;
+        ldrEmis *= max( rasterizerFragInfo.emissiveMult, 0.0 );
 
         // The emission attachment is additively blended, so it must carry the
         // same coverage as the translucent color attachment. Otherwise fully

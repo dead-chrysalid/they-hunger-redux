@@ -46,6 +46,10 @@ Export with the lighting mode **Standard**, which is Blender's default.
 | Point or spot, 40 W | As bright as a common lamp of the campaign (`_light` 70). A big hall needs 400 W and more |
 | Sun, strength 1 | Bright daylight (`_light` 25). The campaign has 14 to 45 |
 
+The F10 editor shows these lights, too. Looking changes nothing, but **the first change there saves all lights of the map**
+to `rt/scenes/<map>/<map>.gltf`. From then on the game uses that file, and lights you move in Blender no longer matter. To
+go back to Blender's lights, delete the file.
+
 A custom property `_light` on the light (`red green blue brightness`) sets the value of the game directly.
 
 ## Materials

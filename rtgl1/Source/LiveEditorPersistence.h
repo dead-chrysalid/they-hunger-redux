@@ -22,7 +22,10 @@ public:
     using Validator = std::function< bool( const std::filesystem::path&, std::string& ) >;
 
     LiveEditorDocument() = default;
-    LiveEditorDocument( std::filesystem::path path, std::filesystem::path backupRoot );
+    // newText: what a file that doesn't exist yet starts with
+    LiveEditorDocument( std::filesystem::path path,
+                        std::filesystem::path backupRoot,
+                        std::string newText = "{\n    \"version\": 0,\n    \"array\": []\n}\n" );
 
     bool Load( std::string& error );
     bool ReloadIfClean( std::string& error, bool* reloaded = nullptr );
@@ -79,6 +82,7 @@ public:
     bool CanUndo() const { return !undo.empty(); }
     bool CanRedo() const { return !redo.empty(); }
     const std::string& LastError() const { return lastError; }
+    bool IsOnDisk() const { return diskExisted; }
 
     static std::string Quote( std::string_view value );
 
@@ -90,6 +94,7 @@ private:
 private:
     std::filesystem::path path;
     std::filesystem::path backupRoot;
+    std::string           newText;
     std::string           text;
     std::string           actionStart;
     std::string           lastError;
