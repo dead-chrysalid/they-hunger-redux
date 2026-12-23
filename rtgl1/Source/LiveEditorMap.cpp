@@ -336,7 +336,7 @@ bool RTGL1::LiveEditor::MapGizmo( const RgDrawFrameInfo& drawInfo, const float* 
     Matrix::MakeProjectionMatrix( projection, io.DisplaySize.x / io.DisplaySize.y, drawInfo.fovYRadians, drawInfo.cameraNear, drawInfo.cameraFar );
     projection[ 1 * 4 + 1 ] = -projection[ 1 * 4 + 1 ];
     ImGuizmo::SetOrthographic( false );
-    ImGuizmo::SetDrawlist( ImGui::GetForegroundDrawList() );
+    ImGuizmo::SetDrawlist( ImGui::GetBackgroundDrawList() );
     ImGuizmo::SetRect( 0, 0, io.DisplaySize.x, io.DisplaySize.y );
     ImGuizmo::Manipulate( drawInfo.view, projection, ImGuizmo::TRANSLATE, ImGuizmo::WORLD, matrix );
     if( !ImGuizmo::IsUsing() )
@@ -363,7 +363,7 @@ void RTGL1::LiveEditor::DrawMapOverlay( const RgDrawFrameInfo& drawInfo )
         return;
     }
     const ImGuiIO& io = ImGui::GetIO();
-    ImDrawList*    draw = ImGui::GetForegroundDrawList();
+    ImDrawList*    draw = ImGui::GetBackgroundDrawList();
     const Screen   screen( drawInfo );
     float          inv[ 16 ];
     Matrix::Inverse( inv, drawInfo.view );

@@ -686,6 +686,79 @@ static void Edit_StoreOutline( const edit_outline_t *in, edit_outline_t *out )
 		VectorSubtract( out->caps[i], Edit_Offset( out->zone ), out->caps[i] );
 }
 
+// Something that is pushed into a wall or stands on the floor ends there, but nobody can look through: a surface is right behind it
+#define COVER_DISTANCE	4.0f
+static qboolean Edit_FillIsCovered( const vec3_t *points, int count )
+{
+	int	fill[SHAPE_MAX_LOOP * 3], i, j, k;
+	const int	triangles = Shape_Fill( points, count, fill );
+
+	for( i = 0; i < triangles; i++ )
+	{
+		const float	*v[3] = { points[fill[i * 3]], points[fill[i * 3 + 1]], points[fill[i * 3 + 2]] };
+		vec3_t		a, b, normal;
+
+		VectorSubtract( v[1], v[0], a );
+		VectorSubtract( v[2], v[0], b );
+		CrossProduct( a, b, normal );
+		if( VectorNormalizeLength( normal ) < 1.0f ) continue;	// too thin to look through
+		for( j = 0; j < 4; j++ )
+		{
+			vec3_t	p, front, back;
+			float	fraction = 1.0f;
+
+			// the middle, and three points nearer to the corners
+			for( k = 0; k < 3; k++ )
+			{
+				p[k] = ( v[0][k] + v[1][k] + v[2][k] ) / 3.0f;
+				if( j ) p[k] += ( v[j - 1][k] - p[k] ) * 0.7f;
+			}
+			VectorMA( p, COVER_DISTANCE, normal, front );
+			VectorMA( p, -COVER_DISTANCE, normal, back );
+			if( !Mod_LineSurface( now.world, front, back, &fraction ) && !Mod_LineSurface( now.world, back, front, &fraction ))
+				return false;
+		}
+	}
+	return triangles > 0;
+}
+
+// the same for an outline that goes around corners: every surface that ends at it runs into another one
+static qboolean Edit_IsCovered( const shape_loops_t *loops, const shape_loop_t *l )
+{
+	const vec3_t	*points = (const vec3_t *)loops->points + l->first;
+	int		i, j;
+
+	if( l->count <= SHAPE_MAX_LOOP && Edit_FillIsCovered( points, l->count )) return true;
+	for( i = 0; i < l->count; i++ )
+	{
+		const float	*a = points[i], *b = points[( i + 1 ) % l->count];
+		const int		face = loops->ids[l->first + i];
+		vec3_t		v[3], middle, edge, out;
+
+		if( face < 0 ) return false;
+		Edit_FacePoints( now.world, face, v );
+		for( j = 0; j < 3; j++ )
+			middle[j] = ( v[0][j] + v[1][j] + v[2][j] ) / 3.0f;
+		VectorSubtract( b, a, edge );
+		if( VectorNormalizeLength( edge ) < 1.0f ) continue;
+		VectorSubtract( a, middle, out );
+		VectorMA( out, -DotProduct( out, edge ), edge, out );
+		if( VectorNormalizeLength( out ) < 0.01f ) continue;
+		for( j = 1; j < 4; j++ )
+		{
+			vec3_t	p, inside, outside;
+			float	fraction = 1.0f;
+
+			VectorLerp( a, j * 0.25f, b, p );
+			VectorMA( p, -COVER_DISTANCE, out, inside );
+			VectorMA( p, COVER_DISTANCE, out, outside );
+			if( !Mod_LineSurface( now.world, inside, outside, &fraction ) && !Mod_LineSurface( now.world, outside, inside, &fraction ))
+				return false;
+		}
+	}
+	return true;
+}
+
 static int Edit_Aim( const vec3_t start, const vec3_t direction, float *fraction )
 {
 	const msurface_t	*surf;
@@ -718,7 +791,8 @@ static void Edit_Hover( const vec3_t start, const vec3_t direction )
 
 		if( !l->closed || l->count > SHAPE_MAX_LOOP ) continue;
 		away = Shape_LineHits( (const vec3_t *)loops->points + l->first, l->count, start, direction );
-		if( away >= 0.0f && away < nearest && away <= fraction * 131072.0f + 1.0f )
+		if( away >= 0.0f && away < nearest && away <= fraction * 131072.0f + 1.0f
+			&& !Edit_IsCovered( loops, l ))
 		{
 			nearest = away;
 			best = l;
@@ -896,7 +970,10 @@ static void Edit_SearchHoles( void )
 	for( i = 0; i < loops->numloops && edit.numholes < EDIT_MAX_HOLES; i++ )
 	{
 		if( loops->loops[i].size < HOLE_SIZE ) break;
-		if( Edit_TakeLoop( loops, &loops->loops[i], &edit.holes[edit.numholes] ) && Edit_IsHole( &edit.holes[edit.numholes] )) edit.numholes++;
+		if( Edit_TakeLoop( loops, &loops->loops[i], &edit.holes[edit.numholes] ) && Edit_IsHole( &edit.holes[edit.numholes] ))
+		{
+			if( !Edit_IsCovered( loops, &loops->loops[i] )) edit.numholes++;
+		}
 		else
 		{
 			const shape_loop_t	*l = &loops->loops[i];

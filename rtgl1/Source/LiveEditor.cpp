@@ -747,8 +747,8 @@ void RTGL1::LiveEditor::SetEnabled( bool value,
         if( editorMode == RG_EDITOR_MODE_MAP )
         {
             mode.ResetToEdit();
-            // who builds walks around between two changes, and goes on where it was
-            activeTab = windows.map && activeTab == WorkspaceTab::Map ? WorkspaceTab::Map : WorkspaceTab::Lights;
+            // whoever builds walks around between two changes, and goes on with it
+            activeTab = windows.map ? WorkspaceTab::Map : WorkspaceTab::Lights;
             requestedTab = WorkspaceTab::None;
             defaultEmitterRadius = live_editor_logic::DefaultEmitterRadius(
                 sceneImportExport.GetWorldScale() );
@@ -2397,7 +2397,11 @@ void RTGL1::LiveEditor::LoadWindowState()
         if( key == "lights" ) windows.lights = v;
         else if( key == "trees" ) windows.trees = v;
         else if( key == "entities" ) windows.entities = v;
-        else if( key == "map" ) windows.map = v;
+        else if( key == "map" )
+        {
+            windows.map = v;
+            if( v ) activeTab = WorkspaceTab::Map;
+        }
         else if( key == "atmosphere" ) windows.atmosphere = v;
         else if( key == "look" ) windows.look = v;
         else if( key == "rendering" ) windows.rendering = v;
