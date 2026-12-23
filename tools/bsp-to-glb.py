@@ -2,6 +2,7 @@
 
     python tools/bsp-to-glb.py they4                    # makes the map they4x
     python tools/bsp-to-glb.py they4 --name churchyard  # makes the map churchyard
+    python tools/bsp-to-glb.py they4 they5 --join church    # both as one map: walk from one into the other
     python tools/bsp-to-glb.py all --out some/folder    # every map, as some/folder/<map>/world.glb
 
 The original is not changed. What belongs to a map but is not in its .bsp goes into the .glb, too: the lights and objects
@@ -22,6 +23,8 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+import join_maps
+
 UNIT = 0.0254                       # a game unit in metres
 SCENE_UNIT = 0.025                 # the same for the renderer
 WORLD_LIMIT = 131072.0
@@ -38,6 +41,13 @@ INVISIBLE = {'aaatrigger', 'trigger', 'clip', 'null', 'nodraw'}
 TURNING = {'func_rotating', 'func_door_rotating', 'func_rot_button', 'momentary_rot_button', 'func_pendulum', 'func_tank',
            'func_tanklaser', 'func_tankrocket', 'func_tankmortar', 'func_tracktrain', 'func_trackchange', 'func_trackautochange',
            'func_train', 'func_platrot'}
+# keys that never hold the name of an entity
+NOT_NAMES = {'classname', 'model', 'origin', 'angles', 'globalname', 'map', 'landmark', 'm_iszidle', 'm_iszplay', 'skyname', 'weather', 'loot', 'loot_easy', 'skill',
+             'was', 'spawnobject', 'sentence'}
+MANAGER_KEYS = {'classname', 'targetname', 'origin', 'angles', 'angle', 'spawnflags', 'master', 'wait', 'delay', 'style', 'globalname', 'skill', 'killtarget'}
+# entities that are nowhere: it doesn't matter where in the map they were put
+NOWHERE = ('multi_manager', 'multisource', 'trigger_relay', 'trigger_auto', 'trigger_changetarget', 'trigger_counter', 'env_global', 'game_', 'player_', 'info_target',
+           'env_message', 'env_fade', 'env_shake', 'infodecal', 'target_cdaudio', 'light', 'aiscripted_sequence', 'scripted_', 'path_', 'info_teleport')
 LAYOUT_ITEMS = {'item_adrenaline', 'item_healthkit', 'item_medkit', 'item_grenade', 'item_evilrat'}     # pickup_layout.cpp
 
 
@@ -290,6 +300,7 @@ class Glb:
                      'nodes': [], 'meshes': [], 'materials': [], 'textures': [], 'images': [], 'samplers': [{'wrapS': 10497, 'wrapT': 10497}],
                      'accessors': [], 'bufferViews': []}
         self.lights, self.bytes, self.materials, self.images, self.groups = [], bytearray(), {}, {}, {}
+        self.shift = np.zeros(3)                # of the map that is written now
         self.models = 0                         # that the game will count, *1 and so on
 
     def view(self, data):
@@ -360,6 +371,7 @@ class Glb:
             self.groups[group] = len(self.json['nodes']) - 1
             self.json['scenes'][0]['nodes'].append(self.groups[group])
         node = {'name': name, **more}
+        at = np.asarray(at, float) + self.shift
         if any(at):
             node['translation'] = [at[1] * UNIT, at[2] * UNIT, at[0] * UNIT]
         if rotation:
@@ -418,14 +430,74 @@ def direction(pitch, yaw):
 # --- the map ----------------------------------------------------------------------------------------
 
 class Converter:
-    def __init__(self, game, map_name, wads):
+    def __init__(self, game, map_name, wads, glb=None):
         self.game, self.map, self.wads = game, map_name, wads
-        self.bsp, self.glb = Bsp(game / f'HungerRedux/maps/{map_name}.bsp'), Glb()
+        self.bsp, self.glb = Bsp(game / f'HungerRedux/maps/{map_name}.bsp'), glb or Glb()
+        # as a part of a joined map
+        self.offset, self.seams, self.parts = np.zeros(3), [], [self]       # seams: (seam, which side is this map, the other maps there)
+        self.names, self.styles, self.left_out, self.entries, self.more = {}, {}, set(), [], {}
         self.notes, self.missing = Counter(), set()
         self.tree = Tree(self.bsp, 0)
+        self.waits = any(dict(e).get('classname') == 'trigger_auto' for e in self.bsp.entities)
         self.others, self.numbers = {}, {}      # numbers: what a brush model of the .bsp became
         plants = game / f'rt/scenes/{map_name}/{map_name}.vegetation.json'
         self.planted = {m['model'] for m in json.loads(plants.read_text(encoding='utf-8')).get('movers', [])} if plants.exists() else set()
+
+    # places, in the numbers of this map
+    def own(self, points):
+        """Which of these places come from this map?"""
+        points = np.asarray(points, float).reshape(-1, 3) + self.offset
+        mine = np.ones(len(points), bool)
+        for seam, side in self.seams:
+            mine &= seam.grid.look(seam.owner, points, side) == side
+        return mine
+
+    def is_open(self, points):
+        contents = self.tree.contents(points)
+        return (contents != SOLID) & (contents != SKY)
+
+    def walking(self):
+        """For join_maps.walked: does a player fit there, and where is somebody?"""
+        big = Tree(self.bsp, 1)
+        somebody = ('info_node', 'monster_', 'info_player_start', 'item_', 'weapon_', 'ammo_', 'info_landmark')
+        seeds = [numbers(e['origin'])[:3] for e in map(dict, self.bsp.entities) if e.get('classname', '').startswith(somebody) and len(numbers(e.get('origin'))) == 3]
+        return lambda p: (big.contents(p - self.offset) != SOLID) & self.own(p - self.offset), np.array(seeds).reshape(-1, 3) + self.offset
+
+    def cut_up(self, poly, normal):
+        """The parts of a polygon that come from this map."""
+        if not self.seams:
+            return [poly]
+        found, stack = [], [poly]
+        while stack:
+            p = stack.pop()
+            mine = self.own(samples(p, normal, 8.0) + normal * 2)
+            if mine.all():
+                found.append(p)
+            elif mine.any():
+                q = p + self.offset
+                low, high = q.min(axis=0), q.max(axis=0)
+                lines = [(high[a] - low[a], a, x) for a in range(3)
+                         for x in [round((low[a] + high[a]) / 2 / join_maps.SIZE) * join_maps.SIZE] if low[a] + 0.1 < x < high[a] - 0.1]
+                if not lines:
+                    if self.own([p.mean(axis=0) + normal * 2])[0]:
+                        found.append(p)
+                    continue
+                _, axis, x = max(lines)
+                n = np.zeros(3)
+                n[axis] = 1
+                stack += [part for part in cut(p, n, x - self.offset[axis]) if part is not None]
+        return found
+
+    def seen_from_behind(self, poly, normal):
+        """Where the maps are in each other's way, a wall can have the other map's open space behind it."""
+        middle = poly.mean(axis=0)
+        for other in self.parts:
+            if other is not self:
+                shift = self.offset - other.offset
+                back, front = middle - normal * 4 + shift, middle + normal * 4 + shift
+                if other.is_open([back, front]).all() and other.own([back])[0]:
+                    return True
+        return False
 
     # textures
     def material(self, texture):
@@ -468,9 +540,15 @@ class Converter:
                 if inside[0] in LIQUID_SKIN and inside[1] not in LIQUID_SKIN:
                     self.notes['inner faces of water left out'] += 1
                     continue
-            uv = self.uv(poly, info)
-            # clockwise becomes counter-clockwise
-            parts[self.material(info['texture'])].append((poly - centre, uv, [i for k in range(2, len(poly)) for i in (0, k, k - 1)]))
+            normal = self.bsp.normals[face['plane']] * (-1 if face['side'] else 1)
+            for piece in self.cut_up(poly, normal) if model == 0 else [poly]:
+                uv = self.uv(piece, info)
+                # clockwise becomes counter-clockwise
+                fan = [i for k in range(2, len(piece)) for i in (0, k, k - 1)]
+                parts[self.material(info['texture'])].append((piece - centre, uv, fan))
+                if model == 0 and self.seams and self.seen_from_behind(piece, normal):
+                    parts[self.material(info['texture'])].append((piece - centre, uv, fan[::-1]))
+                    self.notes['walls that got a back'] += 1
         return parts
 
     # water of the world: in a .bsp it is a kind of space, here an entity with a closed surface
@@ -504,6 +582,10 @@ class Converter:
             bodies[root(i)].append(i)
         hidden = self.tool('trigger')
         for number, members in enumerate(bodies.values()):
+            if self.seams:                      # a body is closed: it comes from the map that has more of it
+                points = np.array([f.mean(axis=0) for i in members for f, _ in cells[i][1]])
+                if self.own(points).mean() < 0.5:
+                    continue
             parts, contents = defaultdict(list), cells[members[0]][0]
             low, high = np.min([boxes[i][0] for i in members], axis=0), np.max([boxes[i][1] for i in members], axis=0)
             centre = np.round((low + high) / 2)
@@ -640,7 +722,8 @@ class Converter:
                 if not hidden.all():
                     if np.cross(poly[1] - poly[0], poly[2] - poly[0]) @ n < 0:
                         poly = poly[::-1]
-                    parts.append((poly, np.zeros((len(poly), 2)), [k for j in range(2, len(poly)) for k in (0, j - 1, j)]))
+                    for piece in self.cut_up(poly, n):
+                        parts.append((piece, np.zeros((len(piece), 2)), [k for j in range(2, len(piece)) for k in (0, j - 1, j)]))
         if parts:
             self.glb.node('world', 'invisible walls', mesh=self.glb.mesh('invisible walls', {self.tool('clip'): parts}))
             self.notes['invisible walls'] = len(shown)
@@ -672,6 +755,7 @@ class Converter:
         keys = dict(keys)
         name, model = keys.get('classname', ''), keys.pop('model', '')
         at = np.array((numbers(keys.pop('origin', '')) + [0, 0, 0])[:3])
+        keys = self.renamed(keys)
         label = ' '.join(v for v in (name, keys.get('targetname', '')) if v)
         if re.fullmatch(r'\*\d+', model):
             number = int(model[1:])
@@ -719,12 +803,24 @@ class Converter:
                 added.append({'classname': word[1], **{k: v.replace(',', ' ') for k, v in (w.split('=', 1) for w in word[2:] if '=' in w)}})
         corpses = layout[2] if layout else []
 
-        for pairs in self.bsp.entities:
+        for index, pairs in enumerate(self.bsp.entities):
             keys = {}
             for k, v in pairs:
                 if v != '' and k != '':
                     keys[k] = v
             name = keys.get('classname', '')
+            if index in self.left_out:
+                if name == 'trigger_changelevel':
+                    self.weather(keys)
+                continue
+            if name == 'trigger_auto' and self.entries:
+                # it happens when the player comes in, not when the joined map starts
+                keys.update(classname='trigger_relay', targetname=f'enter {self.map}', spawnflags='1')
+                if 'globalstate' in keys:
+                    self.notes['trigger_auto that no longer look at their globalstate'] += 1
+                self.notes['trigger_auto that wait for the player to come in'] += 1
+            if name == 'worldspawn' and self is not self.parts[0]:
+                continue
             if name == 'worldspawn':
                 # an object, not the properties of the scene: Blender replaces those when another map is imported
                 self.glb.node('entities', f'settings of {self.map}', extras={
@@ -746,6 +842,8 @@ class Converter:
                     continue
                 keys = {k: v for k, v in keys.items() if not k.startswith('_') and k not in ('pitch', 'angle', 'angles')}
                 keys['classname'] = 'light'
+                if 'style' in keys:
+                    keys['style'] = str(self.style(keys['style']))
                 self.entity(keys, 'light switches')
                 continue
             if layout and re.fullmatch(r'\*\d+', keys.get('model', '')) and name in ('func_breakable', 'func_pushable'):
@@ -794,8 +892,10 @@ class Converter:
                 if skill != 'all':
                     keys['skill'] = skill
                 self.entity(keys)
-        for keys in added:
+        for keys in [*added, *self.more.values()]:
             self.entity(keys)
+        for part, model in self.entries if self.waits else ():
+            part.entity({'classname': 'trigger_once', 'model': model, 'target': f'enter {self.map}'})
 
     # weather
     def around(self, keys):
@@ -807,12 +907,17 @@ class Converter:
         box = self.bsp.models[int(keys['model'][1:])]
         return np.array(spot[0]), (box['mins'] - 96.0 - spot[0], box['maxs'] + 96.0 - spot[0])
 
-    def walls(self, spot, box):
-        found, world = set(), self.bsp.models[0]
+    def world_polygons(self):
+        """[(corners, normal, texture)]"""
         if not hasattr(self, 'polygons'):
+            world = self.bsp.models[0]
             self.polygons = [(self.bsp.polygon(f), self.bsp.normals[f['plane']] * (-1 if f['side'] else 1), int(self.bsp.texinfo[f['info']]['texture']))
                              for f in self.bsp.faces[world['first']:world['first'] + world['count']]]
-        for poly, n, texture in self.polygons:
+        return self.polygons
+
+    def walls(self, spot, box):
+        found = set()
+        for poly, n, texture in self.world_polygons():
             if (poly.min(axis=0) <= box[1] + spot).all() and (poly.max(axis=0) >= box[0] + spot).all():
                 found.add((*(np.round(n, 2) + 0.0), round(float((poly[0] - spot) @ n)), self.bsp.textures[texture][0]))
         return found
@@ -904,14 +1009,16 @@ class Converter:
         sun = False
         for name, kind, color, intensity, at, forward, cones, more in found:
             if kind == 'directional':
-                if sun:
+                if sun or self is not self.parts[0]:
                     continue
                 sun = True
                 self.glb.light(name, kind, color, intensity / SUN, (0, 0, 0), forward, extras={'_volumetric': 1} if more.get('isVolumetric') else None)
                 continue
+            if self.seams and not self.own([at])[0]:
+                continue
             keys = {'_radius': round(float(more.get('rt_source_radius', 2)), 3)}
             if more.get('lightstyle'):
-                keys['style'] = more['lightstyle']
+                keys['style'] = self.style(more['lightstyle'])
             if more.get('isVolumetric'):
                 keys['_volumetric'] = 1
             fill = more.get('ambient', 0) or (1 if self.floats(at) else -1)
@@ -940,7 +1047,12 @@ class Converter:
         if len(numbers(keys.get('_light'))) < 3:
             value = [value[0]] * 3 + [255]
         kind = {'light': 'point', 'light_spot': 'spot', 'light_environment': 'directional'}[keys['classname']]
-        extras = {k: v for k, v in keys.items() if k in ('targetname', 'style', '_fade', 'pattern', 'spawnflags')}
+        place = (numbers(keys.get('origin')) + [0, 0, 0])[:3]
+        if self.seams and not (self.own([place])[0] if kind != 'directional' else self is self.parts[0]):
+            return
+        extras = self.renamed({k: v for k, v in keys.items() if k in ('targetname', 'style', '_fade', 'pattern', 'spawnflags')})
+        if 'style' in extras:
+            extras['style'] = str(self.style(extras['style']))
         angles = numbers(keys.get('angles')) + [0, 0, 0]
         pitch, yaw = -float(keys.get('pitch', -angles[0])), float(keys.get('angle', angles[1]))
         self.glb.light(' '.join(v for v in (keys['classname'], keys.get('targetname', '')) if v), kind, [min(c / 255, 1) for c in value[:3]],
@@ -988,17 +1100,276 @@ class Converter:
             more = {k: source[k] for k in ('emissiveFactor',) if k in source}
             material = self.glb.material(name[:15], png, None if png else color or [0.6, 0.6, 0.6, 1], name.startswith('{'), **more)
             parts[material].append((points - middle, uv, tris))
-        if middle is not None:
+        if middle is not None and self.own([middle])[0]:
             self.glb.node('scene objects', node['name'], middle, extras={'solid': 0}, mesh=self.glb.mesh(node['name'], parts))
             self.notes['objects of the scene file'] += 1
 
+    # names and light styles
+    def style(self, number):
+        number = int(float(number))
+        return self.styles.get(number, number)
+
+    def renamed(self, keys):
+        """With the names that this map's entities have in the joined map."""
+        if not self.names:
+            return keys
+        manager, out = keys.get('classname') == 'multi_manager', {}
+        for k, v in keys.items():
+            if manager and k.lower() not in MANAGER_KEYS:
+                base, sign, count = k.partition('#')    # name#2: the same target a second time
+                k = self.names.get(base.lower(), base) + sign + count
+            elif isinstance(v, str) and k.lower() not in NOT_NAMES and v.lower() in self.names:
+                v = self.names[v.lower()]
+            out[k] = v
+        return out
+
     def run(self):
+        self.glb.shift = self.offset
         self.glb.node('world', self.map, mesh=self.glb.mesh(self.map, self.surfaces(0, np.zeros(3), liquids=False)))
         self.liquids()
         self.clips()
         self.entities(self.scene())
         self.frames()
         self.plants()
+        return self.glb
+
+
+def samples(poly, normal, step=16.0):
+    """Points all over a polygon, one of them in its middle."""
+    a = int(np.argmax(np.abs(normal)))
+    axes = [i for i in range(3) if i != a]
+    q = poly[:, axes]
+    low, high = q.min(axis=0), q.max(axis=0)
+    grid = np.stack(np.meshgrid(*(np.arange(math.floor(low[i] / step) * step + step / 2, high[i] + step, step) for i in (0, 1)), indexing='ij'), -1).reshape(-1, 2)
+    grid = np.concatenate([grid[covers(q, grid)], [q.mean(axis=0)]])
+    out = np.zeros((len(grid), 3))
+    out[:, axes], out[:, a] = grid, (poly[0] @ normal - grid @ normal[axes]) / normal[a]
+    return out
+
+
+def covers(corners, points, margin=0.5):
+    """Which points are in a flat convex polygon?"""
+    edges = np.roll(corners, -1, axis=0) - corners
+    side = edges[None, :, 0] * (points[:, None, 1] - corners[None, :, 1]) - edges[None, :, 1] * (points[:, None, 0] - corners[None, :, 0])
+    margin = margin * np.linalg.norm(edges, axis=1)
+    return (side >= -margin).all(axis=1) | (side <= margin).all(axis=1)
+
+
+# --- several maps as one ----------------------------------------------------------------------------
+
+class Joiner:
+    """Puts maps together that are parts of one place."""
+
+    def __init__(self, game, maps, wads):
+        self.glb = Glb()
+        self.parts = [Converter(game, m, wads, self.glb) for m in maps]
+        self.warnings, self.names, self.used = [], set(), set()
+        self.facts = {}
+
+    def place(self):
+        """Where each map goes: the landmarks of the level changes between them say it."""
+        placed, left = [self.parts[0]], self.parts[1:]
+        while left:
+            for part in left:
+                spots = []
+                for other in placed:
+                    for a, b in ((other, part), (part, other)):
+                        for keys in map(dict, a.bsp.entities):
+                            if keys.get('classname') != 'trigger_changelevel' or keys.get('map', '').lower() != b.map.lower() or not a.leads_on(keys):
+                                continue
+                            here, there = a.around(keys)[0], b.around({**keys, 'model': '*0'})[0]
+                            spots.append((other.offset + here - there if a is other else other.offset + there - here))
+                if spots:
+                    choices = [np.array(c) for c, _ in Counter(tuple(np.round(p).tolist()) for p in spots).most_common()]
+                    # two ways that don't agree about the place: the one with less trouble
+                    part.offset = min(choices, key=lambda c: self.trouble(placed, part, c)) if len(choices) > 1 else choices[0]
+                    placed.append(part)
+                    left.remove(part)
+                    break
+            else:
+                raise SystemExit(f'{", ".join(p.map for p in left)}: no level change shows the same place as in {", ".join(p.map for p in placed)}. '
+                                 'Such maps are not next to each other.')
+        self.parts = placed
+        for part in placed:
+            part.parts = placed
+
+    def differing(self, before, part, low, high):
+        """Points in front of surfaces that only one side has."""
+        lists = []
+        for maps in (before, [part]):
+            lists.append([(p + m.offset, n, m.bsp.textures[t][0], m) for m in maps for p, n, t in m.world_polygons()])
+        key = lambda p, n, t: (*(np.round(n, 2) + 0.0).tolist(), round(float(p[0] @ n)), t)
+        found = []
+        for mine, other in (lists, lists[::-1]):
+            same = defaultdict(list)
+            for p, n, t, m in other:
+                same[key(p, n, t)].append((p, m))
+            for p, n, t, m in mine:
+                if (p.max(axis=0) < low).any() or (p.min(axis=0) > high).any():
+                    continue
+                points = samples(p, n)
+                points = points[m.own(points + n * 2 - m.offset)]
+                if not len(points):
+                    continue
+                a = int(np.argmax(np.abs(n)))
+                axes, there = [i for i in range(3) if i != a], np.zeros(len(points), bool)
+                for q, k in same.get(key(p, n, t), ()):
+                    there |= covers(q[:, axes], points[:, axes]) & k.own(points + n * 2 - k.offset)
+                if not there.all():
+                    found.append(points[~there] + n * 2)
+        return np.concatenate(found) if found else np.zeros((0, 3))
+
+    def trouble(self, placed, part, offset):
+        part.offset = offset
+        return sum(seam.bad for seam in (self.seam(other, part) for other in placed) if seam)
+
+    def seam(self, other, part):
+        low = np.maximum(part.bsp.models[0]['mins'] + part.offset, other.bsp.models[0]['mins'] + other.offset)
+        high = np.minimum(part.bsp.models[0]['maxs'] + part.offset, other.bsp.models[0]['maxs'] + other.offset)
+        if (high - low).min() <= 0:
+            return None
+        return join_maps.decide(low, high, lambda p: other.is_open(p - other.offset) & other.own(p - other.offset),
+                                lambda p: part.is_open(p - part.offset) & part.own(p - part.offset), self.differing([other], part, low, high),
+                                tuple(m.walking() for m in (other, part)))
+
+    def seams(self):
+        for i, part in enumerate(self.parts[1:], 1):
+            for other in self.parts[:i]:        # one at a time: each pair has its own place where both are
+                seam = self.seam(other, part)
+                if not seam:
+                    continue
+                other.seams.append((seam, join_maps.FIRST))
+                part.seams.append((seam, join_maps.SECOND))
+                for count, a, b in seam.clashes[:5]:
+                    if count >= 50:
+                        self.warnings.append(f'{other.map} and {part.map} are in each other\'s way from {tuple(a)} to {tuple(b)}')
+
+    def box(self, part, keys):
+        """Where an entity is in the joined map: (middle, half its size)"""
+        at = np.array((numbers(keys.get('origin')) + [0, 0, 0])[:3])
+        if re.fullmatch(r'\*\d+', keys.get('model', '')):
+            m = part.bsp.models[int(keys['model'][1:])]
+            return at + (m['mins'].astype(float) + m['maxs']) / 2 + part.offset, (m['maxs'].astype(float) - m['mins']) / 2
+        return at + part.offset, np.zeros(3)
+
+    def entities(self):
+        """What is there twice, what goes, and what needs another name."""
+        kept = []                               # (part, index, keys, middle, half)
+        gone = Counter()
+        for number, part in enumerate(self.parts):
+            twins, mine = {}, []
+            for index, pairs in enumerate(part.bsp.entities):
+                keys = {k: v for k, v in pairs if k and v}
+                name = keys.get('classname', '')
+                if name in ('worldspawn', ''):
+                    continue
+                middle, half = self.box(part, keys)
+                if name == 'trigger_changelevel':
+                    to = next((p for p in self.parts if p.map.lower() == keys.get('map', '').lower()), None)
+                    if to and part.leads_on(keys):
+                        here, there = part.around(keys)[0] + part.offset, to.around({**keys, 'model': '*0'})[0] + to.offset
+                        if np.abs(here - there).max() < 4:
+                            part.left_out.add(index)
+                            if self.parts.index(to) > number:
+                                to.entries.append((part, keys['model']))
+                            continue
+                        # it is somewhere else in the joined map: the player is moved there, without loading
+                        part.left_out.add(index)
+                        to.entries.append((part, keys['model']))
+                        mark = keys['landmark'].lower()
+                        for p, spot in ((part, here), (to, there)):
+                            p.more[f'{mark}_{p.map}'] = {'classname': 'info_target', 'targetname': f'{mark}_{p.map}', 'origin': '%g %g %g' % tuple(spot - p.offset)}
+                        part.more[f'teleport {mark}'] = {'classname': 'trigger_teleport', 'model': keys['model'], 'target': f'{mark}_{to.map}', 'landmark': f'{mark}_{part.map}'}
+                        self.warnings.append(f'the way from {part.map} to {to.map} at {mark} is a teleport: there the two don\'t fit together')
+                        continue
+                if name in ('info_player_start', 'info_player_coop') and number:
+                    part.left_out.add(index)
+                    continue
+                twin = next((k for k in kept if k[2]['classname'] == name and np.abs(k[3] - middle).max() < 4 and np.abs(k[4] - half).max() < 4
+                             and k[2].get('target', '').lower() == keys.get('target', '').lower()), None)
+                entry = (part, index, keys, middle, half)
+                if twin:
+                    twins[index] = twin
+                    # the one goes whose place comes from the other map
+                    loser = entry if not part.own([middle - part.offset])[0] or twin[0].own([middle - twin[0].offset])[0] else twin
+                    loser[0].left_out.add(loser[1])
+                    gone['twice'] += 1
+                    if loser is entry:
+                        continue
+                    kept.remove(twin)
+                mine.append(entry)
+            self.rename(part, number, twins)
+            kept += mine
+        # things that stand where another map has something else
+        for part, index, keys, middle, half in list(kept):
+            name = keys['classname']
+            if not part.seams or name.startswith(NOWHERE) or name == 'info_landmark':
+                continue
+            spread = np.array([(x, y, z) for x in (-0.8, 0, 0.8) for y in (-0.8, 0, 0.8) for z in (-0.8, 0, 0.8)]) if half.any() else np.zeros((1, 3))
+            points = middle + spread * half
+            if part.own(points - part.offset).mean() >= 0.5:
+                continue
+            others = [o for o in part.parts if o is not part]
+            same = any(self.alike(part, o, middle) for o in others)
+            blocked = half.any() and any(k[0] is not part and k[4].any() and k[2]['classname'].startswith('func_') and name.startswith('func_')
+                                         and (np.minimum(k[3] + k[4], middle + half) - np.maximum(k[3] - k[4], middle - half) > 2).all() for k in kept)
+            if same and not blocked:
+                continue
+            part.left_out.add(index)
+            gone[f'{name} of {part.map}'] += 1
+        # landmarks between the joined maps are of no use, and could be taken for others
+        for part in self.parts:
+            wanted = {dict(e).get('landmark', '').lower() for i, e in enumerate(part.bsp.entities)
+                      if dict(e).get('classname') == 'trigger_changelevel' and i not in part.left_out}
+            for index, keys in enumerate(map(dict, part.bsp.entities)):
+                if keys.get('classname') == 'info_landmark' and keys.get('targetname', '').lower() not in wanted:
+                    part.left_out.add(index)
+        return gone
+
+    def alike(self, part, other, place):
+        """Is this place the same in both maps?"""
+        for seam, _ in part.seams:
+            if any(seam is s for s, _ in other.seams):
+                return seam.grid.look(seam.same, [place], False)[0]
+        return False
+
+    def rename(self, part, number, twins):
+        all_ = [{k: v for k, v in e if k and v} for e in part.bsp.entities]
+        named = lambda e: [e[k] for k in ('targetname',) + (('netname',) if e.get('classname') == 'monstermaker' else ()) if k in e and e['classname'] != 'info_landmark']
+        mine = {n.lower(): n for e in all_ for n in named(e)}
+        shared = {twin[2]['targetname'].lower() for index, twin in twins.items()
+                  if twin[2].get('targetname') and twin[2]['targetname'].lower() == all_[index].get('targetname', '').lower()}
+        for low, name in mine.items():
+            if low in self.names and low not in shared:
+                part.names[low] = f'{name}_{part.map}'
+        self.names |= {part.names.get(low, name).lower() for low, name in mine.items()}
+        # a style for each group of lamps that is switched
+        for index, twin in twins.items():
+            a, b = all_[index].get('style'), twin[2].get('style')
+            if all_[index].get('classname', '').startswith('light') and a and b and int(float(a)) >= 32:
+                part.styles[int(float(a))] = twin[0].style(b)
+        own = sorted({int(float(e['style'])) for e in all_ if e.get('classname', '').startswith('light') and int(float(e.get('style', 0))) >= 32})
+        for style in own:
+            if style not in part.styles:
+                free = style if style not in self.used else next((n for n in range(32, 255) if n != 63 and n not in self.used and n not in own), None)
+                if free is None:
+                    raise SystemExit('More than 223 groups of lamps are switched in these maps. The game has no more light styles.')
+                part.styles[style] = free
+            self.used.add(part.styles[style])
+
+    def run(self):
+        self.place()
+        self.seams()
+        gone = self.entities()
+        for part in self.parts:
+            part.run()
+        if len(self.used) > 200:
+            self.warnings.append(f'{len(self.used)} of 223 light styles are taken')
+        for part in self.parts:
+            if part.names:
+                self.warnings.append(f'names of {part.map} that another map has, too: ' + ', '.join(f'{v}' for v in part.names.values()))
+        if gone:
+            self.warnings.append('left out: ' + ', '.join(f'{n} {k}' for k, n in gone.items()))
         return self.glb
 
 
@@ -1036,6 +1407,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('maps', nargs='+', metavar='map', help='names of maps, or all')
     ap.add_argument('--name', help='what the new map is called (default: <map>x)')
+    ap.add_argument('--join', metavar='NAME', help='make one map of them, called NAME. The first one has the start, the sun and the settings')
     ap.add_argument('--game', type=Path, help='the game folder (default: that of the active feature)')
     ap.add_argument('--out', type=Path, help='write to this folder instead of the maps of the game')
     ap.add_argument('--force', action='store_true', help='replace a world.glb that exists')
@@ -1048,10 +1420,27 @@ def main():
     maps = sorted(p.stem for p in folder.glob('*.bsp') if p.stem != 'menu') if args.maps == ['all'] else args.maps
     if args.name and len(maps) > 1:
         ap.error('--name is for one map')
+    if not args.out and args.name and (folder / f'{args.name}.bsp').exists():
+        ap.error(f'{args.name} is an original map: F10 would save into its scene file. Take another name')
     wads = Wads([args.game / 'HungerRedux', args.game / 'valve'])
     for m in maps:
         if not (folder / f'{m}.bsp').exists():
             ap.error(f'there is no {folder / m}.bsp')
+    if args.join:
+        if len(maps) < 2 or args.name:
+            ap.error('--join NAME is for two or more maps')
+        path = (args.out or folder) / args.join / 'world.glb'
+        if (folder / f'{args.join}.bsp').exists():
+            ap.error(f'{args.join} is an original map, take another name')
+        if path.exists() and not args.force:
+            raise SystemExit(f'{path} exists. It may have your changes: choose another name, or replace it with --force')
+        started, j = time.time(), Joiner(args.game, maps, wads)
+        j.run().write(path)
+        print(f'{" + ".join(p.map for p in j.parts)} -> {path}: {path.stat().st_size / 1e6:.1f} MB, {time.time() - started:.1f} s')
+        for w in j.warnings:
+            print('  ' + w)
+        return
+    for m in maps:
         name = args.name or (m if args.out else m + 'x')
         path = (args.out or folder) / name / 'world.glb'
         if path.exists() and not args.force:

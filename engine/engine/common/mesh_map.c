@@ -105,9 +105,18 @@ static void Map_WriteKey( map_compiler_t *c, const char *key, const char *value 
 */
 static void Map_Point( const float in[3], vec3_t out )
 {
+	int	i;
+
 	out[0] = in[2] * GLTF_UNITS;
 	out[1] = in[0] * GLTF_UNITS;
 	out[2] = in[1] * GLTF_UNITS;
+	// metres and back leave a rest: what was on the grid of a map editor is on it again, so that nobody stands in the floor
+	for( i = 0; i < 3; i++ )
+	{
+		float	grid = Q_rint( out[i] * 16.0f ) / 16.0f;
+
+		if( fabsf( out[i] - grid ) < 0.004f ) out[i] = grid;
+	}
 }
 
 static void Map_Transform( const float m[16], const float in[3], vec3_t out )

@@ -52,6 +52,12 @@ The F10 editor shows these lights, too. Looking changes nothing, but **the first
 to `rt/scenes/<map>/<map>.gltf`. From then on the game uses that file, and lights you move in Blender no longer matter. To
 go back to Blender's lights, delete the file.
 
+Lamps flicker and are switched like those of the campaign: `style` 1 to 12 are the known patterns (10 is a broken tube). With
+`targetname` and a `style` of 32 to 254 (not 63) a trigger turns them on and off. Every group of lamps needs a number of its own.
+
+Indirect light is baked in the background when a map is loaded for the first time, and again after changes. After changes with
+F10 use **Rebake lightmap** there.
+
 A custom property `_light` on the light (`red green blue brightness`) sets the value of the game directly.
 
 ## Materials
@@ -109,7 +115,6 @@ Faces that meet at less than 40 degrees are shaded smoothly, as on the original 
 This is a prototype. These are planned for step 6 of the [roadmap](modernization-roadmap.md):
 
 - **Visibility.** The whole map is seen, and all monsters are awake. Rooms and portals will change that.
-- **Baked light.** Indirect light comes from the ray tracing only, without the baked part of the original maps.
 - **Classic graphics** (`rt_classic 1`) are black: that mode only shows lightmaps, and these maps have none.
 - **Paths for monsters.** They walk straight to where they want to go and around small obstacles. There is no
   navigation mesh. Node entities work, as in the original maps.

@@ -1899,6 +1899,8 @@ class CTriggerTeleport : public CBaseTrigger
 {
 public:
 	void Spawn( void );
+	void KeyValue( KeyValueData *pkvd );
+	void EXPORT LandmarkTouch( CBaseEntity *pOther );
 };
 
 LINK_ENTITY_TO_CLASS( trigger_teleport, CTriggerTeleport )
@@ -1907,7 +1909,41 @@ void CTriggerTeleport::Spawn( void )
 {
 	InitTrigger();
 
-	SetTouch( &CBaseTrigger::TeleportTouch );
+	if( FStringNull( pev->netname ))
+		SetTouch( &CBaseTrigger::TeleportTouch );
+	else
+		SetTouch( &CTriggerTeleport::LandmarkTouch );
+}
+
+void CTriggerTeleport::KeyValue( KeyValueData *pkvd )
+{
+	if( FStrEq( pkvd->szKeyName, "landmark" ))
+	{
+		pev->netname = ALLOC_STRING( pkvd->szValue );
+		pkvd->fHandled = TRUE;
+	}
+	else
+		CBaseTrigger::KeyValue( pkvd );
+}
+
+// Like a level change: the player stands where they stood from the landmark, from the target now, and goes on walking.
+// For joined maps with a way between them that doesn't fit into the space.
+void CTriggerTeleport::LandmarkTouch( CBaseEntity *pOther )
+{
+	CBaseEntity *pHere, *pThere;
+
+	if( !pOther->IsPlayer() || !UTIL_IsMasterTriggered( m_sMaster, pOther ))
+		return;
+
+	pHere = UTIL_FindEntityByTargetname( NULL, STRING( pev->netname ));
+	pThere = UTIL_FindEntityByTargetname( NULL, STRING( pev->target ));
+	if( !pHere || !pThere )
+	{
+		ALERT( at_warning, "trigger_teleport: there is no \"%s\"\n", STRING( pHere ? pev->target : pev->netname ));
+		return;
+	}
+	pOther->pev->flags &= ~FL_ONGROUND;
+	UTIL_SetOrigin( pOther->pev, pOther->pev->origin - pHere->pev->origin + pThere->pev->origin );
 }
 
 LINK_ENTITY_TO_CLASS( info_teleport_destination, CPointEntity )

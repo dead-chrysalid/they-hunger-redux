@@ -11,8 +11,11 @@ python tools/bsp-to-glb.py they4 --name churchyard  # makes the map churchyard
 Play it with `map they4x`. To edit it, import `HungerRedux/maps/they4x/world.glb` into an empty Blender scene and export
 it to the same place, with **Custom Properties** and **Punctual Lights** switched on.
 
-A map that exists is only replaced with `--force`, because it may have your changes. To let a converted map take the place
-of the original in the campaign, give its folder the original's name: a `.glb` wins over a `.bsp`.
+A map that exists is only replaced with `--force`, because it may have your changes. The names of original maps are not
+allowed: F10 would save into their scene files.
+
+The first time a map is loaded, its indirect light is baked in the background. That takes about ten seconds, while the light
+gets better as you watch, and is saved in `rt/scenes/<map>/`. It happens again by itself when walls or lights change.
 
 ## What is in the file
 
@@ -53,22 +56,37 @@ episode, a ride) get none; there the two maps have no wall in common.
 F10 shows and changes the weather of the place where you are. Behind a trigger with `weather` = `they5` that is the entry of
 `they5`, so the original map changes, too.
 
-## Joining two maps
+## Several maps as one
 
-1. Convert both, and import both into one scene.
-2. Both have an `info_landmark` with the same `targetname` where they meet. Move all top objects of the second map by the
-   difference between the two.
-3. Delete the two `trigger_changelevel` between them. The two `trigger_weather` stay.
-4. Delete what is there twice around the crossing, and the walls that close one map off where the other goes on.
-5. Keep one `settings of ...` and one `info_player_start`. The first one counts, the game warns about others.
-6. **Look for names that both maps use.** A button that fires `door1` opens both of them. Rename one with everything that
-   mentions it.
+```powershell
+python tools/bsp-to-glb.py they4 they5 --join church
+```
 
-Identical materials (`name` and `name.001`) become one again in the game.
+makes the map `church`: walk from one into the other, without loading. More than two work, too. The first map has the player
+start, the sun and the sky settings. The maps have to be next to each other: at least one level change of each shows the same
+place as another one of them. Three to four seconds are needed for each map, plus some for each pair.
+
+What happens to the parts:
+
+- **Walls**: every place comes from one of the maps. Where they are the same, one goes over into the other. Where they differ,
+  the one gets it whose player comes closest. End walls behind a level change disappear.
+- **Things that are there twice** stay once: the door and the crate that both maps have at the crossing.
+- **Names** that two maps use for different things get the map's name behind them, `bulb1_they5`, with everything that mentions
+  them.
+- **Lamps that are switched or flicker** use numbers, the light styles. Each map gets its own. There are 223 for one map, the
+  tool says so from 200 on.
+- **`trigger_auto`**, which starts something when a map is loaded, waits until the player comes into that part.
+- **Weather** fades at the places where the level changes were.
+- **Level changes** to maps that are not joined stay. If two joined maps have another way between them that doesn't fit into
+  the space, it becomes a teleport that keeps position and view: `trigger_teleport` with `landmark`, the name of an entity
+  here, and `target`, that of the same place there.
+
+The tool prints what it did, and where the maps are in each other's way. Look at those places: there a wall of one map stands in
+the other. In Blender the objects have the names of their maps, so that you can change them there.
 
 ## What is different
 
-- **Light**: there is no baked light, all indirect light is ray traced. Compare dark corners.
+- **Light**: the same lamps, and indirect light baked in the same way, but not from the same file. Small differences are possible.
 - **Sky**: its surface is solid. In a `.bsp` one can get into the sky blocks above a map.
 - **Collision**: shots hit the same place. Players and monsters stop where they did in about 97 of 100 cases, else a few
   units earlier or later, mostly at edges and slopes.

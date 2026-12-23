@@ -578,6 +578,25 @@ ROOM_WANTED = [     # what should be true, with p[label] = x, y, z of the player
 ]
 
 
+def switched(source, target):
+    """The room with lamps that a trigger can switch."""
+    data = source.read_bytes()
+    size = int.from_bytes(data[12:16], 'little')
+    g = json.loads(data[20:20 + size])
+    lights = g['extensions']['KHR_lights_punctual']['lights']
+    for n in g['nodes']:
+        light = n.get('extensions', {}).get('KHR_lights_punctual')
+        if light:
+            if lights[light['light']]['type'] == 'directional':
+                lights[light['light']]['intensity'] = 0.001
+            else:
+                n.setdefault('extras', {}).update(targetname='lamp', style='40')
+    text = json.dumps(g).encode()
+    text += b' ' * (-len(text) % 4)
+    rest = data[20 + size:]
+    target.write_bytes(data[:8] + (20 + len(text) + len(rest)).to_bytes(4, 'little') + len(text).to_bytes(4, 'little') + data[16:20] + text + rest)
+
+
 def room(runtime, programs, maps):
     """A map made in Blender: everything to walk on, and once more far away from the middle of the world."""
     def one(name):
@@ -589,7 +608,10 @@ def room(runtime, programs, maps):
             shutil.rmtree(scenes)
         folder = box / 'HungerRedux/maps' / name
         folder.mkdir(parents=True, exist_ok=True)
-        refresh(Path(__file__).with_name(file + '.glb'), folder / 'world.glb')
+        if name.endswith('effects'):
+            switched(Path(__file__).with_name(file + '.glb'), folder / 'world.glb')
+        else:
+            refresh(Path(__file__).with_name(file + '.glb'), folder / 'world.glb')
         (folder / 'script.lua').write_text('-- only here for script_run\n')
         lines = [f'map {name}', f'@waitmap {name}', '@wait 60']
         for step in EFFECT_STEPS if name.endswith('effects') else ROOM_STEPS:
@@ -598,6 +620,13 @@ def room(runtime, programs, maps):
                 step = f'test_place {x + shift} {y + shift} {z} {yaw}'
             lines.append(step.replace('@waitmap', f'@waitmap {name}'))
         pictures = {}
+        if name.endswith('effects'):
+            lines += ['rt_sky 0', 'rt_sky_procedural 0', 'rt_volume_type 0']     # only the lamps
+            for when in ('on', 'off', 'on_again'):
+                pictures[when] = box / f'{when}.png'
+                pictures[when].unlink(missing_ok=True)
+                lines += [*(['script_run fire("lamp")'] if when != 'on' else []), f'test_place {-200 + shift} {-60 + shift} 37 0', '@wait 60',
+                          f'rt_bench_capture "{pictures[when].as_posix()}"', '@wait 5']
         if not name.endswith('effects'):
             # the renderer keeps the map: look at it, go to an original map, come back, open the editor
             refresh(runtime / f'HungerRedux/maps/{BSP}.bsp', box / f'HungerRedux/maps/{BSP}.bsp')
@@ -612,7 +641,11 @@ def room(runtime, programs, maps):
         if end != 'ok':
             return {}, [f'{name}: {end}']
         if name.endswith('effects'):
-            return {}, effects(name, text) + [f'{name}: opening the editor saved {f}' for f in saved]
+            from PIL import Image, ImageStat
+            light = {k: round(ImageStat.Stat(Image.open(p).convert('L')).mean[0]) for k, p in pictures.items() if p.exists()}
+            dark = len(light) == 3 and light['off'] * 2 < min(light['on'], light['on_again'])
+            return {}, (effects(name, text) + [f'{name}: opening the editor saved {f}' for f in saved]
+                        + ([] if dark else [f'{name}: a trigger does not switch the lamps: brightness {light}']))
         p, w, c, z = {}, {}, [], []
         for line in text.splitlines():
             v = line.split()
@@ -657,16 +690,39 @@ def compare_room(old, new):
 # --- maps converted to .glb ------------------------------------------------------------------------
 
 CONVERTED = ['they4', 'they5', 'they16', 'they30', 'they40']
+JOINED = ['they4', 'they5']         # and these as one map, which plays under the name of the first
+
+
+def questions(tool, part, baseline):
+    """What was recorded in a map, for the place it has in a joined one. Only what lies in its part of that."""
+    lines = []
+    for l in baseline['collision']:
+        w = l.split()
+        if w[0] not in ('point', 'trace'):
+            continue
+        first = 1 if w[0] == 'point' else 3
+        ends = [[float(v) for v in w[k:k + 3]] for k in ((1,) if w[0] == 'point' else (3, 6))]
+        if w[0] == 'trace':             # up to where it was stopped
+            t = float(w[9])
+            ends = [[a + (b - a) * f for a, b in zip(*ends)] for f in (0, t / 3, t * 2 / 3, t * 0.98)]
+        if not part.own(ends).all():
+            continue
+        for k in range(first, first + 3 * (1 if w[0] == 'point' else 2)):
+            w[k] = f'{float(w[k]) + part.offset[(k - first) % 3]:.3f}'
+        lines.append(' '.join(w))
+    return lines
 
 
 def convert(runtime, programs, maps):
     """How much a converted map is like its original: asked what was recorded there"""
+    sys.path.insert(0, str(Path(__file__).parent))
     spec = importlib.util.spec_from_file_location('bsp_to_glb', Path(__file__).with_name('bsp-to-glb.py'))
     tool = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(tool)
     wads = tool.Wads([runtime / 'HungerRedux', runtime / 'valve'])
-    baseline, ask, files = json.loads((BASELINE / 'world.json').read_text(encoding='utf-8')), {}, {}
+    baseline = json.loads((BASELINE / 'world.json').read_text(encoding='utf-8'))
     maps = [m for m in CONVERTED if m in maps and m in baseline]
+    ask, files, joined = {}, {}, {}
     for m in maps:
         c = tool.Converter(runtime, m, wads)
         glb = c.run()
@@ -675,25 +731,38 @@ def convert(runtime, programs, maps):
         # brush models have other numbers now
         ask[m] = [re.sub(r'^(brush) (\S+)', lambda w: f'{w[1]} {c.numbers[w[2]]}', l) for l in baseline[m]['collision']
                   if not l.startswith('brush ') or l.split()[1] in c.numbers]
-    found, problems = world(runtime, programs, maps, ask, 'convert', files)
-    results = {}
-    for m, new in found.items():
-        same, count = Counter(), Counter()
-        for a, b in zip(ask[m], new['collision']):
-            a, b = a.split(), b.split()
-            kind = a[0] + (' ' + a[2] if a[0] != 'point' else '')
-            if a[-1] == '-6' or a[0] == 'trace' and a[10][2] == '1':
-                kind += ' in the sky'       # solid in a .glb, open in a .bsp
-            count[kind] += 1
-            if a[0] == 'point':
-                same[kind] += a[-1] == b[-1]
-            else:
-                length = sum((float(a[i]) - float(a[i + 3])) ** 2 for i in (3, 4, 5)) ** 0.5
-                same[kind] += abs(float(a[9]) - float(b[9])) * length <= 2
-        results[m] = {'same': {k: round(100 * same[k] / n, 1) for k, n in count.items()},
-                      'ent': dict(Counter(l.split()[1] for l in new['ent'])),
-                      'console': sorted(set(new['console']) - set(baseline[m]['console']))}
+    if set(JOINED) <= set(maps):
+        j, m = tool.Joiner(runtime, JOINED, wads), JOINED[0]
+        joined[m] = SANDBOX / f'converted/{"+".join(JOINED)}.glb'
+        j.run().write(joined[m])
+        both = [l for p in j.parts for l in questions(tool, p, baseline[p.map])]
+    jobs = [(maps, ask, 'convert', files)] + ([([JOINED[0]], {JOINED[0]: both}, 'join', joined)] if joined else [])
+    results, problems = {}, []
+    with cf.ThreadPoolExecutor(2) as pool:
+        for job, (found, wrong) in zip(jobs, pool.map(lambda j: world(runtime, programs, *j), jobs)):
+            problems += wrong
+            for m, new in found.items():
+                results['+'.join(JOINED) if job[2] == 'join' else m] = likeness(job[1][m], new, [baseline[p] for p in (JOINED if job[2] == 'join' else [m])])
     return results, problems
+
+
+def likeness(asked, new, before):
+    same, count = Counter(), Counter()
+    for a, b in zip(asked, new['collision']):
+        a, b = a.split(), b.split()
+        kind = a[0] + (' ' + a[2] if a[0] != 'point' else '')
+        if a[-1] == '-6' or a[0] == 'trace' and a[10][2] == '1':
+            kind += ' in the sky'       # solid in a .glb, open in a .bsp
+        count[kind] += 1
+        if a[0] == 'point':
+            same[kind] += a[-1] == b[-1]
+        else:
+            length = sum((float(a[i]) - float(a[i + 3])) ** 2 for i in (3, 4, 5)) ** 0.5
+            same[kind] += abs(float(a[9]) - float(b[9])) * length <= 2
+    return {'same': {k: round(100 * same[k] / n, 1) for k, n in count.items()},
+            'asked': sum(count.values()),
+            'ent': dict(Counter(l.split()[1] for l in new['ent'])),
+            'console': sorted(set(new['console']).difference(*(b['console'] for b in before)))}
 
 
 def compare_convert(old, new):
@@ -746,7 +815,7 @@ def main():
             path.write_text(json.dumps({**old, **new}, indent=0, sort_keys=True), encoding='utf-8')
             print(f'{name}: {len(new)} maps saved as the baseline, {time.time() - started:.0f} s')
             continue
-        found = problems + compare({m: v for m, v in old.items() if m in chosen or m in ROOMS}, new)
+        found = problems + compare({m: v for m, v in old.items() if m in chosen or m in ROOMS or '+' in m}, new)
         failed |= bool(found)
         print(f'{name}: {len(new)} of {len(chosen)} maps ran, {time.time() - started:.0f} s, '
               + (f'{sum(not f.startswith("    ") for f in found)} differences' if found else 'no differences'))
