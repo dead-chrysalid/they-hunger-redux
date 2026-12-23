@@ -101,3 +101,25 @@ void SV_EditWater( int model, const char *entity )
 	pfnSetModel( ent, va( "*%i", model ));	// its size
 	SV_LinkEdict( ent, false );
 }
+
+void SV_EditGo( const vec3_t origin, const float *lookat )
+{
+	edict_t	*ent = SV_EditIsRunning() ? EDICT_NUM( 1 ) : NULL;
+
+	if( !ent || !SV_IsValidEdict( ent )) return;
+	VectorSubtract( origin, ent->v.view_ofs, ent->v.origin );
+	VectorClear( ent->v.velocity );
+	if( lookat )
+	{
+		vec3_t	direction;
+
+		VectorSubtract( lookat, origin, direction );
+		VectorAngles( direction, ent->v.angles );
+		ent->v.angles[0] = -ent->v.angles[0];	// up is positive there
+		if( ent->v.angles[0] < -180.0f ) ent->v.angles[0] += 360.0f;
+		if( ent->v.angles[0] > 180.0f ) ent->v.angles[0] -= 360.0f;
+		ent->v.fixangle = 1;
+	}
+	SetBits( ent->v.effects, EF_NOINTERP );
+	SV_LinkEdict( ent, false );
+}

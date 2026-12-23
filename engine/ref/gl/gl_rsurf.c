@@ -3422,6 +3422,7 @@ static struct
 {
 	int		faces[65][2];
 	int		count;
+	int		added;	// from this face on: tunnels and such
 	qboolean		editing;
 	rt_parts_t	parts;
 	qboolean		changed;
@@ -3537,7 +3538,8 @@ static void RT_FreeParts( rt_parts_t *p )
 }
 
 // the walls that are kept, or those that are sent in every frame
-static void RT_BuildParts( qboolean live, rt_parts_t *out )
+// which: 0 what stays, 1 what is edited, 2 what is edited, without what was added to the map: plants stand on it
+static void RT_BuildParts( int which, rt_parts_t *out )
 {
 	const uint32_t		maxvertices = 1 << 19;	// of one part
 	model_t			*world = WORLDMODEL;
@@ -3553,7 +3555,8 @@ static void RT_BuildParts( qboolean live, rt_parts_t *out )
 		surf = &world->surfaces[world->firstmodelsurface + i];
 		if( !surf->texinfo || !surf->texinfo->texture || FBitSet( surf->flags, SURF_NODRAW ) || !surf->polys )
 			continue;
-		if( RT_IsMovingSurface( surf ) || surf->polys->numverts < 3 || RT_IsLive( i ) != live ) continue;
+		if( RT_IsMovingSurface( surf ) || surf->polys->numverts < 3 || RT_IsLive( i ) != ( which != 0 )) continue;
+		if( which == 2 && i >= rt_live.added ) continue;
 		surf->texturechain = surf->texinfo->texture->texturechain;
 		surf->texinfo->texture->texturechain = surf;
 		numvertices += surf->polys->numverts;
@@ -3648,8 +3651,9 @@ void RT_ProvideMapGeometry( void )
 	const double	start = gEngfuncs.pfnTime();
 	model_t		*world = WORLDMODEL;
 	static char	plants[4096];
-	rt_parts_t	parts;
+	rt_parts_t	parts, ground = { NULL };
 	char		name[64];
+	int		i;
 	RgResult		r;
 	RgMeshInfo mesh =
 	{
@@ -3666,7 +3670,21 @@ void RT_ProvideMapGeometry( void )
 		return;
 	}
 	RT_FindMovingSurfaces();
-	RT_BuildParts( false, &parts );
+	RT_BuildParts( 0, &parts );
+	if( rt_live.count )
+	{
+		// trees and grass stay while the ground below them is edited
+		RT_BuildParts( 2, &ground );
+		parts.parts = Mem_Realloc( r_temppool, parts.parts, ( parts.numparts + ground.numparts + 1 ) * sizeof( *parts.parts ));
+		for( i = 0; i < ground.numparts; i++ )
+		{
+			RgMeshPrimitiveInfo	*part = &parts.parts[parts.numparts];
+
+			*part = ground.parts[i];
+			part->primitiveIndexInMesh = parts.numparts++;
+			part->flags |= RG_MESH_PRIMITIVE_GROUND_ONLY;
+		}
+	}
 	RT_PlantsOfMap( world->entities, plants, sizeof( plants ));
 	r = rgProvideMapGeometry( rg_instance, RT_MapName( name, sizeof( name )), RT_WorldKey( world->entities, "looklike" ), plants,
 		rt_live.editing ? 0 : RT_BakeKey( world->entities ), &mesh, parts.parts, parts.numparts );
@@ -3674,6 +3692,7 @@ void RT_ProvideMapGeometry( void )
 	gEngfuncs.Con_Reportf( "Map for the graphics card: %i triangles in %i parts, %i moving surfaces, %.3f sec\n",
 		parts.numindices / 3, parts.numparts, rt_map.nummoving, gEngfuncs.pfnTime() - start );
 	RT_FreeParts( &parts );
+	RT_FreeParts( &ground );
 	rt_live.changed = true;
 }
 
@@ -3693,12 +3712,14 @@ void RT_MapFace( model_t *world, msurface_t *surf )
 	else GL_BuildPolygonFromSurface( world, surf );
 }
 
-void RT_MapPieces( const int (*live)[2], int count, qboolean editing, qboolean rebuild )
+void RT_MapPieces( const int (*live)[2], int count, int added, qboolean editing, qboolean rebuild )
 {
 	rt_live.count = Q_min( count, (int)ARRAYSIZE( rt_live.faces ));
 	if( rt_live.count ) memcpy( rt_live.faces, live, rt_live.count * sizeof( *live ));
+	rt_live.added = added;
 	rt_live.editing = editing;
 	rt_live.changed = true;
+	if( !live ) return;	// another map starts
 	if( !WORLDMODEL || !FBitSet( WORLDMODEL->flags, MODEL_MESH )) return;
 	if( rebuild ) RT_ProvideMapGeometry();
 	else RT_FindMovingSurfaces();	// some may be hidden now
@@ -3726,7 +3747,7 @@ static void RT_DrawLiveParts( void )
 	if( rt_live.changed )
 	{
 		RT_FreeParts( &rt_live.parts );
-		RT_BuildParts( true, &rt_live.parts );
+		RT_BuildParts( 1, &rt_live.parts );
 		rt_live.changed = false;
 	}
 	for( i = 0; i < rt_live.parts.numparts; i++ )

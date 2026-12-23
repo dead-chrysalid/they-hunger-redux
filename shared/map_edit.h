@@ -67,6 +67,9 @@ typedef struct map_edit_state_s
 
 	const map_edit_outline_t	*hover;		// the opening that was pointed at last, or NULL
 	const map_edit_outline_t	*chosen;		// the first end of a new way, or NULL
+	int			aimzone;		// what map_edit aim or hover hit, or -1
+	map_point_t		aim;
+	const char		*aimtexture;
 } map_edit_state_t;
 
 #ifdef __cplusplus

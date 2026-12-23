@@ -525,6 +525,10 @@ void RTGL1::Scene::UploadMapGeometry( uint32_t                  frameIndex,
     for( MapGeometry::Primitive& src : geometry.primitives )
     {
         src.textures = textureManager.GetMaterialTextures( src.textureName.c_str() );
+        if( src.flags & RG_MESH_PRIMITIVE_GROUND_ONLY )
+        {
+            continue;
+        }
 
         // as the game made it: the rules for textures may be different in the next rebuild
         auto                    vertices = src.vertices;

@@ -243,12 +243,47 @@ static void Shape_AddLoop( shape_loops_t *out, const shape_weld_t *w, const int 
 	loop->size = VectorLength( size );
 }
 
+// A hole that touches the sky has no edge there. Goes on from the last point of a way to its first, straight along the sky.
+// Returns the new length, or 0
+static int Shape_AlongSky( const shape_weld_t *w, const int *first, const int *next, const int *to, int *path, int *ids, int length )
+{
+	const float	*end = w->points[path[0]];
+	const float	direct = VectorDistance( w->points[path[length - 1]], end );
+	float		way = 0.0f;
+	int		steps, e;
+
+	for( steps = 0; steps < 16; steps++ )
+	{
+		const int	at = path[length - 1];
+		float	best = VectorDistance( w->points[at], end );
+		int	nearest = -1;
+
+		for( e = first[at]; e >= 0; e = next[e] )
+		{
+			const float	left = VectorDistance( w->points[to[e]], end );
+
+			if( left >= best ) continue;
+			best = left;
+			nearest = to[e];
+		}
+		if( nearest < 0 ) return 0;
+		way += VectorDistance( w->points[at], w->points[nearest] );
+		if( way + best > direct * 1.01f + WELD ) return 0;
+		ids[length - 1] = -1;
+		if( nearest == path[0] ) return length;
+		path[length++] = nearest;
+	}
+	return 0;
+}
+
 void Shape_FindLoops( const shape_tri_t *tris, int count, shape_loops_t *out )
 {
 	shape_weld_t	w = { NULL };
 	int		(*corners)[3] = Z_Malloc( Q_max( count, 1 ) * sizeof( *corners ));
 	int		*first, *next, *to, *ids, *path, *pathids, *where;
-	int		i, j, numopen = 0;
+	int		*skyfirst, *skynext, *skyto;
+	int		*starts;
+	int		i, j, n, numopen = 0, numsky = 0;
 	uint		k;
 
 	memset( out, 0, sizeof( *out ));
@@ -272,7 +307,10 @@ void Shape_FindLoops( const shape_tri_t *tris, int count, shape_loops_t *out )
 
 	// the open ones, turned around: from each point a list of where they go
 	for( k = 0; k <= w.edgemask; k++ )
+	{
 		if( w.edges[k].count > 0 ) numopen++;
+		if( w.edges[k].count >= 0 && w.edges[k].sky ) numsky++;
+	}
 	first = Z_Malloc( Q_max( w.numpoints, 1 ) * sizeof( int ));
 	memset( first, 0xff, w.numpoints * sizeof( int ));
 	where = Z_Malloc( Q_max( w.numpoints, 1 ) * sizeof( int ));
@@ -280,11 +318,21 @@ void Shape_FindLoops( const shape_tri_t *tris, int count, shape_loops_t *out )
 	next = Z_Malloc(( numopen + 1 ) * sizeof( int ));
 	to = Z_Malloc(( numopen + 1 ) * sizeof( int ));
 	ids = Z_Malloc(( numopen + 1 ) * sizeof( int ));
-	numopen = 0;
+	skyfirst = Z_Malloc( Q_max( w.numpoints, 1 ) * sizeof( int ));
+	memset( skyfirst, 0xff, w.numpoints * sizeof( int ));
+	skynext = Z_Malloc(( numsky + 1 ) * sizeof( int ));
+	skyto = Z_Malloc(( numsky + 1 ) * sizeof( int ));
+	numopen = numsky = 0;
 	for( k = 0; k <= w.edgemask; k++ )
 	{
 		const shape_edge_t	*e = &w.edges[k], *other;
 
+		if( e->count >= 0 && e->sky )
+		{
+			skyto[numsky] = e->to;
+			skynext[numsky] = skyfirst[e->from];
+			skyfirst[e->from] = numsky++;
+		}
 		if( e->count <= 0 || e->sky ) continue;
 		other = Shape_Edge( &w, e->to, e->from, false );
 		if( other && other->count >= e->count ) continue;
@@ -294,12 +342,25 @@ void Shape_FindLoops( const shape_tri_t *tris, int count, shape_loops_t *out )
 		first[e->to] = numopen++;
 	}
 
-	out->points = Z_Malloc(( numopen * 2 + 1 ) * sizeof( vec3_t ));
-	out->ids = Z_Malloc(( numopen * 2 + 1 ) * sizeof( int ));
-	path = Z_Malloc(( numopen + 2 ) * sizeof( int ));
-	pathids = Z_Malloc(( numopen + 2 ) * sizeof( int ));
+	// a way along the sky can add 16 points, and there is at least one edge for each way
+	out->points = Z_Malloc(( numopen * 18 + 1 ) * sizeof( vec3_t ));
+	out->ids = Z_Malloc(( numopen * 18 + 1 ) * sizeof( int ));
+	path = Z_Malloc(( numopen + 20 ) * sizeof( int ));
+	pathids = Z_Malloc(( numopen + 20 ) * sizeof( int ));
+	// ways with a start before those that go around
+	starts = Z_Calloc( Q_max( w.numpoints, 1 ) * sizeof( int ));
 	for( i = 0; i < w.numpoints; i++ )
 	{
+		for( j = first[i]; j >= 0; j = next[j] )
+		{
+			starts[i]++;
+			starts[to[j]]--;
+		}
+	}
+	for( n = 0; n < w.numpoints * 2; n++ )
+	{
+		i = n % w.numpoints;
+		if( n < w.numpoints && starts[i] <= 0 ) continue;
 		while( first[i] >= 0 )
 		{
 			int	length = 1, e;
@@ -327,8 +388,18 @@ void Shape_FindLoops( const shape_tri_t *tris, int count, shape_loops_t *out )
 				path[length++] = p;
 			}
 			pathids[length - 1] = -1;
-			if( length > 1 ) Shape_AddLoop( out, &w, path, pathids, length, false );
 			for( j = 0; j < length; j++ ) where[path[j]] = -1;
+			for( j = length - 3; j >= 0; j-- )
+			{
+				const int	closed = Shape_AlongSky( &w, skyfirst, skynext, skyto, path + j, pathids + j, length - j );
+
+				if( !closed ) continue;
+				Shape_AddLoop( out, &w, path + j, pathids + j, closed, true );
+				length = j + 1;
+				pathids[j] = -1;
+				j = length - 2;
+			}
+			if( length > 1 ) Shape_AddLoop( out, &w, path, pathids, length, false );
 		}
 	}
 	if( out->numloops ) qsort( out->loops, out->numloops, sizeof( shape_loop_t ), Shape_LargerLoop );
@@ -343,6 +414,10 @@ void Shape_FindLoops( const shape_tri_t *tris, int count, shape_loops_t *out )
 	Z_Free( w.edges );
 	Z_Free( first );
 	Z_Free( where );
+	Z_Free( starts );
+	Z_Free( skyfirst );
+	Z_Free( skynext );
+	Z_Free( skyto );
 	Z_Free( next );
 	Z_Free( to );
 	Z_Free( ids );

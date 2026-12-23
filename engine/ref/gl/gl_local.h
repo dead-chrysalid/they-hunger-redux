@@ -499,7 +499,7 @@ const char *RT_MapName( char *buffer, size_t size );
 void RT_ProvideMapGeometry( void );
 void R_DecalsRemoveFromSurface( msurface_t *surf );
 void RT_MapFace( model_t *world, msurface_t *surf );
-void RT_MapPieces( const int (*live)[2], int count, qboolean editing, qboolean rebuild );
+void RT_MapPieces( const int (*live)[2], int count, int added, qboolean editing, qboolean rebuild );
 void RT_MapEntities( void );
 #endif
 void R_DrawClouds( void );

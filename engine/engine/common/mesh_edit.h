@@ -37,6 +37,7 @@ void MapEdit_Init( void );
 // sv_edit.c: the entities in the running game
 void SV_EditSetZone( struct edict_s *ent, const char *zone );
 void SV_EditMoveZone( const char *zone, const vec3_t mins, const vec3_t maxs, const vec3_t delta );
+void SV_EditGo( const vec3_t origin, const float *lookat );	// the player
 void SV_EditWater( int model, const char *entity );	// NULL: remove it
 
 #endif//MESH_EDIT_H

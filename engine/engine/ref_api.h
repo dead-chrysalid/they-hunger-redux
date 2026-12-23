@@ -674,7 +674,7 @@ typedef struct ref_interface_s
 	void (*RT_MapFace)( model_t *world, struct msurface_s *surf );	// this face is new
 	// live: first and count of the faces that are drawn as something that moves. editing: without baked light.
 	// rebuild: what the renderer keeps is different now. Else only live faces changed
-	void (*RT_MapPieces)( const int (*live)[2], int count, qboolean editing, qboolean rebuild );
+	void (*RT_MapPieces)( const int (*live)[2], int count, int added, qboolean editing, qboolean rebuild );
 	void (*RT_MapEntities)( void );	// lamps or plants are somewhere else
 } ref_interface_t;
 

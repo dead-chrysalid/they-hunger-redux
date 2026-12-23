@@ -747,7 +747,8 @@ void RTGL1::LiveEditor::SetEnabled( bool value,
         if( editorMode == RG_EDITOR_MODE_MAP )
         {
             mode.ResetToEdit();
-            activeTab = WorkspaceTab::Lights;
+            // who builds walks around between two changes, and goes on where it was
+            activeTab = windows.map && activeTab == WorkspaceTab::Map ? WorkspaceTab::Map : WorkspaceTab::Lights;
             requestedTab = WorkspaceTab::None;
             defaultEmitterRadius = live_editor_logic::DefaultEmitterRadius(
                 sceneImportExport.GetWorldScale() );
@@ -1562,6 +1563,7 @@ void RTGL1::LiveEditor::Draw( const RgDrawFrameInfo& drawInfo,
     if( editorMode == RG_EDITOR_MODE_MAP )
     {
         UpdateTreeHover( drawInfo, scene );
+        UpdateMapTool( drawInfo );
     }
     if( editorMode == RG_EDITOR_MODE_MAP && ( requestPick || requestTreeMove ) )
     {
@@ -1573,6 +1575,13 @@ void RTGL1::LiveEditor::Draw( const RgDrawFrameInfo& drawInfo,
         else if( free && workspaceOpen && windows.entities && activeTab == WorkspaceTab::Entities )
         {
             EntityClick( drawInfo, scene, requestTreeMove );
+        }
+        else if( IsMapToolActive() )
+        {
+            if( free && requestPick )
+            {
+                MapClick();
+            }
         }
         else if( free && requestPick )
         {
@@ -1591,7 +1600,14 @@ void RTGL1::LiveEditor::Draw( const RgDrawFrameInfo& drawInfo,
                                       ImVec2( sceneRect[ 2 ], sceneRect[ 3 ] ),
                                       false );
         }
-        DrawReticleAndGlyphs( drawInfo );
+        if( IsMapToolActive() )
+        {
+            DrawMapOverlay( drawInfo );
+        }
+        else
+        {
+            DrawReticleAndGlyphs( drawInfo );
+        }
         DrawTreeGlyphs( drawInfo, scene );
         DrawEntityGlyphs( drawInfo );
         if( workspaceOpen )
@@ -2381,6 +2397,7 @@ void RTGL1::LiveEditor::LoadWindowState()
         if( key == "lights" ) windows.lights = v;
         else if( key == "trees" ) windows.trees = v;
         else if( key == "entities" ) windows.entities = v;
+        else if( key == "map" ) windows.map = v;
         else if( key == "atmosphere" ) windows.atmosphere = v;
         else if( key == "look" ) windows.look = v;
         else if( key == "rendering" ) windows.rendering = v;
@@ -2397,7 +2414,8 @@ void RTGL1::LiveEditor::SaveWindowState() const
 {
     std::ofstream file( overrideFolder / DEVMODE_WINDOWS_FILE, std::ios::trunc );
     file << "trees " << windows.trees << "\n"
-         << "entities " << windows.entities << "\n";
+         << "entities " << windows.entities << "\n"
+         << "map " << windows.map << "\n";
     file << "lights " << windows.lights << "\n"
          << "atmosphere " << windows.atmosphere << "\n"
          << "look " << windows.look << "\n"
@@ -2431,6 +2449,7 @@ void RTGL1::LiveEditor::DrawMainMenuBar( SceneImportExport& sceneImportExport,
         changed |= ImGui::MenuItem( "Game tuning", "7", &windows.tuning );
         changed |= ImGui::MenuItem( "Trees", nullptr, &windows.trees );
         changed |= ImGui::MenuItem( "Map entities", nullptr, &windows.entities );
+        changed |= ImGui::MenuItem( "Map building", "0", &windows.map );
         ImGui::Separator();
         changed |= ImGui::MenuItem( "Debug views", "8", &windows.debug );
         changed |= ImGui::MenuItem(
@@ -2880,6 +2899,7 @@ void RTGL1::LiveEditor::DrawHelpPanel()
     ImGui::Separator();
     ImGui::BulletText( "F10 opens and closes developer mode; F9 opens it on Game tuning." );
     ImGui::BulletText( "Tab switches between the cursor (edit) and flying; hold Shift to fly briefly." );
+    ImGui::BulletText( "0 opens Map building: move areas, connect openings, close holes. See docs/map-editor.md." );
     ImGui::BulletText( "Windows menu or keys 1-9 open and close windows; layout is remembered." );
     ImGui::Separator();
     ImGui::TextUnformatted( "Where edits are saved" );
@@ -2963,6 +2983,15 @@ void RTGL1::LiveEditor::DrawDevMode( const RgDrawFrameInfo& drawInfo,
                 *byKey[ i ] = !*byKey[ i ];
                 SaveWindowState();
             }
+        }
+        if( ImGui::IsKeyPressed( ImGuiKey_0, false ) && !ImGui::GetIO().KeyCtrl )
+        {
+            windows.map = !windows.map;
+            if( windows.map )
+            {
+                requestedTab = WorkspaceTab::Map;
+            }
+            SaveWindowState();
         }
         if( ImGui::IsKeyPressed( ImGuiKey_F1, false ) )
         {
@@ -3095,6 +3124,9 @@ void RTGL1::LiveEditor::DrawDevMode( const RgDrawFrameInfo& drawInfo,
         treeTool.requestReimport = false;
         sceneImportExport.RequestReimport();
     }
+    window( "Map building", windows.map, WorkspaceTab::Map, { 16, top + 20 }, { 460, 620 }, [ & ] {
+        DrawMapPanel();
+    } );
     window( "Help", windows.help, WorkspaceTab::None, { W * 0.5f - 260, top + 60 }, { 520, 420 }, [ & ] {
         DrawHelpPanel();
     } );
@@ -3618,7 +3650,12 @@ void RTGL1::LiveEditor::HandleHotkeys( Scene& scene,
     const bool popupOpen = ImGui::IsPopupOpen( nullptr, ImGuiPopupFlags_AnyPopup );
 
     if( ImGui::IsKeyPressed( ImGuiKey_Escape, false ) && !popupOpen &&
-        !ImGui::IsAnyItemActive() )
+        !ImGui::IsAnyItemActive() && IsMapToolActive() )
+    {
+        MapEscape();
+    }
+    else if( ImGui::IsKeyPressed( ImGuiKey_Escape, false ) && !popupOpen &&
+             !ImGui::IsAnyItemActive() )
     {
         selectedLight = -1;
         selectedSurface = {};
@@ -3659,6 +3696,10 @@ void RTGL1::LiveEditor::HandleHotkeys( Scene& scene,
         {
             DeleteSelectedEntity();
         }
+        else if( activeTab == WorkspaceTab::Map )
+        {
+            MapDelete();
+        }
         else
         {
             DeleteSelectedLight( scene );
@@ -3680,12 +3721,13 @@ void RTGL1::LiveEditor::HandleHotkeys( Scene& scene,
     {
         if( activeTab == WorkspaceTab::Entities )
             DuplicateSelectedEntity();
-        else
+        else if( activeTab != WorkspaceTab::Map )
             DuplicateSelectedLight( scene );
     }
     if( control && ImGui::IsKeyPressed( ImGuiKey_Z, false ) )
     {
         if( activeTab == WorkspaceTab::Lights ) UndoLights( scene );
+        if( activeTab == WorkspaceTab::Map ) MapCommand( "undo" );
         if( activeTab == WorkspaceTab::Trees ) UndoTrees( scene, false );
         if( activeTab == WorkspaceTab::Entities ) UndoEntities( false );
         if( activeTab == WorkspaceTab::Atmosphere ||
@@ -3697,6 +3739,7 @@ void RTGL1::LiveEditor::HandleHotkeys( Scene& scene,
     if( control && ImGui::IsKeyPressed( ImGuiKey_Y, false ) )
     {
         if( activeTab == WorkspaceTab::Lights ) RedoLights( scene );
+        if( activeTab == WorkspaceTab::Map ) MapCommand( "redo" );
         if( activeTab == WorkspaceTab::Trees ) UndoTrees( scene, true );
         if( activeTab == WorkspaceTab::Entities ) UndoEntities( true );
         if( activeTab == WorkspaceTab::Atmosphere ||

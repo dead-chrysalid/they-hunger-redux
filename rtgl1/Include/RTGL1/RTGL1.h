@@ -344,6 +344,8 @@ typedef enum RgMeshPrimitiveFlagBits
 	RG_MESH_PRIMITIVE_CANOPY                         = 134217728,
 	// instanced vegetation models: seen by shadow (and indirect) rays only, e.g. a low-detail crown
 	RG_MESH_PRIMITIVE_SHADOW_PROXY                   = 268435456,
+	// rgProvideMapGeometry: only plants stand on it. It is drawn by someone else, or not at all
+	RG_MESH_PRIMITIVE_GROUND_ONLY                    = 536870912,
 } RgMeshPrimitiveFlagBits;
 typedef uint32_t RgMeshPrimitiveFlags;
 
@@ -1463,6 +1465,8 @@ typedef struct RgEditorCvarDescriptor
     const char*      pFormat;
 } RgEditorCvarDescriptor;
 
+struct map_edit_state_s;
+
 typedef struct RgEditorCvarHost
 {
     void*                         pUserData;
@@ -1478,6 +1482,8 @@ typedef struct RgEditorCvarHost
     void( RGCONV* pfnCommand )( void* pUserData, const char* pCommand );
     // Optional: newline-separated names of look presets (applied with "exec looks/<name>.cfg").
     uint32_t( RGCONV* pfnListLookPresets )( void* pUserData, char* pBuffer, uint32_t bufferSize );
+    // Optional: the map that is edited, see shared/map_edit.h. Valid until the next call.
+    const struct map_edit_state_s*( RGCONV* pfnGetMapState )( void* pUserData );
 } RgEditorCvarHost;
 
 RGAPI RgResult RGCONV rgEditorSetEnabled( RgInstance instance, RgBool32 enabled );
@@ -1506,6 +1512,7 @@ RGAPI RgResult RGCONV rgUtilGetWeather( RgInstance instance, RgWeatherState* pSt
 // uploaded for it every frame is ignored. Call it at each map start: the same geometry again costs nothing.
 // pLookLikeMap, or null: this other map's weather and settings are used where the map has none of its own.
 // bakeKey: any number that changes with the lights of the map. The indirect light is baked again when it or the geometry did.
+// 0: nothing is baked, the map is being edited.
 // pPlants, or null: trees and forest edges of other maps (rt/scenes/<map>/) that grow in this one, unless it has its own:
 // a line "<map> <x> <y> <z> <yaw>" for each, and "<map>*<n> *<m>" if what was brush model n of that map is m here.
 RGAPI RgResult RGCONV rgProvideMapGeometry( RgInstance                 instance,

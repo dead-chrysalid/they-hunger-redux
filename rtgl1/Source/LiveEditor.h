@@ -19,6 +19,7 @@
 #include <memory>
 
 struct ImGuiContext;
+struct map_edit_state_s;
 
 namespace RTGL1
 {
@@ -74,6 +75,7 @@ private:
         Surface,
         Trees,
         Entities,
+        Map,
     };
 
     struct EditableLight
@@ -132,6 +134,7 @@ private:
         bool trees{};
         bool sky{};
         bool entities{};
+        bool map{};
     };
     std::shared_ptr< SkyRuntime > skyRuntime;
     std::string                   skyStatus;
@@ -225,6 +228,52 @@ private:
     void       DrawEntityGizmo( const RgDrawFrameInfo& drawInfo );
     void       DrawEntityGlyphs( const RgDrawFrameInfo& drawInfo );
     void       EntityClick( const RgDrawFrameInfo& drawInfo, Scene& scene, bool move );
+
+    // Map building (LiveEditorMap.cpp)
+    struct MapTool
+    {
+        enum Mode
+        {
+            Move,
+            Connect,
+            Holes,
+        };
+        struct Handle
+        {
+            int  way{ -1 };
+            int  point{ -1 };
+            bool add{};     // between this point and the one before
+        };
+        Mode                   mode{ Connect };
+        int                    snap{ 8 };
+        int                    zone{ -1 };
+        int                    way{ -1 };
+        int                    point{ -1 };
+        int                    hole{ -1 };
+        int                    aimHole{ -1 };
+        Handle                 handle;
+        bool                   takeTexture{};
+        float                  grab[ 3 ]{};     // of the zone: where it was clicked
+        bool                   dragging{};
+        float                  dragFrom[ 3 ]{};
+        float                  dragAt[ 3 ]{};
+        std::array< float, 6 > lastRay{};
+        int                    lastSerial{ -1 };
+        int                    messages{ -1 };
+        std::string            message;
+    };
+    MapTool                 mapTool;
+    const map_edit_state_s* MapState() const;
+    bool                    IsMapToolActive() const;
+    void                    MapCommand( const char* format, ... );
+    void                    UpdateMapTool( const RgDrawFrameInfo& drawInfo );
+    void                    MapClick();
+    bool                    MapEscape();
+    void                    MapDelete();
+    bool                    MapGizmo( const RgDrawFrameInfo& drawInfo, const float* at, float* out );
+    void                    DrawMapOverlay( const RgDrawFrameInfo& drawInfo );
+    void                    DrawMapPanel();
+
     void DrawDevMode( const RgDrawFrameInfo& drawInfo,
                       Scene& scene,
                       SceneImportExport& sceneImportExport,

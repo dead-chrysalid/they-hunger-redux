@@ -139,6 +139,10 @@ static struct
 	qboolean		searched;
 	edit_hole_t	hover, chosen;
 	qboolean		hovers, chooses;
+	int		aimface;		// or -1
+	int		steps;		// since the last step for undo
+	double		time, longest;
+	vec3_t		aim;
 	int		hoverface;		// the wall it was made from
 	int		hovergeometry;
 	edit_water_t	waters[EDIT_MAX_WATERS];
@@ -682,6 +686,18 @@ static void Edit_StoreOutline( const edit_outline_t *in, edit_outline_t *out )
 		VectorSubtract( out->caps[i], Edit_Offset( out->zone ), out->caps[i] );
 }
 
+static int Edit_Aim( const vec3_t start, const vec3_t direction, float *fraction )
+{
+	const msurface_t	*surf;
+	vec3_t		end;
+
+	VectorMA( start, 131072.0f, direction, end );
+	surf = Mod_LineSurface( now.world, start, end, fraction );
+	edit.aimface = surf ? surf - now.world->surfaces : -1;
+	VectorMA( start, 131072.0f * *fraction, direction, edit.aim );
+	return edit.aimface;
+}
+
 /*
 What the line points at: an opening that is there already, or a flat wall that ends a corridor and can be opened. For a wall
 the outline is only good to look at: Edit_OpenWall makes the one that is used
@@ -691,14 +707,10 @@ static void Edit_Hover( const vec3_t start, const vec3_t direction )
 	const shape_loops_t	*loops = Edit_Loops();
 	const shape_loop_t	*best = NULL;
 	shape_loops_t	flat;
-	vec3_t		end;
 	float		fraction = 1.0f, nearest = 1e30f;
-	const msurface_t	*surf;
 	int		i, face;
 
-	VectorMA( start, 131072.0f, direction, end );
-	surf = Mod_LineSurface( now.world, start, end, &fraction );
-	face = surf ? surf - now.world->surfaces : -1;
+	face = Edit_Aim( start, direction, &fraction );
 	for( i = 0; i < loops->numloops && loops->loops[i].size >= OPENING_SIZE; i++ )
 	{
 		const shape_loop_t	*l = &loops->loops[i];
@@ -1269,7 +1281,7 @@ static void Edit_TellRenderer( qboolean rebuild )
 		ranges[count][0] = now.layout.firstspare;
 		ranges[count++][1] = now.layout.numspare;
 	}
-	ref.dllFuncs.RT_MapPieces((const int (*)[2])ranges, count, now.editing, rebuild );
+	ref.dllFuncs.RT_MapPieces((const int (*)[2])ranges, count, now.layout.firstspare, now.editing, rebuild );
 }
 
 // the text of the entities has their places: for lamps, plants, and what is made from it later
@@ -1454,7 +1466,12 @@ static void Edit_Put( qboolean loading )
 
 static void Edit_Apply( void )
 {
+	const double	start = Sys_DoubleTime();
+
 	Edit_Put( false );
+	edit.steps++;
+	edit.time += Sys_DoubleTime() - start;
+	edit.longest = Q_max( edit.longest, Sys_DoubleTime() - start );
 }
 
 void MapEdit_Attach( model_t *world )
@@ -1474,6 +1491,8 @@ void MapEdit_Attach( model_t *world )
 	memset( &now, 0, sizeof( now ));
 	memset( &edit, 0, sizeof( edit ));
 	edit.serial = i + 1;
+	edit.aimface = -1;
+	if( ref.initialized && ref.dllFuncs.RT_MapPieces ) ref.dllFuncs.RT_MapPieces( NULL, 0, 0, false, false );
 	if( !layout ) return;
 
 	now.world = world;
@@ -1578,6 +1597,9 @@ static void Edit_Done( const char *what )
 	int	i;
 
 	if( !edit.before ) return;
+	if( edit.steps ) Con_Reportf( "Map: %i steps, %.1f ms each, the longest %.1f ms\n", edit.steps, edit.time * 1000.0 / edit.steps, edit.longest * 1000.0 );
+	edit.steps = 0;
+	edit.time = edit.longest = 0.0;
 	after = Edit_Write();
 	if( Q_strcmp( edit.before, after ))
 	{
@@ -1903,6 +1925,14 @@ const map_edit_state_t *MapEdit_State( void )
 	state.changed = now.editing;
 	state.preview = now.editing;
 	state.hover = state.chosen = NULL;
+	state.aimzone = -1;
+	state.aimtexture = NULL;
+	if( now.world && edit.aimface >= 0 )
+	{
+		state.aimzone = Edit_ZoneOfFace( edit.aimface );
+		state.aimtexture = now.world->surfaces[edit.aimface].texinfo->texture->name;
+		VectorCopy( edit.aim, state.aim );
+	}
 	if( edit.hovers )
 	{
 		Edit_ShowHole( &edit.hover, &hover );
@@ -2029,6 +2059,22 @@ static void MapEdit_f( void )
 		}
 		else edit.hovers = false;
 	}
+	else if( !Q_strcmp( what, "aim" ))
+	{
+		float	fraction = 1.0f;
+
+		edit.hovers = false;
+		if( Edit_ReadVector( 2, at ) && Edit_ReadVector( 5, direction ))
+		{
+			VectorNormalize( direction );
+			Edit_Aim( at, direction, &fraction );
+		}
+	}
+	else if( !Q_strcmp( what, "go" ))
+	{
+		// there, and look at a second place
+		if( Edit_ReadVector( 2, at )) SV_EditGo( at, Edit_ReadVector( 5, direction ) ? direction : NULL );
+	}
 	else if( !Q_strcmp( what, "choose" )) Edit_Connect();
 	else if( !Q_strcmp( what, "cancel" ))
 	{
@@ -2150,7 +2196,7 @@ static void MapEdit_f( void )
 			Edit_Say( Map_WriteGlb( path, now.world, &layout, now.numfaces, now.numvolumes ) ? "%s is written" : "cannot write %s", path );
 		}
 	}
-	else Con_Printf( "map_edit: status, create, zone, done, hover, choose, cancel, way, holes, close, open, undo, redo, finish, export\n" );
+	else Con_Printf( "map_edit: status, create, zone, done, aim, hover, go, choose, cancel, way, holes, close, open, undo, redo, finish, export\n" );
 }
 
 void MapEdit_Init( void )

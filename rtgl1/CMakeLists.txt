@@ -122,6 +122,7 @@ set(Sources
     "Source/JsonParser.cpp"
     "Source/SceneMeta.cpp"
     "Source/LiveEditor.cpp"
+    "Source/LiveEditorMap.cpp"
     "Source/LiveEditorPersistence.cpp"
     "Source/MapEntityEditor.cpp"
 )
@@ -245,6 +246,8 @@ add_library(RayTracedGL1 SHARED
 
 # KTX
 target_include_directories(RayTracedGL1 PRIVATE "Source/KTX/include")
+# shared with the engine
+target_include_directories(RayTracedGL1 PRIVATE "../shared")
 target_include_directories(RayTracedGL1 PRIVATE "Source/KTX/include" "Source/KTX/other_include" "Source/KTX/lib/basisu/zstd")
 
 # DLSS
