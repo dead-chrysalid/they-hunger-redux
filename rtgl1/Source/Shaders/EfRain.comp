@@ -397,7 +397,7 @@ void main()
     if( push.custom.splashes > 0.0 && ( onWater || !sky ) && sceneDist < 650.0 )
     {
         const vec3 n = onWater ? vec3( 0, 0, 1 ) : texelFetchNormal( cpix );
-        if( onWater || ( n.z > 0.55 && surf.z >= weather_landing( surf.xy ).x - 6.0 ) )
+        if( onWater || ( n.z > 0.55 && surf.z >= weather_landing( surf.xy ).x - weather_cellSlack( surf.xy, n ) ) )
         {
             splash = rainSplash( splashAt, onWater, density, sceneDist, pixAngle, time, kind ) * push.custom.splashes;
         }

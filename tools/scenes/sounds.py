@@ -150,15 +150,15 @@ def steps(seed, seconds=1.6):
 
 
 def wipers():
-    """one sweep there and back, 1.25 s, like the animation"""
-    t = time(1.25)
+    """one sweep there and back, 1.4 s, like the animation"""
+    t = time(1.4)
     n = len(t)
-    v = np.abs(np.sin(2 * np.pi * t / 1.25))
+    v = np.abs(np.sin(2 * np.pi * t / 1.4))
     rub = shape(hiss(n, 15), (0, 0), (400, .5), (1300, 1), (3200, .35)) * v ** 1.4
     f = 2 * np.pi * np.cumsum(560 + 420 * v) / RATE
-    squeak = np.sin(f) * np.clip(np.sin(2 * np.pi * t / 1.25 - .5), 0, 1) ** 5
+    squeak = np.sin(f) * np.clip(np.sin(2 * np.pi * t / 1.4 - .5), 0, 1) ** 5
     tick = np.zeros(n)
-    for at in (.0, .625):
+    for at in (.0, .7):
         k = np.arange(1500)
         np.add.at(tick, (int(at * RATE) + k) % n, np.exp(-k / 130) * np.sin(2 * np.pi * k * 210 / RATE))
     return rub / rub.std() * .5 + .5 * squeak + 1.3 * tick
@@ -221,7 +221,7 @@ if __name__ == '__main__':
     out = Path(sys.argv[1]) / 'HungerRedux/sound/ride'
     for name, x, *more in (('engine', engine(), True, .7), ('road', road(), True, .6), ('starter', starter(1.9, False), False), ('start', starter(2.6, True), False), ('key', click(9), False, .5),
                            ('shift', shift(), False), ('thump', thump(), False, .98), ('scratch1', scratch(31), False, .5), ('scratch2', scratch(41, .7), False, .5), ('scratch3', scratch(51, .4), False, .5),
-                           ('steps', steps(61), False, .8), ('wipers', wipers(), True, .4), ('strike', strike(), False, .99), ('splash', splash(), False, .95), ('sting', sting(), False, .9),
+                           ('steps', steps(61), False, .8), ('wipe', wipers(), False, .14), ('strike', strike(), False, .99), ('splash', splash(), False, .95), ('sting', sting(), False, .9),
                            ('static', static(), True, .45)):
         save(out / f'{name}.wav', x, *more)
         s = np.abs(np.fft.rfft(x - x.mean())) ** 2

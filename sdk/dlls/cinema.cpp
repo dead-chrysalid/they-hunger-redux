@@ -36,6 +36,7 @@ TYPEDESCRIPTION CCineActor::m_SaveData[] =
 	DEFINE_FIELD( CCineActor, m_flAcceleration, FIELD_FLOAT ),
 	DEFINE_FIELD( CCineActor, m_flAxles, FIELD_FLOAT ),
 	DEFINE_FIELD( CCineActor, m_flRough, FIELD_FLOAT ),
+	DEFINE_FIELD( CCineActor, m_flGauge, FIELD_FLOAT ),
 	DEFINE_FIELD( CCineActor, m_hParent, FIELD_EHANDLE ),
 	DEFINE_FIELD( CCineActor, m_vecOffset, FIELD_VECTOR ),
 	DEFINE_FIELD( CCineActor, m_vecTurn, FIELD_VECTOR ),
@@ -188,6 +189,7 @@ void CCineActor::KeyValue( KeyValueData *pkvd )
 	pkvd->fHandled = TRUE;
 	if( FStrEq( pkvd->szKeyName, "axles" )) m_flAxles = value;
 	else if( FStrEq( pkvd->szKeyName, "rough" )) m_flRough = value;
+	else if( FStrEq( pkvd->szKeyName, "gauge" )) m_flGauge = value;
 	else if( FStrEq( pkvd->szKeyName, "usable" )) m_fUsable = value != 0;
 	else if( FStrEq( pkvd->szKeyName, "sequencename" )) pev->netname = ALLOC_STRING( pkvd->szValue );
 	else if( FStrEq( pkvd->szKeyName, "shelter" ))
@@ -365,6 +367,7 @@ void CCineActor::Move( float dt )
 			m_flDistance = path->Length();
 			m_flSpeed = m_flTargetSpeed = 0;
 		}
+		if( m_flGauge ) SetBoneController( 0, m_flSpeed * m_flGauge );
 		// both axles follow the path, so it cuts corners like a real one
 		const float half = Q_max( m_flAxles, 2.0f ) * 0.5f;
 		const Vector front = path->Spot( m_flDistance + half ), rear = path->Spot( m_flDistance - half );

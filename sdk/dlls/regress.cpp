@@ -13,6 +13,7 @@
 //   Prints the player and a summary of the map, for scripts that play the game.
 // test_place <x> <y> <z> [yaw] [pitch]
 //   Puts the player there.
+// test_look <pitch> <yaw>
 
 #include "extdll.h"
 #include "util.h"
@@ -245,6 +246,15 @@ void Test_Run_f( void )
 	}
 }
 
+// where to look, without moving: in a seat it is relative to that
+void Test_Look_f( void )
+{
+	CBasePlayer *player = (CBasePlayer *)UTIL_PlayerByIndex( 1 );
+	if( !player || CMD_ARGC() < 3 ) return;
+	player->pev->v_angle = player->pev->angles = Vector( atof( CMD_ARGV( 1 )), atof( CMD_ARGV( 2 )), 0 );
+	player->pev->fixangle = TRUE;
+}
+
 void Test_Place_f( void )
 {
 	if( !g_enable_cheats || g_enable_cheats->value == 0 || CMD_ARGC() < 4 ) return;
@@ -283,6 +293,7 @@ void Regress_RegisterCommands( void )
 	g_engfuncs.pfnAddServerCommand( "test_run", Test_Run_f );
 	g_engfuncs.pfnAddServerCommand( "test_state", Test_State_f );
 	g_engfuncs.pfnAddServerCommand( "test_place", Test_Place_f );
+	g_engfuncs.pfnAddServerCommand( "test_look", Test_Look_f );
 }
 
 void Regress_MapStarted( void )

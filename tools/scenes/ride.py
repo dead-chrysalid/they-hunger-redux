@@ -25,7 +25,7 @@ spec.loader.exec_module(B)
 
 START, END = -3200.0, 39500.0
 STATION, TUNNEL, VILLAGE, HOUSES, LAKE, STRIKE = 420.0, (13500.0, 16500.0), (17300.0, 21600.0), (23900.0, 27600.0), (28900.0, 36900.0), 34700.0
-CRAB, TITLE = 20600.0, 22700.0
+CRAB, TITLE = 19850.0, 23050.0
 ROAD = 125.0
 DS = 32.0
 
@@ -252,7 +252,7 @@ def frame_of(f, m, x, y0, z0, y1, z1, cross=True, material='nm_wood16', w=3.0):
 
 
 def house(m, name, s, lat, wide=300, deep=230, tall=128, floor=14, siding='nm_wood13', roof='nm_roof1', windows=((-90, 'dark'), (90, 'lit')), door=0, up=(),
-          turn=0.0, porch=True, chimney=True, lamp=(255, 178, 88), value=26, figures=(), paper='out_tnt2', ridge=92, pattern=None, curtain=True):
+          turn=0.0, porch=True, chimney=True, lamp=(255, 178, 88), value=26, figures=(), paper='out_tnt2', ridge=92, pattern=None, curtain=True, ww=25):
     """Front wall at x = 0. windows: (middle, 'lit', 'dark' or 'boards'); up: the same for the floor above.
     figures: which lit windows somebody stands at. Returns their places in the world: (spot, direction)"""
     corners = [by_road(s, lat, turn)(x, y, 0) for x in (0, -deep) for y in (-wide / 2, wide / 2)]
@@ -261,7 +261,7 @@ def house(m, name, s, lat, wide=300, deep=230, tall=128, floor=14, siding='nm_wo
     m.group = name
     tall = tall + (118 if up else 0)
     W, stood = wide / 2, []
-    sill, top, ww = 34, 100, 25
+    sill, top = 34, 100 + (ww - 25)
     holes = [(c - ww, sill, c + ww, top) for c, _ in windows] + [(c - ww, 118 + sill, c + ww, 118 + top - 6) for c, _ in up]
     if door is not None:
         holes.append((door - 21, 0, door + 21, 90))
@@ -450,7 +450,7 @@ def gas_station(m):
         f.block(m, (235, y - 12, 66), (259, y + 12, 70), 'white')
         f.add(m, grid([[(235.8, y - 7, 62), (235.8, y + 7, 62)], [(235.8, y - 7, 48), (235.8, y + 7, 48)]]), 'gauge', toward=(-1, 0, 0), uv=(1, 0, 0, 1))
         f.add(m, turned([(0, 4), (3, 4), (6, 8), (13, 9.5), (20, 8), (23, 0)], V(247, y, 70), (0, 0, 1), 12), 'globe', away=(247, y, 82))
-        m.lamp(f(247, y, 104), (255, 226, 190), 2.5, _radius=6)
+        m.lamp(f(228, y, 108), (255, 226, 190), 1.6, _radius=4)
         f.add(m, tube([(236, y + 12, 44), (228, y + 18, 30), (229, y + 17, 14), (235, y + 13, 22), (236, y + 12.5, 52)], 1.2, 5), 'black')
     # a sign on a mast, by the road
     g = Frame(f(292, 262, 0), float(heading(s)) + math.pi + .12)
@@ -483,7 +483,7 @@ def tunnel(m):
         P = np.swapaxes(rows, 0, 1)
         for i in range(len(prof) - 1):
             q = P[i:i + 2]
-            m.add(q, 'nm_rock11', scale=(224, 160), toward=mid - q.reshape(-1, 3).mean(0) + 0, repeat=None)
+            m.add(q, 'nm_rock11', scale=(150, 107), toward=mid - q.reshape(-1, 3).mean(0) + 0, repeat=None)
         floor = np.array([[place(s, y, .1) for y in (150, 60, -60, -150)] for s in part])
         m.add(floor, 'nm_rock18', scale=m.size('nm_rock18'), toward=(0, 0, 1))
     # ribs and lamps
@@ -531,7 +531,7 @@ def village(m):
     house(m, 'house a', 17950, 420, windows=((-92, 'lit'), (92, 'lit')), paper='nm_wood18')
     house(m, 'house b', 18300, -470, wide=360, deep=250, siding='nm_wood18', windows=((-120, 'dark'), (-52, 'dark'), (110, 'lit')), up=((-90, 'dark'), (0, 'lit'), (90, 'dark')), roof='out_roof3a')
     house(m, 'house c', 18900, 440, wide=280, siding='out_w6', windows=((-86, 'dark'), (86, 'dark')), porch=False, chimney=False, tall=170)
-    _, spots['first'] = house(m, 'house d', 19450, -430, windows=((-92, 'lit'), (92, 'dark')), figures=(0,), value=30)
+    _, spots['first'] = house(m, 'house d', 19450, -345, windows=((-92, 'lit'), (92, 'dark')), figures=(0,), value=30)
     house(m, 'house e', 19900, 450, wide=330, windows=((-108, 'dark'), (-50, 'lit'), (106, 'dark')), siding='nm_wood18')
     house(m, 'house f', 20900, -500, wide=320, siding='nm_rock31', windows=((-100, 'dark'), (100, 'boards')), up=((-80, 'dark'), (80, 'dark')), porch=False)
     house(m, 'house g', 21350, 430, windows=((-92, 'boards'), (92, 'dark')))
@@ -546,14 +546,14 @@ def watchers(m):
     out = []
     red = (255, 150, 74)
     for i, (s, lat, k) in enumerate((
-            (24150, -400, dict(windows=((-92, 'lit'), (92, 'lit')), figures=(0, 1))),
-            (24800, 410, dict(wide=360, deep=250, siding='nm_wood18', roof='out_roof3a', windows=((-120, 'dark'), (-54, 'lit'), (112, 'lit')), up=((-90, 'lit'), (0, 'dark'), (90, 'lit')),
+            (24150, -345, dict(windows=((-92, 'lit'), (92, 'lit')), figures=(0, 1))),
+            (24800, 345, dict(porch=False, wide=360, deep=250, siding='nm_wood18', roof='out_roof3a', windows=((-120, 'dark'), (-54, 'lit'), (112, 'lit')), up=((-90, 'lit'), (0, 'dark'), (90, 'lit')),
                               figures=(1, 2, (118, 0), (118, 2)))),
-            (25500, -420, dict(siding='nm_rock31', porch=False, windows=((-94, 'lit'), (94, 'lit')), up=((-94, 'dark'), (94, 'lit')), figures=(0, 1, (118, 1)))),
-            (26150, 400, dict(windows=((-92, 'lit'), (92, 'boards')), figures=(0,), pattern=1)),
-            (26750, -410, dict(wide=340, windows=((-110, 'lit'), (-50, 'dark'), (106, 'lit')), figures=(0, 2), siding='nm_wood18')),
-            (27350, 420, dict(windows=((-92, 'lit'), (92, 'lit')), figures=(0, 1), roof='out_roof3a')))):
-        out += house(m, f'watched {i}', s, lat, lamp=red, value=34, curtain=False, **k)[1]
+            (25500, -335, dict(siding='nm_rock31', porch=False, windows=((-94, 'lit'), (94, 'lit')), up=((-94, 'dark'), (94, 'lit')), figures=(0, 1, (118, 1)))),
+            (26150, 345, dict(windows=((-92, 'lit'), (92, 'boards')), figures=(0,), pattern=1)),
+            (26750, -340, dict(wide=340, windows=((-110, 'lit'), (-50, 'dark'), (106, 'lit')), figures=(0, 2), siding='nm_wood18')),
+            (27350, 350, dict(porch=False, windows=((-92, 'lit'), (92, 'lit')), figures=(0, 1), roof='out_roof3a')))):
+        out += house(m, f'watched {i}', s, lat, lamp=red, value=34, curtain=False, ww=33, **k)[1]
     fence(m, 24350, 24950, -262, 6); fence(m, 25050, 25950, 256, 7); fence(m, 26250, 27100, 262, 8)
     return out
 
@@ -562,9 +562,9 @@ def pictures(m, wads):
     for t in ('nm_rock18', 'nm_rock1', 'nm_outside7', 'nm_rock16', 'nm_rock11', 'nm_rock31', 'nm_wood13', 'nm_wood16', 'nm_wood18', 'nm_wood8', 'nm_roof1', 'out_roof3a', 'out_w6',
               'nm_conc3', 'nm_metal8', 'out_tnt2'):
         m.texture(t)
-    leaf = noise(256, 60, 31, .8) * .55 + noise(256, 5, 32) * .45
-    m.painted('nm_leaf', pixels(tint(leaf, (20, 21, 13), (44, 40, 23), (66, 52, 29), (50, 52, 27)), 32), roughnessDefault=.95)
-    m.painted('nm_outside7b', pixels(tint(leaf, (17, 22, 14), (32, 38, 21), (42, 46, 26)), 32), roughnessDefault=.95)
+    leaf = noise(256, 60, 31, .8) * .86 + noise(256, 5, 32) * .14
+    m.painted('nm_leaf', pixels(tint(leaf, (20, 21, 13), (44, 40, 23), (66, 52, 29), (50, 52, 27)), 32), (384, 384), roughnessDefault=.95)
+    m.painted('nm_outside7b', pixels(tint(leaf, (17, 22, 14), (32, 38, 21), (42, 46, 26)), 32), (384, 384), roughnessDefault=.95)
     m.painted('black', np.full((16, 16, 3), 9, np.uint8), roughnessDefault=.7)
     m.painted('pane', np.full((16, 16, 3), (12, 14, 19), np.uint8), roughnessDefault=.04, metallicDefault=.1)
     m.painted('metal', pixels(tint(noise(64, 6, 33), (52, 54, 56), (84, 86, 86))), roughnessDefault=.4, metallicDefault=.8)
@@ -586,7 +586,7 @@ def pictures(m, wads):
     im, pen = draw((128, 64), (240, 232, 214))
     for q in (0, 64):
         pen.ellipse((q + 6, 6, q + 58, 58), fill=(176, 26, 18)); pen.text((q + 32, 32), 'GAS', fill=(250, 240, 220), font=font(20), anchor='mm')
-    m.painted('globe', np.asarray(im), emissiveMult=.09)
+    m.painted('globe', np.asarray(im), emissiveMult=.02)
     im, pen = draw((256, 140), (232, 224, 200))
     pen.rectangle((0, 0, 256, 92), fill=(176, 26, 18)); pen.text((128, 48), 'GAS', fill=(255, 244, 222), font=font(88), anchor='mm')
     pen.text((128, 116), 'LAST FOR 40 MILES', fill=(34, 26, 22), font=font(23), anchor='mm')
@@ -599,7 +599,7 @@ def pictures(m, wads):
         rust = (n > .63)[..., None]
         a = a * (.72 + .4 * n[..., None])
         return pixels(np.where(rust, a * .45 + np.array([40, 20, 9]) * .8, a), colors)
-    im, pen = draw((256, 128), (224, 220, 200)); pen.rectangle((4, 4, 251, 123), outline=(24, 24, 22), width=4)
+    im, pen = draw((256, 128), (150, 147, 134)); pen.rectangle((4, 4, 251, 123), outline=(24, 24, 22), width=4)
     pen.text((128, 42), 'ROCKWELL', fill=(22, 22, 20), font=font(40), anchor='mm'); pen.text((128, 90), '8 MI', fill=(22, 22, 20), font=font(36), anchor='mm')
     m.painted('sign_miles', worn(im, 41), roughnessDefault=.45)
     im, pen = draw((256, 160), (36, 66, 46)); pen.rectangle((5, 5, 250, 154), outline=(220, 214, 190), width=4)
@@ -607,7 +607,7 @@ def pictures(m, wads):
     pen.text((128, 126), 'POP. 312', fill=(226, 220, 196), font=font(27), anchor='mm')
     pen.line((92, 128, 178, 124), fill=(150, 18, 12), width=7); pen.text((206, 122), '0', fill=(160, 20, 14), font=font(40), anchor='mm')
     m.painted('sign_town', worn(im, 42), roughnessDefault=.45)
-    im, pen = draw((128, 128), (206, 164, 34)); pen.rectangle((4, 4, 123, 123), outline=(20, 20, 18), width=5)
+    im, pen = draw((128, 128), (150, 116, 24)); pen.rectangle((4, 4, 123, 123), outline=(20, 20, 18), width=5)
     pen.line((74, 104, 74, 74, 44, 54, 44, 34), fill=(20, 20, 18), width=11, joint='curve'); pen.polygon([(28, 40), (60, 40), (44, 16)], fill=(20, 20, 18))
     m.painted('sign_bend', worn(im, 43), roughnessDefault=.45)
     im, pen = draw((256, 128), (120, 84, 52))
@@ -617,7 +617,7 @@ def pictures(m, wads):
     pen.rectangle((0, 0, 256, 34), fill=(130, 24, 18)); pen.text((128, 17), 'BMRF RADIO  78.0', fill=(244, 236, 214), font=font(24), anchor='mm')
     pen.text((128, 64), 'ALL NIGHT', fill=(26, 24, 22), font=font(34), anchor='mm'); pen.text((128, 100), 'STAY AWAKE WITH US', fill=(26, 24, 22), font=font(21), anchor='mm')
     m.painted('sign_radio', worn(im, 45), roughnessDefault=.7)
-    m.texture('!nm_water3')
+    m.painted('lake', np.full((16, 16, 3), (9, 12, 14), np.uint8), roughnessDefault=.06)
 
 
 def road_things(m):
@@ -684,6 +684,9 @@ def trees(m, taken):
     # dead looking ones close to the houses, and one at the lake that the lightning finds
     for s, lat in ((17700, 330), (18600, 560), (19150, -330), (20450, 330), (21150, -340), (24450, 330), (25150, -330), (26450, -340), (27050, 340)):
         put(s, lat, 'buzzer_tree', r.uniform(.9, 1.25))
+    # the other side of the lake
+    for s in np.arange(LAKE[0] + 300, LAKE[1] - 200, 150):
+        put(s + r.uniform(-60, 60), r.uniform(-2080, -1760), 'pinetree', r.uniform(.8, 1.35))
     return out
 
 
@@ -697,7 +700,7 @@ def build(runtime, scene):
     first = village(m)['first']
     seen = watchers(m)
     road_things(m)
-    planted = trees(m, [(-700, 1500, -1000, -140), (-200, 1000, 140, 330), (10200, 10900, -520, -200), (2300, 2700, -300, -150)])
+    planted = trees(m, [(-700, 1500, -1000, -140), (-200, 1000, 140, 330), (10200, 10900, -520, -200), (2300, 2700, -300, -150), (STRIKE - 100, STRIKE + 1500, -900, -140)])
 
     g = B.Glb()
     for (group, _), parts in sorted(m.parts.items()):
@@ -716,15 +719,17 @@ def build(runtime, scene):
     # the lake
     corner = [place(s, lat) for s in np.linspace(LAKE[0] - 900, LAKE[1] + 900, 9) for lat in (-230, -2150)]
     c = np.array(corner)
-    water = g.material('!nm_water3', None)
+    buf = io.BytesIO()
+    Image.fromarray(m.pictures[m.materials.index('lake')]).save(buf, 'PNG')
+    water = g.material('lake', buf.getvalue())
     P = np.array([[place(s, lat) for lat in np.linspace(-210, -2150, 5)] for s in np.linspace(LAKE[0] - 900, LAKE[1] + 900, 14)])
     P[..., 2] = WATER + height((LAKE[0] + LAKE[1]) / 2)
     w = Model()
-    w.material('!nm_water3', np.zeros((4, 4, 3)))
-    w.add(P, '!nm_water3', scale=(128, 64), toward=(0, 0, 1))
+    w.material('lake', np.zeros((4, 4, 3)))
+    w.add(P, 'lake', scale=(128, 128), toward=(0, 0, 1))
     pos, uv, _, _ = w.parts[('body', 0)][0]
     o = P.reshape(-1, 3).mean(0).round()
-    g.node('water', 'lake', o, mesh=g.mesh('lake', {water: [(p - o, u, (0, 1, 2)) for p, u in zip(pos, uv)]}), extras={'classname': 'func_illusionary', 'skin': '-3', 'renderamt': '200'})
+    g.node('water', 'lake', o, mesh=g.mesh('lake', {water: [(p - o, u, (0, 1, 2)) for p, u in zip(pos, uv)]}), extras={'solid': 0})
 
     for i, (at, color, value, keys) in enumerate(m.lamps):
         g.light(f'lamp {i}', 'point', [1, 1, 1], 1, at, extras={'_light': f'{color[0]} {color[1]} {color[2]} {value}', **{k: str(v) for k, v in keys.items()}})
@@ -744,14 +749,14 @@ def build(runtime, scene):
     car = path[0]
     point('start', 'info_player_start', car + V(0, 0, 40), head)
     point('world', 'worldspawn', (0, 0, 0), skyname='nmare', message='They Hunger', MaxRange='9000', startdark='1')
-    point('car', 'cine_actor', car, head, targetname='car', model='models/ride/car.glb', sequencename='parked', axles=130, rough=1, shelter='-78 -34 40 34 75')
+    point('car', 'cine_actor', car, head, targetname='car', model='models/ride/car.glb', sequencename='parked', axles=130, rough=1, gauge=.22, shelter='-78 -34 40 34 75')
     for n in ('key', 'lever', 'radio'):
         point(n, 'cine_actor', car, head, targetname=n, model=f'models/ride/car_{n}.glb', usable=0, target=f'use_{n}')
     cube = Model()
     cube.material('trigger', np.zeros((4, 4, 3)))
     cube.block((-8, -8, -8), (8, 8, 8), 'trigger')
     volume = g.mesh('storm', {g.material('trigger', color=[1, .4, 0, .3]): [(p, u, (0, 1, 2)) for pos, uv, *_ in cube.parts[('body', 0)] for p, u in zip(pos, uv)]})
-    g.node('things', 'storm', place(420, 0, 900), mesh=volume, extras={'classname': 'trigger_weather', 'targetname': 'storm', 'weather': 'thunderstorm', 'fade': '16'})
+    g.node('things', 'storm', place(420, 0, 900), mesh=volume, extras={'classname': 'trigger_weather', 'targetname': 'storm', 'weather': 'ride_storm', 'fade': '16'})
     lost = place(10560, -262, 0, 'ground')
     point('stranger', 'cine_actor', lost, math.degrees(float(heading(10560))) + 60, targetname='stranger', model='models/characters/enemies/zombie_fresh.mdl', sequencename='idle1')
     for i, (p, a) in enumerate([*first, *seen]):
@@ -775,8 +780,11 @@ def build(runtime, scene):
     f.parent.mkdir(parents=True, exist_ok=True)
     f.write_text('{"version":1,"trees":[\n' + ',\n'.join(json.dumps(t, separators=(',', ':')) for t in planted) + '\n],"forestErase":[]}\n', encoding='utf-8')
     data = scene / 'rt/data'
-    (data / 'weather.json').write_text(json.dumps({'maps': {'ride': {'weather': 'drizzle', 'adjust': {
-        'fogDensity': [.6], 'lightning': [0], 'rain': [.75], 'rainBrightness': [.45], 'rainLength': [.5], 'skyIntensity': [1.6], 'rainWetness': [.8], 'rainSplashes': [1]}}}}, indent=1))
+    (data / 'weather.json').write_text(json.dumps({'maps': {'ride': {'weather': 'thunderstorm', 'adjust': {
+        'fogDensity': [.55], 'fogSkyLight': [6], 'fogAmbient': [.14, .15, .18], 'fogGround': [2], 'lightning': [0], 'rain': [.55], 'rainBrightness': [1.6], 'rainLength': [1], 'rainAngle': [6],
+        'stormWind': [.2], 'skyIntensity': [1.1]}},
+        'ride_storm': {'weather': 'thunderstorm', 'adjust': {'fogDensity': [.55], 'fogSkyLight': [5], 'fogAmbient': [.12, .13, .16], 'lightning': [.25], 'rain': [1], 'rainBrightness': [1.6], 'rainWetness': [.4],
+                                                            'skyIntensity': [.8]}}}}, indent=1))
     looks = data / 'textures.json'
     old = json.loads(looks.read_text())['array'] if looks.exists() else []
     looks.write_text(json.dumps({'array': [e for e in old if not e['textureName'].startswith(('#maps/', '#models/ride/title'))] + sign_of_the_title(m, scene)
@@ -792,12 +800,12 @@ def sign_of_the_title(m, scene):
     w, h, png = B.picture(*m.wads.find('{nm_they5'))
     a = np.asarray(Image.open(io.BytesIO(png)).convert('RGBA')).copy()
     a[a[..., 3] < 128] = 0
-    t.material('hunger', a, emissiveMult=1.6, roughnessDefault=.6)
+    t.material('hunger', a, emissiveMult=.16, roughnessDefault=.6)
     t.add(grid([[(0, -270, 90), (0, 270, 90)], [(0, -270, -90), (0, 270, -90)]]), 'hunger', uv=(0, 0, 1, 1), toward=(1, 0, 0), both=True)
     r = rg.Rig()
     r.add('root', None, V(0, 0, 0), basis=np.eye(3))
     t.export(scene / 'HungerRedux/models/ride/title.glb', 'title', r, [rg.Clip('idle', [r.bind_local()] * 2, 10, True)],
-             {'lights': [{'joint': 'root', 'position': [d, y, -30], 'color': [255, 20, 8], 'intensity': 60, 'radius': 14, 'scatters': 1} for d in (40, -40) for y in (-140, 140)]})
+             {'lights': [{'joint': 'root', 'position': [d, y, -30], 'color': [255, 20, 8], 'intensity': 26, 'radius': 14, 'scatters': 1} for d in (40, -40) for y in (-140, 140)]})
     return t.rules('models/ride/title')
 
 

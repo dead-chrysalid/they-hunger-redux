@@ -24,7 +24,7 @@ KEY = V(22.6, 8.4, 41.2)
 LEVER, KNOB = V(16.8, 15.6, 42.2), V(12.6, 5.6, 45.6)
 RADIO = V(22.4, 0, 43.4)
 AXLE, WHEEL_SIDE, TYRE = 65.0, 34.0, 14.0
-MIRROR = V(12.5, 0, 66.2)
+MIRROR = V(12.5, -1.0, 69.0)
 
 
 def rim(angle, r=WHEEL_R):
@@ -102,6 +102,7 @@ def materials(m):
     m.material('lampoff', pixels(tint(noise(32, 4, 20), (120, 122, 120), (168, 170, 166))), roughnessDefault=.12, metallicDefault=.6)
     m.material('tail', np.full((8, 8, 3), (170, 12, 8), np.uint8), emissiveMult=.6, roughnessDefault=.3)
     m.material('needle', np.full((8, 8, 3), (222, 74, 34), np.uint8), emissiveMult=.04, roughnessDefault=.4)
+    m.material('drop', np.full((8, 8, 3), 255, np.uint8), isGlass=True)
     # the world in the mirror
     m.material('mirror', np.full((8, 8, 3), 235, np.uint8), roughnessDefault=0.0, metallicDefault=1.0, isMirror=True)
 
@@ -151,7 +152,8 @@ def dials(m):
     faces['dial_clock'] = np.asarray(im.resize((64, 64), Image.LANCZOS))
     for name, picture in faces.items():
         m.material(name, picture, roughnessDefault=.4, metallicDefault=0.0)
-        m.material(name + '_on', picture, roughnessDefault=.4, metallicDefault=0.0, emissiveMult=.28 if 'radio' not in name else .5)
+        m.material(name + '_on', (picture * np.array([1, .72, .4])).astype(np.uint8) if 'clock' in name else picture, roughnessDefault=.4, metallicDefault=0.0,
+                   emissiveMult=.05 if 'clock' in name else .2 if 'radio' not in name else .34)
 
 
 # --- the body ----------------------------------------------------------------------------------------
@@ -245,7 +247,7 @@ def shell(m):
     m.add(grid([[(100, -30, 13), (100, 30, 13)], [(-100, -30, 13), (-100, 30, 13)]]), 'trim', toward=(0, 0, -1))
 
     # roof and tail, outside and inside
-    line = [(14.5, 71.2), (8, 73.4), (-4, 75), (-22, 75.4), (-40, 74), (-54, 69.4), (-64, 62), (-71, 52)]
+    line = [(14.5, 74.0), (8, 76.0), (-4, 77.4), (-22, 77.6), (-40, 75.8), (-54, 70.4), (-64, 62.4), (-71, 52)]
     out, inside = [], []
     for x, top in line:
         half = np.interp(x, (-71, -50, 14.5), (27, 29.5, 29.5))
@@ -277,14 +279,14 @@ def shell(m):
             for i in range(4):
                 c, d = corner[i], corner[(i + 1) % 4]
                 m.add(grid([[p + c, p + d], [q + c, q + d]]), 'paint' if i == 0 else inner, scale=24, away=(p + q) / 2 - V(0, y * deep / 2, 0))
-    post((30.2, 35.2, 49), (13.2, 29.4, 71.0), 1.5, 3.2)
-    post((-14, 35.2, 49), (-15, 29.6, 72.6), 2.4, 2.6)
-    post((-46, 35.2, 49), (-44, 29.4, 71.6), 4.5, 2.6)
+    post((30.2, 35.2, 49), (13.2, 29.4, 73.6), 1.3, 2.6)
+    post((-14, 35.2, 49), (-15, 29.6, 75.0), 2.4, 2.6)
+    post((-46, 35.2, 49), (-44, 29.4, 73.4), 4.5, 2.6)
     for s in (1, -1):
-        m.add(grid([[(-46, s * 35.2, 50), (-71, s * 27, 52)], [(-44, s * 29.4, 71.6), (-64, s * 27.6, 61)]]), 'paint', scale=48, toward=(0, s, 0))
-        m.add(grid([[(-46, s * 33, 50), (-66, s * 27, 50)], [(-44, s * 28, 71), (-60, s * 27, 62)]]), 'headliner', scale=30, toward=(0, -s, 0))
+        m.add(grid([[(-46, s * 35.2, 50), (-71, s * 27, 52)], [(-44, s * 29.4, 73.4), (-64, s * 27.6, 61)]]), 'paint', scale=48, toward=(0, s, 0))
+        m.add(grid([[(-46, s * 33, 50), (-66, s * 27, 50)], [(-44, s * 28, 72.8), (-60, s * 27, 62)]]), 'headliner', scale=30, toward=(0, -s, 0))
         # rail over the doors
-        m.add(tube([(14, s * 28.8, 70.4), (0, s * 29, 71.4), (-20, s * 29, 71.8), (-44, s * 28.8, 70.6)], 1.0, 6), 'trim')
+        m.add(tube([(14, s * 28.8, 73.0), (0, s * 29, 74.0), (-20, s * 29, 74.2), (-44, s * 28.8, 72.6)], 1.0, 6), 'trim')
 
 
 def cabin(m):
@@ -341,7 +343,7 @@ def cabin(m):
 
 def windshield(m):
     base = lambda y: V(33.6 - 3.4 * (abs(y) / 32) ** 1.6, y, 50.4 - .5 * (abs(y) / 32) ** 2)          # noqa: E731
-    top = lambda y: V(16.6 - 3.0 * (abs(y) / 28) ** 1.6, y * .88, 70.9 - .5 * (abs(y) / 28) ** 2)      # noqa: E731
+    top = lambda y: V(16.6 - 3.0 * (abs(y) / 28) ** 1.6, y * .88, 73.6 - .5 * (abs(y) / 28) ** 2)      # noqa: E731
     ys = np.linspace(-32, 32, 13)
     m.add(tube([base(y) for y in ys], .8, 6), 'trim')
     m.add(tube([top(y) for y in ys], .9, 6), 'trim')
@@ -362,6 +364,24 @@ def windshield(m):
         m.add(tube([o + out * .5, o + lie * 6 + out * .55, o + lie * 13 + out * .25], [.34, .26, .2], 5), 'chrome', joint=name)
         m.add(tube([o + lie * 4.5 + out * .1, o + lie * 20 + out * .1], .3, 4), 'rubber', joint=name)
         WIPER[name] = (o, out)
+    # rain on the glass: four pictures of drops that the script changes
+    m.joint = 'root'
+    for k in range(1, 5):
+        r = rng(200 + k)
+        for _ in range(150):
+            y, h = r.uniform(-29, 29), r.uniform(.03, .97)
+            if abs(y) < 1.2:
+                continue
+            p = base(y) * (1 - h) + top(y) * h + V(.35, 0, 0)
+            up, s = unit(top(y) - base(y)), V(0, 1, 0)
+            n = unit(np.cross(s, up))
+            n = n if n[0] > 0 else -n
+            size = .10 + .16 * r.random() ** 3
+            long = 1 + 1.6 * r.random() ** 4
+            a = np.linspace(0, 2 * math.pi, 7)
+            rim_ = np.array([p + s * math.cos(t) * size + up * math.sin(t) * size * long for t in a])
+            m.add(np.array([np.broadcast_to(p + n * size * .45, rim_.shape), rim_]), 'drop', both=True, toward=n, group=('drops', k))
+    m.group = 'cabin'
     # mirror with something for luck
     m.add(tube([top(0) + V(-.6, 0, 0), MIRROR + V(1.5, 0, 1.6), MIRROR + V(.6, 0, 0)], .4, 6), 'chrome')
     aim = unit(EYE + V(0, 0, 0) - MIRROR)
@@ -381,10 +401,10 @@ def windshield(m):
     m.add(tube([f - V(0, 0, .6), f - V(.05, 0, 1.6), f - V(.1, 0, 2.6), f - V(-.4, 0, 3.4), f - V(-.7, 0, 3.7)], [.5, .62, .6, .5, .15], 7), 'ivory', joint='charm')
     # sun visors
     for s in (1, -1):
-        p = [[V(12.6, s * y, 69.4), V(6.0, s * y, 71.4 - .2)] for y in (7, 25)]
+        p = [[V(12.6, s * y, 72.2), V(6.0, s * y, 73.9)] for y in (7, 25)]
         for k, d in ((0, V(0, 0, -1)), (.55, V(0, 0, 1))):
             m.add(grid(p) + V(0, 0, k), 'headliner', scale=20, toward=d)
-    m.add(turned([(0, 2.2), (.6, 2.0), (1.2, 1.3), (1.4, 0)], V(-14, 0, 73.0), (0, 0, -1), 12), 'lampoff', away=(-14, 0, 74))
+    m.add(turned([(0, 2.2), (.6, 2.0), (1.2, 1.3), (1.4, 0)], V(-14, 0, 75.3), (0, 0, -1), 12), 'lampoff', away=(-14, 0, 77))
 
 
 WIPER, CHARM = {}, MIRROR + V(.5, 0, -1.5)
@@ -614,7 +634,7 @@ class Driver:
         self.r = r
         self.bind = {side: r.bind[r.index('hand_' + side)][:3, :3] for side in 'lr'}
 
-    def pose(self, steer=0.0, right=None, left=None, key=0.0, lever=(0, 0), knob=0.0, needle=0.0, spin=0.0, bounce=0.0, fuel=0.0):
+    def pose(self, steer=0.0, right=None, left=None, key=0.0, lever=(0, 0), knob=0.0, needle=0.0, spin=0.0, bounce=0.0, fuel=0.0, wipe=None):
         """right, left: (how far away from the wheel 0..1, wrist, rotation of the hand)"""
         p = rg.Pose(self.r)
         S = rg.axis_angle(N, steer)
@@ -633,6 +653,10 @@ class Driver:
         p.rotate('radio_knob', rg.axis_angle(V(-1, 0, 0), knob)).move('radio_needle', V(0, needle, 0))
         for n, _, s in WHEELS:
             p.rotate(n, rg.axis_angle(V(0, 1, 0), spin))
+        if wipe is not None:        # there and back in the first 1.4 of 2 seconds
+            k = .5 - .5 * math.cos(math.pi * min((wipe % 2) / .7, 2))
+            for n in ('wiper_l', 'wiper_r'):
+                p.rotate(n, rg.axis_angle(WIPER[n][1], SWEEP * k))
         p.rotate('needle_fuel', rg.axis_angle(V(-1, 0, 0), fuel))
         return p
 
@@ -687,19 +711,20 @@ def animate(r):
         k = min(t / .55, (2.3 - t) / .55, 1)
         a = np.interp(t, (.7, 1.0, 1.2, 1.6), (0, .8, .7, 1.6))
         to = (at_radio[0], rg.axis_angle(V(-1, 0, 0), a * .5) @ at_radio[1])
-        return d.pose(right=off(k, to), knob=a, needle=-a * 1.6, key=.6)
+        return d.pose(right=off(k, to), knob=a, needle=-a * 1.6, key=.6, lever=(-.33, -.16), fuel=.9, spin=t * math.pi * 2, wipe=t)
     clip('radio', 2.3, radio)
 
     g = dict(key=.6, lever=(-.33, -.16), fuel=.9, needle=-2.5, knob=1.6)
     for name, a in (('drive_right', -.85), ('drive', 0), ('drive_left', .85)):
         clip(name, 2, lambda t, a=a: d.pose(steer=a + .018 * math.sin(math.pi * t) + .01 * math.sin(3 * math.pi * t), spin=t * math.pi * 2,
-                                            bounce=.09 * math.sin(math.pi * 3 * t), **g), loop=True)
-    clips[-3].extra = clips[-1].extra = {}
+                                            bounce=.09 * math.sin(math.pi * 3 * t), wipe=t, **g), loop=True)
+    for c in clips[-3:]:
+        c.events = [(0.02, 1100, 'ride/wipe.wav')]
     clips[-2].extra = {'blend': {'clips': ['drive_right', 'drive', 'drive_left'], 'start': -30, 'end': 30, 'param': 0}}
 
     def jolt(t):                # the thump: both hands clamp the wheel, the car twitches
         a = math.exp(-t * 2.6) * math.sin(t * 13) * .55
-        return d.pose(steer=a, spin=t * math.pi * 2, bounce=.7 * math.exp(-t * 5) * math.sin(t * 24), **g)
+        return d.pose(steer=a, spin=t * math.pi * 2, bounce=.7 * math.exp(-t * 5) * math.sin(t * 24), wipe=t, **g)
     clip('jolt', 2, jolt)
 
     def struck(t):              # the wheel is torn round
@@ -707,15 +732,6 @@ def animate(r):
         return d.pose(steer=a * .75, spin=t * 9, bounce=.8 * math.exp(-t * 3) * math.sin(t * 29), **g)
     clip('struck', 1.6, struck)
 
-    def wipe(t):
-        p = rg.Pose(r)
-        k = .5 - .5 * math.cos(2 * math.pi * t / 1.25)
-        k = k + .06 * math.sin(2 * math.pi * k)
-        for n in ('wiper_l', 'wiper_r'):
-            p.rotate(n, rg.axis_angle(WIPER[n][1], SWEEP * k))
-        return p
-    clip('wipers', 1.25, wipe, loop=True)
-    clips[-1].extra = {'mask': 'wipers'}
     return clips
 
 
@@ -747,12 +763,11 @@ def build(scene):
     amber = [255, 176, 84]
     info = {
         'bounds': [[-104, -42, 0], [104, 42, 76]],
-        'masks': {'wipers': ['wiper_l', 'wiper_r']},
         'springs': [{'joint': 'charm', 'tip': [6, 0, 0], 'stiffness': 26, 'damping': 1.3, 'gravity': 0, 'limit': 38}],
-        'controllers': [{'name': 'speed', 'joint': 'needle_speed', 'axis': [-1, 0, 0], 'start': 0, 'end': 220}],
+        'controllers': [{'name': 'speed', 'joint': 'needle_speed', 'axis': [1, 0, 0], 'start': 0, 'end': 220}],
         'attachments': [{'name': n, 'joint': 'root', 'position': [float(x) for x in p]} for n, p in (('eye', EYE), ('hood', (55, 0, 50)), ('radio', RADIO))],
         'lights': [
-            *({'joint': 'root', 'position': [80, s * 23.6, 46], 'direction': [1, s * .015, -.055], 'color': [255, 214, 150], 'intensity': 150, 'inner': 9, 'outer': 27,
+            *({'joint': 'root', 'position': [80, s * 23.6, 46], 'direction': [1, s * .015, -.055], 'color': [255, 214, 150], 'intensity': 2300, 'inner': 7, 'outer': 25,
                'radius': 2.2, 'bodygroup': 'lamps', 'scatters': 1} for s in (1, -1)),
             {'joint': 'root', 'position': [-100, 0, 30], 'color': [255, 24, 10], 'intensity': 2.5, 'bodygroup': 'lamps', 'radius': 2},
             {'joint': 'root', 'position': [17.5, 17.5, 46.6], 'color': amber, 'intensity': .10, 'bodygroup': 'gauges', 'radius': 1.6},
