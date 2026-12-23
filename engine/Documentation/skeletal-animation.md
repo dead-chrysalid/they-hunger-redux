@@ -177,6 +177,7 @@ in game units and refer to joints by name.
 | `masks` | `{"upper": ["spine"]}`: a joint brings everything below it |
 | `springs` | `joint`, `stiffness`, `damping`, `gravity`, `limit` (degrees), `length` or `tip` |
 | `bodygroups` | `name` and `models`: mesh names, or `null` for an empty choice |
+| `lights` | Lamps on the model: `joint`, `position`, `direction`, `color`, `intensity` (as `_light` in maps), `inner` and `outer` (degrees, without them it shines all around), `radius`, `bodygroup` and `choice` (only lit while that choice is shown), up to 16 |
 | `gore` | `parts_model` and `parts`, see the SDK's `docs/dismemberment.md` |
 
 A file without these settings still loads as a plain animated model. Its

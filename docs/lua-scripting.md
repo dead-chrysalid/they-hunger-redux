@@ -108,6 +108,41 @@ At the top of the file:
 - `precache(class or file)` loads the models and sounds of something that is spawned later, so that the game does not
   stop for it.
 
+## Scenes: actors and seats
+
+A `cine_actor` is a model that a script moves and animates: a car, a door handle, a monster that is only there to be
+looked at. It has no hull and no mind of its own. In the map or in `spawn` it takes `model`, `angles`, `sequencename`
+and the keys below.
+
+| Key | |
+| --- | --- |
+| `target`, `usable` | With a target it is something to use: it lights up when the player looks at it, and fires the target. It is hidden while `usable(who, false)`, so model it as a copy of the part that lies over the real one |
+| `axles`, `rough` | For `drive`: distance of the axles, so that a car turns and pitches like one, and how much the road shakes it |
+| `gauge` | Degrees of the first bone controller for each unit per second: a speedometer |
+| `shelter` | `x0 y0 x1 y1 height`: keeps the rain out while the player sits in it |
+
+| Function | |
+| --- | --- |
+| `anim(who, sequence, { speed = 1, layer = true })` | Plays it and returns how long it takes. `layer` plays it over the current one |
+| `part(who, group, number)` | Which choice of a bodygroup is shown: lamps on, lamps off |
+| `attach(who, parent, { forward, left, up }, { up, left, roll })` | Goes along with the parent from now on. `attach(who, nil)` lets go |
+| `glide(who, place, seconds, turn, arc)` | Moves there, in the parent's space if it has one. `arc` is the height of a jump |
+| `face(who, whom, degrees)` | Keeps turning towards someone, that many degrees per second |
+| `path(name, { {x, y, z}, ... })` | At the top of the file: a road for `drive` |
+| `drive(who, path, speed, acceleration, start)` | Along the path. `start` puts it at that distance |
+| `driven(who)`, `wait_driven(who, distance, timeout)` | How far along the path it is |
+| `motor(who, file, pitch, pitch at 500 units/s, volume)` | A looped sound that follows the speed. Without a file it stops |
+| `silence(who, file)` | Stops a sound |
+| `seat(who, { forward, left, up }, { side, up, down })` | The player sits in the actor and can look that many degrees around. `seat()` lets them out |
+| `usable(who, yes)` | See `usable` above |
+| `lightning()` | A flash in the sky |
+| `bolt(from, to, width, seconds)` | A bolt of lightning between two places |
+| `go_map(map, name)` | A level change to an entity of that name in the other map |
+| `fade_in(seconds, red, green, blue)` | From that color instead of black |
+
+All of it is saved, so a scene continues after loading. The opening ride uses everything here: `tools/scenes/ride.lua`.
+How its map, car and sounds are made is in `docs/scenes.md`.
+
 ## Finding mistakes
 
 When a script is loaded, the console names every `fire`, `on`, `go`, `wait_for` ... whose name is written out and does not
