@@ -20,6 +20,7 @@ end
 
 stage("start", function()
 	fade_out(0)
+	-- part("car", "driver", 1)	-- the driver's arms and legs, hidden for now
 	attach("key", "car", KEY)
 	attach("lever", "car", LEVER)
 	attach("radio", "car", RADIO)
@@ -31,7 +32,6 @@ stage("start", function()
 
 	-- it does not start at once. It never does
 	usable("key", true)
-	text("Turn the key", 5)
 	wait_for("use_key")
 	usable("key", false)
 	start("cough")
@@ -53,7 +53,6 @@ stage("start", function()
 	wait(1.2)
 
 	usable("lever", true)
-	text("Put it in gear", 5)
 	wait_for("use_lever")
 	usable("lever", false)
 	start("clunk")

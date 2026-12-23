@@ -546,7 +546,7 @@ def grip_frame(s, angle=None):
 
 
 def driver(m, r):
-    m.group = 'driver'
+    m.group = ('driver', 1)         # not shown: part("car", "driver", 1) in the script brings the body back
     for s, side in ((1, 'l'), (-1, 'r')):
         F, o = grip_frame(s)
         at = lambda *p: o + F @ V(*p)            # noqa: E731
