@@ -186,7 +186,9 @@ struct SkyRuntime
     bool                            loaded       = false;
     std::string                     activeSky    = {}; // the map's sky name
     std::string                     activeMap    = {}; // the map's name (for "map:" entries)
+    std::string                     lookLikeMap  = {}; // whose entry counts while that map has none
     bool                            activeByMap  = false; // picked by a "map:" entry
+    std::string                     zone         = {}; // the map or weather a trigger_weather asked for
     int                             activePreset = -1; // index into file->weathers
     std::string                     activeSource = {}; // "map", "sky name", "default"
     SkyPreset                       effective    = {}; // the active weather with the map's adjustments

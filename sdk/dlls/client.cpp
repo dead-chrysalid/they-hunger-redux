@@ -934,6 +934,8 @@ void ServerActivate( edict_t *pEdictList, int edictCount, int clientMax )
 	// the renderer's placed trees (rt/scenes/<map>/<map>.trees.json)
 	extern void TreeColliders_Rebuild( void );
 	TreeColliders_Rebuild();
+	extern void Weather_MapStarted( void );
+	Weather_MapStarted();
 	Script_MapStarted();
 	Regress_MapStarted();
 }

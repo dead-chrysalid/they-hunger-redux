@@ -62,20 +62,12 @@ float volumeValueNoise( const vec3 x )
                 f.z );
 }
 
-// Density multiplier (mean ~1): banks of thicker fog and clear gaps, drifting with the wind
-// and slowly folding into themselves (a warped fbm, flattened: fog lies in layers).
-float volumeDensityMultiplier( const vec3 world )
+// Banks and gaps (0 .. 2) of a pattern, drifting along wdir.
+float volumeNoiseBanks( const vec3 world, const vec2 wdir, const float scale, const float speed )
 {
-    const float amount = globalUniform.volumeNoiseAmount;
-    if( amount <= 0.0 || globalUniform.volumeNoiseScale <= 0.0 )
-    {
-        return 1.0;
-    }
-    const vec2  wdir = vec2( globalUniform.volumeWindX, globalUniform.volumeWindY );
     const float tm   = mod( globalUniform.time, 2000.0 );
-    const vec3  wind = ( dot( wdir, wdir ) > 0.01 ? vec3( wdir, 0.03 ) : vec3( 1.0, 0.35, 0.03 ) ) *
-                      globalUniform.volumeNoiseSpeed * tm;
-    const vec3  q    = vec3( world.xy, world.z * 2.2 ) * globalUniform.volumeNoiseScale + wind;
+    const vec3  wind = ( dot( wdir, wdir ) > 0.01 ? vec3( wdir, 0.03 ) : vec3( 1.0, 0.35, 0.03 ) ) * speed * tm;
+    const vec3  q    = vec3( world.xy, world.z * 2.2 ) * scale + wind;
 
     // the warp churns slower than the drift
     const vec3 qw   = q * 0.45 + vec3( 3.1, 7.7, 1.3 ) + vec3( 0.0, 0.0, tm * 0.02 );
@@ -85,7 +77,26 @@ float volumeDensityMultiplier( const vec3 world )
     float n = 0.5 * volumeValueNoise( p ) + 0.3 * volumeValueNoise( p * 2.03 + 17.3 - wind * 0.5 ) +
               0.2 * volumeValueNoise( p * 4.11 + 5.1 );
     // contrast: banks and gaps instead of a uniform haze
-    const float m = 2.0 * smoothstep( 0.32, 0.72, n );
+    return 2.0 * smoothstep( 0.32, 0.72, n );
+}
+
+// Density multiplier (mean ~1): banks of thicker fog and clear gaps, drifting with the wind
+// and slowly folding into themselves (a warped fbm, flattened: fog lies in layers).
+float volumeDensityMultiplier( const vec3 world )
+{
+    const float amount = globalUniform.volumeNoiseAmount;
+    if( amount <= 0.0 || globalUniform.volumeNoiseScale <= 0.0 )
+    {
+        return 1.0;
+    }
+    float m = volumeNoiseBanks( world, vec2( globalUniform.volumeWindX, globalUniform.volumeWindY ),
+                                globalUniform.volumeNoiseScale, globalUniform.volumeNoiseSpeed );
+    // the fog of the weather that goes
+    const vec4 old = globalUniform.skyProc[ 21 ];
+    if( old.y > 0.0 )
+    {
+        m = mix( m, volumeNoiseBanks( world, globalUniform.skyProc[ 22 ].xy, old.z, old.w ), old.y );
+    }
     return max( mix( 1.0, m, amount ), 0.0 );
 }
 

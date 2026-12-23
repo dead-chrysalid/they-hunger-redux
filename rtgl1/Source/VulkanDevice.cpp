@@ -297,6 +297,7 @@ void RTGL1::VulkanDevice::FillUniform( RTGL1::ShGlobalUniform* gu,
         sr.activeByMap    = false;
         sr.activeSource.clear();
         sr.effectiveValid = false;
+        weatherFadeStorm  = -1.0f;
         const SkyPreset* weatherPreset = nullptr;
         {
             auto lower = []( std::string s ) {
@@ -345,42 +346,121 @@ void RTGL1::VulkanDevice::FillUniform( RTGL1::ShGlobalUniform* gu,
                     }
                     return -1;
                 };
-                const auto        mit = wf.maps.find( lower( sr.activeMap ) );
-                const MapWeather* mw  = mit != wf.maps.end() ? &mit->second : nullptr;
+                sr.lookLikeMap = lower( std::string( sceneImportExport->GetLookLikeMap() ) );
+
+                // the weather of one place, with its adjustments; -1: none
+                struct Found
+                {
+                    int         preset = -1;
+                    const char* source = "";
+                    bool        byMap  = false;
+                    SkyPreset   values = {};
+                };
+                auto resolve = [ & ]( const WeatherFade::Look& look ) {
+                    Found f;
+                    auto  mit = wf.maps.end();
+                    if( look.name.empty() )
+                    {
+                        mit = wf.maps.find( lower( sr.activeMap ) );
+                        if( mit == wf.maps.end() && !sr.lookLikeMap.empty() )
+                        {
+                            mit = wf.maps.find( sr.lookLikeMap );
+                        }
+                    }
+                    else
+                    {
+                        mit = wf.maps.find( lower( look.name ) );
+                        if( mit == wf.maps.end() )
+                        {
+                            f.preset = find( look.name );
+                            f.source = "trigger";
+                        }
+                    }
+                    const MapWeather*  mw  = mit != wf.maps.end() ? &mit->second : nullptr;
+                    const std::string& sky = look.name.empty() || look.sky.empty() ? sr.activeSky : look.sky;
+                    if( f.preset < 0 && mw && !mw->weather.empty() )
+                    {
+                        f.preset = find( mw->weather );
+                        f.source = "map";
+                        f.byMap  = true;
+                    }
+                    if( f.preset < 0 && !sky.empty() )
+                    {
+                        const auto sit = wf.skies.find( lower( sky ) );
+                        if( sit != wf.skies.end() )
+                        {
+                            f.preset = find( sit->second );
+                            f.source = "sky name";
+                        }
+                    }
+                    if( f.preset < 0 && !wf.defaultWeather.empty() )
+                    {
+                        f.preset = find( wf.defaultWeather );
+                        f.source = "default";
+                    }
+                    if( f.preset >= 0 )
+                    {
+                        f.values = wf.weathers[ f.preset ];
+                        if( mw )
+                        {
+                            ApplyWeatherAdjust( f.values, mw->adjust );
+                        }
+                    }
+                    return f;
+                };
+
+                const WeatherFade::Look zone = { lower( Utils::SafeCstr( params.pWeatherZone ) ),
+                                                 Utils::SafeCstr( params.pWeatherZoneSky ) };
+                weatherFade.Update( sr.activeMap, zone.name + '|' + zone.sky, zone, params.weatherZoneFade, currentFrameTime );
+                sr.zone = weatherFade.to.name;
+
+                Found now;
                 if( params.pWeatherPreview && params.pWeatherPreview[ 0 ] )
                 {
-                    sr.activePreset = find( params.pWeatherPreview );
-                    sr.activeSource = "preview";
-                    mw              = nullptr;
-                }
-                if( sr.activePreset < 0 && mw && !mw->weather.empty() )
-                {
-                    sr.activePreset = find( mw->weather );
-                    sr.activeSource = "map";
-                    sr.activeByMap  = true;
-                }
-                if( sr.activePreset < 0 && !sr.activeSky.empty() )
-                {
-                    const auto sit = wf.skies.find( lower( sr.activeSky ) );
-                    if( sit != wf.skies.end() )
+                    now.preset = find( params.pWeatherPreview );
+                    now.source = "preview";
+                    if( now.preset >= 0 )
                     {
-                        sr.activePreset = find( sit->second );
-                        sr.activeSource = "sky name";
+                        now.values = wf.weathers[ now.preset ];
                     }
                 }
-                if( sr.activePreset < 0 && !wf.defaultWeather.empty() )
+                const bool preview = now.preset >= 0;
+                if( !preview )
                 {
-                    sr.activePreset = find( wf.defaultWeather );
-                    sr.activeSource = "default";
+                    now = resolve( weatherFade.to );
                 }
-                if( sr.activePreset >= 0 )
+                if( now.preset >= 0 )
                 {
-                    sr.effective = wf.weathers[ sr.activePreset ];
-                    if( mw )
-                    {
-                        ApplyWeatherAdjust( sr.effective, mw->adjust );
-                    }
+                    sr.activePreset   = now.preset;
+                    sr.activeSource   = now.source;
+                    sr.activeByMap    = now.byMap;
+                    sr.effective      = now.values;
                     sr.effectiveValid = true;
+                    if( weatherFade.Fading() && !preview )
+                    {
+                        if( const Found old = resolve( weatherFade.from ); old.preset >= 0 )
+                        {
+                            const float t = weatherFade.Amount();
+                            const auto& o = old.values;
+                            sr.effective  = BlendWeather( o, now.values, t, gu->skyColorMultiplier );
+                            float* q      = &gu->skyProc[ 20 * 4 ];
+                            q[ 0 ]        = o.cloudScale;
+                            q[ 1 ]        = o.cloudAltitude;
+                            q[ 2 ]        = o.cloudWind;
+                            q[ 3 ]        = o.cloudStretch;
+                            q[ 4 ]        = o.cloudSpeed;
+                            q[ 5 ]        = 1.0f - t;
+                            // its fog: as FillUniform does it for the new one
+                            q[ 6 ]            = 1.0f / std::max( o.fogPatchSize, 4.0f );
+                            const float storm = std::clamp( o.stormWind, 0.0f, 1.0f );
+                            q[ 7 ]            = storm > 0.0f
+                                                    ? std::max( std::abs( o.fogDrift ), 60.0f + 260.0f * storm ) * q[ 6 ]
+                                                    : o.fogDrift * q[ 6 ];
+                            q[ 8 ]            = std::cos( o.cloudWind * 0.0174532925f );
+                            q[ 9 ]            = std::sin( o.cloudWind * 0.0174532925f );
+                            weatherFadeStorm  = std::clamp( now.values.stormWind, 0.0f, 1.0f );
+                        }
+                    }
                 }
             }
             if( sr.effectiveValid )
@@ -681,7 +761,7 @@ void RTGL1::VulkanDevice::FillUniform( RTGL1::ShGlobalUniform* gu,
         lightmap->FillUniform( *gu );
         staticShadowMap->FillUniform( *gu, !!params.hybridEnable && !!params.hybridBakedShadows );
         {
-            const auto meta = sceneMetaManager->Access( sceneImportExport->GetImportMapName() );
+            const auto meta = sceneMetaManager->Access( SceneMetaName() );
             gu->lightmapBakeEmission =
                 meta && meta->lightmapEmission ? std::max( *meta->lightmapEmission, 0.0f ) : 0.0f;
         }
@@ -893,6 +973,8 @@ void RTGL1::VulkanDevice::FillUniform( RTGL1::ShGlobalUniform* gu,
             // fog drifts with the wind; a storm drives it hard and breaks it into wisps
             {
                 const float storm = weather.wind;
+                // the pattern of a weather keeps its own speed while that weather fades in
+                const float drive = weatherFadeStorm >= 0.0f ? weatherFadeStorm : storm;
                 gu->volumeWindX = std::cos( windAngle );
                 gu->volumeWindY = std::sin( windAngle );
                 if( storm > 0.0f )
@@ -902,9 +984,12 @@ void RTGL1::VulkanDevice::FillUniform( RTGL1::ShGlobalUniform* gu,
                     {
                         gu->volumeNoiseScale = 0.004f;
                     }
+                }
+                if( drive > 0.0f )
+                {
                     // noise space moves at speed / scale world units a second: 60 (a breeze) .. 320 (a gale)
                     gu->volumeNoiseSpeed = std::max( std::abs( gu->volumeNoiseSpeed ),
-                                                     ( 60.0f + 260.0f * storm ) * gu->volumeNoiseScale );
+                                                     ( 60.0f + 260.0f * drive ) * gu->volumeNoiseScale );
                 }
             }
 
@@ -1245,7 +1330,7 @@ void RTGL1::VulkanDevice::Render( VkCommandBuffer cmd, const RgDrawFrameInfo& dr
 
         const auto& postef = AccessParams< RgDrawFramePostEffectsParams >( drawInfo );
         const SceneMeta scenePost =
-            sceneMetaManager->Access( sceneImportExport->GetImportMapName() ).value_or( SceneMeta{} );
+            sceneMetaManager->Access( SceneMetaName() ).value_or( SceneMeta{} );
 
         if( effectDepthOfField->Setup( args, scenePost ) )
         {
@@ -1492,7 +1577,15 @@ bool RTGL1::VulkanDevice::EditorSubmitInput( const RgEditorInputEvent* event )
     return liveEditor->SubmitInput( *event, *scene );
 }
 
+std::string_view RTGL1::VulkanDevice::SceneMetaName() const
+{
+    const std::string_view name = sceneImportExport->GetImportMapName(), like = sceneImportExport->GetLookLikeMap();
+    return like.empty() || sceneMetaManager->AccessConfig( name, true ) ? name : like;
+}
+
 void RTGL1::VulkanDevice::ProvideMapGeometry( const char*                pMapName,
+                                              const char*                pLookLikeMap,
+                                              const char*                pPlants,
                                               const RgMeshInfo*          pMesh,
                                               const RgMeshPrimitiveInfo* pPrimitives,
                                               uint32_t                   primitiveCount )
@@ -1505,6 +1598,8 @@ void RTGL1::VulkanDevice::ProvideMapGeometry( const char*                pMapNam
 
     auto geometry = std::make_unique< MapGeometry >( MapGeometry{
         .mapName        = pMapName,
+        .lookLikeMap    = Utils::SafeCstr( pLookLikeMap ),
+        .plants         = Utils::SafeCstr( pPlants ),
         .meshName       = pMesh->pMeshName,
         .uniqueObjectID = pMesh->uniqueObjectID,
         .transform      = pMesh->transform,
@@ -1707,7 +1802,7 @@ void RTGL1::VulkanDevice::DrawFrame( const RgDrawFrameInfo* pOriginalInfo )
     DrawFrameInfoCopy modifiedCopy( *pOriginalInfo );
     {
         sceneMetaManager->Modify(
-            sceneImportExport->GetImportMapName(),
+            SceneMetaName(),
             *AccessParamsForWrite< RgDrawFrameVolumetricParams >( modifiedCopy.info ),
             *AccessParamsForWrite< RgDrawFrameSkyParams >( modifiedCopy.info ),
             *AccessParamsForWrite< RgDrawFrameTonemappingParams >( modifiedCopy.info ),
@@ -1767,7 +1862,7 @@ void RTGL1::VulkanDevice::DrawFrame( const RgDrawFrameInfo* pOriginalInfo )
             const float windK = 1.0f + storm * 3.0f * surge;
             scene->SetWind( float( currentFrameTime ),
                             std::max( illum.grassWindStrength, storm > 0.0f ? 0.6f * storm : 0.0f ) * windK,
-                            illum.grassWindSpeed * ( 1.0f + storm * 1.2f ),
+                            illum.grassWindSpeed * grassClock.Factor( currentFrameTime, 1.0f + storm * 1.2f, weatherFade.jumped ),
                             illum.grassWindDirection,
                             std::clamp( std::max( illum.grassWindGust, storm * 0.9f ), 0.0f, 1.0f ) );
             {
@@ -1778,7 +1873,7 @@ void RTGL1::VulkanDevice::DrawFrame( const RgDrawFrameInfo* pOriginalInfo )
                                .time  = float( currentFrameTime ),
                                .dirX  = std::cos( dir ),
                                .dirY  = std::sin( dir ),
-                               .speed = std::max( illum.grassWindSpeed, 0.0f ) * ( 1.0f + storm * 1.5f ),
+                               .speed = std::max( illum.grassWindSpeed, 0.0f ) * treeClock.Factor( currentFrameTime, 1.0f + storm * 1.5f, weatherFade.jumped ),
                 };
                 scene->SetTreeSway( treeSway );
             }

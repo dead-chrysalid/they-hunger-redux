@@ -30,6 +30,7 @@
 #include "TextureMeta.h"
 #include "Vegetation.h"
 
+#include <functional>
 #include <variant>
 
 namespace RTGL1
@@ -159,8 +160,15 @@ public:
                    const GltfImporter&       staticScene,
                    TextureManager&           textureManager,
                    const TextureMetaManager& textureMeta,
-                   MapGeometry*              mapGeometry,
-                   float                     oneGameUnitInMeters );
+                   MapGeometry*              mapGeometry );
+    // hidden: is a part of this texture around this point left out?
+    using HiddenTriangle = std::function< bool( const std::string& textureName, const RgFloat3D& centre ) >;
+    void UploadMapGeometry( uint32_t                  frameIndex,
+                            MapGeometry&              geometry,
+                            const TextureManager&     textureManager,
+                            const TextureMetaManager& textureMeta,
+                            float                     oneGameUnitInMeters,
+                            const HiddenTriangle&     hidden );
     // lights of the glowing textures on the map geometry; upload them every frame
     const std::vector< RgSpotLightUploadInfo >& GetMapGeometryLights() const { return mapGeometryLights; }
 
@@ -195,11 +203,6 @@ public:
     }
 
 private:
-    void UploadMapGeometry( uint32_t                  frameIndex,
-                            MapGeometry&              geometry,
-                            const TextureManager&     textureManager,
-                            const TextureMetaManager& textureMeta,
-                            float                     oneGameUnitInMeters );
 
     TreeEditData treeEdit;
     GroundGrid   groundGrid;
@@ -291,6 +294,7 @@ public:
     const RgFloat3D& GetWorldUp() const;
     const RgFloat3D& GetWorldForward() const;
     float            GetWorldScale() const;
+    std::string_view GetLookLikeMap() const;
 
     std::filesystem::path MakeGltfPath( std::string_view mapName );
     RgTransform           MakeWorldTransform() const;

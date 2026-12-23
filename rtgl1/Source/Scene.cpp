@@ -438,8 +438,7 @@ void RTGL1::Scene::NewScene( VkCommandBuffer           cmd,
                              const GltfImporter&       staticScene,
                              TextureManager&           textureManager,
                              const TextureMetaManager& textureMeta,
-                             MapGeometry*              mapGeometry,
-                             float                     oneGameUnitInMeters )
+                             MapGeometry*              mapGeometry )
 {
     mapGeometryLights.clear();
     staticUniqueIDs.clear();
@@ -458,18 +457,13 @@ void RTGL1::Scene::NewScene( VkCommandBuffer           cmd,
     assert( !makingStatic );
     makingStatic = asManager->BeginStaticGeometry();
 
-    if( staticScene )
+    if( staticScene || mapGeometry )
     {
-        staticScene.UploadToScene( cmd, frameIndex, *this, textureManager, textureMeta );
+        staticScene.UploadToScene( cmd, frameIndex, *this, textureManager, textureMeta, mapGeometry );
     }
     else
     {
         debug::Info( "New scene is empty" );
-    }
-    // unless the scene file has the map itself
-    if( mapGeometry && !staticMeshNames.contains( mapGeometry->meshName ) )
-    {
-        UploadMapGeometry( frameIndex, *mapGeometry, textureManager, textureMeta, oneGameUnitInMeters );
     }
 
     debug::Info( "Rebuilding static geometry. Waiting device idle..." );
@@ -482,7 +476,8 @@ void RTGL1::Scene::UploadMapGeometry( uint32_t                  frameIndex,
                                       MapGeometry&              geometry,
                                       const TextureManager&     textureManager,
                                       const TextureMetaManager& textureMeta,
-                                      float                     oneGameUnitInMeters )
+                                      float                     oneGameUnitInMeters,
+                                      const HiddenTriangle&     hidden )
 {
     const RgMeshInfo mesh = {
         .uniqueObjectID = geometry.uniqueObjectID,
@@ -499,7 +494,28 @@ void RTGL1::Scene::UploadMapGeometry( uint32_t                  frameIndex,
         src.textures = textureManager.GetMaterialTextures( src.textureName.c_str() );
 
         // as the game made it: the rules for textures may be different in the next rebuild
-        auto                vertices = src.vertices;
+        auto                    vertices = src.vertices;
+        std::vector< uint32_t > indices;
+        indices.reserve( src.indices.size() );
+        for( size_t t = 0; t + 2 < src.indices.size(); t += 3 )
+        {
+            RgFloat3D centre{};
+            for( size_t k = t; k < t + 3; k++ )
+            {
+                for( int a = 0; a < 3; a++ )
+                {
+                    centre.data[ a ] += vertices[ src.indices[ k ] ].position[ a ] / 3;
+                }
+            }
+            if( !hidden( src.textureName, centre ) )
+            {
+                indices.insert( indices.end(), &src.indices[ t ], &src.indices[ t ] + 3 );
+            }
+        }
+        if( indices.empty() )
+        {
+            continue;
+        }
         RgEditorInfo        editor   = {};
         RgMeshPrimitiveInfo prim     = {
                 .pPrimitiveNameInMesh = src.name.c_str(),
@@ -507,8 +523,8 @@ void RTGL1::Scene::UploadMapGeometry( uint32_t                  frameIndex,
                 .flags                = src.flags,
                 .pVertices            = vertices.data(),
                 .vertexCount          = uint32_t( vertices.size() ),
-                .pIndices             = src.indices.data(),
-                .indexCount           = uint32_t( src.indices.size() ),
+                .pIndices             = indices.data(),
+                .indexCount           = uint32_t( indices.size() ),
                 .pTextureName         = src.textureName.c_str(),
                 .textureFrame         = 0,
                 .color                = src.color,
@@ -526,18 +542,18 @@ void RTGL1::Scene::UploadMapGeometry( uint32_t                  frameIndex,
         if( angle > 0.0f && !( meta && meta->forceGenerateNormals ) &&
             !( prim.flags & RG_MESH_PRIMITIVE_FORCE_EXACT_NORMALS ) )
         {
-            SmoothNormals( vertices, src.indices, std::cos( Utils::DegToRad( angle ) ) );
+            SmoothNormals( vertices, indices, std::cos( Utils::DegToRad( angle ) ) );
             prim.flags |= RG_MESH_PRIMITIVE_DONT_GENERATE_NORMALS;
         }
 
         if( UploadPrimitive( frameIndex, mesh, prim, textureManager, true ) == UploadResult::Fail )
         {
             debug::Warning( "Map geometry: can't upload {} triangles with the texture {}",
-                            src.indices.size() / 3,
+                            indices.size() / 3,
                             src.textureName );
             continue;
         }
-        triangles += src.indices.size() / 3;
+        triangles += indices.size() / 3;
 
         if( editor.attachedLightExists && editor.attachedLightEvenOnDynamic )
         {
@@ -737,8 +753,7 @@ void RTGL1::SceneImportExport::CheckForNewScene( std::string_view    mapName,
                             staticScene,
                             textureManager,
                             textureMeta,
-                            hasGeometry ? mapGeometry.get() : nullptr,
-                            GetWorldScale() );
+                            hasGeometry ? mapGeometry.get() : nullptr );
         }
         debug::Verbose( "New scene is ready" );
     }
@@ -753,6 +768,11 @@ void RTGL1::SceneImportExport::TryExport( TextureManager& textureManager )
     }
 }
 
+std::string_view RTGL1::SceneImportExport::GetLookLikeMap() const
+{
+    return mapGeometry && mapGeometry->mapName == currentMap ? std::string_view( mapGeometry->lookLikeMap ) : std::string_view{};
+}
+
 void RTGL1::SceneImportExport::SetMapGeometry( std::unique_ptr< MapGeometry > geometry )
 {
     // the same map again, for example from a saved game: nothing to rebuild
@@ -761,7 +781,7 @@ void RTGL1::SceneImportExport::SetMapGeometry( std::unique_ptr< MapGeometry > ge
             return x.size() == y.size() &&
                    ( x.empty() || std::memcmp( x.data(), y.data(), x.size() * sizeof( T ) ) == 0 );
         };
-        return a.mapName == b.mapName && a.meshName == b.meshName && a.uniqueObjectID == b.uniqueObjectID &&
+        return a.mapName == b.mapName && a.lookLikeMap == b.lookLikeMap && a.plants == b.plants && a.meshName == b.meshName && a.uniqueObjectID == b.uniqueObjectID &&
                std::memcmp( &a.transform, &b.transform, sizeof( a.transform ) ) == 0 &&
                std::ranges::equal( a.primitives, b.primitives, [ & ]( const auto& x, const auto& y ) {
                    return x.name == y.name && x.textureName == y.textureName && x.index == y.index &&

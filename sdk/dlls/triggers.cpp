@@ -2386,3 +2386,127 @@ void CTriggerCamera::Move()
 	float fraction = 2 * gpGlobals->frametime;
 	pev->velocity = ( ( pev->movedir * pev->speed ) * fraction ) + ( pev->velocity * ( 1 - fraction ) );
 }
+
+//=========================================================
+// trigger_weather: from here on, the weather of another place. It goes over to it slowly, and back
+// from where it is if the player turns around and touches the trigger of the first place.
+//   weather  a map's name (what rt/data/weather.json has for it) or a weather's. Empty: the map's own
+//   skyname  that map's sky name, for a map whose weather goes by it
+//   fade     seconds, 0: at once
+// Can also be fired by its targetname.
+//=========================================================
+class CTriggerWeather : public CBaseTrigger
+{
+public:
+	void Spawn( void );
+	void KeyValue( KeyValueData *pkvd );
+	void Touch( CBaseEntity *pOther );
+	void Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE useType, float value );
+	void Send( float fade );
+	BOOL AtLevelChange( void );
+
+	virtual int Save( CSave &save );
+	virtual int Restore( CRestore &restore );
+	static TYPEDESCRIPTION m_SaveData[];
+
+	string_t m_iszWeather;
+	string_t m_iszSky;
+	float m_flFade;
+	BOOL m_fActive;		// the last one that was touched
+};
+
+LINK_ENTITY_TO_CLASS( trigger_weather, CTriggerWeather )
+
+TYPEDESCRIPTION CTriggerWeather::m_SaveData[] =
+{
+	DEFINE_FIELD( CTriggerWeather, m_iszWeather, FIELD_STRING ),
+	DEFINE_FIELD( CTriggerWeather, m_iszSky, FIELD_STRING ),
+	DEFINE_FIELD( CTriggerWeather, m_flFade, FIELD_FLOAT ),
+	DEFINE_FIELD( CTriggerWeather, m_fActive, FIELD_BOOLEAN ),
+};
+
+IMPLEMENT_SAVERESTORE( CTriggerWeather, CBaseTrigger )
+
+static void SetWeatherZone( const char *zone )
+{
+	// the renderer has it: there is none in the tests without a picture
+	if( CVAR_GET_POINTER( "rt_weather_zone" ))
+		CVAR_SET_STRING( "rt_weather_zone", zone );
+}
+
+void CTriggerWeather::KeyValue( KeyValueData *pkvd )
+{
+	pkvd->fHandled = TRUE;
+	if( FStrEq( pkvd->szKeyName, "weather" ))
+		m_iszWeather = ALLOC_STRING( pkvd->szValue );
+	else if( FStrEq( pkvd->szKeyName, "skyname" ))
+		m_iszSky = ALLOC_STRING( pkvd->szValue );
+	else if( FStrEq( pkvd->szKeyName, "fade" ))
+	{
+		m_flFade = atof( pkvd->szValue );
+		pev->button = 1;	// 0 is a choice, too
+	}
+	else
+		CBaseTrigger::KeyValue( pkvd );
+}
+
+void CTriggerWeather::Spawn( void )
+{
+	if( !pev->button )
+		m_flFade = 12;
+	if( !FStringNull( pev->model ))
+		InitTrigger();
+}
+
+// The next map has its own weather, and this one must have its own again when the player comes back.
+BOOL CTriggerWeather::AtLevelChange( void )
+{
+	CBaseEntity *pChange = NULL;
+
+	while(( pChange = UTIL_FindEntityByClassname( pChange, "trigger_changelevel" )) != NULL )
+	{
+		if( pChange->Intersects( this ))
+			return TRUE;
+	}
+	return FALSE;
+}
+
+void CTriggerWeather::Send( float fade )
+{
+	char zone[128];
+
+	snprintf( zone, sizeof( zone ), "%g|%s|%s", fade, STRING( m_iszWeather ), STRING( m_iszSky ));
+	SetWeatherZone( zone );
+}
+
+void CTriggerWeather::Touch( CBaseEntity *pOther )
+{
+	if( !m_fActive && pOther->IsPlayer() && !AtLevelChange() )
+		Use( pOther, this, USE_ON, 0 );
+}
+
+void CTriggerWeather::Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE useType, float value )
+{
+	CBaseEntity *pOther = NULL;
+
+	while(( pOther = UTIL_FindEntityByClassname( pOther, "trigger_weather" )) != NULL )
+		( (CTriggerWeather *)pOther )->m_fActive = FALSE;
+	m_fActive = TRUE;
+	Send( m_flFade );
+}
+
+// A map starts or a saved game was loaded: what it has is there at once.
+void Weather_MapStarted( void )
+{
+	CBaseEntity *pOther = NULL;
+
+	while(( pOther = UTIL_FindEntityByClassname( pOther, "trigger_weather" )) != NULL )
+	{
+		if( ( (CTriggerWeather *)pOther )->m_fActive )
+		{
+			( (CTriggerWeather *)pOther )->Send( 0 );
+			return;
+		}
+	}
+	SetWeatherZone( "" );
+}

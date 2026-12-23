@@ -22,6 +22,7 @@
 
 #include "SkyPresets.h"
 #include "Weather.h"
+#include "WeatherFade.h"
 #include "TreeSway.h"
 
 #include <RTGL1/RTGL1.h>
@@ -153,7 +154,10 @@ public:
     bool EditorSubmitInput( const RgEditorInputEvent* event );
     void EditorGetStatus( RgEditorStatus* status ) const;
     void GetWeather( RgWeatherState* state ) const;
+    std::string_view SceneMetaName() const;
     void ProvideMapGeometry( const char*                pMapName,
+                             const char*                pLookLikeMap,
+                             const char*                pPlants,
                              const RgMeshInfo*          pMesh,
                              const RgMeshPrimitiveInfo* pPrimitives,
                              uint32_t                   primitiveCount );
@@ -311,6 +315,10 @@ private:
     std::shared_ptr< SkyRuntime > skyRuntime = std::make_shared< SkyRuntime >();
     TreeSway treeSway;
     float    treeSwayPrevTime = 0;
+    mutable WeatherFade weatherFade; // advances with the uniforms of a frame
+    mutable float weatherFadeStorm = -1.0f; // during a fade, the storm of the weather it goes to
+    WeatherClock grassClock;
+    WeatherClock treeClock;
     // the sky preset's storm: lightning, rain, wind
     mutable Weather weather; // updated while filling the uniform
 };

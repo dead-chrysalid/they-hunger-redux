@@ -9,6 +9,7 @@ walk around in it.
 3. Type `map <name>` in the console. After another export type it again.
 
 If there is also a `maps/<name>.bsp`, the `.glb` wins. The original maps work as before.
+They can be [converted](converting-maps.md) to be edited, extended and joined in Blender.
 
 `tools/mesh-map-room.py` makes a room with one of everything below. To look at it in Blender, run the script in the
 Scripting tab, or import `tools/regress-room.glb`.
@@ -29,7 +30,8 @@ Properties > New, then the gear to set the name and type.)
 | Ladder | A box around the rungs with `classname` = `func_ladder`, material `trigger`. The rungs need `solid` = 0 |
 | Crate to push | A mesh with `classname` = `func_pushable` |
 | Lamp, spot, sun | Blender's own lights. More custom properties are possible: `targetname`, `style` |
-| Sky and other settings of the map | Custom properties of the **scene**: `skyname`, `message`, `MaxRange` |
+| Sky and other settings of the map | An empty with `classname` = `worldspawn`, or custom properties of the **scene**: `skyname`, `message`, `MaxRange` |
+| Another weather from here on | A closed box with `classname` = `trigger_weather`, see [converting maps](converting-maps.md) |
 
 - The keys are the same as in the old editors, so everything that works in the campaign works here, with
   [Lua scripts](lua-scripting.md), too: `maps/<name>/script.lua`.
@@ -110,10 +112,8 @@ This is a prototype. These are planned for step 6 of the [roadmap](modernization
 - **Baked light.** Indirect light comes from the ray tracing only, without the baked part of the original maps.
 - **Classic graphics** (`rt_classic 1`) are black: that mode only shows lightmaps, and these maps have none.
 - **Paths for monsters.** They walk straight to where they want to go and around small obstacles. There is no
-  navigation mesh, and node entities have not been tested here.
-- **Converting** original maps to `.glb`.
+  navigation mesh. Node entities work, as in the original maps.
 - `func_water` moves ragdolls and corpses like air.
-- `changelevel` between `.bsp` and `.glb` maps is not tested.
 
 ## How it works
 

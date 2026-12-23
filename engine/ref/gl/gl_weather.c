@@ -36,6 +36,7 @@ static cvar_t *rt_weather_exposed;
 static cvar_t *rt_weather_muffle;
 static cvar_t *rt_weather_roof;
 static cvar_t *rt_weather_preview;
+static cvar_t *rt_weather_zone;
 static cvar_t *rt_weather_rain_kind;
 
 // a vertical walk down the BSP: leaves from the top down
@@ -235,6 +236,7 @@ void R_WeatherInit( void )
 	rt_weather_muffle      = gEngfuncs.Cvar_Get( "rt_weather_muffle", "0", 0, "how much of the rain is heard only off walls (0..1)" );
 	rt_weather_roof        = gEngfuncs.Cvar_Get( "rt_weather_roof", "0", 0, "a rained-on roof close overhead (0..1)" );
 	rt_weather_rain_kind   = gEngfuncs.Cvar_Get( "rt_weather_rain_kind", "0", 0, "the kind of rain: 0 downpour, 1 soft rain, 2 drizzle" );
+	rt_weather_zone        = gEngfuncs.Cvar_Get( "rt_weather_zone", "", 0, "set by trigger_weather: seconds|weather|sky name" );
 	rt_weather_preview     = gEngfuncs.Cvar_Get( "rt_weather_preview", "", 0, "show this weather (rt/data/weather.json name) instead of the map's" );
 }
 
@@ -247,6 +249,22 @@ void R_WeatherFillSky( RgDrawFrameSkyParams *sky )
 {
 	sky->forceLightningStrike = rc_strike;
 	sky->pWeatherPreview      = rt_weather_preview->string;
+	{
+		// "seconds|weather|sky name", from trigger_weather
+		static char zone[128];
+		char *name, *sk;
+
+		Q_strncpy( zone, rt_weather_zone->string, sizeof( zone ));
+		if(( name = Q_strchr( zone, '|' )) != NULL )
+		{
+			*name++ = '\0';
+			if(( sk = Q_strchr( name, '|' )) != NULL )
+				*sk++ = '\0';
+			sky->pWeatherZone    = name;
+			sky->pWeatherZoneSky = sk;
+			sky->weatherZoneFade = Q_atof( zone );
+		}
+	}
 	rc_strike = false;
 	if( WORLDMODEL != rc_model )
 		RC_Build();

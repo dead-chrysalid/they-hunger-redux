@@ -1834,6 +1834,39 @@ edict_t* GAME_EXPORT pfnFindClientInPVS( edict_t *pEdict )
 
 /*
 =================
+SV_NearInMeshMap
+
+A map from Blender has no visibility data: everything would count as seen. The game asks this for what
+comes along at a level change, so there it is what's around the place and in sight of it.
+=================
+*/
+static qboolean SV_NearInMeshMap( const vec3_t viewpoint, edict_t *ent, edict_t *shown )
+{
+	vec3_t	nearest, target;
+	int	i;
+
+	// these are the same thing in both maps
+	if( ent->v.globalname ) return true;
+
+	for( i = 0; i < 3; i++ )
+		nearest[i] = bound( shown->v.absmin[i], viewpoint[i], shown->v.absmax[i] );
+	if( VectorDistance( viewpoint, nearest ) > 1024.0f ) return false;
+	if( VectorDistance( viewpoint, nearest ) < 96.0f ) return true;
+
+	for( i = 0; i < 2; i++ )
+	{
+		trace_t	tr;
+
+		VectorAverage( shown->v.absmin, shown->v.absmax, target );
+		if( i == 1 ) target[2] = shown->v.absmax[2];
+		tr = SV_MoveNoEnts( viewpoint, vec3_origin, vec3_origin, target, MOVE_NOMONSTERS, NULL );
+		if( tr.fraction == 1.0f || VectorDistance( tr.endpos, target ) < 32.0f ) return true;
+	}
+	return false;
+}
+
+/*
+=================
 pfnEntitiesInPVS
 
 =================
@@ -1862,7 +1895,8 @@ edict_t *pfnEntitiesInPVS( edict_t *pview )
 			ptest = pent->v.aiment;
 		else ptest = pent;
 
-		if( SV_BoxInPVS( viewpoint, ptest->v.absmin, ptest->v.absmax ))
+		if( FBitSet( sv.worldmodel->flags, MODEL_MESH ) ? SV_NearInMeshMap( viewpoint, pent, ptest )
+			: SV_BoxInPVS( viewpoint, ptest->v.absmin, ptest->v.absmax ))
 		{
 			pent->v.chain = pchain;
 			pchain = pent;

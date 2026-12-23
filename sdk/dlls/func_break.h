@@ -87,5 +87,6 @@ public:
 	float m_angle;
 	string_t m_iszGibModel;
 	string_t m_iszSpawnObject;
+	BOOL m_lootEasy;	// not saved: only for the keys of the map
 };
 #endif	// FUNC_BREAK_H

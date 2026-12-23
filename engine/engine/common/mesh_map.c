@@ -220,6 +220,28 @@ static int Map_Texture( map_compiler_t *c, const cgltf_material *material )
 		else if( !texture->flags ) Map_FindInWads( c, texture );
 	}
 	Gltf_Color( material ? material->pbr_metallic_roughness.base_color_factor : plain, texture->picture.color );
+
+	for( i = 0; i < c->numtextures - 1; i++ )
+	{
+		const map_texture_t	*other = &c->textures[i];
+
+		if( Q_strcmp( other->name, texture->name )) continue;
+		if( other->size == texture->size && !memcmp( other->picture.color, texture->picture.color, sizeof( texture->picture.color ))
+			&& ( !texture->size || !memcmp( other->bytes, texture->bytes, texture->size )))
+		{
+			// joined maps bring the same material twice. It must be one: series like +0name look for their parts by name
+			c->numtextures--;
+			memset( texture, 0, sizeof( *texture ));
+			return i;
+		}
+		// Material and Material.001 are often two different things
+		if( material && material->name )
+		{
+			Q_strncpy( texture->name, material->name, sizeof( texture->name ));
+			Q_strnlwr( texture->name, texture->name, sizeof( texture->name ));
+		}
+		break;
+	}
 	return (int)( texture - c->textures );
 }
 
@@ -650,19 +672,32 @@ static byte *Map_Build( map_compiler_t *c, size_t *size )
 	{
 		lump_t	*lump = &c->lumps[LUMP_ENTITIES];
 		lump_t	head;
+		int	settings = -1;
 
 		for( i = 0; i < numnodes; i++ )
 		{
+			char	classname[64] = "";
+
 			if( c->owners[i] != i && !c->gltf->nodes[i].light ) continue;
+			Json_String( &c->extras[i], 0, "classname", classname, sizeof( classname ));
+			if( !Q_strcmp( classname, "worldspawn" ))
+			{
+				// a map that was joined from several has the settings of each
+				if( settings < 0 ) settings = i;
+				else Con_Printf( S_WARN "%s: the map has the settings of \"%s\", those of \"%s\" are ignored\n", c->path,
+					c->gltf->nodes[settings].name, c->gltf->nodes[i].name );
+				continue;
+			}
 			Map_WriteEntity( c, i, &models );
 			entities++;
 		}
 		// the wads are known only now, but the world comes first
 		points = *lump;
 		memset( lump, 0, sizeof( *lump ));
-		Json_Parse( &worldkeys, scene ? scene->extras.data : NULL );
+		// an object with the class worldspawn, or the properties of the scene
+		Json_Parse( &worldkeys, settings >= 0 ? c->gltf->nodes[settings].extras.data : scene ? scene->extras.data : NULL );
 		Map_Write( c, "{\n" );
-		Map_WriteKey( c, "classname", "worldspawn" );
+		if( settings < 0 ) Map_WriteKey( c, "classname", "worldspawn" );
 		Map_WriteExtras( c, &worldkeys );
 		if( !Map_HasKey( &worldkeys, "MaxRange" ))
 		{

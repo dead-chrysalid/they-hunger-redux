@@ -236,6 +236,15 @@ struct VegetationSeeds
 
 std::optional< VegetationSeeds > ReadVegetationSeeds( const std::filesystem::path& path );
 
+// The trees and forest edges of one map. A map from Blender can have those of several, each with its own settings.
+struct VegetationRegion
+{
+    std::string                    map;
+    std::optional< VegetationSeeds > seeds;
+};
+// to another place: turned around the origin (degrees), then moved
+void MoveVegetation( VegetationSeeds& seeds, float yaw, const std::array< float, 3 >& by );
+
 struct VegetationPrimitive
 {
     std::string                      meshName;
@@ -301,6 +310,7 @@ struct TreesFile
 };
 
 std::optional< TreesFile > ReadTreesFile( const std::filesystem::path& path );
+void                       MoveTrees( TreesFile& file, float yaw, const std::array< float, 3 >& by );
 bool                       WriteTreesFile( const std::filesystem::path& path, const TreesFile& file );
 
 // Ground material transitions: a top-down grid of the up-facing static surfaces' albedo
@@ -362,10 +372,12 @@ struct VegetationResult
 VegetationResult GenerateVegetation( const VegetationConfig&             config,
                                                        std::string_view                    mapName,
                                                        std::span< const VegetationSource > sources,
-                                                       const VegetationSeeds*              seeds,
+                                                       const VegetationSeeds*              seeds, // of all regions
+                                                       std::span< const VegetationRegion > regions,
                                                        const RgFloat3D&                    worldUp,
                                                        const std::filesystem::path&        dataDir,
-                                                       const TreesFile*                    treesFile = nullptr,
+                                                       // for each region, or empty: all trees grow at the seeds
+                                                       std::span< const std::optional< TreesFile > > treesFiles,
                                                        const GroundGrid*                   ground    = nullptr );
 
 }

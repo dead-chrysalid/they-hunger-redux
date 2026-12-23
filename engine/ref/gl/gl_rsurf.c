@@ -3421,6 +3421,55 @@ const char *RT_MapName( char *buffer, size_t size )
 	return buffer;
 }
 
+// a key of the first entity, the world. NULL if it isn't there
+static char *RT_WorldKey( char *entities, const char *wanted )
+{
+	static string	value;
+	string		key;
+
+	while(( entities = COM_ParseFile( entities, key, sizeof( key ))) != NULL && key[0] != '}' )
+	{
+		if( key[0] == '{' ) continue;
+		if(( entities = COM_ParseFile( entities, value, sizeof( value ))) == NULL ) break;
+		if( !Q_strcmp( key, wanted )) return value;
+	}
+	return NULL;
+}
+
+// info_plants entities, and brush entities that know what they were in the original map: see rgProvideMapGeometry
+static void RT_PlantsOfMap( char *entities, char *out, size_t size )
+{
+	string	key, value, classname, map, model, was;
+	vec3_t	origin, angles;
+
+	out[0] = '\0';
+	while(( entities = COM_ParseFile( entities, key, sizeof( key ))) != NULL )
+	{
+		if( key[0] == '{' )
+		{
+			classname[0] = map[0] = model[0] = was[0] = '\0';
+			VectorClear( origin );
+			VectorClear( angles );
+			continue;
+		}
+		if( key[0] == '}' )
+		{
+			if( !Q_strcmp( classname, "info_plants" ) && map[0] )
+				Q_strncat( out, va( "%s %f %f %f %f\n", map, origin[0], origin[1], origin[2], angles[1] ), size );
+			else if( was[0] && model[0] == '*' )
+				Q_strncat( out, va( "%s %s\n", was, model ), size );
+			continue;
+		}
+		if(( entities = COM_ParseFile( entities, value, sizeof( value ))) == NULL ) break;
+		if( !Q_strcmp( key, "classname" )) Q_strncpy( classname, value, sizeof( classname ));
+		else if( !Q_strcmp( key, "map" )) Q_strncpy( map, value, sizeof( map ));
+		else if( !Q_strcmp( key, "model" )) Q_strncpy( model, value, sizeof( model ));
+		else if( !Q_strcmp( key, "was" )) Q_strncpy( was, value, sizeof( was ));
+		else if( !Q_strcmp( key, "origin" )) Q_atov( origin, value, 3 );
+		else if( !Q_strcmp( key, "angles" )) Q_atov( angles, value, 3 );
+	}
+}
+
 static qboolean RT_IsMovingSurface( const msurface_t *surf )
 {
 	const texture_t	*t = surf->texinfo->texture;
@@ -3549,7 +3598,12 @@ void RT_ProvideMapGeometry( void )
 
 	if( numparts )
 	{
-		RgResult	r = rgProvideMapGeometry( rg_instance, RT_MapName( name, sizeof( name )), &mesh, parts, numparts );
+		static char	plants[4096];
+		char	*like = RT_WorldKey( world->entities, "looklike" );
+		RgResult	r;
+
+		RT_PlantsOfMap( world->entities, plants, sizeof( plants ));
+		r = rgProvideMapGeometry( rg_instance, RT_MapName( name, sizeof( name )), like, plants, &mesh, parts, numparts );
 		RG_CHECK( r );
 	}
 

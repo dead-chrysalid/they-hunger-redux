@@ -19,6 +19,7 @@ Removal g_removals[MAX_REMOVALS];
 int g_removalCount;
 BOOL g_fixLoading;
 int g_removed;
+BOOL g_inMap;
 
 void SpawnFix( char **tokens, int count )
 {
@@ -51,8 +52,20 @@ void SpawnFix( char **tokens, int count )
 }
 }
 
+void MapFix_Converted( const char *original )
+{
+	g_inMap = !stricmp( original, STRING( gpGlobals->mapname ));
+}
+
+BOOL MapFix_IsInMap( void )
+{
+	return g_inMap;
+}
+
 void MapFix_BeginMap( void )
 {
+	if( g_inMap )
+		return;
 	g_removalCount = 0;
 	g_removed = 0;
 	g_fixLoading = FALSE;
@@ -110,6 +123,7 @@ void MapFix_EndMap( void )
 		ALERT( at_console, "mapfixes: removed %d map entities\n", g_removed );
 	g_fixLoading = FALSE;
 	g_removalCount = 0;
+	g_inMap = FALSE;	// the next map may not have the key
 }
 
 BOOL MapFix_RemovesMapEntity( CBaseEntity *entity )

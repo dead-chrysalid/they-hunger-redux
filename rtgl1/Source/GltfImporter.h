@@ -32,6 +32,7 @@ namespace RTGL1
 {
 
 class Scene;
+struct MapGeometry;
 class TextureManager;
 class TextureMetaManager;
 class LightManager;
@@ -53,7 +54,8 @@ public:
                         uint32_t                  frameIndex,
                         Scene&                    scene,
                         TextureManager&           textureManager,
-                        const TextureMetaManager& textureMeta ) const;
+                        const TextureMetaManager& textureMeta,
+                        MapGeometry*              mapGeometry ) const;
 
     explicit operator bool() const;
 

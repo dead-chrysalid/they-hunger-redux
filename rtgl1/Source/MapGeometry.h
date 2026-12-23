@@ -29,6 +29,8 @@ struct MapGeometry
     };
 
     std::string              mapName;
+    std::string              lookLikeMap;   // whose weather and settings to use
+    std::string              plants;        // see rgProvideMapGeometry
     std::string              meshName;
     uint32_t                 uniqueObjectID;
     RgTransform              transform;

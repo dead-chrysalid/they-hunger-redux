@@ -40,6 +40,7 @@
 #include <cfloat>
 
 #include <format>
+#include <sstream>
 
 namespace RTGL1
 {
@@ -861,19 +862,265 @@ RTGL1::GltfImporter::~GltfImporter()
     cgltf_free( data );
 }
 
+namespace
+{
+using namespace RTGL1;
+
+struct Plants
+{
+    std::vector< VegetationRegion >            regions;
+    std::vector< std::optional< TreesFile > >  trees; // for each region
+    std::optional< VegetationSeeds >           all;   // the seeds of all regions
+    std::filesystem::path                      treesPath; // for edited trees
+    std::vector< std::array< float, 3 > >      erased;    // forest trees that the editor removed
+};
+
+int MoverOf( const VegetationSeeds& seeds, const std::string& model )
+{
+    if( !model.empty() )
+    {
+        for( size_t m = 0; m < seeds.movers.size(); m++ )
+        {
+            if( seeds.movers[ m ].model == model )
+            {
+                return int( m );
+            }
+        }
+    }
+    return -1;
+}
+
+std::optional< VegetationSeeds > LoadSeeds( const std::filesystem::path& scenes, const std::string& map, const VegetationConfig& cfg )
+{
+    auto seeds = ReadVegetationSeeds( scenes / map / ( map + ".vegetation.json" ) );
+    // forestFrom: grow the band as the earlier map with the same walls does
+    if( seeds )
+    {
+        const VegetationMapSettings* ms = nullptr;
+        for( const auto& m : cfg.maps )
+        {
+            if( m.map == map )
+            {
+                ms = &m;
+            }
+        }
+        if( ms && ms->forestFrom && !ms->forestFrom->empty() )
+        {
+            const auto refPath = scenes / *ms->forestFrom /
+                                 ( *ms->forestFrom + ".vegetation.json" );
+            if( const auto ref = ReadVegetationSeeds( refPath ) )
+            {
+                auto key = []( const VegetationForestWall& w ) {
+                    std::string k;
+                    for( const auto& q : w.p )
+                    {
+                        k += std::to_string( std::lround( q[ 0 ] ) ) + "," + std::to_string( std::lround( q[ 1 ] ) ) + "," +
+                             std::to_string( std::lround( q[ 2 ] ) ) + ";";
+                    }
+                    return k;
+                };
+                std::map< std::string, size_t > mine;
+                for( size_t i = 0; i < seeds->forestWalls.size(); i++ )
+                {
+                    mine.emplace( key( seeds->forestWalls[ i ] ), i );
+                }
+                std::vector< VegetationForestWall > walls;
+                std::vector< char >                 used( seeds->forestWalls.size(), 0 );
+                uint32_t                            matched = 0;
+                for( const auto& rw : ref->forestWalls )
+                {
+                    if( auto it = mine.find( key( rw ) ); it != mine.end() && !used[ it->second ] )
+                    {
+                        used[ it->second ] = 1;
+                        walls.push_back( seeds->forestWalls[ it->second ] );
+                        matched++;
+                    }
+                    else
+                    {
+                        walls.push_back( rw );
+                        walls.back().ghost = true;
+                    }
+                }
+                for( size_t i = 0; i < seeds->forestWalls.size(); i++ )
+                {
+                    if( !used[ i ] )
+                    {
+                        walls.push_back( seeds->forestWalls[ i ] );
+                    }
+                }
+                debug::Info( "{}: forest band grown as in {}: {} of {} walls shared", map, *ms->forestFrom, matched,
+                             seeds->forestWalls.size() );
+                seeds->forestWalls = std::move( walls );
+            }
+            else
+            {
+                debug::Warning( "{}: forestFrom {}: no {}", map, *ms->forestFrom, refPath.string() );
+            }
+        }
+    }
+    return seeds;
+}
+
+Plants LoadPlants( const std::filesystem::path& gltf, const MapGeometry* geometry, const std::optional< VegetationConfig >& cfg )
+{
+    const auto        scenes = gltf.parent_path().parent_path();
+    const std::string own    = gltf.stem().string();
+    std::error_code   ec;
+    Plants            out;
+    out.treesPath = std::filesystem::path( gltf ).replace_extension( ".trees.json" );
+    if( !cfg )
+    {
+        return out;
+    }
+    auto edited = ReadTreesFile( out.treesPath );
+
+    if( !geometry || geometry->plants.empty() ||
+        std::filesystem::exists( std::filesystem::path( gltf ).replace_extension( ".vegetation.json" ), ec ) )
+    {
+        out.regions.push_back( { own, LoadSeeds( scenes, own, *cfg ) } );
+        out.trees.push_back( std::move( edited ) );
+        out.all = out.regions[ 0 ].seeds;
+    }
+    else
+    {
+        std::map< std::string, std::string > models; // "they30*63": what it is here
+        std::vector< std::string >           places;
+        std::istringstream                   lines( geometry->plants );
+        for( std::string line; std::getline( lines, line ); )
+        {
+            std::istringstream words( line );
+            std::string        a, b;
+            words >> a;
+            if( a.find( '*' ) != std::string::npos )
+            {
+                words >> b;
+                models[ a ] = b;
+            }
+            else if( !a.empty() )
+            {
+                places.push_back( line );
+            }
+        }
+        for( const std::string& line : places )
+        {
+            std::istringstream     words( line );
+            std::string            map;
+            std::array< float, 3 > at{};
+            float                  yaw = 0;
+            words >> map >> at[ 0 ] >> at[ 1 ] >> at[ 2 ] >> yaw;
+
+            auto seeds = LoadSeeds( scenes, map, *cfg );
+            auto trees = ReadTreesFile( scenes / map / ( map + ".trees.json" ) );
+            if( !seeds && !trees )
+            {
+                debug::Warning( "{}: no plants of \"{}\"", own, map );
+                continue;
+            }
+            if( seeds )
+            {
+                MoveVegetation( *seeds, yaw, at );
+                auto renumber = [ & ]( std::string& model ) {
+                    if( !model.empty() )
+                    {
+                        const auto it = models.find( map + model );
+                        model         = it != models.end() ? it->second : std::string{};
+                    }
+                };
+                std::erase_if( seeds->movers, [ & ]( const VegetationMover& m ) { return !models.contains( map + m.model ); } );
+                for( auto& m : seeds->movers )
+                {
+                    renumber( m.model );
+                }
+                for( auto& w : seeds->forestWalls )
+                {
+                    renumber( w.model );
+                }
+                for( auto& g : seeds->ground )
+                {
+                    renumber( g.model );
+                }
+                if( !out.all )
+                {
+                    out.all.emplace();
+                }
+                auto append = []( auto& to, const auto& from ) { to.insert( to.end(), from.begin(), from.end() ); };
+                append( out.all->movers, seeds->movers );
+                append( out.all->covers, seeds->covers );
+                append( out.all->forestWalls, seeds->forestWalls );
+                append( out.all->trees, seeds->trees );
+                append( out.all->ground, seeds->ground );
+            }
+            if( trees )
+            {
+                MoveTrees( *trees, yaw, at );
+            }
+            if( edited )
+            {
+                // the editor saves all trees of a map into one file
+                const bool first = out.regions.empty();
+                trees.emplace();
+                trees->forestErase = edited->forestErase;
+                if( first )
+                {
+                    trees->trees = edited->trees;
+                }
+            }
+            out.regions.push_back( { map, std::move( seeds ) } );
+            out.trees.push_back( std::move( trees ) );
+        }
+    }
+    for( const auto& t : out.trees )
+    {
+        for( const auto& e : t ? t->forestErase : std::vector< std::array< float, 3 > >{} )
+        {
+            if( std::ranges::find( out.erased, e ) == out.erased.end() )
+            {
+                out.erased.push_back( e );
+            }
+        }
+    }
+    if( out.all )
+    {
+        for( auto& w : out.all->forestWalls )
+        {
+            w.mover = MoverOf( *out.all, w.model );
+        }
+        for( auto& r : out.regions )
+        {
+            if( r.seeds )
+            {
+                for( auto& w : r.seeds->forestWalls )
+                {
+                    w.mover = MoverOf( *out.all, w.model );
+                }
+            }
+        }
+    }
+    return out;
+}
+}
+
 void RTGL1::GltfImporter::UploadToScene( VkCommandBuffer           cmd,
                                          uint32_t                  frameIndex,
                                          Scene&                    scene,
                                          TextureManager&           textureManager,
-                                         const TextureMetaManager& textureMeta ) const
+                                         const TextureMetaManager& textureMeta,
+                                         MapGeometry*              mapGeometry ) const
 {
+    // a map from Blender may have no scene file
     cgltf_node* mainNode = FindMainRootNode( data );
-    if( !mainNode )
+    if( !mainNode && !mapGeometry )
     {
         return;
     }
+    const auto children = mainNode ? std::span( mainNode->children, mainNode->children_count ) : std::span< cgltf_node* >{};
 
-    if( mainNode->mesh || mainNode->light )
+    // trees and forest edges: the map's own, or those of the maps that it was made from
+    const auto       cfgPath = std::filesystem::path( gltfPath ).parent_path().parent_path().parent_path() / "data" / "vegetation.json";
+    auto             cfg     = ReadVegetationConfig( cfgPath );
+    const Plants     plants  = LoadPlants( gltfPath, mapGeometry, cfg );
+
+    if( mainNode && ( mainNode->mesh || mainNode->light ) )
     {
         debug::Warning( "{}: Main node ({}) should not have meshes / lights. Ignoring",
                         gltfPath,
@@ -891,7 +1138,7 @@ void RTGL1::GltfImporter::UploadToScene( VkCommandBuffer           cmd,
     };
     std::vector< PendingPrimitive > pending;
 
-    for( cgltf_node* srcNode : std::span( mainNode->children, mainNode->children_count ) )
+    for( cgltf_node* srcNode : children )
     {
         if( !srcNode || !srcNode->mesh )
         {
@@ -981,22 +1228,18 @@ void RTGL1::GltfImporter::UploadToScene( VkCommandBuffer           cmd,
     VegetationPrimitive                 wallCard{};   // textureName empty: hide instead
     std::vector< float >                wallCardProfile;
     {
-        const auto cfgPath = std::filesystem::path( gltfPath ).parent_path().parent_path().parent_path() /
-                             "data" / "vegetation.json";
-        const std::string mapName = std::filesystem::path( gltfPath ).stem().string();
-        if( auto cfg = ReadVegetationConfig( cfgPath ); cfg && ( cfg->forestHideWalls || !cfg->forestWallCard.empty() ) )
+        if( cfg && ( cfg->forestHideWalls || !cfg->forestWallCard.empty() ) )
         {
             bool forest = cfg->forest;
             for( const auto& m : cfg->maps )
             {
-                if( m.map == mapName && m.forest )
+                if( !plants.regions.empty() && m.map == plants.regions[ 0 ].map && m.forest )
                 {
                     forest = *m.forest;
                 }
             }
             // only where a forest band replaces them: elsewhere the cards are the horizon
-            const auto seeds =
-                ReadVegetationSeeds( std::filesystem::path( gltfPath ).replace_extension( ".vegetation.json" ) );
+            const auto& seeds = plants.all;
             if( forest && seeds && !seeds->forestWalls.empty() )
             {
                 for( const std::string& t : cfg->forestWallTextures )
@@ -1383,11 +1626,20 @@ void RTGL1::GltfImporter::UploadToScene( VkCommandBuffer           cmd,
         debug::Info( "{}: {} forest wall triangles hidden (vegetation forestHideWalls)", gltfPath, hiddenWalls );
     }
 
+    // the map itself, unless the scene file has it
+    const bool ownMap = mapGeometry && !scene.IsStaticMeshLoaded( mapGeometry->meshName.c_str() );
+    if( ownMap )
+    {
+        scene.UploadMapGeometry(
+            frameIndex, *mapGeometry, textureManager, textureMeta, oneGameUnitInMeters,
+            [ & ]( const std::string& textureName, const RgFloat3D& centre ) {
+                return !hiddenWallFaces.empty() && isWallTexture( textureName ) && onWallFace( centre );
+            } );
+    }
+
     // procedural vegetation (rt/data/vegetation.json): grass on ground textures, ...
     {
-        const auto gltfFile = std::filesystem::path( gltfPath );
-        const auto cfgPath  = gltfFile.parent_path().parent_path().parent_path() / "data" / "vegetation.json";
-        if( auto cfg = ReadVegetationConfig( cfgPath ) )
+        if( cfg )
         {
             std::vector< VegetationSource > sources;
             sources.reserve( pending.size() );
@@ -1404,93 +1656,22 @@ void RTGL1::GltfImporter::UploadToScene( VkCommandBuffer           cmd,
                 }
             }
 
-            const std::string mapName = gltfFile.stem().string();
-            auto seeds = ReadVegetationSeeds( std::filesystem::path( gltfPath ).replace_extension( ".vegetation.json" ) );
-            auto moverOf = [ & ]( const std::string& model ) -> int {
-                if( seeds && !model.empty() )
-                {
-                    for( size_t m = 0; m < seeds->movers.size(); m++ )
-                    {
-                        if( seeds->movers[ m ].model == model )
-                        {
-                            return int( m );
-                        }
-                    }
-                }
-                return -1;
-            };
-            if( seeds )
+            if( ownMap )
             {
-                for( auto& w : seeds->forestWalls )
+                for( const MapGeometry::Primitive& p : mapGeometry->primitives )
                 {
-                    w.mover = moverOf( w.model );
+                    sources.push_back( VegetationSource{
+                        .vertices    = &p.vertices,
+                        .indices     = &p.indices,
+                        .transform   = mapGeometry->transform,
+                        .textureName = p.textureName,
+                    } );
                 }
             }
-            // forestFrom: grow the band as the earlier map with the same walls does
-            if( seeds )
-            {
-                const VegetationMapSettings* ms = nullptr;
-                for( const auto& m : cfg->maps )
-                {
-                    if( m.map == mapName )
-                    {
-                        ms = &m;
-                    }
-                }
-                if( ms && ms->forestFrom && !ms->forestFrom->empty() )
-                {
-                    const auto refPath = std::filesystem::path( gltfPath ).parent_path().parent_path() / *ms->forestFrom /
-                                         ( *ms->forestFrom + ".vegetation.json" );
-                    if( const auto ref = ReadVegetationSeeds( refPath ) )
-                    {
-                        auto key = []( const VegetationForestWall& w ) {
-                            std::string k;
-                            for( const auto& q : w.p )
-                            {
-                                k += std::to_string( std::lround( q[ 0 ] ) ) + "," + std::to_string( std::lround( q[ 1 ] ) ) + "," +
-                                     std::to_string( std::lround( q[ 2 ] ) ) + ";";
-                            }
-                            return k;
-                        };
-                        std::map< std::string, size_t > mine;
-                        for( size_t i = 0; i < seeds->forestWalls.size(); i++ )
-                        {
-                            mine.emplace( key( seeds->forestWalls[ i ] ), i );
-                        }
-                        std::vector< VegetationForestWall > walls;
-                        std::vector< char >                 used( seeds->forestWalls.size(), 0 );
-                        uint32_t                            matched = 0;
-                        for( const auto& rw : ref->forestWalls )
-                        {
-                            if( auto it = mine.find( key( rw ) ); it != mine.end() && !used[ it->second ] )
-                            {
-                                used[ it->second ] = 1;
-                                walls.push_back( seeds->forestWalls[ it->second ] );
-                                matched++;
-                            }
-                            else
-                            {
-                                walls.push_back( rw );
-                                walls.back().ghost = true;
-                            }
-                        }
-                        for( size_t i = 0; i < seeds->forestWalls.size(); i++ )
-                        {
-                            if( !used[ i ] )
-                            {
-                                walls.push_back( seeds->forestWalls[ i ] );
-                            }
-                        }
-                        debug::Info( "{}: forest band grown as in {}: {} of {} walls shared", mapName, *ms->forestFrom, matched,
-                                     seeds->forestWalls.size() );
-                        seeds->forestWalls = std::move( walls );
-                    }
-                    else
-                    {
-                        debug::Warning( "{}: forestFrom {}: no {}", mapName, *ms->forestFrom, refPath.string() );
-                    }
-                }
-            }
+
+            const std::string mapName = std::filesystem::path( gltfPath ).stem().string();
+            const auto&       seeds   = plants.all;
+            auto              moverOf = [ & ]( const std::string& model ) { return seeds ? MoverOf( *seeds, model ) : -1; };
             scene.SetWindRadius( cfg->grassWindRadius );
 
             // brush entities the scene export left out: their grass faces from the seeds
@@ -1512,6 +1693,10 @@ void RTGL1::GltfImporter::UploadToScene( VkCommandBuffer           cmd,
                     {
                         sceneTextures.emplace( VegetationTextureBaseName( p.textureName ), p.textureName );
                     }
+                }
+                for( const auto& s : sources )
+                {
+                    sceneTextures.emplace( VegetationTextureBaseName( s.textureName ), s.textureName );
                 }
                 for( const VegetationGroundFace& f : seeds->ground )
                 {
@@ -1629,15 +1814,15 @@ void RTGL1::GltfImporter::UploadToScene( VkCommandBuffer           cmd,
                     return t == MATERIAL_NO_TEXTURE ? UINT32_MAX : t;
                 },
                 8.0f ) );
-            const auto treesPath = std::filesystem::path( gltfPath ).replace_extension( ".trees.json" );
-            const auto treesFile = ReadTreesFile( treesPath );
+            const auto& treesPath = plants.treesPath;
             auto       veg       = GenerateVegetation( *cfg,
                                                mapName,
                                                sources,
                                                seeds ? &*seeds : nullptr,
+                                               plants.regions,
                                                RgFloat3D{ 0, 0, 1 },
                                                cfgPath.parent_path(),
-                                               treesFile ? &*treesFile : nullptr,
+                                               plants.trees,
                                                &scene.GetGroundGrid() );
             if( !wallCard.vertices.empty() )
             {
@@ -1860,7 +2045,7 @@ void RTGL1::GltfImporter::UploadToScene( VkCommandBuffer           cmd,
                                          .trees       = veg.treePlacements,
                                          .fromFile    = veg.treesFromFile,
                                          .bandTrees   = veg.bandTrees,
-                                         .forestErase = treesFile ? treesFile->forestErase : std::vector< std::array< float, 3 > >{},
+                                         .forestErase = plants.erased,
                                          .bandErased  = veg.bandErased };
                 for( VegetationTreeModel m : veg.treeModels )
                 {
@@ -2093,7 +2278,7 @@ void RTGL1::GltfImporter::UploadToScene( VkCommandBuffer           cmd,
     // lights
     for( cgltf_node* srcNode : editorOwnsLights
                                    ? std::span< cgltf_node* >{}
-                                   : std::span( mainNode->children, mainNode->children_count ) )
+                                   : children )
     {
         if( !srcNode || !srcNode->light )
         {

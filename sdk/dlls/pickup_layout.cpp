@@ -20,6 +20,7 @@
 #include "skill.h"
 #include "func_break.h"
 #include "pickup_layout.h"
+#include "map_fixes.h"
 #include "corpse_loot.h"
 
 #include <string.h>
@@ -378,7 +379,7 @@ void PickupLayout_BeginMap( void )
 	g_spawnedCorpseCount = 0;
 
 	int spawned = 0;
-	if( ParseLayoutFile( &spawned ))
+	if( !MapFix_IsInMap() && ParseLayoutFile( &spawned ))
 	{
 		ALERT( at_console, "pickups: pickups/%s.txt placed %d items, %d crates, %d corpse ops (skill %d)\n",
 			STRING( gpGlobals->mapname ), spawned, g_layoutCrateCount, g_corpseOpCount, gSkillData.iSkillLevel );

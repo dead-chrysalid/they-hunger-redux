@@ -665,6 +665,16 @@ void CWorld::KeyValue( KeyValueData *pkvd )
 		CVAR_SET_STRING( "sv_skyname", pkvd->szValue );
 		pkvd->fHandled = TRUE;
 	}
+	else if( FStrEq( pkvd->szKeyName, "looklike" ) )
+	{
+		// for the renderer, which reads it from the map: another map's weather and settings
+		pkvd->fHandled = TRUE;
+	}
+	else if( FStrEq( pkvd->szKeyName, "converted" ) )
+	{
+		MapFix_Converted( pkvd->szValue );
+		pkvd->fHandled = TRUE;
+	}
 	else if( FStrEq( pkvd->szKeyName, "sounds" ) )
 	{
 		gpGlobals->cdAudioTrack = atoi( pkvd->szValue );

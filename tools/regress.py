@@ -12,6 +12,7 @@ work/regress, so settings and saves of the playtest runtime are never touched.
 """
 import argparse
 import concurrent.futures as cf
+import importlib.util
 import json
 import os
 import re
@@ -181,9 +182,10 @@ def finished(report):
     return report.exists() and report.read_text(encoding='utf-8', errors='replace').rstrip().endswith('done')
 
 
-def world(runtime, programs, maps, ask=None):
-    """ask: recorded collision queries to answer instead of choosing new ones, {map: lines}"""
-    out = SANDBOX / 'world'
+def world(runtime, programs, maps, ask=None, name='world', converted=None):
+    """ask: recorded collision queries to answer instead of choosing new ones, {map: lines}
+    converted: {map: its world.glb}, played under the name of the original"""
+    out = SANDBOX / f'{name}-out'
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
     for m, lines in (ask or {}).items():
@@ -191,7 +193,10 @@ def world(runtime, programs, maps, ask=None):
     sizes = {m: 2_000_000 + (runtime / f'HungerRedux/maps/{m}.bsp').stat().st_size for m in maps}
 
     def work(i, part):
-        box = sandbox(f'world{i}', runtime, programs)
+        box = sandbox(f'{name}{i}', runtime, programs)
+        for m, glb in (converted or {}).items():
+            (box / 'HungerRedux/maps' / m).mkdir(exist_ok=True)
+            shutil.copy(glb, box / 'HungerRedux/maps' / m / 'world.glb')
         (box / 'HungerRedux/regress.cfg').write_text(
             'sv_cheats 1\nskill 1\nsys_ticrate 100\n'
             f'test_run "{(box / "maps.lst").as_posix()}" "{out.as_posix()}" {WORLD_SECONDS}\n')
@@ -641,12 +646,72 @@ def compare_room(old, new):
     return found
 
 
-CHECKS = {'script': (script, compare_nothing), 'room': (room, compare_room), 'world': (world, compare_world), 'play': (play, compare_play)}
+# --- maps converted to .glb ------------------------------------------------------------------------
+
+CONVERTED = ['they4', 'they5', 'they16', 'they30', 'they40']
+
+
+def convert(runtime, programs, maps):
+    """How much a converted map is like its original: asked what was recorded there"""
+    spec = importlib.util.spec_from_file_location('bsp_to_glb', Path(__file__).with_name('bsp-to-glb.py'))
+    tool = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tool)
+    wads = tool.Wads([runtime / 'HungerRedux', runtime / 'valve'])
+    baseline, ask, files = json.loads((BASELINE / 'world.json').read_text(encoding='utf-8')), {}, {}
+    maps = [m for m in CONVERTED if m in maps and m in baseline]
+    for m in maps:
+        c = tool.Converter(runtime, m, wads)
+        glb = c.run()
+        files[m] = SANDBOX / f'converted/{m}.glb'
+        glb.write(files[m])
+        # brush models have other numbers now
+        ask[m] = [re.sub(r'^(brush) (\S+)', lambda w: f'{w[1]} {c.numbers[w[2]]}', l) for l in baseline[m]['collision']
+                  if not l.startswith('brush ') or l.split()[1] in c.numbers]
+    found, problems = world(runtime, programs, maps, ask, 'convert', files)
+    results = {}
+    for m, new in found.items():
+        same, count = Counter(), Counter()
+        for a, b in zip(ask[m], new['collision']):
+            a, b = a.split(), b.split()
+            kind = a[0] + (' ' + a[2] if a[0] != 'point' else '')
+            if a[-1] == '-6' or a[0] == 'trace' and a[10][2] == '1':
+                kind += ' in the sky'       # solid in a .glb, open in a .bsp
+            count[kind] += 1
+            if a[0] == 'point':
+                same[kind] += a[-1] == b[-1]
+            else:
+                length = sum((float(a[i]) - float(a[i + 3])) ** 2 for i in (3, 4, 5)) ** 0.5
+                same[kind] += abs(float(a[9]) - float(b[9])) * length <= 2
+        results[m] = {'same': {k: round(100 * same[k] / n, 1) for k, n in count.items()},
+                      'ent': dict(Counter(l.split()[1] for l in new['ent'])),
+                      'console': sorted(set(new['console']) - set(baseline[m]['console']))}
+    return results, problems
+
+
+def compare_convert(old, new):
+    found = []
+    for m, b in new.items():
+        a = old.get(m)
+        if not a:
+            found.append(f'{m}: not in the baseline')
+            continue
+        for c in sorted(a['ent'].keys() | b['ent'].keys()):
+            if a['ent'].get(c, 0) != b['ent'].get(c, 0):
+                found.append(f'{m}: {b["ent"].get(c, 0)} {c}, there were {a["ent"].get(c, 0)}')
+        for k, v in a['same'].items():
+            if b['same'].get(k, 0) < v - 1.5:
+                found.append(f'{m}: {k}: {b["same"].get(k, 0)}% as in the original, it was {v}%')
+        for line in sorted(set(b['console']) - set(a['console'])):
+            found.append(f'{m}: new console message: {line}')
+    return found
+
+
+CHECKS = {'script': (script, compare_nothing), 'room': (room, compare_room), 'world': (world, compare_world), 'convert': (convert, compare_convert), 'play': (play, compare_play)}
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('checks', nargs='*', metavar='check', help='script, room, world, play (default: all)')
+    ap.add_argument('checks', nargs='*', metavar='check', help='script, room, world, convert, play (default: all)')
     ap.add_argument('--maps', help='only these, separated by commas')
     ap.add_argument('--runtime', type=Path, default=ROOT / STATE['runtime'])
     ap.add_argument('--built', action='store_true', help='use what was built last, not the deployed files')

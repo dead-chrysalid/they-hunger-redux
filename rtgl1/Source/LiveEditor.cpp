@@ -1661,7 +1661,18 @@ void RTGL1::LiveEditor::DrawWeatherPanel( const RgDrawFrameInfo& drawInfo, Scene
         save( "Saved." );
     }
 
-    const std::string mapKey = lower( sr.activeMap );
+    // behind a trigger_weather, the place it leads to is what is seen and edited
+    const std::string mapKey = sr.zone.empty() ? lower( sr.activeMap ) : wf.maps.contains( sr.zone ) ? sr.zone : std::string{};
+    // the first edit of a map that looks like another one starts from what is seen
+    auto mapEntry = [ & ]() -> MapWeather& {
+        if( !wf.maps.contains( mapKey ) )
+        {
+            const auto like = wf.maps.find( sr.lookLikeMap );
+            const MapWeather start = like != wf.maps.end() ? like->second : MapWeather{};
+            wf.maps[ mapKey ] = start;
+        }
+        return wf.maps[ mapKey ];
+    };
     MapWeather*       mw     = nullptr;
     if( auto it = wf.maps.find( mapKey ); it != wf.maps.end() )
     {
@@ -1669,6 +1680,11 @@ void RTGL1::LiveEditor::DrawWeatherPanel( const RgDrawFrameInfo& drawInfo, Scene
     }
 
     ImGui::Text( "Map: %s", sr.activeMap.empty() ? "(none)" : sr.activeMap.c_str() );
+    if( !sr.zone.empty() )
+    {
+        ImGui::SameLine();
+        ImGui::Text( "- here with the weather of: %s", sr.zone.c_str() );
+    }
     ImGui::SameLine();
     ImGui::TextDisabled( "(sky name: %s)", sr.activeSky.empty() ? "none" : sr.activeSky.c_str() );
 
@@ -1683,7 +1699,7 @@ void RTGL1::LiveEditor::DrawWeatherPanel( const RgDrawFrameInfo& drawInfo, Scene
             {
                 if( ImGui::Selectable( wf.weathers[ i ].name.c_str(), i == sr.activePreset ) && !mapKey.empty() )
                 {
-                    wf.maps[ mapKey ].weather = wf.weathers[ i ].name;
+                    mapEntry().weather = wf.weathers[ i ].name;
                     save( ( "This map now has \"" + wf.weathers[ i ].name + "\"" ).c_str() );
                     sr.loaded = false;
                 }
@@ -1717,7 +1733,7 @@ void RTGL1::LiveEditor::DrawWeatherPanel( const RgDrawFrameInfo& drawInfo, Scene
             SkyPreset w;
             w.name = "new weather";
             wf.weathers.push_back( w );
-            wf.maps[ mapKey ].weather = w.name;
+            mapEntry().weather = w.name;
             save( "Made a new weather" );
             sr.loaded = false;
         }
@@ -1737,7 +1753,7 @@ void RTGL1::LiveEditor::DrawWeatherPanel( const RgDrawFrameInfo& drawInfo, Scene
         }
         copy.name = name;
         wf.weathers.push_back( copy );
-        wf.maps[ mapKey ].weather = name;
+        mapEntry().weather = name;
         save( ( "Made \"" + name + "\" for this map" ).c_str() );
         sr.loaded = false;
         return;
@@ -1919,8 +1935,8 @@ void RTGL1::LiveEditor::DrawWeatherPanel( const RgDrawFrameInfo& drawInfo, Scene
         {
             if( !mapKey.empty() )
             {
+                mw = &mapEntry();
                 wf.maps[ mapKey ].adjust[ key ] = std::move( v );
-                mw = &wf.maps[ mapKey ];
             }
         }
         else

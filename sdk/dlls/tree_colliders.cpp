@@ -42,6 +42,24 @@ public:
 
 LINK_ENTITY_TO_CLASS( tree_collider, CTreeCollider )
 
+// The trees and forest edges of another map (key "map") grow here, moved and turned like this entity.
+class CInfoPlants : public CPointEntity
+{
+public:
+	void KeyValue( KeyValueData *pkvd )
+	{
+		if( FStrEq( pkvd->szKeyName, "map" ))
+		{
+			pev->message = ALLOC_STRING( pkvd->szValue );
+			pkvd->fHandled = TRUE;
+		}
+		else
+			CPointEntity::KeyValue( pkvd );
+	}
+};
+
+LINK_ENTITY_TO_CLASS( info_plants, CInfoPlants )
+
 struct TreeColliderEntry
 {
 	float p[3];
@@ -137,6 +155,25 @@ void TreeColliders_Rebuild( void )
 	std::vector<TreeColliderEntry> trees;
 	bool exists = false;
 	TreeColliders_ReadFile( STRING( gpGlobals->mapname ), trees, exists );
+	// a map from Blender: the trees of the maps it was made from, unless they were edited here
+	CBaseEntity *pPlants = NULL;
+	const bool edited = exists;
+	while( !edited && ( pPlants = UTIL_FindEntityByClassname( pPlants, "info_plants" ) ) != NULL )
+	{
+		const float yaw = pPlants->pev->angles.y * ( M_PI / 180.0 );
+		std::vector<TreeColliderEntry> some;
+		bool there = false;
+		TreeColliders_ReadFile( STRING( pPlants->pev->message ), some, there );
+		exists |= there;
+		for( TreeColliderEntry &t : some )
+		{
+			const float x = t.p[0], y = t.p[1];
+			t.p[0] = x * cos( yaw ) - y * sin( yaw ) + pPlants->pev->origin.x;
+			t.p[1] = x * sin( yaw ) + y * cos( yaw ) + pPlants->pev->origin.y;
+			t.p[2] += pPlants->pev->origin.z;
+			trees.push_back( t );
+		}
+	}
 	TreeColliders_SetCyclersSolid( !exists );
 	if( !exists )
 		return;

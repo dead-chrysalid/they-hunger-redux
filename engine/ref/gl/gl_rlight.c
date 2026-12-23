@@ -518,6 +518,7 @@ typedef struct rt_sun_light_t
     float             intensity;
     float             pitch;
     float             angle;
+    qboolean          is_volumetric;
 } rt_sun_light_t;
 
 typedef struct rt_static_light_t
@@ -531,9 +532,12 @@ typedef struct rt_static_light_t
     qboolean          is_spot;
     float             spot_inner_cone_rad;
     float             spot_outer_cone_rad;
+    float             radius;        // 0: rt_light_radius
+    int               ambient;       // see RgLightExtraInfo
+    qboolean          is_volumetric;
 } rt_static_light_t;
 
-#define RT_MAX_STATIC_LIGHTS        256
+#define RT_MAX_STATIC_LIGHTS        2048
 #define RT_MAX_POTENTIAL_SUN_LIGHTS 16
 
 struct
@@ -557,10 +561,21 @@ static void AddStaticLight( const vec3_t      abs_position,
                             int               light_style,
                             qboolean          is_spot,
                             float             spot_cone,
-                            float             spot_cone2 )
+                            float             spot_cone2,
+                            float             radius,
+                            int               ambient,
+                            qboolean          is_volumetric )
 {
     uint32_t index = g_lights.static_lights_count;
-    ASSERT( index < RT_MAX_STATIC_LIGHTS );
+    if( index >= RT_MAX_STATIC_LIGHTS )
+    {
+        if( index == RT_MAX_STATIC_LIGHTS )
+        {
+            gEngfuncs.Con_Printf( S_WARN "This map has more than %i lights, the rest is dark\n", RT_MAX_STATIC_LIGHTS );
+            g_lights.static_lights_count++;
+        }
+        return;
+    }
 
     rt_static_light_t* dst = &g_lights.static_lights[ index ];
     {
@@ -574,13 +589,16 @@ static void AddStaticLight( const vec3_t      abs_position,
 
         dst->spot_inner_cone_rad = DEG2RAD( Q_min( spot_cone, spot_cone2 ) );
         dst->spot_outer_cone_rad = DEG2RAD( Q_max( spot_cone, spot_cone2 ) );
+        dst->radius        = radius;
+        dst->ambient       = ambient;
+        dst->is_volumetric = is_volumetric;
     }
 
     g_lights.static_lights_count++;
 }
 
 
-static void AddPotentialSun( float pitch, float angle, RgColor4DPacked32 pcolor, float intensity )
+static void AddPotentialSun( float pitch, float angle, RgColor4DPacked32 pcolor, float intensity, qboolean is_volumetric )
 {
     uint32_t index = g_lights.potential_sun_count;
     ASSERT( index < RT_MAX_POTENTIAL_SUN_LIGHTS );
@@ -591,6 +609,7 @@ static void AddPotentialSun( float pitch, float angle, RgColor4DPacked32 pcolor,
         dst->intensity = intensity;
         dst->pitch     = pitch;
         dst->angle     = angle;
+        dst->is_volumetric = is_volumetric;
     }
 
     g_lights.potential_sun_count++;
@@ -638,6 +657,9 @@ void RT_ParseStaticLightEntities()
         int               style;
         float             cone;
         float             cone2;
+        float             radius;
+        int               ambient;
+        qboolean          is_volumetric;
     } light = { 0 };
 
     enum
@@ -672,6 +694,9 @@ void RT_ParseStaticLightEntities()
         {
             classname = LT_CLASS_UNKNOWN;
             has       = 0;
+            light.radius        = 0;
+            light.ambient       = 0;
+            light.is_volumetric = false;
             continue;
         }
 
@@ -724,7 +749,10 @@ void RT_ParseStaticLightEntities()
                                     has & LT_HAS_STYLE ? light.style : 0,
                                     classname == LT_CLASS_SPOT,
                                     has & LT_HAS_CONE ? light.cone : 0,
-                                    has & LT_HAS_CONE2 ? light.cone2 : 90 );
+                                    has & LT_HAS_CONE2 ? light.cone2 : 90,
+                                    light.radius,
+                                    light.ambient,
+                                    light.is_volumetric );
                 }
             }
             else if( classname == LT_CLASS_SUN_POTENTIAL || ( has & LT_HAS_SKY ) )
@@ -746,7 +774,7 @@ void RT_ParseStaticLightEntities()
 
                 if( has_info )
                 {
-                    AddPotentialSun( pitch, angle, light.pcolor, light.intensity );
+                    AddPotentialSun( pitch, angle, light.pcolor, light.intensity, light.is_volumetric );
                 }
             }
 
@@ -877,6 +905,19 @@ void RT_ParseStaticLightEntities()
                 light.style = tmp;
                 has |= LT_HAS_STYLE;
             }
+        }
+        // for maps from Blender: what the light editor (F10) can set, too
+        else if( Q_strcmp( key, "_radius" ) == 0 )
+        {
+            light.radius = Q_max( 0.0f, Q_atof( value ) );
+        }
+        else if( Q_strcmp( key, "_fill" ) == 0 )
+        {
+            light.ambient = Q_atoi( value ) ? 1 : -1;
+        }
+        else if( Q_strcmp( key, "_volumetric" ) == 0 )
+        {
+            light.is_volumetric = Q_atoi( value ) != 0;
         }
         else if( Q_strcmp( key, "_cone" ) == 0 )
         {
@@ -1065,6 +1106,7 @@ void RT_UploadAllLights()
         RgDirectionalLightUploadInfo info = {
             .uniqueID               = RT_IDBASE_SUN,
             .isExportable           = true,
+            .extra                  = { .exists = sun->is_volumetric, .isVolumetric = sun->is_volumetric },
             .color                  = sun->pcolor,
             .intensity              = RT_CVAR_TO_FLOAT( rt_sun ) * sun->intensity,
             .direction              = RT_VEC3( direction ),
@@ -1075,7 +1117,7 @@ void RT_UploadAllLights()
         RG_CHECK( r );
     }
 
-    for( int i = 0; i < g_lights.static_lights_count; i++ )
+    for( int i = 0; i < Q_min( g_lights.static_lights_count, RT_MAX_STATIC_LIGHTS ); i++ )
     {
         const rt_static_light_t* src = &g_lights.static_lights[ i ];
 
@@ -1084,12 +1126,12 @@ void RT_UploadAllLights()
             RgSpotLightUploadInfo info = {
                 .uniqueID     = RT_IDBASE_STATICLIGHT + src->index,
                 .isExportable = true,
-                .extra        = { .exists = true, .lightstyle = src->light_style },
+                .extra        = { .exists = true, .lightstyle = src->light_style, .isVolumetric = src->is_volumetric, .ambient = src->ambient },
                 .color        = src->pcolor,
                 .intensity    = RT_CVAR_TO_FLOAT( rt_light_s ) * src->intensity,
                 .position     = RT_VEC3( src->abs_position ),
                 .direction    = RT_VEC3( src->dir ),
-                .radius       = METRIC_TO_QUAKEUNIT( RT_CVAR_TO_FLOAT( rt_light_radius ) ),
+                .radius       = src->radius > 0 ? src->radius : METRIC_TO_QUAKEUNIT( RT_CVAR_TO_FLOAT( rt_light_radius ) ),
                 .angleOuter   = src->spot_outer_cone_rad,
                 .angleInner   = src->spot_inner_cone_rad,
             };
@@ -1102,11 +1144,11 @@ void RT_UploadAllLights()
             RgSphericalLightUploadInfo info = {
                 .uniqueID     = RT_IDBASE_STATICLIGHT + src->index,
                 .isExportable = true,
-                .extra        = { .exists = true, .lightstyle = src->light_style },
+                .extra        = { .exists = true, .lightstyle = src->light_style, .isVolumetric = src->is_volumetric, .ambient = src->ambient },
                 .color        = src->pcolor,
                 .intensity    = RT_CVAR_TO_FLOAT( rt_light_s ) * src->intensity,
                 .position     = RT_VEC3( src->abs_position ),
-                .radius       = METRIC_TO_QUAKEUNIT( RT_CVAR_TO_FLOAT( rt_light_radius ) ),
+                .radius       = src->radius > 0 ? src->radius : METRIC_TO_QUAKEUNIT( RT_CVAR_TO_FLOAT( rt_light_radius ) ),
             };
 
             RgResult r = rgUploadSphericalLight( rg_instance, &info );

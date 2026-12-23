@@ -297,6 +297,8 @@ RgResult rgUtilGetWeather( RgInstance instance, RgWeatherState* pState )
 
 RgResult rgProvideMapGeometry( RgInstance                 instance,
                                const char*                pMapName,
+                               const char*                pLookLikeMap,
+                               const char*                pPlants,
                                const RgMeshInfo*          pMesh,
                                const RgMeshPrimitiveInfo* pPrimitives,
                                uint32_t                   primitiveCount )
@@ -304,6 +306,8 @@ RgResult rgProvideMapGeometry( RgInstance                 instance,
     return Call( instance,
                  &RTGL1::VulkanDevice::ProvideMapGeometry,
                  pMapName,
+                 pLookLikeMap,
+                 pPlants,
                  pMesh,
                  pPrimitives,
                  primitiveCount );

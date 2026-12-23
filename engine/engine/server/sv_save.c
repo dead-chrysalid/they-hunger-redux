@@ -1945,6 +1945,20 @@ static void LoadAdjacentEnts( const char *pOldLevel, const char *pLandmarkName )
 	// build the adjacent map list
 	svgame.dllFuncs.pfnParmsChangeLevel();
 
+	// a converted map has the level changes of its original, but another name. Its neighbours lead back
+	// to the original: for this change the same landmark will do
+	for( i = 0; i < currentLevelData.connectionCount && Q_stricmp( currentLevelData.levelList[i].mapName, pOldLevel ); i++ );
+	if( i == currentLevelData.connectionCount )
+	{
+		for( i = 0; i < currentLevelData.connectionCount; i++ )
+		{
+			if( Q_strcmp( currentLevelData.levelList[i].landmarkName, pLandmarkName )) continue;
+			Con_Printf( "%s leads to %s, not back to %s\n", sv.name, currentLevelData.levelList[i].mapName, pOldLevel );
+			Q_strncpy( currentLevelData.levelList[i].mapName, pOldLevel, sizeof( currentLevelData.levelList[i].mapName ));
+			break;
+		}
+	}
+
 	for( i = 0; i < currentLevelData.connectionCount; i++ )
 	{
 		// make sure the previous level is in the connection list so we can

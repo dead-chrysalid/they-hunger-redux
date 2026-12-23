@@ -815,7 +815,10 @@ GLOBAL_UNIFORM_STRUCT = [
 
     # procedural sky preset (rt/data/skies.json), see proceduralSky() in RaygenCommon.h
     # 17 rain, flash brightness, storm wind, bolt alpha  18 flash dir.xyz, flash  19 flash color.rgb, bolt seed
-    (TYPE_FLOAT32,    4,      "skyProc",                           20),
+    # while one weather goes over to another, the patterns of the old one:
+    # 20 cloud scale, altitude, wind (deg), stretch  21 cloud speed, how much of it is left, fog noise scale, noise speed
+    # 22 fog wind xy
+    (TYPE_FLOAT32,    4,      "skyProc",                           23),
 
     # characters the grass bends away from: feet xyz, radius w (CmGrassWind.comp)
     (TYPE_FLOAT32,    4,      "grassActors",                       8),

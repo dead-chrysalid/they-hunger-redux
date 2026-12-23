@@ -447,7 +447,7 @@ struct ShGlobalUniform
     uint groundGridW;
     uint groundGridH;
     float _groundPad1;
-    vec4 skyProc[20];
+    vec4 skyProc[23];
     vec4 grassActors[8];
     uint grassActorCount;
     float grassPush;

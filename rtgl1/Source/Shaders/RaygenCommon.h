@@ -376,6 +376,21 @@ vec3 skyProcToBody()
     return normalize( globalUniform.skyProc[ 4 ].xyz );
 }
 
+// The cloud layer's shape. cs: scale, altitude, wind (deg), stretch. x: how much cloud, y: how thick
+vec2 skyProcClouds( const vec3 dir, const vec4 cs, const float speed, const float coverage, const float softness )
+{
+    const float hh    = max( dir.z, 0.0 );
+    // stretched along the wind: streaks rather than blobs
+    const float wa    = radians( cs.z );
+    const vec2  wdir  = vec2( cos( wa ), sin( wa ) );
+    const vec2  pl0   = vec2( dir.x, dir.y ) / ( hh + max( cs.y, 0.01 ) ) * cs.x;
+    const vec2  plane = vec2( dot( pl0, wdir ) * 0.45, dot( pl0, vec2( -wdir.y, wdir.x ) ) * 0.45 * max( cs.w, 0.1 ) );
+    const vec2  wind  = vec2( 1.0, 0.0 ) * speed * globalUniform.time;
+    const float n     = skyFxFbm( plane * 1.3 + wind ) * 0.7 + skyFxFbm( plane * 3.7 - wind * 1.6 ) * 0.3;
+    const float cover = 1.0 - coverage;
+    return vec2( smoothstep( cover * 0.8, cover * 0.8 + max( softness, 0.01 ), n ), smoothstep( 0.45, 0.85, n ) );
+}
+
 float skyProcRidge( float az, float freq, float seed )
 {
     // periodic around the horizon: sample a circle in noise space
@@ -451,7 +466,7 @@ vec3 skyProcDisc( const vec3 dir, const vec3 toBody, const float sizeDeg, const 
 
 vec3 proceduralSkyNoWater( vec3 dir, const bool withStars, const bool reflected )
 {
-    const vec4 P[ 20 ] = globalUniform.skyProc;
+    const vec4 P[ 23 ] = globalUniform.skyProc;
     const vec3 up      = vec3( 0, 0, 1 );
     const float h      = dir.z;
     const vec3 toBody  = skyProcToBody();
@@ -479,18 +494,15 @@ vec3 proceduralSkyNoWater( vec3 dir, const bool withStars, const bool reflected 
     if( P[ 6 ].w > 0.0 && h > -0.02 )
     {
         const float hh    = max( h, 0.0 );
-        // stretched along the wind: streaks rather than blobs
-        const float wa    = radians( P[ 14 ].w );
-        const vec2  wdir  = vec2( cos( wa ), sin( wa ) );
-        const vec2  pl0   = vec2( dir.x, dir.y ) / ( hh + max( P[ 14 ].z, 0.01 ) ) * P[ 7 ].w;
-        const vec2  plane = vec2( dot( pl0, wdir ) * 0.45, dot( pl0, vec2( -wdir.y, wdir.x ) ) * 0.45 * max( P[ 15 ].x, 0.1 ) );
-        const vec2  wind  = vec2( 1.0, 0.0 ) * P[ 10 ].y * globalUniform.time;
-        const float n     = skyFxFbm( plane * 1.3 + wind ) * 0.7 + skyFxFbm( plane * 3.7 - wind * 1.6 ) * 0.3;
-        const float cover = 1.0 - P[ 6 ].w;
-        cloud             = smoothstep( cover * 0.8, cover * 0.8 + max( P[ 14 ].x, 0.01 ), n ) * smoothstep( -0.02, 0.12, h ) *
-                clamp( P[ 14 ].y, 0.0, 1.0 );
+        vec2 layer = skyProcClouds( dir, vec4( P[ 7 ].w, P[ 14 ].z, P[ 14 ].w, P[ 15 ].x ), P[ 10 ].y, P[ 6 ].w, P[ 14 ].x );
+        if( P[ 21 ].y > 0.0 )
+        {
+            // the clouds of the weather that goes
+            layer = mix( layer, skyProcClouds( dir, P[ 20 ], P[ 21 ].x, P[ 6 ].w, P[ 14 ].x ), P[ 21 ].y );
+        }
+        cloud = layer.x * smoothstep( -0.02, 0.12, h ) * clamp( P[ 14 ].y, 0.0, 1.0 );
         // thin cloud edges and the side toward the light catch it
-        const float thick = smoothstep( 0.45, 0.85, n );
+        const float thick = layer.y;
         const float lit   = pow( max( dot( dir, toBody ), 0.0 ), max( P[ 11 ].z, 1.0 ) ) * 0.85 +
                           pow( max( dot( normalize( dir.xy + 1e-5 ), normalize( toBody.xy + 1e-5 ) ), 0.0 ), 4.0 ) *
                               exp( -hh / 0.15 ) * 0.6;

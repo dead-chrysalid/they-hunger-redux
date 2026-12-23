@@ -780,6 +780,12 @@ typedef struct RgDrawFrameSkyParams
     RgBool32        forceLightningStrike;
     // this weather (rt/data/weather.json, by name) instead of the map's: to preview one
     const char*     pWeatherPreview;
+    // where the player is, for maps with more than one weather: the name of a map (what weather.json has for it) or
+    // of a weather, and that map's sky name. Null or empty: the map's own. When it changes, the weather goes over to
+    // it within weatherZoneFade seconds; at once if that is 0 or the map is new.
+    const char*     pWeatherZone;
+    const char*     pWeatherZoneSky;
+    float           weatherZoneFade;
 } RgDrawFrameSkyParams;
 
 typedef struct RgDrawFrameTexturesParams
@@ -1493,8 +1499,13 @@ RGAPI RgResult RGCONV rgUtilGetWeather( RgInstance instance, RgWeatherState* pSt
 // The geometry of a map without a scene file. It is copied, and becomes static geometry when a frame with this
 // RgStartFrameInfo::pMapName starts. From then on rgUtilIsStaticMeshLoaded is true for the mesh, and what is
 // uploaded for it every frame is ignored. Call it at each map start: the same geometry again costs nothing.
+// pLookLikeMap, or null: this other map's weather and settings are used where the map has none of its own.
+// pPlants, or null: trees and forest edges of other maps (rt/scenes/<map>/) that grow in this one, unless it has its own:
+// a line "<map> <x> <y> <z> <yaw>" for each, and "<map>*<n> *<m>" if what was brush model n of that map is m here.
 RGAPI RgResult RGCONV rgProvideMapGeometry( RgInstance                 instance,
                                             const char*                pMapName,
+                                            const char*                pLookLikeMap,
+                                            const char*                pPlants,
                                             const RgMeshInfo*          pMesh,
                                             const RgMeshPrimitiveInfo* pPrimitives,
                                             uint32_t                   primitiveCount );

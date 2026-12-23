@@ -22,6 +22,7 @@
 #include "extdll.h"
 #include "util.h"
 #include "cbase.h"
+#include "skill.h"
 #include "pickup_layout.h"
 #include "saverestore.h"
 #include "func_break.h"
@@ -120,6 +121,16 @@ void CBreakable::KeyValue( KeyValueData* pkvd )
 		int object = atoi( pkvd->szValue );
 		if( object > 0 && object < (int)ARRAYSIZE( pSpawnObjects ) )
 			m_iszSpawnObject = MAKE_STRING( pSpawnObjects[object] );
+		pkvd->fHandled = TRUE;
+	}
+	// for maps from Blender: the item itself instead of its number, and another one (or none) for easy
+	else if( FStrEq( pkvd->szKeyName, "loot" ) || FStrEq( pkvd->szKeyName, "loot_easy" ) )
+	{
+		const BOOL easyOnly = pkvd->szKeyName[4] != '\0', easy = gSkillData.iSkillLevel <= SKILL_EASY;
+		if( easyOnly ? easy : !( easy && m_lootEasy ))
+			m_iszSpawnObject = FStrEq( pkvd->szValue, "none" ) ? iStringNull : ALLOC_STRING( pkvd->szValue );
+		if( easyOnly )
+			m_lootEasy = TRUE;
 		pkvd->fHandled = TRUE;
 	}
 	else if( FStrEq( pkvd->szKeyName, "explodemagnitude" ) )

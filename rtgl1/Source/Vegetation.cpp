@@ -1754,9 +1754,10 @@ RTGL1::VegetationResult RTGL1::GenerateVegetation( const VegetationConfig&      
                                                                      std::string_view                    mapName,
                                                                      std::span< const VegetationSource > sources,
                                                                      const VegetationSeeds*              seeds,
+                                                                     std::span< const VegetationRegion > regions,
                                                                      const RgFloat3D&                    worldUp,
                                                                      const std::filesystem::path&        dataDir,
-                                                                     const TreesFile*                    treesFile,
+                                                                     std::span< const std::optional< TreesFile > > treesFiles,
                                                                      const GroundGrid*                   ground )
 {
     using clock      = std::chrono::steady_clock;
@@ -1802,28 +1803,39 @@ RTGL1::VegetationResult RTGL1::GenerateVegetation( const VegetationConfig&      
     // placed trees first: they get the model budget before the background bands. The trees
     // file if there is one, else generated at the BSP's tree entities
     uint32_t entityTrees = 0;
-    if( treesFile )
+    auto treesOf = [ & ]( size_t r ) { return r < treesFiles.size() && treesFiles[ r ] ? &*treesFiles[ r ] : nullptr; };
+    bool anyTreesFile = false;
+    for( size_t r = 0; r < regions.size(); r++ )
     {
-        for( const TreePlacement& t : treesFile->trees )
+        const VegetationMapSettings* rs = FindMap( config, regions[ r ].map );
+        if( const TreesFile* treesFile = treesOf( r ) )
         {
-            if( PlaceTree( out, lib, config, t, budget ) )
+            anyTreesFile = true;
+            for( const TreePlacement& t : treesFile->trees )
             {
-                entityTrees++;
-            }
-            else
-            {
-                treeStats.budget++;
+                if( PlaceTree( out, lib, config, t, budget ) )
+                {
+                    entityTrees++;
+                }
+                else
+                {
+                    treeStats.budget++;
+                }
             }
         }
-    }
-    else if( seeds && config.trees && !( ms && ms->trees && !*ms->trees ) )
-    {
-        GenerateTrees( config, ms, *seeds, sources, out, entityTrees, lib, budget, treeStats );
+        else if( regions[ r ].seeds && config.trees && !( rs && rs->trees && !*rs->trees ) )
+        {
+            GenerateTrees( config, rs, *regions[ r ].seeds, sources, out, entityTrees, lib, budget, treeStats );
+        }
     }
     // the editor's catalog: the map's sets, then the configured ones, while the budget lasts
     {
         std::vector< std::string > sets;
-        sets.push_back( ms && ms->treeSet ? *ms->treeSet : config.treeSet );
+        for( const auto& r : regions )
+        {
+            const VegetationMapSettings* rs = FindMap( config, r.map );
+            sets.push_back( rs && rs->treeSet ? *rs->treeSet : config.treeSet );
+        }
         sets.insert( sets.end(), config.editorSets.begin(), config.editorSets.end() );
         for( const std::string& name : sets )
         {
@@ -1842,9 +1854,13 @@ RTGL1::VegetationResult RTGL1::GenerateVegetation( const VegetationConfig&      
 
     uint32_t                       forestTrees = 0, bandErased = 0;
     std::vector< RTGL1::BandTree > bandTrees;
-    if( seeds && config.forest && !( ms && ms->forest && !*ms->forest ) )
+    for( size_t r = 0; r < regions.size(); r++ )
     {
-        GenerateForest( config, ms, *seeds, sources, out, forestTrees, lib, budget, forestStats, treesFile, bandTrees, bandErased );
+        const VegetationMapSettings* rs = FindMap( config, regions[ r ].map );
+        if( regions[ r ].seeds && config.forest && !( rs && rs->forest && !*rs->forest ) )
+        {
+            GenerateForest( config, rs, *regions[ r ].seeds, sources, out, forestTrees, lib, budget, forestStats, treesOf( r ), bandTrees, bandErased );
+        }
     }
 
     if( treeStats.duplicates + treeStats.blocked + treeStats.budget + treeStats.shrunk + forestStats.budget > 0 )
@@ -1884,7 +1900,7 @@ RTGL1::VegetationResult RTGL1::GenerateVegetation( const VegetationConfig&      
     result.instances      = std::move( out.instances );
     result.treeModels     = std::move( out.treeModels );
     result.treePlacements = std::move( out.placements );
-    result.treesFromFile  = treesFile != nullptr;
+    result.treesFromFile  = anyTreesFile;
     result.bandTrees      = std::move( bandTrees );
     result.bandErased     = bandErased;
     if( bandErased > 0 )
@@ -1908,6 +1924,92 @@ RTGL1::VegetationResult RTGL1::GenerateVegetation( const VegetationConfig&      
                      std::chrono::duration< double >( clock::now() - start ).count() );
     }
     return result;
+}
+
+namespace
+{
+struct Placing
+{
+    float                  c, s;
+    std::array< float, 3 > by;
+
+    Placing( float yaw, const std::array< float, 3 >& _by )
+        : c( std::cos( yaw * std::numbers::pi_v< float > / 180.0f ) )
+        , s( std::sin( yaw * std::numbers::pi_v< float > / 180.0f ) )
+        , by( _by )
+    {
+    }
+    void Turn( float* v ) const
+    {
+        const float x = v[ 0 ] * c - v[ 1 ] * s;
+        v[ 1 ]        = v[ 0 ] * s + v[ 1 ] * c;
+        v[ 0 ]        = x;
+    }
+    void Move( std::array< float, 3 >& p ) const
+    {
+        Turn( p.data() );
+        for( int i = 0; i < 3; i++ )
+        {
+            p[ i ] += by[ i ];
+        }
+    }
+};
+}
+
+void RTGL1::MoveVegetation( VegetationSeeds& seeds, float yaw, const std::array< float, 3 >& by )
+{
+    if( yaw == 0.0f && by == std::array< float, 3 >{} )
+    {
+        return;
+    }
+    const Placing to( yaw, by );
+    for( auto& m : seeds.movers )
+    {
+        to.Move( m.origin );
+    }
+    for( auto& t : seeds.trees )
+    {
+        to.Move( t.origin );
+    }
+    for( auto* faces : { &seeds.covers, &seeds.ground } )
+    {
+        for( auto& f : *faces )
+        {
+            for( auto& p : f.p )
+            {
+                to.Move( p );
+            }
+        }
+    }
+    for( auto& w : seeds.forestWalls )
+    {
+        for( auto& p : w.p )
+        {
+            to.Move( p );
+        }
+        to.Turn( w.n.data() );
+        for( size_t k = 0; k + 3 < w.st.size(); k += 4 )
+        {
+            to.Turn( &w.st[ k ] );
+            w.st[ k + 3 ] -= w.st[ k ] * by[ 0 ] + w.st[ k + 1 ] * by[ 1 ] + w.st[ k + 2 ] * by[ 2 ];
+        }
+    }
+}
+
+void RTGL1::MoveTrees( TreesFile& file, float yaw, const std::array< float, 3 >& by )
+{
+    const Placing to( yaw, by );
+    for( auto& t : file.trees )
+    {
+        to.Move( t.p );
+        t.yaw += yaw;
+    }
+    for( auto& e : file.forestErase )
+    {
+        to.Turn( e.data() );
+        e[ 0 ] += by[ 0 ];
+        e[ 1 ] += by[ 1 ];
+    }
 }
 
 RgTransform RTGL1::TreePlacementTransform( const VegetationTreeModel& m, const TreePlacement& t )

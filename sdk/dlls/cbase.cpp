@@ -24,6 +24,7 @@
 #include	"guide_progress.h"
 #include	"pickup_layout.h"
 #include	"map_fixes.h"
+#include	"skill.h"
 
 bool g_fIsXash3D = false;
 
@@ -139,8 +140,17 @@ int Server_GetPhysicsInterface( int version, server_physics_api_t *api, physics_
 }
 #endif
 
+// "skill" "easy" or "normal": the entity is only there on that. The keys of an entity come right before its spawn
+static edict_t *g_wrongSkill;
+
 int DispatchSpawn( edict_t *pent )
 {
+	const BOOL wrongSkill = pent == g_wrongSkill;
+
+	g_wrongSkill = NULL;
+	if( wrongSkill )
+		return -1;
+
 	CBaseEntity *pEntity = (CBaseEntity *)GET_PRIVATE( pent );
 
 	if( pEntity )
@@ -197,10 +207,20 @@ int DispatchSpawn( edict_t *pent )
 	return 0;
 }
 
+
 void DispatchKeyValue( edict_t *pentKeyvalue, KeyValueData *pkvd )
 {
 	if( !pkvd || !pentKeyvalue )
 		return;
+
+	if( FStrEq( pkvd->szKeyName, "skill" ))
+	{
+		const BOOL easy = gSkillData.iSkillLevel <= SKILL_EASY;
+		if( !stricmp( pkvd->szValue, easy ? "normal" : "easy" ))
+			g_wrongSkill = pentKeyvalue;
+		pkvd->fHandled = TRUE;
+		return;
+	}
 
 	EntvarsKeyvalue( VARS( pentKeyvalue ), pkvd );
 
