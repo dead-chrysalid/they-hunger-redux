@@ -11,6 +11,7 @@ python tools/regress.py --built    # the last build, before it is deployed
 | Check | What it does | What it catches |
 | --- | --- | --- |
 | `script` | Runs `tools/regress-script.lua`, which checks itself, saves in the middle of its stages, and edits a script while the game runs | Broken Lua functions, scripts that don't survive a saved game |
+| `room` | Walks through a test room made in Blender: stairs, slopes, ladder, water, door, crate, zombie, save and load. Once in the middle of the world, once 20,000 units away. Checks itself | Broken Blender maps, positions that are cut off in large worlds |
 | `world` | Loads every map without graphics and lets it run for three seconds | Crashes, missing or changed entities, changed collision, new console errors |
 | `play` | Opens three small windows, walks the same path in every map, saves, loads and changes level | Changed movement, broken saves and level changes, black or very different pictures |
 
@@ -47,3 +48,7 @@ runtime's data and its own settings and saves. The playtest runtime is only read
 
 Collision queries use fixed positions, so the same ones can later be put to a
 different collision system and the answers compared.
+
+`-meshcollision` on the command line of the game does that: original maps
+collide as triangles, as maps from Blender do. `test_place <x> <y> <z> [yaw]
+[pitch]` puts the player somewhere for a test.

@@ -1,0 +1,106 @@
+# Maps made in Blender
+
+A map can be a `.glb` file instead of a compiled `.bsp`. There is no compiler and nothing to calculate before you can
+walk around in it.
+
+1. Build the map in Blender, in metres. A player is 1.83 m high, a door about 1.2 x 2.8 m.
+2. Export it: File > Export > glTF 2.0, Format **glTF Binary**, and under Include switch on **Custom Properties** and
+   **Punctual Lights**. Save it as `HungerRedux/maps/<name>/world.glb`.
+3. Type `map <name>` in the console. After another export type it again.
+
+If there is also a `maps/<name>.bsp`, the `.glb` wins. The original maps work as before.
+
+`tools/mesh-map-room.py` makes a room with one of everything below. To look at it in Blender, run the script in the
+Scripting tab, or import `tools/regress-room.glb`.
+
+## What the objects are
+
+Every mesh is a part of the solid world, unless it or a parent has the custom property `classname`. Such an object is
+an entity, as in the Half-Life map editors, and its other custom properties are the keys. (Object properties > Custom
+Properties > New, then the gear to set the name and type.)
+
+| You want | In Blender |
+| --- | --- |
+| Something the player only sees: grass, cables | Custom property `solid` = 0 |
+| Player start, monster, item | An empty with `classname`, for example `monster_zombie`. Its front is -Y, as for characters |
+| Door | A mesh with `classname` = `func_door`, and `angle` for the direction, `speed`, `wait` |
+| Trigger | A closed box with `classname` = `trigger_once` and `target`, material `trigger` |
+| Water | A closed box with `classname` = `func_water`, and a material whose name starts with `!` |
+| Ladder | A box around the rungs with `classname` = `func_ladder`, material `trigger`. The rungs need `solid` = 0 |
+| Crate to push | A mesh with `classname` = `func_pushable` |
+| Lamp, spot, sun | Blender's own lights. More custom properties are possible: `targetname`, `style` |
+| Sky and other settings of the map | Custom properties of the **scene**: `skyname`, `message`, `MaxRange` |
+
+- The keys are the same as in the old editors, so everything that works in the campaign works here, with
+  [Lua scripts](lua-scripting.md), too: `maps/<name>/script.lua`.
+- Meshes below a parent with a `classname` belong to it. A door can consist of several objects.
+- A moving object turns around its origin in Blender.
+- Copies called `name.001` are fine. Names of objects don't matter to the game.
+
+## Materials
+
+The color image of the material (PNG or JPEG) is used, or the plain base color.
+
+| Name | Meaning |
+| --- | --- |
+| Name of a texture of the game | Gets the roughness, metalness and relief that the game has for it. Without an image the texture is taken from the `.wad` files |
+| `sky` | The sky is seen here. Not needed in a map with a sun: there you see the sky wherever nothing is |
+| `clip` | Invisible, stops players and monsters, not bullets |
+| `null` | Invisible and solid |
+| `trigger` | Invisible, for the volumes of triggers and ladders |
+| `!name` | A liquid |
+| `{name` | A picture with holes: fences, leaves |
+
+Only the first 15 letters of a name count.
+
+## Collision
+
+- Everything collides with the triangles that you see. Both sides of a triangle are solid.
+- Surfaces are drawn from the front only: look at Face Orientation in Blender, blue is the front.
+- Players and monsters walk up slopes of up to 45 degrees and steps of up to 18 units (0.46 m).
+- Monsters and crates are as big as they are, not one of three sizes as in a `.bsp`.
+- Small details cost little, but make movement bumpy: give them `solid` = 0 and put a simple `clip` box around them.
+
+For walls and slopes the player is round, on flat ground square. This comes close to how Half-Life feels, where the
+map compiler cuts the corners. On the original maps, `-meshcollision` on the command line switches to this kind of
+collision, to compare the two.
+
+## Size
+
+Positions can go 131072 units (3.3 km) from the middle in every direction. The limit is one number in
+`shared/world_size.h`. It also holds for `.bsp` maps, whose limit was 4096 units.
+
+Every triangle of the map is still sent to the graphics card in every frame. Measured on open landscapes, with nothing
+else in them (960 x 540, so the numbers show the cost of the map and not of the picture):
+
+| Triangles | Loading | A frame takes |
+| --- | --- | --- |
+| 19,180 | 0.03 s | under 7 ms, the 144 Hz limit |
+| 103,200 | 0.12 s | 19 ms, about 53 frames per second |
+
+The largest map of the campaign has 25,000 triangles. So the size in units is no problem any more, but stay well below
+100,000 triangles until the map is kept on the graphics card (step 6 of the roadmap).
+
+## What is missing
+
+This is a prototype. These are planned for step 6 of the [roadmap](modernization-roadmap.md):
+
+- **Speed of large maps**, see above.
+- **Visibility.** The whole map is seen, and all monsters are awake. Rooms and portals will change that.
+- **Baked light.** Indirect light comes from the ray tracing only, without the baked part of the original maps.
+- **Paths for monsters.** They walk straight to where they want to go and around small obstacles. There is no
+  navigation mesh, and node entities have not been tested here.
+- **Converting** original maps to `.glb`.
+- `func_water` moves ragdolls and corpses like air.
+- `changelevel` between `.bsp` and `.glb` maps is not tested.
+
+## How it works
+
+| File | Job |
+| --- | --- |
+| `engine/engine/common/mesh_map.c` | Turns the `.glb` into a BSP2 file in memory: one leaf, no hulls. All code that reads maps goes on working |
+| `engine/engine/common/mesh_trace.c` | Collision with triangles, in a tree of boxes |
+| `engine/engine/common/gltf.c` | Reading glTF, shared with characters |
+| `shared/world_size.h` | The size of the world |
+
+`python tools/regress.py room` walks through the test room, once in the middle of the world and once 20000 units away.

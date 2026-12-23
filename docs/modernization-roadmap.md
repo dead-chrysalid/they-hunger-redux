@@ -24,7 +24,7 @@ Original plan by Neon, December 2026. Revised after a review of the code.
 | 2 | One repository for the code | Done, except the release pipeline |
 | 3 | Finish the `.glb` character tools | Done |
 | 4 | Lua scripting, on the existing maps | Done |
-| 5 | Mesh map prototype: one room, and a large world | |
+| 5 | Mesh map prototype: one room, and a large world | Done |
 | 6 | Mesh maps, map converter, navigation mesh | Depends on 5 |
 | 7 | Sound, effects | Any time after 2 |
 | 8 | New user interface | Only if the current one gets in the way |
@@ -73,38 +73,23 @@ exact `wait` where the game was saved.
 
 ### 5. Mesh map prototype
 
-The step that decides whether the rest is worth it. One room with stairs, a
-slope, a ladder, water, a door and a monster, made in Blender.
+Done, see [mesh-maps.md](mesh-maps.md). `maps/<name>/world.glb` is exported from
+Blender and played without a compiler. The room with stairs, slopes, a ladder,
+water, a door and a zombie works, ray traced with Blender's own lights.
 
-- **Collision** goes behind one interface. The engine already has a hook for it
-  (`ClipMoveToEntity` for `SOLID_CUSTOM`). Bullet is already in the engine for
-  ragdolls: try it first. Use Jolt only if it replaces Bullet completely.
-- **Feel**: put the recorded collision queries of the original maps to the new
-  code, and compare the walks of the `play` check.
-- **Inside and outside**: a triangle mesh does not know what is solid. Water,
-  ladders, sky and solid areas need their own volumes.
-- **Visibility** also decides when monsters wake up. Distance alone would wake
-  them through walls: use rooms and portals.
-- **Other users of the BSP**: rain, rain sound, ragdolls, decals, footstep materials.
-
-#### Large worlds
-
-Xash can load worlds larger than 4096 units from the centre, and has a switch
-for it (`ENGINE_WRITE_LARGE_COORD`), but this game does not turn it on. The
-switch alone is not enough:
-
-| Limit today | Where |
-| --- | --- |
-| Effects: ±4096. With the switch ±32768, but rounded to whole units | `MSG_WriteCoord` in the engine, `READ_COORD` in `cl_dll/parsemsg.cpp`, which ignores the switch |
-| Monsters, other entities, events and the player as others see them: ±4096 | `delta.lst` |
-| The player's own position, beams: ±8192 | `delta.lst` |
-| Thrown and flying things count as outside the world past ±4096 | `CBaseEntity::IsInWorld`, and copies in `apache`, `controller` and `nihilanth` |
-| Bullets and sight lines end after 4096 or 8192 units | Trace lengths across the SDK |
-| View distance of 4096 | `sv_zmax` |
-
-The game only talks to itself, so saving bandwidth is pointless: send positions
-as full floats and keep the world size in one constant. This can be done and
-tested on the existing maps, before any mesh map exists.
+- **How**: the `.glb` becomes a BSP2 file in memory with a single leaf, so all
+  code that reads maps goes on working. Only collision is new. Bullet was not
+  needed: our own triangle tree gives the same answers as the old one.
+- **Feel**: the recorded collision queries of all 58 original maps were put to
+  the new code. For things of the player's size about 80% of the answers are the
+  same, and 90% of the distances differ by less than 0.7 units. Of the walks in
+  the `play` check 31 of 58 end in the same place at every step; most others are
+  about 4 units off, where the path runs exactly along an edge. A few drift
+  further apart. How it feels to a player has to be tried.
+- **Large worlds**: positions are sent as floats, and the limit is 131072 units
+  instead of 4096, in one constant (`shared/world_size.h`). It holds for `.bsp`
+  maps, too. The test room works the same 20,000 units away from the centre.
+- **Left for step 6**: visibility, and the speed of maps with 100,000 triangles.
 
 ### 6. Mesh maps
 
@@ -112,6 +97,12 @@ tested on the existing maps, before any mesh map exists.
 trains as named nodes; triggers and water as simple volumes. Navigation with
 Recast and Detour, first tried on existing maps, where 2,700 hand-placed nodes
 allow a comparison.
+
+- **First: keep the map on the graphics card.** Every triangle is sent in every
+  frame now, which costs 17 ms for 100,000 of them. Without this, stitching maps
+  makes no sense.
+- **Rooms and portals** decide what is seen and which monsters wake up. Distance
+  alone would wake them through walls.
 
 Done when two or three converted neighbouring maps run as one level.
 

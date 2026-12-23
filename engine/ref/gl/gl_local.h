@@ -492,6 +492,9 @@ void R_InitSkyClouds( mip_t *mt, struct texture_s *tx, qboolean custom_palette )
 void R_AddSkyBoxSurface( msurface_t *fa );
 void R_ClearSkyBox( void );
 void R_DrawSkyBox( void );
+#if XASH_RAYTRACING
+qboolean RT_IsOpenWorld( void );
+#endif
 void R_DrawClouds( void );
 void EmitWaterPolys( msurface_t *warp, qboolean reverse );
 

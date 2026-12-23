@@ -3445,7 +3445,11 @@ void R_DrawWorld( void )
 		R_RenderFullbrights();
 		R_RenderDetails();
 
+#if XASH_RAYTRACING
+		if( skychain || RT_IsOpenWorld( ))
+#else
 		if( skychain )
+#endif
 			R_DrawSkyBox();
 	}
 

@@ -1040,6 +1040,12 @@ extern cl_entity_t* rt_trament;
     #define RT_IDBASE_STATICLIGHT   2176
 
 
+// The world of a map from Blender doesn't have to be closed: a sun is enough to see the sky where nothing is
+qboolean RT_IsOpenWorld( void )
+{
+    return WORLDMODEL && FBitSet( WORLDMODEL->flags, MODEL_MESH ) && g_lights.sun_exists;
+}
+
 void RT_UploadAllLights()
 {
     rt_state.flashlight_uniqueid = RT_ID_LIGHTNONE;

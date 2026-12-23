@@ -19,7 +19,7 @@
 #if HLDEMO_BUILD
 #define INTERFACE_VERSION       	001
 #else  // !HLDEMO_BUILD, i.e., regular version of HL
-#define INTERFACE_VERSION		140
+#define INTERFACE_VERSION		141	// 141: larger edict_t, positions in messages are floats
 #endif // !HLDEMO_BUILD
 
 #include <stdio.h>

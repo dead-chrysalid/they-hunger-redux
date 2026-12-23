@@ -253,6 +253,7 @@ void SV_Maps_f( void )
 		return;
 	}
 
+	Cmd_ListMeshMaps( va( "*%s*", argStr ), true, NULL, 0 );
 	mapList = FS_Search( va( "maps/*%s*.bsp", argStr ), true, true );
 
 	if( !mapList )

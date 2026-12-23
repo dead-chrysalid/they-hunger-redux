@@ -177,6 +177,25 @@ int Cmd_ListMaps( search_t *t, char *lastmapname, size_t len )
 	return nummaps;
 }
 
+// Maps from Blender are folders with a world.glb. Prints them and returns how many there are
+int Cmd_ListMeshMaps( const char *pattern, qboolean print, char *first, size_t size )
+{
+	search_t	*t = FS_Search( va( "maps/%s", pattern ), true, false );
+	int	i, count = 0;
+
+	for( i = 0; t && i < t->numfilenames; i++ )
+	{
+		string	name;
+
+		if( !FS_FileExists( va( "%s/world.glb", t->filenames[i] ), false )) continue;
+		COM_FileBase( t->filenames[i], name );
+		if( !count++ && first ) Q_strncpy( first, name, size );
+		if( print ) Con_Printf( "%16s (Blender) ^3%s^7\n", name, t->filenames[i] );
+	}
+	if( t ) Mem_Free( t );
+	return count;
+}
+
 /*
 =====================================
 Cmd_GetMapList
@@ -191,7 +210,9 @@ qboolean Cmd_GetMapList( const char *s, char *completedname, int length )
 	int	 i, nummaps;
 
 	t = FS_Search( va( "maps/%s*.bsp", s ), true, con_gamemaps->value );
-	if( !t ) return false;
+	nummaps = Cmd_ListMeshMaps( va( "%s*", s ), false, NULL, 0 );
+	if( !t ) return nummaps && Cmd_ListMeshMaps( va( "%s*", s ), nummaps > 1, completedname, length ) == 1;
+	if( nummaps ) Cmd_ListMeshMaps( va( "%s*", s ), true, NULL, 0 );
 
 	COM_FileBase( t->filenames[0], matchbuf );
 	if( completedname && length )

@@ -2649,6 +2649,10 @@ void R_EndFrame( void )
                     break;
                 }
             }
+            if( RT_IsOpenWorld() )
+            {
+                worldHasSky = true;
+            }
             if( !worldHasSky )
             {
                 gEngfuncs.Con_Printf( "%s has no sky surfaces: sky light off\n", WORLDMODEL->name );
