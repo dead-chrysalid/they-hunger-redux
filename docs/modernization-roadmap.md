@@ -94,6 +94,7 @@ water, a door and a zombie works, ray traced with Blender's own lights.
   joins neighbouring maps into one level.
 - **Joining for good** is done by hand in Blender: `tools/blender_map.py` makes a project of complete, movable maps and plays
   it, see [joining maps](joining-maps.md). Order agreed with Neon: connect the maps, then repair the scripts, then details.
+  Moving, connecting and closing holes is quicker in the game: the [map editor](map-editor.md) in F10, first version.
   Streaming and more speed come after the first big map exists. Original scenes go to Lua when a map needs it, not before.
 
 ### 6. Mesh maps
