@@ -1160,7 +1160,8 @@ def covers(corners, points, margin=0.5):
 class Joiner:
     """Puts maps together that are parts of one place."""
 
-    def __init__(self, game, maps, wads):
+    def __init__(self, game, maps, wads, whole=False):
+        self.whole = whole
         self.glb = Glb()
         self.parts = [Converter(game, m, wads, self.glb) for m in maps]
         self.warnings, self.names, self.used = [], set(), set()
@@ -1359,7 +1360,8 @@ class Joiner:
 
     def run(self):
         self.place()
-        self.seams()
+        if not self.whole:
+            self.seams()
         gone = self.entities()
         for part in self.parts:
             part.run()
@@ -1408,6 +1410,7 @@ def main():
     ap.add_argument('maps', nargs='+', metavar='map', help='names of maps, or all')
     ap.add_argument('--name', help='what the new map is called (default: <map>x)')
     ap.add_argument('--join', metavar='NAME', help='make one map of them, called NAME. The first one has the start, the sun and the settings')
+    ap.add_argument('--whole', action='store_true', help='with --join: cut nothing, to put the walls together by hand in Blender')
     ap.add_argument('--game', type=Path, help='the game folder (default: that of the active feature)')
     ap.add_argument('--out', type=Path, help='write to this folder instead of the maps of the game')
     ap.add_argument('--force', action='store_true', help='replace a world.glb that exists')
@@ -1434,7 +1437,7 @@ def main():
             ap.error(f'{args.join} is an original map, take another name')
         if path.exists() and not args.force:
             raise SystemExit(f'{path} exists. It may have your changes: choose another name, or replace it with --force')
-        started, j = time.time(), Joiner(args.game, maps, wads)
+        started, j = time.time(), Joiner(args.game, maps, wads, args.whole)
         j.run().write(path)
         print(f'{" + ".join(p.map for p in j.parts)} -> {path}: {path.stat().st_size / 1e6:.1f} MB, {time.time() - started:.1f} s')
         for w in j.warnings:

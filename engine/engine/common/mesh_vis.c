@@ -17,14 +17,14 @@ The result is saved as world.vis next to world.glb, and made again when the tria
 #include "mesh_vis.h"
 
 #define VIS_MAGIC		(('S'<<24)+('I'<<16)+('V'<<8)+'M')
-#define VIS_VERSION		3
+#define VIS_VERSION		4
 #define VIS_CELL		192.0f	// at least
 #define VIS_MAX_PLACES	7000	// larger maps get larger cubes
 #define VIS_SAMPLES		6	// points in a place
 #define VIS_ROOMS		4	// places in a cube
 #define VIS_LATTICE		5
 #define VIS_LISTED		12
-#define VIS_THREADS		8
+#define VIS_THREADS		4	// the game goes on meanwhile
 #define VIS_NEAR		384.0f	// always seen: their shadows and reflections may come around the corner
 
 typedef struct
@@ -46,6 +46,7 @@ typedef struct
 	vis_point_t	points[VIS_ROOMS][VIS_SAMPLES];
 	byte		numpoints[VIS_ROOMS];
 	byte		rooms;
+	byte		air;		// nothing in it
 } vis_cell_t;
 
 // where something is, until it moves
@@ -62,7 +63,8 @@ static struct
 	char		path[MAX_QPATH];
 	vis_header_t	head;
 	int		numcells;
-	int		*first;		// of the places in a cell; they end where those of the next cell begin
+	int		*first;		// of the places in a cell
+	byte		*rooms;		// how many there are. Eight cells of empty air share one
 	vis_point_t	*points;		// VIS_SAMPLES for each place
 	byte		*numpoints;
 	int		rowbytes;
@@ -211,7 +213,7 @@ static void Vis_Mark( byte *row, const float *a, const float *b, float fraction 
 		for( i = 0; i < 3; i++ )
 			if( cell[i] < 0 || cell[i] >= vis.head.count[i] ) return;
 		index = ( cell[2] * vis.head.count[1] + cell[1] ) * vis.head.count[0] + cell[0];
-		if( vis.first[index + 1] - vis.first[index] == 1 )
+		if( vis.rooms[index] == 1 )
 		{
 			index = vis.first[index];
 			SetBits( row[index >> 3], 1 << ( index & 7 ));
@@ -300,6 +302,69 @@ static void Vis_Grid( float size )
 	}
 }
 
+// The cells that a triangle touches
+static qboolean Vis_TriangleCells( int tri, int *low, int *high )
+{
+	vec3_t	mins, maxs;
+	int	i;
+	const int	flags = Mesh_TriangleBox( vis.mesh, tri, mins, maxs );
+
+	for( i = 0; i < 3; i++ )
+	{
+		low[i] = Q_max( (int)floorf(( mins[i] - 1.0f ) / vis.head.size ) - vis.head.low[i], 0 );
+		high[i] = Q_min( (int)floorf(( maxs[i] + 1.0f ) / vis.head.size ) - vis.head.low[i], vis.head.count[i] - 1 );
+	}
+	return !FBitSet( flags, MESH_SKY|MESH_CLIP );
+}
+
+// Empty air is seen as large blocks
+static void Vis_FindAir( void )
+{
+	int	i, k, c[3], low[3], high[3];
+
+	for( i = 0; i < vis.numcells; i++ ) vis.found[i].air = vis.found[i].rooms == 1;
+	for( i = 0; i < Mesh_NumTriangles( vis.mesh ); i++ )
+	{
+		Vis_TriangleCells( i, low, high );
+		for( c[2] = low[2]; c[2] <= high[2]; c[2]++ )
+			for( c[1] = low[1]; c[1] <= high[1]; c[1]++ )
+				for( c[0] = low[0]; c[0] <= high[0]; c[0]++ )
+					vis.found[( c[2] * vis.head.count[1] + c[1] ) * vis.head.count[0] + c[0]].air = false;
+	}
+	for( i = 0; i < vis.numcells; i++ )
+	{
+		const int	at[3] = { i % vis.head.count[0], i / vis.head.count[0] % vis.head.count[1], i / vis.head.count[0] / vis.head.count[1] };
+		int	cells[8];
+
+		if( !vis.found[i].air || FBitSet( at[0] | at[1] | at[2], 1 )) continue;
+		for( k = 0; k < 8; k++ )
+		{
+			const int	to[3] = { at[0] + ( k & 1 ), at[1] + ( k >> 1 & 1 ), at[2] + ( k >> 2 ) };
+
+			if( to[0] >= vis.head.count[0] || to[1] >= vis.head.count[1] || to[2] >= vis.head.count[2] ) break;
+			cells[k] = ( to[2] * vis.head.count[1] + to[1] ) * vis.head.count[0] + to[0];
+			if( vis.found[cells[k]].air != 1 ) break;
+		}
+		if( k < 8 ) continue;
+		// the first one has a point of most of them
+		for( k = 0; k < 8; k++ )
+		{
+			vis.found[cells[k]].air = k ? 3 : 2;
+			if( k && k <= VIS_SAMPLES ) vis.found[i].points[0][k - 1] = vis.found[cells[k]].points[0][0];
+		}
+		vis.found[i].numpoints[0] = VIS_SAMPLES;
+	}
+}
+
+static int Vis_CountPlaces( void )
+{
+	int	i, count = 0;
+
+	for( i = 0; i < vis.numcells; i++ )
+		if( vis.found[i].air != 3 ) count += vis.found[i].rooms;
+	return count;
+}
+
 static DWORD WINAPI Vis_Work( void *unused )
 {
 	float	size = VIS_CELL;
@@ -317,8 +382,8 @@ static DWORD WINAPI Vis_Work( void *unused )
 		Vis_Grid( size );
 		vis.found = calloc( vis.numcells, sizeof( vis_cell_t ));
 		if( !vis.found || !Vis_Together( Vis_FindOpen )) return 0;
-		for( vis.head.numplaces = i = 0; i < vis.numcells; i++ )
-			vis.head.numplaces += vis.found[i].rooms;
+		Vis_FindAir();
+		vis.head.numplaces = Vis_CountPlaces();
 		if( vis.head.numplaces <= VIS_MAX_PLACES ) break;
 		free( vis.found );
 		vis.found = NULL;
@@ -326,16 +391,25 @@ static DWORD WINAPI Vis_Work( void *unused )
 	}
 	if( !vis.head.numplaces ) return 0;
 
-	vis.first = malloc(( vis.numcells + 1 ) * sizeof( int ));
+	vis.first = calloc( vis.numcells, sizeof( int ));
+	vis.rooms = calloc( vis.numcells, 1 );
 	vis.points = calloc( (size_t)vis.head.numplaces * VIS_SAMPLES, sizeof( vis_point_t ));
 	vis.numpoints = malloc( vis.head.numplaces );
 	vis.rowbytes = ( vis.head.numplaces + 7 ) >> 3;
 	vis.rows = calloc( vis.head.numplaces, vis.rowbytes );
-	if( !vis.first || !vis.points || !vis.numpoints || !vis.rows ) return 0;
+	if( !vis.first || !vis.rooms || !vis.points || !vis.numpoints || !vis.rows ) return 0;
 	for( i = j = 0; i < vis.numcells; i++ )
 	{
 		int	k;
 
+		vis.rooms[i] = vis.found[i].rooms;
+		if( vis.found[i].air == 3 ) continue;
+		if( vis.found[i].air == 2 )
+		{
+			const int	x = vis.head.count[0], xy = x * vis.head.count[1];
+
+			for( k = 0; k < 8; k++ ) vis.first[i + ( k & 1 ) + ( k >> 1 & 1 ) * x + ( k >> 2 ) * xy] = j;
+		}
 		vis.first[i] = j;
 		for( k = 0; k < vis.found[i].rooms; k++, j++ )
 		{
@@ -343,7 +417,6 @@ static DWORD WINAPI Vis_Work( void *unused )
 			memcpy( vis.points + j * VIS_SAMPLES, vis.found[i].points[k], sizeof( vis.found[i].points[k] ));
 		}
 	}
-	vis.first[i] = j;
 	if( !Vis_Together( Vis_FindSeen )) return 0;
 
 	// who is seen sees
@@ -366,17 +439,20 @@ static DWORD WINAPI Vis_Work( void *unused )
 	return 0;
 }
 
-// ---- file: the header, how many rooms each cube has, the points, and the rows with zeros counted ----
+// ---- file: the header, how many rooms each cube has and where they are, the points, and the rows with zeros counted ----
 static void Vis_Save( void )
 {
 	const size_t	size = (size_t)vis.head.numplaces * vis.rowbytes, points = (size_t)vis.head.numplaces * VIS_SAMPLES * sizeof( vis_point_t );
-	byte		*data = malloc( sizeof( vis.head ) + vis.numcells + vis.head.numplaces + points + size * 2 ), *o = data;
+	byte		*data = malloc( sizeof( vis.head ) + (size_t)vis.numcells * 5 + vis.head.numplaces + points + size * 2 ), *o = data;
 	size_t		i;
 
 	if( !data ) return;
 	memcpy( o, &vis.head, sizeof( vis.head ));
 	o += sizeof( vis.head );
-	for( i = 0; i < (size_t)vis.numcells; i++ ) *o++ = vis.first[i + 1] - vis.first[i];
+	memcpy( o, vis.rooms, vis.numcells );
+	o += vis.numcells;
+	memcpy( o, vis.first, vis.numcells * sizeof( int ));
+	o += vis.numcells * sizeof( int );
 	memcpy( o, vis.numpoints, vis.head.numplaces );
 	o += vis.head.numplaces;
 	memcpy( o, vis.points, points );
@@ -396,12 +472,13 @@ static void Vis_Save( void )
 static void Vis_FreePlaces( void )
 {
 	free( vis.first );
+	free( vis.rooms );
 	free( vis.points );
 	free( vis.numpoints );
 	free( vis.rows );
 	vis.first = NULL;
 	vis.points = NULL;
-	vis.numpoints = vis.rows = NULL;
+	vis.rooms = vis.numpoints = vis.rows = NULL;
 }
 
 static qboolean Vis_Load( void )
@@ -422,16 +499,20 @@ static qboolean Vis_Load( void )
 	p = data + sizeof( head );
 	end = data + length;
 	points = (size_t)head.numplaces * VIS_SAMPLES * sizeof( vis_point_t );
-	if( (size_t)( end - p ) < vis.numcells + head.numplaces + points ) goto done;
+	if( (size_t)( end - p ) < (size_t)vis.numcells * 5 + head.numplaces + points ) goto done;
 	vis.head = head;
 	vis.rowbytes = ( head.numplaces + 7 ) >> 3;
 	size = (size_t)head.numplaces * vis.rowbytes;
-	vis.first = malloc(( vis.numcells + 1 ) * sizeof( int ));
+	vis.first = malloc( vis.numcells * sizeof( int ));
+	vis.rooms = malloc( vis.numcells );
 	vis.numpoints = malloc( head.numplaces );
 	vis.points = malloc( points );
 	vis.rows = calloc( size, 1 );
-	if( !vis.first || !vis.numpoints || !vis.points || !vis.rows ) goto done;
-	for( vis.first[0] = 0, i = 0; i < (size_t)vis.numcells; i++ ) vis.first[i + 1] = vis.first[i] + *p++;
+	if( !vis.first || !vis.rooms || !vis.numpoints || !vis.points || !vis.rows ) goto done;
+	memcpy( vis.rooms, p, vis.numcells );
+	p += vis.numcells;
+	memcpy( vis.first, p, vis.numcells * sizeof( int ));
+	p += vis.numcells * sizeof( int );
 	memcpy( vis.numpoints, p, head.numplaces );
 	p += head.numplaces;
 	memcpy( vis.points, p, points );
@@ -442,7 +523,9 @@ static qboolean Vis_Load( void )
 		else if( p + 1 < end && p[1] ) i += p[1], p += 2;
 		else break;
 	}
-	good = i == size && vis.first[vis.numcells] == head.numplaces;
+	good = i == size;
+	for( i = 0; good && i < (size_t)vis.numcells; i++ )
+		good = vis.rooms[i] <= VIS_ROOMS && vis.first[i] >= 0 && vis.first[i] + vis.rooms[i] <= head.numplaces;
 	for( i = 0; good && i < (size_t)head.numplaces; i++ )
 		good = vis.numpoints[i] > 0 && vis.numpoints[i] <= VIS_SAMPLES;
 done:
@@ -474,7 +557,6 @@ void MeshVis_Stop( void )
 static void Vis_Begin( void )
 {
 	int	i, j, c[3], low[3], high[3];
-	vec3_t	mins, maxs;
 
 	vis_set = calloc( vis.rowbytes, 1 );
 	vis_view = calloc( vis.rowbytes, 1 );
@@ -483,12 +565,7 @@ static void Vis_Begin( void )
 	if( !vis.ready ) return;
 	for( i = 0; i < Mesh_NumTriangles( vis.mesh ); i++ )
 	{
-		if( FBitSet( Mesh_TriangleBox( vis.mesh, i, mins, maxs ), MESH_SKY|MESH_CLIP )) continue;
-		for( j = 0; j < 3; j++ )
-		{
-			low[j] = Q_max( (int)floorf(( mins[j] - 1.0f ) / vis.head.size ) - vis.head.low[j], 0 );
-			high[j] = Q_min( (int)floorf(( maxs[j] + 1.0f ) / vis.head.size ) - vis.head.low[j], vis.head.count[j] - 1 );
-		}
+		if( !Vis_TriangleCells( i, low, high )) continue;
 		for( c[2] = low[2]; c[2] <= high[2]; c[2]++ )
 		{
 			for( c[1] = low[1]; c[1] <= high[1]; c[1]++ )
@@ -497,7 +574,7 @@ static void Vis_Begin( void )
 				{
 					const int	cell = ( c[2] * vis.head.count[1] + c[1] ) * vis.head.count[0] + c[0];
 
-					for( j = vis.first[cell]; j < vis.first[cell + 1]; j++ ) SetBits( vis_solid[j >> 3], 1 << ( j & 7 ));
+					for( j = vis.first[cell]; j < vis.first[cell] + vis.rooms[cell]; j++ ) SetBits( vis_solid[j >> 3], 1 << ( j & 7 ));
 				}
 			}
 		}
@@ -521,6 +598,7 @@ void MeshVis_Start( const mesh_t *mesh, const char *map )
 		Vis_Begin();
 		return;
 	}
+	Con_Printf( "%s: finding out what can be seen from where\n", vis.path );
 	vis.thread = CreateThread( NULL, 0, Vis_Work, NULL, 0, NULL );
 }
 
@@ -543,7 +621,7 @@ qboolean MeshVis_Ready( void )
 // The rooms of a cube that a point is in. If none can be reached from there, it may be any of them
 static int Vis_RoomsAt( int cell, const float *p, int *out, int most )
 {
-	const int	first = vis.first[cell], end = vis.first[cell + 1];
+	const int	first = vis.first[cell], end = first + vis.rooms[cell];
 	int		i, k, count = 0;
 
 	if( end - first > 1 )
@@ -664,7 +742,7 @@ static void Vis_FindThing( vis_thing_t *thing, const vec3_t mins, const vec3_t m
 			{
 				const int	cell = ( c[2] * vis.head.count[1] + c[1] ) * vis.head.count[0] + c[0];
 
-				if( thing->count + vis.first[cell + 1] - vis.first[cell] > VIS_LISTED )
+				if( thing->count + vis.rooms[cell] > VIS_LISTED )
 				{
 					thing->count = -1;
 					return;

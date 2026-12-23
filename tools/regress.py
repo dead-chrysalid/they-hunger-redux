@@ -625,6 +625,8 @@ def room(runtime, programs, maps):
             for when in ('on', 'off', 'on_again'):
                 pictures[when] = box / f'{when}.png'
                 pictures[when].unlink(missing_ok=True)
+                if when == 'on':
+                    lines += ['vis_test 50000']
                 lines += [*(['script_run fire("lamp")'] if when != 'on' else []), f'test_place {-200 + shift} {-60 + shift} 37 0', '@wait 60',
                           f'rt_bench_capture "{pictures[when].as_posix()}"', '@wait 5']
         if not name.endswith('effects'):
@@ -645,6 +647,8 @@ def room(runtime, programs, maps):
             light = {k: round(ImageStat.Stat(Image.open(p).convert('L')).mean[0]) for k, p in pictures.items() if p.exists()}
             dark = len(light) == 3 and light['off'] * 2 < min(light['on'], light['on_again'])
             return {}, (effects(name, text) + [f'{name}: opening the editor saved {f}' for f in saved]
+                        + ([] if (hidden := re.search(r'vis_test: .* ([\d.]+)% of the clear', text)) and float(hidden[1]) < 1
+                           else [f'{name}: things in sight count as hidden: {hidden[0] if hidden else "vis_test did not run"}'])
                         + ([] if dark else [f'{name}: a trigger does not switch the lamps: brightness {light}']))
         p, w, c, z = {}, {}, [], []
         for line in text.splitlines():

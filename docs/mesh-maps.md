@@ -55,6 +55,10 @@ go back to Blender's lights, delete the file.
 Lamps flicker and are switched like those of the campaign: `style` 1 to 12 are the known patterns (10 is a broken tube). With
 `targetname` and a `style` of 32 to 254 (not 63) a trigger turns them on and off. Every group of lamps needs a number of its own.
 
+What can be seen from where is worked out in the background, too, in 10 to 30 seconds, and saved as `world.vis` next to the
+map. From then on things that nobody can see are not drawn, monsters far away sleep, and lamps in other rooms cost nothing.
+Doors count as open. `vis_test` in the console checks it, `sv_novis 1` switches it off.
+
 Indirect light is baked in the background when a map is loaded for the first time, and again after changes. After changes with
 F10 use **Rebake lightmap** there.
 
@@ -114,7 +118,6 @@ Faces that meet at less than 40 degrees are shaded smoothly, as on the original 
 
 This is a prototype. These are planned for step 6 of the [roadmap](modernization-roadmap.md):
 
-- **Visibility.** The whole map is seen, and all monsters are awake. Rooms and portals will change that.
 - **Classic graphics** (`rt_classic 1`) are black: that mode only shows lightmaps, and these maps have none.
 - **Paths for monsters.** They walk straight to where they want to go and around small obstacles. There is no
   navigation mesh. Node entities work, as in the original maps.

@@ -81,6 +81,10 @@ What happens to the parts:
   the space, it becomes a teleport that keeps position and view: `trigger_teleport` with `landmark`, the name of an entity
   here, and `target`, that of the same place there.
 
+With `--whole` nothing is cut: the maps are in the right place, with their names, lamps, weather and ways between them put in
+order, but every wall is still there. This is the start for a crossing that is made by hand in Blender: delete what is in the
+way, close what is open, and export.
+
 The tool prints what it did, and where the maps are in each other's way. Look at those places: there a wall of one map stands in
 the other. In Blender the objects have the names of their maps, so that you can change them there.
 
