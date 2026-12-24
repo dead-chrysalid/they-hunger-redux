@@ -24,12 +24,15 @@
 // test_place <x> <y> <z> [yaw] [pitch]
 //   Puts the player there.
 // test_look <pitch> <yaw>
+// test_route [speed] [seconds]
+//   Takes the player past the node points of the map, always the nearest one that was not visited yet, on ways that are clear.
 
 #include "extdll.h"
 #include "util.h"
 #include "cbase.h"
 #include "player.h"
 #include "regress.h"
+#include "nodes.h"
 
 #include <map>
 #include <string>
@@ -405,6 +408,128 @@ void Test_Place_f( void )
 	}
 }
 
+struct Route
+{
+	std::vector<Vector> way;	// where to go, one after the other
+	std::vector<bool> jump;
+	size_t next = 0;
+	float speed = 0, until = 0;
+} route;
+
+void Test_Route_f( void )
+{
+	CBaseEntity *p = UTIL_PlayerByIndex( 1 );
+	if( !g_enable_cheats || g_enable_cheats->value == 0 || !p ) return;
+	route = Route();
+	std::vector<Vector> at;
+	// one that has caught the player would not let go of them at the end
+	for( edict_t *e = nullptr; !FNullEnt( e = FIND_ENTITY_BY_CLASSNAME( e, "monster_barnacle" )); ) e->v.flags |= FL_KILLME;
+	for( int i = 1; i < gpGlobals->maxEntities; i++ )
+	{
+		edict_t *e = INDEXENT( i );
+		if( !e || e->free || !FStrEq( STRING( e->v.classname ), "info_node" )) continue;
+		TraceResult tr;
+		UTIL_TraceLine( e->v.origin + Vector( 0, 0, 8 ), e->v.origin - Vector( 0, 0, 400 ), ignore_monsters, p->edict(), &tr );
+		if( !tr.fStartSolid ) at.push_back( tr.vecEndPos + Vector( 0, 0, 40 ));
+	}
+	// node points remove themselves once the graph is there
+	if( (int)at.size() < WorldGraph.m_cNodes ) at.clear();
+	for( int i = 0, all = at.empty() ? WorldGraph.m_cNodes : 0; i < all; i++ ) at.push_back( WorldGraph.m_pNodes[i].m_vecOrigin + Vector( 0, 0, 32 ));
+	const int n = (int)at.size();
+	std::vector<std::vector<std::pair<int, float>>> to( n );
+	for( int i = 0; i < n; i++ )
+		for( int j = 0; j < i; j++ )
+		{
+			const float d = ( at[i] - at[j] ).Length();
+			if( d > 700 ) continue;
+			TraceResult tr;
+			UTIL_TraceLine( at[i], at[j], ignore_monsters, p->edict(), &tr );
+			if( tr.flFraction < 1 || tr.fStartSolid ) continue;
+			to[i].push_back( { j, d } );
+			to[j].push_back( { i, d } );
+		}
+	std::vector<bool> seen( n );
+	int here = -1;
+	for( int i = 0; i < n; i++ )
+		if( here < 0 || ( at[i] - p->pev->origin ).Length() < ( at[here] - p->pev->origin ).Length() ) here = i;
+	float length = 0;
+	int jumps = 0;
+	if( here >= 0 ) route.way.push_back( at[here] ), route.jump.push_back( true ), seen[here] = true;
+	while( here >= 0 )
+	{
+		// the nearest one along the ways
+		std::vector<float> dist( n, 1e30f );
+		std::vector<int> from( n, -1 );
+		std::vector<bool> done( n );
+		int goal = -1;
+		dist[here] = 0;
+		while( 1 )
+		{
+			int k = -1;
+			for( int i = 0; i < n; i++ ) if( !done[i] && dist[i] < 1e29f && ( k < 0 || dist[i] < dist[k] )) k = i;
+			if( k < 0 ) break;
+			if( !seen[k] ) { goal = k; break; }
+			done[k] = true;
+			for( auto &l : to[k] ) if( dist[k] + l.second < dist[l.first] ) dist[l.first] = dist[k] + l.second, from[l.first] = k;
+		}
+		if( goal < 0 )
+		{
+			for( int i = 0; i < n; i++ )
+				if( !seen[i] && to[i].size() && ( goal < 0 || ( at[i] - at[here] ).Length() < ( at[goal] - at[here] ).Length() )) goal = i;
+			if( goal < 0 ) break;
+			route.way.push_back( at[goal] ), route.jump.push_back( true );
+			jumps++;
+		}
+		else
+		{
+			std::vector<int> steps;
+			for( int i = goal; i != here; i = from[i] ) steps.push_back( i );
+			for( size_t i = steps.size(); i--; ) route.way.push_back( at[steps[i]] ), route.jump.push_back( false );
+			length += dist[goal];
+		}
+		seen[goal] = true;
+		here = goal;
+	}
+	route.speed = CMD_ARGC() > 1 ? atof( CMD_ARGV( 1 )) : 320;
+	route.until = gpGlobals->time + ( CMD_ARGC() > 2 ? atof( CMD_ARGV( 2 )) : 1e6f );
+	char line[200];
+	snprintf( line, sizeof( line ), "TEST route: %d points, %.0f units, %d jumps, %.0f seconds\n", n, length, jumps, length / route.speed );
+	g_engfuncs.pfnServerPrint( line );
+}
+
+void Route_Frame( void )
+{
+	CBaseEntity *p = UTIL_PlayerByIndex( 1 );
+	if( route.way.empty() || !p || gpGlobals->frametime <= 0 ) return;
+	float left = route.speed * gpGlobals->frametime;
+	Vector o = p->pev->origin, way( 0, 0, 0 );
+	while( route.next < route.way.size() )
+	{
+		const Vector goal = route.way[route.next];
+		way = goal - o;
+		if( route.jump[route.next] ) o = goal, route.next++;
+		else if( way.Length() <= left ) left -= way.Length(), o = goal, route.next++;
+		else { o = o + way.Normalize() * left; break; }
+	}
+	if( route.next >= route.way.size() || gpGlobals->time > route.until )
+	{
+		g_engfuncs.pfnServerPrint( "TEST route: done\n" );
+		route.way.clear();
+		p->pev->movetype = MOVETYPE_WALK;
+		return;
+	}
+	p->pev->movetype = MOVETYPE_NOCLIP;
+	p->pev->velocity = g_vecZero;
+	UTIL_SetOrigin( p->pev, o );
+	if( way.Length2D() > 1 )
+	{
+		// turns like somebody who walks there
+		const float turn = UTIL_AngleDiff( UTIL_VecToAngles( way ).y, p->pev->v_angle.y ), most = 270 * gpGlobals->frametime;
+		p->pev->angles = p->pev->v_angle = Vector( 0, p->pev->v_angle.y + ( turn > most ? most : turn < -most ? -most : turn ), 0 );
+		p->pev->fixangle = TRUE;
+	}
+}
+
 void Test_State_f( void )
 {
 	if( !g_enable_cheats || g_enable_cheats->value == 0 ) return;
@@ -433,12 +558,14 @@ void Regress_RegisterCommands( void )
 	g_engfuncs.pfnAddServerCommand( "test_state", Test_State_f );
 	g_engfuncs.pfnAddServerCommand( "test_place", Test_Place_f );
 	g_engfuncs.pfnAddServerCommand( "test_look", Test_Look_f );
+	g_engfuncs.pfnAddServerCommand( "test_route", Test_Route_f );
 }
 
 void Regress_MapStarted( void )
 {
 	run.frames = 0;
 	run.requested = false;
+	route = Route();
 	scenes.requested = scenes.begun = false;
 	scenes.player = nullptr;
 	scenes.places.clear();
@@ -453,6 +580,7 @@ void Regress_Event( const char *kind, const char *name, const char *more )
 void Regress_Frame( void )
 {
 	Scenes_Frame();
+	Route_Frame();
 	if( !run.active || run.requested ) return;
 	const std::string &map = run.maps[run.current];
 	if( stricmp( STRING( gpGlobals->mapname ), map.c_str() )) return;

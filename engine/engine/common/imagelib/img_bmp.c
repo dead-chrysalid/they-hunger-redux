@@ -16,6 +16,7 @@ GNU General Public License for more details.
 #include "imagelib.h"
 #include "xash3d_mathlib.h"
 #include "img_bmp.h"
+#include "../../server/sv_savewrite.h"
 
 /*
 =============
@@ -333,6 +334,7 @@ qboolean Image_SaveBMP( const char *name, rgbdata_t *pix )
 	int		pixel_size;
 	int		i, x, y;
 	bmp_t	hdr;
+	savefile_t	*save = NULL;
 
 	if( FS_FileExists( name, false ) && !Image_CheckFlag( IL_ALLOW_OVERWRITE ) )
 		return false; // already existed
@@ -358,8 +360,10 @@ qboolean Image_SaveBMP( const char *name, rgbdata_t *pix )
 		return false;
 	}
 
-	pfile = FS_Open( name, "wb", false );
-	if( !pfile ) return false;
+	// the picture of a saved game: in its turn after the files of the saved game, the disk can be slow
+	if( !Q_strnicmp( name, DEFAULT_SAVE_DIRECTORY, sizeof( DEFAULT_SAVE_DIRECTORY ) - 1 )) save = SaveFile_Open( name );
+	else pfile = FS_Open( name, "wb", false );
+	if( !pfile && !save ) return false;
 
 	// NOTE: align transparency column will sucessfully removed
 	// after create sprite or lump image, it's just standard requiriments
@@ -385,7 +389,8 @@ qboolean Image_SaveBMP( const char *name, rgbdata_t *pix )
 	hdr.colors = ( pixel_size == 1 ) ? 256 : 0;
 	hdr.importantColors = 0;
 
-	FS_Write( pfile, &hdr, sizeof( bmp_t ));
+	if( save ) SaveFile_Write( save, &hdr, sizeof( bmp_t ));
+	else FS_Write( pfile, &hdr, sizeof( bmp_t ));
 
 	pbBmpBits = Mem_Malloc( host.imagepool, cbBmpBits );
 
@@ -408,7 +413,8 @@ qboolean Image_SaveBMP( const char *name, rgbdata_t *pix )
 		}
 
 		// write palette
-		FS_Write( pfile, rgrgbPalette, cbPalBytes );
+		if( save ) SaveFile_Write( save, rgrgbPalette, cbPalBytes );
+		else FS_Write( pfile, rgrgbPalette, cbPalBytes );
 	}
 
 	pb = pix->buffer;
@@ -441,8 +447,16 @@ qboolean Image_SaveBMP( const char *name, rgbdata_t *pix )
 	}
 
 	// write bitmap bits (remainder of file)
-	FS_Write( pfile, pbBmpBits, cbBmpBits );
-	FS_Close( pfile );
+	if( save )
+	{
+		SaveFile_Write( save, pbBmpBits, cbBmpBits );
+		SaveFile_Close( save );
+	}
+	else
+	{
+		FS_Write( pfile, pbBmpBits, cbBmpBits );
+		FS_Close( pfile );
+	}
 
 	Mem_Free( pbBmpBits );
 

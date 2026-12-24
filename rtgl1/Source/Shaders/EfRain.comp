@@ -36,16 +36,14 @@ uint rainPcg( uint v )
     return ( word >> 22u ) ^ word;
 }
 
-vec4 rainCellRand( const ivec3 c, const uint salt )
+uint rainCellHash( const ivec3 c, const uint salt )
 {
-    uint h = rainPcg( uint( c.x ) * 73856093u ^ uint( c.y ) * 19349663u ^ uint( c.z ) * 83492791u ^ salt );
-    vec4 r;
-    r.x = float( h & 0xFFFFu ) / 65535.0;
-    r.y = float( h >> 16 ) / 65535.0;
-    h   = rainPcg( h );
-    r.z = float( h & 0xFFFFu ) / 65535.0;
-    r.w = float( h >> 16 ) / 65535.0;
-    return r;
+    return rainPcg( uint( c.x ) * 73856093u ^ uint( c.y ) * 19349663u ^ uint( c.z ) * 83492791u ^ salt );
+}
+
+vec2 rainRand2( const uint h )
+{
+    return vec2( float( h & 0xFFFFu ), float( h >> 16 ) ) / 65535.0;
 }
 
 float rainNoise2( vec2 x )
@@ -144,23 +142,27 @@ vec2 rainLayer( const RainLayer L,
     float transmit = 1.0;
     float glintAcc = 0.0;
 
+    // Nearly every ray misses the drop of a cell. Drops are vertical, so seen from above a ray is a line and a drop a
+    // point: further from it than the widest drop, and the cell is done. This does not change the picture
+    const float dirXY  = length( dir.xy );
+    const vec2  across = dirXY > 1e-4 ? vec2( -dir.y, dir.x ) / dirXY : vec2( 0.0 );
+    const float along  = dot( across, o.xy );
+    const vec2  roomXY = max( cs.xy - 2.0 * L.radius, vec2( 0.0 ) );
+
     for( int i = 0; i < L.maxSteps; i++ )
     {
         const float tCell = min( min( tMax.x, tMax.y ), tMax.z );
 
         const ivec3 hashCell = ivec3( cell.x, cell.y, cell.z + zCellOffset );
-        const vec4  r        = rainCellRand( hashCell, L.salt );
+        const uint  h        = rainCellHash( hashCell, L.salt );
+        const vec2  r1       = rainRand2( h );
+        const vec2  headXY   = vec2( cell.xy ) * cs.xy + L.radius + roomXY * r1;
+        const float widest   = max( 1.25 * L.radius, 0.7 * pixAngle * ( tCell + 16.0 ) ) * 1.01;
 
-        float here = density;
-        if( kind == 0 )
+        if( abs( dot( across, headXY ) - along ) < widest )
         {
-            // subtle organic rain patches in a downpour (no wind-sweeping drift)
-            const vec2 wc = ( vec2( cell.xy ) + 0.5 ) * cs.xy;
-            here *= 0.55 + 0.65 * smoothstep( 0.25, 0.8, rainNoise2( wc / 420.0 ) );
-        }
+            const vec4 r = vec4( r1, rainRand2( rainPcg( h ) ) );
 
-        if( r.w < here )
-        {
             // Per-drop streak length variation, clamped so the streak stays inside its cell
             const float maxTailZ = max( cs.z * 0.72 - 2.0 * L.radius, 0.5 );
             const float tailZ    = min( baseTailZ * mix( 0.7, 1.35, r.y ), maxTailZ );
@@ -178,7 +180,14 @@ vec2 rainLayer( const RainLayer L,
                 const float dropR = L.radius * mix( 0.8, 1.25, r.z );
                 const float w     = max( dropR, foot * 0.7 );
                 const float cover = smoothstep( w, w * 0.25, seg.x ) * ( dropR / w );
-                if( cover > 0.002 )
+                float here = density;
+                if( kind == 0 && cover > 0.002 )
+                {
+                    // subtle organic rain patches in a downpour (no wind-sweeping drift)
+                    const vec2 wc = ( vec2( cell.xy ) + 0.5 ) * cs.xy;
+                    here *= 0.55 + 0.65 * smoothstep( 0.25, 0.8, rainNoise2( wc / 420.0 ) );
+                }
+                if( cover > 0.002 && r.w < here )
                 {
                     const vec3 world = vec3( head.xy, head.z + tailZ * seg.z - zFracShift );
                     const vec3 land  = weather_landing( world.xy );

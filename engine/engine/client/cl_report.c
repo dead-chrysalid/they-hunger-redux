@@ -8,6 +8,7 @@ the Free Software Foundation, either version 3 of the License, or
 */
 #include "common.h"
 #include "client.h"
+#include "../server/sv_savewrite.h"
 #include "server.h"
 #include <time.h>
 
@@ -127,6 +128,7 @@ void CL_ReportCancel( void )
 		return;
 	FS_Delete( va( "%s/picture.png", report.folder ));
 	FS_Delete( va( "%s/report.txt", report.folder ));
+	SaveFile_Finish();
 	FS_Delete( DEFAULT_SAVE_DIRECTORY REPORT_SAVE ".sav" );
 	Con_Printf( "No report\n" );
 	CL_ReportDone();
@@ -172,6 +174,7 @@ void CL_ReportEnd( const char *words )
 		FS_Close( f );
 	}
 	Cbuf_AddText( va( "rt_snapshot_facts \"%s/%s/settings.txt\"\n", GI->gamefolder, report.folder ));
+	SaveFile_Finish();
 	if( FS_FileExists( DEFAULT_SAVE_DIRECTORY REPORT_SAVE ".sav", true ))
 		FS_Rename( DEFAULT_SAVE_DIRECTORY REPORT_SAVE ".sav", va( "%s/game.sav", report.folder ));
 	Con_Printf( "Report saved: %s\n", report.folder );

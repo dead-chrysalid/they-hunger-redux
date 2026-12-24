@@ -14,6 +14,8 @@ GNU General Public License for more details.
 */
 
 #include "common.h"
+#include "frame_log.h"
+#include "mesh_vis.h"
 #include "server.h"
 #include "world_size.h"
 #include "net_encode.h"
@@ -654,6 +656,9 @@ Host_ServerFrame
 */
 void Host_ServerFrame( void )
 {
+	int	part;
+	qboolean	ran;
+
 	// if server is not active, do nothing
 	if( !svs.initialized ) return;
 
@@ -680,13 +685,19 @@ void Host_ServerFrame( void )
 	SV_CheckTimeouts ();
 
 	// let everything in the world think and move
-	if( !SV_RunGameFrame ()) return;
+	part = FrameLog_Enter( PART_SERVER );
+	ran = SV_RunGameFrame ();
+	FrameLog_Leave( part );
+	if( !ran ) return;
 
 	// send messages back to the clients that had packets read this frame
+	part = FrameLog_Enter( PART_SEND );
 	SV_SendClientMessages ();
+	FrameLog_Leave( part );
 
 	// clear edict flags for next frame
 	SV_PrepWorldFrame ();
+	SV_VisCheckFrame ();
 
 	// update dedicated server status line in console
 	Platform_UpdateStatusLine ();

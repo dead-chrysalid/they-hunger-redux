@@ -13,6 +13,7 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 GNU General Public License for more details.
 */
 #include "common.h"
+#include "frame_log.h"
 #include "mod_local.h"
 #include "mesh_vis.h"
 #include "mesh_map.h"
@@ -149,6 +150,7 @@ void Mod_Init( void )
 	Cmd_AddCommand( "modellist", Mod_Modellist_f, "display loaded models list" );
 
 	MeshVis_Init();
+	FrameLog_Init();
 	MapEdit_Init();
 	Cmd_AddCommand( "skel_info", Mod_SkelInfo_f, "check a .glb model and describe it" );
 	Cmd_AddCommand( "skel_new", Mod_SkelNew_f, "write a settings file for a .glb model" );
@@ -409,6 +411,7 @@ model_t *Mod_LoadModel( model_t *mod, qboolean crash )
 	}
 	Mem_Free( buf );
 
+	FrameLog_Note( Sys_DoubleTime() - started, "model", tempname );
 	Con_Reportf( "Model timing: %s read %.3f sec, prepare %.3f sec, %u bytes\n",
 		tempname, readFinished - started, Sys_DoubleTime() - readFinished, (unsigned)length );
 	return mod;

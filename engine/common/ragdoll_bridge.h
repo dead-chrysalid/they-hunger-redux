@@ -8,5 +8,7 @@ typedef struct {
 typedef int (*rd_trace_export)(const float *, const float *, float, rd_hit *);
 typedef int (*rd_bone_export)(int, int, float *, float *);
 typedef void (*rd_save_export)(const char *);
+typedef void (*rd_save_write)(void *to, const void *data, int size);
+typedef void (*rd_saveto_export)(const char *, rd_save_write, void *to);
 typedef void (*rd_load_export)(const char *, const int *, int);
 #endif

@@ -14,6 +14,7 @@ GNU General Public License for more details.
 */
 
 #include "common.h"
+#include "frame_log.h"
 #include "client.h"
 #include "server.h"
 #include "base_cmd.h"
@@ -236,7 +237,16 @@ void Cbuf_ExecuteCommandsFromBuffer( cmdbuf_t *buf, qboolean isPrivileged, int c
 		}
 
 		// execute the command line
-		Cmd_ExecuteStringWithPrivilegeCheck( line, isPrivileged );
+		if( framelog_on )
+		{
+			const double	started = Sys_DoubleTime();
+			char		name[32];
+
+			Q_strncpy( name, line, sizeof( name ));
+			Cmd_ExecuteStringWithPrivilegeCheck( line, isPrivileged );
+			FrameLog_Note( Sys_DoubleTime() - started, "command", name );
+		}
+		else Cmd_ExecuteStringWithPrivilegeCheck( line, isPrivileged );
 
 		if( cmd_wait )
 		{

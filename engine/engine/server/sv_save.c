@@ -20,6 +20,8 @@ GNU General Public License for more details.
 #include "render_api.h"	// decallist_t
 #include "sound.h"		// S_GetDynamicSounds
 #include "ref_common.h" // decals
+#include "frame_log.h"
+#include "sv_savewrite.h"
 
 /*
 ==============================================================================
@@ -350,29 +352,6 @@ static void SaveBuildComment( char *text, int maxlength )
 
 	Q_snprintf( text, maxlength, "%-64.64s %02d:%02d", pName, (int)(sv.time / 60.0 ), (int)fmod( sv.time, 60.0 ));
 }
-
-/*
-=============
-DirectoryCount
-
-counting all the files with HL1-HL3 extension
-in save folder
-=============
-*/
-static int DirectoryCount( const char *pPath )
-{
-	int	count;
-	search_t	*t;
-
-	t = FS_Search( pPath, true, true );	// lookup only in gamedir
-	if( !t ) return 0; // empty
-
-	count = t->numfilenames;
-	Mem_Free( t );
-
-	return count;
-}
-
 /*
 =============
 InitEntityTable
@@ -494,6 +473,8 @@ static void ClearSaveDir( void )
 	search_t	*t;
 	int	i;
 
+	SaveFile_Finish();
+
 	// just delete all HL? files
 	t = FS_Search( DEFAULT_SAVE_DIRECTORY "*.HL?", true, true );
 	if( !t ) return; // already empty
@@ -592,8 +573,8 @@ static void AgeSaveList( const char *pName, int count )
 	Q_snprintf( newShot, sizeof( newShot ), DEFAULT_SAVE_DIRECTORY "%s%02d.bmp", pName, count );
 
 	// only delete from game directory, basedir is read-only
-	FS_Delete( newName );
-	FS_Delete( newShot );
+	SaveFile_Delete( newName );
+	SaveFile_Delete( newShot );
 
 #if !XASH_DEDICATED
 	// unloading the shot footprint
@@ -624,44 +605,11 @@ static void AgeSaveList( const char *pName, int count )
 #endif // XASH_DEDICATED
 
 		// scroll the name list down (e.g. rename quick04.sav to quick05.sav)
-		FS_Rename( oldName, newName );
-		FS_Rename( oldShot, newShot );
+		SaveFile_Rename( oldName, newName );
+		SaveFile_Rename( oldShot, newShot );
 		count--;
 	}
 }
-
-/*
-=============
-DirectoryCopy
-
-put the HL1-HL3 files into .sav file
-=============
-*/
-static void DirectoryCopy( const char *pPath, file_t *pFile )
-{
-	char	szName[MAX_OSPATH];
-	int	i, fileSize;
-	file_t	*pCopy;
-	search_t	*t;
-
-	t = FS_Search( pPath, true, true );
-	if( !t ) return; // nothing to copy ?
-
-	for( i = 0; i < t->numfilenames; i++ )
-	{
-		pCopy = FS_Open( t->filenames[i], "rb", true );
-		fileSize = FS_FileLength( pCopy );
-
-		memset( szName, 0, sizeof( szName )); // clearing the string to prevent garbage in output file
-		Q_strncpy( szName, COM_FileWithoutPath( t->filenames[i] ), MAX_OSPATH );
-		FS_Write( pFile, szName, MAX_OSPATH );
-		FS_Write( pFile, &fileSize, sizeof( int ));
-		FS_FileCopy( pFile, pCopy, fileSize );
-		FS_Close( pCopy );
-	}
-	Mem_Free( t );
-}
-
 /*
 =============
 DirectoryExtract
@@ -675,6 +623,8 @@ static void DirectoryExtract( file_t *pFile, int fileCount )
 	char	fileName[MAX_OSPATH];
 	int	i, fileSize;
 	file_t	*pCopy;
+
+	SaveFile_Finish();
 
 	for( i = 0; i < fileCount; i++ )
 	{
@@ -701,7 +651,9 @@ static SAVERESTOREDATA *SaveInit( int size, int tokenCount )
 {
 	SAVERESTOREDATA	*pSaveData;
 
-	pSaveData = Mem_Calloc( host.mempool, sizeof( SAVERESTOREDATA ) + size );
+	// only the head has to be empty (see SaveClear): writing zeros to 64 MB, twice for each save, was a hitch of its own
+	pSaveData = Mem_Malloc( host.mempool, sizeof( SAVERESTOREDATA ) + size );
+	memset( pSaveData, 0, sizeof( SAVERESTOREDATA ));
 	pSaveData->pTokens = (char **)Mem_Calloc( host.mempool, tokenCount * sizeof( char* ));
 	pSaveData->tokenCount = tokenCount;
 
@@ -870,6 +822,8 @@ static int GetClientDataSize( const char *level )
 	char	name[MAX_QPATH];
 	file_t	*pFile;
 
+	SaveFile_Finish();
+
 	Q_snprintf( name, sizeof( name ), DEFAULT_SAVE_DIRECTORY "%s.HL2", level );
 
 	if(( pFile = FS_Open( name, "rb", true )) == NULL )
@@ -915,6 +869,8 @@ static SAVERESTOREDATA *LoadSaveData( const char *level, qboolean allowMissing )
 	SAVERESTOREDATA	*pSaveData;
 	int		totalSize;
 	file_t		*pFile;
+
+	SaveFile_Finish();
 
 	Q_snprintf( name, sizeof( name ), DEFAULT_SAVE_DIRECTORY "%s.HL1", level );
 	if(( pFile = FS_Open( name, "rb", true )) == NULL )
@@ -1027,11 +983,11 @@ static void EntityPatchWrite( SAVERESTOREDATA *pSaveData, const char *level )
 {
 	char	name[MAX_QPATH];
 	int	i, size = 0;
-	file_t	*pFile;
+	savefile_t	*pFile;
 
 	Q_snprintf( name, sizeof( name ), DEFAULT_SAVE_DIRECTORY "%s.HL3", level );
 
-	if(( pFile = FS_Open( name, "wb", true )) == NULL )
+	if(( pFile = SaveFile_Open( name )) == NULL )
 		return;
 
 	for( i = 0; i < pSaveData->tableCount; i++ )
@@ -1041,15 +997,15 @@ static void EntityPatchWrite( SAVERESTOREDATA *pSaveData, const char *level )
 	}
 
 	// patch count
-	FS_Write( pFile, &size, sizeof( int ));
+	SaveFile_Write( pFile, &size, sizeof( int ));
 
 	for( i = 0; i < pSaveData->tableCount; i++ )
 	{
 		if( FBitSet( pSaveData->pTable[i].flags, FENTTABLE_REMOVED ))
-			FS_Write( pFile, &i, sizeof( int ));
+			SaveFile_Write( pFile, &i, sizeof( int ));
 	}
 
-	FS_Close( pFile );
+	SaveFile_Close( pFile );
 }
 
 /*
@@ -1065,6 +1021,8 @@ static void EntityPatchRead( SAVERESTOREDATA *pSaveData, const char *level )
 	char	name[MAX_QPATH];
 	int	i, size, entityId;
 	file_t	*pFile;
+
+	SaveFile_Finish();
 
 	Q_snprintf( name, sizeof( name ), DEFAULT_SAVE_DIRECTORY "%s.HL3", level );
 
@@ -1200,7 +1158,7 @@ static void SaveClientState( SAVERESTOREDATA *pSaveData, const char *level, int 
 	char		*pTokenData;
 	decallist_t	*decalList;
 	SAVE_CLIENT	header;
-	file_t		*pFile;
+	savefile_t	*pFile;
 
 	// clearing the saving buffer to reuse
 	SaveClear( pSaveData );
@@ -1269,22 +1227,22 @@ static void SaveClientState( SAVERESTOREDATA *pSaveData, const char *level, int 
 	Q_snprintf( name, sizeof( name ), DEFAULT_SAVE_DIRECTORY "%s.HL2", level );
 
 	// output to disk
-	if(( pFile = FS_Open( name, "wb", true )) == NULL )
+	if(( pFile = SaveFile_Open( name )) == NULL )
 		return; // something bad is happens
 
 	version = CLIENT_SAVEGAME_VERSION;
 	id = SAVEGAME_HEADER;
 
-	FS_Write( pFile, &id, sizeof( id ));
-	FS_Write( pFile, &version, sizeof( version ));
-	FS_Write( pFile, &pSaveData->size, sizeof( int )); // does not include token table
+	SaveFile_Write( pFile, &id, sizeof( id ));
+	SaveFile_Write( pFile, &version, sizeof( version ));
+	SaveFile_Write( pFile, &pSaveData->size, sizeof( int )); // does not include token table
 
 	// write out the tokens first so we can load them before we load the entities
-	FS_Write( pFile, &pSaveData->tokenCount, sizeof( int ));
-	FS_Write( pFile, &pSaveData->tokenSize, sizeof( int ));
-	FS_Write( pFile, pTokenData, pSaveData->tokenSize );
-	FS_Write( pFile, pSaveData->pBaseData, pSaveData->size ); // header and globals
-	FS_Close( pFile );
+	SaveFile_Write( pFile, &pSaveData->tokenCount, sizeof( int ));
+	SaveFile_Write( pFile, &pSaveData->tokenSize, sizeof( int ));
+	SaveFile_Write( pFile, pTokenData, pSaveData->tokenSize );
+	SaveFile_Write( pFile, pSaveData->pBaseData, pSaveData->size ); // header and globals
+	SaveFile_Close( pFile );
 }
 
 /*
@@ -1298,6 +1256,8 @@ static void LoadClientState( SAVERESTOREDATA *pSaveData, const char *level, qboo
 {
 	int		tokenCount, tokenSize;
 	int		i, size, id, version;
+
+	SaveFile_Finish();
 	sv_client_t	*cl = svs.clients;
 	char		name[MAX_QPATH];
 	soundlist_t	soundEntry;
@@ -1483,7 +1443,8 @@ static SAVERESTOREDATA *SaveGameState( int changelevel )
 	ENTITYTABLE	*pTable;
 	SAVE_HEADER	header;
 	SAVE_LIGHTSTYLE	light;
-	file_t		*pFile;
+	savefile_t	*pFile;
+	double		began = Sys_DoubleTime(), step;
 
 	if( !svgame.dllFuncs.pfnParmsChangeLevel )
 		return NULL;
@@ -1569,6 +1530,8 @@ static SAVERESTOREDATA *SaveGameState( int changelevel )
 	// 3. lightstyles
 	// 4. all the entity data
 	dataSize = pSaveData->size;
+	FrameLog_Note(( step = Sys_DoubleTime( )) - began, "save", "objects" );
+	began = step;
 
 	// Write entity table
 	pTableData = pSaveData->pCurrentData;
@@ -1582,7 +1545,7 @@ static SAVERESTOREDATA *SaveGameState( int changelevel )
 	pTokenData = StoreHashTable( pSaveData );
 
 	// output to disk
-	if(( pFile = FS_Open( name, "wb", true )) == NULL )
+	if(( pFile = SaveFile_Open( name )) == NULL )
 	{
 		// something bad is happens
 		SaveFinish( pSaveData );
@@ -1595,26 +1558,40 @@ static SAVERESTOREDATA *SaveGameState( int changelevel )
 	id = SAVEFILE_HEADER;
 
 	// write the header
-	FS_Write( pFile, &id, sizeof( id ));
-	FS_Write( pFile, &version, sizeof( version ));
+	SaveFile_Write( pFile, &id, sizeof( id ));
+	SaveFile_Write( pFile, &version, sizeof( version ));
 
 	// Write out the tokens and table FIRST so they are loaded in the right order, then write out the rest of the data in the file.
-	FS_Write( pFile, &pSaveData->size, sizeof( int ));	// total size of all data to initialize read buffer
-	FS_Write( pFile, &pSaveData->tableCount, sizeof( int ));	// entities count to right initialize entity table
-	FS_Write( pFile, &pSaveData->tokenCount, sizeof( int ));	// num hash tokens to prepare token table
-	FS_Write( pFile, &pSaveData->tokenSize, sizeof( int ));	// total size of hash tokens
-	FS_Write( pFile, pTokenData, pSaveData->tokenSize );	// write tokens into the file
-	FS_Write( pFile, pTableData, tableSize );		// dump ETABLE structures
-	FS_Write( pFile, pSaveData->pBaseData, dataSize );	// and finally store all the other data
-	FS_Close( pFile );
+	SaveFile_Write( pFile, &pSaveData->size, sizeof( int ));	// total size of all data to initialize read buffer
+	SaveFile_Write( pFile, &pSaveData->tableCount, sizeof( int ));	// entities count to right initialize entity table
+	SaveFile_Write( pFile, &pSaveData->tokenCount, sizeof( int ));	// num hash tokens to prepare token table
+	SaveFile_Write( pFile, &pSaveData->tokenSize, sizeof( int ));	// total size of hash tokens
+	SaveFile_Write( pFile, pTokenData, pSaveData->tokenSize );	// write tokens into the file
+	SaveFile_Write( pFile, pTableData, tableSize );		// dump ETABLE structures
+	SaveFile_Write( pFile, pSaveData->pBaseData, dataSize );	// and finally store all the other data
+	SaveFile_Close( pFile );
 
 	EntityPatchWrite( pSaveData, sv.name );
+	FrameLog_Note(( step = Sys_DoubleTime( )) - began, "save", "table" );
+	began = step;
 
 	SaveClientState( pSaveData, sv.name, changelevel );
+	FrameLog_Note(( step = Sys_DoubleTime( )) - began, "save", "client" );
+	began = step;
 #if !XASH_DEDICATED
     // *.HL? is packed into the normal save archive (including quicksave aging).
-    if (!Host_IsDedicated() && svs.maxclients == 1 && ref.ragdollSave) ref.ragdollSave(sv.name);
+    if (!Host_IsDedicated() && svs.maxclients == 1 && ref.ragdollSaveTo)
+    {
+        savefile_t *corpses = SaveFile_Open(va(DEFAULT_SAVE_DIRECTORY "%s.HL4", sv.name));
+
+        if (corpses)
+        {
+            ref.ragdollSaveTo(sv.name, (rd_save_write)SaveFile_Write, corpses);
+            SaveFile_Close(corpses);
+        }
+    }
 #endif
+	FrameLog_Note( Sys_DoubleTime() - began, "save", "ragdolls" );
 	return pSaveData;
 }
 
@@ -1714,18 +1691,21 @@ static int SaveGameSlot( const char *pSaveName, const char *pSaveComment )
 	char		*pTokenData;
 	SAVERESTOREDATA	*pSaveData;
 	GAME_HEADER	gameHeader;
-	file_t		*pFile;
+	savefile_t	*pFile;
+
+	double		began;
 
 	pSaveData = SaveGameState( false );
 	if( !pSaveData ) return 0;
 
+	began = Sys_DoubleTime();
 	SaveFinish( pSaveData );
 	pSaveData = SaveInit( SAVE_HEAPSIZE, SAVE_HASHSTRINGS ); // re-init the buffer
 
 	Q_strncpy( hlPath, DEFAULT_SAVE_DIRECTORY "*.HL?", sizeof( hlPath ) );
 	Q_strncpy( gameHeader.mapName, sv.name, sizeof( gameHeader.mapName )); // get the name of level where a player
 	Q_strncpy( gameHeader.comment, pSaveComment, sizeof( gameHeader.comment ));
-	gameHeader.mapCount = DirectoryCount( hlPath ); // counting all the adjacency maps
+	gameHeader.mapCount = SaveFile_CountLevels( hlPath ); // counting all the adjacency maps
 
 	// Store the game header
 	svgame.dllFuncs.pfnSaveWriteFields( pSaveData, "GameHeader", &gameHeader, gGameHeader, ARRAYSIZE( gGameHeader ));
@@ -1744,7 +1724,7 @@ static int SaveGameSlot( const char *pSaveName, const char *pSaveComment )
 		AgeSaveList( pSaveName, SAVE_AGED_COUNT );
 
 	// output to disk
-	if(( pFile = FS_Open( name, "wb", true )) == NULL )
+	if(( pFile = SaveFile_Open( name )) == NULL )
 	{
 		// something bad is happens
 		SaveFinish( pSaveData );
@@ -1758,19 +1738,20 @@ static int SaveGameSlot( const char *pSaveName, const char *pSaveComment )
 	version = SAVEGAME_VERSION;
 	id = SAVEGAME_HEADER;
 
-	FS_Write( pFile, &id, sizeof( id ));
-	FS_Write( pFile, &version, sizeof( version ));
-	FS_Write( pFile, &pSaveData->size, sizeof( int )); // does not include token table
+	SaveFile_Write( pFile, &id, sizeof( id ));
+	SaveFile_Write( pFile, &version, sizeof( version ));
+	SaveFile_Write( pFile, &pSaveData->size, sizeof( int )); // does not include token table
 
 	// write out the tokens first so we can load them before we load the entities
-	FS_Write( pFile, &pSaveData->tokenCount, sizeof( int ));
-	FS_Write( pFile, &pSaveData->tokenSize, sizeof( int ));
-	FS_Write( pFile, pTokenData, pSaveData->tokenSize );
-	FS_Write( pFile, pSaveData->pBaseData, pSaveData->size ); // header and globals
+	SaveFile_Write( pFile, &pSaveData->tokenCount, sizeof( int ));
+	SaveFile_Write( pFile, &pSaveData->tokenSize, sizeof( int ));
+	SaveFile_Write( pFile, pTokenData, pSaveData->tokenSize );
+	SaveFile_Write( pFile, pSaveData->pBaseData, pSaveData->size ); // header and globals
 
-	DirectoryCopy( hlPath, pFile );
+	SaveFile_AddLevels( pFile );
 	SaveFinish( pSaveData );
-	FS_Close( pFile );
+	SaveFile_Close( pFile );
+	FrameLog_Note( Sys_DoubleTime() - began, "save", "one file" );
 
 	return 1;
 }
@@ -2062,6 +2043,8 @@ void SV_ChangeLevel( qboolean loadfromsavedgame, const char *mapname, const char
 	char		*startspot = NULL;
 	SAVERESTOREDATA	*pSaveData = NULL;
 
+	SaveFile_Finish();
+
 	if( sv.state != ss_active )
 	{
 		Con_Printf( S_ERROR "server not running\n");
@@ -2126,6 +2109,8 @@ qboolean SV_LoadGame( const char *pPath )
 	GAME_HEADER	gameHeader;
 	file_t		*pFile;
 	uint		flags;
+
+	SaveFile_Finish();
 
 	if( Host_IsDedicated() )
 		return false;
@@ -2203,6 +2188,8 @@ void SV_SaveGame( const char *pName )
 	int    result;
 	string savename;
 
+	SaveFile_Finish();
+
 	if( !COM_CheckString( pName ))
 		return;
 
@@ -2258,6 +2245,8 @@ const char *SV_GetLatestSave( void )
 	int		i, found = 0;
 	search_t		*t;
 
+	SaveFile_Finish();
+
 	if(( t = FS_Search( DEFAULT_SAVE_DIRECTORY "*.sav" , true, true )) == NULL )
 		return NULL;
 
@@ -2298,6 +2287,8 @@ int GAME_EXPORT SV_GetSaveComment( const char *savename, char *comment )
 	char	*pData, *pSaveData, *pFieldName, **pTokenList;
 	string	mapName, description;
 	file_t	*f;
+
+	SaveFile_Finish();
 
 	if(( f = FS_Open( savename, "rb", true )) == NULL )
 	{

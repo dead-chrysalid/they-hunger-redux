@@ -249,6 +249,9 @@ def run(m, box, lines, size=(960, 540), timeout=110, original=None, enemies=Fals
         shutil.copy2(vis, folder / 'world.vis')
         trees.parent.mkdir(exist_ok=True)
         shutil.copy2(m.out / f'baked/{m.name}.lightmap', trees.parent)
+    own = os.environ.get('MEGA_VIS')            # a folder with visibility of a newer kind than the one in work/maps
+    if own and box != 'bake' and (Path(own) / f'{m.name}.vis').exists():
+        shutil.copy2(Path(own) / f'{m.name}.vis', folder / 'world.vis')
     if original:
         f = b / f'HungerRedux/maps/{original}.bsp'
         f.write_bytes((RUNTIME / f'HungerRedux/maps/{original}.bsp').read_bytes().replace(b'trigger_camera', b'info_nothing_x'))
@@ -580,6 +583,9 @@ def game_folder(maps, name, start, worlds=None):
         if vis.exists() and vis.stat().st_mtime > (m.out / 'world.glb').stat().st_mtime:
             shutil.copy2(vis, folder / 'world.vis')
             shutil.copy2(light, looks)
+            other = Path(os.environ.get('MEGA_VIS') or '-') / f'{m.name}.vis'
+            if other.exists():
+                shutil.copy2(other, folder / 'world.vis')
         else:
             print(f'{m.name}: no baked light for this version. Run bake first, or the first start does it in the background')
         if (m.out / 'zones.json').exists():

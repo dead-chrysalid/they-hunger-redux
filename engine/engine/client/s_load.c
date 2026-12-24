@@ -14,6 +14,7 @@ GNU General Public License for more details.
 */
 
 #include "common.h"
+#include "frame_log.h"
 #include "sound.h"
 
 // during registration it is possible to have more sounds
@@ -127,6 +128,7 @@ S_LoadSound
 wavdata_t *S_LoadSound( sfx_t *sfx )
 {
 	wavdata_t	*sc = NULL;
+	double	started;
 
 	if( !sfx ) return NULL;
 
@@ -144,9 +146,11 @@ wavdata_t *S_LoadSound( sfx_t *sfx )
 		if( s_warn_late_precache.value > 0 && CL_Active() )
 			Con_Printf( S_WARN "S_LoadSound: late precache of %s\n", sfx->name );
 
+		started = Sys_DoubleTime();
 		if( sfx->name[0] == '*' )
 			sc = FS_LoadSound( sfx->name + 1, NULL, 0 );
 		else sc = FS_LoadSound( sfx->name, NULL, 0 );
+		FrameLog_Note( Sys_DoubleTime() - started, "sound", sfx->name );
 	}
 
 	if( !sc ) sc = S_CreateDefaultSound();

@@ -112,6 +112,28 @@ int main( int argc, char **argv )
 	print( "module", modules, 20 );
 	print( "with everything it calls", all, 90 );
 	print( "itself", self, 60 );
+	// PROFILE_UNDER=name,name: what else is on the stack while that function works
+	const char *under = getenv( "PROFILE_UNDER" );
+	for( std::string rest = under ? under : ""; !rest.empty(); )
+	{
+		const size_t comma = rest.find( ',' );
+		const std::string want = rest.substr( 0, comma );
+		rest = comma == std::string::npos ? "" : rest.substr( comma + 1 );
+		std::map<std::string, int> with;
+		for( auto &s : stacks )
+		{
+			std::set<std::string> seen;
+			bool there = false;
+			for( size_t i = 0; i < s.size(); i++ )
+			{
+				const std::string n = Name( s[i] - ( i ? 1 : 0 ));
+				seen.insert( n );
+				there |= n.find( want ) != std::string::npos;
+			}
+			if( there ) for( auto &n : seen ) with[n]++;
+		}
+		print( want.c_str(), with, 70 );
+	}
 	fclose( o );
 	return 0;
 }

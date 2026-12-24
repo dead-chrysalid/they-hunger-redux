@@ -10,6 +10,7 @@ contact and its normal are exact, and a move stops DIST_EPSILON before the surfa
 #include "mod_local.h"
 #include "pm_local.h"
 #include "mesh_trace.h"
+#include <emmintrin.h>
 #include "mesh_map.h"
 
 #define MESH_LEAF_TRIS	4
@@ -50,7 +51,7 @@ typedef struct
 	vec3_t	start;
 	vec3_t	move;
 	vec3_t	size;		// half of the box
-	vec3_t	inverse;
+	__m128	low, high, wide;	// for Mesh_SweepHitsBox: what to add to a box, and 1 / move
 	qboolean	point;
 	qboolean	onlyfront;	// a line that comes from inside of something: out of it, and what comes then
 	qboolean	startsolid;
@@ -351,31 +352,23 @@ void Mesh_PartBounds( const mesh_t *mesh, int part, vec3_t mins, vec3_t maxs )
 	moving a box or a point
 ------------------------------------------------------------------------------
 */
+// All three axes at once: this is what most of the time of a trace goes into, and of working out what can be seen
 static qboolean Mesh_SweepHitsBox( const mesh_sweep_t *s, const vec3_t mins, const vec3_t maxs, float *enter )
 {
-	float	near_ = 0.0f, far_ = s->contact;
-	int	i;
+	// both are followed by a number in a mesh_node_t
+	const __m128	mask = _mm_castsi128_ps( _mm_set_epi32( 0, -1, -1, -1 ));
+	const __m128	a = _mm_mul_ps( _mm_add_ps( _mm_and_ps( _mm_loadu_ps( mins ), mask ), s->low ), s->wide );
+	const __m128	b = _mm_mul_ps( _mm_add_ps( _mm_and_ps( _mm_loadu_ps( maxs ), mask ), s->high ), s->wide );
+	__m128		in = _mm_min_ps( a, b ), out = _mm_max_ps( a, b );
 
-	for( i = 0; i < 3; i++ )
-	{
-		const float	low = mins[i] - s->size[i] - DIST_EPSILON * 2.0f - s->start[i];
-		const float	high = maxs[i] + s->size[i] + DIST_EPSILON * 2.0f - s->start[i];
-
-		if( s->move[i] == 0.0f )
-		{
-			if( low > 0.0f || high < 0.0f ) return false;
-		}
-		else
-		{
-			const float	a = low * s->inverse[i], b = high * s->inverse[i];
-
-			near_ = Q_max( near_, Q_min( a, b ));
-			far_ = Q_min( far_, Q_max( a, b ));
-			if( near_ > far_ ) return false;
-		}
-	}
-	*enter = near_;
-	return true;
+	in = _mm_max_ps( in, _mm_movehl_ps( in, in ));
+	in = _mm_max_ss( in, _mm_shuffle_ps( in, in, 1 ));
+	in = _mm_max_ss( in, _mm_setzero_ps( ));
+	out = _mm_min_ps( _mm_or_ps( out, _mm_andnot_ps( mask, _mm_set1_ps( 1e30f ))), _mm_set1_ps( s->contact ));
+	out = _mm_min_ps( out, _mm_movehl_ps( out, out ));
+	out = _mm_min_ss( out, _mm_shuffle_ps( out, out, 1 ));
+	*enter = _mm_cvtss_f32( in );
+	return _mm_comile_ss( in, out );
 }
 
 /*
@@ -792,13 +785,22 @@ static void Mesh_SweepPart( const mesh_t *mesh, mesh_sweep_t *s, int ignore )
 
 static void Mesh_Sweep( const mesh_t *mesh, mesh_sweep_t *s, const vec3_t start, const vec3_t end, const vec3_t size, int ignore )
 {
+	float	low[4] = { 0.0f }, high[4] = { 0.0f }, wide[4] = { 0.0f };
 	int	i;
 
 	VectorCopy( start, s->start );
 	VectorSubtract( end, start, s->move );
 	VectorCopy( size, s->size );
 	for( i = 0; i < 3; i++ )
-		s->inverse[i] = s->move[i] != 0.0f ? 1.0f / s->move[i] : 0.0f;
+	{
+		low[i] = -s->size[i] - DIST_EPSILON * 2.0f - s->start[i];
+		high[i] = s->size[i] + DIST_EPSILON * 2.0f - s->start[i];
+		// no move: a box that is beside it is infinitely far away
+		wide[i] = s->move[i] != 0.0f ? 1.0f / s->move[i] : 1e30f;
+	}
+	s->low = _mm_loadu_ps( low );
+	s->high = _mm_loadu_ps( high );
+	s->wide = _mm_loadu_ps( wide );
 	s->point = VectorIsNull( size );
 	s->startsolid = s->allsolid = false;
 	s->onlyfront = FBitSet( ignore, MESH_BACKS ) != 0;
@@ -894,10 +896,10 @@ static int Mesh_WorldContents( const mesh_t *mesh, const vec3_t p )
 		uint		changes;
 		vec3_t		at;
 		int		contents;
-	} known[4096], *k;
+	} known[16384], *k;
 	const uint	*bits = (const uint *)p;
 
-	k = &known[(( bits[0] * 73856093u ) ^ ( bits[1] * 19349663u ) ^ ( bits[2] * 83492791u )) >> 12 & 4095];
+	k = &known[(( bits[0] * 73856093u ) ^ ( bits[1] * 19349663u ) ^ ( bits[2] * 83492791u )) >> 12 & 16383];
 	if( k->mesh != mesh || k->changes != mesh_changes || memcmp( k->at, p, sizeof( k->at )))
 	{
 		k->contents = Mesh_PointContents( mesh, p );
@@ -923,7 +925,7 @@ int Mesh_HullContents( const hull_t *hull, const vec3_t p )
 		Mesh_Sweep( mesh, &s, center, center, size, 0 );
 		if( s.startsolid ) return CONTENTS_SOLID;
 	}
-	return mesh->world ? Mesh_WorldContents( mesh, center ) : Mesh_PointContents( mesh, center );
+	return Mesh_WorldContents( mesh, center );
 }
 
 // A line hits the back of a surface. Does it come from inside? Things of fences are as solid as others, for the map a
@@ -998,6 +1000,31 @@ float Mesh_Line( const mesh_t *mesh, const vec3_t p1, const vec3_t p2 )
 
 	Mesh_Sweep( mesh, &s, p1, p2, vec3_origin, MESH_CLIP|MESH_FENCE );
 	return s.fraction;
+}
+
+// Between and around the areas of a joined map there is nothing: from there one sees the backs of walls, or no end
+int Mesh_FrontsAround( const mesh_t *mesh, const vec3_t p )
+{
+	int	i, count = 0;
+
+	for( i = 0; i < 14; i++ )
+	{
+		// not exactly along the axes, where the edges are
+		vec3_t		direction = { 0.0137f, 0.0211f, 0.0173f }, end;
+		mesh_sweep_t	s;
+
+		if( i < 6 ) direction[i >> 1] += FBitSet( i, 1 ) ? 1.0f : -1.0f;
+		else
+		{
+			direction[0] += FBitSet( i - 6, 1 ) ? 0.577f : -0.577f;
+			direction[1] += FBitSet( i - 6, 2 ) ? 0.577f : -0.577f;
+			direction[2] += FBitSet( i - 6, 4 ) ? 0.577f : -0.577f;
+		}
+		VectorMA( p, 131072.0f, direction, end );
+		Mesh_Sweep( mesh, &s, p, end, vec3_origin, MESH_FENCE|MESH_CLIP );
+		count += s.tri && DotProduct( s.tri->normal, direction ) < 0.0f;
+	}
+	return count;
 }
 
 qboolean Mesh_IsOpen( const mesh_t *mesh, const vec3_t p )

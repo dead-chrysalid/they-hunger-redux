@@ -1849,15 +1849,32 @@ bool RTGL1::ASManager::StreamGrass( VkCommandBuffer cmd, uint32_t frameIndex, co
     }
 
     // which places have something that is not wanted any more?
-    const std::set< std::pair< int32_t, int32_t > > wanted( grass.wanted.begin(), grass.wanted.end() );
-    std::set< std::pair< int32_t, int32_t > >       there;
-    std::vector< uint32_t >                         unused;
+    // (a number for each part of each patch: this runs in every frame while somebody walks)
+    static std::vector< uint32_t > firstOf;
+    static std::vector< uint8_t >  state; // 1: wanted, 2: there
+    static std::vector< uint32_t > unused;
+    firstOf.resize( grass.patches.size() );
+    uint32_t total = 0;
+    for( size_t i = 0; i < grass.patches.size(); i++ )
+    {
+        firstOf[ i ] = total;
+        total += uint32_t( grass.patches[ i ].blades.size() / GRASS_PLACE_BLADES ) + 1;
+    }
+    state.assign( total, 0 );
+    unused.clear();
+    auto stateOf = [ & ]( int32_t patch, int32_t part ) -> uint8_t& {
+        return state[ firstOf[ patch ] + uint32_t( part ) ];
+    };
+    for( const auto& w : grass.wanted )
+    {
+        stateOf( w.first, w.second ) = 1;
+    }
     for( uint32_t i = 0; i < grass.places.size(); i++ )
     {
         const auto& s = grass.places[ i ];
-        if( s.patch >= 0 && wanted.contains( { s.patch, s.part } ) )
+        if( s.patch >= 0 && stateOf( s.patch, s.part ) )
         {
-            there.emplace( s.patch, s.part );
+            stateOf( s.patch, s.part ) = 2;
         }
         else
         {
@@ -1870,7 +1887,7 @@ bool RTGL1::ASManager::StreamGrass( VkCommandBuffer cmd, uint32_t frameIndex, co
     for( ; grass.next < grass.wanted.size() && copies.size() < GRASS_PER_FRAME && !unused.empty(); grass.next++ )
     {
         const auto w = grass.wanted[ grass.next ];
-        if( there.contains( w ) )
+        if( stateOf( w.first, w.second ) == 2 )
         {
             continue;
         }

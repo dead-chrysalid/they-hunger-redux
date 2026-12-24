@@ -860,6 +860,24 @@ void R_DrawFog( void )
 	pglHint( GL_FOG_HINT, GL_NICEST );
 }
 
+// r_list: one line for each solid object of the next frame, with what drawing it costs
+static qboolean	r_list_costs;
+
+void R_List_f( void )
+{
+	r_list_costs = true;
+}
+
+static void R_ListCost( const cl_entity_t *ent, double seconds )
+{
+	vec3_t	away;
+
+	VectorSubtract( ent->origin, RI.vieworg, away );
+	if( ent->model->type == mod_brush ) VectorClear( away );
+	gEngfuncs.Con_Printf( "DRAWN %.3f ms %i %s away %.0f ragdoll %i prop %i\n", seconds * 1000.0, ent->index, ent->model->name, VectorLength( away ),
+		ent->curstate.iuser4 == 19780 ? ent->curstate.iuser3 : 0, ent->curstate.iuser4 == 19781 || ent->curstate.iuser4 == 19782 );
+}
+
 /*
 =============
 R_DrawEntitiesOnList
@@ -868,6 +886,8 @@ R_DrawEntitiesOnList
 void R_DrawEntitiesOnList( void )
 {
 	int	i;
+	const qboolean	list = r_list_costs;
+	double	began;
 
 	tr.blend = 1.0f;
 	GL_CheckForErrors();
@@ -881,6 +901,7 @@ void R_DrawEntitiesOnList( void )
 		Assert( RI.currententity != NULL );
 		Assert( RI.currentmodel != NULL );
 
+		began = list ? gEngfuncs.pfnTime() : 0.0;
 		switch( RI.currentmodel->type )
 		{
 		case mod_brush:
@@ -895,7 +916,9 @@ void R_DrawEntitiesOnList( void )
 		default:
 			break;
 		}
+		if( list ) R_ListCost( RI.currententity, gEngfuncs.pfnTime() - began );
 	}
+	r_list_costs = false;
 
 	GL_CheckForErrors();
 
@@ -1722,6 +1745,7 @@ static void RT_BenchUpscaler_f( void )
 	that count only frames rendered in a fully connected world:
 	  @wait <frames>     wait for N in-world frames
 	  @waitmap <name>    wait until map <name> is loaded and the client is active
+	  @seconds <n>       wait that long in the time of the game
 */
 #define RT_BENCH_MAX_LINES 1024
 static struct
@@ -1731,6 +1755,7 @@ static struct
 	int      count;
 	int      cursor;
 	int      waitFrames;
+	float    waitTime;
 	char     waitMap[64];
 	qboolean running;
 } rt_bench_script;
@@ -1799,6 +1824,12 @@ static void RT_BenchTick( void )
 		return;
 	}
 
+	if( rt_bench_script.waitTime > 0.0f )
+	{
+		if( inWorld ) rt_bench_script.waitTime -= (float)( gpGlobals->time - gpGlobals->oldtime );
+		return;
+	}
+
 	while( rt_bench_script.cursor < rt_bench_script.count )
 	{
 		const char *line = rt_bench_script.lines[rt_bench_script.cursor++];
@@ -1806,6 +1837,11 @@ static void RT_BenchTick( void )
 		if( !Q_strncmp( line, "@wait ", 6 ))
 		{
 			rt_bench_script.waitFrames = Q_atoi( line + 6 );
+			return;
+		}
+		if( !Q_strncmp( line, "@seconds ", 9 ))
+		{
+			rt_bench_script.waitTime = Q_atof( line + 9 );
 			return;
 		}
 		if( !Q_strncmp( line, "@waitmap ", 9 ))

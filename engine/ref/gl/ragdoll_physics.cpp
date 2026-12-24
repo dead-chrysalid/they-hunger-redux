@@ -88,6 +88,7 @@ struct Physics {
     std::vector<std::unique_ptr<Doll>> dolls;
     std::unordered_map<int,Doll *> byEntity;
     std::vector<std::unique_ptr<Mesh>> meshes;
+    std::unordered_map<int,Mesh *> meshByKey; // asked for every brush entity in every frame
     std::unique_ptr<Mesh> pending;
     struct Actor {
         std::unique_ptr<btBoxShape> shape;
@@ -117,6 +118,7 @@ struct Physics {
     }
     void removeMesh(size_t i) {
         world.removeRigidBody(meshes[i]->body.get());
+        meshByKey.erase(meshes[i]->key);
         meshes.erase(meshes.begin() + i);
     }
     ~Physics() {
@@ -193,7 +195,7 @@ extern "C" void RD_AddTriangle(const float *a, const float *b, const float *c) {
         p.pending->triangles->addTriangle(Vec(a), Vec(b), Vec(c), false);
 }
 extern "C" void RD_RemoveMesh(int key) {
-    if (!physics) return;
+    if (!physics || !physics->meshByKey.count(key)) return;
     for (size_t i = 0; i < physics->meshes.size(); ++i)
         if (physics->meshes[i]->key == key) { physics->removeMesh(i); return; }
 }
@@ -213,6 +215,7 @@ extern "C" void RD_EndMesh(const rd_matrix transform, int kinematic) {
         m.body->setActivationState(DISABLE_DEACTIVATION);
     }
     p.world.addRigidBody(m.body.get(), WorldGroup, CorpseGroup);
+    p.meshByKey[m.key] = p.pending.get();
     p.meshes.push_back(std::move(p.pending));
 }
 static void Wake(Doll &d);
@@ -220,7 +223,8 @@ static void Freeze(Doll &d);
 static void Buoyancy(Doll &d, float gravity, float dt);
 extern "C" void RD_MoveMesh(int key, const rd_matrix transform) {
     if (!physics) return;
-    for (auto &m : physics->meshes) if (m->key == key) {
+    const auto entry = physics->meshByKey.find(key);
+    if (Mesh *m = entry == physics->meshByKey.end() ? nullptr : entry->second) {
         const btTransform t = Transform(transform);
         const btTransform old = m->body->getWorldTransform();
         if (old == t) return; // Most doors/brushes are stationary; do not wake islands.

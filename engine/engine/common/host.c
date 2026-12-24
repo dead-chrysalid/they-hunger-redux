@@ -31,6 +31,8 @@ GNU General Public License for more details.
 #endif
 #include <errno.h>
 #include "common.h"
+#include "../server/sv_savewrite.h"
+#include "frame_log.h"
 #include "base_cmd.h"
 #include "client.h"
 #include "netchan.h"
@@ -272,9 +274,25 @@ void Host_AbortCurrentFrame( void )
 Host_CheckSleep
 ==================
 */
+double Host_CalcFPS( void );
+static double	host_framebegan;	// the last one that was not too early
+
+// "1 ms" of sleep takes up to 2: a frame that is due already doesn't sleep, only one that would have to wait for fps_max
+static qboolean Host_CanSleep( void )
+{
+	double	fps;
+
+	if( !SV_Active() || !CL_IsInGame( )) return true;
+	fps = Host_CalcFPS();
+	return fps > 0.0 && 1.0 / fps - ( Sys_DoubleTime() - host_framebegan ) > 0.0025;
+}
+
 void Host_CheckSleep( void )
 {
 	int sleeptime = host_sleeptime->value;
+	static int	quiet = -1;	// the window of a test never has the focus, but has to measure what a player gets
+
+	if( quiet < 0 ) quiet = getenv( "XASH_QUIET" ) != NULL;
 
 	if( Host_IsDedicated() )
 	{
@@ -286,7 +304,9 @@ void Host_CheckSleep( void )
 		if( host.status == HOST_NOFOCUS )
 		{
 			if( SV_Active() && CL_IsInGame( ))
-				Sys_Sleep( sleeptime ); // listenserver
+			{
+				if( !quiet || Host_CanSleep( )) Sys_Sleep( sleeptime ); // listenserver
+			}
 			else Sys_Sleep( 20 ); // sleep 20 ms otherwise
 		}
 		else if( host.status == HOST_SLEEP )
@@ -294,7 +314,7 @@ void Host_CheckSleep( void )
 			// completely sleep in minimized state
 			Sys_Sleep( 20 );
 		}
-		else
+		else if( Host_CanSleep( ))
 		{
 			Sys_Sleep( sleeptime );
 		}
@@ -682,6 +702,8 @@ void Host_Frame( float time )
 	if( !Host_FilterTime( time ))
 		return;
 
+	host_framebegan = Sys_DoubleTime();
+	FrameLog_Frame();
 	Host_InputFrame ();  // input frame
 	Host_ClientBegin (); // begin client
 	Host_GetCommands (); // dedicated in
@@ -1350,6 +1372,7 @@ void EXPORT Host_Shutdown( void )
 		Host_WriteConfig();
 #endif
 
+	SaveFile_Finish();	// a saved game that is still being written
 	SV_Shutdown( "Server shutdown\n" );
 	SV_ShutdownFilter();
 	CL_Shutdown();

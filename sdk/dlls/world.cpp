@@ -518,6 +518,11 @@ void CWorld::Precache( void )
 	// sounds used from C physics code
 	PRECACHE_SOUND( "common/null.wav" );// clears sound channels
 
+	// the client plays them when it wants to; loading them only then stops the game for a moment (weather_fx.cpp)
+	static const char *thunder[] = { "weather/thunder_close1.wav", "weather/thunder_close2.wav", "weather/thunder_close3.wav",
+		"weather/thunder_far1.wav", "weather/thunder_far2.wav", "weather/thunder_far3.wav", "weather/thunder_muffled1.wav", "weather/thunder_muffled2.wav" };
+	for( const char *name : thunder ) PRECACHE_SOUND( name );
+
 	PRECACHE_SOUND( "items/suitchargeok1.wav" );//!!! temporary sound for respawning weapons.
 	PRECACHE_SOUND( "items/gunpickup2.wav" );// player picks up a gun.
 

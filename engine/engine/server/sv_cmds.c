@@ -15,6 +15,7 @@ GNU General Public License for more details.
 
 #include "common.h"
 #include "server.h"
+#include "sv_savewrite.h"
 
 extern convar_t	*con_gamemaps;
 
@@ -480,6 +481,7 @@ void SV_DeleteSave_f( void )
 	}
 
 	// delete save and saveshot
+	SaveFile_Finish();
 	FS_Delete( va( DEFAULT_SAVE_DIRECTORY "%s.sav", Cmd_Argv( 1 )));
 	FS_Delete( va( DEFAULT_SAVE_DIRECTORY "%s.bmp", Cmd_Argv( 1 )));
 }

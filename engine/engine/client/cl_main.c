@@ -14,6 +14,7 @@ GNU General Public License for more details.
 */
 
 #include "common.h"
+#include "frame_log.h"
 #include "client.h"
 #include "net_encode.h"
 #include "cl_tent.h"
@@ -3029,6 +3030,8 @@ Host_ClientFrame
 */
 void Host_ClientFrame( void )
 {
+	int	part;
+
 	// if client is not active, do nothing
 	if( !cls.initialized ) return;
 
@@ -3036,6 +3039,7 @@ void Host_ClientFrame( void )
 	// the incoming messages have been read
 	if( !SV_Active( )) CL_SendCommand ();
 
+	part = FrameLog_Enter( PART_CLIENT );
 	clgame.dllFuncs.pfnFrame( host.frametime );
 
 	// remember last received framenum
@@ -3074,10 +3078,13 @@ void Host_ClientFrame( void )
 
 	// update the screen
 	CL_ReportFrame();
+	FrameLog_Leave( part );
 	SCR_UpdateScreen ();
 
 	// update audio
+	part = FrameLog_Enter( PART_SOUND );
 	SND_UpdateSound ();
+	FrameLog_Leave( part );
 
 	// play avi-files
 	SCR_RunCinematic ();
