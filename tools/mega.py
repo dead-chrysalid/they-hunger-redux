@@ -124,7 +124,7 @@ def clear(folder):
     os.rmdir(folder)
 
 
-def tidy(hours=3):
+def tidy(hours=1):
     """Test folders of joined maps take half a gigabyte each. Those that nobody used for some hours go"""
     names = tuple(f'{d.name}-' for d in BM.PROJECTS.iterdir() if d.is_dir()) + ('scenes-', 'worlds-')
     for box in R.SANDBOX.iterdir():
