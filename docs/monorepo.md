@@ -37,8 +37,8 @@ the state tagged `baseline-2026-12-22`. Their old commits keep their hashes.
 - Changes from Xash RT or RayTracedGL1 upstream:
   `git fetch <url> <branch>`, then `git merge -X subtree=engine FETCH_HEAD`.
 - Libraries are plain copies, see [THIRD_PARTY.md](../THIRD_PARTY.md).
-- `repos/engine`, `sdk`, `rtgl1` and `mainui`, and worktrees such as
-  `work/mobs-engine`, are the old repositories. Do not develop in them.
+- The old repositories and their worktrees are packed in `archives/legacy-2026-12-24`:
+  a `.bundle` for each repository (`git clone <file>`), a `.zip` for what was never committed.
 
 ## Not adapted yet
 
