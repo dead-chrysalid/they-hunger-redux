@@ -33,6 +33,8 @@ import regress as R             # noqa: E402
 
 RUNTIME = R.ROOT / R.STATE['runtime']
 WINDOWS = 3
+if (HERE.parent / 'sdk/build/dlls/Release/einar_amd64.dll').exists():
+    os.environ.setdefault('MEGA_CODE', str(HERE.parent))        # the build of this worktree. MEGA_CODE= (empty): the live game's
 KEYS = re.compile(r'rt_(hybrid|ao|sky_procedural|volume_ambient|lightstyle)')
 
 
