@@ -50,6 +50,7 @@ public:
 	Vector	m_vecShelterMin, m_vecShelterMax;
 };
 
+edict_t *Cinema_Voice( CBaseEntity *entity );	// from where its sounds come
 CCineActor *Cinema_Actor( CBaseEntity *entity );	// NULL if it is something else
 void Cinema_SetPath( const char *name, const std::vector<Vector> &points );
 bool Cinema_HasPath( const char *name );

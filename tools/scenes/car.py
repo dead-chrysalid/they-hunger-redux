@@ -796,6 +796,51 @@ def moved(m, origin):
         parts[:] = [(p - origin, *rest) for p, *rest in parts]
 
 
+def cut_door(m):
+    """The driver's door is a choice of its own (door 0: closed, 1: gone), and a model that can be kicked out. Its triangles are cut out of the body"""
+    lo, hi = V(-14.2, 27, 15.5), V(30.2, 60, 50.6)
+    planes = [(V(1, 0, 0), lo[0]), (V(-1, 0, 0), -hi[0]), (V(0, 0, 1), lo[2]), (V(0, 0, -1), -hi[2]), (V(0, 1, 0), lo[1])]
+
+    def split(poly, n, d):
+        """the corners (x, y, z, u, v) on the side of the plane, and those behind it"""
+        a, b = [], []
+        for p, q in zip(poly, poly[1:] + poly[:1]):
+            s, t = p[:3] @ n - d, q[:3] @ n - d
+            (a if s >= 0 else b).append(p)
+            if s * t < 0:
+                c = p + (q - p) * (s / (s - t))
+                a.append(c)
+                b.append(c)
+        return a, b
+    door = []
+    for g in (('body', 0), ('cabin', 0)):
+        rest = []
+        for pos, uv, tex, joint in m.parts[g]:
+            if joint != 'root' or m.materials[tex] in ('rubber', 'carpet', 'leather') and g[0] == 'body':
+                rest.append((pos, uv, tex, joint))
+                continue
+            kept, cut = [], []
+            for p, u in zip(pos, uv):
+                poly = [np.concatenate([a, b]) for a, b in zip(p, u)]
+                for n, d in planes:
+                    if len(poly) < 3:
+                        break
+                    poly, out = split(poly, n, d)
+                    kept += [(out[0], out[i], out[i + 1]) for i in range(1, len(out) - 1)]
+                cut += [(poly[0], poly[i], poly[i + 1]) for i in range(1, len(poly) - 1)]
+            for found, to in ((kept, rest), (cut, door)):
+                if found:
+                    f = np.array(found)
+                    to.append((f[..., :3], f[..., 3:], tex, 'root'))
+        m.parts[g] = rest
+    m.parts[('door', 0)] = door
+    m.tris([[(0, 0, 20), (.02, 0, 20), (0, .02, 20)]], np.zeros((1, 3, 2)), 'trim', group=('door', 1))
+    return [(p.copy(), u.copy(), t, j) for p, u, t, j in door]
+
+
+DOOR = V(8, 34, 36)             # its middle; it hangs at x = 30.2
+
+
 def build(scene):
     out = scene / 'HungerRedux/models/ride'
     m = Model()
@@ -803,6 +848,7 @@ def build(scene):
     shell(m)
     cabin(m)
     wheels(m)
+    door = cut_door(m)
     r = rigging()
     # which way the wipers turn: up, not into the hood
     global SWEEP
@@ -840,6 +886,14 @@ def build(scene):
         rr.add('root', None, V(0, 0, 0), basis=np.eye(3))
         k.export(out / f'{name}.glb', name, rr, [rg.Clip('idle', [rr.bind_local()] * 2, 10, True)])
         rules += [e for e in k.rules('models/ride/' + name) if any(w in e['textureName'] for w in ('chrome', 'ivory', 'hide'))]
+    k = Model()
+    materials(k)
+    k.parts[('body', 0)] = door
+    moved(k, DOOR)
+    rr = rg.Rig()
+    rr.add('root', None, V(0, 0, 0), basis=np.eye(3))
+    k.export(out / 'car_door.glb', 'car_door', rr, [rg.Clip('idle', [rr.bind_local()] * 2, 10, True)])
+    rules += k.rules('models/ride/car_door')
     k = Model()
     materials(k)
     k.joint = 'root'

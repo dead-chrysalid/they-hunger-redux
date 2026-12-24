@@ -10,7 +10,8 @@ for _, file in ipairs { "ride/idle.wav", "ride/engine.wav", "ride/button.wav", "
 	"debris/glass2.wav", "debris/zap4.wav", "debris/bustcrate1.wav", "models/ride/title.glb" } do precache(file) end
 precache("sprites/lgtning.spr")
 
-local CRUISE = 440
+-- a dirt road at night in the rain: 30 miles an hour, 20 in bends
+local CRUISE, BEND = 320, 190
 
 -- the engine was made at 1500 turns a minute: that is a pitch of 100. For each gear: the pitch standing still, and at 500 units a second
 local GEAR = { { 45, 470 }, { 31, 211 }, { 22, 122 } }
@@ -132,9 +133,9 @@ end)
 
 -- the radio plays by itself: BMRF, all night
 stage("radio", function()
-	wait(4)
+	wait(3)
 	usable("radio", true)
-	wait_for("use_radio", 14)
+	wait_for("use_radio", 10)
 	usable("radio", false)
 	start("tune")
 	wait(1.2)
@@ -142,9 +143,10 @@ stage("radio", function()
 	sound("ride/static.wav", "radio", 0.5)
 	wait(1.6)
 	silence("radio", "ride/static.wav")
+	-- all that he has to say
 	sound("thambs/radio1.wav", "radio", 0.9)
-	wait(19.5)
-	while driven("car") < AT.tunnel_in - 11000 do
+	wait(19.8)
+	while driven("car") < AT.tunnel_in - 24 * CRUISE do
 		sound("thambs/radiomusic.wav", "radio", 0.6)
 		wait(23.6)
 	end
@@ -152,7 +154,7 @@ stage("radio", function()
 	wait_driven("car", AT.tunnel_in + 250)
 	silence("radio", "thambs/radiomusic.wav")
 	sound("ride/static.wav", "radio", 0.45)
-	wait_driven("car", AT.tunnel_in + 1700)
+	wait_driven("car", AT.tunnel_in + 1300)
 	silence("radio", "ride/static.wav")
 	part("car", "radio", 0)
 	-- after the title it comes back, but nobody is there
@@ -176,23 +178,33 @@ stage("road", function()
 	face("neighbour", "car", 50)
 	wait_driven("car", 900)
 	start("second")
-	drive("car", "road", 330, 70)
-	wait_driven("car", AT.road + 600)
+	drive("car", "road", 250, 55)
+	wait_driven("car", AT.road + 300)
 	start("third")
 	drive("car", "road", CRUISE, 40)
-	wait_driven("car", 7600)
+	wait_driven("car", 4700)
 	lightning()
+	wait(1.6)
 	sound("weather/thunder_far1.wav", nil, 0.5)
+	-- the bend that somebody missed
+	state.bend = AT.bend1
+	start("bend")
+	wait_driven("car", AT.bend1 + 2600)
+	lightning()
+	wait(1.2)
+	sound("weather/thunder_far3.wav", nil, 0.5)
 
 	-- the tunnel: no rain, and the wipers rub
-	wait_driven("car", AT.tunnel_in - 900)
-	drive("car", "road", 380, 40)
-	wait_driven("car", AT.tunnel_out - 300)
+	wait_driven("car", AT.tunnel_in - 600)
+	drive("car", "road", 280, 40)
+	wait_driven("car", AT.tunnel_out - 400)
+	drive("car", "road", CRUISE, 40)
 	lightning()
 	wait(1.4)
 	sound("weather/thunder_far3.wav", nil, 0.6)
-	wait_driven("car", AT.village - 700)
-	drive("car", "road", 290, 45)
+	wait_driven("car", AT.village - 300)
+	start("down")
+	drive("car", "road", 230, 45)
 	wait_driven("car", AT.crab)
 	go("crab")
 end)
@@ -207,8 +219,9 @@ stage("crab", function()
 	sound("ride/thump.wav", "crab")
 	shake(5, 0.9)
 	anim("car", "jolt")
-	start("down")
-	drive("car", "road", 170, 260)
+	-- foot on the brake
+	drive("car", "road", 45, 210)
+	motor("car", "ride/engine.wav", 34, 160, 0.6)
 	wait(0.1)
 	anim("crab", "flinch")
 	wait(0.7)
@@ -230,7 +243,10 @@ stage("crab", function()
 	wait(1.0)
 	sound("headcrab/hc_attack1.wav", "crab")
 	shake(2, 0.3)
-	wait(0.7)
+	-- and now the other pedal: off with it
+	motor("car", "ride/engine.wav", 52, 330, 0.9)
+	drive("car", "road", 310, 95)
+	wait(0.9)
 	-- over the windshield and the roof
 	anim("crab", "walk", { speed = 1.3 })
 	sound("ride/scratch3.wav", "crab")
@@ -251,15 +267,16 @@ end)
 
 stage("title", function()
 	start("third")
-	drive("car", "road", 330, 90)
+	drive("car", "road", 290, 60)
 	spawn { class = "cine_actor", name = "title", at = TITLE, model = "models/ride/title.glb", angles = "0 " .. TITLE_YAW .. " 0" }
-	wait_driven("car", AT.title - 1500)
+	wait_driven("car", AT.title - 1250)
 	sound("ride/sting.wav", nil, 1)
 	wait_driven("car", AT.title + 300)
 	remove("title")
 	remove("crab")
 	for i = 1, WATCHERS do face("watcher" .. i, "car", 45) end
-	drive("car", "road", 300, 50)
+	start("down")
+	drive("car", "road", 235, 45)
 	wait_driven("car", AT.houses + 1300)
 	lightning()
 	sound("weather/thunder_far3.wav", nil, 0.8)
@@ -273,8 +290,10 @@ stage("title", function()
 end)
 
 stage("storm", function()
-	drive("car", "road", 520, 50)
 	start("thunder")
+	-- the sign says bend: slowly, and faster only when it is behind him
+	state.bend = AT.bend2
+	start("bend")
 	wait_driven("car", AT.strike - 3900)
 	-- the first one hits a tree on the hill
 	local x, y, z = TREE[1], TREE[2], TREE[3]
@@ -296,9 +315,22 @@ stage("storm", function()
 	go("strike")
 end)
 
+-- off the gas before a bend, and on again behind it
+stage("bend", function()
+	local at = state.bend
+	wait_driven("car", at - 500)
+	start("down")
+	drive("car", "road", BEND, 75)
+	wait_driven("car", at + 650)
+	drive("car", "road", 255, 30)
+	wait_driven("car", at + 1600)
+	start("third")
+	drive("car", "road", CRUISE, 40)
+end)
+
 stage("thunder", function()
-	for i = 1, 8 do
-		wait(random(18, 34) / 10)
+	for i = 1, 9 do
+		wait(random(26, 48) / 10)
 		if driven("car") > AT.strike - 1200 then return end
 		lightning()
 		wait(0.5)
@@ -323,7 +355,7 @@ stage("strike", function()
 	part("car", "gauges", 0)
 	part("car", "radio", 0)
 	silence("radio", "ride/static.wav")
-	drive("car", "off", 480, 0, 300)
+	drive("car", "off", 400, 0, 300)
 	anim("car", "struck")
 	motor("car", "ride/engine.wav", 90, 190, 0.8)
 	wait(0.35)

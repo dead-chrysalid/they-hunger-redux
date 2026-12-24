@@ -43,6 +43,7 @@ START, END = -3200.0, 39500.0
 STATION, TUNNEL, VILLAGE, HOUSES, LAKE, STRIKE = 420.0, (13500.0, 16500.0), (17300.0, 21600.0), (23900.0, 27600.0), (28900.0, 36900.0), 34700.0
 CRAB, TITLE = 19850.0, 23050.0
 ROAD = 118.0
+FARMS = ((3650., 4350.), (6600., 7050.), (9450., 10000.))        # level ground for what stands alone in the woods before the tunnel
 DAM = 36150.0
 DS = 32.0
 
@@ -115,6 +116,8 @@ def ground(s, lat):
     bank = step(a, 200, 300) * (22 + 30 * n1) + step(a, 290, 560) * (34 + 62 * n1) + np.maximum(a - 420, 0) * (.13 + .15 * n2) + step(a, 800, 1700) * 150
     level = np.where(lat < 0, window(s, -260, 1250, 420), window(s, -100, 900, 400) * .6) * (1 - step(a, 760, 1000))
     village = np.maximum(window(s, *VILLAGE, 700), window(s, *HOUSES, 600) * .85) * (1 - step(a, 640, 1000) * .8)
+    for a0, a1 in FARMS:
+        village = np.maximum(village, window(s, a0, a1, 420) * .9 * (1 - step(a, 700, 1000)))
     flat = np.clip(level + village, 0, .96)
     bank = bank * (1 - flat)
     ditch = ditch * (1 - np.where(lat < 0, window(s, -160, 1150, 160), 0))
@@ -609,6 +612,34 @@ def village(m):
     return {'first': first}
 
 
+def woods(m):
+    """On the way to the tunnel: a farm where one window has light, a chapel, and a sawmill"""
+    house(m, 'farm', 4020, 400, wide=330, windows=((-104, 'dark'), (-46, 'dark'), (104, 'boards')), up=((-90, 'dark'), (0, 'lit'), (90, 'dark')), siding='nm_wood18', roof='out_roof3a', value=6)
+    house(m, 'barn', 3640, 470, wide=250, deep=300, tall=170, siding='r_plank', windows=((-70, 'boards'), (70, 'boards')), porch=False, chimney=False, ridge=110)
+    street_lamp(m, 4230, 141, pattern=10)
+    way_in(m, 4020, 400)
+    RS.scarecrow(m, ME, 4180, -330); RS.washing(m, ME, 3830, 330); RS.woodpile(m, ME, 4330, 330, 84)
+    # the chapel: narrow and high, its window red
+    f, _ = house(m, 'chapel', 6830, -390, wide=190, deep=300, tall=150, ridge=170, siding='boards', windows=((-52, 'dark'), (56, 'lit')), porch=False, chimney=False, curtain=False, lamp=(255, 70, 36), value=7)
+    f.block(m, (-14, -3, 300), (-8, 3, 372), 'black'); f.block(m, (-14, -18, 342), (-8, 18, 348), 'black')
+    way_in(m, 6830, -390)
+    for i, (s, lat) in enumerate(((6650, -262), (6700, -300), (6970, -258), (7020, -292), (7060, -340))):
+        RS.cross(m, ME, s, lat, 38 + 5 * (i % 3), .3 * (-1) ** i, .12 * (i % 2), i == 3)
+    # candles where somebody missed the bend
+    for s, lat in ((8566, -136), (8596, -139)):
+        p = place(s, lat, 0, 'ground')
+        m.group = 'things bend'
+        m.add(turned([(0, 1.6), (5, 1.5), (7.5, 0)], p, (0, 0, 1), 6), 'dimglow', away=p + V(0, 0, 3))
+        m.lamp(p + V(0, 0, 13), (255, 150, 60), 1.6, _radius=1, style=6)
+    # the sawmill
+    house(m, 'mill', 9720, 430, wide=380, deep=240, tall=150, siding='r_plank', windows=((-120, 'boards'), (120, 'dark')), porch=False, chimney=False)
+    street_lamp(m, 9560, 141)
+    for k, (s, lat) in enumerate(((9520, 330), (9600, 338), (9900, 325))):
+        RS.woodpile(m, ME, s, lat, 85 + k)
+    way_in(m, 9720, 430)
+    street_lamp(m, 12600, -141, pattern=10)
+
+
 def way_in(m, s, lat):
     """planks over the ditch, and the box for the letters"""
     side = 1 if lat > 0 else -1
@@ -838,9 +869,10 @@ def build(runtime, scene):
     station = gas_station(m)
     tunnel(m)
     first = village(m)['first']
+    woods(m)
     seen = watchers(m)
     road_things(m)
-    taken = [(-700, 1500, -1000, -140), (-200, 1000, 140, 330), (10200, 10900, -520, -200), (2300, 2700, -300, -150), (8500, 9050, -330, -120), (21900, 22650, -560, -230),
+    taken = [(3420, 4420, 140, 800), (4080, 4280, -420, -240), (6560, 7120, -760, -140), (9380, 10020, 140, 760), (-700, 1500, -1000, -140), (-200, 1000, 140, 330), (10200, 10900, -520, -200), (2300, 2700, -300, -150), (8500, 9050, -330, -120), (21900, 22650, -560, -230),
              (STRIKE - 2300, STRIKE - 1900, 240, 440), (STRIKE - 330, STRIKE + 330, 230, 480), (DAM - 200, DAM + 200, 180, 400)]
     water = WATER + float(height((LAKE[0] + LAKE[1]) / 2))
     RS.landing(m, ME, STRIKE - 330, water)
@@ -918,7 +950,7 @@ def build(runtime, scene):
     g.node('things', 'rail', o, mesh=g.mesh('rail', {plank: faces}), extras={'classname': 'func_breakable', 'targetname': 'rail', 'health': '1', 'material': '1', 'spawnflags': '1'})
     out = scene / 'HungerRedux/maps/ride'
     g.write(out / 'world.glb')
-    marks = {'road': at(2000), 'tunnel_in': at(TUNNEL[0]), 'tunnel_out': at(TUNNEL[1]), 'village': at(VILLAGE[0]), 'neighbour': at(19450), 'crab': at(CRAB), 'title': at(TITLE),
+    marks = {'road': at(2000), 'bend1': at(8350), 'bend2': at(28350), 'tunnel_in': at(TUNNEL[0]), 'tunnel_out': at(TUNNEL[1]), 'village': at(VILLAGE[0]), 'neighbour': at(19450), 'crab': at(CRAB), 'title': at(TITLE),
              'houses': at(HOUSES[0]), 'storm': at(HOUSES[1] - 600), 'lake': at(LAKE[0]), 'strike': at(STRIKE), 'rail': at(STRIKE + 560), 'dam': at(DAM), 'finish': round(float(run[-1]), 1)}
     off = [(STRIKE - 300, -56), (STRIKE, -56), (STRIKE + 330, -70), (STRIKE + 560, -128), (STRIKE + 760, -235), (STRIKE + 940, -365), (STRIKE + 1110, -500)]
     sink = [place(s, lat, .6 if lat > -150 else 0, 'road' if lat > -150 else 'ground') + V(0, 0, 0 if lat > -150 else 6) for s, lat in off]
