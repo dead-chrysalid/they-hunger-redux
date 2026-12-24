@@ -1123,7 +1123,9 @@ void RTGL1::LiveEditor::DrawThingsPanel( const map_edit_state_s& s )
     }
     std::sort( shown.begin(), shown.end(), [ & ]( int a, int b ) { return std::strcmp( s.assets[ a ].name, s.assets[ b ].name ) < 0; } );
 
-    if( ImGui::BeginChild( "##things", ImVec2( 0, 330 ), true ) )
+    // the settings of a thing have room below, or the pictures would jump when one is clicked
+    const float below = ImGui::GetFrameHeightWithSpacing() * 9.5f;
+    if( ImGui::BeginChild( "##things", ImVec2( 0, std::max( 180.0f, ImGui::GetContentRegionAvail().y - below ) ), true ) )
     {
         const float  gap     = 4.0f, wide = ImGui::GetContentRegionAvail().x + gap;
         const int    columns = std::max( 1, int( wide / ( 78.0f + gap ) ) );
