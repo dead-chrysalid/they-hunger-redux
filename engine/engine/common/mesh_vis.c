@@ -898,6 +898,9 @@ static int Vis_Gather( const vec3_t org, byte *set )
 	int	i, j, k, cell, rooms[VIS_ROOMS], before[8], cells = 0, count = 0;
 	vec3_t	p;
 
+	// eyes that fly outside of the map see all of it. Only if they are in none of the rooms, it takes 14 lines
+	if( own >= 0 && !Vis_RoomsFrom( own, org, rooms, 1 ) && Mesh_FrontsAround( vis.mesh, org ) < VIS_FRONTS ) return 0;
+
 	for( i = 0; i < 8; i++ )
 	{
 		for( k = 0; k < 3; k++ )

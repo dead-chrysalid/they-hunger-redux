@@ -122,7 +122,7 @@ static qboolean Check_Place( const mesh_t *mesh, vec3_t eye )
 	// ducking, standing or in the middle of a jump
 	VectorCopy( p, eye );
 	eye[2] += Check_Random( 12.0f, 110.0f );
-	return Mesh_Line( mesh, p, eye ) >= 1.0f && Mesh_IsOpen( mesh, eye );
+	return Mesh_Line( mesh, p, eye ) >= 1.0f && Mesh_IsOpen( mesh, eye ) && Mesh_FrontsAround( mesh, eye ) > 3;	// not outside of the map
 }
 
 static void SV_VisCheck_f( void )
