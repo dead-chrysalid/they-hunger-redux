@@ -41,8 +41,8 @@ For whoever goes on: read [the plan](map-migration-plan.md), then this. Newest s
 - 03:40 `tools/worlds.py`: 17 level changes between original maps and valley, finale, `they30x`, `they42x`, `they54x` arrive in the right place, saves load.
   Three never worked in the original (`they1` onroad and onrail, `they55` back to `they54`): nobody gets there.
 
-- 04:00 Next: after 06:00 start three agents (A `episode1`, B `episode2`, C `episode3a`), then D `episode3b`. Brief: read `docs/mega-maps.md`, the plan and
-  the finale's `notes.md`; `MEGA_CODE` = this worktree; own scratch folder; commit nothing, change no shared file, report faults of the tools.
+- 04:00 Next: after 06:00 start three agents (A `episode1`, B `episode2`, C `episode3a`), then D `episode3b`. The briefs are in `docs/mega-briefs.md`, the starting layouts
+  in the content repository (05:00, crossings checked with `gates`).
 
 ## Questions for Neon
 
