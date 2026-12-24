@@ -49,6 +49,11 @@ For whoever goes on: read [the plan](map-migration-plan.md), then this. Newest s
   Tests ran at 7 pictures a second since 03:30, because the screen went off: `RTGL1_PRESENT_EVERY` in `regress.py`. My laboratory is `work/assets-src`,
   agents test with this worktree.
 
+- 08:25 Regression checks of the limits clean (all seven). Found by the agents and repaired on `ride`: ladders of joined maps could not be climbed
+  (also in the live valley: three of them), models after number 1,024 looked like others, beams on objects after 4,095, removed forest trees came back,
+  trees of maps without a trees file had no solid trunk. `mega.py ladders`, part of `check`. Checks of this version run (`work/rm1.log` to `rm3.log`).
+  Next, while the agents work: pictures and scenes of the single maps, long scenes of the finale; then grass around the player.
+
 ## Questions for Neon
 
 - May the asset browser and tonight's repairs go into the live game?
