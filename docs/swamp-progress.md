@@ -88,12 +88,16 @@ The lever in the hut fires `swpower` (a `multi_manager` with 16 targets, the mos
 
 ## Files
 
-New: `sdk/dlls/swamp.cpp`, `swamp.h` (`th_buglamp`), `tools/scenes/swamp_sounds.py`, `tools/scenes/swamp_pictures.py`, this file.
+New: `sdk/dlls/swamp.cpp`, `swamp.h` (`th_buglamp`), `sdk/dlls/puzzle.cpp` (`func_itemslot`, `func_lever`), `tools/scenes/swamp_sounds.py`,
+`tools/scenes/swamp_pictures.py`, `tools/mobs/fatty_eggs.py`, `tools/inventory/make_fuse.py`, this file.
 
 Changed old files:
 
 - `sdk/dlls/th_enemies.cpp`: an include and four small hooks in `CMosquito`: the lamp draws it, it does not spit then.
-- `sdk/dlls/CMakeLists.txt`: `swamp.cpp`.
+- `sdk/dlls/th_enemies.cpp`, second round: the class `CFattyEggs` after `CFatty`, one line in `g_mobs`.
+- `sdk/game_shared/inventory_shared.h`: the key item `INV_FUSE`, last in the list and in the table. Client and server use it: build both.
+- `tools/mobs/source.py`: `HUNGER_CONTENT` names the content repository, for worktrees, which have none of their own.
+- `sdk/dlls/CMakeLists.txt`: `puzzle.cpp`, `swamp.cpp`.
 - `tools/mega.py`: a map may bring its own files in `<source>/files` (the layout of a game folder: sounds, models). `own_files`, one
   line in `run`, two in `game_folder`.
 - `tools/Feature.ps1`: the commit `53fc40fa0` from `assets` (builds at the lowest priority), picked on request.
@@ -106,15 +110,32 @@ In the content repository: `.workspace/mapsrc/ep1swamp` (table of what differs f
 Off until something fires its name, then on; fired again: off. `radius`: how far it draws mosquitoes (2500), `reach`: how close they are when it
 burns them (90), `target`: an `info_target` at its foot, `footreach`: how close to that everybody gets hit (100). Can stand in any map.
 
+## Parts for small puzzles (`puzzle.cpp`)
+
+They work in any map. The item itself is `item_inventory` (keys `item`, `model`, `target`), which was there before; a new item is one more row
+at the end of `inventory_shared.h` and two pictures in `gfx/inventory`.
+
+| Entity | Keys |
+| --- | --- |
+| `func_itemslot` | Takes `count` pieces of `item` from a player who uses it, then fires `target`. Otherwise it shows `message` and fires `failtarget`. Is a **master**: doors, buttons, triggers and levers with its name as `master` work once it is filled |
+| `func_lever` | Turns by `turn` (pitch yaw roll) around its origin with `speed` and fires `target`. `wait`: seconds until it goes back, -1 never. If its `master` does not allow it, it falls back with a dull click, shows `message` and fires `failtarget` |
+
+Both: `noise` when it works, `noise1` when it does not; the lever has `noise2` for the pull. In the station: the fuse lies beside the dead man
+between the stairs and the hut, the box in the hut shows two fuses and an empty place, the lever needs the box.
+
+`monster_th_fatty_eggs` is the fatty with another model; when he dies the eggs burst and 2 (easy) or 3 mosquitoes come out. The burning lamp
+draws them like the others. Made by `tools/mobs/build.py fatty_eggs --out DIR`; `fatty.glb` is unchanged.
+
 ## How to merge
 
 `check` says NOT FINISHED for `episode1` already (5 holes, one ladder, both from the originals). With the section it is 8 holes, see Tests.
 
-1. Code: merge `swamp`, build the SDK (server DLL).
+1. Code: merge `swamp`, build the SDK (both DLLs). In `inventory_shared.h` the branch `fire` appends an item, too: `INV_MOLOTOV` first,
+   then `INV_FUSE`, in the list and in the table.
 2. Map: copy `swamp.py`, `pictures/`, `things/`, `files/` into `mapsrc/episode1`; the two lines at the end of `extra.py`; the entries of
    `textures.json` (episode1 has none so far: copy the file); the walks `*swamp*` of `layout.json`. **Not** `"try": true` and **not** `script.lua`.
 3. `mega.py build`, `check`, `bake` for `episode1`.
-4. The sounds of `files/HungerRedux/sound/swamp` must reach the game: `mega.py play` copies them. For the live game they belong into
-   `HungerRedux/sound/swamp` of the content repository.
+4. `files/HungerRedux` (sounds, `models/items/fuse.glb`, `models/characters/enemies/fatty_eggs*.glb`, `gfx/inventory/fuse*.png`) must reach the
+   game: `mega.py play` copies it. For the live game it belongs into `HungerRedux` of the content repository.
 5. The zone of the weather, see above.
 6. The way of the originals through the tunnel is closed from then on. The walks `they7-they8` and `they8-they7` start south of the rockfall and still pass.
