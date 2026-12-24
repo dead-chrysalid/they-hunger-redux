@@ -551,7 +551,8 @@ def bake(m):
     for f in (light, R.SANDBOX / f'{m.name}-bake/HungerRedux/maps/{m.name}/world.vis'):
         f.unlink(missing_ok=True)
     # it needs the memory of two windows: one at a time, and only one other window next to it
-    with R.window(1, 'bake'), R.window():
+    # 'measure': a measurement of the speed takes all windows, and each of the two would hold some and wait for the other forever
+    with R.window(1, 'bake'), R.window(1, 'measure'), R.window():
         text, end = run(m, 'bake', ['rt_lightmap_samples 512', 'god', '@wait 9999999'], (320, 180), 1800, until=('Lightmap bake finished', 'places of'))
     print(end, *[l for l in text.splitlines() if 'Lightmap bake' in l or 'places of' in l], sep='\n  ')
     if end != 'ok':
