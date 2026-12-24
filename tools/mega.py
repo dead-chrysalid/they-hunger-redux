@@ -638,7 +638,10 @@ def game_folder(maps, name, start, worlds=None):
         clear(data)
     box = stage.stage(RUNTIME, R.ROOT / f'work/{name}', scene, code, True)
     info = box / 'HungerRedux/gameinfo.txt'
-    info.write_text(re.sub(r'max_edicts\s+\d+', 'max_edicts\t8192', info.read_text()))
+    text = re.sub(r'max_edicts\s+\d+', 'max_edicts\t8192', info.read_text())
+    if (EXTRA / 'HungerRedux/maps/ride').exists():          # a new game begins with the ride
+        text = re.sub(r'startmap\s+"\w+"', 'startmap\t\t"ride"', text)
+    info.write_text(text)
     (box / 'StartGame.cmd').write_text(f'@echo off\nrem {", ".join(m.name for m in maps)} in a game folder of its own.\ncd /d "%~dp0"\n"rt_bin\\xash3d.exe" -game HungerRedux -console -developer 1{f" +map {start}" if start else ""} %*\n')
     shutil.rmtree(scene)
     print(box / 'StartGame.cmd')

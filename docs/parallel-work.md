@@ -151,3 +151,12 @@ All four second rounds are merged into `assets` (beginning, speed, fire, swamp).
   (`MEGA_EXTRA`). When this goes live, these files go into the content of the live game, and the folder can go.
 - `work/vis-merge` has the visibility of all maps (`MEGA_VIS`).
 - Known: `!TH_SCREAM1` (they9, "lavaman") can never be heard, because the first line of `sentences.txt` has the number 0. As in the original.
+
+### Stopped at 0:50 for a restart of the PC (Neon's main monitor went black, cause unknown, maybe the load of the tests)
+
+Done: merge, builds, light of all five big maps (`work/maps/<map>/baked`), visibility in `work/vis-merge` (0 missing; finale 1 of 400 places from another seed), names, walls and ladders of episode one.
+Next:
+1. Not three windows and a bake at once any more; ask Neon whether the screen is fine first.
+2. Walks of episode one, all that have no fresh log or did not finish: from `they7-swamp` on, and the others whose result was lost (`mega.py walks episode1 NAME...`), one or two at a time.
+3. `regress.py` does not know `work/maps/extra`: `world` and `convert` report missing `v_molotov.mdl`/`w_molotov.mdl`. Take the folder in, run `world`, `convert`, `blender`, `play` again. `script`, `room`, `edit` were clean.
+4. The copy for Neon: `MEGA_VIS=work/vis-merge python tools/worlds.py --play all-try` (a new game begins with the ride), start it once hidden, hand it over. Then Neon plays; live and push only after that.
