@@ -8,6 +8,7 @@
     python tools/mega.py see finale PICTURE x,y,z,yaw,pitch ...      photos of places, brightened, as work/maps/finale/PICTURE.png
     python tools/mega.py pairs finale they49 [12]         the same places in the original (left) and in the mega map (right)
     python tools/mega.py gates finale                     where the original level changes are, in both maps
+    python tools/mega.py bake finale                      baked light and visibility, before play: some minutes
     python tools/mega.py play finale                      a game folder of its own, work/finale-try, to play it
 
 The layout is .workspace/mapsrc/<name>/layout.json in the private content repository. What is made from it lies in work/maps/<name>.
@@ -147,7 +148,7 @@ def data_of(m, data):
 
 # --- the game ---------------------------------------------------------------------------------------------------------
 
-def run(m, box, lines, size=(960, 540), timeout=110, original=None, enemies=False):
+def run(m, box, lines, size=(960, 540), timeout=110, original=None, enemies=False, until=()):
     """Loads the map and runs console lines, then quits. Returns the console output and how it ended"""
     tidy()
     if shutil.disk_usage(R.ROOT).free < 15e9:
@@ -191,7 +192,7 @@ def run(m, box, lines, size=(960, 540), timeout=110, original=None, enemies=Fals
     begin = [*R.SETUP, *settings, 'rt_lightmap_samples 32', 'hud_draw 0', 'volume 0', 'MP3Volume 0', f'map {plays}', f'@waitmap {plays}', 'con_notifytime 0', *([] if enemies else ['notarget']), '@wait 40']
     (b / 'script.txt').write_text('\n'.join([*begin, *lines, '@wait 12', 'quit']) + '\n')
     (b / 'HungerRedux/regress.cfg').write_text(f'rt_bench_run "{(b / "script.txt").as_posix()}"\n')
-    text, end = R.launch(b, ['-windowed', '-width', str(size[0]), '-height', str(size[1]), '-dev', '1', '-log', '+exec', 'regress.cfg'], timeout)
+    text, end = R.launch(b, ['-windowed', '-width', str(size[0]), '-height', str(size[1]), '-dev', '1', '-log', '+exec', 'regress.cfg'], timeout, until=until)
     text = re.sub(r'\^\d', '', text)
     (m.out / f'{box}.log').write_text('\n'.join(l for l in text.splitlines() if not re.match(r'TEST \S+ \S+ count', l)), encoding='utf-8')
     stopped = re.search(r'(Host_Error|Sys_Error|Error: |Vulkan call failed)[^\n]*', text) if end != 'ok' else None
@@ -463,6 +464,22 @@ def gates(m):
             print(f'{n} -> {e.get("map")} {e.get("landmark", "")} {box} {e.get("targetname", "")} {"only by trigger" if int(float(e.get("spawnflags", 0))) & 2 else ""} | {off}')
 
 
+def bake(m):
+    """Works out the baked light and what can be seen from where, as the game does at the first start. `play` takes them along"""
+    out = m.out / 'baked'
+    out.mkdir(parents=True, exist_ok=True)
+    light = R.SANDBOX / f'{m.name}-bake/rt/scenes/{m.name}/{m.name}.lightmap'
+    for f in (light, R.SANDBOX / f'{m.name}-bake/HungerRedux/maps/{m.name}/world.vis'):
+        f.unlink(missing_ok=True)
+    text, end = run(m, 'bake', ['rt_lightmap_samples 512', 'god', '@wait 9999999'], (320, 180), 1800, until=('Lightmap bake finished', 'places of'))
+    print(end, *[l for l in text.splitlines() if 'Lightmap bake' in l or 'places of' in l], sep='\n  ')
+    if end != 'ok':
+        return False
+    shutil.copy2(light, out)
+    shutil.copy2(R.SANDBOX / f'{m.name}-bake/HungerRedux/maps/{m.name}/world.vis', out)
+    return True
+
+
 def play(m):
     sys.path.insert(0, str(HERE / 'scenes'))
     import stage
@@ -476,9 +493,16 @@ def play(m):
     (folder / 'source/map.json').write_text(json.dumps({'format': 1, 'zones': zones, 'ways': [], 'patches': []}, indent=1))
     if (m.source / 'script.lua').exists():
         shutil.copy2(m.source / 'script.lua', folder / 'script.lua')
+    vis, light = m.out / 'baked/world.vis', m.out / f'baked/{m.name}.lightmap'
+    if vis.exists() and vis.stat().st_mtime > (m.out / 'world.glb').stat().st_mtime:
+        shutil.copy2(vis, folder / 'world.vis')
+        (scene / f'rt/scenes/{m.name}').mkdir(parents=True)
+        shutil.copy2(light, scene / f'rt/scenes/{m.name}')
+    else:
+        print('No baked light for this version: run bake first, or the first start does it in the background')
     code = Path(os.environ.get('MEGA_CODE') or R.ROOT / R.STATE['source'])
     if (m.source / f'{m.name}.trees.json').exists():
-        (scene / f'rt/scenes/{m.name}').mkdir(parents=True)
+        (scene / f'rt/scenes/{m.name}').mkdir(parents=True, exist_ok=True)
         shutil.copy2(m.source / f'{m.name}.trees.json', scene / f'rt/scenes/{m.name}')
     if (m.out / 'data').exists():
         shutil.copytree(m.out / 'data', scene / 'rt/nothing', dirs_exist_ok=True)       # goes over the links to rt/data
@@ -494,7 +518,7 @@ def play(m):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('what', choices=('new', 'build', 'check', 'walks', 'see', 'pairs', 'gates', 'play', 'ladders'))
+    ap.add_argument('what', choices=('new', 'build', 'check', 'walks', 'see', 'pairs', 'gates', 'bake', 'play', 'ladders'))
     ap.add_argument('name')
     ap.add_argument('more', nargs='*')
     a = ap.parse_args([x if not re.match(r'-\d', x) else ' ' + x for x in sys.argv[1:]])
@@ -510,7 +534,7 @@ def main():
         return pairs(m, more[0], int(more[1]) if len(more) > 1 else 12)
     if a.what == 'walks':
         return 0 if walks(m, more) else 1
-    result = {'build': build, 'check': check, 'gates': gates, 'play': play, 'ladders': lambda m: not ladders(m)}[a.what](m)
+    result = {'build': build, 'check': check, 'gates': gates, 'bake': bake, 'play': play, 'ladders': lambda m: not ladders(m)}[a.what](m)
     return 1 if result is False else 0
 
 

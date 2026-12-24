@@ -172,13 +172,13 @@ def window(places=PLAY_WORKERS, kind=''):
             f.close()
 
 
-def launch(box, args, timeout, graphics=True):
-    """Run the game and return its console output and how it ended. Closes it when it falls silent."""
+def launch(box, args, timeout, graphics=True, until=()):
+    """Run the game and return its console output and how it ended. Closes it when it falls silent, or when all of `until` was printed."""
     with window() if graphics else contextlib.nullcontext():
-        return started_in(box, args, timeout)
+        return started_in(box, args, timeout, until)
 
 
-def started_in(box, args, timeout):
+def started_in(box, args, timeout, until=()):
     log = box / 'output.txt'
     with open(log, 'wb') as out:
         p = subprocess.Popen([str(box / 'rt_bin/xash3d.exe'), '-game', 'HungerRedux', '-noip', *args],
@@ -194,7 +194,11 @@ def started_in(box, args, timeout):
                 now, grown = time.time(), log.stat().st_size
                 if grown != size:
                     size, heard = grown, now
-                if now - heard > SILENCE or now - started > timeout:
+                if until and all(u in log.read_text(encoding='utf-8', errors='replace') for u in until):
+                    p.kill()
+                    p.wait()
+                    end = 'ok'
+                elif not until and now - heard > SILENCE or now - started > timeout:
                     p.kill()
                     p.wait()
                     end = f'stuck, closed after {now - started:.0f} s'
