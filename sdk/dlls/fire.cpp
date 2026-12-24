@@ -1596,7 +1596,7 @@ LINK_ENTITY_TO_CLASS( func_fire_zone, CFireZone )
 // env_fire: a fire that burns at this place.
 //   radius  how far it reaches, 0: one flame
 //   burntime  seconds, 0: until it is put out or switched off
-//   flags 1: starts lit   2: burns on anything, also stone   4: rain and water do not matter? no: nothing survives water
+//   flags 1: starts lit. Rain and water put it out
 // env_fuel: a puddle of fuel, waiting for a flame
 //   places  how large
 class CEnvFire : public CPointEntity

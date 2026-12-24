@@ -50,3 +50,25 @@ for _ in range(9):
 alpha = np.where(drops, 0.7, alpha)
 Image.fromarray(np.dstack([colour, alpha * 255]).clip(0, 255).astype(np.uint8), 'RGBA').save(os.path.join(out, 'fuel.png'))
 print('sprites/fx/scorch.png, sprites/fx/fuel.png')
+
+
+def hud_icon(root):
+    """The outline of the bottle for the weapon list: white, with thin gaps around the label and the rag."""
+    picture = Image.open(os.path.join(root, "gfx/inventory/molotov.png")).convert("RGBA")
+    big = picture.crop(picture.getbbox()).resize((532, 171), Image.LANCZOS)
+    a = np.array(big, np.float32)
+    solid = a[..., 3] > 110
+    light = a[..., :3].sum(axis=2) > 300          # label and rag, not the green of the glass
+    edge = np.zeros_like(solid)
+    green = np.array(Image.fromarray(((~light) & solid).astype(np.uint8) * 255).resize((133, 43), Image.BOX).resize((532, 171), Image.BICUBIC)) > 127
+    for d in (1, 2, 3):
+        edge[:, d:] |= green[:, d:] != green[:, :-d]
+    out = np.zeros((304, 607, 4), np.uint8)
+    out[..., :3] = 255
+    out[66:237, 37:569, 3] = np.where(solid & ~edge, 255, 0)
+    target = os.path.join(root, "sprites/HUD/weapons/molotov.png")
+    Image.fromarray(out).save(target)
+    print('sprites/HUD/weapons/molotov.png')
+
+
+hud_icon(os.path.join(os.path.abspath(sys.argv[1]), 'HungerRedux'))

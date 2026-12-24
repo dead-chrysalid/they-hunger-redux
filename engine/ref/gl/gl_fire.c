@@ -78,7 +78,7 @@ void R_FireInit( void )
 	FIRE_CVAR( rt_fire_bright, "1.6", "brightness of the flames" );
 	FIRE_CVAR( rt_fire_size, "1", "size of all flames" );
 	FIRE_CVAR( rt_fire_smoke, "1", "how thick the smoke is, 0: none" );
-	FIRE_CVAR( rt_fire_steps, "36", "steps through a fire, 8 to 128: more are smoother and slower" );
+	FIRE_CVAR( rt_fire_steps, "56", "steps through a fire, 8 to 128: more are smoother and slower" );
 	FIRE_CVAR( rt_fire_detail, "1", "fine detail in the flames, 0 to 1" );
 	FIRE_CVAR( rt_fire_haze, "1", "how much hot air bends what is behind it" );
 	FIRE_CVAR( rt_fire_embers, "1", "how many glowing bits fly up" );
@@ -87,7 +87,7 @@ void R_FireInit( void )
 	FIRE_CVAR( rt_fire_light, "1", "how much light fire gives" );
 	FIRE_CVAR( rt_fire_lights, "6", "light sources for all fires together, at most 12" );
 	FIRE_CVAR( rt_fire_flicker, "1", "how much its light flickers" );
-	FIRE_CVAR( rt_fire_hot, "1 0.6 0.18", "color of the hottest flames" );
+	FIRE_CVAR( rt_fire_hot, "1 0.55 0.14", "color of the hottest flames" );
 	FIRE_CVAR( rt_fire_mid, "1 0.27 0.03", "color of flames" );
 	FIRE_CVAR( rt_fire_cool, "0.7 0.07 0.008", "color of their edges" );
 #undef FIRE_CVAR
@@ -488,6 +488,7 @@ static void R_FireLights( void )
 		info.extra.exists = true;
 		info.extra.lightstyle = -1;
 		info.extra.ambient = -1;
+		info.extra.noScattering = true;	// or it glows in the haze as a ball in the middle of the flames
 		info.color = rgUtilPackColorByte4D( 255, 122, 44, 255 );
 		// a puddle of 20 flames weighs about 10000
 		info.intensity = rt_fire_light->value * 2.6f * powf( l->power, 0.62f ) * ( 1.0f + f );

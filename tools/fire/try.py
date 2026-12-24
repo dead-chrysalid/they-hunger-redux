@@ -26,7 +26,7 @@ LIVE = R.ROOT / 'work/editor'
 SCENE = R.ROOT / 'work/maps/firetest/scene'
 BLENDER = r'D:\Modding\theyhunger\Blender 5.2.2\blender.exe'
 FILES = ['models/weapons/view/v_molotov.mdl', 'models/weapons/world/w_molotov.mdl', 'gfx/inventory/molotov.png', 'gfx/inventory/molotov_spin.png',
-         'sprites/fx/scorch.png', 'sprites/fx/fuel.png', *(f'sound/fire/{p.name}' for p in sorted((CONTENT / 'HungerRedux/sound/fire').glob('*.wav')))]
+         'sprites/hud.json', 'sprites/HUD/weapons/molotov.png', 'sprites/fx/scorch.png', 'sprites/fx/fuel.png', *(f'sound/fire/{p.name}' for p in sorted((CONTENT / 'HungerRedux/sound/fire').glob('*.wav')))]
 
 
 def scene():

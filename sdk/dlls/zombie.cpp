@@ -21,6 +21,7 @@
 #include	"extdll.h"
 #include	"util.h"
 #include	"cbase.h"
+#include "fire.h"
 #include	"monsters.h"
 #include	"schedule.h"
 #include "studio.h"
@@ -628,6 +629,7 @@ BOOL DismembermentDetach(CBaseMonster *actor,int group,const Vector &direction) 
     if(cut.bodyOnly) ::SetBodygroup(GET_MODEL_PTR(piece->edict()),piece->pev,cut.bankBody,1);
     else piece->pev->body=cut.bankBody;
     piece->pev->skin=actor->pev->skin;
+    Fire_CopyScorch(actor,piece);
     actor->SetBodygroup(cut.bodypart,cut.value);
     // Hide Barney's right-hand gun group or the nurse's left-hand needle.
     const DismembermentFamily *family=PartsFamily(actor->pev);

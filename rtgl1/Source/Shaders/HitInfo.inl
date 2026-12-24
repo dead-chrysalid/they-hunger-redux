@@ -88,12 +88,12 @@ void applyScorch( const uint packed, const uint texture_, const vec2 uv, inout v
     const float unit  = max( size.x, size.y ) / 128.0;       // the same pattern on fine and coarse textures
     const vec2  at    = texel / max( unit, 1.0 );
     const float n     = 0.55 * scorchNoise( at / 13.0 ) + 0.30 * scorchNoise( at / 5.0 + 17.0 ) + 0.15 * scorchHash( at );
-    const float w     = amounts.x * 1.25 - n * 0.95;
+    const float w     = amounts.x * 1.14 - n * 1.30;
     const float char_ = smoothstep( 0.0, 0.10, w );
     const float rim   = smoothstep( -0.22, 0.0, w ) * ( 1.0 - char_ );
 
     const float lum   = dot( albedo, vec3( 0.3, 0.6, 0.1 ) );
-    const vec3  black = vec3( 0.030, 0.026, 0.024 ) * ( 0.35 + 1.3 * scorchHash( at + 5.0 ) ) + lum * 0.05;
+    const vec3  black = vec3( 0.020, 0.017, 0.015 ) * ( 0.3 + 1.4 * scorchHash( at + 5.0 ) ) + ( albedo * 0.5 + lum * 0.5 ) * 0.16;
     albedo            = mix( albedo, albedo * vec3( 0.42, 0.27, 0.18 ), rim );
     albedo            = mix( albedo, black, char_ );
     roughness         = mix( roughness, 0.95, max( char_, rim * 0.5 ) );

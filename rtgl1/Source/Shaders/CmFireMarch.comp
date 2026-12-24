@@ -42,15 +42,15 @@ Sample fireSample( const vec3 p, const float S, const float rise, const vec4 fie
         // noise that rises, stretched into tongues, and is stirred more the higher it gets
         const vec3 q    = vec3( p.xy - fireWind.xy * t * 0.12, p.z ) / ( S * 6.4 );
         const vec3 warp = fireNoise( vec3( q.xy * 1.2, q.z * 0.42 - up * 0.34 ) ).gba - 0.5;
-        const vec3 q1   = vec3( q.xy * 1.7 + warp.xy * mix( 0.08, 0.38, t ), q.z * 0.40 - up * 0.72 );
-        const vec3 q2   = vec3( q.xy * 3.9 + warp.yz * mix( 0.10, 0.60, t ), q.z * 0.95 - up * 1.35 );
+        const vec3 q1   = vec3( q.xy * 2.3 + warp.xy * mix( 0.08, 0.38, t ), q.z * 0.46 - up * 0.80 );
+        const vec3 q2   = vec3( q.xy * 5.2 + warp.yz * mix( 0.10, 0.60, t ), q.z * 1.15 - up * 1.50 );
         const float n1  = fireNoise( q1 ).r;
         const float n2  = fireNoise( q2 ).g;
-        const float n   = clamp( ( mix( n1, n2, 0.36 * fireDetail ) - 0.29 ) * 2.4, 0.0, 1.0 );
+        const float n   = clamp( ( mix( n1, n2, 0.42 * fireDetail ) - 0.31 ) * 2.7, 0.0, 1.0 );
 
         // closed at the fuel, torn into tongues towards the tip
-        const float cut = mix( 0.05, 0.26, t ) + n * mix( 0.68, 1.15, sqrt( t ) );
-        const float d   = clamp( ( field.r - cut ) * 4.2, 0.0, 1.0 );
+        const float cut = mix( 0.05, 0.26, t ) + n * mix( 0.80, 1.25, sqrt( t ) );
+        const float d   = clamp( ( field.r - cut ) * 5.0, 0.0, 1.0 );
         // right above the fuel it hardly glows, and the tips are cooler
         const float low = smoothstep( 0.0, 0.13, t + ( n - 0.5 ) * 0.10 );
         s.glow          = d * ( 0.35 + 0.65 * d ) * mix( 0.30, 1.0, low ) * ( 1.0 - 0.72 * t ) / S;
@@ -200,10 +200,10 @@ void main()
     if( glow > 0.0 )
     {
         // from a dull red where there is little gas to yellow where there is much. It never gets whiter than that
-        const float x   = 1.0 - exp( -glow * 0.95 );
-        vec3        col = mix( fireColorCool.rgb * 0.30, fireColorMid.rgb * 0.62, smoothstep( 0.08, 0.50, x ) );
-        col             = mix( col, fireColorHot.rgb, smoothstep( 0.48, 0.93, x ) );
-        color += col * smoothstep( 0.0, 0.30, x ) * fireBrightness;
+        const float x   = 1.0 - exp( -glow * 1.25 );
+        vec3        col = mix( fireColorCool.rgb * 0.30, fireColorMid.rgb * 0.62, smoothstep( 0.10, 0.52, x ) );
+        col             = mix( col, fireColorHot.rgb * 1.2, smoothstep( 0.50, 0.95, x ) );
+        color += col * smoothstep( 0.02, 0.42, x ) * fireBrightness;
         through *= 1.0 - 0.55 * x * x;
     }
 
