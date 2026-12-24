@@ -315,6 +315,11 @@ RgResult rgProvideMapGeometry( RgInstance                 instance,
                  primitiveCount );
 }
 
+RgResult rgProvideFire( RgInstance instance, const RgFireInfo* pInfo )
+{
+    return Call( instance, &RTGL1::VulkanDevice::ProvideFire, pInfo );
+}
+
 RgBool32 rgUtilIsStaticMeshLoaded( RgInstance instance, const char* pMeshName )
 {
     auto* dev = TryGetDevice( instance );

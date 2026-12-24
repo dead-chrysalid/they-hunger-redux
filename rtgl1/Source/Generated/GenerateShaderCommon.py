@@ -925,7 +925,7 @@ GEOM_INSTANCE_STRUCT = [
     (TYPE_FLOAT32,      1,      "detailStrength",       1),
     (TYPE_FLOAT32,      1,      "parallaxDepth",        1),
     (TYPE_UINT32,       1,      "pbrOverrideFlags",     1),
-    (TYPE_UINT32,       1,      "_unused10",            1),
+    (TYPE_UINT32,       1,      "scorch",               1),
 ]
 
 # TODO: make more compact

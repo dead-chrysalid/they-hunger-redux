@@ -15,6 +15,7 @@ GNU General Public License for more details.
 
 #include "gl_local.h"
 #include "gl_wounds.h"
+#include "gl_fire.h"
 #include "gl_ragdoll.h"
 #include "gl_weather.h"
 #include "shake.h"
@@ -209,6 +210,7 @@ void R_NewMap( void )
 	R_RagdollNewMap();
 #if XASH_RAYTRACING
 	R_WeatherNewMap();
+	R_FireNewMap();
 #endif
 	R_WoundsNewMap();
 

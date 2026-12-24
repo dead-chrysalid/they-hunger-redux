@@ -532,7 +532,7 @@ struct ShGeometryInstance
     float detailStrength;
     float parallaxDepth;
     uint32_t pbrOverrideFlags;
-    uint32_t _unused10;
+    uint32_t scorch;
 };
 
 struct ShTonemapping

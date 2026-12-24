@@ -101,6 +101,7 @@ set(Sources
     "Source/FrameGeneration.cpp"
     "Source/NrdDenoiser.cpp"
     "Source/HybridComposite.cpp"
+    "Source/FirePass.cpp"
     "Source/Lightmap.cpp"
     "Source/LightmapUnwrap.cpp"
     "Source/StaticShadowMap.cpp"

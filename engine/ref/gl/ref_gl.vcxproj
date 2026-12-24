@@ -211,6 +211,7 @@
     <ClCompile Include="..\..\common\skel_pose.c" />
     <ClCompile Include="gl_ragdoll.c" />
     <ClCompile Include="gl_wounds.c" />
+    <ClCompile Include="gl_fire.c" />
     <ClCompile Include="gl_weather.c" />
     <ClCompile Include="ragdoll_physics.cpp" />
     <ClCompile Include="..\..\3rdparty\bullet\src\btBulletCollisionAll.cpp" />

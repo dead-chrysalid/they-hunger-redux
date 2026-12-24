@@ -61,6 +61,52 @@ vec3 applyWoundLayer( vec3 skin, vec4 flesh )
     return dst;
 }
 
+float scorchHash( const vec2 p )
+{
+    vec3 q = fract( vec3( p.xyx ) * 0.1031 );
+    q += dot( q, q.yzx + 33.33 );
+    return fract( ( q.x + q.y ) * q.z );
+}
+float scorchNoise( const vec2 p )
+{
+    const vec2 i = floor( p ), f = smoothstep( 0.0, 1.0, fract( p ) );
+    return mix( mix( scorchHash( i ), scorchHash( i + vec2( 1, 0 ) ), f.x ),
+                mix( scorchHash( i + vec2( 0, 1 ) ), scorchHash( i + vec2( 1, 1 ) ), f.x ), f.y );
+}
+
+// Burnt surfaces: black patches with a brown rim grow over the texture, in steps of its texels.
+// Their edges glow while it burns.
+void applyScorch( const uint packed, const uint texture_, const vec2 uv, inout vec3 albedo, inout float roughness, inout float metallic, inout vec3 emission )
+{
+    const vec2 amounts = unpackUnorm2x16( packed );
+    if( amounts.x <= 0.0 )
+    {
+        return;
+    }
+    const vec2  size  = texture_ != MATERIAL_NO_TEXTURE ? vec2( textureSize( globalTextures[ nonuniformEXT( texture_ ) ], 0 ) ) : vec2( 64.0 );
+    const vec2  texel = floor( uv * size );
+    const float unit  = max( size.x, size.y ) / 128.0;       // the same pattern on fine and coarse textures
+    const vec2  at    = texel / max( unit, 1.0 );
+    const float n     = 0.55 * scorchNoise( at / 13.0 ) + 0.30 * scorchNoise( at / 5.0 + 17.0 ) + 0.15 * scorchHash( at );
+    const float w     = amounts.x * 1.25 - n * 0.95;
+    const float char_ = smoothstep( 0.0, 0.10, w );
+    const float rim   = smoothstep( -0.22, 0.0, w ) * ( 1.0 - char_ );
+
+    const float lum   = dot( albedo, vec3( 0.3, 0.6, 0.1 ) );
+    const vec3  black = vec3( 0.030, 0.026, 0.024 ) * ( 0.35 + 1.3 * scorchHash( at + 5.0 ) ) + lum * 0.05;
+    albedo            = mix( albedo, albedo * vec3( 0.42, 0.27, 0.18 ), rim );
+    albedo            = mix( albedo, black, char_ );
+    roughness         = mix( roughness, 0.95, max( char_, rim * 0.5 ) );
+    metallic          = mix( metallic, 0.0, char_ );
+
+    if( amounts.y > 0.0 )
+    {
+        const float crack = 1.0 - smoothstep( 0.0, 0.055, abs( w - 0.05 ) );
+        const float beat  = 0.55 + 0.45 * sin( globalUniform.time * ( 2.0 + 3.0 * scorchHash( floor( at / 6.0 ) ) ) + 40.0 * scorchHash( floor( at / 6.0 ) + 3.0 ) );
+        emission += vec3( 1.0, 0.23, 0.03 ) * crack * beat * amounts.y * ( 0.25 + 0.75 * scorchHash( at + 9.0 ) );
+    }
+}
+
 // Sharp texels: hard texel edges when magnified, an antialiased edge about one pixel wide,
 // plain filtering when minified (footprint >= 1 texel). Needs a linear sampler.
 vec2 retroSharpUv( uint textureIndex, vec2 uv, vec2 footprintUv )
@@ -826,6 +872,7 @@ ShHitInfo getHitInfoBounce(
     {
         emission = h.albedo * tr.emissiveMult;
     }
+    applyScorch( tr.scorch, tr.layerColorTextures[ 0 ], texCoords[ 0 ], h.albedo, h.roughness, h.metallic, emission );
 
 
 #if defined(HITINFO_INL_INDIR)

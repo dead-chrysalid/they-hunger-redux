@@ -463,6 +463,9 @@ RTGL1::VulkanDevice::VulkanDevice( const RgInstanceCreateInfo* info )
 
     hybridComposite = std::make_shared< HybridComposite >( device, framebuffers, lightmap, *shaderManager, *uniform );
 
+    firePass = std::make_shared< FirePass >(
+        device, *cmdManager, memAllocator, framebuffers, *shaderManager, *uniform, *tonemapping );
+
     sharcCache = std::make_shared< SharcCache >(
         device, memAllocator, *shaderManager, *uniform, supportsInt64BufferAtomics );
 
@@ -518,6 +521,7 @@ RTGL1::VulkanDevice::VulkanDevice( const RgInstanceCreateInfo* info )
     shaderManager->Subscribe( denoiser );
     shaderManager->Subscribe( nrdDenoiser );
     shaderManager->Subscribe( hybridComposite );
+    shaderManager->Subscribe( firePass );
     shaderManager->Subscribe( sharcCache );
     shaderManager->Subscribe( imageComposition );
     shaderManager->Subscribe( rasterizer );
@@ -612,6 +616,7 @@ RTGL1::VulkanDevice::~VulkanDevice()
     denoiser.reset();
     nrdDenoiser.reset();
     hybridComposite.reset();
+    firePass.reset();
     sharcCache.reset();
     uniform.reset();
     scene.reset();

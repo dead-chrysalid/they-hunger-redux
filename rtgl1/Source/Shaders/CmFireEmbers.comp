@@ -1,0 +1,90 @@
+#version 460
+
+// Glowing bits that fly up from the fire: calculated from the time, nothing is stored.
+// One invocation is one ember, drawn as a few square pixels
+#define DESC_SET_FRAMEBUFFERS   0
+#define DESC_SET_GLOBAL_UNIFORM 1
+#define DESC_SET_TONEMAPPING    2
+#define DESC_SET_FIRE           3
+#include "ShaderCommonGLSLFunc.h"
+#include "Exposure.h"
+#include "Fire.h"
+
+layout( local_size_x = 64 ) in;
+
+layout( push_constant ) uniform FireEmbersPush_BT
+{
+    int   count;
+    float size;     // units
+} push;
+
+vec3 emberPos( const FireCell c, const vec4 r, const float age, const float life )
+{
+    const float H     = c.shape.x;
+    const float R     = c.posRadius.w;
+    const float speed = H * mix( 0.7, 1.5, r.x );
+    vec3 p = c.posRadius.xyz;
+    p.xy += ( r.yz - 0.5 ) * R * 1.3;
+    p.z  += H * 0.15 + speed * age * ( 1.0 - 0.28 * age / life );
+    const vec3 swirl = fireNoise( vec3( r.yz * 7.0 + p.xy / 400.0, age * 0.16 + r.w * 3.0 ) ).xyz - 0.5;
+    const vec3 fine  = fireNoise( vec3( r.wz * 5.0, age * 0.55 + r.x * 5.0 ) ).gbr - 0.5;
+    p.xy += ( swirl.xy * 3.4 + fine.xy * 0.8 ) * R * smoothstep( 0.0, 1.0, age ) * ( 0.6 + age );
+    p.xy += c.lean.xy * age * 1.2 + fireWind.xy * age * 0.35;
+    p.z = min( p.z, c.posRadius.z + c.lean.w - 2.0 );
+    return p;
+}
+
+void main()
+{
+    const int id = int( gl_GlobalInvocationID.x );
+    if( id >= push.count || fireCounts.x <= 0 )
+    {
+        return;
+    }
+    uint        seed = uint( id ) * 9781u + 17u;
+    const float life = mix( 0.8, 2.6, fireRand( seed ) );
+    const float turn = fireTime / life + fireRand( seed );
+    const float age  = fract( turn ) * life;
+    seed += uint( floor( turn ) ) * 7919u;
+    const FireCell c = fireCells[ min( int( fireRand( seed ) * float( fireCounts.x ) ), fireCounts.x - 1 ) ];
+    const vec4     r = vec4( fireRand( seed ), fireRand( seed ), fireRand( seed ), fireRand( seed ) );
+    // small flames and weak ones have few
+    if( fireRand( seed ) > c.shape.y * clamp( c.posRadius.w / 14.0, 0.0, 1.0 ) )
+    {
+        return;
+    }
+
+    const vec3 p    = emberPos( c, r, age, life );
+    const vec4 view = globalUniform.view * vec4( p, 1.0 );
+    const vec4 clip = globalUniform.projection * view;
+    if( clip.w <= 1.0 )
+    {
+        return;
+    }
+    const vec2 full   = vec2( globalUniform.renderWidth, globalUniform.renderHeight );
+    const vec2 jitter = vec2( globalUniform.jitterX, globalUniform.jitterY );
+    const vec2 center = ( clip.xy / clip.w * 0.5 + 0.5 ) * full - jitter;
+    const float dist  = length( view.xyz );
+    const float px    = push.size * mix( 0.6, 1.3, r.w ) / ( dist * globalUniform.cameraRayConeSpreadAngle );
+    const int   w     = clamp( int( round( px ) ), 1, 8 );
+
+    const float glow = smoothstep( 0.0, 0.12, age ) * ( 1.0 - smoothstep( 0.45, 1.0, age / life ) ) *
+                       ( 0.65 + 0.35 * sin( age * 31.0 + r.x * 60.0 ) ) * min( px, 1.0 );
+    const vec3 color = mix( fireColorCool.rgb, fireColorMid.rgb, glow ) * glow * fireWind.w /
+                       max( ev100ToLuminousExposure( getCurrentEV100() ), 1e-8 );
+    const ivec2 corner = ivec2( floor( center - 0.5 * float( w ) + 0.5 ) );
+    for( int y = 0; y < w; y++ )
+    {
+        for( int x = 0; x < w; x++ )
+        {
+            const ivec2 q = corner + ivec2( x, y );
+            if( any( lessThan( q, ivec2( 0 ) ) ) || any( greaterThanEqual( q, ivec2( full ) ) ) ||
+                texelFetch( framebufDepthWorld_Sampler, getCheckerboardPix( q ), 0 ).r < dist )
+            {
+                continue;
+            }
+            imageStore( framebufFinal, q, vec4( imageLoad( framebufFinal, q ).rgb + color, 0.0 ) );
+            imageStore( framebufReactivity, q, vec4( 0.9 ) );
+        }
+    }
+}

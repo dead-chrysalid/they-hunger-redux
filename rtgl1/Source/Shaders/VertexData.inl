@@ -545,6 +545,7 @@ ShTriangle getTriangle(int instanceID, int instanceCustomIndex, int localGeometr
     tr.detailStrength      = inst.detailStrength;
     tr.parallaxDepth       = inst.parallaxDepth;
     tr.pbrOverrideFlags    = inst.pbrOverrideFlags;
+    tr.scorch              = inst.scorch;
 
     {
         const mat3 model3 = mat3(instModel);

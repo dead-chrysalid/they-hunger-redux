@@ -54,6 +54,7 @@ struct ShTriangle
     float   detailStrength;
     float   parallaxDepth;                      // world units, 0 if no parallax
     uint    pbrOverrideFlags;                   // 1 - roughnessDefault sets the _orm mean, 2 - metallicDefault replaces _orm
+    uint    scorch;                             // unorm16x2: how burnt, how much the edges glow
 };
 
 struct ShPayload

@@ -332,6 +332,9 @@ bool RTGL1::VertexCollector::AddPrimitive( uint32_t                          fra
         .firstVertex_Layer1 = texcIndex_1,
         .firstVertex_Layer2 = texcIndex_2,
         .firstVertex_Layer3 = texcIndex_3,
+
+        .scorch = uint32_t( Utils::Saturate( info.scorch ) * 65535.0f ) |
+                  ( uint32_t( Utils::Saturate( info.scorchGlow ) * 65535.0f ) << 16 ),
     };
 
     if( info.pEditorInfo && info.pEditorInfo->surfaceDetailExists )
