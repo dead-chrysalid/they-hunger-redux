@@ -34,6 +34,8 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+# several people build at the same time beside tests and somebody who plays: whatever else runs goes first
+(Get-Process -Id $PID).PriorityClass = 'Idle'
 # the main checkout holds work/, dependencies/ and repos/content, also when this runs from a worktree
 $RepoRoot   = Split-Path -Parent (git -C $PSScriptRoot rev-parse --path-format=absolute --git-common-dir)
 $RepoRoot   = [IO.Path]::GetFullPath($RepoRoot)
