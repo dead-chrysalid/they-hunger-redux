@@ -3274,7 +3274,8 @@ static uint64_t R_StudioStillKey( const mstudiotexture_t *ptexture, const short 
 	if( !RI.drawWorld || e == gEngfuncs.GetViewModel() || e->player || !R_StudioBulkEnabled() || r_shadows.value
 		|| g_studio.numlocallights > 0 || g_studio.numpendingwounds > 0 || e->curstate.renderfx == kRenderFxGlowShell ) return 0;
 	for( i = 0; i < m_pSubModel->nummesh; i++ )
-		if( FBitSet( ptexture[pskinref[pmesh[i].skinref]].flags | g_nForceFaceFlags, STUDIO_NF_CHROME )) return 0;
+		if( FBitSet( ptexture[pskinref[pmesh[i].skinref]].flags | g_nForceFaceFlags, STUDIO_NF_CHROME )
+			|| R_IsLiquidTexture( ptexture[pskinref[pmesh[i].skinref]].name )) return 0;
 
 	memset( &key, 0, sizeof( key ));
 	key.header = m_pStudioHeader;
