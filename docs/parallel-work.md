@@ -116,3 +116,12 @@ dynamic liquid inside the bottle".
 - Enemies burn: catch fire, panic, scream, run, die; models scorch step by step and stay so as corpses and ragdolls, `.mdl` and `.glb` both. Fire jumps from them to what is flammable. The player burns as well and can put it out in water.
 - A small test room made by a script, with wood, grass, a puddle, water, rain and some zombies.
 - The interface between engine and game (client 10, renderer 4 in `AGENTS.md`) can be extended at the end of the structures; everything is built and deployed together.
+
+## State of the coordinator (2026-12-24, 19:10)
+
+- **Live** since 18:56: `work/editor` has all joined maps, the asset library, programs of commit 276b8d7a0 (`tools/golive.py whole-try`). Before: `work/editor/before-deploy-2026-12-24-1856`. Neon's 14 reports are copied to the live `reports` folder. `active-feature.json`: code is `work/assets-src`.
+- **Pushed**: `master` = 276b8d7a0 on GitHub. Neon approved commit and push of the new default on 2026-12-24.
+- **Legacy**: old repositories and folders packed and checked in `archives/legacy-2026-12-24`. Left until the four are done, they may link to it: `mesh-maps`, `mesh-maps-src`, `editor-src`, `ride`, `ride-scene`, `whole-try`; `inventory` holds the real `valve`.
+- **Weather zones** (374c8a8f1): `rtgl1/Source/WeatherZones.h`, F10 weather window, `tools/weather_zones.py` (made by `mega.py build`), bake zone by zone. Being tried on `episode1`: bake runs, then look at they2, they4, they8, they12 against the originals (`mega.py pairs`). Then build and bake the other four.
+- **Corpses**: `sv_corpses` 40, limit 192 ragdolls. Not yet tried in the game.
+- **Next**: try both, guide (`mesh-maps.md`, `converting-maps.md`: zones instead of triggers), merge `speed`, `fire`, `beginning`, `swamp` one by one as they finish, all maps built and baked once, regression tests once, play folder for Neon, then live and push. USB backup when the stick is in (`E:`).
