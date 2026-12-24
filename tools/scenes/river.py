@@ -1,6 +1,7 @@
 """Where the ride ends: puts the big map that begins in the river next to the ride, so that one leads into the other.
 
     python river.py SCENE_FOLDER MAP [world.glb]        the map (built and baked with tools/mega.py), what floats in the water, the weather
+    python river.py SCENE_FOLDER ride --bake            baked light and visibility of the ride, some minutes
     python river.py SCENE_FOLDER MAP --play FOLDER      a game folder where a new game starts with the ride, with the player's settings
 
 MAP is a layout of mega.py that has the maps from they2 on (ep1start). Its gorge is made by start.py in the folder of the layout.
@@ -34,7 +35,7 @@ def flotsam(scene):
     for y in (5, 13, 22, 27):
         pen.line([(0, y), (64, y + 1)], fill=(38, 29, 21))
     m.material('board', im, roughnessDefault=.8)
-    m.material('felt', draw(32, (44, 33, 26), 4, 6)[0], roughnessDefault=.95)
+    m.material('felt', draw(32, (104, 82, 52), 4, 9)[0], roughnessDefault=.95)
     m.material('band', draw(16, (18, 15, 14), 5, 3)[0], roughnessDefault=.9)
     m.block((-34, -5, -1.4), (30, 5, 1.2), 'board', 32, group=('what', 0))
     m.tris([[(30, -5, 1.2), (41, -2, .4), (30, 1, 1.2)], [(30, 1, -1.4), (41, -2, .4), (30, -5, -1.4)]], np.zeros((2, 3, 2)), 'board', group=('what', 0))
@@ -115,6 +116,23 @@ def add(scene, name, world=None):
     print(name, 'is in', scene)
 
 
+def bake(scene, name):
+    # as mega.bake does it: one at a time, and only one other window next to it
+    with R.window(1, 'bake'), R.window():
+        box = stage.stage(M.RUNTIME, R.SANDBOX / f'{scene.name}-bake', scene, HERE.parents[1])
+        made = {box / f'rt/scenes/{name}/{name}.lightmap': scene / f'rt/scenes/{name}', box / f'HungerRedux/maps/{name}/world.vis': scene / f'HungerRedux/maps/{name}'}
+        for f in made:
+            f.unlink(missing_ok=True)
+        keep = [l.strip() for l in (M.RUNTIME / 'HungerRedux/rt.cfg').read_text(errors='replace').splitlines() if M.KEYS.match(l) and not l.startswith(('rt_lightmap_bake', 'rt_weather_zone'))]
+        (box / 'script.txt').write_text('\n'.join([*R.SETUP, *keep, 'rt_lightmap_samples 512', 'volume 0', 'MP3Volume 0', f'map {name}', f'@waitmap {name}', '@wait 9999999']) + '\n')
+        (box / 'HungerRedux/regress.cfg').write_text(f'rt_bench_run "{(box / "script.txt").as_posix()}"\n')
+        text, end = R.started_in(box, ['-windowed', '-width', '320', '-height', '180', '-dev', '1', '-log', '+exec', 'regress.cfg'], 1800, ('Lightmap bake finished', 'places of'))
+    print(end, *[l for l in text.splitlines() if 'Lightmap bake' in l or 'places of' in l], sep='\n  ')
+    if end == 'ok':
+        for f, to in made.items():
+            shutil.copy2(f, to)
+
+
 def play(scene, folder):
     box = R.ROOT / 'work' / folder
     try:
@@ -137,5 +155,7 @@ if __name__ == '__main__':
     a = [x for x in sys.argv[1:] if not x.startswith('--')]
     if '--play' in sys.argv:
         play(Path(a[0]).resolve(), a[2])
+    elif '--bake' in sys.argv:
+        bake(Path(a[0]).resolve(), a[1])
     else:
         add(Path(a[0]).resolve(), a[1], a[2] if len(a) > 2 else None)
