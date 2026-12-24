@@ -263,7 +263,8 @@ void CCineActor::SetUsable( bool usable )
 	else SetBits( pev->effects, EF_NODRAW );
 }
 
-int CCineActor::InteractionKind( CBasePlayer * ) { return m_fUsable ? INTERACTION_USE : INTERACTION_NONE; }
+// without a target there is nothing to use: no outline for those that were only made visible
+int CCineActor::InteractionKind( CBasePlayer * ) { return m_fUsable && !FStringNull( pev->target ) ? INTERACTION_USE : INTERACTION_NONE; }
 
 void CCineActor::Use( CBaseEntity *pActivator, CBaseEntity *, USE_TYPE, float )
 {
