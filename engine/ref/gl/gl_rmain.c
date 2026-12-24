@@ -1722,6 +1722,7 @@ static void RT_BenchUpscaler_f( void )
 	that count only frames rendered in a fully connected world:
 	  @wait <frames>     wait for N in-world frames
 	  @waitmap <name>    wait until map <name> is loaded and the client is active
+	  @seconds <n>       wait that long in the time of the game
 */
 #define RT_BENCH_MAX_LINES 1024
 static struct
@@ -1731,6 +1732,7 @@ static struct
 	int      count;
 	int      cursor;
 	int      waitFrames;
+	float    waitTime;
 	char     waitMap[64];
 	qboolean running;
 } rt_bench_script;
@@ -1799,6 +1801,12 @@ static void RT_BenchTick( void )
 		return;
 	}
 
+	if( rt_bench_script.waitTime > 0.0f )
+	{
+		if( inWorld ) rt_bench_script.waitTime -= (float)( gpGlobals->time - gpGlobals->oldtime );
+		return;
+	}
+
 	while( rt_bench_script.cursor < rt_bench_script.count )
 	{
 		const char *line = rt_bench_script.lines[rt_bench_script.cursor++];
@@ -1806,6 +1814,11 @@ static void RT_BenchTick( void )
 		if( !Q_strncmp( line, "@wait ", 6 ))
 		{
 			rt_bench_script.waitFrames = Q_atoi( line + 6 );
+			return;
+		}
+		if( !Q_strncmp( line, "@seconds ", 9 ))
+		{
+			rt_bench_script.waitTime = Q_atof( line + 9 );
 			return;
 		}
 		if( !Q_strncmp( line, "@waitmap ", 9 ))

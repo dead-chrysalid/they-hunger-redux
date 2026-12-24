@@ -13,6 +13,7 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 GNU General Public License for more details.
 */
 
+#include <emmintrin.h>
 #include "gl_local.h"
 #include "xash3d_mathlib.h"
 #include "const.h"
@@ -2113,9 +2114,11 @@ static qboolean R_StudioBulkEnabled( void )
 
 static uint32_t R_PackColorF( float r, float g, float b, float a )
 {
-	const int ir = bound( 0, (int)( r * 255.0f ), 255 ), ig = bound( 0, (int)( g * 255.0f ), 255 );
-	const int ib = bound( 0, (int)( b * 255.0f ), 255 ), ia = bound( 0, (int)( a * 255.0f ), 255 );
-	return ((uint32_t)ia << 24 ) | ((uint32_t)ib << 16 ) | ((uint32_t)ig << 8 ) | (uint32_t)ir;
+	// for each corner of every model: all four at once, cut off and limited to 0 to 255
+	__m128i	c = _mm_cvttps_epi32( _mm_mul_ps( _mm_set_ps( a, b, g, r ), _mm_set1_ps( 255.0f )));
+
+	c = _mm_packs_epi32( c, c );
+	return (uint32_t)_mm_cvtsi128_si32( _mm_packus_epi16( c, c ));
 }
 
 // the color R_StudioSetColorBegin would set for this vertex
@@ -2215,7 +2218,7 @@ static void R_StudioDrawMeshBulk( short *ptricmds, vec3_t *pstudionorms, float s
 		}
 	}
 	if( ni > 0 )
-		RT_ImScratchTriangles( s_bulkVerts, nv, s_bulkIdx, ni, NULL );
+		RT_DrawReady( s_bulkVerts, nv, s_bulkIdx, ni );	// a part of its own, see curStudioGlend
 	rt_state.curStudioGlend++;
 }
 #endif

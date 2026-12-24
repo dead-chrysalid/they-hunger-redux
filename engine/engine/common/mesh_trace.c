@@ -894,10 +894,10 @@ static int Mesh_WorldContents( const mesh_t *mesh, const vec3_t p )
 		uint		changes;
 		vec3_t		at;
 		int		contents;
-	} known[4096], *k;
+	} known[16384], *k;
 	const uint	*bits = (const uint *)p;
 
-	k = &known[(( bits[0] * 73856093u ) ^ ( bits[1] * 19349663u ) ^ ( bits[2] * 83492791u )) >> 12 & 4095];
+	k = &known[(( bits[0] * 73856093u ) ^ ( bits[1] * 19349663u ) ^ ( bits[2] * 83492791u )) >> 12 & 16383];
 	if( k->mesh != mesh || k->changes != mesh_changes || memcmp( k->at, p, sizeof( k->at )))
 	{
 		k->contents = Mesh_PointContents( mesh, p );
@@ -923,7 +923,7 @@ int Mesh_HullContents( const hull_t *hull, const vec3_t p )
 		Mesh_Sweep( mesh, &s, center, center, size, 0 );
 		if( s.startsolid ) return CONTENTS_SOLID;
 	}
-	return mesh->world ? Mesh_WorldContents( mesh, center ) : Mesh_PointContents( mesh, center );
+	return Mesh_WorldContents( mesh, center );
 }
 
 // A line hits the back of a surface. Does it come from inside? Things of fences are as solid as others, for the map a

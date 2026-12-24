@@ -2,7 +2,7 @@
 
     python tools/profile/play.py episode1 --label before --reports --places x,y,z,yaw[,pitch] ...
     python tools/profile/play.py episode1 --label before --route 1000 [--seconds 90]       along all node points of the map
-    python tools/profile/play.py --compare episode1 before after
+    ... --again                                                          places, route, the same places again
 
 Uses the build of this worktree (MEGA_CODE) and the map with its light from work/maps. Holds all places for windows with graphics, so that
 no other test draws meanwhile. What it finds lands in work/maps/<map>/speed/<label>: a table of single frames, pictures, the output.
@@ -85,7 +85,8 @@ def main():
     ap.add_argument('--reports', action='store_true', help='the places of the player\'s bug reports')
     ap.add_argument('--places', nargs='*', default=[])
     ap.add_argument('--route', type=float, help='speed in units a second')
-    ap.add_argument('--seconds', type=float, default=1000)
+    ap.add_argument('--seconds', type=float, default=40)
+    ap.add_argument('--again', action='store_true', help='the places before and after the route: what does the time that one has played cost?')
     ap.add_argument('--start', help='x,y,z: where the route begins')
     ap.add_argument('--console', action='append', default=[])
     ap.add_argument('--frames', type=int, default=300)
@@ -93,56 +94,55 @@ def main():
     ap.add_argument('--size', default='3440x1440')
     a = ap.parse_args([' ' + x if re.match(r'-[\d.]', x) else x for x in sys.argv[1:]])
     m = M.Map(a.map)
-    out = m.out / 'speed' / a.label
+    out, began = m.out / 'speed' / a.label, time.time()
     out.mkdir(parents=True, exist_ok=True)
     places = [(p.strip(), [float(v) for v in p.split(',')], 0) for p in a.places] + (reports(a.map) if a.reports else [])
     lines = ['god', '@wait 200', *a.console]
-    if places:
-        for f in (out / 'gpu.csv',):
+
+    def measure(table):
+        for f in (out / f'{table}-gpu.csv',):
             f.unlink(missing_ok=True)
-        lines += [f'frame_log "{(out / "places.csv").as_posix()}"']
+        yield f'frame_log "{(out / f"{table}.csv").as_posix()}"'
         for i, (_, p, _) in enumerate(places):
             x, y, z, yaw, pitch = [*p, 0, 0][:5]
-            lines += [f'test_place {x:g} {y:g} {z:g} {yaw:g} {pitch:g}', '@wait 200', f'frame_log mark place{i}', f'rt_bench_begin p{i}', f'@wait {a.frames}',
-                      f'rt_bench_end "{(out / "gpu.csv").as_posix()}" x', 'frame_log mark moving', f'rt_bench_capture "{(out / f"place{i}.png").as_posix()}"', '@wait 4']
-        lines += ['frame_log off']
+            yield from (f'test_place {x:g} {y:g} {z:g} {yaw:g} {pitch:g}', '@wait 200', f'frame_log mark place{i}', f'rt_bench_begin p{i}', f'@wait {a.frames}',
+                        f'rt_bench_end "{(out / f"{table}-gpu.csv").as_posix()}" x', 'frame_log mark moving', f'rt_bench_capture "{(out / f"{table}{i}.png").as_posix()}"', '@wait 4')
+        yield 'frame_log off'
+    if places:
+        lines += measure('places')
+    if a.functions and not a.route:
+        lines += ['echo SAMPLE_NOW', f'@seconds {a.functions + 1}']
     if a.route:
-        seconds = min(a.seconds, 330)
         if a.start:
             lines += ['test_place ' + a.start.strip().replace(',', ' '), '@wait 100']
-        lines += [f'frame_log "{(out / "route.csv").as_posix()}"', f'test_route {a.route:g} {seconds:g}', '@waitprint']
-    if a.route:     # as many frames as it takes: the end is seen in the output
-        lines = lines[:-1] + ['@wait 1000000']
-        M_until = ('TEST route: done',)
-    else:
-        M_until = ()
+        lines += [f'frame_log "{(out / "route.csv").as_posix()}"', f'test_route {a.route:g} {a.seconds:g}', *(['echo SAMPLE_NOW'] if a.functions else []),
+                  f'@seconds {a.seconds}', 'frame_log off']
+        if a.again:
+            lines += measure('again')
     size = tuple(int(v) for v in a.size.split('x'))
-    run = M.run
-    if M_until:
-        M.run = lambda *x, **k: run(*x, **k, until=M_until)
     if a.functions:
-        lines = lines[:-1] + ['echo SAMPLE_NOW', f'@wait {int(a.functions * 130)}'] + lines[-1:]
-        th = threading.Thread(target=sample, args=(R.SANDBOX / f'{m.name}-speed-{a.label}', a.functions, out / 'functions.txt', time.time()), daemon=True)
-        th.start()
+        threading.Thread(target=sample, args=(R.SANDBOX / f'{m.name}-speed-{a.label}', a.functions, out / 'functions.txt', time.time()), daemon=True).start()
     text, end = play(m, lines, a.label, size, 500)
-    M.run = run
     (out / 'output.txt').write_text(text, encoding='utf-8')
     print(end)
-    show(m, a.label, places)
+    show(m, a.label, places, began)
 
 
-def show(m, label, places=()):
+def show(m, label, places=(), began=0):
     out = m.out / 'speed' / label
-    if places and (out / 'places.csv').exists():
-        t, slow, notes = table(out / 'places.csv')
-        gpu = {r['label']: float(r['gpu_avg_ms']) for r in csv.DictReader(open(out / 'gpu.csv'))}
+    for table_ in ('places', 'again'):
+        if not places or not (out / f'{table_}.csv').exists() or (out / f'{table_}.csv').stat().st_mtime < began:
+            continue
+        print(table_)
+        t, slow, notes = table(out / f'{table_}.csv')
+        gpu = {r['label']: float(r['gpu_avg_ms']) for r in csv.DictReader(open(out / f'{table_}-gpu.csv'))}
         begins = {int(n[1]): i for i, x in enumerate(notes) for n in [re.search(r'MARK place(\d+)', x)] if n}
         ends = [i for i, x in enumerate(notes) if 'MARK moving' in x]
         for i, (name, _, was) in enumerate(places):
             if i in begins:
                 stop = next((e for e in ends if e > begins[i]), len(notes))
                 print(f'{name[:34]:34} {f"({was:.0f})" if was else ""} gpu {gpu.get(f"p{i}", 0):5.2f} | {line(t, slice(begins[i], stop))}')
-    if (out / 'route.csv').exists():
+    if (out / 'route.csv').exists() and (out / 'route.csv').stat().st_mtime > began:
         t, slow, notes = table(out / 'route.csv')
         print('route', line(t), f'| {len(slow)} frames, {(t["frame"] > 30).sum()} over 30 ms, {(t["frame"] > 14).sum()} over 14 ms')
         cpu = t['frame'] - t['wait']
