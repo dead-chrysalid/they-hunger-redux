@@ -5,6 +5,10 @@ The compiler of the original maps worked that out for the engine: monsters and d
 the client and not drawn, and monsters far away sleep. Here the map is divided into cubes, and each cube into the rooms that
 have a part of it. Lines between them tell which ones see each other. Doors count as open. It takes some seconds in the background, a minute and more in a mega map; until then what is
 near counts as seen.
+
+Some lines between any two places find what is easy to see, not a narrow view past a corner or through a window. What is missing then
+lies next to something that was found: around everything that a place sees there are many more lines, until nothing is found any more.
+"vis_check" compares the result with what a player sees (sv_vischeck.c, tools/vis_check.py).
 The result is saved as world.vis next to world.glb, and made again when the triangles change.
 */
 
@@ -18,14 +22,20 @@ The result is saved as world.vis next to world.glb, and made again when the tria
 #include "mesh_vis.h"
 
 #define VIS_MAGIC		(('S'<<24)+('I'<<16)+('V'<<8)+'M')
-#define VIS_VERSION		4
+#define VIS_VERSION		5
 #define VIS_CELL		192.0f	// at least
 #define VIS_MAX_PLACES	7000	// larger maps get larger cubes
-#define VIS_SAMPLES		6	// points in a place
+#define VIS_SAMPLES		8	// points in a place that are saved
+#define VIS_POINTS		40	// while it is worked out
+#define VIS_LINES		6	// between any two places
+#define VIS_BORDER_LINES	64	// where a neighbour is seen
+#define VIS_NEIGHBOURS	40
+#define VIS_ROUNDS		8
 #define VIS_ROOMS		4	// places in a cube
 #define VIS_LATTICE		5
-#define VIS_LISTED		12
+#define VIS_LISTED		32
 #define VIS_THREADS		4	// the game goes on meanwhile
+#define VIS_MOST_THREADS	32	// without a game
 #define VIS_MEANWHILE	3072.0f	// seen as long as nothing is known
 #define VIS_NEAR		384.0f	// always seen: their shadows and reflections may come around the corner
 
@@ -36,6 +46,7 @@ typedef struct
 	float	size;
 	int	low[3], count[3];
 	int	numplaces;
+	int	rounds;
 } vis_header_t;
 
 typedef struct
@@ -78,6 +89,14 @@ static struct
 	double		started;
 	// while the open cells are looked for
 	vis_cell_t	*found;
+	// while it is worked out what they see
+	vis_point_t	*more;		// VIS_POINTS for each place
+	byte		*nummore;
+	int		*cellof;		// the first cell of a place
+	int		*near_;		// VIS_NEIGHBOURS for each place, -1: no more
+	byte		*rowsbefore;	// of the round before
+	byte		*tested;		// pairs that had all their lines
+	volatile LONG	added;
 	vis_thing_t	*things;
 	int		numthings;
 } vis;
@@ -231,6 +250,149 @@ static void Vis_Mark( byte *row, const float *a, const float *b, float fraction 
 	}
 }
 
+// Many points in a place: whatever can be reached from those that are known
+static DWORD WINAPI Vis_FindPoints( void *unused )
+{
+	int	i, j, k;
+
+	while( !vis.cancel && ( i = InterlockedIncrement( &vis.next ) - 1 ) < vis.head.numplaces )
+	{
+		vis_point_t	*points = vis.more + i * VIS_POINTS;
+		const int		cell = vis.cellof[i], c[3] = { cell % vis.head.count[0], cell / vis.head.count[0] % vis.head.count[1], cell / vis.head.count[0] / vis.head.count[1] };
+		const float	size = vis.head.size * ( vis.found[cell].air == 2 ? 2.0f : 1.0f );
+		uint		seed = i * 2654435761u + 99;
+		int		count = vis.numpoints[i], tries;
+
+		memcpy( points, vis.points + i * VIS_SAMPLES, count * sizeof( *points ));
+		for( tries = 0; tries < 400 && count < VIS_POINTS; tries++ )
+		{
+			vec3_t	p;
+
+			for( j = 0; j < 3; j++ )
+				p[j] = ( vis.head.low[j] + c[j] ) * vis.head.size + size * ( Vis_Random( &seed ) % 65536 ) / 65536.0f;
+			if( !Mesh_IsOpen( vis.mesh, p )) continue;
+			for( k = count - 1; k >= 0 && Mesh_Line( vis.mesh, p, points[k].at ) < 1.0f; k-- );
+			if( k < 0 ) continue;
+			VectorCopy( p, points[count].at );
+			count++;
+		}
+		vis.nummore[i] = count;
+	}
+	return 0;
+}
+
+// The places around each place that can be seen from it
+static DWORD WINAPI Vis_FindNeighbours( void *unused )
+{
+	int	i, j, k, n;
+
+	while( !vis.cancel && ( i = InterlockedIncrement( &vis.next ) - 1 ) < vis.head.numplaces )
+	{
+		const int	cell = vis.cellof[i], c[3] = { cell % vis.head.count[0], cell / vis.head.count[0] % vis.head.count[1], cell / vis.head.count[0] / vis.head.count[1] };
+		const int	wide = vis.found[cell].air == 2 ? 2 : 1;
+		int	*list = vis.near_ + i * VIS_NEIGHBOURS, count = 0, to[3];
+
+		for( to[2] = c[2] - 1; to[2] <= c[2] + wide; to[2]++ )
+		{
+			for( to[1] = c[1] - 1; to[1] <= c[1] + wide; to[1]++ )
+			{
+				for( to[0] = c[0] - 1; to[0] <= c[0] + wide; to[0]++ )
+				{
+					for( k = 0; k < 3 && to[k] >= 0 && to[k] < vis.head.count[k]; k++ );
+					if( k < 3 ) continue;
+					n = ( to[2] * vis.head.count[1] + to[1] ) * vis.head.count[0] + to[0];
+					for( j = vis.first[n]; j < vis.first[n] + vis.rooms[n] && count < VIS_NEIGHBOURS; j++ )
+					{
+						if( j == i ) continue;
+						for( k = 0; k < count && list[k] != j; k++ );
+						if( k == count ) list[count++] = j;
+					}
+				}
+			}
+		}
+		for( ; count < VIS_NEIGHBOURS; count++ ) list[count] = -1;
+	}
+	return 0;
+}
+
+// One round along the borders of what is seen
+static DWORD WINAPI Vis_FindBorders( void *unused )
+{
+	const int	n = vis.head.numplaces, words = vis.rowbytes;
+	byte	*ask = malloc( words );
+	int	i, j, k, s;
+
+	while( ask && !vis.cancel && ( i = InterlockedIncrement( &vis.next ) - 1 ) < n )
+	{
+		byte		*row = vis.rows + (size_t)i * vis.rowbytes, *tested = vis.tested + (size_t)i * vis.rowbytes;
+		const byte	*before = vis.rowsbefore + (size_t)i * vis.rowbytes;
+		uint		seed = i * 2654435761u + 17;
+		int		added = 0;
+
+		memset( ask, 0, words );
+		for( k = 0; k < VIS_NEIGHBOURS && vis.near_[i * VIS_NEIGHBOURS + k] >= 0; k++ )
+		{
+			const byte	*other = vis.rowsbefore + (size_t)vis.near_[i * VIS_NEIGHBOURS + k] * vis.rowbytes;
+
+			for( j = 0; j < words; j++ ) ask[j] |= other[j];
+		}
+		for( j = 0; j < n; j++ )
+		{
+			if( !before[j >> 3] ) { j |= 7; continue; }
+			if( !FBitSet( before[j >> 3], 1 << ( j & 7 ))) continue;
+			for( k = 0; k < VIS_NEIGHBOURS && vis.near_[j * VIS_NEIGHBOURS + k] >= 0; k++ )
+			{
+				const int	other = vis.near_[j * VIS_NEIGHBOURS + k];
+
+				SetBits( ask[other >> 3], 1 << ( other & 7 ));
+			}
+		}
+		for( j = 0; j < words; j++ ) ask[j] &= ~( before[j] | tested[j] );
+		for( j = 0; j < n && !vis.cancel; j++ )
+		{
+			if( !ask[j >> 3] ) { j |= 7; continue; }
+			if( !FBitSet( ask[j >> 3], 1 << ( j & 7 ))) continue;
+			SetBits( tested[j >> 3], 1 << ( j & 7 ));
+			for( s = 0; s < VIS_BORDER_LINES && !FBitSet( row[j >> 3], 1 << ( j & 7 )); s++ )
+			{
+				const float	*from = vis.more[i * VIS_POINTS + Vis_Random( &seed ) % vis.nummore[i]].at;
+				const float	*to = vis.more[j * VIS_POINTS + Vis_Random( &seed ) % vis.nummore[j]].at;
+				const float	clear = Mesh_Line( vis.mesh, from, to );
+
+				if( clear < 1.0f ) continue;
+				Vis_Mark( row, from, to, clear );
+				SetBits( row[j >> 3], 1 << ( j & 7 ));
+			}
+			added += FBitSet( row[j >> 3], 1 << ( j & 7 )) != 0;
+		}
+		InterlockedExchangeAdd( &vis.added, added );
+	}
+	free( ask );
+	return 0;
+}
+
+// who is seen sees
+static void Vis_BothWays( void )
+{
+	int	i, j;
+
+	for( i = 0; i < vis.head.numplaces && !vis.cancel; i++ )
+	{
+		byte	*row = vis.rows + (size_t)i * vis.rowbytes;
+
+		for( j = 0; j < i; j++ )
+		{
+			byte	*other = vis.rows + (size_t)j * vis.rowbytes;
+
+			if( FBitSet( row[j >> 3], 1 << ( j & 7 )) || FBitSet( other[i >> 3], 1 << ( i & 7 )))
+			{
+				SetBits( row[j >> 3], 1 << ( j & 7 ));
+				SetBits( other[i >> 3], 1 << ( i & 7 ));
+			}
+		}
+	}
+}
+
 static DWORD WINAPI Vis_FindSeen( void *unused )
 {
 	const int	n = vis.head.numplaces;
@@ -249,9 +411,9 @@ static DWORD WINAPI Vis_FindSeen( void *unused )
 			s = order[j], order[j] = order[k], order[k] = s;
 		}
 		SetBits( row[i >> 3], 1 << ( i & 7 ));
-		for( s = 0; s < vis.numpoints[i] && !vis.cancel; s++ )
+		for( s = 0; s < VIS_LINES && !vis.cancel; s++ )
 		{
-			const float	*from = vis.points[i * VIS_SAMPLES + s].at;
+			const float	*from = vis.more[i * VIS_POINTS + Vis_Random( &seed ) % vis.nummore[i]].at;
 
 			for( k = 0; k < n; k++ )
 			{
@@ -260,7 +422,7 @@ static DWORD WINAPI Vis_FindSeen( void *unused )
 
 				j = order[k];
 				if( FBitSet( row[j >> 3], 1 << ( j & 7 ))) continue;
-				to = vis.points[j * VIS_SAMPLES + ( s + k ) % vis.numpoints[j]].at;
+				to = vis.more[j * VIS_POINTS + Vis_Random( &seed ) % vis.nummore[j]].at;
 				clear = Mesh_Line( vis.mesh, from, to );
 				Vis_Mark( row, from, to, clear );
 				if( clear >= 1.0f ) SetBits( row[j >> 3], 1 << ( j & 7 ));
@@ -271,14 +433,21 @@ static DWORD WINAPI Vis_FindSeen( void *unused )
 	return 0;
 }
 
+// How far it is: only without a game, where nothing else says it
+static void Vis_Say( const char *what )
+{
+	if( Host_IsDedicated( )) fprintf( stdout, "vis: %s, %.0f sec\n", what, Sys_DoubleTime() - vis.started ), fflush( stdout );
+}
+
 static qboolean Vis_Together( LPTHREAD_START_ROUTINE work )
 {
 	SYSTEM_INFO	info;
-	HANDLE		threads[VIS_THREADS];
+	HANDLE		threads[VIS_MOST_THREADS];
 	int		i, count = 0, want;
 
 	GetSystemInfo( &info );
-	want = bound( 1, (int)info.dwNumberOfProcessors / 2 - 1, VIS_THREADS );
+	if( Host_IsDedicated( )) want = bound( 1, (int)info.dwNumberOfProcessors - 4, VIS_MOST_THREADS );
+	else want = bound( 1, (int)info.dwNumberOfProcessors / 2 - 1, VIS_THREADS );
 	vis.next = 0;
 	for( i = 0; i < want; i++ )
 	{
@@ -423,23 +592,30 @@ static DWORD WINAPI Vis_Work( void *unused )
 			memcpy( vis.points + j * VIS_SAMPLES, vis.found[i].points[k], sizeof( vis.found[i].points[k] ));
 		}
 	}
+	vis.more = calloc( (size_t)vis.head.numplaces * VIS_POINTS, sizeof( *vis.more ));
+	vis.nummore = calloc( vis.head.numplaces, 1 );
+	vis.cellof = malloc( vis.head.numplaces * sizeof( int ));
+	vis.near_ = malloc( (size_t)vis.head.numplaces * VIS_NEIGHBOURS * sizeof( int ));
+	vis.rowsbefore = malloc( (size_t)vis.head.numplaces * vis.rowbytes );
+	vis.tested = calloc( vis.head.numplaces, vis.rowbytes );
+	if( !vis.more || !vis.nummore || !vis.cellof || !vis.near_ || !vis.rowsbefore || !vis.tested ) return 0;
+	for( i = vis.numcells - 1; i >= 0; i-- )
+		for( j = 0; j < vis.rooms[i]; j++ ) vis.cellof[vis.first[i] + j] = i;
+	Vis_Say( va( "%i places of %g units", vis.head.numplaces, vis.head.size ));
+	if( !Vis_Together( Vis_FindPoints ) || !Vis_Together( Vis_FindNeighbours )) return 0;
+	Vis_Say( "points" );
 	if( !Vis_Together( Vis_FindSeen )) return 0;
-
-	// who is seen sees
-	for( i = 0; i < vis.head.numplaces && !vis.cancel; i++ )
+	Vis_BothWays();
+	Vis_Say( "lines between all of them" );
+	for( i = 0; i < VIS_ROUNDS; i++ )
 	{
-		byte	*row = vis.rows + (size_t)i * vis.rowbytes;
-
-		for( j = 0; j < i; j++ )
-		{
-			byte	*other = vis.rows + (size_t)j * vis.rowbytes;
-
-			if( FBitSet( row[j >> 3], 1 << ( j & 7 )) || FBitSet( other[i >> 3], 1 << ( i & 7 )))
-			{
-				SetBits( row[j >> 3], 1 << ( j & 7 ));
-				SetBits( other[i >> 3], 1 << ( i & 7 ));
-			}
-		}
+		memcpy( vis.rowsbefore, vis.rows, (size_t)vis.head.numplaces * vis.rowbytes );
+		vis.added = 0;
+		if( !Vis_Together( Vis_FindBorders )) return 0;
+		Vis_BothWays();
+		vis.head.rounds = i + 1;
+		Vis_Say( va( "round %i: %i more", i + 1, (int)vis.added ));
+		if( vis.added < vis.head.numplaces / 100 ) break;
 	}
 	if( !vis.cancel ) InterlockedExchange( &vis.finished, 1 );
 	return 0;
@@ -473,6 +649,21 @@ static void Vis_Save( void )
 	}
 	FS_WriteFile( vis.path, data, (fs_offset_t)( o - data ));
 	free( data );
+}
+
+static void Vis_FreeWork( void )
+{
+	free( vis.found );
+	free( vis.more );
+	free( vis.nummore );
+	free( vis.cellof );
+	free( vis.near_ );
+	free( vis.rowsbefore );
+	free( vis.tested );
+	vis.found = NULL;
+	vis.more = NULL;
+	vis.cellof = vis.near_ = NULL;
+	vis.nummore = vis.rowsbefore = vis.tested = NULL;
 }
 
 static void Vis_FreePlaces( void )
@@ -548,7 +739,7 @@ void MeshVis_Stop( void )
 		WaitForSingleObject( vis.thread, INFINITE );
 		CloseHandle( vis.thread );
 	}
-	free( vis.found );
+	Vis_FreeWork();
 	Vis_FreePlaces();
 	free( vis.things );
 	free( vis_set );
@@ -614,13 +805,12 @@ qboolean MeshVis_Ready( void )
 	WaitForSingleObject( vis.thread, INFINITE );
 	CloseHandle( vis.thread );
 	vis.thread = NULL;
-	free( vis.found );
-	vis.found = NULL;
+	Vis_FreeWork();
 	vis.finished = 0;
 	Vis_Begin();
 	if( !vis.ready ) return false;
 	Vis_Save();
-	Con_Printf( "%s: %i places of %g units, %.1f sec\n", vis.path, vis.head.numplaces, vis.head.size, Sys_DoubleTime() - vis.started );
+	Con_Printf( "%s: %i places of %g units, %i rounds, %.1f sec\n", vis.path, vis.head.numplaces, vis.head.size, vis.head.rounds, Sys_DoubleTime() - vis.started );
 	return true;
 }
 
@@ -643,6 +833,30 @@ static int Vis_RoomsAt( int cell, const float *p, int *out, int most )
 	return count;
 }
 
+// The eye can be in a corner from where no point of its own room is seen, but one of the room behind a door. So: also what
+// is seen from some steps away
+static int Vis_RoomsAround( int cell, const vec3_t eye, int *out )
+{
+	int	count = Vis_RoomsAt( cell, eye, out, VIS_ROOMS ), i, j, k;
+
+	for( i = 0; i < 6 && count < vis.rooms[cell]; i++ )
+	{
+		vec3_t	p;
+		int	more[VIS_ROOMS], found;
+
+		VectorCopy( eye, p );
+		p[i >> 1] += FBitSet( i, 1 ) ? 40.0f : -40.0f;
+		if( Mesh_Line( vis.mesh, eye, p ) < 1.0f ) continue;
+		found = Vis_RoomsAt( cell, p, more, VIS_ROOMS );
+		for( j = 0; j < found; j++ )
+		{
+			for( k = 0; k < count && out[k] != more[j]; k++ );
+			if( k == count ) out[count++] = more[j];
+		}
+	}
+	return count;
+}
+
 // The view moves between two updates. Returns 0 outside of the map
 static int Vis_Gather( const vec3_t org, byte *set )
 {
@@ -658,7 +872,7 @@ static int Vis_Gather( const vec3_t org, byte *set )
 		for( k = 0; k < cells && before[k] != cell; k++ );
 		if( k < cells ) continue;
 		before[cells++] = cell;
-		for( j = Vis_RoomsAt( cell, org, rooms, VIS_ROOMS ) - 1; j >= 0; j--, count++ )
+		for( j = Vis_RoomsAround( cell, org, rooms ) - 1; j >= 0; j--, count++ )
 			for( k = 0; k < vis.rowbytes; k++ )
 				set[k] |= vis.rows[(size_t)rooms[j] * vis.rowbytes + k];
 	}
@@ -757,11 +971,9 @@ qboolean MeshVis_IsSet( const byte *set )
 static void Vis_FindThing( vis_thing_t *thing, const vec3_t mins, const vec3_t maxs )
 {
 	int	low[3], high[3], c[3], i;
-	vec3_t	center;
 
 	VectorCopy( mins, thing->mins );
 	VectorCopy( maxs, thing->maxs );
-	VectorAverage( mins, maxs, center );
 	thing->count = 0;
 	for( i = 0; i < 3; i++ )
 	{
@@ -786,7 +998,8 @@ static void Vis_FindThing( vis_thing_t *thing, const vec3_t mins, const vec3_t m
 					thing->count = -1;
 					return;
 				}
-				thing->count += Vis_RoomsAt( cell, center, thing->places + thing->count, VIS_LISTED - thing->count );
+				// all rooms: a window belongs to both sides of its wall
+				for( i = 0; i < vis.rooms[cell]; i++ ) thing->places[thing->count++] = vis.first[cell] + i;
 			}
 		}
 	}
@@ -868,5 +1081,6 @@ static void Vis_Test_f( void )
 
 void MeshVis_Init( void )
 {
+	SV_VisCheckInit();
 	Cmd_AddCommand( "vis_test", Vis_Test_f, "check what counts as seen in a map from Blender: [lines]" );
 }

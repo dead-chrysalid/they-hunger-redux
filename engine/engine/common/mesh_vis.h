@@ -21,5 +21,7 @@ qboolean MeshVis_BoxSeen( const byte *set, int number, const vec3_t mins, const 
 // Can a lamp there light anything that is seen from the eye?
 qboolean MeshVis_LightMatters( const vec3_t eye, const vec3_t light );
 void MeshVis_Init( void );
+void SV_VisCheckInit( void );	// sv_vischeck.c
+void SV_VisCheckFrame( void );
 
 #endif

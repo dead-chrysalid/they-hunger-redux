@@ -431,7 +431,8 @@ void Test_Route_f( void )
 		if( !tr.fStartSolid ) at.push_back( tr.vecEndPos + Vector( 0, 0, 40 ));
 	}
 	// node points remove themselves once the graph is there
-	for( int i = 0; at.empty() && i < WorldGraph.m_cNodes; i++ ) at.push_back( WorldGraph.m_pNodes[i].m_vecOrigin + Vector( 0, 0, 32 ));
+	if( (int)at.size() < WorldGraph.m_cNodes ) at.clear();
+	for( int i = 0, all = at.empty() ? WorldGraph.m_cNodes : 0; i < all; i++ ) at.push_back( WorldGraph.m_pNodes[i].m_vecOrigin + Vector( 0, 0, 32 ));
 	const int n = (int)at.size();
 	std::vector<std::vector<std::pair<int, float>>> to( n );
 	for( int i = 0; i < n; i++ )

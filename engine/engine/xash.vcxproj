@@ -338,6 +338,7 @@
     <ClCompile Include="server\sv_report.c" />
     <ClCompile Include="server\sv_pmove.c" />
     <ClCompile Include="server\sv_save.c" />
+    <ClCompile Include="server\sv_vischeck.c" />
     <ClCompile Include="server\sv_world.c" />
   </ItemGroup>
   <ItemGroup>
