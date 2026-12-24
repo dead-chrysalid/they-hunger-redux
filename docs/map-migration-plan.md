@@ -194,6 +194,28 @@ asset browser and moves with its area. The forest edges are grown once by a tool
 painted walls: rows of real trees, and behind them something simple and dark that closes the view. What the player can't walk
 through today stays closed. Drawn as copies of a few models, simpler ones far away; measured before and after.
 
+### 7. Navmeshes and sound
+
+Asked for by Neon on 2026-12-24, after speed, beginning, swamp and fire are merged. Phases 4 and 5 of Neon's roadmap. They touch
+different files (game code; engine sound), so two people can do them at the same time, also next to the map polish.
+
+**Navmeshes** (Recast and Detour)
+- Made from `world.glb` when a map is built, for the sizes of our monsters; the same step as light and visibility.
+- Monsters ask it for their way. How they fight and behave stays as it is. Original `.bsp` maps keep their nodes.
+- Doors, crates and broken walls close and open ways while playing.
+- The nodes stay for a while: 2,556 in the five big maps, to compare. Some also mark places where monsters stop to look or work.
+- F10 shows the walkable ground and the way of a monster, so that places nobody can reach are seen at once.
+- Done when monsters get through all five maps at least as well as with nodes, and into new places without any.
+
+**Sound** (OpenAL Soft)
+- All sounds there are must play as before, also spoken sentences and lip movement. Saved games keep running sounds.
+- Direction by headphones, muffled behind walls and doors, reverb by the size of the room: asked from the map's geometry. The 141
+  `env_sound` of the maps stay as a fallback and for places that shall sound different.
+- `sound.json`: groups of variations with pitch, loudness and range. `.ogg` for music and long ambience.
+- Done when Neon has listened: nobody else here can hear it.
+
+Both libraries have to be downloaded: ask Neon first.
+
 ## Working without Neon
 
 - The state is written down after every finished step in `docs/map-migration-progress.md`: done, in work, next, open questions. Any
