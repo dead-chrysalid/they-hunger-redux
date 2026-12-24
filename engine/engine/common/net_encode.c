@@ -789,6 +789,34 @@ static void Delta_WidenPositions( void )
 	}
 }
 
+// the same for numbers of models and entities: with 10 bits model 1,024 and all after it look like others
+static void Delta_WidenNumbers( void )
+{
+	static const struct { const char *table, *field; int bits; } numbers[] =
+	{
+		{ "clientdata_t", "viewmodel", MAX_MODEL_BITS },
+		{ "entity_state_t", "modelindex", MAX_MODEL_BITS },
+		{ "entity_state_t", "weaponmodel", MAX_MODEL_BITS },
+		{ "entity_state_t", "aiment", MAX_ENTITY_BITS },
+		{ "entity_state_player_t", "modelindex", MAX_MODEL_BITS },
+		{ "entity_state_player_t", "weaponmodel", MAX_MODEL_BITS },
+		{ "entity_state_player_t", "aiment", MAX_ENTITY_BITS },
+		{ "event_t", "entindex", MAX_ENTITY_BITS },
+	};
+	int	i, j;
+
+	for( i = 0; i < (int)ARRAYSIZE( numbers ); i++ )
+	{
+		delta_info_t	*dt = Delta_FindStruct( numbers[i].table );
+
+		for( j = 0; dt && j < dt->numFields; j++ )
+		{
+			if( !Q_strcmp( dt->pFields[j].name, numbers[i].field ))
+				dt->pFields[j].bits = Q_max( dt->pFields[j].bits, numbers[i].bits );
+		}
+	}
+}
+
 void Delta_InitFields( void )
 {
 	byte *afile;
@@ -841,6 +869,7 @@ void Delta_InitFields( void )
 			SetBits( dt->pFields[fieldIndex].flags, DT_SIGNED );
 	}
 	Delta_WidenPositions();
+	Delta_WidenNumbers();
 }
 
 void Delta_Init( void )

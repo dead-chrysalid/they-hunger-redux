@@ -573,7 +573,7 @@ void CGargantua::FlameUpdate( void )
 
 			MESSAGE_BEGIN( MSG_BROADCAST, SVC_TEMPENTITY );
 				WRITE_BYTE( TE_ELIGHT );
-				WRITE_SHORT( entindex() + 0x1000 * ( i + 2 ) );		// entity, attachment
+				WRITE_SHORT( BEAMENT_WITH( entindex(), ( i + 2 ) ) );		// entity, attachment
 				WRITE_COORD( vecStart.x );		// origin
 				WRITE_COORD( vecStart.y );
 				WRITE_COORD( vecStart.z );

@@ -16,6 +16,8 @@
 #if !defined(EFFECTS_H)
 #define EFFECTS_H
 
+#include "customentity.h"
+
 #define SF_BEAM_STARTON			0x0001
 #define SF_BEAM_TOGGLE			0x0002
 #define SF_BEAM_RANDOM			0x0004
@@ -167,12 +169,12 @@ public:
 
 	inline void SetStartAttachment( int attachment )
 	{
-		pev->sequence = ( pev->sequence & 0x0FFF ) | ( ( attachment & 0xF ) << 12 );
+		pev->sequence = BEAMENT_WITH( pev->sequence, attachment );
 	}
 
 	inline void SetEndAttachment( int attachment )
 	{
-		pev->skin = ( pev->skin & 0x0FFF ) | ( ( attachment & 0xF ) << 12 );
+		pev->skin = BEAMENT_WITH( pev->skin, attachment );
 	}
 
 	inline void SetTexture( int spriteIndex )
@@ -224,12 +226,12 @@ public:
 
 	inline int GetStartEntity( void )
 	{
-		return pev->sequence & 0xFFF;
+		return BEAMENT_ENTITY( pev->sequence );
 	}
 
 	inline int GetEndEntity( void )
 	{
-		return pev->skin & 0xFFF;
+		return BEAMENT_ENTITY( pev->skin );
 	}
 
 	const Vector &GetStartPos( void );

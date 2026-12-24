@@ -17,6 +17,7 @@
 #include "weapon_fx.h"
 #include "cl_util.h"
 #include "const.h"
+#include "customentity.h"
 #include "entity_state.h"
 #include "cl_entity.h"
 #include "entity_types.h"
@@ -1258,7 +1259,7 @@ void EV_FireGauss( event_args_t *args )
 			fFirstBeam = 0;
 
 			gEngfuncs.pEfxAPI->R_BeamEntPoint( 
-				idx | 0x1000,
+				BEAMENT_WITH( idx, 1 ),
 				tr.endpos,
 				m_iBeam,
 				0.1f,

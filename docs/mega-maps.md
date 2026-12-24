@@ -106,3 +106,13 @@ that worktree.
 
 A big map can have about 7,500 objects, 3,300 of them with a shape, and 220 groups of switched lamps. At one place 4,096 objects and
 8,192 pieces of geometry can be seen. Until `world.vis` is made (a minute or two after the first start) only what is near is shown.
+
+## Trees and forest edges
+
+The forest edges grow as they did in each single map, without the trees that were removed there in the editor. If an edge of one map
+reaches into a place of its neighbour, remove those trees with circles (x, y, radius in the coordinates of the mega map) in
+`.workspace/mapsrc/<name>/<name>.trees.json`; `"more"` means that they are added to those of the single maps:
+
+    { "version": 1, "more": true, "forestErase": [ [ -6, -2668, 60 ] ] }
+
+`mega.py` puts the file into its test folders and the playable copy; for the real game it belongs into `rt/scenes/<name>/`.

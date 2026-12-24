@@ -2136,6 +2136,7 @@ void PM_LadderMove( physent_t *pLadder )
 
 	VectorAdd( modelmins, modelmaxs, ladderCenter );
 	VectorScale( ladderCenter, 0.5, ladderCenter );
+	VectorAdd( ladderCenter, pLadder->origin, ladderCenter );	// not 0 in maps from a .glb
 
 	pmove->movetype = MOVETYPE_FLY;
 

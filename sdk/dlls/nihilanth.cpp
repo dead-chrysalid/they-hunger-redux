@@ -540,7 +540,7 @@ void CNihilanth::DyingThink( void )
 
 	MESSAGE_BEGIN( MSG_BROADCAST, SVC_TEMPENTITY );
 		WRITE_BYTE( TE_BEAMENTPOINT );
-		WRITE_SHORT( entindex() + 0x1000 * iAttachment );
+		WRITE_SHORT( BEAMENT_WITH( entindex(), iAttachment ) );
 		WRITE_COORD( tr.vecEndPos.x);
 		WRITE_COORD( tr.vecEndPos.y);
 		WRITE_COORD( tr.vecEndPos.z);
@@ -716,7 +716,7 @@ void CNihilanth::NextActivity()
 		{
 			MESSAGE_BEGIN( MSG_BROADCAST, SVC_TEMPENTITY );
 				WRITE_BYTE( TE_ELIGHT );
-				WRITE_SHORT( entindex() + 0x1000 );		// entity, attachment
+				WRITE_SHORT( BEAMENT_WITH( entindex(), 1 ) );		// entity, attachment
 				WRITE_COORD( pev->origin.x );		// origin
 				WRITE_COORD( pev->origin.y );
 				WRITE_COORD( pev->origin.z );
@@ -1074,7 +1074,7 @@ void CNihilanth::HandleAnimEvent( MonsterEvent_t *pEvent )
 
 			MESSAGE_BEGIN( MSG_BROADCAST, SVC_TEMPENTITY );
 				WRITE_BYTE( TE_ELIGHT );
-				WRITE_SHORT( entindex() + 0x3000 );		// entity, attachment
+				WRITE_SHORT( BEAMENT_WITH( entindex(), 3 ) );		// entity, attachment
 				WRITE_COORD( pev->origin.x );		// origin
 				WRITE_COORD( pev->origin.y );
 				WRITE_COORD( pev->origin.z );
@@ -1088,7 +1088,7 @@ void CNihilanth::HandleAnimEvent( MonsterEvent_t *pEvent )
 
 			MESSAGE_BEGIN( MSG_BROADCAST, SVC_TEMPENTITY );
 				WRITE_BYTE( TE_ELIGHT );
-				WRITE_SHORT( entindex() + 0x4000 );		// entity, attachment
+				WRITE_SHORT( BEAMENT_WITH( entindex(), 4 ) );		// entity, attachment
 				WRITE_COORD( pev->origin.x );		// origin
 				WRITE_COORD( pev->origin.y );
 				WRITE_COORD( pev->origin.z );
@@ -1136,7 +1136,7 @@ void CNihilanth::HandleAnimEvent( MonsterEvent_t *pEvent )
 
 				MESSAGE_BEGIN( MSG_BROADCAST, SVC_TEMPENTITY );
 					WRITE_BYTE( TE_ELIGHT );
-					WRITE_SHORT( entindex() + 0x3000 );		// entity, attachment
+					WRITE_SHORT( BEAMENT_WITH( entindex(), 3 ) );		// entity, attachment
 					WRITE_COORD( pev->origin.x );		// origin
 					WRITE_COORD( pev->origin.y );
 					WRITE_COORD( pev->origin.z );
@@ -1150,7 +1150,7 @@ void CNihilanth::HandleAnimEvent( MonsterEvent_t *pEvent )
 
 				MESSAGE_BEGIN( MSG_BROADCAST, SVC_TEMPENTITY );
 					WRITE_BYTE( TE_ELIGHT );
-					WRITE_SHORT( entindex() + 0x4000 );		// entity, attachment
+					WRITE_SHORT( BEAMENT_WITH( entindex(), 4 ) );		// entity, attachment
 					WRITE_COORD( pev->origin.x );		// origin
 					WRITE_COORD( pev->origin.y );
 					WRITE_COORD( pev->origin.z );
@@ -1407,7 +1407,7 @@ void CNihilanthHVR::HoverThink( void )
 		MESSAGE_BEGIN( MSG_BROADCAST, SVC_TEMPENTITY );
 			WRITE_BYTE( TE_BEAMENTS );
 			WRITE_SHORT( this->entindex() );
-			WRITE_SHORT( m_hTargetEnt->entindex() + 0x1000 );
+			WRITE_SHORT( BEAMENT_WITH( m_hTargetEnt->entindex(), 1 ) );
 			WRITE_SHORT( g_sModelIndexLaser );
 			WRITE_BYTE( 0 ); // framestart
 			WRITE_BYTE( 0 ); // framerate
@@ -1638,7 +1638,7 @@ void CNihilanthHVR::AbsorbInit( void )
 	MESSAGE_BEGIN( MSG_BROADCAST, SVC_TEMPENTITY );
 		WRITE_BYTE( TE_BEAMENTS );
 		WRITE_SHORT( this->entindex() );
-		WRITE_SHORT( m_hTargetEnt->entindex() + 0x1000 );
+		WRITE_SHORT( BEAMENT_WITH( m_hTargetEnt->entindex(), 1 ) );
 		WRITE_SHORT( g_sModelIndexLaser );
 		WRITE_BYTE( 0 ); // framestart
 		WRITE_BYTE( 0 ); // framerate

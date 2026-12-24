@@ -4,6 +4,7 @@
     python tools/mega.py build finale                     layout -> work/maps/finale: Blender project, world.glb, facts.json
     python tools/mega.py check finale                     walls and names, holes, what the originals had. Then all walks
     python tools/mega.py walks finale [name ...]          only the walks of the layout, with real key presses
+    python tools/mega.py ladders finale                   climbs every ladder (part of check)
     python tools/mega.py see finale PICTURE x,y,z,yaw,pitch ...      photos of places, brightened, as work/maps/finale/PICTURE.png
     python tools/mega.py pairs finale they49 [12]         the same places in the original (left) and in the mega map (right)
     python tools/mega.py gates finale                     where the original level changes are, in both maps
@@ -295,6 +296,37 @@ def walks(m, names=()):
 
 # --- checks -------------------------------------------------------------------------------------------------------------
 
+def ladders(m):
+    """climbs every ladder from both sides; a ladder nobody gets up is reported"""
+    places, steps = [], ['god', 'notarget']
+    for e in json.loads((m.out / 'facts.json').read_text(encoding='utf-8')):
+        if e['keys'].get('classname') != 'func_ladder' or 'v' not in e:
+            continue
+        v = np.array(e['v'])
+        lo, hi = v.min(0), v.max(0)
+        thin = int(np.argmin((hi - lo)[:2]))
+        for side in (-1, 1):
+            p = (lo + hi) / 2
+            p[thin] += side * ((hi - lo)[thin] / 2 + 15)
+            p[2] = lo[2] + 40
+            yaw = {(0, -1): 0, (0, 1): 180, (1, -1): 90, (1, 1): 270}[thin, side]
+            n = f'L{len(places)}'
+            places.append((n, e, lo, hi))
+            steps += [f'test_place {p[0]:g} {p[1]:g} {p[2]:g} {yaw}', f'test_look -60 {yaw}', '@wait 3', f'test_state {n}a',
+                      '+forward', '@wait 30', f'test_state {n}b', '-forward']
+    if not places:
+        return []
+    text, _ = run(m, 'ladders', steps, (640, 360), 60 + len(places))
+    z = {a: float(b) for a, b in re.findall(r'TEST (L\d+[ab]) .*?player at \S+ \S+ (\S+)', text)}
+    best = {}
+    for n, e, lo, hi in places:
+        k = (e['root'], e['name'], tuple(lo.round().tolist()), round(float(hi[2] - lo[2])))
+        best[k] = max(best.get(k, -999), z.get(n + 'b', 0) - z.get(n + 'a', 0))
+    bad = [k for k, up in best.items() if up < min(24, k[3] / 4)]
+    print(f'ladders: {len(best) - len(bad)} of {len(best)} climbed' + ''.join(f'\n  not climbed: {k[0]} {k[1]} at {k[2]}, {k[3]} high' for k in bad))
+    return bad
+
+
 def facts(m):
     return json.loads((m.out / 'facts.json').read_text())
 
@@ -377,6 +409,8 @@ def check(m):
     found = [l for l in dict.fromkeys(text.splitlines()) if re.search(r'^Map:|hole|script error|no free edicts|overflow|too many|can.t find|bad ', l, re.I)]
     print('\n'.join('  ' + l[:160] for l in found[:40]))
     good &= end == 'ok' and 'no holes' in text
+    print('--- ladders')
+    good &= not ladders(m)
     print('--- walks')
     good &= walks(m)
     print('ALL GOOD' if good else 'NOT FINISHED')
@@ -433,7 +467,7 @@ def play(m):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('what', choices=('new', 'build', 'check', 'walks', 'see', 'pairs', 'gates', 'play'))
+    ap.add_argument('what', choices=('new', 'build', 'check', 'walks', 'see', 'pairs', 'gates', 'play', 'ladders'))
     ap.add_argument('name')
     ap.add_argument('more', nargs='*')
     a = ap.parse_args([x if not re.match(r'-\d', x) else ' ' + x for x in sys.argv[1:]])
@@ -449,7 +483,7 @@ def main():
         return pairs(m, more[0], int(more[1]) if len(more) > 1 else 12)
     if a.what == 'walks':
         return 0 if walks(m, more) else 1
-    result = {'build': build, 'check': check, 'gates': gates, 'play': play}[a.what](m)
+    result = {'build': build, 'check': check, 'gates': gates, 'play': play, 'ladders': lambda m: not ladders(m)}[a.what](m)
     return 1 if result is False else 0
 
 

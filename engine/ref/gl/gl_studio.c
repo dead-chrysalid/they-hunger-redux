@@ -18,6 +18,7 @@ GNU General Public License for more details.
 #include "const.h"
 #include "r_studioint.h"
 #include "triangleapi.h"
+#include "customentity.h"
 #include "studio.h"
 #include "pm_local.h"
 #include "pmtrace.h"
@@ -1682,9 +1683,9 @@ void R_StudioEntityLight( alight_t *lightinfo )
 		if( el->die < g_studio.time || el->radius <= 0.0f )
 			continue;
 
-		if(( el->key & 0xFFF ) == ent->index )
+		if(BEAMENT_ENTITY( el->key ) == ent->index )
 		{
-			int	att = (el->key >> 12) & 0xF;
+			int	att = BEAMENT_ATTACHMENT( el->key );
 
 			if( att ) VectorCopy( ent->attachment[att], el->origin );
 			else VectorCopy( ent->origin, el->origin );
