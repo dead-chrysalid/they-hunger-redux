@@ -13,8 +13,10 @@ work/regress, so settings and saves of the playtest runtime are never touched.
 """
 import argparse
 import concurrent.futures as cf
+import contextlib
 import importlib.util
 import json
+import msvcrt
 import os
 import re
 import shutil
@@ -142,8 +144,40 @@ def sandbox(name, runtime, programs):
     return box
 
 
-def launch(box, args, timeout):
+@contextlib.contextmanager
+def window(places=PLAY_WORKERS):
+    """Waits for one of the places for windows with graphics. All tests of all sessions share them: more fill up the memory of the graphics card"""
+    folder = SANDBOX / 'places'
+    folder.mkdir(parents=True, exist_ok=True)
+    files, mine = [open(folder / f'{i}', 'a+b') for i in range(places)], None
+    try:
+        while mine is None:
+            for f in files:
+                f.seek(0)
+                try:
+                    msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+                    mine = f
+                    break
+                except OSError:
+                    pass
+            else:
+                time.sleep(0.5)
+        yield
+    finally:
+        if mine:
+            mine.seek(0)
+            msvcrt.locking(mine.fileno(), msvcrt.LK_UNLCK, 1)
+        for f in files:
+            f.close()
+
+
+def launch(box, args, timeout, graphics=True):
     """Run the game and return its console output and how it ended. Closes it when it falls silent."""
+    with window() if graphics else contextlib.nullcontext():
+        return started_in(box, args, timeout)
+
+
+def started_in(box, args, timeout):
     log = box / 'output.txt'
     with open(log, 'wb') as out:
         p = subprocess.Popen([str(box / 'rt_bin/xash3d.exe'), '-game', 'HungerRedux', '-noip', *args],

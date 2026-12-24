@@ -12,9 +12,7 @@ The layout is .workspace/mapsrc/<name>/layout.json in the private content reposi
 At most three test windows of this tool run at the same time, whoever starts them.
 """
 import argparse
-import contextlib
 import json
-import msvcrt
 import os
 import re
 import shutil
@@ -83,34 +81,6 @@ def build(m):
 
 # --- the game ---------------------------------------------------------------------------------------------------------
 
-@contextlib.contextmanager
-def window():
-    """Waits for one of the places for test windows"""
-    folder = R.SANDBOX / 'places'
-    folder.mkdir(parents=True, exist_ok=True)
-    files = [open(folder / f'{i}', 'a+b') for i in range(WINDOWS)]
-    mine = None
-    try:
-        while mine is None:
-            for f in files:
-                f.seek(0)
-                try:
-                    msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
-                    mine = f
-                    break
-                except OSError:
-                    pass
-            else:
-                time.sleep(1)
-        yield
-    finally:
-        if mine:
-            mine.seek(0)
-            msvcrt.locking(mine.fileno(), msvcrt.LK_UNLCK, 1)
-        for f in files:
-            f.close()
-
-
 def run(m, box, lines, size=(960, 540), timeout=110):
     """Loads the map and runs console lines, then quits. Returns the console output and how it ended"""
     code = os.environ.get('MEGA_CODE')          # a worktree whose build is to be used instead of the live game
@@ -119,29 +89,28 @@ def run(m, box, lines, size=(960, 540), timeout=110):
         sys.path.insert(0, str(HERE / 'scenes'))
         import stage
         programs = stage.programs(RUNTIME, Path(code))
-    with window():
-        b = R.sandbox(f'{m.name}-{box}', RUNTIME, programs)
-        folder = b / 'HungerRedux/maps' / m.name
-        (folder / 'source').mkdir(parents=True, exist_ok=True)
-        # the camera of an opening would hold the player
-        data = (m.out / 'world.glb').read_bytes().replace(b'trigger_camera', b'info_nothing_x')
-        for f in ('world.glb', 'source/base.glb'):
-            if not (folder / f).exists() or (folder / f).read_bytes() != data:
-                (folder / f).write_bytes(data)
-        zones = [{'name': n, 'file': 'base.glb', 'root': n, 'offset': [0, 0, 0]} for n in m.layout['areas']]
-        (folder / 'source/map.json').write_text(json.dumps({'format': 1, 'zones': zones, 'ways': [], 'patches': []}))
-        info = b / 'HungerRedux/gameinfo.txt'
-        info.write_text(re.sub(r'max_edicts\s+\d+', 'max_edicts\t8192', info.read_text()))
-        script = m.source / 'script.lua'
-        if script.exists():
-            shutil.copy2(script, folder / 'script.lua')
-        settings = [l.strip() for l in (RUNTIME / 'HungerRedux/rt.cfg').read_text(errors='replace').splitlines() if KEYS.match(l) and not l.startswith(('rt_lightmap_bake', 'rt_weather_zone'))]
-        begin = [*R.SETUP, *settings, 'hud_draw 0', 'volume 0', 'MP3Volume 0', f'map {m.name}', f'@waitmap {m.name}', 'con_notifytime 0', 'notarget', '@wait 40']
-        (b / 'script.txt').write_text('\n'.join([*begin, *lines, '@wait 12', 'quit']) + '\n')
-        (b / 'HungerRedux/regress.cfg').write_text(f'rt_bench_run "{(b / "script.txt").as_posix()}"\n')
-        text, end = R.launch(b, ['-windowed', '-width', str(size[0]), '-height', str(size[1]), '-dev', '1', '-log', '+exec', 'regress.cfg'], timeout)
+    b = R.sandbox(f'{m.name}-{box}', RUNTIME, programs)
+    folder = b / 'HungerRedux/maps' / m.name
+    (folder / 'source').mkdir(parents=True, exist_ok=True)
+    # the camera of an opening would hold the player
+    data = (m.out / 'world.glb').read_bytes().replace(b'trigger_camera', b'info_nothing_x')
+    for f in ('world.glb', 'source/base.glb'):
+        if not (folder / f).exists() or (folder / f).read_bytes() != data:
+            (folder / f).write_bytes(data)
+    zones = [{'name': n, 'file': 'base.glb', 'root': n, 'offset': [0, 0, 0]} for n in m.layout['areas']]
+    (folder / 'source/map.json').write_text(json.dumps({'format': 1, 'zones': zones, 'ways': [], 'patches': []}))
+    info = b / 'HungerRedux/gameinfo.txt'
+    info.write_text(re.sub(r'max_edicts\s+\d+', 'max_edicts\t8192', info.read_text()))
+    script = m.source / 'script.lua'
+    if script.exists():
+        shutil.copy2(script, folder / 'script.lua')
+    settings = [l.strip() for l in (RUNTIME / 'HungerRedux/rt.cfg').read_text(errors='replace').splitlines() if KEYS.match(l) and not l.startswith(('rt_lightmap_bake', 'rt_weather_zone'))]
+    begin = [*R.SETUP, *settings, 'rt_lightmap_samples 32', 'hud_draw 0', 'volume 0', 'MP3Volume 0', f'map {m.name}', f'@waitmap {m.name}', 'con_notifytime 0', 'notarget', '@wait 40']
+    (b / 'script.txt').write_text('\n'.join([*begin, *lines, '@wait 12', 'quit']) + '\n')
+    (b / 'HungerRedux/regress.cfg').write_text(f'rt_bench_run "{(b / "script.txt").as_posix()}"\n')
+    text, end = R.launch(b, ['-windowed', '-width', str(size[0]), '-height', str(size[1]), '-dev', '1', '-log', '+exec', 'regress.cfg'], timeout)
     text = re.sub(r'\^\d', '', text)
-    (m.out / f'{box}.log').write_text(text, encoding='utf-8')
+    (m.out / f'{box}.log').write_text('\n'.join(l for l in text.splitlines() if not re.match(r'TEST \S+ \S+ count', l)), encoding='utf-8')
     return text, end
 
 

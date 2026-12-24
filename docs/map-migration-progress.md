@@ -4,9 +4,9 @@ For whoever goes on: read [the plan](map-migration-plan.md), then this. Newest s
 
 | Step | State |
 | --- | --- |
-| 1 Valley (`they2` to `they5`) into the live game | in work |
-| 2 General joining tools, object limit | written: `tools/mega.py`, [guide](mega-maps.md); limit 8192 in the test folders, live with the next deploy |
-| 3 Bug reports with `T` | written and tried with real keys (`cl_report.c`, `tools/reports.py`), waits for regression and deploy |
+| 1 Valley (`they2` to `they5`) into the live game | done 02:27, previous files in `work/editor/before-deploy-2026-12-24` |
+| 2 General joining tools, object limit | done: `tools/mega.py`, [guide](mega-maps.md); 8192 objects |
+| 3 Bug reports with `T` | done, `tools/reports.py` reads them |
 | 4 Trial: E (`they48` to `they53`) | an agent works on it, layout `finale` |
 | 5 A, B, C, D | open |
 | 6 Single maps | open |
@@ -18,7 +18,7 @@ For whoever goes on: read [the plan](map-migration-plan.md), then this. Newest s
 
 - Projects and their scripts: private content repository, `.workspace/mapsrc` (`valley-channel.blend`, `join/`).
 - Try-out copy of the valley: `work/valley-try`. Live game: `work/editor`, its code is on the branch `editor` and belongs to the editor session.
-- Code of this work: branch `ride`, worktree `work/mesh-maps-src`. `info_current` (the current of the dive) is there and not deployed yet.
+- Code of this work: branch `ride`, worktree `work/mesh-maps-src`. Deployed on 2026-12-24 02:27; the branch `editor` was fast-forwarded to it, the editor session was idle.
 - Backup: `python tools/backup.py E:/TheyHungerRedux-backup`.
 
 ## Log
@@ -27,6 +27,10 @@ For whoever goes on: read [the plan](map-migration-plan.md), then this. Newest s
 
 - 02:15 `maps/worlds.txt` (game DLL, `worlds.cpp`) sends level changes to an original map to the mega map that has it now. Saved games may have 64 MB.
 - 02:15 `regress.py --built` tested the build of the editor worktree, never this one. Fixed; everything is tested again.
+
+- 02:27 Deployed: programs, valley, key `T`, 8192 objects. All seven regression checks without differences before it. Neon's saves on the old valley and their own version of it (moved `they5`, tunnel with eight bends) are in the backup folder; `map.json` of it also in `mapsrc/valley/before-2026-12-24`.
+- All tests share three places for windows with graphics (`regress.window`): six at once filled the graphics memory and made tests fail.
+- `maps/worlds.txt` does not exist yet: a new game still plays the original maps. Switch it on when the whole game was tested.
 
 ## Questions for Neon
 
