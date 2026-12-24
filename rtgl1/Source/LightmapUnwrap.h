@@ -78,6 +78,7 @@ struct LightmapLayout
 bool UnwrapLightmap( std::span< LightmapPrimitive > primitives,
                      uint32_t                       maxResolution,
                      std::string_view               debugName,
-                     LightmapLayout&                outLayout );
+                     LightmapLayout&                outLayout,
+                     bool                           mayDouble = false );  // twice maxResolution, if the light would be coarse
 
 }

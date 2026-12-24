@@ -33,6 +33,7 @@ For whoever goes on: read [the plan](map-migration-plan.md), then this. Newest s
 - `maps/worlds.txt` does not exist yet: a new game still plays the original maps. Switch it on when the whole game was tested.
 
 - 03:30 `tools/worlds.py` written: level changes between original and big maps, saving and loading.
+- 03:36 All seven regression checks without differences on the repaired renderer (finer baked light only for `.glb` maps: it had made the baked light of 25 original maps invalid). Not deployed yet.
 - 03:20 Trial of the finale found: names of map textures depended on capitals (white windows in every `.glb` map), too many trees stopped big maps
   from loading, settings of single maps in `rt/data/scenes` got lost, baked light too coarse. All repaired in the renderer and `mega.py`.
   My build script is now in the scratchpad under `main/`, the asset agent uses its own folder.

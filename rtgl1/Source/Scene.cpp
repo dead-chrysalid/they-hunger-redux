@@ -503,7 +503,7 @@ void RTGL1::Scene::UploadMapGeometry( uint32_t                  frameIndex,
         }
         auto layout = std::make_shared< LightmapLayout >();
         // 0: it is being edited, a baked light would be wrong a moment later
-        if( geometry.bakeKey != 0 && UnwrapLightmap( parts, 2048, geometry.mapName, *layout ) )
+        if( geometry.bakeKey != 0 && UnwrapLightmap( parts, 2048, geometry.mapName, *layout, true ) )
         {
             for( size_t i = 0; i < parts.size(); i++ )
             {

@@ -193,7 +193,8 @@ void RasterizeTriangle( const RasterVertex     ( &t )[ 3 ],
 bool RTGL1::UnwrapLightmap( std::span< LightmapPrimitive > primitives,
                             uint32_t                       maxResolution,
                             std::string_view               debugName,
-                            LightmapLayout&                outLayout )
+                            LightmapLayout&                outLayout,
+                            bool                           mayDouble )
 {
     using clock      = std::chrono::steady_clock;
     const auto start = clock::now();
@@ -286,7 +287,7 @@ bool RTGL1::UnwrapLightmap( std::span< LightmapPrimitive > primitives,
     };
     fit();
     // several maps joined to one: the usual size would make their light coarse
-    if( atlas->texelsPerUnit < 0.4f )
+    if( mayDouble && atlas->texelsPerUnit < 0.4f )
     {
         packOptions.resolution    = maxResolution * 2;
         packOptions.texelsPerUnit = 0.0f;
