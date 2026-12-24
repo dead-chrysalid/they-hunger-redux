@@ -66,6 +66,14 @@ For whoever goes on: read [the plan](map-migration-plan.md), then this. Newest s
 - All seven regression checks of the build in mesh-maps-src (ladders, model numbers, trees) are clean. Scene test of episode1 done, results in
   `work/maps/episode1/scenes.txt`. Usage limit reached, resets 11:40: go on with the list "Next" above, from 2.
 
+- 11:45 The disk had been full since 09:50: 302 old test folders deleted (links first), 99 GB free. `mega.py` tidies up by itself now and stops below 15 GB.
+  `assets` is merged into `ride` and built in this worktree: scene test, own names for calls a map can't answer. The three agents go on with it.
+- 12:05 Regression checks of that build: script, world, convert, blender clean; `they5` differs by hundredths of a unit; three test rooms (`regress-room`,
+  `regress-room-far`, `edit things`) hung for 61 to 81 s because nine games with a core each ran beside them. Scene tests share four places now. The rooms are repeated.
+- 12:15 In `work/assets-src` (committed, not in `ride` yet): maps joined from several keep all their grass (episode3a 2.6 million blades instead of 450,000);
+  what is near the camera is shown (`ASManager::StreamGrass`). Moving doors ask first who is near (`sv_phys.c`). Pictures of they33 equal the original.
+  Its regression checks run (`work/rm1.log` to `rm3.log`). Then: merge into `ride`, build here when no agent tests.
+
 ## Questions for Neon
 
 - May the asset browser and tonight's repairs go into the live game?
