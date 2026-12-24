@@ -57,7 +57,11 @@ def play():
             open(program, 'r+b').close()
     except OSError:
         sys.exit('work/fire-try: somebody plays there right now. Nothing changed')
+    # the settings somebody changed in this folder stay
+    own = {f: f.read_bytes() for f in (box / 'HungerRedux').glob('*.cfg')} if box.exists() else {}
     build(box, True)
+    for f, content in own.items():
+        f.write_bytes(content)
     (box / 'StartGame.cmd').write_text('@echo off\nrem The fire test map in a game folder of its own.\ncd /d "%~dp0"\n"rt_bin\\xash3d.exe" -game HungerRedux -console -developer 1 +map firetest %*\n')
     print(box / 'StartGame.cmd')
 

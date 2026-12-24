@@ -56,10 +56,14 @@ From code, `sdk/dlls/fire.h`: `Fire_Ignite`, `Fire_Spill`, `Fire_Extinguish`, `F
 
 ## Who burns
 
-Monsters and the player catch fire in flames. Monsters panic and run, burn for ten seconds and turn black; the
+Monsters and the player catch fire in flames. The dead (zombies, skeletons, and the new `.glb` enemies fatty,
+executioner and dog) walk at five eighths of their speed, come for the player if they see them, and strike as hard and
+as fast as ever. The living, people and animals, panic and run. Both burn for ten seconds and turn black; the
 scorch stays on the corpse and on severed limbs, for `.mdl` and `.glb` models. The player burns two seconds more after
 leaving the flames; water ends it at once. Rain slows the spreading, and puts out what lies under the open sky
 within a few seconds. Fire in water does not exist.
+A burning monster does not set the player on fire with its blows: they already hurt, and nothing warns of it. The
+grass it walks over burns, though.
 
 ## Settings
 
@@ -73,7 +77,8 @@ On the server (not saved in a file):
 | `sv_fire_damage` | 10 | a second, standing in flames |
 | `sv_fire_player_time` | 2 | seconds the player goes on burning |
 | `sv_fire_monster_time`, `sv_fire_monster_damage` | 10, 11 | seconds, damage a second |
-| `sv_fire_panic` | 1 | 0: monsters burn and fight on |
+| `sv_fire_panic` | 1 | 0: the living burn and fight on, too |
+| `sv_fire_undead_speed` | 0.625 | how fast the burning dead walk, 0.25 to 1; steps of 1/16 so that their feet do not slide |
 | `sv_fire_rain` | -1 | -1: rain of the weather, 0 to 1: fixed |
 
 In the picture: `rt_fire` (0: no flames, still light), `rt_fire_bright` 1.6, `rt_fire_size`, `rt_fire_smoke`,
