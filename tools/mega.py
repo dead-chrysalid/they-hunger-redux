@@ -480,40 +480,49 @@ def bake(m):
     return True
 
 
-def play(m):
+def game_folder(maps, name, start, worlds=None):
+    """work/<name>: a game folder of its own with these big maps, with the player's settings. `start`: a map, or None for the menu"""
     sys.path.insert(0, str(HERE / 'scenes'))
     import stage
-    scene = m.out / 'scene'
+    scene = R.ROOT / f'work/maps/scenes/{name}'
     shutil.rmtree(scene, ignore_errors=True)
-    folder = scene / 'HungerRedux/maps' / m.name
-    (folder / 'source').mkdir(parents=True)
-    for f in ('world.glb', 'source/base.glb'):
-        shutil.copy2(m.out / 'world.glb', folder / f)
-    zones = [{'name': n, 'file': 'base.glb', 'root': n, 'offset': [0, 0, 0]} for n in m.layout['areas']]
-    (folder / 'source/map.json').write_text(json.dumps({'format': 1, 'zones': zones, 'ways': [], 'patches': []}, indent=1))
-    if (m.source / 'script.lua').exists():
-        shutil.copy2(m.source / 'script.lua', folder / 'script.lua')
-    vis, light = m.out / 'baked/world.vis', m.out / f'baked/{m.name}.lightmap'
-    if vis.exists() and vis.stat().st_mtime > (m.out / 'world.glb').stat().st_mtime:
-        shutil.copy2(vis, folder / 'world.vis')
-        (scene / f'rt/scenes/{m.name}').mkdir(parents=True)
-        shutil.copy2(light, scene / f'rt/scenes/{m.name}')
-    else:
-        print('No baked light for this version: run bake first, or the first start does it in the background')
+    for m in maps:
+        folder, looks = scene / 'HungerRedux/maps' / m.name, scene / f'rt/scenes/{m.name}'
+        (folder / 'source').mkdir(parents=True)
+        looks.mkdir(parents=True)
+        for f in ('world.glb', 'source/base.glb'):
+            shutil.copy2(m.out / 'world.glb', folder / f)
+        zones = [{'name': n, 'file': 'base.glb', 'root': n, 'offset': [0, 0, 0]} for n in m.layout['areas']]
+        (folder / 'source/map.json').write_text(json.dumps({'format': 1, 'zones': zones, 'ways': [], 'patches': []}, indent=1))
+        if (m.source / 'script.lua').exists():
+            shutil.copy2(m.source / 'script.lua', folder / 'script.lua')
+        vis, light = m.out / 'baked/world.vis', m.out / f'baked/{m.name}.lightmap'
+        if vis.exists() and vis.stat().st_mtime > (m.out / 'world.glb').stat().st_mtime:
+            shutil.copy2(vis, folder / 'world.vis')
+            shutil.copy2(light, looks)
+        else:
+            print(f'{m.name}: no baked light for this version. Run bake first, or the first start does it in the background')
+        if (m.source / f'{m.name}.trees.json').exists():
+            shutil.copy2(m.source / f'{m.name}.trees.json', looks)
+        if (m.out / 'data').exists():
+            shutil.copytree(m.out / 'data', scene / 'rt/nothing', dirs_exist_ok=True)       # goes over the links to rt/data
+    if worlds:
+        (scene / 'HungerRedux/maps/worlds.txt').write_text(''.join(f'{k} {v}\n' for k, v in worlds.items()))
     code = Path(os.environ.get('MEGA_CODE') or R.ROOT / R.STATE['source'])
-    if (m.source / f'{m.name}.trees.json').exists():
-        (scene / f'rt/scenes/{m.name}').mkdir(parents=True, exist_ok=True)
-        shutil.copy2(m.source / f'{m.name}.trees.json', scene / f'rt/scenes/{m.name}')
-    if (m.out / 'data').exists():
-        shutil.copytree(m.out / 'data', scene / 'rt/nothing', dirs_exist_ok=True)       # goes over the links to rt/data
-    data = R.ROOT / f'work/{m.name}-try/rt/data'
+    data = R.ROOT / f'work/{name}/rt/data'
     if data.exists() and not R.is_link(data):
         clear(data)
-    box = stage.stage(RUNTIME, R.ROOT / f'work/{m.name}-try', scene, code, True)
+    box = stage.stage(RUNTIME, R.ROOT / f'work/{name}', scene, code, True)
     info = box / 'HungerRedux/gameinfo.txt'
     info.write_text(re.sub(r'max_edicts\s+\d+', 'max_edicts\t8192', info.read_text()))
-    (box / 'StartGame.cmd').write_text(f'@echo off\nrem The mega map {m.name} in a game folder of its own.\ncd /d "%~dp0"\n"rt_bin\\xash3d.exe" -game HungerRedux -console -developer 1 +map {m.name} %*\n')
+    (box / 'StartGame.cmd').write_text(f'@echo off\nrem {", ".join(m.name for m in maps)} in a game folder of its own.\ncd /d "%~dp0"\n"rt_bin\\xash3d.exe" -game HungerRedux -console -developer 1{f" +map {start}" if start else ""} %*\n')
+    shutil.rmtree(scene)
     print(box / 'StartGame.cmd')
+    return box
+
+
+def play(m):
+    game_folder([m], f'{m.name}-try', m.name)
 
 
 def main():

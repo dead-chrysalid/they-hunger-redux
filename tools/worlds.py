@@ -3,6 +3,8 @@ saved games survive it?
 
     python tools/worlds.py finale valley ...     (without arguments: every map in work/maps with a layout)
 
+    python tools/worlds.py --play                (work/whole-try: a game folder with all of them, in which a new game goes through them)
+
 Each change is walked into in a game folder of its own: from the original into the big map, saved there, loaded again, and back.
 MEGA_CODE=<worktree> uses the build of that worktree.
 """
@@ -31,7 +33,8 @@ def big():
         m = M.Map(f.parent.name)
         if (m.out / 'world.glb').exists():
             found[m.name] = m
-    return found
+    # a small one that became part of a bigger one
+    return {n: m for n, m in found.items() if not any(set(m.layout['maps']) < set(o.layout['maps']) for o in found.values())}
 
 
 def original(name):
@@ -133,6 +136,10 @@ def change(a, z, worlds, maps):
 
 
 def main():
+    if sys.argv[1:] == ['--play']:
+        maps = big()
+        M.game_folder(list(maps.values()), 'whole-try', None, {o: n for n, m in maps.items() for o in m.layout['maps']})
+        return 0
     maps = {n: m for n, m in big().items() if len(sys.argv) < 2 or n in sys.argv[1:]}
     worlds = {o: n for n, m in maps.items() for o in m.layout['maps']}
     OUT.mkdir(parents=True, exist_ok=True)
