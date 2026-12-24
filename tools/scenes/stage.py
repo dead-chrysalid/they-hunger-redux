@@ -93,7 +93,8 @@ def stage(runtime, box, scene, code, config=False):
             if f.is_file():
                 R.refresh(f, box / f.relative_to(scene))
     if config:
-        for f in ('config.cfg', 'rt.cfg', 'video.cfg', 'userconfig.cfg'):
+        # cvar_editor.cfg is read last: without it an old userconfig.cfg wins
+        for f in ('config.cfg', 'rt.cfg', 'video.cfg', 'userconfig.cfg', 'cvar_editor.cfg'):
             if (runtime / 'HungerRedux' / f).exists():
                 shutil.copy2(runtime / 'HungerRedux' / f, box / 'HungerRedux' / f)
     return box
