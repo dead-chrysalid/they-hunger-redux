@@ -8,6 +8,8 @@ near counts as seen.
 
 Some lines between any two places find what is easy to see, not a narrow view past a corner or through a window. What is missing then
 lies next to something that was found: around everything that a place sees there are many more lines, until nothing is found any more.
+After that "vis_learn" looks from places where a player can stand at the objects of the map, and adds what was missing. And in the game one line
+goes to each hidden object from time to time: if it arrives, the object is shown, and the two places see each other from then on.
 "vis_check" compares the result with what a player sees (sv_vischeck.c, tools/vis_check.py).
 The result is saved as world.vis next to world.glb, and made again when the triangles change.
 */
@@ -37,6 +39,9 @@ The result is saved as world.vis next to world.glb, and made again when the tria
 #define VIS_THREADS		4	// the game goes on meanwhile
 #define VIS_MOST_THREADS	32	// without a game
 #define VIS_MEANWHILE	3072.0f	// seen as long as nothing is known
+#define VIS_ASK_FRAMES	12	// a hidden object is looked for again after so many frames
+#define VIS_LEARN_LINES	24	// to an object
+#define VIS_LEARN_PLACES	4000	// to others where somebody can stand
 #define VIS_NEAR		384.0f	// always seen: their shadows and reflections may come around the corner
 
 typedef struct
@@ -103,6 +108,7 @@ static struct
 
 static byte	*vis_set;
 static vec3_t	vis_eye;
+static qboolean	vis_strict;	// only what the file says
 
 // for the lamps: what the camera sees of places with walls or ground, light in empty air doesn't show
 #define VIS_LAMPS		4096	// remembered
@@ -933,7 +939,7 @@ qboolean MeshVis_LightMatters( const vec3_t eye, const vec3_t light )
 		slot = empty >= 0 ? empty : ( hash + replace++ % VIS_LAMP_WAYS ) & ( VIS_LAMPS - 1 );
 		vis_lamps[slot].answered = 0;
 		VectorCopy( light, vis_lamps[slot].at );
-		vis_lamps[slot].count = cell >= 0 ? Vis_RoomsAt( cell, light, vis_lamps[slot].rooms, VIS_ROOMS ) : 0;
+		vis_lamps[slot].count = cell >= 0 ? Vis_RoomsAround( cell, light, vis_lamps[slot].rooms ) : 0;
 		if( !vis_lamps[slot].count ) return true;
 	}
 	if( vis_lamps[slot].answered == vis_views ) return vis_lamps[slot].matters;
@@ -996,6 +1002,34 @@ static int Vis_RoomsOfBox( int cell, const vec3_t mins, const vec3_t maxs, int *
 	for( i = r = 0; r < total; r++ )
 		if( found[r] || !count ) out[i++] = first + r;	// nobody knows: any of them
 	return i;
+}
+
+static void Vis_SetPair( int a, int b )
+{
+	_InterlockedOr8( (volatile char *)&vis.rows[(size_t)a * vis.rowbytes + ( b >> 3 )], (char)( 1 << ( b & 7 )));
+	_InterlockedOr8( (volatile char *)&vis.rows[(size_t)b * vis.rowbytes + ( a >> 3 )], (char)( 1 << ( a & 7 )));
+}
+
+// A line has reached a point of a thing that counted as hidden
+static void Vis_Learn( const vec3_t eye, const vec3_t at, const vis_thing_t *thing )
+{
+	int		from[VIS_ROOMS], to[VIS_ROOMS], numfrom, numto = 0, i, j, k;
+	const int	*places = to;
+	int		cell = Vis_CellAt( eye );
+
+	if( cell < 0 ) return;
+	numfrom = Vis_RoomsAt( cell, eye, from, VIS_ROOMS );
+	cell = Vis_CellAt( at );
+	if( cell >= 0 ) numto = Vis_RoomsAt( cell, at, to, VIS_ROOMS );
+	if( thing )
+	{
+		// the thing has to be in one of them
+		for( i = k = 0; i < numto; i++ )
+			for( j = 0; j < thing->count; j++ ) k |= thing->places[j] == to[i];
+		if( !k ) places = thing->places, numto = thing->count;
+	}
+	for( i = 0; i < numfrom; i++ )
+		for( j = 0; j < numto; j++ ) Vis_SetPair( from[i], places[j] );
 }
 
 static void Vis_FindThing( vis_thing_t *thing, const vec3_t mins, const vec3_t maxs )
@@ -1064,7 +1098,104 @@ qboolean MeshVis_BoxSeen( const byte *set, int number, const vec3_t mins, const 
 	if( thing->count < 0 ) return true;
 	for( i = 0; i < thing->count; i++ )
 		if( FBitSet( set[thing->places[i] >> 3], 1 << ( thing->places[i] & 7 ))) return true;
+	if( !vis_strict && set == vis_set && vis.known && ( host.framecount + number ) % VIS_ASK_FRAMES == 0 )
+	{
+		static uint	seed = 4711;
+		vec3_t		at;
+
+		for( i = 0; i < 3; i++ ) at[i] = mins[i] + ( maxs[i] - mins[i] ) * ( Vis_Random( &seed ) % 1024 ) / 1023.0f;
+		if( Mesh_Line( vis.mesh, vis_eye, at ) >= 1.0f && Mesh_IsOpen( vis.mesh, at ))
+		{
+			Vis_Learn( vis_eye, at, thing );
+			vis.known = false;		// the set is made again
+			return true;
+		}
+	}
 	return false;
+}
+
+void MeshVis_Strict( qboolean strict )
+{
+	vis_strict = strict;
+}
+
+// ---- learning from the places of the player ----
+static struct
+{
+	const vec3_t	*eyes;
+	int		numeyes;
+	const vis_target_t	*targets;
+	int		numtargets;
+	uint		seed;
+	volatile LONG	found;
+} vis_learn;
+
+static DWORD WINAPI Vis_LearnWork( void *unused )
+{
+	byte	*set = malloc( vis.rowbytes );
+	int	i, j, k;
+
+	while( set && !vis.cancel && ( i = InterlockedIncrement( &vis.next ) - 1 ) < vis_learn.numeyes )
+	{
+		const float	*eye = vis_learn.eyes[i];
+		uint		seed = ( vis_learn.seed + i ) * 2654435761u + 5;
+		int		found = 0;
+
+		memset( set, 0, vis.rowbytes );
+		if( !Vis_Gather( eye, set )) continue;
+		for( j = 0; j < vis_learn.numtargets; j++ )
+		{
+			const vis_target_t	*t = &vis_learn.targets[j];
+			const vis_thing_t	*thing = &vis.things[t->number];
+
+			for( k = 0; k < thing->count && !FBitSet( set[thing->places[k] >> 3], 1 << ( thing->places[k] & 7 )); k++ );
+			if( thing->count <= 0 || k < thing->count || !t->count ) continue;
+			for( k = 0; k < VIS_LEARN_LINES; k++ )
+			{
+				const float	*at = t->at[Vis_Random( &seed ) % t->count];
+
+				if( Mesh_Line( vis.mesh, eye, at ) < 1.0f ) continue;
+				Vis_Learn( eye, at, thing );
+				found++;
+				break;
+			}
+		}
+		// somebody can stand there, too
+		for( j = 0; j < VIS_LEARN_PLACES; j++ )
+		{
+			const float	*at = vis_learn.eyes[Vis_Random( &seed ) % vis_learn.numeyes];
+			const int		cell = Vis_CellAt( at );
+			int		rooms[VIS_ROOMS], count;
+
+			if( cell < 0 || !vis.rooms[cell] ) continue;
+			for( k = 0; k < vis.rooms[cell] && FBitSet( set[( vis.first[cell] + k ) >> 3], 1 << (( vis.first[cell] + k ) & 7 )); k++ );
+			if( k == vis.rooms[cell] || Mesh_Line( vis.mesh, eye, at ) < 1.0f ) continue;
+			count = Vis_RoomsAt( cell, at, rooms, VIS_ROOMS );
+			for( k = 0; k < count && !FBitSet( set[rooms[k] >> 3], 1 << ( rooms[k] & 7 )); k++ );
+			if( k < count ) continue;
+			Vis_Learn( eye, at, NULL );
+			found++;
+		}
+		InterlockedExchangeAdd( &vis_learn.found, found );
+	}
+	free( set );
+	return 0;
+}
+
+// BoxSeen was asked for all targets before: it knows where they are
+int MeshVis_Learn( const vec3_t *eyes, int numeyes, const vis_target_t *targets, int numtargets, uint seed )
+{
+	if( !vis.ready || numeyes <= 0 ) return 0;
+	vis_learn.eyes = eyes;
+	vis_learn.numeyes = numeyes;
+	vis_learn.targets = targets;
+	vis_learn.numtargets = numtargets;
+	vis_learn.seed = seed;
+	vis_learn.found = 0;
+	Vis_Together( Vis_LearnWork );
+	vis.known = vis_viewed = false;
+	Vis_Save();
+	return vis_learn.found;
 }
 
 // How often is something hidden that can be seen? Lines between any two places tell it

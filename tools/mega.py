@@ -578,6 +578,9 @@ def game_folder(maps, name, start, worlds=None):
         if vis.exists() and vis.stat().st_mtime > (m.out / 'world.glb').stat().st_mtime:
             shutil.copy2(vis, folder / 'world.vis')
             shutil.copy2(light, looks)
+            other = Path(os.environ.get('MEGA_VIS') or '-') / f'{m.name}.vis'
+            if other.exists():
+                shutil.copy2(other, folder / 'world.vis')
         else:
             print(f'{m.name}: no baked light for this version. Run bake first, or the first start does it in the background')
         if (m.source / f'{m.name}.trees.json').exists():

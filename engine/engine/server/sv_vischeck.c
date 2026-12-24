@@ -1,7 +1,8 @@
 /*
 sv_vischeck.c - is something hidden that can be seen? Compares what the map says (mesh_vis.c) with the truth
 
-	vis_check [places] [file]
+	vis_check [places] [file] [seed]
+	vis_learn [places] [seed]		the same, but adds what is missing to world.vis. Many places in short time, on all processors
 
 Goes to places where a player can stand: from every object some steps in random directions, on the ground. From the eyes there, lines go to
 many points of each object of the map, to its corners and its surface. If one arrives and the object would not be sent to the client, it is
@@ -14,13 +15,9 @@ missing. Walls count, doors and other objects do not: they can move.
 #include "mesh_trace.h"
 #include "mesh_vis.h"
 
-#define CHECK_POINTS	96	// of an object
+#define CHECK_POINTS	VIS_TARGET_POINTS	// of an object
 
-typedef struct
-{
-	int	count;
-	vec3_t	at[CHECK_POINTS];
-} check_thing_t;
+typedef vis_target_t	check_thing_t;
 
 static uint	check_seed;
 
@@ -142,6 +139,7 @@ static void SV_VisCheck_f( void )
 		Check_Points( &things[i], mesh, ent );
 		number += things[i].count > 0;
 	}
+	MeshVis_Strict( true );
 	for( tries = 0; places < wanted && tries < wanted * 50; tries++ )
 	{
 		vec3_t	eye;
@@ -172,32 +170,79 @@ static void SV_VisCheck_f( void )
 		}
 		badplaces += bad > 0;
 	}
+	MeshVis_Strict( false );
 	Con_Printf( "vis_check: %i places, %i objects, %.0f sent at each, %.0f really visible, %i missing (%.4f%% of the visible) at %i places, %.1f s\n", places, number,
 		(float)sent / Q_max( places, 1 ), out ? (float)visible / Q_max( places, 1 ) : 0.0f, missing, out ? 100.0f * missing / Q_max( visible, 1 ) : 0.0f, badplaces, Sys_DoubleTime() - started );
 	Mem_Free( things );
 	if( out ) fclose( out );
 }
 
-static char	check_wait[MAX_SYSPATH];
+static void SV_VisLearn_f( void )
+{
+	const int		wanted = bound( 1, Cmd_Argc() > 1 ? Q_atoi( Cmd_Argv( 1 )) : 20000, 200000 );
+	const mesh_t	*mesh = SV_Active() ? Mesh_ForHull( &sv.worldmodel->hulls[0] ) : NULL;
+	check_thing_t	*things;
+	vec3_t		*eyes, probe;
+	byte		*set;
+	int		i, places = 0, tries, number = 0, found;
+	double		started = Sys_DoubleTime(), walked;
 
-// runs a command as soon as it is known what can be seen, and the objects of the map have come to rest
+	if( !mesh || !MeshVis_Ready( ))
+	{
+		Con_Printf( "vis_learn: %s\n", mesh ? "not ready yet" : "not a map from Blender" );
+		return;
+	}
+	check_seed = Cmd_Argc() > 2 ? Q_atoi( Cmd_Argv( 2 )) : 815;
+	things = Mem_Calloc( host.mempool, svgame.numEntities * sizeof( *things ));
+	eyes = Mem_Calloc( host.mempool, wanted * sizeof( *eyes ));
+	for( tries = 0; places < wanted && tries < wanted * 50; tries++ )
+		if( Check_Place( mesh, eyes[places] )) places++;
+	walked = Sys_DoubleTime();
+	// far away from everything: where the objects are is found out only if they are not near
+	VectorSet( probe, 1e6f, 1e6f, 1e6f );
+	MeshVis_Strict( true );
+	MeshVis_Seen( probe, false );
+	set = Mem_Calloc( host.mempool, VIS_SET_BYTES );
+	for( i = 1; i < svgame.numEntities; i++ )
+	{
+		const edict_t	*ent = EDICT_NUM( i );
+
+		if( !SV_IsValidEdict( ent ) || i <= svs.maxclients || !ent->v.modelindex || FBitSet( ent->v.effects, EF_NODRAW )) continue;
+		things[number].number = i;
+		Check_Points( &things[number], mesh, ent );
+		MeshVis_BoxSeen( set, i, ent->v.absmin, ent->v.absmax );
+		number += things[number].count > 0;
+	}
+	found = places ? MeshVis_Learn( eyes, places, things, number, check_seed ) : 0;
+	MeshVis_Strict( false );
+	Con_Printf( "vis_learn: %i places, %i objects, %i times something was hidden, %.1f s (%.1f to walk there)\n", places, number, found,
+		Sys_DoubleTime() - started, walked - started );
+	Mem_Free( set );
+	Mem_Free( things );
+	Mem_Free( eyes );
+}
+
+static char	check_wait[4][MAX_SYSPATH];
+static int	check_waiting;
+
+// runs commands as soon as it is known what can be seen, and the objects of the map have come to rest
 static void SV_VisWait_f( void )
 {
-	Q_strncpy( check_wait, Cmd_Args(), sizeof( check_wait ));
+	if( check_waiting < ARRAYSIZE( check_wait )) Q_strncpy( check_wait[check_waiting++], Cmd_Args(), sizeof( check_wait[0] ));
 }
 
 void SV_VisCheckFrame( void )
 {
-	char	command[MAX_SYSPATH];
+	int	i, count = check_waiting;
 
-	if( !check_wait[0] || sv.state != ss_active || sv.time < 3.0 || !MeshVis_Ready( )) return;
-	Q_strncpy( command, check_wait, sizeof( command ));
-	check_wait[0] = 0;
-	Cmd_ExecuteString( command );
+	if( !count || sv.state != ss_active || sv.time < 3.0 || !MeshVis_Ready( )) return;
+	check_waiting = 0;
+	for( i = 0; i < count; i++ ) Cmd_ExecuteString( check_wait[i] );
 }
 
 void SV_VisCheckInit( void )
 {
 	Cmd_AddCommand( "vis_check", SV_VisCheck_f, "is something hidden that can be seen? [places] [file] [seed]" );
+	Cmd_AddCommand( "vis_learn", SV_VisLearn_f, "look from places of the player at all objects, and add what was hidden to world.vis: [places] [seed]" );
 	Cmd_AddCommand( "vis_wait", SV_VisWait_f, "run a command when it is known what can be seen: <command>" );
 }

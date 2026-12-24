@@ -71,12 +71,19 @@ public:
     };
 
 private:
+    using FileTimes = std::unordered_map< std::filesystem::path, Clock::time_point >;
+    struct ScanResult
+    {
+        std::deque< DependentFile > changed;
+        FileTimes                   files;
+    };
+
     std::vector< std::filesystem::path > foldersToCheck;
 
     Clock::time_point           lastCheck;
     // the folder scan runs on a worker thread (it's ~10 ms of file system calls)
-    std::future< std::deque< DependentFile > > pendingScan;
-    std::unordered_map< std::filesystem::path, Clock::time_point > prevAllFiles;
+    std::future< ScanResult > pendingScan;
+    FileTimes                 prevAllFiles;
 
     std::vector< std::weak_ptr< IFileDependency > > subscribers;
 

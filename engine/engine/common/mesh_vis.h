@@ -18,6 +18,19 @@ byte *MeshVis_Seen( const vec3_t org, qboolean merge );
 qboolean MeshVis_Meanwhile( const vec3_t mins, const vec3_t maxs );
 qboolean MeshVis_IsSet( const byte *set );
 qboolean MeshVis_BoxSeen( const byte *set, int number, const vec3_t mins, const vec3_t maxs );
+// Points of an object, for learning
+#define VIS_SET_BYTES	1024	// at most
+#define VIS_TARGET_POINTS	96
+typedef struct
+{
+	int	number;		// of the entity
+	int	count;
+	vec3_t	at[VIS_TARGET_POINTS];
+} vis_target_t;
+// Looks from all these places at all these objects, adds what counted as hidden, and saves it. Returns how often that was
+int MeshVis_Learn( const vec3_t *eyes, int numeyes, const vis_target_t *targets, int numtargets, uint seed );
+// Only what the file says, without looking again in the game: for tests
+void MeshVis_Strict( qboolean strict );
 // Can a lamp there light anything that is seen from the eye?
 qboolean MeshVis_LightMatters( const vec3_t eye, const vec3_t light );
 void MeshVis_Init( void );

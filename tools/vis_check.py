@@ -2,6 +2,7 @@
 
     python tools/vis_check.py [--places 400] [--seed 1] [map ...]       without a name: all big maps
     python tools/vis_check.py --bake [map ...]                          works out world.vis again, into the folder MEGA_VIS (else work/speed-vis)
+    python tools/vis_check.py --learn 40000 [map ...]                   only looks from so many more places and adds what was missing there
 
 From random places where a player can stand, lines go to points on every object of the map. What they reach has to be sent to the client
 (engine/engine/server/sv_vischeck.c). Details of what is missing: work/maps/<map>/vis_check.txt.
@@ -36,7 +37,7 @@ def launch(box, args, timeout, graphics_=True, until=()):
     return R.started_in(box, ['-dedicated', '-dev', '1', '+maxplayers', '1', '+map', local.map, '+exec', 'regress.cfg'], timeout, until)
 
 
-def check(name, places, seed, bake=False):
+def check(name, places, seed, bake=False, learn=0):
     m = M.Map(name)
     out = m.out / 'vis_check.txt'
     box = R.SANDBOX / f'{name}-vis'
@@ -45,10 +46,12 @@ def check(name, places, seed, bake=False):
         (box / f'HungerRedux/maps/{name}/world.vis').unlink(missing_ok=True)
         local.bake = True
     local.map, local.lines = name, [f'vis_wait vis_check {places} "{out.as_posix()}" {seed}']
+    if learn:
+        local.lines.insert(0, f'vis_wait vis_learn {learn} {seed + 1}')
     text, end = M.run(m, 'vis', [], timeout=900, until=('vis_check:',))
-    found = re.findall(r'(?:vis_check:|world\.vis:) .*', text)
-    if bake:
-        local.bake = False
+    found = re.findall(r'(?:vis_check:|vis_learn:|world\.vis:) .*', text)
+    local.bake = False
+    if bake or learn:
         if end == 'ok':
             KEPT.mkdir(exist_ok=True)
             shutil.copy2(box / f'HungerRedux/maps/{name}/world.vis', KEPT / f'{name}.vis')
@@ -63,12 +66,13 @@ def main():
     ap.add_argument('--places', type=int, default=400)
     ap.add_argument('--seed', type=int, default=4711)
     ap.add_argument('--bake', action='store_true')
+    ap.add_argument('--learn', type=int, help='places to learn from (with --bake: 40000)')
     ap.add_argument('--at-once', type=int, default=3)
     a = ap.parse_args()
     R.launch, R.SILENCE = launch, 900
-    good = True
-    with ThreadPoolExecutor(1 if a.bake else a.at_once) as pool:
-        for name, end, found in pool.map(lambda n: check(n, a.places, a.seed, a.bake), a.maps or BIG):
+    good, learn = True, a.learn if a.learn is not None else 40000 if a.bake else 0
+    with ThreadPoolExecutor(1 if a.bake or learn else a.at_once) as pool:
+        for name, end, found in pool.map(lambda n: check(n, a.places, a.seed, a.bake, learn), a.maps or BIG):
             print(name, end, *found, sep='\n  ', flush=True)
             good &= end == 'ok' and any(re.search(r': [1-9]\d* places, [1-9].* 0 missing', f) for f in found)
     print('ALL GOOD' if good else 'SOMETHING IS MISSING')

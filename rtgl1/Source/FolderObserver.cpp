@@ -96,7 +96,8 @@ void RTGL1::FolderObserver::RecheckFiles()
         {
             return;
         }
-        pendingScan = std::async( std::launch::async, [ folders = foldersToCheck ]() {
+        // compared on the worker too: a thousand paths to hash are a hitch for the frame that gets them
+        pendingScan = std::async( std::launch::async, [ folders = foldersToCheck, prev = std::move( prevAllFiles ) ]() {
             std::deque< DependentFile > files;
             for( const fs::path& f : folders )
             {
@@ -109,7 +110,21 @@ void RTGL1::FolderObserver::RecheckFiles()
                     // a folder changed while iterating: next scan
                 }
             }
-            return files;
+
+            ScanResult result;
+            result.files.reserve( files.size() );
+            for( auto& cur : files )
+            {
+                // Match by full path (including hash collisions) in average constant time.
+                const auto found = prev.find( cur.path );
+                const bool same  = found != prev.end() && cur.lastWriteTime == found->second;
+                result.files.emplace( cur.path, cur.lastWriteTime );
+                if( !same )
+                {
+                    result.changed.push_back( std::move( cur ) );
+                }
+            }
+            return result;
         } );
         return;
     }
@@ -117,22 +132,12 @@ void RTGL1::FolderObserver::RecheckFiles()
     {
         return;
     }
-    std::deque< DependentFile > curAllFiles = pendingScan.get();
+    ScanResult result = pendingScan.get();
 
-
-    decltype( prevAllFiles ) nextAllFiles;
-    nextAllFiles.reserve( curAllFiles.size() );
-    for( const auto& cur : curAllFiles )
+    prevAllFiles = std::move( result.files );
+    for( const auto& cur : result.changed )
     {
-        // Match by full path (including hash collisions) in average constant time.
-        const auto prev = prevAllFiles.find( cur.path );
-        if( prev == prevAllFiles.end() || cur.lastWriteTime != prev->second )
-        {
-            CallSubsbribers( &IFileDependency::OnFileChanged, cur.type, cur.path );
-        }
-        nextAllFiles.emplace( cur.path, cur.lastWriteTime );
+        CallSubsbribers( &IFileDependency::OnFileChanged, cur.type, cur.path );
     }
-
-    prevAllFiles = std::move( nextAllFiles );
-    lastCheck    = Clock::now();
+    lastCheck = Clock::now();
 }
