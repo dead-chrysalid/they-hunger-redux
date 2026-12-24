@@ -20,6 +20,7 @@ import os
 import re
 import shutil
 import sys
+import threading
 import time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
@@ -34,8 +35,10 @@ import regress as R             # noqa: E402
 
 RUNTIME = R.ROOT / R.STATE['runtime']
 WINDOWS = 3
+LINKS = threading.Lock()
 if (HERE.parent / 'sdk/build/dlls/Release/einar_amd64.dll').exists():
     os.environ.setdefault('MEGA_CODE', str(HERE.parent))        # the build of this worktree. MEGA_CODE= (empty): the live game's
+EXTRA = Path(os.environ.get('MEGA_EXTRA') or R.ROOT / 'work/maps/extra')       # layout of a game folder: what belongs to the maps and is not in the live game yet
 KEYS = re.compile(r'rt_(hybrid|ao|sky_procedural|volume_ambient|lightstyle)')
 
 
@@ -205,6 +208,9 @@ def data_of(m, data):
         os.rmdir(data)
     (m.out / 'data').mkdir(exist_ok=True)
     stage.overlay(RUNTIME / 'rt/data', m.out / 'data', data)
+    for f in (EXTRA / 'rt/data').glob('*.json'):
+        both = stage.merged(f.name, json.loads((data / f.name).read_text(encoding='utf-8-sig')), json.loads(f.read_text(encoding='utf-8')))
+        (data / f.name).write_text(json.dumps(both, indent=2), encoding='utf-8')
 
 
 # --- the game ---------------------------------------------------------------------------------------------------------
@@ -223,9 +229,15 @@ def run(m, box, lines, size=(960, 540), timeout=110, original=None, enemies=Fals
     data = R.SANDBOX / f'{m.name}-{box}' / 'rt/data'
     if data.exists() and not R.is_link(data):
         clear(data)
-    R.LINKED = [d for d in R.LINKED if not (m.source / 'files/HungerRedux' / d).is_dir()]       # a mixture, see own_files, and not a link
-    b = R.sandbox(f'{m.name}-{box}', RUNTIME, programs)
-    own_files(m, b)
+    own = [f / 'HungerRedux' for f in (EXTRA, m.source / 'files') if (f / 'HungerRedux').is_dir()]
+    links = [d for d in R.LINKED if not any((f / d).is_dir() for f in own)]       # the others are a mixture, see own_files
+    with LINKS:
+        before, R.LINKED = R.LINKED, links
+        try:
+            b = R.sandbox(f'{m.name}-{box}', RUNTIME, programs)
+        finally:
+            R.LINKED = before
+    own_files(m, b, own)
     data_of(m, data)
     trees = b / f'rt/scenes/{m.name}/{m.name}.trees.json'
     if (m.source / trees.name).exists():
@@ -273,14 +285,21 @@ def run(m, box, lines, size=(960, 540), timeout=110, original=None, enemies=Fals
     return text, end + (f', {stopped.group(0)[:200]}' if stopped else '')
 
 
-def own_files(m, box):
-    """<source>/files has the layout of a game folder: sounds, models and sprites that only this map brings along"""
-    own = m.source / 'files/HungerRedux'
-    if own.exists():
-        sys.path.insert(0, str(HERE / 'scenes'))
-        import stage
-        for d in own.iterdir():
-            stage.overlay(RUNTIME / 'HungerRedux' / d.name, d, box / 'HungerRedux' / d.name)
+def own_files(m, box, own):
+    """<source>/files and EXTRA have the layout of a game folder: sounds, models and sprites that are not in the live game"""
+    if not own:
+        return
+    sys.path.insert(0, str(HERE / 'scenes'))
+    import stage
+    both = box / 'files'
+    for f in own:
+        for d in f.iterdir():
+            if d.is_dir() and d.name not in ('maps', 'scripts'):
+                shutil.copytree(d, both / d.name, dirs_exist_ok=True)
+            elif d.is_file():
+                shutil.copy2(d, box / 'HungerRedux' / d.name)
+    for d in both.iterdir():
+        stage.overlay(RUNTIME / 'HungerRedux' / d.name, d, box / 'HungerRedux' / d.name)
 
 
 def sheet(files, titles, target, columns=3, size=(632, 356)):
@@ -582,10 +601,12 @@ def game_folder(maps, name, start, worlds=None):
         sys.exit(f'work/{name}: somebody plays there right now. Nothing changed')
     scene = R.ROOT / f'work/maps/scenes/{name}'
     shutil.rmtree(scene, ignore_errors=True)
+    if EXTRA.exists():
+        shutil.copytree(EXTRA, scene)
     for m in maps:
         folder, looks = scene / 'HungerRedux/maps' / m.name, scene / f'rt/scenes/{m.name}'
         (folder / 'source').mkdir(parents=True)
-        looks.mkdir(parents=True)
+        looks.mkdir(parents=True, exist_ok=True)
         for f in ('world.glb', 'source/base.glb'):
             shutil.copy2(m.out / 'world.glb', folder / f)
         zones = [{'name': n, 'file': 'base.glb', 'root': n, 'offset': [0, 0, 0]} for n in m.layout['areas']]
