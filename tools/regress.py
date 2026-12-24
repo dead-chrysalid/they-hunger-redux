@@ -1040,8 +1040,11 @@ def edited_things(runtime, programs):
         return s[state]['count'].get('func_breakable', 0)
 
     def light(name):
-        p = picture(box / f'{name}.png')
-        return sum(p) / len(p)
+        # its color: how bright the picture is changes slowly, as the eye gets used to it
+        from PIL import Image, ImageStat
+        with Image.open(box / f'{name}.png') as image:
+            red, _, blue = ImageStat.Stat(image.convert('RGB')).mean
+        return red / blue
     x = lambda state: s[state]['at'][0]
     stopped = 200 - 16 - 16     # half of the turned table, half of the player
     check('the library is listed', lambda: re.search(r'^4 things', parts['library'], re.M) and 'lamps/lamp: world, with light' in parts['library'])
@@ -1055,7 +1058,7 @@ def edited_things(runtime, programs):
     check('the box is an entity', lambda: boxes('box') == boxes('redone') + 1)
     check('copied, deleted, undone', lambda: [boxes(k) - boxes('box') for k in ('copied', 'deleted', 'back')] == [1, 0, 1])
     check('moved, turned, with a key', lambda: 'at 200 -100 90, turned 0, zone west, health=77;' in lines('changed')[1] and 'turned 195' in lines('changed')[2])
-    check('the lamp is light', lambda: light('lit') > light('dark') + 8 and abs(light('dark again') - light('dark')) < 4 and light('baked') > light('dark') + 8)
+    check('the lamp is light', lambda: light('lit') > light('dark') + .1 and abs(light('dark again') - light('dark')) < .03 and light('baked') > light('dark') + .1)
     check('an own file is added with its light', lambda: 'added as lamps/own_lamp' in parts['own'] and 'lamps/own_lamp: world, with light' in parts['own'] and 'nothing.glb: there is no such file' in parts['own'])
     check('something of the map is saved', lambda: 'saved as containers/crate' in parts['own'] and json.loads((box / 'HungerRedux/assets/containers/crate.json').read_text())['class'].startswith('func_'))
     check('things move with their area', lambda: abs(x('zone') - stopped) < 1 and s['zone']['at'][2] > 120)

@@ -126,7 +126,7 @@ with the new version. The last version is kept as `base.bak.glb`.
 	"ways": [],
 	"patches": [],
 	"props": [
-		{"asset": "lamps/sconce_red", "zone": "they3", "at": [120, -40, 72], "turn": 90, "keys": "lamp=1.5", "slot": -1}
+		{"asset": "lamps/sconce_red", "zone": "they3", "at": [120, -40, 72], "turn": 90, "keys": "lamp=1.5;"}
 	]
 }
 ```
