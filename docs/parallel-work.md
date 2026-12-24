@@ -127,3 +127,16 @@ dynamic liquid inside the bottle".
 - **Tests**: never cut a test off with `timeout`: the game is then closed from outside while it loads. Three or four big maps at once fill the graphics card (3.8 GB each): "result -2" means that, not a bug.
 - Trial merges of all four branches (19:28): no conflicts.
 - **Next**: merge `speed`, `fire`, `beginning`, `swamp` one by one as they finish, all maps built and baked once, regression tests once, play folder for Neon, then live and push. USB backup when the stick is in (`E:`).
+
+## Second round (2026-12-24, 23:25)
+
+Neon played all four folders. The sessions got the full words and the T reports (kept in `work/reports-kept/2026-12-24-try`) and work on:
+
+- **beginning**: whole monologue of the radio, slower car that brakes at the bend and for the crab, cheaper trees; gorge without zombies and noise, short waking up, kick the car door open, wrong outlines and the crash when using a zombie.
+- **swamp**: fuse for the box before the lever works, lever moves, fatty with eggs, handwritten DON'T OPEN, weaker lamps, poison hurts, six reports. The way back stays open.
+- **fire**: burning zombies get slow and keep attacking, no running around.
+- **speed**: three places in episode one where the processor chokes.
+
+**Approved by Neon**: "i'd say send them to work on those, then merge and lets me try everything at once. we'll place molotovs and such later." So when they are done: merge speed, fire, beginning, swamp into `assets`, take over the maps (`ep1start` and `ep1swamp` into `episode1`), build and bake all big maps with their weather zones, full regression run once, one folder with everything to play. Not into the live game and not pushed before Neon has played it.
+
+Swamp: the zone of the new section has the weather `they7`, box -1000 -8300 -400 to 2900 -4500 900.
