@@ -645,6 +645,7 @@ void ClientCommand( edict_t *pEntity )
 			CBaseMonster *monster = target->MyMonsterPointer();
 			if( monster && monster->IsAlive() )
 			{
+				monster->pev->targetname = 0;	// a body with a name would stay for ever
 				monster->TakeDamage(pev, pev, 10000, DMG_BULLET | DMG_NEVERGIB);
 				ALERT(at_console, "Ragdoll test killed entity %d; ragdoll %d\n", monster->entindex(), monster->m_fRagdoll);
 			}

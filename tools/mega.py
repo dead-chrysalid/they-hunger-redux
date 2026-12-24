@@ -328,7 +328,7 @@ def pairs(m, area, count=12):
     out.mkdir(parents=True)
     def side(which):
         lines = ['r_drawviewmodel 0', 'god', 'noclip', '@wait 400']         # openings fade in
-        if which == 'new':      # the weather of that area
+        if which == 'new' and not (m.out / 'zones.json').exists():      # the weather of that area
             lines.insert(0, f'rt_weather_zone "0|{file}|{sky}"')
         for i, (p, yaw) in enumerate(places):
             x, y, z = p + (at if which == 'new' else 0)
