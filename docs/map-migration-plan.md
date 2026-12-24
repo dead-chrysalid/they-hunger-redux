@@ -8,23 +8,22 @@ landmarks put each map, whether the walls on both sides of a level change are th
 | Group | Maps | Size | Objects | State |
 | --- | --- | --- | --- | --- |
 | Ride | `thintro`, `they1` | | | The new opening ride exists. `they1` comes back later as a place to visit |
-| **A** Episode one | `they2` to `they15` | about 550 x 700 m | 3,990 | `they2` to `they5` are joined. The other crossings match, except the last |
+| **A** Episode one | `they2` to `they14` | about 550 x 700 m | 3,990 | `they2` to `they5` are joined. The other crossings match, except the last |
 | **B** Episode two | `they16` to `they29` | about 280 x 380 m | 5,120, with `they15` | Matches, but is folded: five pairs of maps lie in each other |
 | **C** Episode three, way there | `they30a` to `they41` | 490 x 460 m | 2,710 | Matches. One pair of maps lies in each other |
 | **D** Episode three, way back | `they43` to `they47` | 240 x 470 m | 1,180 | Matches. Mostly the places of C again |
 | **E** Finale | `they48` to `they53` | 190 x 285 m | 1,370 | Matches. One pair of maps lies in each other |
-| Single | `they30`, `they42`, `they54`, `they55`, `they56` | | | Reached by jumps only. Converted as they are |
+| Single | `they15` (cutscene), `they30`, `they42`, `they54`, `they55`, `they56` (credits) | | | Reached by jumps only. Converted as they are |
 
 Lamps and node points are not counted as objects. Positions stay far inside the world's limit of 131,072 units.
 
-**Real jumps**, where both sides are different places: `they29`-`they30`, `they30`-`they30a`, `they41`-`they42`,
+**Real jumps**, where both sides are different places: `they14`-`they15` (a cutscene in a small room), `they29`-`they30`, `they30`-`they30a`, `they41`-`they42`,
 `they42`-`they43`, `they47`-`they48`, `they53`-`they54`, `they54`-`they55`, `they55`-`they56`. They stay level changes.
 
 ## Where it does not fit by itself
 
 | Place | Problem | Proposal |
 | --- | --- | --- |
-| `they14`-`they15` | Only 8 of 64 walls around the level change are the same | Look at it first. If it is not one place, build a short connection |
 | `they19`-`they20` | Two crossings, by water and by road, that disagree by 672 units | Keep the road exact, make the water way 672 longer or shorter |
 | `they22`-`they23`-`they21` | 4 units off | Move one door frame |
 | B: `18/29`, `20/25`, `20/26`, `23/24`, `27/29` | Maps that are not neighbours take up the same space | Pull them apart and stretch the ways between, as with `they2`-`they3`. `23/24` may be the same rooms, then one is cut |
@@ -40,11 +39,42 @@ their walls with `they38` and `they35`.
    tool that finds walls of one map inside the rooms of another. Needs a deploy, because the dive uses the new `info_current`.
 2. **Tools.** The scripts that joined the valley know only its four maps. They become one tool that takes a layout file (offsets,
    cuts, which map keeps which side) and one check that runs for any mega map.
-3. **Pilot: E.** The smallest group, and it has a pair that overlaps. One agent, with the written rules. What goes wrong here is
+3. **Bug reports with `T`**, before the first mega map is played. The asset browser is built next to the maps, by one agent: it is
+   the only one that changes editor code.
+4. **Pilot: E.** The smallest group, and it has a pair that overlaps. One agent, with the written rules. What goes wrong here is
    fixed in the rules and tools, before it can go wrong four times.
-4. **A, B, C, D**, one agent each, at most three at a time.
-5. **Singles**, with the converter alone.
-6. **Speed and loading in parts**, measured on the finished maps.
+5. **A, B, C, D**, one agent each, at most three at a time.
+6. **Singles**, with the converter alone.
+7. **Speed and loading in parts**, measured on the finished maps.
+
+## Two tools for the polish
+
+Agents do the bulk of the map work, Neon polishes in the game. For that the editor gets two more things, wished on 2026-12-24.
+
+### Bug reports with one key
+
+`T` while playing or in F10 (the key is free, and can be changed): the game pauses, a small text box opens, type a few words, Enter.
+
+- Saved in `HungerRedux/reports/<map>_<time>/`: the picture without the text box, the text, map, position and view, what is in
+  the middle of the picture (object, wall, texture, distance, which original map it comes from), the version of the map and of
+  the game, settings that differ from the default, the last lines of the log, and a saved game.
+- `rt_snapshot` exists and does a part of it: picture, map, camera and settings. It has to be typed and does not know what one is
+  looking at.
+- A list with the states *new*, *fixed*, *checked*. A command goes to the place of a report, so that Neon can check a repair quickly.
+- Reports wait in the folder until a session reads them. They do not wake one up.
+
+### Asset browser
+
+A window in F10: small pictures, search, categories. Click one, place it, snap it to floor or wall, turn, copy, delete.
+
+- **Filled from the original maps.** They have 5,146 small brush objects (up to 160 units), 2,928 of them different; 846 are used
+  more than once. That is still too many to scroll through: shards of glass and single boards are left out, parts that stand together
+  (a table lamp and its shade) are put together, and the rest is sorted. 23 models are placed by maps, too.
+- **What belongs together stays together**: a lamp brings its light, glass breaks, a crate can be pushed.
+- **Own assets**: put a `.glb` into the folder, or choose *Add*. It is copied into the library, gets a picture and can be used again
+  in every map. *Save selection as asset* does the same with something that is already in a map.
+- Placed assets are saved in the `map.json` of the map, as references. If the asset changes, it changes everywhere.
+- Assets come from the mod: private content repository, never GitHub.
 
 ## How the agents work
 
@@ -52,6 +82,7 @@ their walls with `they38` and `they35`.
   is missing there, it reports it, and it is fixed once for all.
 - Agents are started from the main session. It checks each result itself before Neon gets to see it.
 - All of them share one graphics card. Test windows wait for a free place: three at the same time.
+- Backup to the USB stick after every finished mega map and before every deploy, if the stick is plugged in.
 - The real maps, the live game and GitHub are not touched. Each map goes into the game after Neon has played it.
 
 ## Rules for the maps
@@ -76,14 +107,25 @@ their walls with `they38` and `they35`.
 ## Open technical points
 
 - The game allows 2,048 objects at a time, the engine up to 8,192. A, B and C are above 2,048, so this limit has to go up first.
-- Monsters far away sleep already, but nothing is unloaded. That is step 6.
+- Monsters far away sleep already, but nothing is unloaded. That is step 7.
 - Saved games of the old maps do not work in mega maps.
 
-## For Neon to decide
+## Decided
+
+Neon agreed with these proposals on 2026-12-24. The start itself still needs a clear "start".
 
 | Question | Proposal |
 | --- | --- |
 | D is the place of C, later in the story. One world in two states, or two maps? | Two maps now, exactly as in the original. One world would need every monster and scene of both to know its time |
 | Episode one runs into episode two without a jump (`they15`-`they16` match). One map? | Two maps, cut there. Together they would have about 9,000 objects |
 | May agents change places to make them better? | No. First everything as it was, then new ideas, one place at a time |
-| `they14`-`they15`, if it is not one place | A short built connection, so that episode one has no jump |
+
+## Open: polishing the opening ride
+
+Neon likes it and thinks about including the polish here. State on 2026-12-24:
+
+- Complete from the gas station to waking up in `they2`, about two minutes. Only in the folder `work/ride`; the game code it needs is
+  in the live game, the map is not. A new game still starts with the old intro.
+- To do in any case: it must lead into the joined valley and not into the original `they2`, and a new game must start with it.
+- Known to be open: sounds were made without being heard, about 100 instead of 144 frames per second at 3440 x 1440, the driver's body is hidden.
+- It shares no files with the map groups, so it can be done at the same time.
