@@ -22,6 +22,7 @@ animation events (MOB_AE_*) say when a blow lands or a foot touches down.
 #include "dismemberment.h"
 #include "th_enemies.h"
 #include "model_viewer.h"
+#include "swamp.h"
 #include "../game_shared/hud_effects_shared.h"
 
 #define MODEL_DIR	"models/characters/enemies/"
@@ -1466,6 +1467,8 @@ void CMosquito::Spawn( void )
 
 BOOL CMosquito::CheckRangeAttack1( float flDot, float flDist )
 {
+	Vector lamp;
+	if( BugLamp_Draws( pev->origin, entindex(), lamp )) return FALSE;
 	return gpGlobals->time >= m_flNextSpit && flDist >= 48.0f && flDist <= 460.0f && flDot >= 0.75f;
 }
 
@@ -1543,6 +1546,9 @@ float CMosquito::FreePath( const Vector &direction, float distance )
 
 Vector CMosquito::Goal( void )
 {
+	Vector lamp;
+	if( BugLamp_Draws( pev->origin, entindex(), lamp )) return lamp;
+
 	CBaseEntity *enemy = m_hEnemy;
 
 	if( !enemy || m_MonsterState != MONSTERSTATE_COMBAT )
@@ -1577,7 +1583,9 @@ void CMosquito::Steer( void )
 {
 	const BOOL fighting = m_MonsterState == MONSTERSTATE_COMBAT && m_hEnemy != 0;
 	const BOOL spitting = m_pSchedule == slMosquitoSpit && !TaskIsComplete();
-	const float speed = spitting ? 50.0f : fighting ? 235.0f : 75.0f;
+	Vector lamp;
+	const BOOL drawn = BugLamp_Draws( pev->origin, entindex(), lamp );
+	const float speed = drawn ? 210.0f : spitting ? 50.0f : fighting ? 235.0f : 75.0f;
 	const Vector goal = Goal();
 	Vector way = goal - pev->origin;
 	const float distance = way.Length();
@@ -1635,7 +1643,7 @@ void CMosquito::Steer( void )
 
 	// faces its victim, otherwise where it is going
 	UTIL_MakeVectors( Vector( 0, pev->angles.y, 0 ));
-	if( fighting && HasConditions( bits_COND_SEE_ENEMY )) MakeIdealYaw( m_hEnemy->pev->origin );
+	if( fighting && !drawn && HasConditions( bits_COND_SEE_ENEMY )) MakeIdealYaw( m_hEnemy->pev->origin );
 	else if( Vector( pev->velocity.x, pev->velocity.y, 0 ).Length() > 25.0f )
 		pev->ideal_yaw = UTIL_VecToYaw( pev->velocity );
 	ChangeYaw( pev->yaw_speed );
