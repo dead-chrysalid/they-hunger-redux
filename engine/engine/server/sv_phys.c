@@ -1788,13 +1788,16 @@ void SV_Physics( void )
 {
 	edict_t	*ent;
 	int    	i;
+	double	began;
 
 	SV_CheckAllEnts ();
 
 	svgame.globals->time = sv.time;
 
 	// let the progs know that a new frame has started
+	began = framelog_on ? Sys_DoubleTime() : 0.0;
 	svgame.dllFuncs.pfnStartFrame();
+	if( framelog_on ) FrameLog_Note( Sys_DoubleTime() - began, "game", "frame" );
 
 	// treat each object in turn
 	for( i = 0; i < svgame.numEntities; i++ )
@@ -1814,6 +1817,7 @@ void SV_Physics( void )
 
 			SV_Physics_Entity( ent );
 			FrameLog_Think( Sys_DoubleTime() - started, name );
+			FrameLog_Note( Sys_DoubleTime() - started, name, va( "%i", i ));
 		}
 		else SV_Physics_Entity( ent );
 	}

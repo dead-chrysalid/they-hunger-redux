@@ -911,7 +911,8 @@ int CGraph::FindNearestNode( const Vector &vecOrigin, int afNodeTypes )
 	}
 
 	m_iNearest = -1;
-	m_flShortest = 999999.0f; // just a big number.
+	// In a joined map there are thousands of nodes. Whoever sees none of them (a monster in a closed room) had a line traced to every one
+	m_flShortest = 2048.0f;
 
 	// If we can find a visible point, then let CalcBounds set the limits, but if
 	// we have no visible point at all to start with, then don't restrict the limits.
@@ -920,9 +921,12 @@ int CGraph::FindNearestNode( const Vector &vecOrigin, int afNodeTypes )
 	m_minX = 0; m_maxX = 255;
 	m_minY = 0; m_maxY = 255;
 	m_minZ = 0; m_maxZ = 255;
-	m_minBoxX = 0; m_maxBoxX = 255;
-	m_minBoxY = 0; m_maxBoxY = 255;
-	m_minBoxZ = 0; m_maxBoxZ = 255;
+	m_minBoxX = CALC_RANGE( vecOrigin.x - m_flShortest, m_RegionMin[0], m_RegionMax[0] );
+	m_maxBoxX = CALC_RANGE( vecOrigin.x + m_flShortest, m_RegionMin[0], m_RegionMax[0] );
+	m_minBoxY = CALC_RANGE( vecOrigin.y - m_flShortest, m_RegionMin[1], m_RegionMax[1] );
+	m_maxBoxY = CALC_RANGE( vecOrigin.y + m_flShortest, m_RegionMin[1], m_RegionMax[1] );
+	m_minBoxZ = CALC_RANGE( vecOrigin.z - m_flShortest, m_RegionMin[2], m_RegionMax[2] );
+	m_maxBoxZ = CALC_RANGE( vecOrigin.z + m_flShortest, m_RegionMin[2], m_RegionMax[2] );
 #else
 	m_minBoxX = CALC_RANGE( vecOrigin.x - flDist, m_RegionMin[0], m_RegionMax[0] );
 	m_maxBoxX = CALC_RANGE( vecOrigin.x + flDist, m_RegionMin[0], m_RegionMax[0] );

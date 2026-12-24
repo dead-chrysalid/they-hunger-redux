@@ -2399,13 +2399,12 @@ BOOL CBaseMonster::BuildNearestRoute( Vector vecThreat, Vector vecViewOffset, fl
 		CNode &node = WorldGraph.Node( nodeNumber );
 		WorldGraph.m_iLastCoverSearch = nodeNumber + 1; // next monster that searches for cover node will start where we left off here.
 
-		// can I get there?
-		if( WorldGraph.NextNodeInRoute( iMyNode, nodeNumber, iMyHullIndex, 0 ) != iMyNode )
+		// is it close? (first, asking for the way is much slower)
+		flDist = ( vecThreat - node.m_vecOrigin ).Length();
+		if( flDist > flMinDist && flDist < flMaxDist )
 		{
-			flDist = ( vecThreat - node.m_vecOrigin ).Length();
-
-			// is it close?
-			if( flDist > flMinDist && flDist < flMaxDist )
+			// can I get there?
+			if( WorldGraph.NextNodeInRoute( iMyNode, nodeNumber, iMyHullIndex, 0 ) != iMyNode )
 			{
 				// can I see where I want to be from there?
 				UTIL_TraceLine( node.m_vecOrigin + pev->view_ofs, vecLookersOffset, ignore_monsters, edict(), &tr );
