@@ -502,7 +502,7 @@ def make_model(path, textures):
                 n = np.cross(p[2] - p[0], p[1] - p[0])
                 if np.linalg.norm(n) > 1e-6:
                     faces.append((name, p, np.array([(v.s / picture.width, v.t / picture.height) for v in tri[::-1]]), n / np.linalg.norm(n)))
-    facts = {'class': 'monster_generic', 'on': 'floor', 'model': path, 'keys': {'spawnflags': '4'}, 'from': [path]}
+    facts = {'class': 'world', 'on': 'floor', 'from': [path]}
     return faces, facts
 
 

@@ -8,6 +8,7 @@
 
 #include "DrawFrameInfo.h"
 #include "Matrix.h"
+#include "TextureManager.h"
 #include "Utils.h"
 #include "map_edit.h"
 
@@ -19,6 +20,7 @@
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
+#include <set>
 
 namespace
 {
@@ -128,6 +130,60 @@ void Tip( const char* text )
     }
 }
 
+void Box( const Screen& screen, ImDrawList* draw, const float corners[ 8 ][ 3 ], ImU32 color, float width )
+{
+    for( int i = 0; i < 8; i++ )
+    {
+        for( int k = 0; k < 3; k++ )
+        {
+            if( !( i >> k & 1 ) )
+            {
+                screen.Line( draw, corners[ i ], corners[ i | 1 << k ], color, width );
+            }
+        }
+    }
+}
+
+void Box( const Screen& screen, ImDrawList* draw, const float* mins, const float* maxs, ImU32 color, float width )
+{
+    float corners[ 8 ][ 3 ];
+    for( int i = 0; i < 24; i++ )
+    {
+        corners[ i / 3 ][ i % 3 ] = i / 3 >> i % 3 & 1 ? maxs[ i % 3 ] : mins[ i % 3 ];
+    }
+    Box( screen, draw, corners, color, width );
+}
+
+constexpr const char* CATEGORIES[] = { "lamps", "furniture", "containers", "kitchen_bath", "office", "machines", "doors", "signs", "decoration", "plants", "other" };
+constexpr const char* PLACES[]     = { "floor", "wall", "ceiling" };
+
+// "lamps/desk_lamp" as "desk lamp"
+std::string Title( const char* asset )
+{
+    const char* slash = std::strrchr( asset, '/' );
+    std::string title = slash ? slash + 1 : asset;
+    std::replace( title.begin(), title.end(), '_', ' ' );
+    return title;
+}
+
+// "key=value;key=value"
+std::vector< std::pair< std::string, std::string > > Keys( const char* text )
+{
+    std::vector< std::pair< std::string, std::string > > out;
+    while( *text )
+    {
+        const char* is  = std::strchr( text, '=' );
+        const char* end = std::strchr( text, ';' );
+        if( !is || !end || is > end )
+        {
+            break;
+        }
+        out.emplace_back( std::string( text, is ), std::string( is + 1, end ) );
+        text = end + 1;
+    }
+    return out;
+}
+
 bool BigButton( const char* label, bool on, float width )
 {
     if( on )
@@ -177,6 +233,10 @@ void RTGL1::LiveEditor::UpdateMapTool( const RgDrawFrameInfo& drawInfo )
     }
     const ImGuiIO& io = ImGui::GetIO();
     mapTool.handle    = {};
+    if( mapTool.mode == MapTool::Things )
+    {
+        ThingKeys( *s );
+    }
     if( io.WantCaptureMouse || ImGuizmo::IsUsing() )
     {
         return;
@@ -192,7 +252,9 @@ void RTGL1::LiveEditor::UpdateMapTool( const RgDrawFrameInfo& drawInfo )
     {
         mapTool.lastRay    = now;
         mapTool.lastSerial = s->serial;
-        MapCommand( "%s %.4f %.4f %.4f %.6f %.6f %.6f", openings ? "hover" : "aim", now[ 0 ], now[ 1 ], now[ 2 ], now[ 3 ], now[ 4 ], now[ 5 ] );
+        const bool things = mapTool.mode == MapTool::Things;
+        MapCommand( "%s %.4f %.4f %.4f %.6f %.6f %.6f %d", openings ? "hover" : things ? "at" : "aim", now[ 0 ], now[ 1 ], now[ 2 ], now[ 3 ], now[ 4 ], now[ 5 ],
+                    mapTool.snap );
     }
 
     // handles of tunnels: their points, and the middles between them, where a new one can be made
@@ -246,7 +308,23 @@ void RTGL1::LiveEditor::MapClick()
         }
         return;
     }
-    if( mapTool.mode == MapTool::Move )
+    if( mapTool.mode == MapTool::Things )
+    {
+        if( mapTool.taking )
+        {
+            const auto& r = mapTool.lastRay;
+            MapCommand( "take %.4f %.4f %.4f %.6f %.6f %.6f%s", r[ 0 ], r[ 1 ], r[ 2 ], r[ 3 ], r[ 4 ], r[ 5 ], ImGui::GetIO().KeyShift ? " more" : "" );
+        }
+        else if( s->ghost )
+        {
+            MapCommand( "put" );
+        }
+        else
+        {
+            mapTool.prop = s->aimprop;
+        }
+    }
+    else if( mapTool.mode == MapTool::Move )
     {
         mapTool.zone = s->aimzone;
         for( int k = 0; k < 3 && s->aimzone >= 0; k++ )
@@ -297,12 +375,14 @@ bool RTGL1::LiveEditor::MapEscape()
     {
         mapTool.takeTexture = false;
     }
-    else if( s->chosen )
+    else if( s->chosen || s->ghost || mapTool.taking )
     {
         MapCommand( "cancel" );
+        mapTool.taking = false;
     }
     else
     {
+        mapTool.prop = -1;
         mapTool.zone = mapTool.way = mapTool.point = mapTool.hole = -1;
     }
     return true;
@@ -310,6 +390,11 @@ bool RTGL1::LiveEditor::MapEscape()
 
 void RTGL1::LiveEditor::MapDelete()
 {
+    if( mapTool.mode == MapTool::Things && mapTool.prop >= 0 )
+    {
+        MapCommand( "prop %d delete", mapTool.prop );
+        mapTool.prop = -1;
+    }
     if( mapTool.mode != MapTool::Connect || mapTool.way < 0 )
     {
         return;
@@ -389,24 +474,7 @@ void RTGL1::LiveEditor::DrawMapOverlay( const RgDrawFrameInfo& drawInfo )
         else
         {
             const map_edit_zone_t& z = s->zones[ mapTool.zone ];
-            float corners[ 8 ][ 3 ];
-            for( int i = 0; i < 8; i++ )
-            {
-                for( int k = 0; k < 3; k++ )
-                {
-                    corners[ i ][ k ] = i >> k & 1 ? z.maxs[ k ] : z.mins[ k ];
-                }
-            }
-            for( int i = 0; i < 8; i++ )
-            {
-                for( int k = 0; k < 3; k++ )
-                {
-                    if( !( i >> k & 1 ) )
-                    {
-                        screen.Line( draw, corners[ i ], corners[ i | 1 << k ], COLOR_ZONE, 1.5f );
-                    }
-                }
-            }
+            Box( screen, draw, z.mins, z.maxs, COLOR_ZONE, 1.5f );
             float at[ 3 ], to[ 3 ];
             for( int k = 0; k < 3; k++ )
             {
@@ -529,6 +597,11 @@ void RTGL1::LiveEditor::DrawMapOverlay( const RgDrawFrameInfo& drawInfo )
             hint = s->hover ? "Click to start a tunnel at this opening" : "Point at an opening, or at the wall that closes a corridor";
         }
     }
+    else if( mapTool.mode == MapTool::Things )
+    {
+        DrawThingsOverlay( drawInfo, *s, text );
+        hint = text.c_str();
+    }
     else
     {
         mapTool.aimHole = -1;
@@ -601,21 +674,24 @@ void RTGL1::LiveEditor::DrawMapPanel()
         mapTool.messages = s->messages;
     }
 
-    const float third = ( ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x * 2 ) / 3;
+    const float quarter = ( ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x * 3 ) / 4;
     const auto  tool  = [ & ]( const char* label, MapTool::Mode which, const char* tip ) {
-        if( BigButton( label, mapTool.mode == which, third ) && mapTool.mode != which )
+        if( BigButton( label, mapTool.mode == which, quarter ) && mapTool.mode != which )
         {
-            if( s->chosen )
+            if( s->chosen || s->ghost || mapTool.taking )
             {
                 MapCommand( "cancel" );
             }
+            mapTool.taking      = false;
             mapTool.mode        = which;
             mapTool.takeTexture = false;
             mapTool.lastSerial  = -1;
         }
         Tip( tip );
     };
-    tool( "Move an area", MapTool::Move, "Move a whole map with everything in it" );
+    tool( "Things", MapTool::Things, "Place lamps, furniture, doors and more" );
+    ImGui::SameLine();
+    tool( "Move area", MapTool::Move, "Move a whole map with everything in it" );
     ImGui::SameLine();
     tool( "Connect", MapTool::Connect, "Make a tunnel between two openings" );
     ImGui::SameLine();
@@ -654,7 +730,12 @@ void RTGL1::LiveEditor::DrawMapPanel()
         }
     };
 
-    if( mapTool.mode == MapTool::Move )
+    if( mapTool.mode == MapTool::Things )
+    {
+        snaps();
+        DrawThingsPanel( *s );
+    }
+    else if( mapTool.mode == MapTool::Move )
     {
         snaps();
         if( ImGui::BeginListBox( "##zones", ImVec2( -FLT_MIN, ImGui::GetTextLineHeightWithSpacing() * std::clamp( s->numzones, 3, 12 ) + 8 ) ) )
@@ -866,6 +947,470 @@ void RTGL1::LiveEditor::DrawMapPanel()
     Tip( "While you change things, the light is only a preview. This makes the real one in the background. It also happens when the "
          "map is started the next time" );
     ImGui::TextDisabled( s->changed ? "Light: preview. Your changes are saved." : "Light: up to date. Your changes are saved." );
+}
+
+void RTGL1::LiveEditor::ThingKeys( const map_edit_state_s& s )
+{
+    const ImGuiIO& io = ImGui::GetIO();
+    if( io.WantTextInput || ImGui::IsAnyItemActive() || ImGuizmo::IsUsing() || ImGui::IsPopupOpen( nullptr, ImGuiPopupFlags_AnyPopup ) )
+    {
+        return;
+    }
+    const bool selected = mapTool.prop >= 0 && mapTool.prop < s.numprops;
+    if( !io.KeyCtrl && ImGui::IsKeyPressed( ImGuiKey_R, false ) )
+    {
+        const int turn = io.KeyShift ? 15 : 90;
+        if( s.ghost )
+        {
+            MapCommand( "turn %d", turn );
+        }
+        else if( selected )
+        {
+            MapCommand( "prop %d turn %d", mapTool.prop, turn );
+        }
+    }
+    if( io.KeyCtrl && ImGui::IsKeyPressed( ImGuiKey_D, false ) && selected && !s.ghost )
+    {
+        MapCommand( "prop %d copy", mapTool.prop );
+        mapTool.prop = -1;
+    }
+}
+
+void RTGL1::LiveEditor::DrawThingsOverlay( const RgDrawFrameInfo& drawInfo, const map_edit_state_s& s, std::string& hint )
+{
+    const ImGuiIO& io   = ImGui::GetIO();
+    ImDrawList*    draw = ImGui::GetBackgroundDrawList();
+    const Screen   screen( drawInfo );
+
+    if( mapTool.taking )
+    {
+        if( s.taken )
+        {
+            Box( screen, draw, s.takenmins, s.takenmaxs, COLOR_CHOSEN, 3.0f );
+        }
+        hint = s.taken ? "Shift+click adds more to it. Then press Save in the window. Esc: stop" : "Click something of the map that you want to use again. Esc: stop";
+        return;
+    }
+    mapTool.prop = s.ghost ? -1 : std::min( mapTool.prop, s.numprops - 1 );
+    if( s.ghost )
+    {
+        hint = s.ghostshown ? "Click to put it here. R: turn, Shift+R: turn a little. Esc: stop" : "Point at a floor, a wall or a ceiling";
+        return;
+    }
+    const bool free = !io.WantCaptureMouse && !ImGuizmo::IsOver() && !ImGuizmo::IsUsing();
+    if( free && s.aimprop >= 0 && s.aimprop < s.numprops && s.aimprop != mapTool.prop )
+    {
+        Box( screen, draw, s.props[ s.aimprop ].corners, COLOR_WAY, 1.5f );
+        hint = "Click to select this " + Title( s.props[ s.aimprop ].asset );
+    }
+    else
+    {
+        hint = "Choose something in the window, or click a thing that was placed";
+    }
+    if( mapTool.prop < 0 )
+    {
+        return;
+    }
+    const map_edit_prop_t& p = s.props[ mapTool.prop ];
+    Box( screen, draw, p.corners, COLOR_AIM, 2.5f );
+    if( hint[ 0 ] != 'C' || s.aimprop < 0 || s.aimprop == mapTool.prop )
+    {
+        hint = "Pull an arrow to move it. R: turn, Ctrl+D: copy, Del: delete. Esc: none";
+    }
+    float      to[ 3 ];
+    const bool moves = MapGizmo( drawInfo, mapTool.dragging ? mapTool.dragAt : p.origin, to );
+    if( moves && ( !mapTool.dragging || !std::equal( to, to + 3, mapTool.dragAt ) ) )
+    {
+        std::copy_n( to, 3, mapTool.dragAt );
+        MapCommand( "prop %d move %.4f %.4f %.4f", mapTool.prop, to[ 0 ], to[ 1 ], to[ 2 ] );
+    }
+    if( !moves && mapTool.dragging )
+    {
+        MapCommand( "done \"moving %s\"", Title( p.asset ).c_str() );
+    }
+    mapTool.dragging = moves;
+}
+
+void RTGL1::LiveEditor::EnsureThingPictures( uint32_t frameIndex, VkCommandBuffer materialCmd, TextureManager& textures )
+{
+    const map_edit_state_t* s = IsMapToolActive() && mapTool.mode == MapTool::Things ? MapState() : nullptr;
+    if( !s || !s->pictures || mapTool.pictures.empty() || mapTool.pictures == mapTool.oldPictures )
+    {
+        return;
+    }
+    const RgOriginalTextureInfo info = {
+        .pTextureName = mapTool.pictures.c_str(),
+        .pPixels      = s->pictures,
+        .size         = { uint32_t( s->pictureswidth ), uint32_t( s->picturesheight ) },
+        .filter       = RG_SAMPLER_FILTER_LINEAR,
+        .addressModeU = RG_SAMPLER_ADDRESS_MODE_CLAMP,
+        .addressModeV = RG_SAMPLER_ADDRESS_MODE_CLAMP,
+    };
+    if( !mapTool.oldPictures.empty() )
+    {
+        textures.TryDestroyMaterial( frameIndex, mapTool.oldPictures.c_str() );
+    }
+    textures.TryCreateMaterial( materialCmd, frameIndex, info, overrideFolder );
+    mapTool.oldPictures = mapTool.pictures;
+}
+
+void RTGL1::LiveEditor::DrawThingsPanel( const map_edit_state_s& s )
+{
+    if( !s.scanned )
+    {
+        if( mapTool.asked != s.serial )
+        {
+            MapCommand( "assets quiet" );
+            mapTool.asked = s.serial;
+        }
+        return;
+    }
+    if( !s.numassets )
+    {
+        ImGui::TextWrapped( "The folder HungerRedux/assets is empty. python tools/assets.py make fills it with things of the original maps." );
+    }
+    mapTool.pictures = "__rt_editor_things_" + std::to_string( s.picturesserial );
+
+    std::set< std::string > categories( std::begin( CATEGORIES ), std::end( CATEGORIES ) );
+    for( int i = 0; i < s.numassets; i++ )
+    {
+        categories.insert( std::string( s.assets[ i ].name, std::strcspn( s.assets[ i ].name, "/" ) ) );
+    }
+    const float half = ( ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x ) / 2;
+    ImGui::SetNextItemWidth( half );
+    ImGui::InputTextWithHint( "##search", "Search", mapTool.search, sizeof( mapTool.search ) );
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth( half );
+    if( ImGui::BeginCombo( "##category", mapTool.category.empty() ? "everything" : mapTool.category.c_str(), ImGuiComboFlags_HeightLarge ) )
+    {
+        if( ImGui::Selectable( "everything", mapTool.category.empty() ) )
+        {
+            mapTool.category.clear();
+        }
+        for( const std::string& c : categories )
+        {
+            if( ImGui::Selectable( c.c_str(), mapTool.category == c ) )
+            {
+                mapTool.category = c;
+            }
+        }
+        ImGui::EndCombo();
+    }
+
+    // every word has to be in the name
+    std::vector< int >         shown;
+    std::vector< std::string > words;
+    for( const char* p = mapTool.search; *p; )
+    {
+        const size_t length = std::strcspn( p, " " );
+        if( length )
+        {
+            std::string word( p, length );
+            std::transform( word.begin(), word.end(), word.begin(), []( unsigned char c ) { return char( std::tolower( c ) ); } );
+            words.push_back( word );
+        }
+        p += length + ( p[ length ] ? 1 : 0 );
+    }
+    for( int i = 0; i < s.numassets; i++ )
+    {
+        const std::string name = s.assets[ i ].name;
+        if( ( mapTool.category.empty() || name.rfind( mapTool.category + "/", 0 ) == 0 ) &&
+            std::all_of( words.begin(), words.end(), [ & ]( const std::string& w ) { return name.find( w ) != std::string::npos; } ) )
+        {
+            shown.push_back( i );
+        }
+    }
+    std::sort( shown.begin(), shown.end(), [ & ]( int a, int b ) { return std::strcmp( s.assets[ a ].name, s.assets[ b ].name ) < 0; } );
+
+    if( ImGui::BeginChild( "##things", ImVec2( 0, 330 ), true ) )
+    {
+        const float  size    = 84.0f, gap = 4.0f;
+        const int    columns = std::max( 1, int( ( ImGui::GetContentRegionAvail().x + gap ) / ( size + gap ) ) );
+        const ImVec2 cell( float( s.picture ) / s.pictureswidth, float( s.picture ) / std::max( 1, s.picturesheight ) );
+        const int    rows = ( int( shown.size() ) + columns - 1 ) / columns;
+
+        ImGuiListClipper clipper;
+        clipper.Begin( rows, size + gap );
+        while( clipper.Step() )
+        {
+            for( int row = clipper.DisplayStart; row < clipper.DisplayEnd; row++ )
+            {
+                const ImVec2 start = ImGui::GetCursorScreenPos();
+                for( int c = 0; c < columns && row * columns + c < int( shown.size() ); c++ )
+                {
+                    const map_edit_asset_t& a = s.assets[ shown[ row * columns + c ] ];
+                    const ImVec2            at( start.x + c * ( size + gap ), start.y ), end( at.x + size, at.y + size );
+                    const ImVec2            uv( ( a.cell % s.columns ) * cell.x, ( a.cell / s.columns ) * cell.y );
+
+                    ImGui::SetCursorScreenPos( at );
+                    ImGui::PushID( a.name );
+                    const bool pressed = ImGui::InvisibleButton( "##thing", ImVec2( size, size ) );
+                    const bool hovered = ImGui::IsItemHovered();
+                    ImGui::PopID();
+                    ImGui::GetWindowDrawList()->AddImage( ImTextureID( mapTool.pictures.c_str() ), at, end, uv, ImVec2( uv.x + cell.x, uv.y + cell.y ) );
+                    if( hovered || ( s.ghost && !std::strcmp( s.ghost, a.name ) ) )
+                    {
+                        ImGui::GetWindowDrawList()->AddRect( at, end, hovered ? COLOR_AIM : COLOR_CHOSEN, 0, 0, 2.0f );
+                    }
+                    if( hovered )
+                    {
+                        const char* what = !std::strcmp( a.classname, "world" ) ? "" : std::strstr( a.classname, "breakable" ) ? "\nbreaks" : std::strstr( a.classname, "pushable" ) ? "\ncan be pushed"
+                                         : std::strstr( a.classname, "door" ) ? "\nopens" : "\nmoves or does something";
+                        ImGui::SetTooltip( "%s\n%.0f x %.0f x %.0f units%s%s", Title( a.name ).c_str(), a.size[ 0 ], a.size[ 1 ], a.size[ 2 ], what, a.lights ? "\nwith light" : "" );
+                    }
+                    if( pressed )
+                    {
+                        mapTool.taking     = false;
+                        mapTool.prop       = -1;
+                        mapTool.lastSerial = -1;
+                        MapCommand( "place \"%s\"", a.name );
+                    }
+                }
+                ImGui::SetCursorScreenPos( start );
+                ImGui::Dummy( ImVec2( size, size + gap - ImGui::GetStyle().ItemSpacing.y ) );
+            }
+        }
+        if( shown.empty() )
+        {
+            ImGui::TextDisabled( "Nothing with this name" );
+        }
+    }
+    ImGui::EndChild();
+
+    DrawNewThing( s );
+    if( s.ghost )
+    {
+        ImGui::TextUnformatted( Title( s.ghost ).c_str() );
+        for( int turn : { -90, -15, 15, 90 } )
+        {
+            char label[ 32 ];
+            std::snprintf( label, sizeof( label ), "%+d##ghost", turn );
+            ImGui::SameLine();
+            if( ImGui::Button( label ) )
+            {
+                MapCommand( "turn %d", turn );
+            }
+        }
+    }
+    else if( mapTool.prop >= 0 && mapTool.prop < s.numprops )
+    {
+        DrawThingSettings( s );
+    }
+    else
+    {
+        ImGui::TextDisabled( "%d of %d shown, %d placed in this map", int( shown.size() ), s.numassets, s.numprops );
+    }
+}
+
+void RTGL1::LiveEditor::DrawThingSettings( const map_edit_state_s& s )
+{
+    const map_edit_prop_t& p = s.props[ mapTool.prop ];
+    const int              n = mapTool.prop;
+
+    ImGui::Text( "%s%s%s", Title( p.asset ).c_str(), p.zone >= 0 && p.zone < s.numzones ? " in " : "", p.zone >= 0 && p.zone < s.numzones ? s.zones[ p.zone ].name : "" );
+    if( p.missing )
+    {
+        ImGui::TextWrapped( "It is not in the folder assets any more, so it is not shown." );
+    }
+    ImGui::TextUnformatted( "Turn" );
+    for( int turn : { -90, -15, 15, 90 } )
+    {
+        char label[ 32 ];
+        std::snprintf( label, sizeof( label ), "%+d##prop", turn );
+        ImGui::SameLine();
+        if( ImGui::Button( label ) )
+        {
+            MapCommand( "prop %d turn %d", n, turn );
+        }
+    }
+    if( ImGui::Button( "Move with the mouse" ) )
+    {
+        MapCommand( "prop %d carry", n );
+    }
+    ImGui::SameLine();
+    if( ImGui::Button( "Copy" ) )
+    {
+        MapCommand( "prop %d copy", n );
+    }
+    Tip( "Ctrl+D" );
+    ImGui::SameLine();
+    if( ImGui::Button( "Delete" ) )
+    {
+        MapCommand( "prop %d delete", n );
+        mapTool.prop = -1;
+        return;
+    }
+    Tip( "Del" );
+
+    const auto own = Keys( p.keys );
+    if( p.lights )
+    {
+        float lamp = 1.0f;
+        for( const auto& [ key, value ] : own )
+        {
+            if( key == "lamp" )
+            {
+                lamp = float( std::atof( value.c_str() ) );
+            }
+        }
+        float shown = mapTool.lamp >= 0 ? mapTool.lamp : lamp;
+        ImGui::SetNextItemWidth( -FLT_MIN );
+        if( ImGui::SliderFloat( "##lamp", &shown, 0.0f, 5.0f, shown > 0 ? "light x %.2f" : "light off" ) )
+        {
+            mapTool.lamp = shown;
+        }
+        if( ImGui::IsItemDeactivatedAfterEdit() )
+        {
+            MapCommand( "prop %d key lamp %.3f", n, shown );
+            mapTool.lamp = -1;
+        }
+    }
+    if( !std::strcmp( p.classname, "world" ) || p.missing || !ImGui::TreeNode( "Settings of the entity" ) )
+    {
+        return;
+    }
+    // those of the asset, with what is different here
+    ImGui::TextDisabled( "%s", p.classname );
+    auto keys = Keys( p.assetkeys );
+    for( const auto& mine : own )
+    {
+        auto it = std::find_if( keys.begin(), keys.end(), [ & ]( const auto& k ) { return k.first == mine.first; } );
+        if( it != keys.end() )
+        {
+            it->second = mine.second;
+        }
+        else if( mine.first != "lamp" )
+        {
+            keys.push_back( mine );
+        }
+    }
+    for( const auto& [ key, value ] : keys )
+    {
+        char text[ 128 ];
+        std::snprintf( text, sizeof( text ), "%s", value.c_str() );
+        ImGui::PushID( key.c_str() );
+        ImGui::SetNextItemWidth( 180 );
+        if( ImGui::InputText( key.c_str(), text, sizeof( text ), ImGuiInputTextFlags_EnterReturnsTrue ) )
+        {
+            MapCommand( "prop %d key \"%s\" \"%s\"", n, key.c_str(), text );
+        }
+        ImGui::PopID();
+    }
+    ImGui::SetNextItemWidth( 120 );
+    ImGui::InputTextWithHint( "##key", "targetname", mapTool.key, sizeof( mapTool.key ) );
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth( 120 );
+    ImGui::InputTextWithHint( "##value", "value", mapTool.value, sizeof( mapTool.value ) );
+    ImGui::SameLine();
+    if( ImGui::Button( "Set" ) && mapTool.key[ 0 ] )
+    {
+        MapCommand( "prop %d key \"%s\" \"%s\"", n, mapTool.key, mapTool.value );
+        mapTool.key[ 0 ] = mapTool.value[ 0 ] = 0;
+    }
+    ImGui::TextDisabled( "Enter saves a value" );
+    ImGui::TreePop();
+}
+
+// "Add" and "Save from the map"
+void RTGL1::LiveEditor::DrawNewThing( const map_edit_state_s& s )
+{
+    const auto details = [ & ] {
+        ImGui::SetNextItemWidth( 220 );
+        ImGui::InputTextWithHint( "##name", "name", mapTool.name, sizeof( mapTool.name ) );
+        ImGui::SetNextItemWidth( 220 );
+        if( ImGui::BeginCombo( "##newcategory", mapTool.newCategory.c_str(), ImGuiComboFlags_HeightLarge ) )
+        {
+            for( const char* c : CATEGORIES )
+            {
+                if( ImGui::Selectable( c, mapTool.newCategory == c ) )
+                {
+                    mapTool.newCategory = c;
+                }
+            }
+            ImGui::EndCombo();
+        }
+        ImGui::TextUnformatted( "It belongs on the" );
+        for( int i = 0; i < 3; i++ )
+        {
+            ImGui::SameLine();
+            ImGui::RadioButton( PLACES[ i ], &mapTool.newPlace, i );
+        }
+    };
+
+    if( ImGui::Button( "Add a .glb" ) )
+    {
+        MapCommand( "assets quiet" ); // what is new in the folder
+        mapTool.file.clear();
+        mapTool.name[ 0 ] = 0;
+        ImGui::OpenPopup( "Add a .glb" );
+    }
+    Tip( "Your own model, for example from Blender" );
+    ImGui::SameLine();
+    if( BigButton( "Save from the map", mapTool.taking, 0 ) )
+    {
+        mapTool.taking = !mapTool.taking;
+        mapTool.prop   = -1;
+        MapCommand( "cancel" );
+    }
+    Tip( "Click something in the map, then it becomes a thing that you can place anywhere" );
+
+    if( mapTool.taking && s.taken )
+    {
+        ImGui::Text( "%d triangles", s.taken );
+        details();
+        ImGui::BeginDisabled( !mapTool.name[ 0 ] );
+        if( ImGui::Button( "Save" ) )
+        {
+            MapCommand( "save \"%s/%s\" %s", mapTool.newCategory.c_str(), mapTool.name, PLACES[ mapTool.newPlace ] );
+            mapTool.taking    = false;
+            mapTool.name[ 0 ] = 0;
+        }
+        ImGui::EndDisabled();
+    }
+
+    ImGui::SetNextWindowSize( ImVec2( 460, 0 ) );
+    if( !ImGui::BeginPopup( "Add a .glb" ) )
+    {
+        return;
+    }
+    ImGui::TextWrapped( "Put your files into HungerRedux/assets/import, or type where one is. Its front looks to -Y in Blender. Lights in it come along." );
+    if( ImGui::BeginListBox( "##imports", ImVec2( -FLT_MIN, 140 ) ) )
+    {
+        for( int i = 0; i < s.numimports; i++ )
+        {
+            if( ImGui::Selectable( s.imports[ i ], mapTool.file == s.imports[ i ], ImGuiSelectableFlags_DontClosePopups ) )
+            {
+                mapTool.file      = s.imports[ i ];
+                mapTool.path[ 0 ] = 0;
+                std::snprintf( mapTool.name, sizeof( mapTool.name ), "%.*s", int( std::strcspn( s.imports[ i ], "." ) ), s.imports[ i ] );
+            }
+        }
+        if( !s.numimports )
+        {
+            ImGui::TextDisabled( "nothing in assets/import" );
+        }
+        ImGui::EndListBox();
+    }
+    ImGui::SetNextItemWidth( -FLT_MIN );
+    if( ImGui::InputTextWithHint( "##path", "C:/models/chair.glb", mapTool.path, sizeof( mapTool.path ) ) && mapTool.path[ 0 ] )
+    {
+        std::string path = mapTool.path;
+        path.erase( std::remove( path.begin(), path.end(), '"' ), path.end() );
+        std::replace( path.begin(), path.end(), '\\', '/' );
+        mapTool.file           = path;
+        const std::string last = path.substr( path.rfind( '/' ) + 1 );
+        std::snprintf( mapTool.name, sizeof( mapTool.name ), "%s", last.substr( 0, last.rfind( '.' ) ).c_str() );
+    }
+    details();
+    ImGui::BeginDisabled( mapTool.file.empty() || !mapTool.name[ 0 ] );
+    if( ImGui::Button( "Add" ) )
+    {
+        MapCommand( "import \"%s\" \"%s/%s\" %s", mapTool.file.c_str(), mapTool.newCategory.c_str(), mapTool.name, PLACES[ mapTool.newPlace ] );
+        mapTool.category = mapTool.newCategory;
+        ImGui::CloseCurrentPopup();
+    }
+    ImGui::EndDisabled();
+    ImGui::EndPopup();
 }
 
 // The game takes the picture and the saved game first (cl_report.c), so the box comes some frames later and is not in it

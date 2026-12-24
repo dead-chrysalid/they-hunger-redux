@@ -1724,13 +1724,12 @@ const char *MapEdit_PropEntity( int index, int firstslot )
 	Edit_PropPlace( prop, origin );
 	Edit_Turn( a->pivot, prop->turn, pivot );
 	VectorAdd( origin, pivot, origin );
-	Q_snprintf( text, sizeof( text ), "{\n\"classname\" \"%s\"\n\"origin\" \"%.7g %.7g %.7g\"\n\"_prop\" \"%i\"\n", a->classname, origin[0], origin[1], origin[2], prop->slot );
+	Q_snprintf( text, sizeof( text ), "{\n\"classname\" \"%s\"\n\"model\" \"*%i\"\n\"origin\" \"%.7g %.7g %.7g\"\n\"_prop\" \"%i\"\n", a->classname,
+		firstslot + prop->slot, origin[0], origin[1], origin[2], prop->slot );
 	if( prop->zone >= 0 ) Q_strncat( text, va( "\"_zone\" \"%s\"\n", doc.zones[prop->zone].name ), sizeof( text ));
-	Q_strncat( text, a->model[0] ? va( "\"model\" \"%s\"\n", a->model ) : va( "\"model\" \"*%i\"\n", firstslot + prop->slot ), sizeof( text ));
-	// a model from the map is turned already. There the angle says where a door goes; -1 and -2 are up and down
+	// the model is turned already. The angle says where a door goes; -1 and -2 are up and down
 	angle = Edit_PropKey( prop, a, "angle" );
-	if( a->model[0] ) Q_strncat( text, va( "\"angles\" \"0 %.6g 0\"\n", prop->turn ), sizeof( text ));
-	else if( angle ) Q_strncat( text, va( "\"angle\" \"%.6g\"\n", Q_atof( angle ) < 0.0f ? Q_atof( angle ) : Edit_Degrees( Q_atof( angle ) + prop->turn )), sizeof( text ));
+	if( angle ) Q_strncat( text, va( "\"angle\" \"%.6g\"\n", Q_atof( angle ) < 0.0f ? Q_atof( angle ) : Edit_Degrees( Q_atof( angle ) + prop->turn )), sizeof( text ));
 	Edit_WriteKeys( text, sizeof( text ), a->keys, prop->keys );
 	Edit_WriteKeys( text, sizeof( text ), prop->keys, NULL );
 	Q_strncat( text, "}\n", sizeof( text ));
@@ -1862,6 +1861,7 @@ static qboolean Edit_PutProps( qboolean loading )
 			else if( want.asset ) Edit_PutAsset( a, want.origin, want.turn, NULL, want.first, a->solid ? 0 : TEX_NOTSOLID );
 		}
 	}
+	for( ; i < EDIT_MAX_PROPS && now.props[i].asset; i++ ) memset( &now.props[i], 0, sizeof( now.props[i] ));
 	if( used != now.numpropfaces ) changed = true;
 	if( changed )
 	{
@@ -1882,7 +1882,7 @@ static qboolean Edit_PutProps( qboolean loading )
 		if( bySlot[i] >= 0 && bySlot[i] != edit.moving ) want = doc.props[bySlot[i]];
 		a = want.asset[0] ? Edit_Asset( &want ) : NULL;
 		if( !a ) memset( &want, 0, sizeof( want ));
-		else if( !a->model[0] )
+		else
 		{
 			if( !Edit_UseAsset( a ) || used + a->numfaces > now.layout.numpart )
 			{
@@ -1915,7 +1915,7 @@ static qboolean Edit_PutProps( qboolean loading )
 		if( !Edit_SameProp( &want, &slot->is ))
 		{
 			slot->is = want;
-			if( !loading ) SV_EditProp( i, a && a->model[0] ? -1 : now.layout.firstslot + i, a ? MapEdit_PropEntity( bySlot[i], now.layout.firstslot ) : NULL );
+			if( !loading ) SV_EditProp( i, now.layout.firstslot + i, a ? MapEdit_PropEntity( bySlot[i], now.layout.firstslot ) : NULL );
 		}
 	}
 	now.numparts = used;
@@ -2877,10 +2877,7 @@ static void Edit_Stand( const asset_t *a, const edit_aim_t *aim, float turn, flo
 		vec3_t		p;
 
 		for( i = 0; i < 2; i++ )
-		{
-			if( fabsf( aim->normal[1 - i] ) > 0.001f ) continue;
-			origin[1 - i] = Edit_Grid( origin[1 - i], grid );
-		}
+			if( fabsf( aim->normal[i] ) < 0.001f ) origin[i] = Edit_Grid( origin[i], grid );
 		VectorMA( origin, fabsf( aim->normal[0] ) * ( aim->normal[0] > 0.0f ? -mins[0] : maxs[0] ) + fabsf( aim->normal[1] ) * ( aim->normal[1] > 0.0f ? -mins[1] : maxs[1] ), aim->normal, origin );
 		VectorCopy( origin, p );
 		if( Edit_AimAt( p, down, 1024.0f, &floor )) origin[2] = floor.point[2];
@@ -2959,7 +2956,7 @@ static qboolean Edit_CanAdd( const asset_t *a, int *slot )
 		for( i = 0; i < doc.numprops && doc.props[i].slot != *slot; i++ );
 		if( i == doc.numprops ) break;
 	}
-	if( *slot < MAP_MAX_SLOTS && ( a->model[0] || now.numparts + a->numfaces <= now.layout.numpart )) return true;
+	if( *slot < MAP_MAX_SLOTS && now.numparts + a->numfaces <= now.layout.numpart) return true;
 	Edit_Say( "there is no room left for things that move or break, %i are possible", MAP_MAX_SLOTS );
 	return false;
 }

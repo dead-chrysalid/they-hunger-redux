@@ -126,7 +126,7 @@ void SV_EditProp( int slot, int model, const char *entity )
 	char	*text = (char *)entity, token[MAX_TOKEN];
 	int	i;
 
-	if( !SV_EditIsRunning() || index >= MAX_MODELS ) return;
+	if( !SV_EditIsRunning() || index <= 1 || index >= MAX_MODELS ) return;
 	for( i = svs.maxclients + 1; i < svgame.numEntities; i++ )
 	{
 		qboolean	known;

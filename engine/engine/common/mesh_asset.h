@@ -43,7 +43,6 @@ typedef struct
 {
 	char		name[64];		// category/name
 	char		classname[32];	// "world": it becomes a part of the walls
-	char		model[64];	// a .mdl that the entity has
 	char		keys[256];	// key=value;key=value
 	int		on;
 	qboolean		solid;

@@ -5365,6 +5365,7 @@ void RTGL1::LiveEditor::RenderImGui( uint32_t frameIndex,
 {
     EnsureFontTexture( frameIndex, materialCmd, textures );
     if( !fontUploaded ) return;
+    EnsureThingPictures( frameIndex, materialCmd, textures );
     ImDrawData* data = ImGui::GetDrawData();
     if( !data || data->DisplaySize.x <= 0 || data->DisplaySize.y <= 0 ) return;
 

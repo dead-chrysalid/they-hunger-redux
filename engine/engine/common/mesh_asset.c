@@ -123,7 +123,6 @@ static qboolean Asset_ReadFacts( asset_t *a )
 	if( !a->classname[0] ) Q_strncpy( a->classname, "world", sizeof( a->classname ));
 	Json_String( &json, 0, "on", word, sizeof( word ));
 	a->on = Asset_Place( word );
-	Json_String( &json, 0, "model", a->model, sizeof( a->model ));
 	a->solid = Json_Float( &json, 0, "solid", 1.0f ) != 0.0f;
 	a->own = Json_Float( &json, 0, "own", 0.0f ) != 0.0f;
 	Json_Vector( &json, Json_Get( &json, 0, "pivot" ), a->pivot );
@@ -176,7 +175,6 @@ static void Asset_WriteFacts( const asset_t *a )
 	Q_snprintf( text, size, "{\n \"class\": \"%s\",\n \"on\": \"%s\"", a->classname, asset_places[a->on] );
 	if( a->own ) Q_strncat( text, ",\n \"own\": 1", size );
 	if( !a->solid ) Q_strncat( text, ",\n \"solid\": 0", size );
-	if( a->model[0] ) Q_strncat( text, va( ",\n \"model\": \"%s\"", a->model ), size );
 	if( !VectorIsNull( a->pivot )) Q_strncat( text, va( ",\n \"pivot\": [%.6g, %.6g, %.6g]", a->pivot[0], a->pivot[1], a->pivot[2] ), size );
 	while( *key )
 	{
@@ -510,13 +508,16 @@ static void Asset_Draw( asset_t *a, byte *out )
 static void Asset_AddPicture( asset_t *a )
 {
 	const int	stride = ASSET_COLUMNS * ASSET_PICTURE * 4;
+	fs_offset_t	size;
+	byte	*file = FS_LoadFile( va( "assets/%s.png", a->name ), &size, false );
 	rgbdata_t	*pic = NULL;
 	byte	pixels[ASSET_PICTURE * ASSET_PICTURE * 4];
 	int	y;
 
-	if( FS_FileExists( va( "assets/%s.png", a->name ), false ))
+	if( file )
 	{
-		pic = FS_LoadImage( va( "assets/%s.png", a->name ), NULL, 0 );
+		pic = FS_LoadImage( "#asset.png", file, size );
+		Mem_Free( file );
 		if( pic ) Image_Process( &pic, 0, 0, IMAGE_FORCE_RGBA, 0.0f );
 		if( pic && ( pic->width != ASSET_PICTURE || pic->height != ASSET_PICTURE || pic->type != PF_RGBA_32 ))
 		{
@@ -600,8 +601,7 @@ int Asset_Find( const char *name )
 
 	for( i = 0; i < library.count; i++ )
 		if( !Q_stricmp( library.list[i]->name, name )) return library.list[i]->gone ? -1 : i;
-	if( !name[0] || Q_strstr( name, ".." ) || !FS_FileExists( va( "assets/%s.json", name ), false )) return -1;
-	a = Asset_New( name );
+	a = name[0] && !Q_strstr( name, ".." ) ? Asset_New( name ) : NULL;
 	if( !a ) return -1;
 	if( Asset_ReadFacts( a )) return library.count++;
 	Z_Free( a );
@@ -633,8 +633,7 @@ void Asset_Scan( void )
 	const int		before = library.count;
 	int		i, j;
 
-	for( i = 0; i < library.count; i++ )
-		library.list[i]->gone = !FS_FileExists( va( "assets/%s.glb", library.list[i]->name ), false );
+	for( i = 0; i < library.count; i++ ) library.list[i]->gone = true;
 	library.numimports = 0;
 	for( i = 0; folders && i < folders->numfilenames; i++ )
 	{
@@ -646,6 +645,7 @@ void Asset_Scan( void )
 		for( j = 0; files && j < files->numfilenames; j++ )
 		{
 			char	name[64];
+			int	k;
 
 			if( !Q_stricmp( folder, "assets/import" ))
 			{
@@ -655,7 +655,9 @@ void Asset_Scan( void )
 			}
 			Q_strncpy( name, files->filenames[j] + 7, sizeof( name ));
 			COM_StripExtension( name );
-			if( Asset_Find( name ) < 0 && !FS_FileExists( va( "assets/%s.json", name ), false ))
+			for( k = 0; k < library.count && Q_stricmp( library.list[k]->name, name ); k++ );
+			if( k < library.count ) library.list[k]->gone = false;
+			else if( Asset_Find( name ) < 0 )
 			{
 				asset_t	*a = Asset_New( name );
 
@@ -730,7 +732,6 @@ int Asset_Make( const char *name, const byte *glb, size_t size, const asset_t *l
 	if( like )
 	{
 		Q_strncpy( a->classname, like->classname, sizeof( a->classname ));
-		Q_strncpy( a->model, like->model, sizeof( a->model ));
 		Q_strncpy( a->keys, like->keys, sizeof( a->keys ));
 		VectorCopy( like->pivot, a->pivot );
 		memcpy( a->lights, like->lights, sizeof( a->lights ));
