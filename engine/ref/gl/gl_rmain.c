@@ -1615,6 +1615,28 @@ static void RT_SnapshotFrame( void )
 	rt_snapshot_wait   = 0;
 }
 
+static void RT_WriteCvars( FILE *f )
+{
+	fprintf( f, "\n// renderer cvars\n" );
+#define RT_SNAPSHOT_CVAR( name, ... ) \
+	if( rt_cvars.name ) fprintf( f, "%s \"%s\"\n", #name, rt_cvars.name->string );
+	RT_CVAR_LIST( RT_SNAPSHOT_CVAR, RT_SNAPSHOT_CVAR )
+#undef RT_SNAPSHOT_CVAR
+}
+
+// the settings of the renderer, for a bug report
+static void RT_SnapshotFacts_f( void )
+{
+	FILE *f = gEngfuncs.Cmd_Argc() == 2 ? fopen( gEngfuncs.Cmd_Argv( 1 ), "w" ) : NULL;
+	if( !f )
+	{
+		gEngfuncs.Con_Printf( "Usage: rt_snapshot_facts <file>\n" );
+		return;
+	}
+	RT_WriteCvars( f );
+	fclose( f );
+}
+
 static void RT_Snapshot_f( void )
 {
 	const char *dir = "HungerRedux/snapshots";
@@ -1669,11 +1691,7 @@ static void RT_Snapshot_f( void )
 		map, stamp, map,
 		RI.vieworg[0], RI.vieworg[1], RI.vieworg[2],
 		RI.viewangles[0], RI.viewangles[1], RI.viewangles[2] );
-	fprintf( f, "\n// renderer cvars\n" );
-#define RT_SNAPSHOT_CVAR( name, ... ) \
-	if( rt_cvars.name ) fprintf( f, "%s \"%s\"\n", #name, rt_cvars.name->string );
-	RT_CVAR_LIST( RT_SNAPSHOT_CVAR, RT_SNAPSHOT_CVAR )
-#undef RT_SNAPSHOT_CVAR
+	RT_WriteCvars( f );
 	fclose( f );
 
 	Q_snprintf( path, sizeof( path ), "%s/index.txt", dir );
@@ -1814,6 +1832,7 @@ void RT_BenchInit( void )
 	gEngfuncs.Cmd_AddCommand( "rt_bench_end", RT_BenchEnd_f, "append collected timings to a CSV: <path> [config]" );
 	gEngfuncs.Cmd_AddCommand( "rt_bench_capture", RT_BenchCapture_f, "write the next composed frame to a PNG" );
 	gEngfuncs.Cmd_AddCommand( "rt_bench_upscaler", RT_BenchUpscaler_f, "print the active upscaler provider" );
+	gEngfuncs.Cmd_AddCommand( "rt_snapshot_facts", RT_SnapshotFacts_f, "write the settings of the renderer to a file" );
 	gEngfuncs.Cmd_AddCommand( "rt_snapshot", RT_Snapshot_f, "save a playtest snapshot: screenshot + map, camera, cvars (HungerRedux/snapshots) [note]" );
 }
 #endif

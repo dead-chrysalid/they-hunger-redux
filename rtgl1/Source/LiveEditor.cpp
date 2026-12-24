@@ -2973,9 +2973,18 @@ void RTGL1::LiveEditor::DrawDevMode( const RgDrawFrameInfo& drawInfo,
                       central->Pos.y + central->Size.y };
     }
 
+    DrawBugReport();
+
     // number keys toggle windows when no text field has focus
     if( !ImGui::GetIO().WantTextInput && !ImGui::IsAnyItemActive() )
     {
+        // while flying, the game itself has the key and its own box
+        if( ImGui::IsKeyPressed( ImGuiKey_T, false ) && !ImGui::GetIO().KeyCtrl && workspaceOpen && cvarHost.pfnCommand )
+        {
+            cvarHost.pfnCommand( cvarHost.pUserData, "bug_report_begin" );
+            bugReport     = 1;
+            bugWords[ 0 ] = 0;
+        }
         bool* const byKey[] = { &windows.lights,    &windows.atmosphere, &windows.look,
                                 &windows.rendering, &windows.materials,  &windows.surface,
                                 &windows.tuning,    &windows.debug,      &windows.internals };

@@ -82,7 +82,9 @@ def binaries(runtime, built):
         found[f'HungerRedux/{side}'] = runtime / 'HungerRedux' / side
     found['rt/shaders'] = runtime / 'rt/shaders'
     if built:
-        code = ROOT / STATE['source']
+        # the worktree this file is in, or the active feature when it is started from the main folder
+        here = Path(__file__).resolve().parents[1]
+        code = here if here.parent == ROOT / 'work' else ROOT / STATE['source']
         for name, path in {
             'rt_bin/RayTracedGL1.dll': code / 'rtgl1/Build/x64-Release/Release/RayTracedGL1.dll',
             'rt_bin/ref_gl.dll': code / 'engine/ref/gl/x64/Release/ref_gl.dll',
@@ -954,6 +956,8 @@ def main():
     if not chosen:
         ap.error('no such map')
     programs, failed = binaries(args.runtime, args.built), False
+    if args.built:
+        print('testing the build of', programs['rt_bin/xash.dll'].parents[4].name)
 
     for name in args.checks or CHECKS:
         run, compare = CHECKS[name]

@@ -2913,6 +2913,7 @@ void CL_InitLocal( void )
 	Cmd_AddCommand ("fov", NULL, "set client field of view" );
 
 	// register our commands
+	CL_InitReport();
 	Cmd_AddCommand ("pause", NULL, "pause the game (if the server allows pausing)" );
 	Cmd_AddCommand ("localservers", CL_LocalServers_f, "collect info about local servers" );
 	Cmd_AddCommand ("internetservers", CL_InternetServers_f, "collect info about internet servers" );
@@ -3072,6 +3073,7 @@ void Host_ClientFrame( void )
 	VGui_RunFrame ();
 
 	// update the screen
+	CL_ReportFrame();
 	SCR_UpdateScreen ();
 
 	// update audio

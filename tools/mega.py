@@ -1,0 +1,350 @@
+"""Mega maps: several original maps become one, from a layout file. See docs/joining-maps.md.
+
+    python tools/mega.py new finale they48 they49 ...     a layout: where each map lies, from the level changes
+    python tools/mega.py build finale                     layout -> work/maps/finale: Blender project, world.glb, facts.json
+    python tools/mega.py check finale                     walls and names, holes, what the originals had. Then all walks
+    python tools/mega.py walks finale [name ...]          only the walks of the layout, with real key presses
+    python tools/mega.py see finale PICTURE x,y,z,yaw,pitch ...      photos of places, brightened, as work/maps/finale/PICTURE.png
+    python tools/mega.py gates finale                     where the original level changes are, in both maps
+    python tools/mega.py play finale                      a game folder of its own, work/finale-try, to play it
+
+The layout is .workspace/mapsrc/<name>/layout.json in the private content repository. What is made from it lies in work/maps/<name>.
+At most three test windows of this tool run at the same time, whoever starts them.
+"""
+import argparse
+import contextlib
+import json
+import msvcrt
+import os
+import re
+import shutil
+import sys
+import time
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import numpy as np
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import blender_map as BM        # noqa: E402
+import regress as R             # noqa: E402
+
+RUNTIME = R.ROOT / R.STATE['runtime']
+WINDOWS = 3
+KEYS = re.compile(r'rt_(hybrid|ao|sky_procedural|volume_ambient|lightstyle)')
+
+
+class Map:
+    def __init__(self, name):
+        self.name, self.source, self.out = name, BM.PROJECTS / name, R.ROOT / 'work/maps' / name
+        self.file = self.source / 'layout.json'
+        self.layout = json.loads(self.file.read_text(encoding='utf-8')) if self.file.exists() else None
+        if self.out.exists() or self.layout:
+            self.out.mkdir(parents=True, exist_ok=True)
+
+    def maps(self):
+        return self.layout['maps']
+
+
+# --- making it ----------------------------------------------------------------------------------------------------------
+
+def new(m, maps):
+    if m.file.exists():
+        raise SystemExit(f'{m.file} exists')
+    tool = BM.converter()
+    j = tool.Joiner(RUNTIME, maps, tool.Wads([RUNTIME / 'HungerRedux', RUNTIME / 'valve']), apart=True)
+    j.place()
+    areas = {p.map: {'offset': [round(float(v), 2) for v in p.offset], 'gives': []} for p in sorted(j.parts, key=lambda p: maps.index(p.map))}
+    m.source.mkdir(parents=True, exist_ok=True)
+    m.file.write_text(json.dumps({'maps': maps, 'areas': areas, 'move': {}, 'keep': [], 'remove': [], 'walks': {}}, indent=1), encoding='utf-8')
+    print(m.file)
+    print('\n'.join(f'  {n} {a["offset"]}' for n, a in areas.items()))
+
+
+def build(m):
+    started = time.time()
+    m.out.mkdir(parents=True, exist_ok=True)
+    apart = m.source / 'apart.blend'            # a project that somebody has worked in
+    if not apart.exists():
+        apart = m.out / 'apart.blend'
+        stamp = m.out / 'apart.txt'
+        made_of = ' '.join(m.maps()) + ' ' + ' '.join(str((HERE / f).stat().st_mtime_ns) for f in ('bsp-to-glb.py', 'blender/build_project.py'))
+        if not apart.exists() or not stamp.exists() or stamp.read_text() != made_of:
+            j, facts = BM.build(RUNTIME, m.maps(), apart)
+            stamp.write_text(made_of)
+            print('apart:', facts, *(f'\n  {w}' for w in j.warnings))
+    text = BM.run('join_areas.py', m.file, RUNTIME / 'HungerRedux/maps', m.out / 'joined.blend', m.out / 'facts.json', project=apart)
+    print('\n'.join(l[2:] for l in text.splitlines() if l.startswith('L ')))
+    BM.export(m.out / 'joined.blend', m.out / 'world.glb')
+    print(f'{m.out / "world.glb"}: {(m.out / "world.glb").stat().st_size / 1e6:.1f} MB, {time.time() - started:.0f} s')
+
+
+# --- the game ---------------------------------------------------------------------------------------------------------
+
+@contextlib.contextmanager
+def window():
+    """Waits for one of the places for test windows"""
+    folder = R.SANDBOX / 'places'
+    folder.mkdir(parents=True, exist_ok=True)
+    files = [open(folder / f'{i}', 'a+b') for i in range(WINDOWS)]
+    mine = None
+    try:
+        while mine is None:
+            for f in files:
+                f.seek(0)
+                try:
+                    msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+                    mine = f
+                    break
+                except OSError:
+                    pass
+            else:
+                time.sleep(1)
+        yield
+    finally:
+        if mine:
+            mine.seek(0)
+            msvcrt.locking(mine.fileno(), msvcrt.LK_UNLCK, 1)
+        for f in files:
+            f.close()
+
+
+def run(m, box, lines, size=(960, 540), timeout=110):
+    """Loads the map and runs console lines, then quits. Returns the console output and how it ended"""
+    code = os.environ.get('MEGA_CODE')          # a worktree whose build is to be used instead of the live game
+    programs = R.binaries(RUNTIME, False)
+    if code:
+        sys.path.insert(0, str(HERE / 'scenes'))
+        import stage
+        programs = stage.programs(RUNTIME, Path(code))
+    with window():
+        b = R.sandbox(f'{m.name}-{box}', RUNTIME, programs)
+        folder = b / 'HungerRedux/maps' / m.name
+        (folder / 'source').mkdir(parents=True, exist_ok=True)
+        # the camera of an opening would hold the player
+        data = (m.out / 'world.glb').read_bytes().replace(b'trigger_camera', b'info_nothing_x')
+        for f in ('world.glb', 'source/base.glb'):
+            if not (folder / f).exists() or (folder / f).read_bytes() != data:
+                (folder / f).write_bytes(data)
+        zones = [{'name': n, 'file': 'base.glb', 'root': n, 'offset': [0, 0, 0]} for n in m.layout['areas']]
+        (folder / 'source/map.json').write_text(json.dumps({'format': 1, 'zones': zones, 'ways': [], 'patches': []}))
+        info = b / 'HungerRedux/gameinfo.txt'
+        info.write_text(re.sub(r'max_edicts\s+\d+', 'max_edicts\t8192', info.read_text()))
+        script = m.source / 'script.lua'
+        if script.exists():
+            shutil.copy2(script, folder / 'script.lua')
+        settings = [l.strip() for l in (RUNTIME / 'HungerRedux/rt.cfg').read_text(errors='replace').splitlines() if KEYS.match(l) and not l.startswith(('rt_lightmap_bake', 'rt_weather_zone'))]
+        begin = [*R.SETUP, *settings, 'hud_draw 0', 'volume 0', 'MP3Volume 0', f'map {m.name}', f'@waitmap {m.name}', 'con_notifytime 0', 'notarget', '@wait 40']
+        (b / 'script.txt').write_text('\n'.join([*begin, *lines, '@wait 12', 'quit']) + '\n')
+        (b / 'HungerRedux/regress.cfg').write_text(f'rt_bench_run "{(b / "script.txt").as_posix()}"\n')
+        text, end = R.launch(b, ['-windowed', '-width', str(size[0]), '-height', str(size[1]), '-dev', '1', '-log', '+exec', 'regress.cfg'], timeout)
+    text = re.sub(r'\^\d', '', text)
+    (m.out / f'{box}.log').write_text(text, encoding='utf-8')
+    return text, end
+
+
+def sheet(files, titles, target, columns=3, size=(632, 356)):
+    from PIL import Image, ImageDraw
+    w, h = size
+    picture = Image.new('RGB', (columns * w, max(1, (len(files) + columns - 1) // columns) * h))
+    draw, bright = ImageDraw.Draw(picture), [min(255, int((v / 255) ** .6 * 255)) for v in range(256)] * 3
+    for i, (f, t) in enumerate(zip(files, titles)):
+        x, y = i % columns * w, i // columns * h
+        if f.exists():
+            picture.paste(Image.open(f).convert('RGB').resize(size).point(bright), (x, y))
+        draw.text((x + 4, y + 4), t, fill='yellow')
+    picture.save(target)
+    print(target)
+
+
+def see(m, name, places):
+    out = m.out / 'shots' / name
+    shutil.rmtree(out, ignore_errors=True)
+    out.mkdir(parents=True)
+    lines, files = ['r_drawviewmodel 0', 'god', 'noclip'], []
+    for i, p in enumerate(places):
+        x, y, z, yaw, pitch = [float(v) for v in p.split(',')]
+        files.append(out / f'{i:02}.png')
+        lines += [f'test_place {x:g} {y:g} {z:g} {yaw:g}', f'test_look {pitch:g} {yaw:g}', '@wait 30', f'rt_bench_capture "{files[-1].as_posix()}"', '@wait 6']
+    text, end = run(m, f'see-{name}', lines)
+    print(end)
+    sheet(files, [f'{i}: {p}' for i, p in enumerate(places)], m.out / f'{name}.png')
+
+
+def walk(m, name, w):
+    """One walk: {"from": [x, y, z, yaw, pitch], "do": "+forward|f300|-forward", "reach": [x, y, z], "within": 64}. fN waits N frames (at 60 a second)"""
+    out = m.out / 'shots' / f'walk-{name}'
+    shutil.rmtree(out, ignore_errors=True)
+    out.mkdir(parents=True)
+    x, y, z, yaw, *pitch = w['from']
+    pitch = pitch[0] if pitch else 0
+    lines, count, files = [f'test_place {x:g} {y:g} {z:g} {yaw:g}', f'test_look {pitch:g} {yaw:g}', 'give item_suit', '@wait 15', 'impulse 100', '@wait 10'], 0, []
+    total = sum(int(c[1:]) // 10 for c in w['do'].split('|') if re.fullmatch(r'f\d+', c))
+    for c in w['do'].split('|'):
+        if re.fullmatch(r'f\d+', c):
+            for _ in range(int(c[1:]) // 10):
+                lines += [f'test_state s{count}', '@wait 10']
+                count += 1
+                if count % max(1, total // 11) == 0:
+                    files.append(out / f'{count:03}.png')
+                    lines.append(f'rt_bench_capture "{files[-1].as_posix()}"')
+        else:
+            lines.append(c)
+    lines.append(f'test_state s{count}')
+    text, end = run(m, f'walk-{name}', lines, (800, 450))
+    way = [[float(v) for v in re.search(r'player at (-?[\d.]+) (-?[\d.]+) (-?[\d.]+)', l).groups()] for l in text.splitlines() if re.match(r'TEST s\d+ .*player at', l)]
+    if not way:
+        return False, f'{name}: {end}, the player was never seen'
+    away = np.linalg.norm(np.array(way) - np.array(w['reach'], float), axis=1)
+    good = bool(away.min() <= w.get('within', 64))
+    step = max(1, len(way) // 12)
+    return good, f'{name}: {"ok" if good else "NOT REACHED"}, nearest {away.min():.0f} of {w.get("within", 64)}, {end}' + \
+        ('' if good else '\n    ' + ' '.join(str([round(v) for v in p]) for p in [*way[::step], way[-1]]) + f'\n    pictures: {out}')
+
+
+def walks(m, names=()):
+    todo = {n: w for n, w in m.layout.get('walks', {}).items() if not names or n in names}
+    with ThreadPoolExecutor(WINDOWS) as pool:
+        done = list(pool.map(lambda x: walk(m, *x), todo.items()))
+    print('\n'.join(t for _, t in done) or 'the layout has no walks yet')
+    return all(g for g, _ in done) and bool(done)
+
+
+# --- checks -------------------------------------------------------------------------------------------------------------
+
+def facts(m):
+    return json.loads((m.out / 'facts.json').read_text())
+
+
+def originals(m):
+    tool = BM.converter()
+    return {n: [dict(e) for e in tool.Bsp(RUNTIME / f'HungerRedux/maps/{a.get("map", n)}.bsp').entities] for n, a in m.layout['areas'].items()}
+
+
+def compare(m):
+    """What the original maps had and the joined one has not, by area and class"""
+    lost = 0
+    there = Counter((e['root'], e['keys'].get('classname', '').lower()) for e in facts(m))
+    skip = re.compile(r'^(worldspawn|light.*|info_landmark|trigger_changelevel|info_player.*|infodecal|trigger_transition|)$')
+    for n, entities in originals(m).items():
+        for c, k in sorted(Counter(e.get('classname', '').lower() for e in entities).items()):
+            if not skip.match(c) and there[n, c] < k:
+                print(f'  {n}: {c} {k} -> {there[n, c]}')
+                lost += k - there[n, c]
+    print(f'{lost} objects of the originals are not there: each has to be a double, or part of the walls')
+
+
+def names(m):
+    """Who asks for a name that nobody has, though the original had it"""
+    all_ = facts(m)
+    have = {e['keys'].get(k, '') for e in all_ for k in ('targetname', 'netname')}
+    had = {e.get('targetname') for es in originals(m).values() for e in es} - {None}
+    bad = 0
+    for e in all_:
+        k = e['keys']
+        for key in ('target', 'killtarget', 'master', 'message', 'm_iszEntity', 'TriggerTarget', 'landmark'):
+            if k.get(key) in had and k[key] not in have:
+                print(f'  {e["root"]} {e["name"]}: {key} {k[key]} is gone')
+                bad += 1
+        if k.get('classname') == 'multi_manager':
+            for key in k:
+                if key.split('#')[0] in had and key.split('#')[0] not in have:
+                    print(f'  {e["root"]} {e["name"]}: fires {key}, which is gone')
+                    bad += 1
+    print(f'{bad} names are missing')
+    return not bad
+
+
+def check(m):
+    import map_overlap
+    print('--- entities')
+    compare(m)
+    good = names(m)
+    all_ = facts(m)
+    count = sum(e['keys'].get('classname', '') != '' for e in all_)
+    print(f'{count} objects with a class (the game has room for about 7,500), {sum("v" in e and e["keys"].get("classname", "") != "" for e in all_)} parts with a shape (3,700)')
+    outside = [e['name'] for e in all_ if 'at' in e and np.abs(e['at']).max() > 65000]
+    if outside:
+        print('  outside of the world:', outside[:9])
+        good = False
+    print('--- walls')
+    good &= not map_overlap.main(m.file, m.out / 'facts.json')
+    print('--- the game')
+    text, end = run(m, 'holes', ['noclip', 'map_edit holes', '@wait 5', 'test_state end'])
+    print(end)
+    found = [l for l in dict.fromkeys(text.splitlines()) if re.search(r'^Map:|hole|script error|no free edicts|overflow|too many|can.t find|bad ', l, re.I)]
+    print('\n'.join('  ' + l[:160] for l in found[:40]))
+    good &= end == 'ok' and 'no holes' in text
+    print('--- walks')
+    good &= walks(m)
+    print('ALL GOOD' if good else 'NOT FINISHED')
+    return good
+
+
+def gates(m):
+    """The level changes between the maps, from the original files: here and there, and how far they are off in the layout"""
+    es, tool = originals(m), BM.converter()
+    at = {n: np.array(a['offset'], float) for n, a in m.layout['areas'].items()}
+    of = {a.get('map', n): n for n, a in m.layout['areas'].items()}
+    mark = lambda n, name: next((np.array(tool.numbers(e['origin'])) for e in es[n] if e.get('classname') == 'info_landmark' and e.get('targetname', '').lower() == name.lower()), None)
+    for n, entities in es.items():
+        bsp = tool.Bsp(RUNTIME / f'HungerRedux/maps/{m.layout["areas"][n].get("map", n)}.bsp')
+        for e in entities:
+            if e.get('classname') != 'trigger_changelevel':
+                continue
+            box = ''
+            if e.get('model', '').startswith('*'):
+                b = bsp.models[int(e['model'][1:])]
+                box = f'{(np.array(b["mins"]) + at[n]).round().astype(int).tolist()} to {(np.array(b["maxs"]) + at[n]).round().astype(int).tolist()}'
+            to, off = of.get(e.get('map', '').lower()), 'leads out of the mega map'
+            if to:
+                p, q = mark(n, e.get('landmark', '')), mark(to, e.get('landmark', ''))
+                off = 'no landmark' if p is None or q is None else f'off by {(p + at[n] - q - at[to]).round().astype(int).tolist()}'
+            print(f'{n} -> {e.get("map")} {e.get("landmark", "")} {box} {e.get("targetname", "")} {"only by trigger" if int(float(e.get("spawnflags", 0))) & 2 else ""} | {off}')
+
+
+def play(m):
+    sys.path.insert(0, str(HERE / 'scenes'))
+    import stage
+    scene = m.out / 'scene'
+    shutil.rmtree(scene, ignore_errors=True)
+    folder = scene / 'HungerRedux/maps' / m.name
+    (folder / 'source').mkdir(parents=True)
+    for f in ('world.glb', 'source/base.glb'):
+        shutil.copy2(m.out / 'world.glb', folder / f)
+    zones = [{'name': n, 'file': 'base.glb', 'root': n, 'offset': [0, 0, 0]} for n in m.layout['areas']]
+    (folder / 'source/map.json').write_text(json.dumps({'format': 1, 'zones': zones, 'ways': [], 'patches': []}, indent=1))
+    if (m.source / 'script.lua').exists():
+        shutil.copy2(m.source / 'script.lua', folder / 'script.lua')
+    code = Path(os.environ.get('MEGA_CODE') or R.ROOT / R.STATE['source'])
+    box = stage.stage(RUNTIME, R.ROOT / f'work/{m.name}-try', scene, code, True)
+    info = box / 'HungerRedux/gameinfo.txt'
+    info.write_text(re.sub(r'max_edicts\s+\d+', 'max_edicts\t8192', info.read_text()))
+    (box / 'StartGame.cmd').write_text(f'@echo off\nrem The mega map {m.name} in a game folder of its own.\ncd /d "%~dp0"\n"rt_bin\\xash3d.exe" -game HungerRedux -console -developer 1 +map {m.name} %*\n')
+    print(box / 'StartGame.cmd')
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('what', choices=('new', 'build', 'check', 'walks', 'see', 'gates', 'play'))
+    ap.add_argument('name')
+    ap.add_argument('more', nargs='*')
+    a = ap.parse_args([x if not re.match(r'-\d', x) else ' ' + x for x in sys.argv[1:]])
+    m = Map(a.name)
+    more = [x.strip() for x in a.more]
+    if a.what == 'new':
+        return new(m, more)
+    if not m.layout:
+        ap.error(f'there is no {m.file}')
+    if a.what == 'see':
+        return see(m, more[0], more[1:])
+    if a.what == 'walks':
+        return 0 if walks(m, more) else 1
+    result = {'build': build, 'check': check, 'gates': gates, 'play': play}[a.what](m)
+    return 1 if result is False else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

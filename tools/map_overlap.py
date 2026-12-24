@@ -4,6 +4,7 @@
 
 The layout says where each original map lies and which boxes it gave up:
     {"areas": {"they4": {"offset": [x, y, z], "gives": [[[x, y, z], [x, y, z]], ...]}, ...}}
+"changed" lists boxes in the same way, where rooms of this map were reshaped by hand: only the second check looks there.
 The dump has the faces of the project (tools/blender/dump.py). What is a room and what is rock is asked from the original .bsp
 files, so rooms that were built or moved by hand are not known there. The second check needs no original: it finds the lines where
 walls of two maps cut through each other as they are now.
@@ -118,7 +119,7 @@ def main(layout, dump, maps='../mesh-maps/HungerRedux/maps'):
                     q = p.copy()
                     q[:, a] += s
                     inside &= tree.open(q)
-            for lo, hi, *_ in areas[other].get('gives', ()):
+            for lo, hi, *_ in [*areas[other].get('gives', ()), *areas[other].get('changed', ())]:
                 inside &= ~((p > np.array(lo, float) - DEEP) & (p < np.array(hi, float) + DEEP)).all(1)
             for g in groups(p[inside]):
                 if len(g) > 2:

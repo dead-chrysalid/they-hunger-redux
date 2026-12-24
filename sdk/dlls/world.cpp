@@ -22,6 +22,7 @@
 
 #include "extdll.h"
 #include "util.h"
+#include "worlds.h"
 #include "cbase.h"
 #include "script.h"
 #include "pickup_layout.h"
@@ -462,6 +463,7 @@ void CWorld::Spawn( void )
 	Precache();
 	// a fresh load (never a restore): place this map's pickups
 	PickupLayout_BeginMap();
+	Worlds_Load();
 	MapFix_BeginMap();
 }
 

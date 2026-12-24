@@ -202,6 +202,7 @@
     <ClCompile Include="client\cl_custom.c" />
     <ClCompile Include="client\cl_debug.c" />
     <ClCompile Include="client\cl_demo.c" />
+    <ClCompile Include="client\cl_report.c" />
     <ClCompile Include="client\cl_efrag.c" />
     <ClCompile Include="client\cl_efx.c" />
     <ClCompile Include="client\cl_events.c" />
@@ -332,6 +333,7 @@
     <ClCompile Include="server\sv_move.c" />
     <ClCompile Include="server\sv_phys.c" />
     <ClCompile Include="server\sv_edit.c" />
+    <ClCompile Include="server\sv_report.c" />
     <ClCompile Include="server\sv_pmove.c" />
     <ClCompile Include="server\sv_save.c" />
     <ClCompile Include="server\sv_world.c" />

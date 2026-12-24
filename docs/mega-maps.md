@@ -1,0 +1,93 @@
+# Mega maps from a layout
+
+How the original maps become a few big ones without working by hand in Blender: a layout file says where each map lies,
+what is cut and what is built. `tools/mega.py` makes the map from it, any time again. Read
+[the plan](map-migration-plan.md) first: rules for the maps, and when one is finished.
+
+| File | |
+| --- | --- |
+| `repos/content/.workspace/mapsrc/<name>/layout.json` | places, cuts, walks. Private content repository |
+| `.../<name>/extra.py` | everything that is built or changed by hand, as a script that runs in Blender |
+| `.../<name>/script.lua` | only if the map needs [Lua](lua-scripting.md) |
+| `work/maps/<name>/` | what is made: `joined.blend`, `world.glb`, `facts.json` (all objects as data), pictures, logs |
+
+```powershell
+python tools/mega.py new finale they48 they49 they50    # places from the level changes
+python tools/mega.py gates finale                       # where the level changes are, and how far they are off
+python tools/mega.py build finale                       # about 15 s
+python tools/mega.py see finale door 100,200,64,90,0    # photo: x,y,z of the player, yaw, pitch
+python tools/mega.py walks finale                       # real key presses
+python tools/mega.py check finale                       # everything
+```
+
+The valley (`mapsrc/valley`) is the finished example, look at it.
+
+## layout.json
+
+```json
+{
+ "maps": ["they4", "they5"],
+ "areas": {
+  "they4": {"offset": [2864, 1536, 0], "gives": [[[-3700, 3600, null], [-3300, 3912, null]], [[-1155, null, null], [null, null, null], "sky"]]},
+  "they5": {"offset": [4240, 3408, 0], "gives": [], "changed": []}
+ },
+ "move": {}, "keep": [], "remove": [], "extra": "extra.py",
+ "walks": {
+  "cellar": {"from": [100, 200, 64, 90, 0], "do": "+forward|f300|-forward", "reach": [100, 900, 40], "within": 64}
+ }
+}
+```
+
+- **offset**: where the map lies, in game units. The first map is at 0 0 0 and has the start, the sun and the settings.
+  Whole numbers, better multiples of 8, unless the originals say otherwise.
+- **gives**: boxes (lower corner, upper corner, `null`: endless) where this map gives up its walls, because another map has the
+  same place. Where the map is open towards the box, and the other map has a wall there, the gap is closed. A texture as a
+  third value closes against everything: `"sky"` where the map looked out over its edge.
+- **changed**: boxes where rooms were reshaped by `extra.py`, so that `check` does not compare them with the original.
+- **keep**, **remove**: names of objects. Things that are in a given-up box and exist in the other map at the same place are
+  removed by themselves, and whoever asks for their name asks for the twin. What is reported as `ONLY IN` stays: decide on each.
+- **walks**: `fN` waits N frames, 60 a second. Without monsters attacking (`notarget`), but doors, water and falls are real.
+  One walk through every crossing, in each direction that the original allows.
+
+## The order of work
+
+1. `new`, `gates`. Neighbours are right when the offset is 0 at their landmark. Look at both versions of the shared place: usually each
+   map has a copy of the first room of the other.
+2. Decide where the cut is: in a place where both are exactly the same, best at a door frame or a narrow corridor, never
+   through the middle of a room. Give up the poorer copy. `python tools/map_overlap.py layout.json facts.json` finds what stands in the way.
+3. Maps that lie in each other but are not neighbours: pull them apart by moving one, and everything behind it, along the
+   direction of a corridor. Then make that corridor longer in `extra.py`: move the faces at its end, or build a new piece.
+4. `see` from both sides of every cut. Dark places are brightened in the pictures.
+5. Walks. If a door is locked until a scene has happened, use the button or trigger in the walk (`fire NAME` in the console), do not remove the lock.
+6. `check` until it says ALL GOOD, or until you can say for every line why it is right.
+
+## In extra.py
+
+It runs in Blender after the cuts, with everything from `tools/blender/areas.py`:
+
+| | |
+| --- | --- |
+| `OB['they5 walls']` | an object. World geometry: `<map> walls`, `<map> sky`, `<map> invisible walls` |
+| `read(o)` -> list of `Poly` (`p` corners, `uv`, `mat`, `n`) and `write(o, polys)` | change geometry, in game units |
+| `flat(points, texture, look_at)` | a wall, seen from the side of `look_at` |
+| `new(name, polys, like, keys)` | a new object in the collection of `like`. With `classname` in `keys` it is an entity |
+| `solid(low, high, texture, inside)` | a box; `inside=True`: a room |
+| `hull_faces(rings, texture, inward, caps)` | a tunnel through rings of points |
+| `split(poly, axis, at)`, `within(poly, low, high)` | |
+| `point(name, at, keys, like)`, `lamp(...)`, `drop(name)`, `place(o, at)` | |
+| `Area(name).air(points)` | is it open there in the original? For looking whether a place is free |
+
+`say(...)` prints. A `assert` for everything that is searched by its place: then a change of the layout cannot break it silently.
+
+## What often goes wrong
+
+- **Scripted walks of monsters** begin and end at names. If the scene of map 2 waited until the player "arrived" there
+  (`trigger_auto`, `info_player_start`), it now starts at the wrong time: the converter makes a trigger at the crossing for
+  `trigger_auto`. Look at each of these.
+- **A level change that only a trigger starts** (`gates` says so) is a jump. If the two places are one place, it is not needed;
+  if they are not, it becomes a teleport or a scene.
+- **Sky**: a map must not be seen through the sky of another. Sky faces that stand in the open have to go.
+- **Monsters behind the crossing** wake up earlier than before, because the map is loaded at once.
+- **The same name twice**: the second map's get `_<map>` added, everywhere they are used.
+
+A big map can have about 7,500 objects, 3,700 of them with a shape, and 220 groups of switched lamps.

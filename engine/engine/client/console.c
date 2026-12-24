@@ -378,6 +378,37 @@ void Con_MessageMode_f( void )
 
 /*
 ================
+Con_ReportMode
+
+the text box of a bug report
+================
+*/
+void Con_ReportMode( void )
+{
+	Con_ClearField( &con.chat );
+	Key_SetKeyDest( key_message );
+}
+
+/*
+================
+Con_WriteLines
+
+the last lines of the console
+================
+*/
+void Con_WriteLines( file_t *f, int count )
+{
+	int	i;
+
+	for( i = Q_max( 0, CON_LINES_COUNT - count ); i < CON_LINES_COUNT; i++ )
+	{
+		con_lineinfo_t *l = &CON_LINES( i );
+		FS_Printf( f, "%.*s\n", (int)l->length, l->start );
+	}
+}
+
+/*
+================
 Con_MessageMode2_f
 ================
 */
@@ -2245,6 +2276,8 @@ void Key_Message( int key )
 
 	if( key == K_ESCAPE )
 	{
+		if( CL_ReportActive( ))
+			CL_ReportCancel();
 		Key_SetKeyDest( key_game );
 		Con_ClearField( &con.chat );
 		return;
@@ -2252,7 +2285,9 @@ void Key_Message( int key )
 
 	if( key == K_ENTER || key == K_KP_ENTER )
 	{
-		if( con.chat.buffer[0] && cls.state == ca_active )
+		if( CL_ReportActive( ))
+			CL_ReportEnd( con.chat.buffer );
+		else if( con.chat.buffer[0] && cls.state == ca_active )
 		{
 			Q_snprintf( buffer, sizeof( buffer ), "%s \"%s\"\n", con.chat_cmd, con.chat.buffer );
 
@@ -2506,6 +2541,21 @@ void Con_DrawNotify( void )
 	{
 		string	buf;
 		int	len;
+
+		if( CL_ReportActive( ))
+		{
+			int w = Q_min( refState.width - 40, 900 ), h = con.curFont->charHeight;
+
+			x = ( refState.width - w ) / 2;
+			y = refState.height / 2;
+			Con_SourceFill( x - 16, y - h - 20, w + 32, h * 3 + 44, 12, 12, 14, 225 );
+			Con_SourceFill( x - 16, y - h - 20, 4, h * 3 + 44, 200, 60, 40, 255 );
+			Con_DrawString( x, y - h - 8, "What is wrong here?", g_color_table[3] );
+			Field_DrawInputLine( x, y + 4, &con.chat );
+			Con_DrawString( x, y + h + 12, "Enter: save the report     Esc: cancel", g_color_table[7] );
+			ref.dllFuncs.Color4ub( 255, 255, 255, 255 );
+			return;
+		}
 
 		// update chatline position from client.dll
 		if( clgame.dllFuncs.pfnChatInputPosition )

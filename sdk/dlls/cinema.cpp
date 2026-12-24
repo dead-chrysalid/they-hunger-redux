@@ -21,6 +21,7 @@ to it, then the player, so that nothing lags behind by a frame.
 #include "skel.h"
 #include "interaction_shared.h"
 #include "cinema.h"
+#include "worlds.h"
 #include "shake.h"
 
 #include <stdlib.h>
@@ -502,6 +503,7 @@ bool Arrival( std::string *spot, std::string *fire )
 
 void Cinema_GoTo( const char *map, const char *spot, const char *fire )
 {
+	map = Worlds_Find( map );
 	_putenv_s( ARRIVAL, ( std::string( map ) + "|" + spot + "|" + fire ).c_str( ));
 	SERVER_COMMAND( UTIL_VarArgs( "map %s\n", map ));
 }

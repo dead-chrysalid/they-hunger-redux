@@ -157,6 +157,7 @@ set (SVDLL_SOURCES
 	model_viewer.cpp
 	cinema.cpp
 	current.cpp
+	worlds.cpp
 	script.cpp
 	../pm_shared/pm_debug.c
 	../pm_shared/pm_math.c

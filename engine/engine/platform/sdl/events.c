@@ -150,7 +150,7 @@ static qboolean SDLash_RTEditorEvent( const SDL_Event *event )
 		( event->key.keysym.scancode == SDL_SCANCODE_F9 ||
 		  event->key.keysym.scancode == SDL_SCANCODE_F10 ))
 		return true;
-	if( !status.active )
+	if( !status.active || cls.key_dest == key_message )	// words of a bug report are not for the editor
 		return false;
 
 	memset( &input, 0, sizeof( input ));

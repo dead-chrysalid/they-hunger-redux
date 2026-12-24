@@ -1362,10 +1362,25 @@ class Joiner:
         for part in self.parts:
             wanted = {dict(e).get('landmark', '').lower() for i, e in enumerate(part.bsp.entities)
                       if dict(e).get('classname') == 'trigger_changelevel' and i not in part.left_out}
+            wanted |= self.arrivals(part)
             for index, keys in enumerate(map(dict, part.bsp.entities)):
                 if keys.get('classname') == 'info_landmark' and keys.get('targetname', '').lower() not in wanted:
                     part.left_out.add(index)
         return gone
+
+    def arrivals(self, part):
+        """The landmarks of a map where one comes from maps that are not joined with it"""
+        if not hasattr(self, 'ways'):
+            self.ways = []
+            for f in (part.game / 'HungerRedux/maps').glob('*.bsp'):
+                data = f.read_bytes()
+                at, size = struct.unpack_from('<ii', data, 4)
+                for block in re.findall(r'\{[^}]*\}', data[at:at + size].decode('latin1')):
+                    keys = dict(re.findall(r'"([^"]*)"\s*"([^"]*)"', block))
+                    if keys.get('classname') == 'trigger_changelevel':
+                        self.ways.append((f.stem.lower(), keys.get('map', '').lower(), keys.get('landmark', '').lower()))
+        inside = {p.map.lower() for p in self.parts}
+        return {mark for here, to, mark in self.ways if to == part.map.lower() and here not in inside and mark}
 
     def alike(self, part, other, place):
         """Is this place the same in both maps?"""

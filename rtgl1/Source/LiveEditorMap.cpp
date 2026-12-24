@@ -867,3 +867,41 @@ void RTGL1::LiveEditor::DrawMapPanel()
          "map is started the next time" );
     ImGui::TextDisabled( s->changed ? "Light: preview. Your changes are saved." : "Light: up to date. Your changes are saved." );
 }
+
+// The game takes the picture and the saved game first (cl_report.c), so the box comes some frames later and is not in it
+void RTGL1::LiveEditor::DrawBugReport()
+{
+    if( !bugReport || ++bugReport < 9 )
+    {
+        return;
+    }
+    const ImVec2 screen = ImGui::GetIO().DisplaySize;
+    ImGui::SetNextWindowPos( { screen.x * 0.5f, screen.y * 0.45f }, ImGuiCond_Always, { 0.5f, 0.5f } );
+    ImGui::SetNextWindowSize( { 720.0f, 0.0f } );
+    ImGui::Begin( "What is wrong here?", nullptr, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize );
+    if( bugReport == 9 )
+    {
+        ImGui::SetWindowFocus();
+        ImGui::SetKeyboardFocusHere();
+    }
+    ImGui::SetNextItemWidth( -1.0f );
+    const bool enter  = ImGui::InputText( "##words", bugWords, sizeof( bugWords ), ImGuiInputTextFlags_EnterReturnsTrue );
+    const bool save   = ImGui::Button( "Save the report (Enter)" ) || enter;
+    ImGui::SameLine();
+    const bool cancel = ImGui::Button( "Cancel (Esc)" ) || ImGui::IsKeyPressed( ImGuiKey_Escape, false );
+    ImGui::End();
+    if( save )
+    {
+        std::string words = bugWords;
+        std::replace( words.begin(), words.end(), '"', '\'' );
+        cvarHost.pfnCommand( cvarHost.pUserData, ( "bug_report_end \"" + words + "\"" ).c_str() );
+    }
+    else if( cancel )
+    {
+        cvarHost.pfnCommand( cvarHost.pUserData, "bug_report_cancel" );
+    }
+    if( save || cancel )
+    {
+        bugReport = 0;
+    }
+}

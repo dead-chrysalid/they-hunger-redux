@@ -265,6 +265,9 @@ private:
     MapTool                 mapTool;
     const map_edit_state_s* MapState() const;
     bool                    IsMapToolActive() const;
+    void                    DrawBugReport();
+    int                     bugReport{ 0 };     // frames since the key T, 0: no report
+    char                    bugWords[ 256 ]{};
     void                    MapCommand( const char* format, ... );
     void                    UpdateMapTool( const RgDrawFrameInfo& drawInfo );
     void                    MapClick();
