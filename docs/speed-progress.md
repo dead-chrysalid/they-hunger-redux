@@ -28,20 +28,29 @@ Visibility, 300 places in each map with other random numbers than those it learn
 
 Measured with exactly the saved games of the reports (`work/reports-kept/2026-12-24-try/speed`), `bash work/speed-neon.sh <label>`.
 
-| Report | Neon | before | now | processor before | now |
-| --- | --- | --- | --- | --- | --- |
-| 230115 | 97 | 101 | 184 | 9.5 ms | 4.3 ms |
-| 230226 | 78 | 78 | (being measured) | 12.2 ms | |
-| 230300 | 47 | 75 | (being measured) | 12.5 ms | |
+| Place | Neon | before | now | worst 1 % | processor before | now |
+| --- | --- | --- | --- | --- | --- | --- |
+| 230115 | 97 | 101 | **184** | 15.8 to 6.9 ms | 9.5 ms | 3.3 ms |
+| 230226 | 78 | 78 | **183** | 20.9 to 6.9 ms | 12.2 ms | 3.7 ms |
+| 230300 | 47 | 75 | **181** | 24.2 to 7.0 ms | 12.5 ms | 4.3 ms |
+| 171122, "250 models" (the same canyon) | 96 | 75 | **185** | | 12.7 ms | 5.2 ms |
+| 172517 with the 64 corpses | 53 | 101 | **153** | | 9.3 ms | 4.7 ms |
+| 172517, new game | 53 | 122 | **160** | | 4.5 ms | 4.5 ms |
+| Walk through episode1, 40 s, five saves | | 162 | **196** | 15.1 to 7.0 ms | | |
+
+The slowest single frame of that walk took 17.3 ms (before: 50), the ones with a saved game 9 to 11 ms.
+At 172517 the weather is another one since the zones of `assets`: no rain. What the graphics card saves there is not to the credit of this work.
 
 - **Cause 1, most of it:** small rooms, but 600 objects from everywhere were sent and drawn, among them 55 zombies up to 25,000 units away, awake and thinking. The void around
   the areas of a joined map counted as a room and "saw" half of the world; whoever stood near the border of a cube, or whose room was not found, got its view as well.
-  Now the void is no room (`Mesh_FrontsAround`), and neighbouring cubes count only if one can look into them. Rooms seen from the place of 230300: 3468 before, 31 now.
+  Now the void is no room (`Mesh_FrontsAround`), and neighbouring cubes count only if one can look into them. Rooms seen from the place of 230300: 3468 before, about 30 now.
 - **Cause 2:** all monsters thought in the same frame, ten times a second: 20 ms instead of 12. They are spread now, and look for others in a list of the living instead of all 8192 objects.
 - Monsters that stand somewhere dry ask for water in every 16th frame. Ragdolls at rest in places without a connection to this one are not drawn.
 - `vis_why [all | x y z]` says what is sent and why, `r_list` what drawing each object costs, `vis_check.py --why x,y,z` the same without a window.
-- **`world.vis` has version 6 now.** The files are in `work/speed-vis6`; those in `work/speed-vis` are old and no longer valid.
-- Seen, not repaired: in Neon's saved games three zombies and a leech have fallen out of the world (height -380,000). They cost nothing any more, but they are missing somewhere.
+- **`world.vis` has version 6 now.** The files for all eleven maps are in `work/speed-vis6`; those in `work/speed-vis` are old and no longer valid.
+  Tested from 300 to 500 new places in each map: 0 missing in all of them. Sent at each place in episode1: 66 objects instead of 122.
+- Seen, not repaired: objects fall out of the world. In Neon's saved games three zombies and a leech, in episode2 right at the start a medkit and a dead scientist (both next to
+  0 0 0) and a pushable box at 159 8269. They cost nothing any more, but they are missing somewhere. `vis_check.py` lists them ("LOST").
 - Branch `assets` is merged into `speed` (sv_corpses, ragdolls at rest after 10 seconds, weather zones).
 
 ## Done
@@ -64,11 +73,10 @@ Measured with exactly the saved games of the reports (`work/reports-kept/2026-12
 
 ## Not reached
 
-- 64 corpses: 101 to 109 frames per second instead of 144 (Neon had 53). More corpses cost more: about 0.06 ms of processor time for each one near the player.
-- Rain, episode1_172517: 121 to 127, the graphics card needs 8 ms there. Only a lower setting would help, nothing was turned down.
-- episode1_171122: 74 to 76. About 250 animated models are drawn there, 7 ms for them alone.
-- Grass: is already around the player. Its cost is 0.1 ms, and up to 0.8 ms for the wind.
-- Not measured again: the finale and episode2 (no reports from there); whether fights feel the same after the change for monsters.
+- 144 frames per second are reached at every measured place of episode1. The graphics card is the limit now, 5.2 to 6.4 ms.
+- Not measured since the second round: speed in episode2, episode3a, episode3b and the finale. They have the same repairs and more hidden objects than before.
+- Whether fights feel the same after the changes for monsters: play it. Monsters that cannot be seen sleep now as they did in the original maps; before, many far away were awake by mistake.
+- Grass is already around the player. Its cost is 0.1 ms, and up to 0.8 ms for the wind.
 
 ## Try it
 
@@ -89,7 +97,9 @@ Measured with exactly the saved games of the reports (`work/reports-kept/2026-12
 | `engine/server/sv_world.c`, `common/world.h` | list of water objects, finer tree of areas for `.glb` maps |
 | `engine/server/sv_save.c`, `sv_cmds.c`, `client/cl_report.c`, `client/cl_scrn.c`, `common/imagelib/img_bmp.c`, `client/ref_common.[ch]`, `common/ragdoll_bridge.h`, `ref/gl/gl_ragdoll.c` (only `Ragdoll_Save`, now `Ragdoll_SaveTo`), `platform/win32/lib_win.c`, `sdk/dlls/util.cpp` | saving |
 | `engine/common/mesh_trace.c` | larger cache, faster box test |
-| `engine/common/mesh_vis.[ch]` | visibility |
+| `engine/common/mesh_vis.[ch]`, `mesh_trace.[ch]`, `server/sv_vischeck.c` | visibility |
+| `engine/server/sv_phys.c`, `sv_frame.c` | dry monsters at rest; notes for the frame log |
+| `ref/gl/gl_rmain.c`, `gl_context.c`, `gl_local.h` | `r_list` |
 | `engine/common/mod_skel.c` | looks for changed models less often while the game has been in front for 20 seconds |
 | `ref/gl/gl_rsurf.c`, `gl_warp.c` | water of `.glb` maps |
 | `ref/gl/gl_studio.c` | the drawing of the meshes and `gl_still.c` |
@@ -97,5 +107,5 @@ Measured with exactly the saved games of the reports (`work/reports-kept/2026-12
 | `ref/gl/ragdoll_physics.cpp` | brushes in a table instead of a search |
 | `ref/gl/gl_rmain.c`, `gl_rmisc.c` | `@seconds` in test scripts; forgets kept models with the map |
 | `rtgl1` `VulkanDevice.cpp`, `EfRain.comp`, `ASManager.cpp`, `FolderObserver` | `weather.json`, rain leaves early, grass around the player and changed files without hitches |
-| `sdk/dlls/world.cpp`, `regress.cpp`, `monsters.cpp` | thunder; `test_route`; path search |
+| `sdk/dlls/world.cpp`, `regress.cpp`, `monsters.cpp`, `util.[ch]` | thunder; `test_route`; path search, thinking spread over frames, list of the living |
 | `tools/mega.py`, `worlds.py` | `MEGA_VIS`; `--play NAME` |
