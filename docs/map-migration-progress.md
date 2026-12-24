@@ -10,7 +10,7 @@ For whoever goes on: read [the plan](map-migration-plan.md), then this. Newest s
 | 4 Trial: E (`they48` to `they53`) | joined, `check` ALL GOOD without workarounds. Pictures of all areas compared, level changes to and from it tested. Playable copy `work/finale-try` starts, enemies attack. Open: the long scenes (train to its end, helicopter, lift), and Neon plays it |
 | 5 A, B, C, D | agents work on `episode1`, `episode2`, `episode3a` since 06:05, state in `notes.md` of each map. `episode3b` (D) next, when one is finished. Build nothing in this worktree while they run: their tests use its programs |
 | 6 Single maps | converted as `they15x`, `they30x`, `they42x`, `they54x`, `they55x`, `they56x` in `work/maps`, compared by pictures. Scenes not played yet |
-| 7 Speed, loading in parts, whole game tested | open |
+| 7 Speed, loading in parts, whole game tested | open. Known: **grass** (450,000 blades for all maps together, so a mega map has much thinner grass than its originals: `they33` alone has 448,000; load it around the player), background conifers as instances (2.9 million vertices in `episode3a`), `world.vis` has to be delivered with each map (a minute or two of work on the first start), turning things test every object of the map each frame (`SV_PushRotate`) |
 | Asset browser | finished by an agent, merged into `ride` 03:50. Library in the content repository, `HungerRedux/assets`. All seven checks without differences on the merged build (03:54). Ready for the live game, waits for Neon's yes: engine, `ref_gl`, `RayTracedGL1`, server DLL together, and `HungerRedux/assets` |
 | After the migration, in the order of the plan | open |
 
@@ -43,6 +43,11 @@ For whoever goes on: read [the plan](map-migration-plan.md), then this. Newest s
 
 - 04:00 Next: after 06:00 start three agents (A `episode1`, B `episode2`, C `episode3a`), then D `episode3b`. The briefs are in `docs/mega-briefs.md`, the starting layouts
   in the content repository (05:00, crossings checked with `gates`).
+
+- 07:30 Limits found by the full maps and raised: shapes 976 to 3,300, seen at once 2,048 to 4,096, messages, geometry pieces to 8,192,
+  static vertices to 6.3 million. An error window of the renderer ("has just stopped moving") is gone. Until the sight is known only near things are shown.
+  Tests ran at 7 pictures a second since 03:30, because the screen went off: `RTGL1_PRESENT_EVERY` in `regress.py`. My laboratory is `work/assets-src`,
+  agents test with this worktree.
 
 ## Questions for Neon
 
