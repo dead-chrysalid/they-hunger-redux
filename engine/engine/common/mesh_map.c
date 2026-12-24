@@ -15,9 +15,8 @@ everything collides with the triangles (mesh_trace.c). See Documentation/mesh-ma
 
 #define MAP_MAX_TEXTURES	1024
 #define MAP_MAX_MODELS	1024
-// Blender counts 683 lumen for each watt, but nobody means that: lamps of 100 to 1000 W are usual there. With this a lamp
-// of 40 W is as bright as a common one of the campaign (_light 70). The game adapts to a sun as it is
-#define MAP_LIGHT_SCALE	( 255.0f / 100000.0f )	// lumen to the fourth number of _light
+// Blender counts 683 lumen for each watt, but nobody means that: lamps of 100 to 1000 W are usual there. With MAP_LAMP_SCALE a
+// lamp of 40 W is as bright as a common one of the campaign (_light 70). The game adapts to a sun as it is
 #define MAP_SUN_SCALE	( 255.0f / 7000.0f )	// the same for the sun, see rt_sun
 #define MAP_FAR		1048576.0f
 #define MAP_MAX_FILES	32
@@ -25,6 +24,8 @@ everything collides with the triangles (mesh_trace.c). See Documentation/mesh-ma
 #define MAP_SPARE_FACES	12288
 #define MAP_SPARE_WATER	4096
 #define MAP_SPARE_MODELS	48
+#define MAP_PROP_FACES	24576	// things that are placed: those of the world
+#define MAP_PART_FACES	8192	// and those that are entities
 
 typedef struct
 {
@@ -127,7 +128,7 @@ static void Map_WriteKey( map_compiler_t *c, const char *key, const char *value 
 	places. Blender's -Y is the front, as for characters, and becomes +X
 ------------------------------------------------------------------------------
 */
-static void Map_Point( const float in[3], vec3_t out )
+void Map_Point( const float in[3], vec3_t out )
 {
 	int	i;
 
@@ -186,6 +187,15 @@ static const struct { const char *name; int flags; } map_tools[] =
 	{ "aaatrigger", TEX_NODRAW },
 };
 
+int Map_ToolFlags( const char *material )
+{
+	int	i;
+
+	for( i = 0; i < (int)ARRAYSIZE( map_tools ); i++ )
+		if( !Q_strcmp( material, map_tools[i].name )) return map_tools[i].flags;
+	return 0;
+}
+
 // a texture of the wads, for a material that only has its name
 static qboolean Map_FindInWads( map_compiler_t *c, map_texture_t *texture )
 {
@@ -237,8 +247,7 @@ static int Map_Texture( map_compiler_t *c, const cgltf_material *material )
 		Con_Printf( S_WARN "%s: the name of material \"%s\" is cut to 15 letters\n", c->path, name );
 	Q_strncpy( texture->name, name, sizeof( texture->name ));
 
-	for( i = 0; i < (int)ARRAYSIZE( map_tools ); i++ )
-		if( !Q_strcmp( name, map_tools[i].name )) texture->flags = map_tools[i].flags;
+	texture->flags = Map_ToolFlags( name );
 
 	extension = Gltf_Image( picture ? picture->image : NULL, &texture->bytes, &texture->size, &texture->width, &texture->height );
 	if( extension )
@@ -425,60 +434,31 @@ static void Map_AddTriangle( map_compiler_t *c, vec3_t v[3], const float uv[3][2
 	else c->skipped++;
 }
 
-static const cgltf_accessor *Map_Attribute( const cgltf_primitive *prim, cgltf_attribute_type type, int index )
-{
-	size_t	i;
-
-	for( i = 0; i < prim->attributes_count; i++ )
-		if( prim->attributes[i].type == type && prim->attributes[i].index == index ) return prim->attributes[i].data;
-	return NULL;
-}
-
 static void Map_AddMesh( map_compiler_t *c, const cgltf_node *node, const vec3_t origin )
 {
 	const json_t	*extras = &c->from->extras[node - c->from->gltf->nodes];
 	const int		flags = Json_Float( extras, 0, "solid", 1.0f ) != 0.0f ? 0 : TEX_NOTSOLID;
-	float		m[16], turned;
+	float		m[16];
 	size_t		p, n;
 
 	cgltf_node_transform_world( node, m );
-	turned = m[0] * ( m[5] * m[10] - m[6] * m[9] ) - m[4] * ( m[1] * m[10] - m[2] * m[9] ) + m[8] * ( m[1] * m[6] - m[2] * m[5] );
-
 	for( p = 0; p < node->mesh->primitives_count; p++ )
 	{
 		const cgltf_primitive	*prim = &node->mesh->primitives[p];
-		const cgltf_accessor	*points = Map_Attribute( prim, cgltf_attribute_type_position, 0 );
-		const cgltf_texture_view	*view = prim->material ? &prim->material->pbr_metallic_roughness.base_color_texture : NULL;
-		const cgltf_accessor	*uvs = Map_Attribute( prim, cgltf_attribute_type_texcoord, view ? view->texcoord : 0 );
 		const int			texture = Map_Texture( c, prim->material );
-		const size_t		count = !points ? 0 : prim->indices ? prim->indices->count : points->count;
+		const size_t		count = Gltf_NumCorners( prim );
 
-		if( prim->type != cgltf_primitive_type_triangles ) continue;
 		for( n = 0; n + 2 < count; n += 3 )
 		{
 			vec3_t	v[3];
-			float	uv[3][2] = { 0 };
+			float	uv[3][2];
 			int	i;
 
+			Gltf_Triangle( prim, n, Gltf_IsMirrored( m ), v, uv );
 			for( i = 0; i < 3; i++ )
 			{
-				const int		corner = turned < 0.0f ? 2 - i : i;
-				const size_t	index = prim->indices ? cgltf_accessor_read_index( prim->indices, n + i ) : n + i;
-				float		value[3] = { 0 };
-
-				cgltf_accessor_read_float( points, index, value, 3 );
-				Map_Transform( c, m, value, v[corner] );
-				VectorSubtract( v[corner], origin, v[corner] );
-				if( !uvs ) continue;
-				cgltf_accessor_read_float( uvs, index, uv[corner], 2 );
-				if( view && view->has_transform )
-				{
-					const float	x = uv[corner][0] * view->transform.scale[0], y = uv[corner][1] * view->transform.scale[1];
-					const float	cs = cosf( view->transform.rotation ), sn = sinf( view->transform.rotation );
-
-					uv[corner][0] = view->transform.offset[0] + cs * x + sn * y;
-					uv[corner][1] = view->transform.offset[1] - sn * x + cs * y;
-				}
+				Map_Transform( c, m, v[i], v[i] );
+				VectorSubtract( v[i], origin, v[i] );
 			}
 			Map_AddTriangle( c, v, uv, texture, flags );
 		}
@@ -563,6 +543,10 @@ static qboolean Map_AddWorld( map_compiler_t *c )
 		c->layout.numspare = MAP_SPARE_FACES;
 		for( f = 0; f < MAP_SPARE_FACES; f++ )
 			Map_AddFace( c, nothing, &plane, vecs, 0, TEX_NODRAW|TEX_NOTSOLID );
+		c->layout.firstprop = Map_NumFaces( c );
+		c->layout.numprop = MAP_PROP_FACES;
+		for( f = 0; f < MAP_PROP_FACES; f++ )
+			Map_AddFace( c, nothing, &plane, vecs, 0, TEX_NODRAW|TEX_NOTSOLID );
 	}
 	Map_CloseModel( c, 0, used, vec3_origin );
 	if( c->editable )
@@ -570,6 +554,10 @@ static qboolean Map_AddWorld( map_compiler_t *c )
 		c->layout.firstwater = Map_NumFaces( c );
 		c->layout.numwater = MAP_SPARE_WATER;
 		for( f = 0; f < MAP_SPARE_WATER; f++ )
+			Map_AddFace( c, nothing, &plane, vecs, 0, TEX_NODRAW|TEX_NOTSOLID );
+		c->layout.firstpart = Map_NumFaces( c );
+		c->layout.numpart = MAP_PART_FACES;
+		for( f = 0; f < MAP_PART_FACES; f++ )
 			Map_AddFace( c, nothing, &plane, vecs, 0, TEX_NODRAW|TEX_NOTSOLID );
 	}
 	return true;
@@ -631,7 +619,7 @@ static void Map_WriteLight( map_compiler_t *c, const cgltf_light *light, const f
 	if( !Map_HasKey( extras, "_light" ))
 	{
 		// candela to lumen, as the light editor does
-		const float	scale = sun ? MAP_SUN_SCALE : 4.0f * M_PI_F * MAP_LIGHT_SCALE;
+		const float	scale = sun ? MAP_SUN_SCALE : MAP_LAMP_SCALE;
 
 		Map_WriteKey( c, "_light", va( "%.4g %.4g %.4g %.7g", light->color[0] * 255.0f, light->color[1] * 255.0f, light->color[2] * 255.0f, light->intensity * scale ));
 	}
@@ -837,7 +825,7 @@ static void Map_FindZones( map_compiler_t *c, map_file_t *file, const char *whol
 			cgltf_node_transform_world( node, m );
 			for( p = 0; p < node->mesh->primitives_count; p++ )
 			{
-				const cgltf_accessor	*points = Map_Attribute( &node->mesh->primitives[p], cgltf_attribute_type_position, 0 );
+				const cgltf_accessor	*points = Gltf_Attribute( &node->mesh->primitives[p], cgltf_attribute_type_position, 0 );
 
 				for( j = 0; points && points->has_min && points->has_max && j < 8; j++ )
 				{
@@ -1002,10 +990,17 @@ static byte *Map_Build( map_compiler_t *c, const char *map, size_t *size )
 		{
 			c->layout.firstmodel = models;
 			c->layout.nummodels = MAP_SPARE_MODELS;
-			for( i = 0; i < MAP_SPARE_MODELS; i++ )
+			c->layout.firstslot = models + MAP_SPARE_MODELS;
+			for( i = 0; i < MAP_SPARE_MODELS + MAP_MAX_SLOTS; i++ )
 				Map_CloseModel( c, Map_NumFaces( c ), Map_NumFaces( c ), vec3_origin );
 			for( i = 0; i < Q_min( MapEdit_NumVolumes(), MAP_SPARE_MODELS ); i++ )
 				Map_Write( c, MapEdit_VolumeEntity( i, models + i ));
+			for( i = 0; i < MapEdit_NumProps(); i++ )
+			{
+				const char	*text = MapEdit_PropEntity( i, c->layout.firstslot );
+
+				if( text ) Map_Write( c, text );
+			}
 		}
 		// the wads are known only now, but the world comes first
 		points = *lump;
@@ -1036,7 +1031,7 @@ static byte *Map_Build( map_compiler_t *c, const char *map, size_t *size )
 
 		Map_WriteTextures( c, &pictures );
 		Con_Printf( "%s: %i triangles, %i materials, %i entities, %i of them with a mesh\n", c->path,
-			Map_NumFaces( c ) - c->layout.numspare - c->layout.numwater, c->numtextures, entities, models - 1 );
+			Map_NumFaces( c ) - c->layout.numspare - c->layout.numwater - c->layout.numprop - c->layout.numpart, c->numtextures, entities, models - 1 );
 		if( c->skipped ) Con_Reportf( "%s: left out %i triangles without an area\n", c->path, c->skipped );
 		if( head.size ) file = Map_Finish( c, &pictures, size );
 	}

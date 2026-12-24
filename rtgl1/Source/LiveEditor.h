@@ -237,6 +237,7 @@ private:
             Move,
             Connect,
             Holes,
+            Things,
         };
         struct Handle
         {
@@ -261,8 +262,31 @@ private:
         int                    lastSerial{ -1 };
         int                    messages{ -1 };
         std::string            message;
+
+        // things of the library
+        int                    prop{ -1 };          // the one that is selected
+        int                    asked{ -1 };         // for the library, at this serial
+        bool                   taking{};            // a click takes something of the map for a new asset
+        char                   search[ 64 ]{};
+        std::string            category;            // empty: all
+        std::string            file;                // that is added
+        char                   path[ 260 ]{};
+        char                   name[ 48 ]{};
+        std::string            newCategory{ "other" };
+        int                    newPlace{};
+        char                   key[ 64 ]{};
+        char                   value[ 128 ]{};
+        float                  lamp{ -1 };          // while its slider is pulled
+        std::string            pictures;            // the texture with all pictures
+        std::string            oldPictures;
     };
     MapTool                 mapTool;
+    void                    ThingKeys( const map_edit_state_s& s );
+    void                    DrawThingsOverlay( const RgDrawFrameInfo& drawInfo, const map_edit_state_s& s, std::string& hint );
+    void                    DrawThingsPanel( const map_edit_state_s& s );
+    void                    DrawThingSettings( const map_edit_state_s& s );
+    void                    DrawNewThing( const map_edit_state_s& s );
+    void                    EnsureThingPictures( uint32_t frameIndex, VkCommandBuffer materialCmd, TextureManager& textures );
     const map_edit_state_s* MapState() const;
     bool                    IsMapToolActive() const;
     void                    DrawBugReport();

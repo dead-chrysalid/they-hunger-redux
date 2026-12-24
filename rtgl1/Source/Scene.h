@@ -182,6 +182,8 @@ public:
     const std::vector< GenericLight >& GetStaticLights() const { return staticLights; }
     // what the game uploaded in this frame for the map itself: the lights of a map without a scene file
     const std::vector< GenericLight >& GetMapLights() const { return mapLights; }
+    // those that the map editor placed: always there
+    const std::vector< GenericLight >& GetPlacedLights() const { return placedLights; }
     void SetEditorLights( std::optional< std::vector< GenericLight > > lights );
     const std::vector< PickPrimitive >& GetStaticPickPrimitives() const { return staticPickPrimitives; }
     const std::vector< PickPrimitive >& GetDynamicPickPrimitives() const { return dynamicPickPrimitives; }
@@ -232,6 +234,7 @@ private:
     rgl::unordered_set< std::string > staticMeshNames;
     std::vector< GenericLight >       staticLights;
     std::vector< GenericLight >       mapLights;
+    std::vector< GenericLight >       placedLights;
     std::vector< RgSpotLightUploadInfo > mapGeometryLights;
     std::optional< std::vector< GenericLight > > editorLights;
     std::vector< PickPrimitive > staticPickPrimitives;

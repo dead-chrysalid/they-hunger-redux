@@ -1,0 +1,553 @@
+# The library of the asset browser: name, and the parts in the original maps that belong together (map*number of the model).
+# python tools/assets.py make writes it to work/assets-library. More of the same shape in the maps are found by the tool: it takes the one
+# with the best light and an unmirrored texture. Words after a | change what it finds out by itself:
+#   near: with the walls of the map that touch it, such as a table top   world, or another class   nolight   floor, wall, ceiling: what it is put on   turn90, turn180, turn270
+lamps/blue_lamp                        they17*13
+lamps/blue_lamp_rusty                  they17*61
+lamps/bulb_on_arm                      they41*16 they41*17 they41*18 | wall
+lamps/bulb_on_cord                     they3*19 they3*20
+lamps/bulb_on_long_cord                they2*27 they2*28
+lamps/bulb_short                       they3*75 they3*76
+lamps/bulkhead_light                   they52*88 | wall
+lamps/candelabra                       they22*55 they22*86 they22*87 they22*88
+lamps/ceiling_bowl                     they22*223 | ceiling
+lamps/ceiling_bowl_brass               they22*7 they22*8
+lamps/ceiling_bowl_brass_short         they22*84 they22*85
+lamps/ceiling_bowl_flat                they26*96 they26*97 they26*98
+lamps/ceiling_box_hanging              they21*113
+lamps/ceiling_box_light                they14*253
+lamps/ceiling_box_light_long           they19*104 | ceiling
+lamps/ceiling_box_light_short          they16*84 | ceiling
+lamps/ceiling_red                      they22*223 they22*224 they22*225
+lamps/ceiling_two_crystals             they14*44
+lamps/desk_lamp_banker                 they16*68
+lamps/desk_lamp_brass                  thintro*14
+lamps/desk_lamp_burnt                  they50*20 they50*21
+lamps/desk_lamp_dark                   they29*31
+lamps/desk_lamp_green                  they22*42 they22*43
+lamps/desk_lamp_grey                   they13*89 | floor
+lamps/desk_lamp_white                  they28*88
+lamps/emergency_light                  they24*154 | wall
+lamps/emergency_light_green            they51*20 | wall
+lamps/emergency_light_on               they24*154 they24*155 | wall
+lamps/floodlight                       they27*19
+lamps/floor_lamp_blue                  they26*164 they26*165
+lamps/floor_lamp_green                 they29*57 they29*58
+lamps/furnace_window                   they47*111
+lamps/garden_lantern                   they1*3 they1*4
+lamps/lantern                          they4*67 they4*68 they4*69 | floor
+lamps/newel_post_lamp                  they4*84 they4*85
+lamps/oil_lamp                         they13*113 they13*132 they13*135 | floor
+lamps/pendant_cone                     they17*34 they17*35 they17*42
+lamps/pendant_cone_long                they18*80 they18*81
+lamps/pendant_cone_short               they18*64
+lamps/red_signal                       they18*116
+lamps/rusty_tube_light                 they16*99
+lamps/sconce_blue                      they26*12 they26*13
+lamps/sconce_green                     they22*82 they22*83
+lamps/sconce_red                       they22*65 they22*66
+lamps/spot_down                        they52*53
+lamps/spot_round                       they36*45 | wall
+lamps/stone_lantern                    they14*179 they14*180
+lamps/street_lantern                   they3*70 they3*71
+lamps/street_lantern_black             they16*95 they16*96
+lamps/street_light_double              they12*37
+lamps/surgery_lamp                     they19*49
+lamps/tube_box_long                    they23*152 | ceiling
+lamps/tube_light                       they24*83 | ceiling
+lamps/tube_light_corner                they24*57 | wall
+lamps/tube_light_dirty                 they51*16 | wall
+lamps/tube_light_thin                  they27*200 | ceiling
+lamps/tube_light_vertical              they31*144 | wall
+lamps/tube_light_wall                  they31*9 | wall
+lamps/wall_box_light                   they23*182
+lamps/wall_crystal                     they5*56 they5*57
+lamps/wall_crystal_up                  they4*112 they4*113
+lamps/wall_light_small                 they25*142 they25*183
+lamps/wall_light_striped               they25*143 they25*144
+lamps/wall_light_white                 they25*143
+lamps/wall_panel_light                 they11*91 | wall
+lamps/xray_box                         they31*220 they31*222 they31*223 they31*224
+lamps/xray_box_empty                   they30a*5
+furniture/armchair_blue                    they31*200
+furniture/armchair_dark                    they51*141
+furniture/armchair_plaid                   they25*241
+furniture/bed_blue                         they26*134 they26*146 | near
+furniture/bed_canopy                       they22*126 | near
+furniture/bed_flowers                      they26*5 they26*33 | near
+furniture/bed_iron                         they29*63
+furniture/bed_made                         they31*243
+furniture/bed_messy                        they22*148 they22*150
+furniture/bed_old                          they40*96
+furniture/bed_roses                        they26*31 they26*147 | near
+furniture/bed_rusty                        they36*49
+furniture/bed_springs                      they29*62 they29*75
+furniture/bed_white                        they30*18
+furniture/bed_with_drip                    they30a*170 they30a*171 they30a*172 they30a*191
+furniture/bench_small                      they22*60
+furniture/bunk_bed                         they16*22 they16*23 they16*24
+furniture/bunk_bed_bare                    they16*24
+furniture/cabinet_grey                     they29*171
+furniture/chair_blue_red_wood              they31*58
+furniture/chair_blue_wood                  they35*106
+furniture/chair_brown_wood                 they6*37
+furniture/chair_green                      they25*29
+furniture/chair_grey                       they31*102
+furniture/chair_grey_wood                  they14*45
+furniture/chair_old_wood                   they36*75
+furniture/chair_pink                       they13*134
+furniture/chair_pink_wood                  they22*56
+furniture/chairs_stacked_green             they25*28
+furniture/chairs_stacked_pink              they14*6
+furniture/coffee_table                     they26*74
+furniture/coffee_table_long                they35*108
+furniture/counter_wood                     they14*226
+furniture/cupboard_open                    they31*65
+furniture/dining_table                     they22*54 | near
+furniture/exam_bed                         they31*180 they31*181 | world
+furniture/exam_bed_top                     they31*181 | world
+furniture/footstool_blue                   they26*106
+furniture/grandfather_clock                they36*96
+furniture/locker                           they29*120
+furniture/locker_dirty                     they40*122
+furniture/lockers_two                      they29*139
+furniture/lockers_two_dirty                they40*132
+furniture/office_chair                     they12*55
+furniture/office_chair_light               they25*110
+furniture/office_chair_red                 they31*275
+furniture/pew                              they31*113
+furniture/piano                            they22*61 | near
+furniture/picnic_table                     they21*27
+furniture/reception_desk                   they25*225
+furniture/shelf_green                      they31*90
+furniture/shelf_green_full                 they28*68 they28*69 they28*70 they28*71 they28*72 they28*73 they28*74 they28*75 they28*76 they28*77
+furniture/shelf_grey                       they30a*45
+furniture/shelf_grey_full                  they30a*45 they30a*72
+furniture/shelf_metal                      they13*115
+furniture/shelf_metal_full                 they13*115 they13*116 they13*117 they13*118 they13*119 they13*120
+furniture/shelf_red_full                   they25*127 they25*128 they25*129 they25*130 they25*131 they25*132 they25*133 they25*134 they25*261 they25*262 they25*263 they25*264 they25*265
+furniture/shelf_steel                      they16*76
+furniture/shelf_steel_full                 they16*76 they16*77 they16*78 they16*79 they16*80 they16*81
+furniture/side_table                       they22*100 | near
+furniture/sideboard_grey                   they31*217
+furniture/sofa_blue                        they26*64
+furniture/sofa_checkered                   they31*237
+furniture/sofa_dark                        they51*41
+furniture/sofa_dark_long                   they51*39
+furniture/sofa_green                       they30a*77
+furniture/sofa_leather                     they40*127 | turn180
+furniture/sofa_plaid                       they25*82
+furniture/sofa_plaid_long                  they25*74
+furniture/step_stool                       they22*105
+furniture/stretcher                        they30a*174
+furniture/table_green                      they31*100
+furniture/table_grey                       they14*46
+furniture/table_grey_square                they4*70
+furniture/table_metal_top                  they14*197
+furniture/table_with_bottle                they35*112 they35*138
+furniture/table_wood                       they35*112
+furniture/wall_cabinets                    they31*218
+furniture/wall_shelves                     they14*82 | wall
+furniture/wall_shelves_boxes               they14*80 they14*81 they14*82 | wall
+furniture/wardrobe                         they21*110 | near
+containers/ammo_box                         they5*6
+containers/ammo_box_long                    they11*68
+containers/army_box                         they50*100
+containers/army_box_large                   they19*11
+containers/army_box_open                    they50*93
+containers/ash_bin                          they25*114
+containers/ash_bin_full                     they31*57
+containers/barrel_explosive                 they29*198
+containers/barrel_explosive_lying           they20*43
+containers/barrel_explosive_small           they53*37
+containers/barrel_rusty                     they11*65
+containers/barrel_rusty_large               they12*77
+containers/barrel_steel                     they19*7
+containers/barrel_wood                      they3*49
+containers/barrel_wood_lying                they14*38 | floor
+containers/barrels_rusty_two                they12*77 they12*80
+containers/barrels_wood_rack                they14*38 they14*39 they14*40
+containers/can_blue                         they5*11 | floor
+containers/can_red                          they41*39
+containers/canister_blue                    they5*8
+containers/canister_red                     they14*196
+containers/cardboard_box                    they3*183
+containers/cardboard_box_flat               they5*10 | floor
+containers/cardboard_box_small              they13*118 | floor
+containers/cardboard_box_taped              they31*49
+containers/cardboard_box_taped_large        they31*50
+containers/cardboard_box_wide               they5*9
+containers/cardboard_boxes_side_by_side     they5*167 they5*168
+containers/cardboard_boxes_stack            they13*85
+containers/cardboard_boxes_two              they27*141 they27*143
+containers/chest_iron                       they5*124
+containers/chest_wood                       they36*51
+containers/crate_army                       they47*102
+containers/crate_army_tall                  they47*101
+containers/crate_brown_small                they35*49
+containers/crate_covered                    they47*100
+containers/crate_dark                       they53*42
+containers/crate_dark_medium                they41*55
+containers/crate_dark_small                 they19*16
+containers/crate_edged                      they25*98
+containers/crate_edged_medium               they47*175
+containers/crate_edged_small                they45*72
+containers/crate_explosive                  they19*8
+containers/crate_explosive_small            they11*67
+containers/crate_iron                       they3*50
+containers/crate_iron_large                 they18*73
+containers/crate_iron_small                 they16*186
+containers/crate_light                      they32*51
+containers/crate_metal_tall                 they18*135
+containers/crate_on_hook                    they35*49 they35*50 they35*220 they35*221 they35*222
+containers/crate_red_large                  they41*43
+containers/crate_red_small                  they17*19
+containers/crate_tnt                        they32*100
+containers/crate_wicker                     they47*195
+containers/crate_yellow_small               they28*170
+containers/crates_big_and_small             they28*170 they28*171
+containers/crates_row                       they30a*269
+containers/crates_stack                     they20*24 they20*29
+containers/crates_two                       they30a*271
+containers/gas_can                          they16*274
+containers/gas_cylinder_lying               they28*51 | floor
+containers/pallet_covered                   they11*66
+containers/tank_low                         they19*20
+containers/tank_rusty                       they5*199
+containers/trash_can                        they27*164
+containers/trash_can_green                  they23*46 | floor
+containers/trash_can_steel                  they31*276
+containers/trash_can_wood                   they25*70
+containers/waste_basket                     they31*236
+kitchen_bath/bathtub                          they22*213 | floor
+kitchen_bath/bottle_brown                     they35*136
+kitchen_bath/bottle_brown_open                they36*63
+kitchen_bath/bottle_green                     they30a*12
+kitchen_bath/bowl_red                         they22*225
+kitchen_bath/coffee_pot                       they6*41
+kitchen_bath/cooker                           they14*72
+kitchen_bath/crates_iron_two                  they3*48 they3*50
+kitchen_bath/cup                              they14*58
+kitchen_bath/cutlery                          they2*21
+kitchen_bath/faucet                           they31*86
+kitchen_bath/first_aid_box                    they31*204 they31*205
+kitchen_bath/flask                            they28*175
+kitchen_bath/hot_plate                        they19*188
+kitchen_bath/meat_box                         they23*166
+kitchen_bath/meat_boxes_stack                 they23*170 they23*171
+kitchen_bath/mug                              they26*113
+kitchen_bath/radiator                         they22*9 they22*10
+kitchen_bath/shower_head                      they31*213 | wall
+kitchen_bath/sink_brass                       they22*203 they22*204 they22*205
+kitchen_bath/sink_long                        they30a*51 | near
+kitchen_bath/sink_long_full                   they30a*44 they30a*51 they30a*66 they30a*129 they30a*139 | near
+kitchen_bath/sink_steel                       they31*119 they31*120 they31*121
+kitchen_bath/sink_tray                        they31*88 | near
+kitchen_bath/soap_dish                        they31*216
+kitchen_bath/stove_iron                       they16*207
+kitchen_bath/toilet                           they16*70 | near
+kitchen_bath/toilet_black_seat                they16*70 they16*71 | near
+kitchen_bath/toilet_paper                     they15*58 they15*59
+kitchen_bath/toilet_wood_seat                 they31*123 they31*124 they31*125
+kitchen_bath/towel                            they31*132 they31*133
+kitchen_bath/trolley                          they30a*6
+kitchen_bath/trolley_with_bottle              they30a*6 they30a*130 they30a*138
+office/binders_blue                     they25*134 | floor
+office/binders_blue_few                 they25*132 | floor
+office/binders_red                      they25*130 | floor
+office/book_blue                        they31*64 | floor
+office/book_open                        they13*88
+office/book_open_blue                   they31*270
+office/book_open_large                  they25*226
+office/book_red                         they22*94
+office/books_four                       they25*57
+office/books_row                        they22*155
+office/books_row_long                   they25*55
+office/books_with_ends                  they22*155 they22*156
+office/cash_register                    they14*227
+office/cork_board                       they25*115 they25*116 they25*117
+office/cork_board_notes                 they25*69 | wall
+office/cork_board_papers                they16*86
+office/desk_green                       they28*79 | near
+office/desk_grey_with_lamp              they14*73 they14*285 | near
+office/desk_red                         they22*39 | near
+office/desk_with_lamp                   they29*23 they29*31 | near
+office/file_cabinet                     they31*271
+office/file_cabinets                    they30*25
+office/file_cabinets_open               they30*1 they30*2 they30*3 they30*4 they30*5 they30*6 they30*7 they30*8 they30*9 they30*23 they30*25
+office/monitor                          they25*184
+office/note_yellow                      they16*178
+office/notice                           they47*119
+office/paper_stack                      they25*131
+office/papers                           they16*177
+office/typewriter                       they31*51
+office/typewriter_paper                 they31*51 they31*52
+machines/boiler_green                     they23*46 they23*47 they23*56 they23*62
+machines/boilers_two                      they28*16
+machines/button_box                       they31*190
+machines/ceiling_fan                      they19*115 | ceiling
+machines/console_reactor                  they31*190 they31*191 they31*203 they31*206
+machines/control_panel                    they19*108 | wall
+machines/detonator                        they32*61
+machines/engine                           they23*257 they23*258 they23*259 | floor
+machines/engine_on_stand                  they23*316 they23*317
+machines/fan_blades                       they31*176 | world wall
+machines/fuse_box                         they5*162 | wall
+machines/heater_switch                    they14*260 | wall
+machines/lab_panel                        they19*15 | wall
+machines/lab_panel_wide                   they22*182 | wall
+machines/louvre                           they23*189 | wall
+machines/machine_gun                      they41*22
+machines/machine_gun_stand                they45*91 they45*93
+machines/microphone                       they14*284
+machines/on_switch                        they23*15
+machines/phone_booth                      they52*14 they52*15 they52*16 they52*17 they52*56 they52*128 | wall
+machines/phone_wall                       they31*61
+machines/phone_wall_with_book             they31*61 they31*62 they31*63 they31*64 they31*65 they31*66
+machines/power_cabinet                    they23*188
+machines/power_switch                     they19*183 | wall
+machines/pump_pipe                        they23*257 | floor
+machines/radio_old                        they4*125
+machines/radio_panel                      they26*150 they26*153 | wall
+machines/radio_table                      they25*71
+machines/radio_wood                       they31*20
+machines/record_player                    they14*78 they14*79 they14*83
+machines/red_button                       they23*334 | wall
+machines/red_button_large                 they12*101 | wall
+machines/rocket                           they28*14 they28*25 they28*51 | floor
+machines/security_camera                  they27*42 | wall
+machines/security_panel                   they16*283 | wall
+machines/speaker                          they28*113
+machines/speaker_small                    they31*3
+machines/speaker_wood                     they40*22
+machines/switch_box                       they31*189 | wall
+machines/switch_red_green                 they3*143 | wall
+machines/switch_red_green_light           they24*54 | wall
+machines/tape_recorder                    they22*233 | turn180
+machines/tape_recorder_broken             they40*83
+machines/tape_recorder_large              they52*113
+machines/tape_recorder_reels              they27*125 they27*126 they27*127
+machines/train_wheels                     they41*23
+machines/tv_antenna                       they14*153
+machines/tv_broken                        they14*153 they14*154 they14*155
+machines/tv_empty                         they25*186
+machines/tv_off                           they25*184 they25*185 they25*186
+machines/tv_on                            they26*78 they26*79 they26*80
+machines/valve_box                        they28*181
+machines/valve_wheel_red                  they29*220 | world wall
+machines/valve_wheel_rusty                they3*110 | world wall
+machines/vent_grille                      they25*9
+machines/vent_grille_wide                 they51*175 | turn180 wall
+machines/ventilator_rusty                 they30a*140
+machines/walkie_talkie                    they50*121
+machines/xray_arm                         they31*183
+doors/barn_door                        they48*32 they48*34
+doors/blast_door_half                  they53*81
+doors/door_arched_grey                 they4*60
+doors/door_army                        they14*193
+doors/door_black                       they19*14
+doors/door_burnt                       they36*56
+doors/door_car                         they30a*152
+doors/door_cell                        they14*247
+doors/door_cell_handle                 they27*51 they27*55
+doors/door_crypt                       they23*199 they23*200
+doors/door_danger                      they16*182
+doors/door_dark_wood                   they16*98
+doors/door_elevator                    they28*110
+doors/door_glass                       they30a*177 they30a*178
+doors/door_glass_double                they52*62 they52*63 they52*64
+doors/door_glass_wood                  they31*136
+doors/door_glass_wood_double           they31*136 they31*137
+doors/door_green_grille                they28*58
+doors/door_green_mesh                  they30*15
+doors/door_green_metal                 they3*129
+doors/door_green_old                   they51*47
+doors/door_green_plain                 they32*9
+doors/door_green_window                they21*59
+doors/door_orange                      they14*178
+doors/door_orange_narrow               they13*136
+doors/door_planks                      they35*66
+doors/door_push_bar                    they25*90
+doors/door_red_double                  they22*222
+doors/door_red_number                  they22*24
+doors/door_red_wood                    they21*52
+doors/door_rust                        they17*14
+doors/door_rusty_mesh                  they51*6
+doors/door_rusty_window                they40*10
+doors/door_steel_double                they30a*17 they30a*18
+doors/door_steel_window                they30a*17
+doors/door_train                       they23*178
+doors/door_white_mesh                  they25*12
+doors/door_white_panel                 they24*26
+doors/door_wood                        they52*69
+doors/door_wood_narrow                 they14*243
+doors/gate_bars                        they47*144 they47*177
+doors/gate_iron                        they27*16
+doors/gate_rusty_mesh                  they3*4
+signs/autopsy                          they28*117
+signs/barrier_stripes                  they27*26
+signs/danger_condemned                 they16*150
+signs/devils_rift                      they6*21
+signs/exit_green                       they24*144
+signs/exit_green_broken                they51*2
+signs/exit_red                         they31*74
+signs/exit_red_arrow                   they28*106
+signs/fire_alarm                       they28*126
+signs/fuel_oil                         they29*218
+signs/high_voltage_tent                they23*372 | floor
+signs/intake                           they3*175
+signs/neon_radio                       they14*71 | wall
+signs/out_of_order                     they31*283
+signs/pawnshop                         they14*123 | wall
+signs/pc_gamer_hanging                 they14*29
+signs/poster_hanging                   they14*87 they14*88
+signs/poster_red                       they14*87 | wall
+signs/quarantine                       they28*116
+signs/service_elevator                 they28*109
+signs/stone_text                       they3*148
+signs/stop_barrier                     they49*51 they49*97
+signs/wet_floor                        they16*81
+decoration/altar_block                      they31*138
+decoration/calendar                         they28*103
+decoration/carpet_roll                      they18*85 | floor
+decoration/certificate                      they25*229
+decoration/chopping_block                   they6*61 they6*62
+decoration/clothes_on_hooks                 they5*101 they5*102 they5*103 | wall
+decoration/clothes_on_rail                  they22*184 they22*197 | wall
+decoration/clothes_white                    they22*197 | wall
+decoration/coat_brown                       they22*131 | wall
+decoration/coat_white                       they31*211 | wall
+decoration/coffin_grey_open                 they30*73
+decoration/coffin_red                       they4*81 they4*82
+decoration/coffin_red_open                  they4*82
+decoration/coffin_standing                  they4*66
+decoration/cow_skull                        they35*98 they35*99
+decoration/cross_black                      they14*84
+decoration/cross_on_base                    they4*97
+decoration/cross_on_mound                   they50*135 | world
+decoration/cross_small                      they39*15
+decoration/cross_stone                      they1*15
+decoration/crucifix_gold                    they31*151
+decoration/curtain                          they31*178 they31*234 they31*235 | wall
+decoration/curtains                         they31*251 they31*252 they31*266 | wall
+decoration/fire_screen                      they22*79 | near
+decoration/grave_fresh                      they3*85
+decoration/grave_grass                      they30*67 they30*71
+decoration/gravestone                       they30*70
+decoration/gravestone_cross                 they30*93
+decoration/gravestone_slanted               they4*22
+decoration/hay_bale                         they35*151
+decoration/hay_pile                         they35*198 they35*199 they35*217 they35*218
+decoration/hay_stack                        they37*5 they37*6
+decoration/hay_with_pitchfork               they35*150 they35*156
+decoration/icicle_hook                      they23*292
+decoration/magazine                         they15*55 | floor
+decoration/obelisk                          they4*55
+decoration/painting_cupid                   they36*94 they36*95
+decoration/painting_farmers                 they26*162
+decoration/painting_forest                  they26*39
+decoration/painting_landscape               they26*53
+decoration/painting_reader                  they22*57
+decoration/painting_saint                   they4*98 they4*99
+decoration/painting_vlad                    they21*98
+decoration/painting_vlad_lit                they21*98 they21*99
+decoration/photo_boy                        they25*162
+decoration/photo_bullfight                  they35*119
+decoration/photo_crowd                      they22*106 | wall near
+decoration/photo_soldier                    they22*151
+decoration/photo_soldiers                   they22*107
+decoration/photo_team                       they25*257
+decoration/portrait_beard                   they29*32
+decoration/portrait_man                     they25*256
+decoration/portrait_woman                   they25*232
+decoration/poster_anatomy                   they28*102
+decoration/poster_anatomy_large             they22*44
+decoration/poster_sketches                  they23*148
+decoration/poster_skull                     they23*149
+decoration/rubble_brown                     they49*120
+decoration/rubble_grey                      they50*61
+decoration/rubble_wood                      they37*9
+decoration/rug_red                          they31*154
+decoration/stained_glass                    they31*141 | wall near
+decoration/stones_yellow                    they27*217
+decoration/tapestry                         they16*126 | wall
+decoration/wall_clock                       they25*199
+decoration/window_blue                      they14*114 they14*160
+decoration/window_wood                      they14*61 they14*64
+decoration/window_wood_double               they14*66 they14*75 they14*76
+plants/burnt_tree                       they30*40
+plants/log                              they33*28
+plants/log_leaning                      they30*48
+plants/logs                             they9*5
+plants/reeds                            they7*8
+plants/reeds_thin                       they33*27
+plants/reeds_two                        they9*4 they9*7 they9*28
+plants/reeds_wide                       they33*27 they33*29
+plants/rock_brown                       they3*82
+plants/rock_large                       they37*52
+plants/rock_light                       they38*5
+plants/rock_long                        they37*51 | floor
+plants/rock_small                       they36*19
+plants/rock_tall                        they37*50 | floor
+plants/stump_large                      they9*1
+plants/stump_sawn                       they1*35
+other/axe                              they6*62
+other/axle                             they36*10
+other/bars_rusty                       they28*120
+other/bars_rusty_window                they17*29
+other/boards_crossed                   they24*137 they24*138 they24*139 they24*163 | wall
+other/boards_nailed                    they35*110 they35*111 | wall
+other/boat                             they13*64
+other/boat_wreck                       they39*1
+other/cage                             they27*152 they27*153 they27*154 they27*155 they27*156 they27*157 they27*158
+other/cage_round                       they19*117
+other/chimney                          they36*34
+other/cinder_blocks                    they26*28
+other/cinder_blocks_wall               they22*208
+other/concrete_barrier                 they20*30
+other/drip_stand                       they30*26
+other/drip_stand_full                  they30*26 they30*27 they30*28
+other/fence_post                       they35*180 they35*181
+other/floor_drain                      they41*47
+other/grate_bars                       they27*152
+other/grate_dark                       they28*104 | wall
+other/grate_wood                       they19*10 | floor
+other/hammer                           they31*60
+other/hatch_round                      they48*43
+other/hut_small                        they6*42
+other/ladder_grey                      they24*46 | wall
+other/ladder_leaning                   they13*112
+other/ladder_red                       they35*58 | wall
+other/padlock                          they47*12
+other/padlock_open                     they52*35
+other/picket_fence                     they39*19 | floor
+other/pitchfork                        they35*34
+other/railing_wood                     they22*59
+other/saw                              they24*97 | floor
+other/saw_large                        they50*123
+other/sawhorse                         they50*116
+other/sawhorses                        they50*116 they50*123 they50*124 they50*125 they50*126
+other/shovel                           they5*35
+other/sledgehammer                     they35*32
+other/spiked_fence                     they16*258
+other/spiked_fence_corner              they29*48
+other/stairs_light                     they22*78
+other/stairs_old                       they27*138 they27*159
+other/stairs_with_railing              they22*72 they22*77
+other/tent                             they1*45 they1*46
+other/truck_wreck                      they36*44
+other/tyre                             they20*44
+other/tyre_army                        they49*115
+other/tyre_large                       they36*43
+other/wheelbarrow                      they28*3
+other/wheelbarrow_sacks                they6*50 they6*51
+decoration/head_carl_wilson             models/characters/story/cwhead.mdl
+decoration/head_einar                   models/characters/story/einarhead.mdl
+decoration/head_magnus                  models/characters/story/magnushead.mdl
+decoration/head_neil                    models/characters/story/neilhead.mdl
+decoration/heart                        models/props/story/heart.mdl
+decoration/skeleton                     models/skeleton.mdl
+decoration/skull                        models/gib_skull.mdl
+other/rat                               models/bigrat.mdl
+plants/plant_tall                       models/uplant1.mdl
+plants/plant_wide                       models/uplant3.mdl

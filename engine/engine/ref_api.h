@@ -676,6 +676,7 @@ typedef struct ref_interface_s
 	// rebuild: what the renderer keeps is different now. Else only live faces changed
 	void (*RT_MapPieces)( const int (*live)[2], int count, int added, qboolean editing, qboolean rebuild );
 	void (*RT_MapEntities)( void );	// lamps or plants are somewhere else
+	void (*RT_PlacedLights)( const char *entities );	// lamps that the map editor placed, next to those of the map
 } ref_interface_t;
 
 typedef int (*REFAPI)( int version, ref_interface_t *pFunctionTable, ref_api_t* engfuncs, ref_globals_t *pGlobals );

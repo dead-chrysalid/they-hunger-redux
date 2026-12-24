@@ -78,19 +78,20 @@ class Wads:
         return self.where.get(name.lower())
 
 
-def picture(data, at):
+def picture(data, at, holes=None):
     """A texture of a .wad or .bsp as (width, height, PNG)."""
     name, width, height, *mips = struct.unpack_from('<16s6I', data, at)
     if not mips[0]:
         return width, height, None
     pixels = np.frombuffer(data, np.uint8, width * height, at + mips[0]).reshape(height, width)
     palette = np.frombuffer(data, np.uint8, 768, at + mips[3] + (width // 8) * (height // 8) + 2).reshape(256, 3)
+    holes = name[:1] == b'{' if holes is None else holes
     rgba = np.full((height, width, 4), 255, np.uint8)
     rgba[..., :3] = palette[pixels]
-    if name[:1] == b'{':
-        rgba[pixels == 255] = 0
+    if holes:
+        rgba[(pixels == 255) | (palette[pixels] == (0, 0, 255)).all(axis=2)] = 0      # some maps have the blue at another place
     file = io.BytesIO()
-    Image.fromarray(rgba if name[:1] == b'{' else rgba[..., :3]).save(file, 'PNG', optimize=True)
+    Image.fromarray(rgba if holes else rgba[..., :3]).save(file, 'PNG', optimize=True)
     return width, height, file.getvalue()
 
 
@@ -521,7 +522,7 @@ class Converter:
         if name == 'sky':
             return self.glb.material(name, color=[0.3, 0.5, 0.9, 1])
         stored = stored or self.wads.find(name)
-        png = picture(*stored)[2] if stored else None
+        png = picture(*stored, name.startswith('{'))[2] if stored else None
         if not png:
             self.missing.add(name)
         return self.glb.material(name, png, None if png else [0.6, 0.6, 0.6, 1], name.startswith('{'))

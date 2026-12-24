@@ -5162,6 +5162,11 @@ qboolean SV_ParseEdict( char **pfile, edict_t *ent )
 			SV_EditSetZone( ent, token );
 			continue;
 		}
+		if( !Q_strcmp( keyname, "_prop" ))
+		{
+			SV_EditSetProp( ent, Q_atoi( token ));
+			continue;
+		}
 
 		// create keyvalue strings
 		pkvd[numpairs].szClassName = (char*)""; // unknown at this moment

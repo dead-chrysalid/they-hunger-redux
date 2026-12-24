@@ -3137,7 +3137,7 @@ void RTGL1::LiveEditor::DrawDevMode( const RgDrawFrameInfo& drawInfo,
         treeTool.requestReimport = false;
         sceneImportExport.RequestReimport();
     }
-    window( "Map building", windows.map, WorkspaceTab::Map, { 16, top + 20 }, { 460, 620 }, [ & ] {
+    window( "Map building", windows.map, WorkspaceTab::Map, { 16, top + 20 }, { 460, 760 }, [ & ] {
         DrawMapPanel();
     } );
     window( "Help", windows.help, WorkspaceTab::None, { W * 0.5f - 260, top + 60 }, { 520, 420 }, [ & ] {
@@ -5365,6 +5365,7 @@ void RTGL1::LiveEditor::RenderImGui( uint32_t frameIndex,
 {
     EnsureFontTexture( frameIndex, materialCmd, textures );
     if( !fontUploaded ) return;
+    EnsureThingPictures( frameIndex, materialCmd, textures );
     ImDrawData* data = ImGui::GetDrawData();
     if( !data || data->DisplaySize.x <= 0 || data->DisplaySize.y <= 0 ) return;
 

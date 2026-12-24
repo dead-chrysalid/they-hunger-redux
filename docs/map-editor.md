@@ -1,6 +1,6 @@
 # The map editor in the game
 
-Changes maps while the game runs: move a whole area, connect two openings with a tunnel, close holes. It is a window of
+Changes maps while the game runs: place things from a library, move a whole area, connect two openings with a tunnel, close holes. It is a window of
 F10. Single models and new rooms are made in Blender as before.
 
 It works with maps that have a `world.glb`: from a [Blender project](joining-maps.md) or
@@ -17,10 +17,34 @@ It works with maps that have a `world.glb`: from a [Blender project](joining-map
 | Tab | mouse for building, or flying |
 | Ctrl+Z, Ctrl+Y | undo, redo. The last 200 steps, until the map is started again |
 | Esc | select nothing, start over |
-| Del | remove the point or the tunnel that is selected |
+| Del | remove the thing, the point or the tunnel that is selected |
+| R, Shift+R | turn a thing by 90 or by 15 degrees |
+| Ctrl+D | copy the selected thing |
 | 0 | open and close the window |
 
 Everything is saved after each step. The text at the top of the picture says what a click would do.
+
+## Things
+
+Lamps, furniture, boxes, doors: about 550 things from the original maps, with pictures.
+
+1. Click a picture. The thing hangs at the mouse and stands on floors, against walls or under the ceiling.
+2. R turns it. Click puts it down, and the next one hangs at the mouse. Esc stops.
+3. Click a thing that was placed: pull it by its arrows, turn, copy or delete it, or *Move with the mouse*.
+
+*Steps of* is the grid, the search looks at names, the list next to it has the categories.
+
+- **Lamps** bring their light. The slider of a selected lamp makes it brighter or darker; 0 switches it off.
+- **What breaks, opens or can be pushed** does that here, too. *Settings of the entity* has its keys, for example
+  `health`, or `targetname` for a script. Everything else is part of the map: solid, and it can not be moved in the game.
+- A thing belongs to the area it stands in, and moves with it.
+
+**Add a .glb** takes a model of yours into the library, with a picture. Put it into `HungerRedux/assets/import`, or type
+where it is. Its front looks to -Y in Blender. Lamps in it become its light. It gets its own textures. The file is
+copied: to change the model, add it again with the same name.
+
+**Save from the map** makes a thing out of something that is already there. Click its parts (they get an outline), give it
+a name and save. It works with things that are objects of their own, not with a piece of a wall.
 
 ## Connect
 
@@ -76,7 +100,11 @@ with the new version. The last version is kept as `base.bak.glb`.
 - Monsters find their way with a net of points that is made when the map starts. It does not know a new tunnel before.
 - Games that were saved before a change have doors and monsters at the old places.
 - Sounds of a place move after a restart of the map.
-- Rooms from blocks, a list of things to place, lamps with light, and a check for problems come later.
+- A map has room for 256 things that break, open or can be pushed, and for 20,480 triangles of all others.
+- Things only turn around the upright axis. Moving textures stand still on them.
+- The light of a lamp stays on when somebody breaks the lamp.
+- Trees are not in the library. F10 has its own window for them.
+- Rooms from blocks and a check for problems come later.
 
 ## Files
 
@@ -90,13 +118,16 @@ with the new version. The last version is kept as `base.bak.glb`.
 
 ```json
 {
-	"format": 1,
+	"format": 2,
 	"zones": [
 		{"name": "they3", "file": "base.glb", "root": "they3", "offset": [0, 0, 0]},
 		{"name": "they5", "file": "base.glb", "root": "they5", "offset": [1884, 7896, -64]}
 	],
 	"ways": [],
-	"patches": []
+	"patches": [],
+	"props": [
+		{"asset": "lamps/sconce_red", "zone": "they3", "at": [120, -40, 72], "turn": 90, "keys": "lamp=1.5;"}
+	]
 }
 ```
 
@@ -106,18 +137,39 @@ with the new version. The last version is kept as `base.bak.glb`.
   the points between them, water and its height.
 - **patches**: closed holes, with outline and textures.
 
-Outlines are saved from the zone's own origin, so they move with it. Zones are kept apart so that they can be loaded one
+- **props**: things of the library. Only the name is saved: a change of the thing in the library is seen in every map. `slot`
+  is for those that are entities, so that a saved game finds them again. A map without things is still written as format 1.
+
+Outlines and things are saved from the zone's own origin, so they move with it. Zones are kept apart so that they can be loaded one
 by one later. That is not done yet.
 
 These are assets like the maps: they belong in the content repository, not in this one.
 
-`map_edit export` writes everything as one `maps/<name>/world.glb`, which plays without the folder `source`.
+`map_edit export` writes everything as one `maps/<name>/world.glb`, which plays without the folder `source`. Things are in it as normal
+objects and lamps; it does not need the library.
+
+### The library
+
+`HungerRedux/assets/<category>/<name>` with three files. The categories are the folders.
+
+| File | |
+| --- | --- |
+| `.glb` | the shape. Its origin is in the middle at the bottom, its front is +X in the game (-Y in Blender) |
+| `.json` | `class` (`world`, or an entity such as `func_breakable`), `on` (`floor`, `wall`, `ceiling`), `keys`, `lights`, size |
+| `.png` | the picture. Without one the game draws it |
+
+A `.glb` alone in one of the folders is enough: the game writes the rest.
+
+`python tools/assets.py make` makes the library out of the original maps, by the list `tools/assets.txt`, in
+`work/assets-library`. Copy it to `HungerRedux/assets`. `find` makes pictures of everything small in the maps, to look for more,
+and `sheet` of the finished library. These files are parts of the mod: content repository, never this one.
 
 ## How it works
 
 | | |
 | --- | --- |
 | `engine/engine/common/mesh_edit.c` | the document, undo, saving, the tools, the console command `map_edit` |
+| `engine/engine/common/mesh_asset.c` | the library: reading, pictures, adding files |
 | `engine/engine/common/mesh_shape.c` | outlines, tunnels, patches: only geometry |
 | `engine/engine/common/mesh_export.c` | `world.glb` |
 | `engine/engine/server/sv_edit.c` | entities that move with their area, water |
@@ -127,5 +179,21 @@ These are assets like the maps: they belong in the content repository, not in th
 A map that can be edited has some empty faces and models in reserve. A change writes into them, builds the collision of
 the changed part again, moves entities, and hands the changed zones to the renderer, which gets them in every frame until
 the light is made. A step takes about one millisecond in a map of 44,000 triangles. The first change of an area is slower, up to half a second: the picture is split for it.
+
+Commands for things. `<ray>` is six numbers, a point and a direction; `last` works as a number, too:
+
+| `map_edit ...` | |
+| --- | --- |
+| `assets [search]` | list the library |
+| `place <name>`, `at <ray> [grid]`, `turn <degrees>`, `put`, `cancel` | what the mouse does |
+| `prop add <name> <x> <y> <z> [degrees]` | place it at once |
+| `prop <n> turn <degrees>`, `copy`, `carry`, `delete`, `key <name> <value>` | change the thing with this number |
+| `prop <n> move <x> <y> <z>`, then `done` | move it there |
+| `import <file> <category/name> [floor, wall or ceiling]` | add a `.glb` |
+| `take <ray> [more]`, `save <category/name> [floor, wall or ceiling]` | save something of the map |
+| `status` | what is placed, with numbers |
+
+Placing takes 1 millisecond in a small map, 9 in one of 43,000 triangles that has 300 things already. The library is read when the tool is
+used for the first time, which takes 2 seconds.
 
 `map_edit` alone in the console lists what there is. `python tools/regress.py edit` tests all of it.

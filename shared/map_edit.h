@@ -45,6 +45,32 @@ typedef struct
 	int		faces;
 } map_edit_way_t;
 
+// one of the library: assets/<name>.glb
+typedef struct
+{
+	const char	*name;		// category/name
+	const char	*classname;	// "world": a part of the walls
+	int		cell;		// its picture, in rows
+	int		lights;
+	int		on;		// 0: stands on the floor, 1: hangs on a wall, 2: on the ceiling
+	map_point_t	size;
+} map_edit_asset_t;
+
+// one that was placed
+typedef struct
+{
+	const char	*asset;
+	const char	*classname;
+	int		missing;		// it is not in the library
+	int		zone;		// or -1
+	map_point_t	origin;
+	float		turn;
+	map_point_t	corners[8];
+	const char	*keys;		// key=value;key=value: its own
+	const char	*assetkeys;
+	int		lights;
+} map_edit_prop_t;
+
 typedef struct map_edit_state_s
 {
 	int		serial;		// changes with everything below
@@ -70,6 +96,24 @@ typedef struct map_edit_state_s
 	int			aimzone;		// what map_edit aim or hover hit, or -1
 	map_point_t		aim;
 	const char		*aimtexture;
+
+	const map_edit_prop_t	*props;		// what was placed
+	int			numprops;
+	int			aimprop;		// what map_edit at hit, or -1
+	int			lastprop;		// the newest one, or -1
+	const char		*ghost;		// the asset that follows the mouse, or NULL
+	int			ghostshown;	// there is a place for it
+	int			taken;		// triangles that were clicked for a new asset
+	map_point_t		takenmins, takenmaxs;
+
+	int			scanned;		// the library was read: map_edit assets
+	const map_edit_asset_t	*assets;
+	int			numassets;
+	const char *const		*imports;		// files in assets/import
+	int			numimports;
+	const unsigned char		*pictures;		// RGBA, all in one
+	int			pictureswidth, picturesheight, picturesserial;
+	int			columns, picture;	// pictures in a row, and pixels of one
 } map_edit_state_t;
 
 #ifdef __cplusplus

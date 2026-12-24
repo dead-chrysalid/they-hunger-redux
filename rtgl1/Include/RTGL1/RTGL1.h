@@ -540,6 +540,9 @@ typedef struct RgLightExtraInfo
     // highlights and no volumetric scattering. 1: fill, -1: never, 0: scene lights decide by
     // distance (one floating in the air, away from any geometry, is a fill light).
     int                 ambient;
+    // Placed by the map editor: shown together with the lights of the scene file, and not in the
+    // list of the light editor.
+    RgBool32            placed;
 } RgLightExtraInfo;
 
 typedef struct RgDirectionalLightUploadInfo
