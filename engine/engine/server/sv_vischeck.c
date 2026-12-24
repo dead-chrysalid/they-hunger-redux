@@ -261,7 +261,7 @@ static void SV_VisWhy_f( void )
 	for( k = 0; k < 5; k++ ) Con_Printf( "vis_why: %i objects, %i of them monsters: %s\n", counts[k], monsters[k], reasons[k] );
 }
 
-static char	check_wait[4][MAX_SYSPATH];
+static char	check_wait[16][MAX_SYSPATH];
 static int	check_waiting;
 
 // runs commands as soon as it is known what can be seen, and the objects of the map have come to rest
