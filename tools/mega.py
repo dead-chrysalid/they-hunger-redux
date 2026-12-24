@@ -180,6 +180,11 @@ def run(m, box, lines, size=(960, 540), timeout=110, original=None, enemies=Fals
             (folder / f).write_bytes(data)
     zones = [{'name': n, 'file': 'base.glb', 'root': n, 'offset': [0, 0, 0]} for n in m.layout['areas']]
     (folder / 'source/map.json').write_text(json.dumps({'format': 1, 'zones': zones, 'ways': [], 'patches': []}))
+    vis = m.out / 'baked/world.vis'
+    if box != 'bake' and vis.exists() and vis.stat().st_mtime > (m.out / 'world.glb').stat().st_mtime:      # the light is done already
+        shutil.copy2(vis, folder / 'world.vis')
+        trees.parent.mkdir(exist_ok=True)
+        shutil.copy2(m.out / f'baked/{m.name}.lightmap', trees.parent)
     if original:
         f = b / f'HungerRedux/maps/{original}.bsp'
         f.write_bytes((RUNTIME / f'HungerRedux/maps/{original}.bsp').read_bytes().replace(b'trigger_camera', b'info_nothing_x'))

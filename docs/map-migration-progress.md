@@ -74,6 +74,11 @@ For whoever goes on: read [the plan](map-migration-plan.md), then this. Newest s
   what is near the camera is shown (`ASManager::StreamGrass`). Moving doors ask first who is near (`sv_phys.c`). Pictures of they33 equal the original.
   Its regression checks run (`work/rm1.log` to `rm3.log`). Then: merge into `ride`, build here when no agent tests.
 
+- 12:25 All seven checks of the grass version clean, merged into `ride`, built here. Agent D (`episode3b`) started. New: `mega.py bake NAME` (light and visibility before
+  `play`, tests use it too), `worlds.py --play` (`work/whole-try`: all big maps, a new game goes through them). T inside F10 and `bug_goto` tested. Scenes of the six
+  single maps: all as in the originals. Finale: playable copy renewed.
+- they14, 15, 17, 19, 20, 34, 36, 41, 42 and 44 to 56 have no baked light in the original: rooms without lamps are brighter there than in the big maps.
+
 ## Questions for Neon
 
 - May the asset browser and tonight's repairs go into the live game?
