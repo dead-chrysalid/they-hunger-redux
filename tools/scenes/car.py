@@ -270,6 +270,8 @@ def shell(m):
             m.add(turned([(5.0, 5.2), (5.9, 3.4), (6.0, 0)], o, (1, 0, 0), 8, first=first), 'lamp' if on else 'lampoff', away=o, group=('lamps', on))
             m.block((-97.6, s * 33 - 2, 24), (-95.4, s * 33 + 2, 29), 'tail' if on else 'trim', group=('lamps', on))
         m.block((-96, s * 33 - 2.6, 23.2), (-92, s * 33 + 2.6, 29.8), 'trim')
+        if s == 1:                              # what still burns under water, at the end of the ride
+            m.add(turned([(5.1, 5.1), (6.0, 3.3), (6.1, 0)], o, (1, 0, 0), 8, first=first), 'lamp', away=o, group=('drowned', 1))
     m.group = 'body'
     # doors: painted joints would be too fine for this, two dark lines and two handles
     for s in (1, -1):
@@ -819,6 +821,7 @@ def build(scene):
         'lights': [
             *({'joint': 'root', 'position': [80, s * 23.6, 46], 'direction': [1, s * .03, -.026], 'color': [255, 206, 138], 'intensity': 1250, 'inner': 5, 'outer': 27,
                'radius': 2.2, 'bodygroup': 'lamps', 'scatters': 1} for s in (1, -1)),
+            {'joint': 'root', 'position': [80, 23.6, 46], 'direction': [1, -.05, -.1], 'color': [255, 206, 138], 'intensity': 60, 'inner': 8, 'outer': 40, 'radius': 2.2, 'bodygroup': 'drowned', 'scatters': 1},
             {'joint': 'root', 'position': [-100, 0, 30], 'color': [255, 24, 10], 'intensity': 2.5, 'bodygroup': 'lamps', 'radius': 2},
             {'joint': 'root', 'position': [17.5, 17.5, 46.6], 'color': amber, 'intensity': .045, 'bodygroup': 'gauges', 'radius': 1.6},
             {'joint': 'root', 'position': [18.5, 0, 43], 'color': [255, 160, 60], 'intensity': .016, 'bodygroup': 'radio', 'radius': 1.6}],
