@@ -57,7 +57,7 @@ def play(m, lines, label, size=(3440, 1440), timeout=400, settings=(), saved=Non
     R.launch = started
     R.SILENCE = 150
     try:
-        with R.window(), R.window(), R.window():
+        with R.window(1, 'measure'), R.window(), R.window(), R.window():      # one after another, or two of them hold some places each and wait forever
             return M.run(m, f'speed-{label}', ['rt_lightmap_samples 512', 'hud_draw 1', *lines], size, timeout)
     finally:
         R.SETUP, R.launch = setup, launch

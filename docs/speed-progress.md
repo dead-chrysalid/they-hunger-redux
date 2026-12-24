@@ -6,13 +6,18 @@ Branch `speed`, worktree `work/speed-src`. For whoever goes on: the task is in [
 
 | Place | Neon | before, fresh map | now | processor now |
 | --- | --- | --- | --- | --- |
-| episode1 -11300 -9976 -800 | | 107 | 179 | 5.4 ms |
-| episode1_170704, under water | 131 | 126 | 188 | 3.9 ms |
-| episode1_171122 | 96 | 73 | not measured again | |
-| episode1_172517, rain | 53 | 89 | 127 (graphics card is the limit) | 5.5 ms |
-| the same with the 64 corpses of the saved game | 53 | | 72, while other programs were running | 13.3 ms, 8.7 of it drawing models |
+| episode1 -11300 -9976 -800 | | 107 | 191 | 4.8 ms |
+| episode1 -1302 6200 -40 | | 115 | 190 | |
+| episode1_170704, under water | 131 | 126 | 180 to 188 | 3.1 to 3.9 ms |
+| episode1_171122, 250 animated models in range | 96 | 73 | 74 to 76 | 12.7 ms, 3.3 of them only in the test (the player stands in something) |
+| episode1_172517, rain | 53 | 89 | 121 to 127 (graphics card is the limit) | 4.5 to 5.5 ms |
+| the same with the 64 corpses of the saved game | 53 | | 101 to 109 | 8.8 to 9.6 ms |
 | episode3a, five reports | 111 to 144 | | 175 to 199 | 4.6 to 5.6 ms |
 | episode3b, two reports | 88, 144 | | 174, 194 | 3.7 to 4.9 ms |
+
+Walk through episode1, 60 seconds at 400 units a second: 162 frames per second, processor over 7 ms in 1 % of the frames, 12 frames over 14 ms,
+one over 30 ms (an automatic save that waited for the disk; saved games are written by a thread since then).
+A place before and after the walk: the same speed. Time alone makes nothing slower, corpses do.
 
 Visibility, 300 places in each map with other random numbers than those it learned from: 0 missing in all five
 (before: episode1 2, episode3a 20, finale 37 at only 60 places).
@@ -26,9 +31,11 @@ Visibility, 300 places in each map with other random numbers than those it learn
   only one side was drawn. Now one piece for each texture, turned to the viewer.
 - Visibility: finer borders, learns from 40,000 places of the player, hidden objects are looked for again in the game.
   `tools/vis_check.py` tests it and makes it (`--bake`).
-- Saving: no more clearing of 64 MB twice, no empty screenshot of the whole screen. Not measured yet.
 - Models at rest keep their finished vertices (`gl_still.c`), every corner of a mesh is sent once instead of once for each triangle strip.
-- Saved games: objects and functions were found by going through whole lists, for each object. Tables now.
+- Saved games: 26 ms, sometimes 150 because of the disk. Now 7 to 9 ms and the disk does not matter: no clearing of 64 MB twice, tables instead
+  of searches for objects and functions, no empty screenshot of the whole screen, and a thread writes the files (`sv_savewrite.c`).
+  Everything that reads, lists or deletes saved games calls `SaveFile_Finish` first.
+- Path search: `FindNearestNode` looks no further than 2048 units, `BuildNearestRoute` asks for the distance before the way.
 - Sounds of thunder are loaded with the map.
 
 ## To merge
@@ -44,7 +51,7 @@ Visibility, 300 places in each map with other random numbers than those it learn
 | `engine/common/host.c` | no sleep before a late frame; hooks of the frame log |
 | `engine/server/sv_main.c`, `sv_phys.c`, `client/cl_main.c`, `cl_view.c`, `s_load.c`, `common/model.c`, `cmd.c` | hooks of the frame log, one or two lines each |
 | `engine/server/sv_world.c`, `common/world.h` | list of water objects, finer tree of areas for `.glb` maps |
-| `engine/server/sv_save.c`, `platform/win32/lib_win.c`, `sdk/dlls/util.cpp` | saving |
+| `engine/server/sv_save.c`, `sv_cmds.c`, `client/cl_report.c`, `client/ref_common.[ch]`, `common/ragdoll_bridge.h`, `ref/gl/gl_ragdoll.c` (only `Ragdoll_Save`, now `Ragdoll_SaveTo`), `platform/win32/lib_win.c`, `sdk/dlls/util.cpp` | saving |
 | `engine/common/mesh_trace.c` | larger cache, faster box test |
 | `engine/common/mesh_vis.[ch]` | visibility |
 | `engine/common/mod_skel.c` | looks for changed models less often while the game has been in front for 20 seconds |
@@ -54,5 +61,5 @@ Visibility, 300 places in each map with other random numbers than those it learn
 | `ref/gl/ragdoll_physics.cpp` | brushes in a table instead of a search |
 | `ref/gl/gl_rmain.c`, `gl_rmisc.c` | `@seconds` in test scripts; forgets kept models with the map |
 | `rtgl1` `EfRain.comp`, `ASManager.cpp`, `FolderObserver` | rain leaves early, grass around the player and changed files without hitches |
-| `sdk/dlls/world.cpp`, `regress.cpp` | thunder; `test_route` |
+| `sdk/dlls/world.cpp`, `regress.cpp`, `nodes.cpp`, `monsters.cpp` | thunder; `test_route`; path search |
 | `tools/mega.py`, `worlds.py` | `MEGA_VIS`; `--play NAME` |
