@@ -11,7 +11,7 @@ For whoever goes on: read [the plan](map-migration-plan.md), then this. Newest s
 | 5 A, B, C, D | open: start the agents (at most three, with `docs/mega-maps.md`) when the finale is committed and the 5-hour limit has room; it resets at 06:00 on 12-24 |
 | 6 Single maps | converted as `they15x`, `they30x`, `they42x`, `they54x`, `they55x`, `they56x` in `work/maps`, compared by pictures. Scenes not played yet |
 | 7 Speed, loading in parts, whole game tested | open |
-| Asset browser | an agent works on it: branch `assets`, `work/assets-src`, its state in `docs/assets-progress.md` there |
+| Asset browser | finished by an agent, merged into `ride` 03:50. Library in the content repository, `HungerRedux/assets`. Being tested together; not in the live game yet |
 | After the migration, in the order of the plan | open |
 
 ## Where things are
