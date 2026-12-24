@@ -230,9 +230,9 @@ def BIT( i ):
     return "1 << " + str( i )
 
 CONST = {
-    "MAX_STATIC_VERTEX_COUNT"               : 1 << 22,
+    "MAX_STATIC_VERTEX_COUNT"               : 3 << 21,
     "MAX_DYNAMIC_VERTEX_COUNT"              : 1 << 21,
-    "MAX_INDEXED_PRIMITIVE_COUNT"           : 1 << 21,
+    "MAX_INDEXED_PRIMITIVE_COUNT"           : 3 << 20,
    
     "MAX_BOTTOM_LEVEL_GEOMETRIES_COUNT"     : 1 << 13,
     "MAX_BOTTOM_LEVEL_GEOMETRIES_COUNT_POW" : CONST_TO_EVALUATE,

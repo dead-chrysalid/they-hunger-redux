@@ -1729,7 +1729,7 @@ void GenerateForest( const RTGL1::VegetationConfig&             config,
         }
     }
     out.mover = -1;
-    outTrees = trees;
+    outTrees += trees;
 }
 }
 
@@ -1900,6 +1900,32 @@ RTGL1::VegetationResult RTGL1::GenerateVegetation( const VegetationConfig&      
                      treeStats.shrunk,
                      treeStats.budget,
                      forestStats.budget );
+    }
+
+    // what takes the most room, for maps that are close to the limit
+    {
+        std::vector< std::pair< size_t, std::string > > sizes;
+        size_t                                          all = 0;
+        for( const auto& [ key, list ] : out.byKey )
+        {
+            size_t n = 0;
+            for( const auto& p : list )
+            {
+                n += p.vertices.size();
+            }
+            sizes.emplace_back( n, key );
+            all += n;
+        }
+        if( all > MAX_STATIC_VERTEX_COUNT / 2 )
+        {
+            std::ranges::sort( sizes, std::greater{} );
+            std::string text;
+            for( size_t i = 0; i < std::min< size_t >( sizes.size(), 12 ); i++ )
+            {
+                text += std::format( " {} {},", sizes[ i ].second, sizes[ i ].first );
+            }
+            debug::Info( "{}: many plants:{} {} kinds", mapName, text, sizes.size() );
+        }
     }
 
     VegetationResult result;
