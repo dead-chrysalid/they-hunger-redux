@@ -7,11 +7,11 @@ For whoever goes on: read [the plan](map-migration-plan.md), then this. Newest s
 | 1 Valley (`they2` to `they5`) into the live game | done 02:27, previous files in `work/editor/before-deploy-2026-12-24` |
 | 2 General joining tools, object limit | done: `tools/mega.py`, [guide](mega-maps.md); 8192 objects |
 | 3 Bug reports with `T` | done, `tools/reports.py` reads them |
-| 4 Trial: E (`they48` to `they53`) | joined, `check` ALL GOOD without workarounds. Pictures of all areas compared, level changes to and from it tested. Open: playable copy is `work/finale-try` (not started yet), a walk with enemies, the scenes |
+| 4 Trial: E (`they48` to `they53`) | joined, `check` ALL GOOD without workarounds. Pictures of all areas compared, level changes to and from it tested. Playable copy `work/finale-try` starts, enemies attack. Open: the long scenes (train to its end, helicopter, lift), and Neon plays it |
 | 5 A, B, C, D | open: start the agents (at most three, with `docs/mega-maps.md`) when the finale is committed and the 5-hour limit has room; it resets at 06:00 on 12-24 |
 | 6 Single maps | converted as `they15x`, `they30x`, `they42x`, `they54x`, `they55x`, `they56x` in `work/maps`, compared by pictures. Scenes not played yet |
 | 7 Speed, loading in parts, whole game tested | open |
-| Asset browser | finished by an agent, merged into `ride` 03:50. Library in the content repository, `HungerRedux/assets`. Being tested together; not in the live game yet |
+| Asset browser | finished by an agent, merged into `ride` 03:50. Library in the content repository, `HungerRedux/assets`. All seven checks without differences on the merged build (03:54). Ready for the live game, waits for Neon's yes: engine, `ref_gl`, `RayTracedGL1`, server DLL together, and `HungerRedux/assets` |
 | After the migration, in the order of the plan | open |
 
 ## Where things are
@@ -41,7 +41,12 @@ For whoever goes on: read [the plan](map-migration-plan.md), then this. Newest s
 - 03:40 `tools/worlds.py`: 17 level changes between original maps and valley, finale, `they30x`, `they42x`, `they54x` arrive in the right place, saves load.
   Three never worked in the original (`they1` onroad and onrail, `they55` back to `they54`): nobody gets there.
 
+- 04:00 Next: after 06:00 start three agents (A `episode1`, B `episode2`, C `episode3a`), then D `episode3b`. Brief: read `docs/mega-maps.md`, the plan and
+  the finale's `notes.md`; `MEGA_CODE` = this worktree; own scratch folder; commit nothing, change no shared file, report faults of the tools.
+
 ## Questions for Neon
+
+- May the asset browser and tonight's repairs go into the live game?
 
 - Finale: the brick tunnel between `they48` and `they49` is 1024 units longer (4 s of walking), because the two yards were in one place.
 - Finale: shooting the lamp `outbulb7` in `they48` also switches the lamps of that tunnel, as in the original. Left as it is.
