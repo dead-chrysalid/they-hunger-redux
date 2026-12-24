@@ -11,8 +11,23 @@ from pathlib import Path
 
 import numpy as np
 
-from kit import (Image, ImageDraw, ImageFilter, Model, V, box, disc, draw, font, grid, mirror, mo, noise, pixels, rg, ring, rng, tint, tube,
-                 turned, unit)
+import kit
+from kit import (Image, ImageDraw, ImageFilter, Model, V, box, disc, draw, font, grid, mirror, mo, noise, pixels, rg, rng, tint, unit)
+
+
+# Everything in this car has few corners, like on the first PlayStation: bars are square, knobs have six sides, wheels twelve
+def tube(path, radius, sides=4, turn=math.pi / 4, flat=1.0, up=None):
+    return kit.tube(path, np.asarray(radius, float) * 1.12, 4, math.pi / 4, flat, up)
+
+
+def turned(profile, origin, axis, sides=6, first=None):
+    big = max(r for _, r in profile)
+    return kit.turned(profile, origin, axis, 12 if big > 6 else 8 if big > 2.6 else 6, first)
+
+
+def ring(centre, axis, radius, thick, around=12, sides=4, first=None):
+    return kit.ring(centre, axis, radius, thick, 12 if radius > 6 else 8, 4, math.pi / 8 if radius < 6 else 0, 2 * math.pi + (math.pi / 8 if radius < 6 else 0), first)
+
 
 EYE = V(-7, 17.5, 60.5)
 WHEEL, WHEEL_R = V(12.5, 17.5, 45.2), 8.7                   # the steering wheel
@@ -36,9 +51,9 @@ def rim(angle, r=WHEEL_R):
 
 def materials(m):
     n = noise(128, 4, 1)
-    m.material('paint', pixels(tint(n, (9, 10, 13), (17, 19, 24))), roughnessDefault=.16, metallicDefault=.25)
+    m.material('paint', pixels(tint(n, (8, 8, 10), (15, 16, 19))), roughnessDefault=.38, metallicDefault=0.0)
     s = noise(64, 3, 2, .6)
-    m.material('chrome', pixels(tint(s, (150, 152, 156), (205, 208, 212)), 40), roughnessDefault=.13, metallicDefault=1.0)
+    m.material('chrome', pixels(tint(s, (92, 92, 92), (140, 140, 138)), 40), roughnessDefault=.34, metallicDefault=.9)
     r = np.zeros((64, 64, 3)) + 20 + noise(64, 8, 3)[..., None] * 14
     r[::8] *= .5
     m.material('rubber', pixels(r), roughnessDefault=.75, metallicDefault=0.0)
@@ -47,29 +62,29 @@ def materials(m):
     x, y = np.meshgrid(np.arange(128), np.arange(128))
     pleat = np.abs(((x / 128 * 4) % 1) - .5) * 2
     shade = .55 + .45 * np.sqrt(np.clip(1 - pleat ** 4, 0, 1))
-    leather = tint(noise(128, 6, 4), (74, 26, 20), (104, 41, 30)) * shade[..., None]
+    leather = tint(noise(128, 6, 4), (46, 23, 17), (68, 36, 25)) * shade[..., None]
     crack = noise(128, 16, 5, .7)
     leather[crack > .72] *= .72
     leather[(pleat > .95)] = leather[(pleat > .95)] * .4
-    m.material('leather', pixels(leather), roughnessDefault=.42, metallicDefault=0.0)
-    plain = tint(noise(128, 6, 14), (70, 25, 19), (98, 39, 28))
+    m.material('leather', pixels(leather), roughnessDefault=.62, metallicDefault=0.0)
+    plain = tint(noise(128, 6, 14), (42, 21, 15), (62, 33, 23))
     plain[crack > .74] *= .75
-    m.material('hide', pixels(plain), roughnessDefault=.45, metallicDefault=0.0)
+    m.material('hide', pixels(plain), roughnessDefault=.65, metallicDefault=0.0)
 
     # walnut, painted on metal
     g = np.sin((x * .02 + noise(128, 3, 6) * 5 + noise(128, 24, 7) * .8) * 6.28) * .5 + .5
-    wood = tint(g * .7 + noise(128, 30, 8) * .3, (44, 22, 11), (92, 50, 24), (120, 70, 36))
-    m.material('walnut', pixels(wood), roughnessDefault=.24, metallicDefault=0.0)
-    m.material('trim', pixels(tint(noise(64, 5, 9), (30, 27, 25), (46, 42, 38))), roughnessDefault=.5, metallicDefault=0.0)
-    cloth = tint(noise(128, 40, 10, .8), (112, 100, 80), (146, 132, 106))
+    wood = tint(g * .7 + noise(128, 30, 8) * .3, (26, 15, 9), (52, 31, 18), (70, 44, 26))
+    m.material('walnut', pixels(wood), roughnessDefault=.5, metallicDefault=0.0)
+    m.material('trim', pixels(tint(noise(64, 5, 9), (20, 19, 18), (31, 29, 27))), roughnessDefault=.75, metallicDefault=0.0)
+    cloth = tint(noise(128, 40, 10, .8), (58, 54, 47), (80, 75, 65))
     cloth[(x + y) % 4 == 0] *= .88
     stain = noise(128, 3, 11)
     cloth *= (1 - .3 * np.clip(stain - .55, 0, 1) * 3)[..., None]
     m.material('headliner', pixels(cloth), roughnessDefault=.95, metallicDefault=0.0)
     carpet = tint(noise(64, 30, 12, .9), (24, 22, 21), (48, 43, 39))
     m.material('carpet', pixels(carpet), roughnessDefault=1.0, metallicDefault=0.0)
-    ivory = tint(noise(64, 4, 13), (178, 164, 128), (206, 194, 160))
-    m.material('ivory', pixels(ivory, 32), roughnessDefault=.28, metallicDefault=0.0)
+    ivory = tint(noise(64, 4, 13), (112, 104, 82), (142, 132, 106))
+    m.material('ivory', pixels(ivory, 32), roughnessDefault=.5, metallicDefault=0.0)
 
     tweed = tint(noise(128, 50, 15, .9), (66, 54, 40), (104, 86, 62))
     tweed[((x + y) % 8 < 2)] *= .7
@@ -98,10 +113,18 @@ def materials(m):
     m.material('gazette', np.asarray(paper), roughnessDefault=.9, metallicDefault=0.0)
 
     dials(m)
+    im, pen = draw((64, 96), (14, 14, 15))
+    for x in range(2, 64, 6):
+        pen.line((x, 0, x, 96), fill=(118, 118, 116)); pen.line((x + 1, 0, x + 1, 96), fill=(66, 66, 66))
+    m.material('grille', np.asarray(im), roughnessDefault=.4, metallicDefault=.5)
+    im, pen = draw((32, 32), (12, 12, 15))
+    for x in range(4, 32, 10):
+        pen.rectangle((x, 2, x + 3, 29), fill=(3, 3, 4)); pen.line((x + 4, 2, x + 4, 29), fill=(38, 39, 43))
+    m.material('louvre', np.asarray(im), roughnessDefault=.4, metallicDefault=0.0)
     m.material('lamp', np.full((8, 8, 3), (255, 226, 170), np.uint8), emissiveMult=1.0, roughnessDefault=.3)
     m.material('lampoff', pixels(tint(noise(32, 4, 20), (120, 122, 120), (168, 170, 166))), roughnessDefault=.12, metallicDefault=.6)
     m.material('tail', np.full((8, 8, 3), (170, 12, 8), np.uint8), emissiveMult=.6, roughnessDefault=.3)
-    m.material('needle', np.full((8, 8, 3), (222, 74, 34), np.uint8), emissiveMult=.04, roughnessDefault=.4)
+    m.material('needle', np.full((8, 8, 3), (222, 74, 34), np.uint8), emissiveMult=.02, roughnessDefault=.4)
     m.material('drop', np.full((8, 8, 3), 255, np.uint8), isGlass=True)
     # the world in the mirror
     m.material('mirror', np.full((8, 8, 3), 235, np.uint8), roughnessDefault=0.0, metallicDefault=1.0, isMirror=True)
@@ -153,140 +176,162 @@ def dials(m):
     for name, picture in faces.items():
         m.material(name, picture, roughnessDefault=.4, metallicDefault=0.0)
         m.material(name + '_on', (picture * np.array([1, .72, .4])).astype(np.uint8) if 'clock' in name else picture, roughnessDefault=.4, metallicDefault=0.0,
-                   emissiveMult=.05 if 'clock' in name else .2 if 'radio' not in name else .34)
+                   emissiveMult=.008 if 'clock' in name else .045 if 'radio' not in name else .07)
 
 
 # --- the body ----------------------------------------------------------------------------------------
 
-def arc(half, top, drop, n=9, sharp=2.6):
-    """across the car: a flat curve that falls off to the sides"""
-    y = np.linspace(-1, 1, n)
-    return [(half * v, top - drop * abs(v) ** sharp) for v in y]
+# one ring around the car at each place: (x, half width and height of: sill, side, belt, edge of the lid, middle of the lid)
+RINGS = [(91.0, (8.0, 17), (10.5, 30), (9.5, 41), (5.5, 45.0), 45.8),
+         (76.0, (14.0, 16), (17.0, 32), (15.5, 43.5), (8.5, 47.6), 48.6),
+         (54.0, (19.0, 15), (23.0, 33), (21.0, 45.5), (11.5, 49.0), 50.0),
+         (42.0, (26.0, 14), (28.0, 34), (26.5, 47.0), (13.5, 50.0), 50.7),
+         (33.5, (35.5, 14), (37.4, 35), (35.2, 50.0), (15.0, 50.6), 51.0),
+         (-46.0, (35.5, 14), (37.4, 35), (35.2, 50.0), (15.0, 50.6), 51.0),
+         (-71.0, (29.5, 14), (31.0, 34), (28.0, 51.0), (15.0, 52.0), 52.4),
+         (-87.0, (25.5, 15), (27.0, 31), (24.0, 44.0), (13.0, 46.6), 47.4),
+         (-99.0, (19.5, 16), (21.0, 26), (17.5, 33.0), (9.0, 35.6), 36.2)]
 
 
 def shell(m):
-    both = lambda points, *a, **k: [m.add(p, *a, **k) for p in (points, mirror(points))]     # noqa: E731
+    """The body: angular, closed, every piece shares its edges with the next. The world must not be seen through it"""
     m.group = 'body'
-    # hood: from the windshield to the grille
-    rows = []
-    for x, half, top, drop in ((33.5, 27, 50.6, 5.0), (45, 24.5, 50.4, 5.6), (60, 21, 49.6, 6.0), (76, 16.5, 48.0, 6.0), (86, 13.0, 46.3, 5.6), (90, 11.0, 44.6, 5.0)):
-        a = arc(half, top, drop, 11)
-        rows.append([(x, -half - 1.0, 30)] + [(x, y, z) for y, z in a] + [(x, half + 1.0, 30)])
-    m.add(grid(rows), 'paint', scale=48, toward=(0, 0, 1))
-    m.add(tube([(33.6, 0, 50.9), (45, 0, 50.75), (60, 0, 49.95), (76, 0, 48.35), (88, 0, 46.3)], .42, 6), 'chrome')
+    both = lambda points, *a, toward=(0, 0, 1), **k: [m.add(np.asarray(p, float), *a, toward=q, **k)     # noqa: E731
+                                                      for p, q in ((points, V(*toward)), (mirror(points), V(*toward) * V(1, -1, 1)))]
+    side = [[(x, y, z) for y, z in (sill, wide, belt)] for x, sill, wide, belt, lid, top in RINGS]
+    for i in range(len(RINGS) - 1):
+        both(grid(side[i:i + 2]), 'paint', scale=48, toward=(0, 1, 0))
+        m.add(grid([[(r[0], -r[1][0], r[1][1]), (r[0], r[1][0], r[1][1])] for r in RINGS[i:i + 2]]), 'trim', toward=(0, 0, -1))
+        if i in (4, 5):
+            continue                    # the cabin is open to the top
+        lid = [[(r[0], -r[3][0], r[3][1]), (r[0], -r[4][0], r[4][1]), (r[0], 0, r[5]), (r[0], r[4][0], r[4][1]), (r[0], r[3][0], r[3][1])] for r in RINGS[i:i + 2]]
+        m.add(grid(lid), 'paint', scale=48, toward=(0, 0, 1))
+    for r, front in ((RINGS[0], 1), (RINGS[-1], -1)):
+        x = r[0]
+        half = [r[1], r[2], r[3], r[4]]
+        m.add(grid([[(x, -y, z), (x, 0, z), (x, y, z)] for y, z in half] + [[(x, 0, r[5])] * 3]), 'trim' if front > 0 else 'paint', scale=48, toward=(front, 0, 0))
+    # grille: one plate, its bars are painted
+    g = [[(92.6, -y, z), (93.4, 0, z), (92.6, y, z)] for y, z in ((5.2, 44.6), (9.2, 40.5), (10.2, 30), (7.8, 18))]
+    for a, b in zip(g[:-1], g[1:]):         # the bars stand upright, whatever the outline does
+        for i in (0, 1):
+            q = np.array([a[i], b[i], b[i + 1], a[i + 1]], float)
+            u = np.stack([.5 + q[:, 1] / 20.4, (45 - q[:, 2]) / 27], 1)
+            for k in ((0, 1, 2), (0, 2, 3)):
+                m.tris(q[list(k)], u[list(k)], 'grille')
+    edge = [p[0] for p in g] + [p[2] for p in g[::-1]]
+    for a, b in zip(edge, edge[1:] + edge[:1]):
+        m.add(tube([V(*a) + (.2, 0, 0), V(*b) + (.2, 0, 0)], .75, 4, turn=math.pi / 4), 'chrome')
+    m.add(grid([[V(*p) * (0, 1, 1) + (91, 0, 0) for p in edge + edge[:1]], [V(*p) for p in edge + edge[:1]]]), 'chrome', away=(92, 0, 32))
+    m.add(tube([(34, 0, 51.4), (54, 0, 50.4), (76, 0, 49.0), (91, 0, 46.2)], .5, 4, turn=math.pi / 4), 'chrome')
     # ornament: a bird of a kind
-    m.add(tube([(83, 0, 47.6), (86, 0, 48.6), (89, 0, 49.6), (92, 0, 50.4)], [.35, .75, .6, .12], 6), 'chrome')
+    m.add(tube([(82, 0, 48.4), (87, 0, 50.0), (92, 0, 51.4)], [.3, .8, .1], 4), 'chrome')
     for s in (1, -1):
-        wing = grid([[(86.2, 0, 49.0), (88.6, 0, 49.6)], [(83.0, s * 1.7, 50.0), (85.2, s * 1.9, 50.4)], [(78.5, s * 3.0, 50.9), (79.6, s * 3.2, 51.0)]])
-        m.add(wing, 'chrome', both=True, toward=(0, 0, 1))
+        m.add(grid([[(88.4, 0, 50.4), (86.0, 0, 49.8)], [(80.0, s * 3.4, 52.0), (79.0, s * 3.2, 51.9)]]), 'chrome', both=True, toward=(0, 0, 1))
     # louvres in the hood's sides
-    for s in (1, -1):
-        for x in np.arange(44, 72, 3.2):
-            half = np.interp(x, (33.5, 60, 90), (28, 22, 12))
-            m.add(tube([(x, s * (half + .1), 34), (x + 1, s * (half - .1), 41)], .32, 4), 'chrome')
-    # grille
-    g = []
-    for z, half in ((44.8, 8.5), (40, 11), (32, 11), (24, 9.5), (19, 7)):
-        g.append([(90.2 + 1.6 * (1 - (y / half) ** 2), y, z) for y in np.linspace(-half, half, 7)])
-    m.add(grid(g), 'trim', toward=(1, 0, 0))
-    for y in np.linspace(-9, 9, 13):
-        zs = [z for z in np.linspace(44.6, 19.4, 7) if abs(y) < np.interp(z, (19, 24, 32, 40, 44.8), (7, 9.5, 11, 11, 8.5))]
-        if len(zs) > 1:
-            m.add(tube([(92.2 - y * y * .014, y, z) for z in zs], .32, 4), 'chrome')
-    m.add(tube([(91.6, 0, 45.4), (91.4, 6, 44.8), (91, 10.4, 41), (91, 11.6, 34), (91, 10, 25), (91.4, 6.5, 19.4), (91.6, 0, 18.4), (91.4, -6.5, 19.4),
-                (91, -10, 25), (91, -11.6, 34), (91, -10.4, 41), (91.4, -6, 44.8), (91.6, 0, 45.4)], .6, 6), 'chrome')
+    for x0, y0, x1, y1 in ((44, 27.7, 54, 23.4), (55.5, 22.9, 70, 19.0)):
+        both(grid([[(x0, y0 + .3, 41.5), (x1, y1 + .3, 41.5)], [(x0, y0 + .5, 34.5), (x1, y1 + .5, 34.5)]]), 'louvre', uv=(0, 0, (x1 - x0) / 11, 1), toward=(0, 1, 0))
 
-    # fenders
-    for front in (True, False):
-        spine = [(20, 21), (30, 30), (42, 37.6), (55, 42.2), (67, 43.0), (79, 40.4), (89, 34), (95, 26), (97, 19)]
-        if not front:
-            spine = [(-34, 22), (-42, 31), (-53, 38), (-65, 41), (-77, 39), (-88, 33), (-95, 25), (-98, 19)]
-        rows = []
-        for x, top in spine:
-            wide = np.interp(top, (18, 43), (7.5, 10.5))
-            a = np.linspace(0, math.pi, 10)
-            low = 34.5 if abs(x) < 40 else 0             # not into the cabin
-            rows.append([(x, max(31.5 - wide * math.cos(t) * (1.02 if math.cos(t) > 0 else 1), low), max(top - 13 * (1 - math.sin(t) ** .8), 14 if abs(x) > 90 else 0)) for t in a])
-        both(grid(rows), 'paint', scale=48, toward=(0, 0, 1))
-        s = 1 if front else -1
-        lid = [[(s * AXLE + 17 * math.cos(t), 24, 13 + 17 * math.sin(t)), (s * AXLE + 17 * math.cos(t), 41.5, 13 + 17 * math.sin(t))] for t in np.linspace(0, math.pi, 9)]
-        both(grid(lid), 'trim', toward=(0, 0, -1))
-    # bumpers
-    for x, s in ((101, 1), (-103, -1)):
-        path = [(x - s * 9 * (abs(y) / 38) ** 3, y, 19) for y in np.linspace(-38, 38, 13)]
-        m.add(tube(path, 2.4, 8, flat=.45, up=(0, 0, 1)), 'chrome', scale=24)
+    # fenders: a plate with an arch cut out, folded over the wheel
+    front = [(30, 14), (36, 27), (46, 36), (57, 41.4), (68, 42.6), (80, 39.4), (90, 32), (96, 23), (97, 13)]
+    rear = [(-34, 14), (-40, 27), (-50, 36), (-60, 40.6), (-71, 40.8), (-82, 36.6), (-91, 29), (-96, 21), (-97, 13)]
+    inner = lambda x: min(np.interp(-x, [-r[0] for r in RINGS], [r[2][0] for r in RINGS]) - 2.5, 35)        # noqa: E731
+    for shape, x0, sgn in ((front, AXLE, -1), (rear, -AXLE, 1)):
+        arch = [(x0 + sgn * 17.5 * math.cos(t), max(13 + 17.5 * math.sin(t), 13)) for t in np.linspace(0, math.pi, 9)]
+        fold = [(x0 + (x - x0) * .94, 13 + (z - 13) * .90) for x, z in shape]
+        both(grid([[(x, 42.5, z) for x, z in arch], [(x, 42.5, z) for x, z in fold]]), 'paint', scale=48, toward=(0, 1, 0))
+        both(grid([[(x, 42.5, z) for x, z in fold], [(x, 38.5, z) for x, z in shape]]), 'paint', scale=48, toward=(0, 1, .6))
+        both(grid([[(x, 38.5, z) for x, z in shape], [(x, inner(x), z) for x, z in shape]]), 'paint', scale=48, toward=(0, 0, 1))
+        both(grid([[(x, 42.5, z) for x, z in arch], [(x, inner(x), z) for x, z in arch]]), 'trim', toward=(0, 0, -1))
+        both(grid([[(x, inner(x), z) for x, z in arch], [(x, inner(x), z) for x, z in shape]]), 'trim', toward=(0, -1, 0))
+        for (x, z), (u, w) in ((shape[0], arch[0]), (shape[-1], arch[-1])):
+            both(grid([[(x, 38.5, z), (x, inner(x), z)], [(u, 42.5, w), (u, inner(x), w)]]), 'trim', toward=(0, 0, -1))
+    # running boards, up to the body
+    for s in (1, -1):
+        m.block((-35, s * 33, 11), (31, s * 42, 14.2), 'rubber')
+    # bumpers: three straight pieces
+    for x, s in ((102, 1), (-104, -1)):
+        path = [(x - s * 9, -40, 19), (x, -24, 19), (x, 24, 19), (x - s * 9, 40, 19)]
+        for a, b in zip(path[:-1], path[1:]):
+            e = unit(V(*b) - V(*a)) * .7
+            m.add(tube([V(*a) - e, V(*b) + e], [2.6, 2.6], flat=.45, up=(0, 0, 1)), 'chrome', scale=24, away=(V(*a) + V(*b)) / 2)
         for y in (-13, 13):
-            m.add(tube([(x + s * .8, y, 14), (x + s * 1.4, y, 19), (x + s * .8, y, 25)], [.8, 1.2, .7], 6), 'chrome')
+            m.block((x - s * 14, y - 1.2, 17.6), (x, y + 1.2, 20.4), 'trim')
+            m.block((x - 1, y - 1.4, 14), (x + 1.8 * s, y + 1.4, 25), 'chrome')
 
     # head lamps on stalks between hood and fender
     for s in (1, -1):
-        o = V(72, s * 23.6, 46.4)
-        m.add(turned([(-8, .4), (-6.5, 2.2), (-3, 4.2), (1.5, 5.2), (5, 5.4)], o, (1, 0, 0), 14), 'paint', away=o)
-        m.add(ring(o + V(5.2, 0, 0), (1, 0, 0), 5.3, .5, 18, 6), 'chrome')
-        m.add(tube([o + V(-2, 0, -4), o + V(-3, -s * 1, -9)], 1.2, 6), 'paint')
+        o = V(72, s * 24.5, 46.6)
+        first = V(0, math.cos(math.pi / 8), math.sin(math.pi / 8))
+        m.add(turned([(-9, 0), (-7, 2.4), (-2, 5.0), (4.4, 5.6)], o, (1, 0, 0), 8, first=first), 'paint', away=o)
+        m.add(turned([(4.4, 5.6), (5.6, 5.9), (5.6, 5.0)], o, (1, 0, 0), 8, first=first), 'chrome', away=o)
+        m.block(o + V(-2, -1.4, -12), o + V(1, 1.4, -4), 'paint')
         for on in (0, 1):
-            m.add(turned([(5.0, 5.1), (6.0, 3.6), (6.4, 0)], o, (1, 0, 0), 14), 'lamp' if on else 'lampoff', away=o, group=('lamps', on))
-            t = V(-94, s * 33, 33)
-            m.add(turned([(0, 2.2), (-1.4, 1.8), (-2, 0)], t, (1, 0, 0), 8), 'tail' if on else 'trim', away=t + V(3, 0, 0), group=('lamps', on))
+            m.add(turned([(5.0, 5.2), (5.9, 3.4), (6.0, 0)], o, (1, 0, 0), 8, first=first), 'lamp' if on else 'lampoff', away=o, group=('lamps', on))
+            m.block((-97.6, s * 33 - 2, 24), (-95.4, s * 33 + 2, 29), 'tail' if on else 'trim', group=('lamps', on))
+        m.block((-96, s * 33 - 2.6, 23.2), (-92, s * 33 + 2.6, 29.8), 'trim')
     m.group = 'body'
-
-    # sides below the windows, and what is under them
+    # doors: painted joints would be too fine for this, two dark lines and two handles
     for s in (1, -1):
-        rows = [[(x, s * y, z) for x in (33.5, 20, 0, -14, -30, -46)] for y, z in ((35.5, 14), (37.2, 24), (37.4, 36), (36.4, 46), (35.2, 50))]
-        m.add(grid(rows), 'paint', scale=48, toward=(0, s, 0))
-        # on to the tail, and from the hood to the doors
-        ends = ((-46, 0), (-58, -2.2), (-71, -8), (-86, -11))
-        m.add(grid([[(x, s * (y + d), z if x > -72 else min(z, 46)) for x, d in ends] for y, z in ((35.5, 14), (37.2, 24), (37.4, 36), (36.4, 46), (35.2, 50.2))]), 'paint', scale=48, toward=(0, s, 0))
-        m.add(grid([[(-46, s * 35.4, 50.2), (-58, s * 33.2, 50.2), (-72, s * 27.4, 50.2)], [(-46, s * 34.6, 51.5), (-58, s * 30.4, 52), (-72, s * 24, 52.4)]]), 'paint', scale=48, toward=(0, 0, 1))
-        m.add(grid([[(33.4, s * 24, 50.4), (33.4, s * 36.4, 50)], [(33.4, s * 24, 14), (33.4, s * 36.4, 14)]]), 'paint', scale=48, toward=(1, 0, 0))
-        m.add(grid([[(48, s * 25, 40), (33.4, s * 28, 50)], [(40, s * 40, 34), (33.4, s * 36.8, 50)]]), 'paint', scale=48, both=True, toward=(0, 0, 1))
-        m.add(tube([(33.5, s * 36.8, 46.6), (-46, s * 36.8, 46.6)], .35, 5), 'chrome')
-        m.block((-34, s * 36, 12), (34, s * 42, 14), 'rubber')           # running board
-        for x in (2, -34):
-            m.add(tube([(x, s * 37.4, 42), (x, s * 39, 42.2), (x - 6, s * 39, 42.2)], .5, 5), 'chrome')
-    m.add(grid([[(100, -30, 13), (100, 30, 13)], [(-100, -30, 13), (-100, 30, 13)]]), 'trim', toward=(0, 0, -1))
+        y = lambda z: s * (np.interp(z, (14, 35, 50), (35.5, 37.4, 35.2)) + .12)             # noqa: E731
+        for x in (30.5, -14.5, -44):
+            m.add(grid([[(x - .35, y(z), z), (x + .35, y(z), z)] for z in (49.6, 35, 15)]), 'trim', toward=(0, s, 0))
+        m.add(grid([[(33.5, y(46.6), 47), (-46, y(46.6), 47)], [(33.5, y(46.0), 46), (-46, y(46.0), 46)]]), 'chrome', toward=(0, s, 0))
+        for x in (-4, -37):
+            m.block((x - 3.5, s * 37, 42), (x + 3.5, s * 39, 43.4), 'chrome')
 
-    # roof and tail, outside and inside
-    line = [(14.5, 74.0), (8, 76.0), (-4, 77.4), (-22, 77.6), (-40, 75.8), (-54, 70.4), (-64, 62.4), (-71, 52)]
-    out, inside = [], []
-    for x, top in line:
-        half = np.interp(x, (-71, -50, 14.5), (27, 29.5, 29.5))
-        out.append([(x, y, z) for y, z in arc(half, top, 3.6, 13, 3.2)])
-        inside.append([(x + (.6 if x < -50 else 0), y * .965, z - 1.9) for y, z in arc(half, top, 3.4, 13, 3.2)])
-    def around_window(rows, *a, **k):
+    # --- the roof: outside and inside. (x, half width and height of the edge, height of the middle)
+    line = [(14.5, 29.5, 70.8, 74.0), (2, 29.5, 72.6, 76.6), (-22, 29.5, 73.4, 77.6), (-44, 29.5, 71.6, 75.0), (-56, 29.0, 65.6, 69.4), (-68, 28.3, 54.6, 57.0), (-71, 28.0, 51.0, 52.4)]
+    out = [[(x, -h, e), (x, -h * .84, e + (c - e) * .55), (x, -14, e + (c - e) * .92), (x, 14, e + (c - e) * .92), (x, h * .84, e + (c - e) * .55), (x, h, e)] for x, h, e, c in line]
+    out[-1] = [(-71, -28, 51.0), (-71, -23.5, 51.4), (-71, -14, 52.1), (-71, 14, 52.1), (-71, 23.5, 51.4), (-71, 28, 51.0)]
+    inside = [[(x + (1.6 if x < -50 else 0), y * .94, z - (2.0 if x > -50 else 1.2)) for (x, y, z) in row] for row in out]
+    for rows, what, way, k in ((out, 'paint', (0, 0, 1), 48), (inside, 'headliner', (0, 0, -1), 30)):
+        if what == 'headliner':
+            m.group = 'cabin'
         for i in range(len(rows) - 1):
-            for part in ((slice(0, 4), slice(9, 13)) if i == 5 else (slice(0, 13),)):
-                m.add(grid([rows[i][part], rows[i + 1][part]]), *a, **k)
-    around_window(out, 'paint', scale=48, toward=(0, 0, 1))
-    hole = [V(*out[5][j]) for j in range(3, 10)] + [V(*out[6][j]) for j in range(9, 2, -1)]
-    m.add(tube([*hole, hole[0]], .9, 6), 'trim')
-    boot = [[(x, -h - 1, 16), *((x, y, z) for y, z in arc(h, t, 5, 9)), (x, h + 1, 16)] for x, h, t in ((-71, 27, 52), (-84, 25, 47), (-94, 22, 38), (-99, 20, 26), (-99, 19, 16))]
-    m.add(grid(boot), 'paint', scale=48, toward=(-1, 0, 1))
-    m.group = 'cabin'
-    around_window(inside, 'headliner', scale=30, toward=(0, 0, -1))
-    for x in (-8, -30):                 # the ribs that hold the cloth
-        t = np.interp(x, [p[0] for p in line[::-1]], [p[1] for p in line[::-1]])
-        m.add(tube([(x, y * .96, z - 2.1) for y, z in arc(29.5, t, 3.4, 13, 3.2)], .35, 4), 'headliner', scale=30)
-    m.add(grid([[(-62, y, 60), (-62, y, 34)] for y in (-27, 0, 27)]), 'hide', scale=24, toward=(1, 0, 0))
-
-    # posts. The windows are open: panes would only make the picture muddy
-    def post(a, b, wide, deep, inner='trim'):
-        a, b = np.asarray(a, float), np.asarray(b, float)
-        for s in (V(1, 1, 1), V(1, -1, 1)):
-            p, q = a * s, b * s
-            y = s[1]
-            corner = [V(-wide, 0, 0), V(wide, 0, 0), V(wide * .8, -y * deep, 0), V(-wide * .8, -y * deep, 0)]
+            for j in range(5):
+                if i == 4 and j == 2:
+                    continue            # the rear window
+                m.add(grid([rows[i][j:j + 2], rows[i + 1][j:j + 2]]), what, scale=k, toward=way)
+    m.group = 'body'
+    # the frame closes the gap between both skins, all around the window
+    hole = lambda r: [V(*r[4][2]), V(*r[4][3]), V(*r[5][3]), V(*r[5][2])]                  # noqa: E731
+    a, b = hole(out), hole(inside)
+    mid = sum(a) / 4
+    for i in range(4):
+        j = (i + 1) % 4
+        q = grid([[a[i], a[j]], [b[i], b[j]]])
+        m.add(q, 'trim', toward=mid - q.reshape(-1, 3).mean(0), both=True)
+    # quarter panels behind the doors, outside and inside
+    for s in (1, -1):
+        for off, what, k in ((0, 'paint', 48), (2.2, 'headliner', 30)):
+            low = [(-46, 35.2, 50.0), (-58.5, 31.6, 50.5), (-68, 28.9, 50.9), (-71, 28.0, 51.0)]
+            high = [(-44, 29.5, 71.6), (-56, 29.0, 65.6), (-68, 28.3, 54.6), (-71, 28.0, 51.0)]
+            if off:
+                low, high = [(x + (1.6 if x < -50 else 0), y - off, z) for x, y, z in low], [(x + (1.6 if x < -50 else 0), y * .94, z - (2.0 if x > -50 else 1.2)) for x, y, z in high]
+                m.group = 'cabin'
+            m.add(grid([[(x, s * y, z) for x, y, z in high], [(x, s * y, z) for x, y, z in low]]), what, scale=k, toward=(0, s * (-1 if off else 1), 0))
+            m.group = 'body'
+    # posts: square, and into the roof and the doors with both ends. The windows are open: panes would only make the picture muddy
+    def post(a, b, wide, deep):
+        a, b = V(*a), V(*b)
+        for s in (1, -1):
+            corner = [V(-wide, 0, 0), V(wide, 0, 0), V(wide, -s * deep, 0), V(-wide, -s * deep, 0)]
+            p, q = a * V(1, s, 1), b * V(1, s, 1)
             for i in range(4):
                 c, d = corner[i], corner[(i + 1) % 4]
-                m.add(grid([[p + c, p + d], [q + c, q + d]]), 'paint' if i == 0 else inner, scale=24, away=(p + q) / 2 - V(0, y * deep / 2, 0))
-    post((30.2, 35.2, 49), (13.2, 29.4, 73.6), 1.3, 2.6)
-    post((-14, 35.2, 49), (-15, 29.6, 75.0), 2.4, 2.6)
-    post((-46, 35.2, 49), (-44, 29.4, 73.4), 4.5, 2.6)
-    for s in (1, -1):
-        m.add(grid([[(-46, s * 35.2, 50), (-71, s * 27, 52)], [(-44, s * 29.4, 73.4), (-64, s * 27.6, 61)]]), 'paint', scale=48, toward=(0, s, 0))
-        m.add(grid([[(-46, s * 33, 50), (-66, s * 27, 50)], [(-44, s * 28, 72.8), (-60, s * 27, 62)]]), 'headliner', scale=30, toward=(0, -s, 0))
-        # rail over the doors
-        m.add(tube([(14, s * 28.8, 73.0), (0, s * 29, 74.0), (-20, s * 29, 74.2), (-44, s * 28.8, 72.6)], 1.0, 6), 'trim')
+                m.add(grid([[p + c, p + d], [q + c, q + d]]), 'paint' if i == 0 else 'trim', scale=24, away=(p + q) / 2 - V(0, s * deep / 2, 0))
+    post((30.6, 35.2, 49), (13.4, 29.5, 72.4), 1.5, 2.8)
+    post((-14, 35.2, 49), (-15, 29.5, 74.0), 2.4, 2.8)
+    post((-45, 35.2, 49), (-43.5, 29.5, 72.6), 2.6, 2.8)
+    for s in (1, -1):           # beams over the doors
+        beam = [(15.5, 71.2), (2, 72.8), (-22, 73.6), (-45, 71.6)]
+        for (x0, z0), (x1, z1) in zip(beam[:-1], beam[1:]):
+            c = [(29.7, .6), (29.7, -2.2), (26.2, -2.2), (26.2, .8)]
+            for i in range(4):
+                (y, d), (w, e) = c[i], c[(i + 1) % 4]
+                m.add(grid([[(x0, s * y, z0 + d), (x1, s * y, z1 + d)], [(x0, s * w, z0 + e), (x1, s * w, z1 + e)]]), 'trim', scale=24, away=((x0 + x1) / 2, s * 28, (z0 + z1) / 2 - .8))
+        # sill below the windows
+        m.add(grid([[(33.5, s * 35.2, 50.0), (-46, s * 35.2, 50.0)], [(33.5, s * 32.6, 50.0), (-46, s * 32.6, 50.0)]]), 'paint', scale=24, toward=(0, 0, 1))
 
 
 def cabin(m):
@@ -294,9 +339,9 @@ def cabin(m):
     m.joint = 'root'
     for s in (1, -1):
         # doors
-        rows = [[(x, s * y, z) for x in (29, 10, -14, -46)] for y, z in ((31.6, 16), (33.2, 24), (33.4, 40), (32.8, 47.5), (33.2, 49.6))]
+        rows = [[(x, s * y, z) for x in (33.4, 10, -14, -60)] for y, z in ((33.0, 14.8), (33.4, 40), (32.8, 47.5), (33.2, 49.6))]
         m.add(grid(rows), 'hide', scale=26, toward=(0, -s, 0))
-        m.add(grid([[(30, s * 33.0, 49.6), (-46, s * 33.0, 49.6)], [(30, s * 35.4, 50.2), (-46, s * 35.4, 50.2)]]), 'walnut', scale=20, toward=(0, 0, 1))
+        m.add(grid([[(33.4, s * 32.4, 49.6), (-59, s * 32.4, 49.6)], [(33.4, s * 33.6, 50.3), (-59, s * 33.6, 50.3)]]), 'walnut', scale=20, toward=(0, 0, 1))
         m.add(tube([(29, s * 32.7, 47.6), (-46, s * 32.7, 47.6)], .28, 5), 'chrome')
         m.add(tube([(29, s * 33.0, 39.0), (-13, s * 33.0, 39.0)], .22, 5), 'chrome')
         m.add([g for g in box((-9, s * 30.0, 37.2), (6, s * 33.4, 39.4))], 'leather', scale=20, away=(-1.5, s * 31.7, 38.3))
@@ -306,9 +351,12 @@ def cabin(m):
         m.add(turned([(0, .55), (1.4, .65), (1.8, .3), (1.9, 0)], o + V(-2.6, -s * 1.1, 3.6), (0, -s, 0), 8), 'ivory', away=o + V(-2.6, 0, 3.6))
         o = V(4, s * 32.8, 43.6)                # handle
         m.add(tube([o, o + V(0, -s * 1.4, 0), o + V(-4, -s * 1.7, -.4)], .42, 6), 'chrome')
+    # behind the seat in the back: the wall to the boot and the shelf below the window
+    m.add(grid([[(-59.6, y, 50.6), (-59.6, y, 15)] for y in (-34, 0, 34)]), 'hide', scale=24, toward=(1, 0, 0))
+    m.add(grid([[(-59.6, -32, 50.6), (-59.6, 32, 50.6)], [(-71, -28.5, 50.9), (-71, 28.5, 50.9)]]), 'carpet', scale=20, toward=(0, 0, 1))
     # floor
-    m.add(grid([[(34, y, 26), (26, y, 16), (-8, y, 15), (-50, y, 15)] for y in (-32, -6, 6, 32)]), 'carpet', scale=20, toward=(0, 0, 1))
-    m.add(grid([[(34, -32, 50), (34, 32, 50)], [(33, -32, 26), (33, 32, 26)]]), 'carpet', scale=20, toward=(-1, 0, 0))
+    m.add(grid([[(33.3, y, 26), (26, y, 16), (-8, y, 15), (-60, y, 15)] for y in (-35, -6, 6, 35)]), 'carpet', scale=20, toward=(0, 0, 1))
+    m.add(grid([[(33.4, -36, 50), (33.4, 36, 50)], [(33.2, -36, 26), (33.2, 36, 26)]]), 'carpet', scale=20, toward=(-1, 0, 0))
     m.add(tube([(33, 0, 17), (10, 0, 16), (-14, 0, 15)], [5.5, 5, 4.5], 8, flat=.6, up=(0, 0, 1)), 'carpet', scale=20)
     for y, w in ((24, 1.6), (18, 1.6), (11.5, 1.1)):
         m.add(box((26.6, y - w, 20), (27.6, y + w, 24 if w > 1.2 else 26.5)), 'rubber', away=(28.5, y, 22))
@@ -316,10 +364,10 @@ def cabin(m):
 
     # seats: one bench in front, one behind
     for x, back in ((0, False), (-34, True)):
-        seat = [[(x + 7, y, 24), (x + 7.6, y, 29), (x + 6, y, 32.4), (x + 1, y, 33.6), (x - 8, y, 32.8), (x - 13, y, 32)] for y in np.linspace(-31.5, 31.5, 9)]
+        seat = [[(x + 7, y, 24), (x + 7.6, y, 29), (x + 6, y, 32.4), (x + 1, y, 33.6), (x - 8, y, 32.8), (x - 13, y, 32)] for y in np.linspace(-32.2, 32.2, 3)]
         m.add(np.swapaxes(grid(seat), 0, 1), 'leather', repeat=(5, 1.1), toward=(0, 0, 1))
         m.add(grid([[(x + 7, -31, 24), (x + 7, 31, 24)], [(x + 6, -31, 15), (x + 6, 31, 15)]]), 'hide', scale=26, toward=(1, 0, 0))
-        rest = [[(x - 11, y, 31), (x - 13, y, 40), (x - 15.6, y, 50), (x - 17.4, y, 54.4), (x - 19.6, y, 55.6), (x - 22, y, 54), (x - 22.5, y, 40), (x - 22.5, y, 15)] for y in np.linspace(-31.5, 31.5, 9)]
+        rest = [[(x - 11, y, 31), (x - 13, y, 40), (x - 15.6, y, 50), (x - 17.4, y, 54.4), (x - 19.6, y, 55.6), (x - 22, y, 54), (x - 22.5, y, 40), (x - 22.5, y, 15)] for y in np.linspace(-32.2, 32.2, 3)]
         m.add(np.swapaxes(grid(rest), 0, 1), 'leather', repeat=(5, 2.4), away=(x - 17.5, 0, 38))
         m.add(tube([(x - 22.6, -28, 51), (x - 22.6, 28, 51)], .5, 6), 'chrome')
 
@@ -334,7 +382,7 @@ def cabin(m):
     m.add(tube([case + V(8, -2.4, 3.6), case + V(10, -1.8, 3.4), case + V(10, 1.8, 3.4), case + V(8, 2.4, 3.6)], .5, 6), 'leather')
     hat = case + V(-1, 0, 7.5)
     m.add(turned([(.35, 7.4), (.1, 6.6), (.4, 4.4), (2.6, 4.1), (4.4, 3.6), (4.8, 2.6), (4.2, 0)], hat, (0, 0, 1), 16), 'tweed', scale=9, away=hat + V(0, 0, 1), both=True)
-    m.add(turned([(.5, 4.5), (1.6, 4.3)], hat, (0, 0, 1), 16), 'trim', away=hat)
+    m.add(kit.turned([(.45, 4.7), (1.7, 4.55)], hat, (0, 0, 1), 12), 'trim', away=hat)
 
     windshield(m)
     dashboard(m)
@@ -344,7 +392,7 @@ def cabin(m):
 def windshield(m):
     base = lambda y: V(33.6 - 3.4 * (abs(y) / 32) ** 1.6, y, 50.4 - .5 * (abs(y) / 32) ** 2)          # noqa: E731
     top = lambda y: V(16.6 - 3.0 * (abs(y) / 28) ** 1.6, y * .88, 73.6 - .5 * (abs(y) / 28) ** 2)      # noqa: E731
-    ys = np.linspace(-32, 32, 13)
+    ys = np.array([-32, -20, 0, 20, 32.0])
     m.add(tube([base(y) for y in ys], .8, 6), 'trim')
     m.add(tube([top(y) for y in ys], .9, 6), 'trim')
     m.add(tube([base(y) + V(.6, 0, .4) for y in ys], .45, 5), 'chrome')
@@ -388,10 +436,9 @@ def windshield(m):
     look = unit(aim + unit(V(-59, 0, 64.5) - MIRROR))   # halfway between the driver and the rear window
     s, u = unit(np.cross(V(0, 0, 1), look)), None
     u = np.cross(look, s)
-    a = np.linspace(0, 2 * math.pi, 21)
-    shape = np.stack([np.sign(np.cos(a)) * np.abs(np.cos(a)) ** .55 * 5.2, np.sign(np.sin(a)) * np.abs(np.sin(a)) ** .55 * 1.75], 1)
+    shape = np.array([(5.2, .9), (4.2, 1.75), (-4.2, 1.75), (-5.2, .9), (-5.2, -.9), (-4.2, -1.75), (4.2, -1.75), (5.2, -.9), (5.2, .9)])
     edge = lambda k, d: np.array([MIRROR + look * d + s * p[0] * k + u * p[1] * k for p in shape])        # noqa: E731
-    m.add(np.array([np.broadcast_to(MIRROR + look * .5, (21, 3)), edge(.93, .5)]), 'mirror', toward=look, group=('mirror', 0))
+    m.add(np.array([np.broadcast_to(MIRROR + look * .5, (9, 3)), edge(.93, .5)]), 'mirror', toward=look, group=('mirror', 0))
     m.add(np.array([edge(.93, .5), edge(1.03, .62), edge(1.06, 0), edge(.7, -1.1), edge(0, -1.2)]), 'chrome', away=MIRROR)
     # a rabbit's foot on a chain
     h = CHARM
@@ -413,7 +460,7 @@ WIPER, CHARM = {}, MIRROR + V(.5, 0, -1.5)
 def dashboard(m):
     m.joint = 'root'
     face_x = lambda y, z: 22.8 - 1.6 * (abs(y) / 32) ** 2 + (46 - z) * .08            # noqa: E731
-    ys = np.linspace(-32.6, 32.6, 25)
+    ys = np.array([-32.6, -21, -8, 8, 21, 32.6])
     prof = [(24.4, 50.4), (21.8, 50.3), (20.6, 49.2), (20.9, 48.0)]
     m.add(grid([[(x - 1.6 * (abs(y) / 32) ** 2, y, z) for y in ys] for x, z in prof]), 'trim', scale=20, toward=(-1, 0, 1))
     m.add(tube([(20.5 - 1.6 * (abs(y) / 32) ** 2, y, 47.9) for y in ys], .3, 5), 'chrome')
@@ -425,15 +472,16 @@ def dashboard(m):
     def dial(name, y, z, r, needle=None, rest=0.0):
         c = V(face_x(y, z) - .55, y, z)
         for on in (0, 1):
-            d = disc(c, back, r, 24, first=(0, 1, 0))
-            a = np.linspace(0, 2 * math.pi, 25)
-            uv = np.stack([np.stack([np.full(25, .5), np.full(25, .5)], 1), np.stack([.5 - .5 * np.cos(a) * 1, .5 - .5 * np.sin(a) * (-1 if np.cross(unit(back), V(0, 1, 0))[2] < 0 else 1)], 1)])
+            turn = math.pi / 8          # eight corners, one side lies flat
+            d = disc(c, back, r, 8, first=V(0, math.cos(turn), 0) + math.sin(turn) * np.cross(unit(back), V(0, 1, 0)))
+            a = np.linspace(0, 2 * math.pi, 9) + turn
+            uv = np.stack([np.stack([np.full(9, .5), np.full(9, .5)], 1), np.stack([.5 - .5 * np.cos(a) * 1, .5 - .5 * np.sin(a) * (-1 if np.cross(unit(back), V(0, 1, 0))[2] < 0 else 1)], 1)])
             P = np.concatenate([np.stack([d[0, :-1], d[1, :-1], d[1, 1:]], 1)])
             T = np.concatenate([np.stack([uv[0, :-1], uv[1, :-1], uv[1, 1:]], 1)])
             if np.cross(P[0, 1] - P[0, 0], P[0, 2] - P[0, 0]) @ back < 0:
                 P, T = P[:, ::-1], T[:, ::-1]
             m.tris(P, T, name + ('_on' if on else ''), group=('gauges', on))
-        m.add(ring(c - V(.1, 0, 0), back, r + .15, .38, 24, 6), 'chrome')
+        m.add(ring(c - V(.1, 0, 0), back, r + .15, .38, first=(0, 1, 0)), 'chrome')
         m.add(turned([(0, .5), (.35, .45), (.5, 0)], c, back, 8), 'chrome')
         if needle:
             NEEDLES[needle] = (c + V(-.3, 0, 0), rest)
@@ -454,7 +502,7 @@ def dashboard(m):
     # radio: a grille of bars, the scale and two knobs
     x = face_x(0, 44) - .4
     m.add(box((x, -7.4, 38.4), (x + 1.4, 7.4, 47.3)), 'trim', away=(x + .8, 0, 43))
-    for y in np.linspace(-6.4, 6.4, 13):
+    for y in np.linspace(-6.4, 6.4, 7):
         m.add(tube([(x - .1, y, 44.6), (x - .3, y, 45.9), (x - .1, y, 47.0)], .22, 4), 'chrome')
     for on in (0, 1):
         g = grid([[(x - .08, 4.6, 43.9), (x - .08, -4.6, 43.9)], [(x - .08, 4.6, 41.5), (x - .08, -4.6, 41.5)]])
@@ -487,17 +535,16 @@ def key(m, joint, grow=1.0):
 
 def steering(m):
     m.joint = 'steer'
-    m.add(ring(WHEEL, N, WHEEL_R, .56, 40, 8, first=LEFT), 'ivory', scale=10)
+    m.add(ring(WHEEL, N, WHEEL_R, .62, first=LEFT), 'ivory', scale=10)
     # grips for the fingers
     hub = WHEEL - N * 1.4
     m.add(turned([(-1.4, 2.4), (.2, 2.3), (1.1, 1.7), (1.5, .9), (1.6, 0)], hub, N, 16), 'ivory', away=hub - N * 2)
     m.add(turned([(1.35, 1.1), (1.75, .9), (1.8, 0)], hub, N, 12), 'chrome', away=hub)
     for a in (0, 180, 270):
         a = math.radians(a)
-        for d in (-.55, 0, .55):
-            t = LEFT * -math.sin(a) + UP * math.cos(a)
-            m.add(tube([hub + (rim(a, 1.6) - WHEEL) + t * d * .8, rim(a, WHEEL_R * .55) - N * .8 + t * d, rim(a, WHEEL_R - .2) + t * d * .9], .15, 5), 'chrome')
-    m.add(ring(hub + N * .7, N, 4.7, .17, 28, 5, first=LEFT), 'chrome')
+        t = LEFT * -math.sin(a) + UP * math.cos(a)
+        rows = [(hub + (rim(a, 1.6) - WHEEL), .8), (rim(a, WHEEL_R * .55) - N * .8, .6), (rim(a, WHEEL_R - .2), .5)]
+        m.add(grid([[c - t * w, c + N * .22, c + t * w] for c, w in rows]), 'chrome', both=True, toward=N)
     m.joint = 'root'
     m.add(tube([hub - N * .8, hub - N * 9, hub - N * 22], [1.5, 1.35, 1.35], 10), 'trim', scale=14)
     m.add(turned([(-10.6, 1.9), (-9, 2.0), (-8.6, 1.4)], hub, N, 12), 'chrome', away=hub - N * 9.6)
@@ -522,6 +569,7 @@ def wheels(m):
         m.add(turned([(-3.4, 8.5), (-3.6, 12.6), (-2.4, 14), (2.4, 14), (3.6, 12.6), (3.4, 8.5)], o, a, 18), 'rubber', scale=12, away=o, joint=name)
         m.add(turned([(3.2, 8.7), (2.4, 7.6), (2.2, 4.4), (3.6, 4.0), (4.4, 2.6), (4.6, 0)], o, a, 18), 'chrome', scale=12, away=o - a * 3, joint=name)
         m.add(turned([(-3.2, 8.7), (-2.8, 0)], o, a, 18), 'trim', away=o + a * 3, joint=name)
+        m.add(turned([(2.0, 9.2), (2.0, 0)], o, a, 18), 'trim', toward=a, joint=name)
 
 
 WHEELS = [('wheel_fl', AXLE, 1), ('wheel_fr', AXLE, -1), ('wheel_rl', -AXLE, 1), ('wheel_rr', -AXLE, -1)]
@@ -634,7 +682,7 @@ class Driver:
         self.r = r
         self.bind = {side: r.bind[r.index('hand_' + side)][:3, :3] for side in 'lr'}
 
-    def pose(self, steer=0.0, right=None, left=None, key=0.0, lever=(0, 0), knob=0.0, needle=0.0, spin=0.0, bounce=0.0, fuel=0.0, wipe=None):
+    def pose(self, steer=0.0, right=None, left=None, key=0.0, lever=(0, 0), knob=0.0, needle=0.0, spin=0.0, bounce=0.0, wipe=None):
         """right, left: (how far away from the wheel 0..1, wrist, rotation of the hand)"""
         p = rg.Pose(self.r)
         S = rg.axis_angle(N, steer)
@@ -657,7 +705,7 @@ class Driver:
             k = .5 - .5 * math.cos(math.pi * min((wipe % 2) / .7, 2))
             for n in ('wiper_l', 'wiper_r'):
                 p.rotate(n, rg.axis_angle(WIPER[n][1], SWEEP * k))
-        p.rotate('needle_fuel', rg.axis_angle(V(-1, 0, 0), fuel))
+        p.rotate('needle_fuel', rg.axis_angle(V(1, 0, 0), math.radians(100) * FULL))
         return p
 
 
@@ -695,7 +743,7 @@ def animate(r):
         k = min(t / .5, (3.0 - t) / .6, 1)
         a = np.interp(t, (.6, .75, 1.9, 2.1), (.3, 1, 1, .55))
         to = (at_key[0], rg.axis_angle(V(-1, 0, 0), a * .75) @ at_key[1])
-        return d.pose(right=off(k, to), key=a * 1.1 + (.05 * math.sin(t * 80) if .75 < t < 1.9 else 0), fuel=smooth((t - 1.9) / .8) * .9)
+        return d.pose(right=off(k, to), key=a * 1.1 + (.05 * math.sin(t * 80) if .75 < t < 1.9 else 0))
     clip('key_start', 3.0, key_start)
 
     def shift(t):               # out of neutral, towards the driver and down into first
@@ -704,17 +752,17 @@ def animate(r):
         a = smooth((t - 1.0) / .4)
         L = rg.axis_angle(unit(np.cross(KNOB - LEVER, V(0, 0, 1))), -a * .33) @ rg.axis_angle(V(0, 0, 1), -b * .16)
         to = (LEVER + L @ (at_knob[0] - LEVER), L @ at_knob[1])
-        return d.pose(right=off(k, to), lever=(-a * .33, -b * .16), key=.6, fuel=.9)
+        return d.pose(right=off(k, to), lever=(-a * .33, -b * .16), key=.6)
     clip('shift', 2.4, shift)
 
     def radio(t):
         k = min(t / .55, (2.3 - t) / .55, 1)
         a = np.interp(t, (.7, 1.0, 1.2, 1.6), (0, .8, .7, 1.6))
         to = (at_radio[0], rg.axis_angle(V(-1, 0, 0), a * .5) @ at_radio[1])
-        return d.pose(right=off(k, to), knob=a, needle=-a * 1.6, key=.6, lever=(-.33, -.16), fuel=.9, spin=t * math.pi * 2, wipe=t)
+        return d.pose(right=off(k, to), knob=a, needle=-a * 1.6, key=.6, lever=(-.33, -.16), spin=t * math.pi * 2, wipe=t)
     clip('radio', 2.3, radio)
 
-    g = dict(key=.6, lever=(-.33, -.16), fuel=.9, needle=-2.5, knob=1.6)
+    g = dict(key=.6, lever=(-.33, -.16), needle=-2.5, knob=1.6)
     for name, a in (('drive_right', -.85), ('drive', 0), ('drive_left', .85)):
         clip(name, 2, lambda t, a=a: d.pose(steer=a + .018 * math.sin(math.pi * t) + .01 * math.sin(3 * math.pi * t), spin=t * math.pi * 2,
                                             bounce=.09 * math.sin(math.pi * 3 * t), wipe=t, **g), loop=True)
@@ -736,6 +784,7 @@ def animate(r):
 
 
 SWEEP = 1.95
+FULL = .97                      # the tank: he has just been at the pumps
 
 
 def moved(m, origin):
@@ -770,9 +819,10 @@ def build(scene):
             *({'joint': 'root', 'position': [80, s * 23.6, 46], 'direction': [1, s * .015, -.055], 'color': [255, 214, 150], 'intensity': 2300, 'inner': 7, 'outer': 25,
                'radius': 2.2, 'bodygroup': 'lamps', 'scatters': 1} for s in (1, -1)),
             {'joint': 'root', 'position': [-100, 0, 30], 'color': [255, 24, 10], 'intensity': 2.5, 'bodygroup': 'lamps', 'radius': 2},
-            {'joint': 'root', 'position': [17.5, 17.5, 46.6], 'color': amber, 'intensity': .10, 'bodygroup': 'gauges', 'radius': 1.6},
-            {'joint': 'root', 'position': [18.5, 0, 43], 'color': [255, 160, 60], 'intensity': .10, 'bodygroup': 'radio', 'radius': 1.6}],
+            {'joint': 'root', 'position': [17.5, 17.5, 46.6], 'color': amber, 'intensity': .022, 'bodygroup': 'gauges', 'radius': 1.6},
+            {'joint': 'root', 'position': [18.5, 0, 43], 'color': [255, 160, 60], 'intensity': .016, 'bodygroup': 'radio', 'radius': 1.6}],
     }
+    mo.Surface.normals.__defaults__ = (35.0,)          # flat faces, hard edges
     triangles = m.export(out / 'car.glb', 'car', r, clips, info)
     rules = m.rules('models/ride/car')
     # what lights up when it can be used: a slightly bigger copy
