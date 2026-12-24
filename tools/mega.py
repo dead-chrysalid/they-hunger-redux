@@ -127,6 +127,7 @@ def data_of(m, data):
     import stage
     if R.is_link(data):
         os.rmdir(data)
+    (m.out / 'data').mkdir(exist_ok=True)
     stage.overlay(RUNTIME / 'rt/data', m.out / 'data', data)
 
 
