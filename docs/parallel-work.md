@@ -122,6 +122,8 @@ dynamic liquid inside the bottle".
 - **Live** since 18:56: `work/editor` has all joined maps, the asset library, programs of commit 276b8d7a0 (`tools/golive.py whole-try`). Before: `work/editor/before-deploy-2026-12-24-1856`. Neon's 14 reports are copied to the live `reports` folder. `active-feature.json`: code is `work/assets-src`.
 - **Pushed**: `master` = 276b8d7a0 on GitHub. Neon approved commit and push of the new default on 2026-12-24.
 - **Legacy**: old repositories and folders packed and checked in `archives/legacy-2026-12-24`. Left until the four are done, they may link to it: `mesh-maps`, `mesh-maps-src`, `editor-src`, `ride`, `ride-scene`, `whole-try`; `inventory` holds the real `valve`.
-- **Weather zones** (374c8a8f1): `rtgl1/Source/WeatherZones.h`, F10 weather window, `tools/weather_zones.py` (made by `mega.py build`), bake zone by zone. Being tried on `episode1`: bake runs, then look at they2, they4, they8, they12 against the originals (`mega.py pairs`). Then build and bake the other four.
-- **Corpses**: `sv_corpses` 40, limit 192 ragdolls. Not yet tried in the game.
-- **Next**: try both, guide (`mesh-maps.md`, `converting-maps.md`: zones instead of triggers), merge `speed`, `fire`, `beginning`, `swamp` one by one as they finish, all maps built and baked once, regression tests once, play folder for Neon, then live and push. USB backup when the stick is in (`E:`).
+- **Weather zones**: done and compared on `episode1` (they4, they8 like the originals). `episode1` is baked with them; the other four get theirs with the one build and bake after the merges.
+- **Corpses**: done. `sv_corpses` 40, limit 192 ragdolls, tremblers rest after 10 s. Tried on they4: 51 bodies became 40 out of sight, new ragdolls work.
+- **Tests**: never cut a test off with `timeout`: the game is then closed from outside while it loads. Three or four big maps at once fill the graphics card (3.8 GB each): "result -2" means that, not a bug.
+- Trial merges of all four branches (19:28): no conflicts.
+- **Next**: merge `speed`, `fire`, `beginning`, `swamp` one by one as they finish, all maps built and baked once, regression tests once, play folder for Neon, then live and push. USB backup when the stick is in (`E:`).
