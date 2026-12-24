@@ -5,6 +5,7 @@
     python tools/mega.py check finale                     walls and names, holes, what the originals had. Then all walks
     python tools/mega.py walks finale [name ...]          only the walks of the layout, with real key presses
     python tools/mega.py see finale PICTURE x,y,z,yaw,pitch ...      photos of places, brightened, as work/maps/finale/PICTURE.png
+    python tools/mega.py pairs finale they49 [12]         the same places in the original (left) and in the mega map (right)
     python tools/mega.py gates finale                     where the original level changes are, in both maps
     python tools/mega.py play finale                      a game folder of its own, work/finale-try, to play it
 
@@ -81,7 +82,7 @@ def build(m):
 
 # --- the game ---------------------------------------------------------------------------------------------------------
 
-def run(m, box, lines, size=(960, 540), timeout=110):
+def run(m, box, lines, size=(960, 540), timeout=110, original=None):
     """Loads the map and runs console lines, then quits. Returns the console output and how it ended"""
     code = os.environ.get('MEGA_CODE')          # a worktree whose build is to be used instead of the live game
     programs = R.binaries(RUNTIME, False)
@@ -90,6 +91,7 @@ def run(m, box, lines, size=(960, 540), timeout=110):
         import stage
         programs = stage.programs(RUNTIME, Path(code))
     b = R.sandbox(f'{m.name}-{box}', RUNTIME, programs)
+    plays = original or m.name
     folder = b / 'HungerRedux/maps' / m.name
     (folder / 'source').mkdir(parents=True, exist_ok=True)
     # the camera of an opening would hold the player
@@ -99,13 +101,16 @@ def run(m, box, lines, size=(960, 540), timeout=110):
             (folder / f).write_bytes(data)
     zones = [{'name': n, 'file': 'base.glb', 'root': n, 'offset': [0, 0, 0]} for n in m.layout['areas']]
     (folder / 'source/map.json').write_text(json.dumps({'format': 1, 'zones': zones, 'ways': [], 'patches': []}))
+    if original:
+        f = b / f'HungerRedux/maps/{original}.bsp'
+        f.write_bytes((RUNTIME / f'HungerRedux/maps/{original}.bsp').read_bytes().replace(b'trigger_camera', b'info_nothing_x'))
     info = b / 'HungerRedux/gameinfo.txt'
     info.write_text(re.sub(r'max_edicts\s+\d+', 'max_edicts\t8192', info.read_text()))
     script = m.source / 'script.lua'
     if script.exists():
         shutil.copy2(script, folder / 'script.lua')
     settings = [l.strip() for l in (RUNTIME / 'HungerRedux/rt.cfg').read_text(errors='replace').splitlines() if KEYS.match(l) and not l.startswith(('rt_lightmap_bake', 'rt_weather_zone'))]
-    begin = [*R.SETUP, *settings, 'rt_lightmap_samples 32', 'hud_draw 0', 'volume 0', 'MP3Volume 0', f'map {m.name}', f'@waitmap {m.name}', 'con_notifytime 0', 'notarget', '@wait 40']
+    begin = [*R.SETUP, *settings, 'rt_lightmap_samples 32', 'hud_draw 0', 'volume 0', 'MP3Volume 0', f'map {plays}', f'@waitmap {plays}', 'con_notifytime 0', 'notarget', '@wait 40']
     (b / 'script.txt').write_text('\n'.join([*begin, *lines, '@wait 12', 'quit']) + '\n')
     (b / 'HungerRedux/regress.cfg').write_text(f'rt_bench_run "{(b / "script.txt").as_posix()}"\n')
     text, end = R.launch(b, ['-windowed', '-width', str(size[0]), '-height', str(size[1]), '-dev', '1', '-log', '+exec', 'regress.cfg'], timeout)
@@ -140,6 +145,53 @@ def see(m, name, places):
     text, end = run(m, f'see-{name}', lines)
     print(end)
     sheet(files, [f'{i}: {p}' for i, p in enumerate(places)], m.out / f'{name}.png')
+
+
+def pairs(m, area, count=12):
+    """Photos of the same places, from where monsters walk and things lie, looking around"""
+    from PIL import Image, ImageDraw
+    tool, a = BM.converter(), m.layout['areas'][area]
+    file, at = a.get('map', area), np.array(a['offset'], float)
+    bsp = tool.Bsp(RUNTIME / f'HungerRedux/maps/{file}.bsp')
+    spots = [np.array(tool.numbers(e['origin']), float) for e in map(dict, bsp.entities)
+             if e.get('classname', '').startswith(('info_node', 'monster_', 'info_player_start', 'item_', 'ammo_', 'weapon_', 'scripted_sequence')) and len(tool.numbers(e.get('origin', ''))) == 3]
+    given = [(np.array([-1e6 if v is None else v for v in lo]), np.array([1e6 if v is None else v for v in hi])) for lo, hi, *_ in a.get('gives', ())]
+    spots = [p for p in spots if not any((p + at > lo).all() and (p + at < hi).all() for lo, hi in given)] or [np.zeros(3)]
+    # far from each other: the next one is always the one that is furthest from all before
+    chosen, left = [spots[0]], np.array(spots)
+    while len(chosen) < min(count, len(spots)):
+        chosen.append(left[np.argmax(np.min([np.linalg.norm(left - c, axis=1) for c in chosen], axis=0))])
+    tree = tool.Tree(bsp, 0)
+    places = []
+    for p in chosen:            # look to where it is open the longest
+        far = {}
+        for yaw in range(0, 360, 45):
+            way = np.array([np.cos(np.radians(yaw)), np.sin(np.radians(yaw)), 0])
+            open_ = tree.contents(p + np.array([0, 0, 30]) + way * np.arange(16, 1200, 16)[:, None]) != tool.SOLID
+            far[yaw] = int(np.argmin(open_)) if not open_.all() else 999
+        places.append((p + np.array([0, 0, 40]), max(far, key=far.get)))
+    out = m.out / 'shots' / f'pairs-{area}'
+    shutil.rmtree(out, ignore_errors=True)
+    out.mkdir(parents=True)
+    def side(which):
+        lines = ['r_drawviewmodel 0', 'god', 'noclip', '@wait 60']
+        for i, (p, yaw) in enumerate(places):
+            x, y, z = p + (at if which == 'new' else 0)
+            lines += [f'test_place {x:g} {y:g} {z:g} {yaw}', f'test_look 0 {yaw}', '@wait 40', f'rt_bench_capture "{(out / f"{i:02}{which}.png").as_posix()}"', '@wait 6']
+        return run(m, f'pairs-{area}-{which}', lines, (800, 450), original=file if which == 'old' else None)[1]
+    with ThreadPoolExecutor(2) as pool:
+        print(list(pool.map(side, ('old', 'new'))))
+    w, h, bright = 400, 225, [min(255, int((v / 255) ** .6 * 255)) for v in range(256)] * 3
+    picture = Image.new('RGB', (4 * w, (len(places) + 1) // 2 * h))
+    draw = ImageDraw.Draw(picture)
+    for i, (p, yaw) in enumerate(places):
+        for k, which in enumerate(('old', 'new')):
+            f, x, y = out / f'{i:02}{which}.png', (i % 2 * 2 + k) * w, i // 2 * h
+            if f.exists():
+                picture.paste(Image.open(f).convert('RGB').resize((w - (4 if k else 0), h)).point(bright), (x, y))
+            draw.text((x + 4, y + 4), f'{which} {i}: {[round(v) for v in p + (at if k else 0)]}', fill='yellow')
+    picture.save(m.out / f'pairs-{area}.png')
+    print(m.out / f'pairs-{area}.png')
 
 
 def walk(m, name, w):
@@ -316,7 +368,7 @@ def play(m):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('what', choices=('new', 'build', 'check', 'walks', 'see', 'gates', 'play'))
+    ap.add_argument('what', choices=('new', 'build', 'check', 'walks', 'see', 'pairs', 'gates', 'play'))
     ap.add_argument('name')
     ap.add_argument('more', nargs='*')
     a = ap.parse_args([x if not re.match(r'-\d', x) else ' ' + x for x in sys.argv[1:]])
@@ -328,6 +380,8 @@ def main():
         ap.error(f'there is no {m.file}')
     if a.what == 'see':
         return see(m, more[0], more[1:])
+    if a.what == 'pairs':
+        return pairs(m, more[0], int(more[1]) if len(more) > 1 else 12)
     if a.what == 'walks':
         return 0 if walks(m, more) else 1
     result = {'build': build, 'check': check, 'gates': gates, 'play': play}[a.what](m)

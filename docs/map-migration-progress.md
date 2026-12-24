@@ -9,9 +9,9 @@ For whoever goes on: read [the plan](map-migration-plan.md), then this. Newest s
 | 3 Bug reports with `T` | done, `tools/reports.py` reads them |
 | 4 Trial: E (`they48` to `they53`) | an agent works on it, layout `finale` |
 | 5 A, B, C, D | open |
-| 6 Single maps | open |
+| 6 Single maps | converted as `they15x`, `they30x`, `they42x`, `they54x`, `they55x`, `they56x` in `work/maps`, compared by pictures. Scenes not played yet |
 | 7 Speed, loading in parts, whole game tested | open |
-| Asset browser | open |
+| Asset browser | an agent works on it: branch `assets`, `work/assets-src`, its state in `docs/assets-progress.md` there |
 | After the migration, in the order of the plan | open |
 
 ## Where things are

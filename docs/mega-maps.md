@@ -16,6 +16,7 @@ python tools/mega.py new finale they48 they49 they50    # places from the level 
 python tools/mega.py gates finale                       # where the level changes are, and how far they are off
 python tools/mega.py build finale                       # about 15 s
 python tools/mega.py see finale door 100,200,64,90,0    # photo: x,y,z of the player, yaw, pitch
+python tools/mega.py pairs finale they49                # the same places, original and mega map side by side
 python tools/mega.py walks finale                       # real key presses
 python tools/mega.py check finale                       # everything
 ```
@@ -58,7 +59,7 @@ The valley (`mapsrc/valley`) is the finished example, look at it.
    through the middle of a room. Give up the poorer copy. `python tools/map_overlap.py layout.json facts.json` finds what stands in the way.
 3. Maps that lie in each other but are not neighbours: pull them apart by moving one, and everything behind it, along the
    direction of a corridor. Then make that corridor longer in `extra.py`: move the faces at its end, or build a new piece.
-4. `see` from both sides of every cut. Dark places are brightened in the pictures.
+4. `pairs` for each area, `see` from both sides of every cut. Dark places are brightened in the pictures.
 5. Walks. If a door is locked until a scene has happened, use the button or trigger in the walk (`fire NAME` in the console), do not remove the lock.
 6. `check` until it says ALL GOOD, or until you can say for every line why it is right.
 
