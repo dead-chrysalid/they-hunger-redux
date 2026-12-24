@@ -8,7 +8,7 @@ For whoever goes on: read [the plan](map-migration-plan.md), then this. Newest s
 | 2 General joining tools, object limit | done: `tools/mega.py`, [guide](mega-maps.md); 8192 objects |
 | 3 Bug reports with `T` | done, `tools/reports.py` reads them |
 | 4 Trial: E (`they48` to `they53`) | joined, `check` ALL GOOD without workarounds. Pictures of all areas compared, level changes to and from it tested. Playable copy `work/finale-try` starts, enemies attack. Open: the long scenes (train to its end, helicopter, lift), and Neon plays it |
-| 5 A, B, C, D | open: start the agents (at most three, with `docs/mega-maps.md`) when the finale is committed and the 5-hour limit has room; it resets at 06:00 on 12-24 |
+| 5 A, B, C, D | agents work on `episode1`, `episode2`, `episode3a` since 06:05, state in `notes.md` of each map. `episode3b` (D) next, when one is finished. Build nothing in this worktree while they run: their tests use its programs |
 | 6 Single maps | converted as `they15x`, `they30x`, `they42x`, `they54x`, `they55x`, `they56x` in `work/maps`, compared by pictures. Scenes not played yet |
 | 7 Speed, loading in parts, whole game tested | open |
 | Asset browser | finished by an agent, merged into `ride` 03:50. Library in the content repository, `HungerRedux/assets`. All seven checks without differences on the merged build (03:54). Ready for the live game, waits for Neon's yes: engine, `ref_gl`, `RayTracedGL1`, server DLL together, and `HungerRedux/assets` |
