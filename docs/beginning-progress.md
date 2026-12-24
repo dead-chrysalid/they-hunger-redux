@@ -4,7 +4,7 @@ Branch `beginning`. Brief: `docs/parallel-work.md`, "New beginning". The owner's
 
 A new game starts with the ride at night. The car is hit by lightning, breaks through the boards at the old landing and falls into the
 lake above the dam. The player wakes up in the wreck, below the dam, in a gorge without a way up. In the lit window of the sluice house
-somebody opens the gate. The siren wails, the water rises over the roof of the car. The one headlight that still burns shines into the
+stands an outline. It pulls a lever and the gate opens. The siren wails, the water rises over the roof of the car. The one headlight that still burns shines into the
 only way out: the pipe, whose grate the car has broken. What floats is drawn into it, and so is a swimmer. After it the known way through
 the valley begins.
 
@@ -54,13 +54,24 @@ hangs over the mouth of the pipe, the headlight under water is stronger, three o
 the night is brighter (weather `they2` in `river.py`). The ride is unchanged. Average brightness on the roof and the climb
 47 to 61, they4 in `pairs-they4.png` 66; before 2 to 15. Baked again, pictures of the baked map looked at.
 
+## Who is in the gorge (Neon, 24 December)
+
+Zombies are met only after the church in they4. "It can be a silhouette of a zombie, just not throw any at the player's face." So: the three figures on the edge are gone, no
+bodies, no monsters. The one at the lever is part of the picture of the lit window (`river.py`, choices 6 to 8 of `flotsam`): a black outline, no model, no face at any
+brightness, 300 units up behind bars. When the player looks back from the pipe, the window is empty.
+
+Nobody gets stuck: who does nothing is taken by the water after about half a minute, through the pipe (`info_current`) and up to the air in the place to breathe, with full
+health. The current does not let anybody swim back into the gorge, so the walk `they3-they2` ends at the place to breathe now.
+
 ## Tested
 
 - New Game in a folder made like `beginning-try` (hidden window): ride starts; saved and loaded while the lightning hits; level change; wakes up in the car;
   swims into the pipe; saved and loaded there; on past the place to breathe (y 1706). The baked light of both maps is loaded.
 - The start of the ride with real presses of the use key: key three times, lever; saved and loaded while driving; up to the village.
 - Saved and loaded in the middle of the climb onto the roof.
-- A player who does nothing: stands until the water carries them off, then the current takes them through the mouth to y 420. There it ends.
+- A player who does nothing, without god mode: gets to the air at y 1329 with health 100, stays there alive, and can swim on north.
+- After the last change once more: New Game to y 1908 with saving and loading in the ride and in the pipe; saving and loading in the car, at the lever, on the roof and at the
+  place to breathe.
 - Pictures of all of it looked at.
 
 ## Not tested
@@ -68,12 +79,14 @@ the night is brighter (weather `they2` in `river.py`). The ride is unchanged. Av
 - Nobody has heard the sounds. Engine, starter, key, lever were only compared as spectra with recordings.
 - The ride in one go from start to end. It was run in pieces: start to village, crab and title, storm to river.
 - The rest of episode one after the first tunnel in this copy. Only they2 was changed, the walks of the layout were not run again.
-- `work/beginning-try` was made again after the second round and compared file by file, but not started: only the map in a test folder was. New Game, saving and loading
-  and the swim were tested in the first round and not again.
+- `work/beginning-try` was made again after the last change and compared, but not started: its twin in `work/regress/beginning-try-test` was.
+
+- The tunnel of they3 behind the place to breathe (y 1900) is black without a torch. That is as in `episode1`, nothing was changed there.
 
 ## Open questions for Neon
 
-- The figure who opens the gate is never explained. Is that right?
+- The ride shows three still figures (a lit window, one upstairs, one on a dark porch) and the neighbour at the start. They are zombie models, seen from the car in the dark.
+  Neon wants no zombies in the player's face before the church of they4: is that far enough away, or outlines there, too?
 - They1 later: the road of the ride goes on past the landing. Nothing blocks a way on.
 
 ## To merge

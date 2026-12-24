@@ -50,12 +50,22 @@ def flotsam(scene):
         a[..., 3] = 255 * (noise(n, 9, 50 + k, .8) + .22 * q.random((n, n)) > .5 + .34 * np.hypot(x, y) ** 2)
         m.material(f'foam{k}', a.astype(np.uint8), roughnessDefault=.8, emissiveMult=.01)
         m.add(grid([[(80, -84, 0), (80, 84, 0)], [(-50, -84, 0), (-50, 84, 0)]]), f'foam{k}', uv=(0, 0, 1, 1), toward=(0, 0, 1), group=('what', 3 + k))
-    im, pen = draw((32, 48), (255, 186, 92), 6, 12)      # the lit window of the sluice house
-    pen.rectangle([0, 0, 31, 47], outline=(60, 38, 20), width=2)
-    pen.line([(16, 0), (16, 48)], fill=(50, 32, 18), width=2)
-    pen.line([(0, 18), (32, 18)], fill=(50, 32, 18), width=2)
-    m.material('window', im, emissiveMult=.55, roughnessDefault=.6)
-    m.add(grid([[(0, -16, 48), (0, 16, 48)], [(0, -16, 0), (0, 16, 0)]]), 'window', uv=(0, 0, 1, 1), toward=(1, 0, 0), group=('what', 6))
+    # the lit window of the sluice house: empty, somebody in it, and with a hand on the lever. Only an outline against the light, part of the picture
+    for k in range(3):
+        im, pen = draw((64, 96), (255, 186, 92), 6, 12)
+        dark = (5, 4, 4)
+        if k:
+            pen.polygon([(26, 30), (28, 22), (34, 19), (40, 22), (41, 30), (37, 36), (30, 36)], fill=dark)                          # the head, bent to one side
+            pen.polygon([(31, 34), (38, 34), (48, 42), (51, 60), (47, 96), (20, 96), (18, 62), (19, 45)], fill=dark)
+            pen.polygon([(48, 42), (55, 60), (54, 84), (50, 84), (48, 60)], fill=dark)                                              # an arm that hangs
+            pen.polygon([(20, 45), (14, 60), (15, 86), (19, 86), (20, 62)] if k == 1 else [(20, 44), (8, 38), (2, 24), (6, 22), (13, 33), (24, 40)], fill=dark)
+        if k == 2:
+            pen.line([(3, 26), (9, 14)], fill=dark, width=3)
+        pen.rectangle([0, 0, 63, 95], outline=(60, 38, 20), width=3)
+        pen.line([(32, 0), (32, 96)], fill=(50, 32, 18), width=2)
+        pen.line([(0, 36), (64, 36)], fill=(50, 32, 18), width=2)
+        m.material(f'window{k}', im, emissiveMult=.55, roughnessDefault=.9)
+        m.add(grid([[(0, -16, 48), (0, 16, 48)], [(0, -16, 0), (0, 16, 0)]]), f'window{k}', uv=(0, 0, 1, 1), toward=(1, 0, 0), group=('what', 6 + k))
     r = rg.Rig()
     r.add('root', None, V(0, 0, 0), basis=np.eye(3))
     m.export(scene / 'HungerRedux/models/ride/flotsam.glb', 'flotsam', r, [rg.Clip('idle', [r.bind_local()] * 2, 10, True)])
@@ -149,7 +159,11 @@ def play(scene, folder):
     data = box / 'rt/data'
     if data.exists() and not R.is_link(data):
         M.clear(data)
+    # who has played here keeps the settings: stage would take those of the live game
+    kept = {f: f.read_bytes() for f in (box / 'HungerRedux').glob('*.cfg')}
     stage.stage(M.RUNTIME, box, scene, HERE.parents[1], True)
+    for f, was in kept.items():
+        f.write_bytes(was)
     info = box / 'HungerRedux/gameinfo.txt'
     text = re.sub(r'max_edicts\s+\d+', 'max_edicts\t8192', info.read_text())
     info.write_text(re.sub(r'startmap\s+"[^"]*"', 'startmap\t\t"ride"', text))
