@@ -4,7 +4,7 @@ each on a fresh map, and compares what follows: fired names, played scenes, spaw
     python tools/scenes_test.py finale [they49 ...]          all areas of the mega map, or some
     python tools/scenes_test.py finale --only they49:12,15   some tries again
     options: --seconds 40    game time after each touch
-             --workers 5     games at the same time (without windows)
+             --workers 4     games at the same time (without windows, four at most for all who test)
 
 A difference is reported when it is there in every run: each try is done twice in the original, and again in the mega map
 if it differs. What the map does by itself is left out. The report is work/maps/<name>/scenes.txt.
@@ -104,7 +104,8 @@ class Games:
             listed.write_text('\n'.join(' '.join(str(x) for x in l) for l in left) + '\n')
             (b / 'HungerRedux/regress.cfg').write_text(
                 f'sv_cheats 1\nskill 1\nsys_ticrate 0\nhost_framerate 0.03\nsleeptime 0\ntest_scenes "{listed.as_posix()}" "{report.as_posix()}" {self.seconds}\n')
-            text, end = R.launch(b, ['-dedicated', '-dev', '1', '+maxplayers', '1', '+map', str(left[0][1]), '+exec', 'regress.cfg'], 60 + 40 * len(left), graphics=False)
+            with R.window(4, 'fast'):       # they take a whole core each: four on this computer, whoever starts them
+                text, end = R.launch(b, ['-dedicated', '-dev', '1', '+maxplayers', '1', '+map', str(left[0][1]), '+exec', 'regress.cfg'], 60 + 40 * len(left), graphics=False)
             (b / f'{label}.log').write_text(text, encoding='utf-8')
             have = read(report.read_text(errors='replace')) if report.exists() else {}
             left = [l for l in left if not have.get(l[0], {}).get('done')]
@@ -159,7 +160,7 @@ def main():
     ap.add_argument('areas', nargs='*')
     ap.add_argument('--only')
     ap.add_argument('--seconds', type=float, default=40)
-    ap.add_argument('--workers', type=int, default=5)
+    ap.add_argument('--workers', type=int, default=4)
     a = ap.parse_args()
     began = time.time()
     m = M.Map(a.name)

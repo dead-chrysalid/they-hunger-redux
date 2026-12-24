@@ -146,11 +146,11 @@ def sandbox(name, runtime, programs):
 
 
 @contextlib.contextmanager
-def window(places=PLAY_WORKERS):
+def window(places=PLAY_WORKERS, kind=''):
     """Waits for one of the places for windows with graphics. All tests of all sessions share them: more fill up the memory of the graphics card"""
     folder = SANDBOX / 'places'
     folder.mkdir(parents=True, exist_ok=True)
-    files, mine = [open(folder / f'{i}', 'a+b') for i in range(places)], None
+    files, mine = [open(folder / f'{kind}{i}', 'a+b') for i in range(places)], None
     try:
         while mine is None:
             for f in files:
