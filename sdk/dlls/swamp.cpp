@@ -125,17 +125,17 @@ void CBugLamp::Strike( CBaseEntity *victim, const Vector &from, float damage )
 		WRITE_BYTE( 0 );	// first frame
 		WRITE_BYTE( 20 );	// frames a second
 		WRITE_BYTE( 3 );	// life, 0.1 s
-		WRITE_BYTE( 26 );	// width
+		WRITE_BYTE( 18 );	// width
 		WRITE_BYTE( 70 );	// noise
 		WRITE_BYTE( 190 ); WRITE_BYTE( 170 ); WRITE_BYTE( 255 );
-		WRITE_BYTE( 255 );	// brightness
+		WRITE_BYTE( 210 );	// brightness
 		WRITE_BYTE( 30 );	// scroll
 	MESSAGE_END();
 	MESSAGE_BEGIN( MSG_PVS, SVC_TEMPENTITY, to );
 		WRITE_BYTE( TE_DLIGHT );
 		WRITE_COORD( to.x ); WRITE_COORD( to.y ); WRITE_COORD( to.z );
-		WRITE_BYTE( 24 );	// radius, 10 units
-		WRITE_BYTE( 170 ); WRITE_BYTE( 150 ); WRITE_BYTE( 255 );
+		WRITE_BYTE( 13 );	// radius, 10 units
+		WRITE_BYTE( 64 ); WRITE_BYTE( 52 ); WRITE_BYTE( 120 );
 		WRITE_BYTE( 3 );	// life, 0.1 s
 		WRITE_BYTE( 60 );
 	MESSAGE_END();

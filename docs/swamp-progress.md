@@ -5,7 +5,32 @@
 Try it: `work/swamp-try/StartGame.cmd`. It starts in they7, shortly before the bend, with umbrella, Colt and Winchester. The first start works out the
 ways of the monsters once ("Node Graph out of Date"). The presentation of new weapons is off in this folder.
 
+## Second round: what Neon wished after playing (2026-12-24)
+
+| Wish or report | Done |
+| --- | --- |
+| Lamps too strong, most of all at the tower | the violet lamps from 900 to 240 each, flicker from 150 to 40, its glow smaller, deck 14 to 6, hut 9 to 5, gate 10 to 4, eggs and poison glow half or less |
+| The lever does not move | `func_lever`: swings down, stays when there is power, falls back when not |
+| Fuse puzzle | the fuse lies beside a dead man between the stairs and the hut, the open box in the hut has two fuses and an empty place. New parts, see `puzzle.cpp` below |
+| Fatty with eggs | `monster_th_fatty_eggs`: paler, greener, 17 eggs on his back; 2 (easy) or 3 mosquitoes hatch when he dies |
+| Sign of the shed | "Don't Open", painted by hand |
+| The way back | stays open, as it was |
+| 225126 text wall (leaves) | the picture runs on along the wall and around the corners |
+| 225144 green stuff | hurts the player, 10 a second. The pool is narrower, there is a way around on both sides |
+| 225209 wood clipping | the branches of the hollow tree begin inside its wood |
+| 225309 sign clipping | moved away from the tree |
+| 225328 fence one sided | both sides, also barbed wire, moss and leaves: two faces on the same points had become one |
+| 225404 noise at the shed | ends when its door breaks |
+| 225527 | the folder of this report is empty |
+
+Checked on the small map: lever without the fuse, taking and inserting it, saving and loading with the fuse in the pocket, in the box and with
+the lever down, the shed, poison (40 health in 4 s), eggs hatching. Not seen: the short texts ("One fuse is missing."), test pictures do not
+record any text; the same call as `text` of the scripts.
+
 ## Tests
+
+(First round; the walks past changed places were repeated, see above.)
+
 
 | | |
 | --- | --- |
@@ -26,7 +51,7 @@ places of episode one were not repeated (nothing there was changed except the tu
   ground). That is the engine or the game DLL, not this map, and may matter for all joined maps. Here they stand on flat ground instead.
 - Zombies under water see nobody on land, so the mud has none in the water.
 - A fatty finds the way into the hut slowly: who stays inside is safe from him for a while.
-- For Neon: is the lamp fight long enough (33 s)? Should the way back through the channel close behind the player?
+- For Neon: is the lamp fight long enough (33 s)?
 
 
 Branch `swamp`, map source `mapsrc/ep1swamp`, everything in `swamp.py`. Try it in `work/swamp-try`.
