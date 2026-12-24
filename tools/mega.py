@@ -364,7 +364,7 @@ def check(m):
     good = names(m)
     all_ = facts(m)
     count = sum(e['keys'].get('classname', '') != '' for e in all_)
-    print(f'{count} objects with a class (the game has room for about 7,500), {sum("v" in e and e["keys"].get("classname", "") != "" for e in all_)} parts with a shape (3,700)')
+    print(f'{count} objects with a class (the game has room for about 7,500), {sum("v" in e and e["keys"].get("classname", "") != "" for e in all_)} parts with a shape (3,300)')
     outside = [e['name'] for e in all_ if 'at' in e and np.abs(e['at']).max() > 65000]
     if outside:
         print('  outside of the world:', outside[:9])

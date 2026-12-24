@@ -104,4 +104,5 @@ that worktree.
 
 `check` takes three minutes and more: run it in the background, and `build`, `pairs` or a single walk (`walks NAME WALK`) while working.
 
-A big map can have about 7,500 objects, 3,700 of them with a shape, and 220 groups of switched lamps.
+A big map can have about 7,500 objects, 3,300 of them with a shape, and 220 groups of switched lamps. At one place 4,096 objects and
+8,192 pieces of geometry can be seen. Until `world.vis` is made (a minute or two after the first start) only what is near is shown.
