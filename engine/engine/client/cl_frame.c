@@ -806,7 +806,7 @@ int CL_ParsePacketEntities( sizebuf_t *msg, qboolean delta )
 
 		oldframe = &cl.frames[oldpacket & CL_UPDATE_MASK];
 
-		if(( cls.next_client_entities - oldframe->first_entity ) > ( cls.num_client_entities - NUM_PACKET_ENTITIES ))
+		if(( cls.next_client_entities - oldframe->first_entity ) > ( cls.num_client_entities - PACKET_ENTITIES( cl.maxclients )))
 		{
 			Con_NPrintf( 2, "^3Warning:^1 delta frame is too old^7\n" );
 			CL_FlushEntityPacket( msg );

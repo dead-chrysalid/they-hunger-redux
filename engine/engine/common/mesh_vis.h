@@ -15,6 +15,7 @@ qboolean MeshVis_Ready( void );
 // The places that can be seen from around a point. NULL: not known, everything counts as seen
 byte *MeshVis_Seen( const vec3_t org, qboolean merge );
 // number: of the entity, to remember where it is
+qboolean MeshVis_Meanwhile( const vec3_t mins, const vec3_t maxs );
 qboolean MeshVis_IsSet( const byte *set );
 qboolean MeshVis_BoxSeen( const byte *set, int number, const vec3_t mins, const vec3_t maxs );
 // Can a lamp there light anything that is seen from the eye?

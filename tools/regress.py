@@ -48,7 +48,7 @@ NOISE = re.compile(r'Schedule Failed|Failed to move|xashcomm|TEST |rt_bench|Benc
 WORLD_WORKERS = 6
 WORLD_SECONDS = 3.0
 PLAY_WORKERS = 3
-SILENCE = 25    # seconds without console output that mean the game is stuck
+SILENCE = 60    # seconds without console output that mean the game is stuck
 
 
 # --- folders to run in ---------------------------------------------------------------------------
@@ -182,7 +182,8 @@ def started_in(box, args, timeout):
     log = box / 'output.txt'
     with open(log, 'wb') as out:
         p = subprocess.Popen([str(box / 'rt_bin/xash3d.exe'), '-game', 'HungerRedux', '-noip', *args],
-                             cwd=box, stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
+                             cwd=box, stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                             env={**os.environ, 'RTGL1_PRESENT_EVERY': '64'})       # else 7 frames a second when the screen is off
         started = heard = time.time()
         size, end = 0, None
         while end is None:

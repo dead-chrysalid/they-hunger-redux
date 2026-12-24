@@ -2967,14 +2967,10 @@ static void TryBeginBatch( RgUtilImScratchTopology glbegin_topology )
     }
     else if( curtype == RT_BATCH_TYPE_BRUSH )
     {
+        // something that has just stopped for good is not immovable yet
         qboolean immovable = ( RI.currentmodel == WORLDMODEL ) ||
-                             ( RI.currententity->curstate.movetype == MOVETYPE_NONE );
-
-        if( RI.currententity->curstate.movetype == MOVETYPE_NONE )
-        {
-            // assuming that never changes
-            assert( RI.currententity->prevstate.movetype == MOVETYPE_NONE );
-        }
+                             ( RI.currententity->curstate.movetype == MOVETYPE_NONE &&
+                               RI.currententity->prevstate.movetype == MOVETYPE_NONE );
 
         RgMeshInfo mesh = {
             .uniqueObjectID = RI.currententity->index,

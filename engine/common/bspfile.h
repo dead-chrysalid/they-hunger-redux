@@ -64,7 +64,7 @@ BRUSH MODELS
 
 // these limis not using by modelloader but only for displaying 'mapstats' correctly
 #ifdef SUPPORT_BSP2_FORMAT
-#define MAX_MAP_MODELS		2048		// embedded models
+#define MAX_MAP_MODELS		4096		// embedded models
 #define MAX_MAP_ENTSTRING		0x200000		// 2 Mb should be enough
 #define MAX_MAP_PLANES		0x100001		// can be increased without problems
 #define MAX_MAP_NODES		262144		// can be increased without problems

@@ -174,9 +174,46 @@ bool RTGL1::Swapchain::RequestVsync( bool enable )
     return requestedVsync != isVsync;
 }
 
+namespace
+{
+// Tests set RTGL1_PRESENT_EVERY=64: with the screen off, Windows takes only some pictures a second and each one would be waited
+// for. The pictures between are made like all others, but not handed over: the image is used again for the next one.
+uint32_t PresentEvery()
+{
+    static const uint32_t every = [] {
+        const char* s = std::getenv( "RTGL1_PRESENT_EVERY" );
+        return s ? uint32_t( std::max( 1, std::atoi( s ) ) ) : 1u;
+    }();
+    return every;
+}
+uint32_t presentCount = 0;
+VkQueue  keptOn       = VK_NULL_HANDLE; // not null: the current image was not handed over
+
+VkResult SubmitNothing( VkQueue queue, VkSemaphore wait, VkSemaphore signal )
+{
+    const VkPipelineStageFlags stage = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
+    const VkSubmitInfo         info  = {
+                 .sType                = VK_STRUCTURE_TYPE_SUBMIT_INFO,
+                 .waitSemaphoreCount   = wait ? 1u : 0u,
+                 .pWaitSemaphores      = &wait,
+                 .pWaitDstStageMask    = &stage,
+                 .signalSemaphoreCount = signal ? 1u : 0u,
+                 .pSignalSemaphores    = &signal,
+    };
+    return vkQueueSubmit( queue, 1, &info, VK_NULL_HANDLE );
+}
+}
+
 void RTGL1::Swapchain::AcquireImage( VkSemaphore imageAvailableSemaphore )
 {
     VkExtent2D requestedExtent = GetOptimalExtent();
+
+    if( VkQueue queue = std::exchange( keptOn, VkQueue( VK_NULL_HANDLE ) );
+        queue && requestedExtent == surfaceExtent && requestedVsync == isVsync )
+    {
+        VK_CHECKERROR( SubmitNothing( queue, VK_NULL_HANDLE, imageAvailableSemaphore ) );
+        return;
+    }
 
     // if requested params are different
     const bool wantProxy = frameGeneration && frameGeneration->WantsProxy();
@@ -439,6 +476,15 @@ VkResult RTGL1::Swapchain::Present( VkQueue queue, const VkPresentInfoKHR* pInfo
     if( isProxy )
     {
         return frameGeneration->QueuePresent( queue, pInfo );
+    }
+    if( PresentEvery() > 1 && pInfo->swapchainCount == 1 && ++presentCount % PresentEvery() != 0 )
+    {
+        keptOn = queue;
+        if( pInfo->pResults )
+        {
+            pInfo->pResults[ 0 ] = VK_SUCCESS;
+        }
+        return SubmitNothing( queue, pInfo->pWaitSemaphores[ 0 ], VK_NULL_HANDLE );
     }
     return vkQueuePresentKHR( queue, pInfo );
 }

@@ -82,6 +82,8 @@ GNU General Public License for more details.
 #define CMD_MASK			(CMD_BACKUP - 1)
 #define NUM_PACKET_ENTITIES		256	// 170 Mb for multiplayer with 32 players
 #define MAX_CUSTOM_BASELINES		64
+// how many entities each remembered frame has room for: a mega map alone, 22 Mb
+#define PACKET_ENTITIES( clients )	(( clients ) <= 1 ? 4096 : NUM_PACKET_ENTITIES )
 #define NET_LEGACY_EXT_SPLIT		(1U<<1)
 #define NETSPLIT_BACKUP 8
 #define NETSPLIT_BACKUP_MASK (NETSPLIT_BACKUP - 1)

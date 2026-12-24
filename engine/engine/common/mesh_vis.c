@@ -3,7 +3,8 @@ mesh_vis.c - what can be seen from where in a map from Blender
 
 The compiler of the original maps worked that out for the engine: monsters and doors that nobody can see are not sent to
 the client and not drawn, and monsters far away sleep. Here the map is divided into cubes, and each cube into the rooms that
-have a part of it. Lines between them tell which ones see each other. Doors count as open. It takes some seconds in the background; until then everything counts as seen.
+have a part of it. Lines between them tell which ones see each other. Doors count as open. It takes some seconds in the background, a minute and more in a mega map; until then what is
+near counts as seen.
 The result is saved as world.vis next to world.glb, and made again when the triangles change.
 */
 
@@ -25,6 +26,7 @@ The result is saved as world.vis next to world.glb, and made again when the tria
 #define VIS_LATTICE		5
 #define VIS_LISTED		12
 #define VIS_THREADS		4	// the game goes on meanwhile
+#define VIS_MEANWHILE	3072.0f	// seen as long as nothing is known
 #define VIS_NEAR		384.0f	// always seen: their shadows and reflections may come around the corner
 
 typedef struct
@@ -663,7 +665,11 @@ byte *MeshVis_Seen( const vec3_t org, qboolean merge )
 {
 	int	count;
 
-	if( !MeshVis_Ready( )) return NULL;
+	if( !MeshVis_Ready( ))
+	{
+		if( !merge ) VectorCopy( org, vis_eye );
+		return NULL;
+	}
 	if( !merge )
 	{
 		// the game asks for every monster
@@ -708,6 +714,17 @@ qboolean MeshVis_LightMatters( const vec3_t eye, const vec3_t light )
 			if( FBitSet( row[k], vis_view[k] )) return true;
 	}
 	return false;
+}
+
+// As long as MeshVis_Seen has no answer: near the place that it was asked for
+qboolean MeshVis_Meanwhile( const vec3_t mins, const vec3_t maxs )
+{
+	int	i;
+
+	if( vis.ready || !vis.thread ) return true;
+	for( i = 0; i < 3; i++ )
+		if( mins[i] > vis_eye[i] + VIS_MEANWHILE || maxs[i] < vis_eye[i] - VIS_MEANWHILE ) return false;
+	return true;
 }
 
 qboolean MeshVis_IsSet( const byte *set )

@@ -14,7 +14,8 @@ everything collides with the triangles (mesh_trace.c). See Documentation/mesh-ma
 #include "wadfile.h"
 
 #define MAP_MAX_TEXTURES	1024
-#define MAP_MAX_MODELS	1024
+// of the 4096 models of the engine. What the editor adds comes on top, the rest is for monsters, weapons and sprites
+#define MAP_MAX_MODELS	3300
 // Blender counts 683 lumen for each watt, but nobody means that: lamps of 100 to 1000 W are usual there. With MAP_LAMP_SCALE a
 // lamp of 40 W is as bright as a common one of the campaign (_light 70). The game adapts to a sun as it is
 #define MAP_SUN_SCALE	( 255.0f / 7000.0f )	// the same for the sun, see rt_sun
@@ -656,7 +657,13 @@ static void Map_WriteEntity( map_compiler_t *c, int index, int *models )
 	if( !Map_HasKey( extras, "origin" ))
 		Map_WriteKey( c, "origin", va( "%.7g %.7g %.7g", origin[0], origin[1], origin[2] ));
 
-	if( *models < MAP_MAX_MODELS - MAP_SPARE_MODELS && Map_AddModel( c, index, origin ))
+	if( *models == MAP_MAX_MODELS && node->mesh )
+	{
+		static const char	*warned;
+		if( warned != c->path ) Con_Printf( S_ERROR "%s: more than %i entities with a shape, the rest has none\n", c->path, MAP_MAX_MODELS - 1 );
+		warned = c->path;
+	}
+	if( *models < MAP_MAX_MODELS && Map_AddModel( c, index, origin ))
 	{
 		Map_WriteKey( c, "model", va( "*%i", *models ));
 		( *models )++;

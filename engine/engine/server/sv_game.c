@@ -1791,7 +1791,8 @@ static qboolean SV_NearClientInMeshMap( edict_t *client, edict_t *ent )
 	if( VectorDistance( client->v.origin, ent->v.origin ) < 768.0f ) return true;
 	VectorAdd( client->v.origin, client->v.view_ofs, eye );
 	set = MeshVis_Seen( eye, false );
-	return !set || MeshVis_BoxSeen( set, NUM_FOR_EDICT( ent ), ent->v.absmin, ent->v.absmax );
+	if( !set ) return MeshVis_Meanwhile( ent->v.absmin, ent->v.absmax );
+	return MeshVis_BoxSeen( set, NUM_FOR_EDICT( ent ), ent->v.absmin, ent->v.absmax );
 }
 
 /*
@@ -4633,6 +4634,8 @@ int GAME_EXPORT pfnCheckVisibility( const edict_t *ent, byte *pset )
 			ent = ent->v.aiment;
 		return MeshVis_BoxSeen( pset, NUM_FOR_EDICT( ent ), ent->v.absmin, ent->v.absmax );
 	}
+	if( FBitSet( sv.worldmodel->flags, MODEL_MESH ) && pset == fatpvs && !sv_novis->value && ent->v.movetype != MOVETYPE_FOLLOW &&
+		!MeshVis_Meanwhile( ent->v.absmin, ent->v.absmax )) return 0;
 
 	if( ent->headnode < 0 )
 	{

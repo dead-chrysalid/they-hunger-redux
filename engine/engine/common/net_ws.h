@@ -24,7 +24,7 @@ typedef enum
 } netsrc_t;
 
 // Max length of unreliable message
-#define MAX_DATAGRAM		16384
+#define MAX_DATAGRAM		131072	// all entities of a mega map in one frame. Single player: never leaves this computer
 
 // Max length of a multicast message
 #define MAX_MULTICAST		8192	// some mods spamming for rain effect
