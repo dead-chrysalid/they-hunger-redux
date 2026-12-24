@@ -8,11 +8,11 @@ For whoever goes on: read [the plan](map-migration-plan.md), then this. Newest s
 | 2 General joining tools, object limit | done: `tools/mega.py`, [guide](mega-maps.md); 8192 objects |
 | 3 Bug reports with `T` | done, `tools/reports.py` reads them |
 | 4 Trial: E (`they48` to `they53`) | joined, `check` ALL GOOD without workarounds. Pictures of all areas compared, level changes to and from it tested. Playable copy `work/finale-try` starts, enemies attack. Open: the long scenes (train to its end, helicopter, lift), and Neon plays it |
-| 5 A, B, C, D | agents work on `episode1`, `episode2`, `episode3a` since 06:05, state in `notes.md` of each map. `episode3b` (D) next, when one is finished. Build nothing in this worktree while they run: their tests use its programs |
+| 5 A, B, C, D | `episode1`, `episode3a`, `episode3b` joined and checked. An agent works on `episode2`. Build nothing in this worktree while they run: their tests use its programs |
 | 6 Single maps | converted as `they15x`, `they30x`, `they42x`, `they54x`, `they55x`, `they56x` in `work/maps`, compared by pictures. Scenes not played yet |
 | 7 Speed, loading in parts, whole game tested | open. Known: **grass** (450,000 blades for all maps together, so a mega map has much thinner grass than its originals: `they33` alone has 448,000; load it around the player), background conifers as instances (2.9 million vertices in `episode3a`), `world.vis` has to be delivered with each map (a minute or two of work on the first start), turning things test every object of the map each frame (`SV_PushRotate`) |
 | Asset browser | finished by an agent, merged into `ride` 03:50. Library in the content repository, `HungerRedux/assets`. All seven checks without differences on the merged build (03:54). Ready for the live game, waits for Neon's yes: engine, `ref_gl`, `RayTracedGL1`, server DLL together, and `HungerRedux/assets` |
-| After the migration, in the order of the plan | open |
+| After the migration, in the order of the plan | **on hold, do not start**: Neon decides when (2026-12-24 afternoon). Neon also does the playtesting; automatic checks stay ours |
 
 ## Where things are
 

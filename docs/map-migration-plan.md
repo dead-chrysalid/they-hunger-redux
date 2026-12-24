@@ -122,6 +122,9 @@ Neon agreed with these proposals on 2026-12-24. The start itself still needs a c
 
 ## After the migration
 
+**On hold.** Neon, 2026-12-24 afternoon: finish the migration, leave the extra things in the plan, do not start any of them until
+Neon says so. Playtesting is done by Neon.
+
 Wishes of Neon, 2026-12-24, in this order. **Each one starts only when everything before it is finished and tested.** The migration
 comes first: tested from the beginning of the game to the end, so that it works well without repairs by hand.
 
