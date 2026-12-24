@@ -19,6 +19,7 @@
 // SOFTWARE.
 
 #include "VulkanDevice.h"
+#include <chrono>
 #include <set>
 
 #include "HaltonSequence.h"
@@ -309,13 +310,21 @@ void RTGL1::VulkanDevice::FillUniform( RTGL1::ShGlobalUniform* gu,
             };
             const auto      weatherPath = ovrdFolder / DATABASE_FOLDER / "weather.json";
             const auto      skiesPath   = ovrdFolder / DATABASE_FOLDER / "skies.json";
+            // asking the disk about a file takes a tenth of a millisecond and more: twice a second is enough
+            static std::chrono::steady_clock::time_point nextLook{};
+            const auto      clock = std::chrono::steady_clock::now();
+            const bool      look  = !sr.loaded || clock >= nextLook;
             std::error_code ec;
-            const bool      hasWeather = std::filesystem::exists( weatherPath, ec );
+            const bool      hasWeather = look && std::filesystem::exists( weatherPath, ec );
             const auto      srcPath    = hasWeather ? weatherPath : skiesPath;
-            const auto      mtime      = std::filesystem::last_write_time( srcPath, ec );
-            sr.path                    = weatherPath;
+            const auto      mtime = look ? std::filesystem::last_write_time( srcPath, ec ) : sr.time;
+            sr.path               = weatherPath;
+            if( look )
+            {
+                nextLook = clock + std::chrono::milliseconds( 500 );
+            }
             // re-read on change, unless the editor holds unsaved edits
-            if( !ec && ( !sr.loaded || ( mtime != sr.time && !sr.dirty ) ) )
+            if( look && !ec && ( !sr.loaded || ( mtime != sr.time && !sr.dirty ) ) )
             {
                 if( hasWeather )
                 {

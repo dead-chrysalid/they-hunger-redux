@@ -35,7 +35,7 @@ Visibility, 300 places in each map with other random numbers than those it learn
 - Saved games: 26 ms, sometimes 150 because of the disk. Now 7 to 9 ms and the disk does not matter: no clearing of 64 MB twice, tables instead
   of searches for objects and functions, no empty screenshot of the whole screen, and a thread writes the files (`sv_savewrite.c`).
   Everything that reads, lists or deletes saved games calls `SaveFile_Finish` first.
-- Path search: `FindNearestNode` looks no further than 2048 units, `BuildNearestRoute` asks for the distance before the way.
+- Path search: `BuildNearestRoute` asks for the distance before the way. The renderer asked the disk for `weather.json` in every frame, now twice a second.
 - Sounds of thunder are loaded with the map.
 
 ## To merge
@@ -60,6 +60,6 @@ Visibility, 300 places in each map with other random numbers than those it learn
 | `ref/gl/gl_backend.c` | no empty screenshot with a saved game |
 | `ref/gl/ragdoll_physics.cpp` | brushes in a table instead of a search |
 | `ref/gl/gl_rmain.c`, `gl_rmisc.c` | `@seconds` in test scripts; forgets kept models with the map |
-| `rtgl1` `EfRain.comp`, `ASManager.cpp`, `FolderObserver` | rain leaves early, grass around the player and changed files without hitches |
-| `sdk/dlls/world.cpp`, `regress.cpp`, `nodes.cpp`, `monsters.cpp` | thunder; `test_route`; path search |
+| `rtgl1` `VulkanDevice.cpp`, `EfRain.comp`, `ASManager.cpp`, `FolderObserver` | `weather.json`, rain leaves early, grass around the player and changed files without hitches |
+| `sdk/dlls/world.cpp`, `regress.cpp`, `monsters.cpp` | thunder; `test_route`; path search |
 | `tools/mega.py`, `worlds.py` | `MEGA_VIS`; `--play NAME` |
