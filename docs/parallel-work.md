@@ -1,0 +1,118 @@
+# Four people at the same time, started 2026-12-24
+
+Neon gave the go on 2026-12-24 in the evening and wants it done in parallel; conflicts are solved when it is merged. One session
+coordinates ("the coordinator", works in `work/assets-src`): it puts the current state into the live game, does the weather zones and the
+ragdoll cleanup, merges, bakes and hands over. Everybody else has one task, one branch and one folder with code:
+
+| Task | Code (branch) | Map source | Playable result |
+| --- | --- | --- | --- |
+| Speed and visibility | `work/speed-src` (`speed`) | none | numbers, and `work/speed-try` |
+| New beginning | `work/beginning-src` (`beginning`) | `mapsrc/ep1start` | `work/beginning-try` |
+| Swamp | `work/swamp-src` (`swamp`) | `mapsrc/ep1swamp` | `work/swamp-try` |
+| Fire and molotov | `work/fire-src` (`fire`) | `mapsrc/firetest` or a small room from a script | `work/fire-try` |
+
+Paths: the repository is `D:/Modding/theyhunger/They Hunger Redux/they-hunger-redux` ("ROOT"). `work/` and `repos/content` are in there.
+
+## Read first
+
+`AGENTS.md` of ROOT/.., this file, your task in [map-migration-plan.md](map-migration-plan.md) (section "After the migration"), and what
+fits: [mega-maps.md](mega-maps.md), [mesh-maps.md](mesh-maps.md), [scenes.md](scenes.md), [lua-scripting.md](lua-scripting.md),
+[converting-maps.md](converting-maps.md), `mapsrc/episode1/notes.md` in the content repository.
+
+## Rules for all
+
+- **Own folders only.** Write in your code folder, your `mapsrc/<name>`, `work/maps/<name>`, your `-try` folder and test folders with your name
+  in them. Not in: other people's folders, `work/editor` (the live game), `work/lighting` (its files), `work/whole-try`, `work/ride`,
+  `mapsrc/episode1` and the other finished maps, `work/active-feature.json`, `D:/Games`, the legacy folder. Game folders are full of links to the real files:
+  look with `R.is_link`, never delete one with `rm -rf`, use `mega.clear`.
+- **Set `MEGA_CODE`** to your code folder for everything in `tools/`, so that your own build is tested.
+- **Build** with `powershell -NoProfile -ExecutionPolicy Bypass -File tools/Feature.ps1 build -NoDeploy -Source work\<yours>-src [-Components ...]`. A new folder has to be built once
+  completely. Never deploy, never `Feature.ps1 new/use/deploy`.
+- **Shared things.** Three windows with graphics for everybody (`regress.window()` waits for a place) and one bake at a time. `mega.py` and `regress.py` do that by themselves; own test
+  scripts must start the game with `regress.launch`/`started_in`, so that the window stays out of Neon's sight, mouse and keyboard. Neon uses the computer
+  and may be playing: only stop programs that you started, by their process id.
+- **Tests: few and short.** One check for each finished thing, no repeats of what passed, no long series of pictures. Neon plays it. Not the whole of `regress.py`: its test
+  folders are shared; the coordinator runs it after merging. A single part (`regress.py --built script`) is fine when your change can break it.
+- **Merge friendly.** New code in new files where it makes sense, small hooks in old ones, no reformatting, no renaming, no clean-up of what isn't yours. Say in your
+  progress file which old files you changed and why. New fields of saved objects at the end.
+- **Commit often** on your branch, with `Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>` at the end. Never push, never merge, no bare `git stash`.
+- **Content** (maps, models, sounds, pictures, everything made from the mod's textures) never goes into the code repository, it is public. It goes into
+  `repos/content` (private, one folder for all, branch as it is): commit only your own paths, `git add <paths>` and `git commit -m ... -- <paths>`; if `index.lock` is there, wait and
+  try again. Never push it.
+- **No downloads**, no accounts, nothing published. Make sounds and models yourself (`tools/scenes/kit.py`, `sounds.py`, `tools/mobs`).
+- **Style**: Half-Life 1. Straight edges, pointed shapes, low polygon models, pixel textures. Nothing round or bumpy except trees, columns, bottles and the like. Things have a reason to be
+  where they are. Dark, moody, not Christmas.
+- **Decide yourself.** When something is open, take the simplest version that fits the plan and write the question down. Only write to the coordinator if you are blocked or if you find
+  something that breaks the work of the others.
+- **State** in `docs/<task>-progress.md` in your branch after every step: done, next, open, changed files, how to try it. Somebody else must be able to go on after a usage limit. Commit it.
+- Don't think about usage limits. Do the work as well as you can, look at your own pictures critically, and stop when it is good, not when it works.
+
+## Finished means
+
+It works in your `-try` folder with Neon's settings (`stage.py --config`, `mega.py play`), everything is committed, and the last message says in plain words: what is there, how to start it, what
+was tested, what was not, what needs a decision, and what the coordinator has to do to merge it.
+
+## Two people change episode one
+
+`beginning` and `swamp` both change `episode1`. Each works on a copy: copy `mapsrc/episode1` to `mapsrc/ep1start` or `mapsrc/ep1swamp` and correct the names in it. **All
+changes in one new file** (`start.py`, `swamp.py`), called from the end of `extra.py` with one line; changes in `layout.json` as few as possible, listed in `notes.md`. Then merging is copying one file and one
+line. Stay in your part of the map: `beginning` has `they2`, `swamp` has `they7` to `they10`. For quick tries make a map with only the areas you need.
+The weather changes for everybody: the coordinator replaces `trigger_weather` with zones (boxes that say which weather and which sun is in them). Write down which weather you want where, and don't build on the old triggers.
+
+## The four tasks
+
+### Speed and visibility
+
+Neon played all maps at 3440x1440 (144 Hz) and says: it gets slower the further one goes, most of all in `episode1`; "culling works, but feels awkward: often it culls more than needed and causes pop-in"; huge stutters now and then;
+water that is invisible, also from below. Their reports with picture, place, settings and frame rate are in `work/whole-try/HungerRedux/reports/` (read only; `bug_goto` goes there). 53 frames in `episode1` at -4210 -23060, 67 in `episode2`.
+
+- Measure first, and separate **place** from **time**: the same spot right after loading and after a long session (many corpses, gibs, decals, wounds, sounds). Known: the processor takes 15 to 25 ms in `episode1`, originals 6 to 7; 9 to
+  12 ms of it is `ref_gl` (`r_cpu_profile 1`). Number of objects stays the same. For the ragdolls themselves see below.
+- Goal: 144 frames nearly everywhere at Neon's settings, no worse than 7 ms processor time in normal places, no hitch over 30 ms while walking. Say honestly where it isn't reached and why. No settings turned down secretly, no picture made worse.
+- Visibility (`engine/engine/common/mesh_vis.c`): places of 192 units or more with six points each miss narrow views, so things pop in. Make it safe first (nothing that can be seen is ever missing), then fast. An automatic test: from random places where a player can stand, what is
+  really visible (rays to the corners of things) against what the file says. Water surfaces and other brush objects from both sides; find out why the water vanishes.
+- Stutters: record the longest frames with their cause (loading a model or sound the first time, saving, rebuilding geometry, shaders, many monsters waking up at once) and repair the big ones.
+- Grass: 450,000 blades are shared by a whole mega map, so it is thin; grow it around the player, if it costs nothing.
+- Loading in parts only if the rest isn't enough.
+- Not yours: weather zones and the sun, and the limit of 64 ragdolls (`gl_ragdoll.c`, `ragdoll_physics.*`): the coordinator does both. If corpses cost time, say so.
+- Before measuring hold all three window places for a short time, so that nobody else draws; the others compile, so repeat what looks odd. If `world.vis` or the lightmap format changes, all maps have to be baked again: say so, the
+  coordinator does it once at the end.
+
+### New beginning
+
+Everything in the plan under "1. The opening ride, polished" and "2. A new start for `they2`". It replaces `thintro`, `they1` and the beginning of `they2`: a new game starts with the ride, the ride ends in the river, and the player wakes up in a small new place that is part
+of episode one. Neon likes the ride a lot; keep its course and its scenes.
+
+- Look at pictures of it the way a critic would: too bright, ground too shiny, trees that float, holes in the car, someone in every window, barren end, round shapes in the car. The list in the plan is Neon's own.
+- The frame rate of the ride (about 100) is limited by the processor: how the ride is built (number of objects and materials) is yours. The renderer itself belongs to "speed"; tell them what you find through your progress file.
+- Engine and key sounds were "really bad": model a real one. An engine is a row of firing pulses through resonances, with idle that is uneven, load and gear changes; a starter is a whining motor with compression strokes; a key is several short metallic clicks. Compare spectra and envelopes
+  with recordings that are already in the game folders (cars, doors, keys), because you can't hear it.
+- They1 should be a place one can visit later, but that is not part of this. Keep the end of the road so that it could be connected.
+- `they2`: why the player has to swim into the pipe must be clear without text. The first idea is in the plan; a better one is welcome. Very compact. After that the known way through the valley starts, nothing behind it changes.
+- The ride is its own map with a level change to episode one. Save and load during the ride still have to work.
+
+### Swamp
+
+`they7` to `they10` of episode one (look for "swamp" in the names of the originals). It is very short. Design one more section in the middle of it: free to invent, Neon wants to see what you come up with, and allows any new assets ("go wild, just keep the aesthetic more or less intact").
+
+- First look at the originals: what comes before and after, what the player has with them, what the place tells. Then write a one-page design in `docs/swamp-progress.md` (idea, route, landmarks, one surprise, fights, a quiet moment, what is found) before building.
+- Show the new enemies, mosquitoes most of all: `sdk/dlls/th_enemies.cpp`, `tools/mobs`. Know their behaviour before placing them. Items follow `docs/balance-pickups.md`.
+- Ideas, not orders: sunken cabins, boardwalks that break, a boat, a drowned church or graveyard, a pumping boat, gas that glows, a nest, water that is too deep in places. One strong landmark that is seen early and reached late.
+- The world of a swamp is the danger: reeds, dead trees, roots, mud, planks, fog. Make the assets in the style of the game. Trees as real objects with a solid trunk, not as painted walls.
+- Room for it: move everything behind the cut, or find free space (`tools/map_overlap.py`). The way in and out at places where both sides are the same as before. Monsters need nodes and the ground has to be walkable for them.
+- Speed counts: look at the frame time, share models, few materials.
+
+### Fire and molotov
+
+"5. Fire and the molotov" in the plan. Neon: "fire should be a nice volumetric effect, it should spread, throwing molotov should create a flaming puddle, prepare the foundation to assign some materials or puddles as flammable. enemies should catch on fire like in hl2, which scorches their models as well", and "it would be really cool to have
+dynamic liquid inside the bottle".
+
+- Fire on the server is the truth (new files, `sdk/dlls/fire.cpp`): cells on surfaces with fuel, heat and age, spreading over what is flammable, a limit for their number, damage, light, sound; put out by water and rain; saved and loaded. A list that says which textures and objects burn and how well
+  (`flammable` for objects, a text file for materials); spilled puddles are the same thing.
+- The effect in the renderer (`rtgl1`, `engine/ref/gl`): real volume, ray marched noise shaped by the cells, with smoke, embers and light that flickers and lights the smoke. Many flames share one volume pass; it has to stay below 1.5 ms at 3440x1440 for a normal puddle. Think
+  of FSR, denoisers and the pixel look of the game. `speed` works in the same folders: new files, small hooks.
+- The bottle in the hand: glass, a burning rag, and liquid with a surface that tilts and sloshes from movement and turning (a damped spring for the surface normal, cut in the shader or the mesh), and foams a little. Light it with a lighter, hold to throw further. An item in the inventory with a
+  pickup model and icon; how it fits the balance is in `docs/balance.md`.
+- Enemies burn: catch fire, panic, scream, run, die; models scorch step by step and stay so as corpses and ragdolls, `.mdl` and `.glb` both. Fire jumps from them to what is flammable. The player burns as well and can put it out in water.
+- A small test room made by a script, with wood, grass, a puddle, water, rain and some zombies.
+- The interface between engine and game (client 10, renderer 4 in `AGENTS.md`) can be extended at the end of the structures; everything is built and deployed together.
