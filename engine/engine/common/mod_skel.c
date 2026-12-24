@@ -2335,6 +2335,7 @@ CVAR_DEFINE_AUTO( skel_watch, "1", FCVAR_ARCHIVE, "reload .glb models when their
 
 #define SKEL_SETTLE		0.3	// seconds a file has to rest, it may still be written
 #define SKEL_LOOK		0.02	// seconds between two files
+#define SKEL_FAST		20.0	// seconds after the window was in the background. Then it looks less often
 
 typedef struct skel_watch_s
 {
@@ -2490,14 +2491,16 @@ void Mod_WatchSkelModels( void )
 {
 	static skel_watch_t	*watch;
 	static int	index;
-	static double	next;
+	static double	next, edited;
 	skel_file_t	*file;
 	model_t		*mod;
 	int		time;
 
 	if( !skel_watches || !skel_watch.value || ( host.realtime < next && next - host.realtime < 1.0 ))
 		return;
-	next = host.realtime + SKEL_LOOK;
+	// who edits a model has another window in front. Asking for a file is slow
+	if( host.status != HOST_FRAME ) edited = host.realtime;
+	next = host.realtime + ( host.realtime - edited < SKEL_FAST ? SKEL_LOOK : SKEL_LOOK * 10.0 );
 	if( !watch || index >= watch->files.count )
 	{
 		if( watch && watch->changed > 0.0 && host.realtime - watch->changed > SKEL_SETTLE )

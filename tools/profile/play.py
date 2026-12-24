@@ -2,6 +2,7 @@
 
     python tools/profile/play.py episode1 --label before --reports --places x,y,z,yaw[,pitch] ...
     python tools/profile/play.py episode1 --label before --route 1000 [--seconds 90]       along all node points of the map
+    python tools/profile/play.py episode1 --label before --save FOLDER/game.sav                the saved game of a bug report, as it was
     ... --again                                                          places, route, the same places again
 
 Uses the build of this worktree (MEGA_CODE) and the map with its light from work/maps. Holds all places for windows with graphics, so that
@@ -12,6 +13,7 @@ import argparse
 import csv
 import os
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -39,12 +41,20 @@ def reports(name):
     return found
 
 
-def play(m, lines, label, size=(3440, 1440), timeout=400, settings=()):
+def play(m, lines, label, size=(3440, 1440), timeout=400, settings=(), saved=None):
     """Runs console lines in the map with all settings of the player. Real time, not the fixed steps of the other tests"""
     M.KEYS = re.compile(r'(?!%s)(rt|r|gl|fps)_\w+ ' % NOT.pattern)
     setup, launch = R.SETUP, R.launch
     R.SETUP = [l for l in setup if not l.startswith('host_framerate')] + [*settings]
-    R.launch = R.started_in     # the places are ours already
+
+    def started(box, *a, **k):  # the places are ours already
+        if saved:
+            folder = box / 'HungerRedux/save'
+            assert not R.is_link(folder)
+            folder.mkdir(exist_ok=True)
+            shutil.copy2(saved, folder / 'measured.sav')
+        return R.started_in(box, *a, **k)
+    R.launch = started
     R.SILENCE = 150
     try:
         with R.window(), R.window(), R.window():
@@ -89,6 +99,7 @@ def main():
     ap.add_argument('--again', action='store_true', help='the places before and after the route: what does the time that one has played cost?')
     ap.add_argument('--saves', type=int, default=0, help='saved games on the way, as the game does it')
     ap.add_argument('--start', help='x,y,z: where the route begins')
+    ap.add_argument('--save', help='a saved game to load first. Its place is measured as "saved"')
     ap.add_argument('--console', action='append', default=[])
     ap.add_argument('--frames', type=int, default=300)
     ap.add_argument('--functions', type=float, default=0, help='sample the main thread for that many seconds, at the last place or on the route')
@@ -98,15 +109,20 @@ def main():
     out, began = m.out / 'speed' / a.label, time.time()
     out.mkdir(parents=True, exist_ok=True)
     places = [(p.strip(), [float(v) for v in p.split(',')], 0) for p in a.places] + (reports(a.map) if a.reports else [])
-    lines = ['god', '@wait 200', *a.console]
+    lines = ['load measured', '@wait 30', f'@waitmap {m.name}', '@seconds 3'] if a.save else []
+    lines += ['god', '@wait 200', *a.console]
+    if a.save:
+        places.insert(0, ('saved', None, 0))
 
     def measure(table):
         for f in (out / f'{table}-gpu.csv',):
             f.unlink(missing_ok=True)
         yield f'frame_log "{(out / f"{table}.csv").as_posix()}"'
         for i, (_, p, _) in enumerate(places):
-            x, y, z, yaw, pitch = [*p, 0, 0][:5]
-            yield from (f'test_place {x:g} {y:g} {z:g} {yaw:g} {pitch:g}', '@wait 200', f'frame_log mark place{i}', f'rt_bench_begin p{i}', f'@wait {a.frames}',
+            if p:
+                x, y, z, yaw, pitch = [*p, 0, 0][:5]
+                yield f'test_place {x:g} {y:g} {z:g} {yaw:g} {pitch:g}'
+            yield from ('@wait 200', f'frame_log mark place{i}', f'rt_bench_begin p{i}', f'@wait {a.frames}',
                         f'rt_bench_end "{(out / f"{table}-gpu.csv").as_posix()}" x', 'frame_log mark moving', f'rt_bench_capture "{(out / f"{table}{i}.png").as_posix()}"', '@wait 4')
         yield 'frame_log off'
     if places:
@@ -123,7 +139,7 @@ def main():
     size = tuple(int(v) for v in a.size.split('x'))
     if a.functions:
         threading.Thread(target=sample, args=(R.SANDBOX / f'{m.name}-speed-{a.label}', a.functions, out / 'functions.txt', time.time()), daemon=True).start()
-    text, end = play(m, lines, a.label, size, 500)
+    text, end = play(m, lines, a.label, size, 500, saved=a.save)
     (out / 'output.txt').write_text(text, encoding='utf-8')
     print(end)
     show(m, a.label, places, began)
