@@ -7,7 +7,7 @@ For whoever goes on: read [the plan](map-migration-plan.md), then this. Newest s
 | 1 Valley (`they2` to `they5`) into the live game | done 02:27, previous files in `work/editor/before-deploy-2026-12-24` |
 | 2 General joining tools, object limit | done: `tools/mega.py`, [guide](mega-maps.md); 8192 objects |
 | 3 Bug reports with `T` | done, `tools/reports.py` reads them |
-| 4 Trial: E (`they48` to `they53`) | joined, `check` ALL GOOD without workarounds. Open: pictures of `they48`, `49`, `50`, `53` compared by me, level changes (`tools/worlds.py`), playable copy `mega.py play finale` |
+| 4 Trial: E (`they48` to `they53`) | joined, `check` ALL GOOD without workarounds. Pictures of all areas compared, level changes to and from it tested. Open: playable copy `mega.py play finale`, a walk with enemies, the scenes |
 | 5 A, B, C, D | open: start the agents (at most three, with `docs/mega-maps.md`) when the finale is committed and the 5-hour limit has room; it resets at 06:00 on 12-24 |
 | 6 Single maps | converted as `they15x`, `they30x`, `they42x`, `they54x`, `they55x`, `they56x` in `work/maps`, compared by pictures. Scenes not played yet |
 | 7 Speed, loading in parts, whole game tested | open |
@@ -37,6 +37,9 @@ For whoever goes on: read [the plan](map-migration-plan.md), then this. Newest s
 - 03:20 Trial of the finale found: names of map textures depended on capitals (white windows in every `.glb` map), too many trees stopped big maps
   from loading, settings of single maps in `rt/data/scenes` got lost, baked light too coarse. All repaired in the renderer and `mega.py`.
   My build script is now in the scratchpad under `main/`, the asset agent uses its own folder.
+
+- 03:50 `tools/worlds.py`: 17 level changes between original maps and valley, finale, `they30x`, `they42x`, `they54x` arrive in the right place, saves load.
+  Three never worked in the original (`they1` onroad and onrail, `they55` back to `they54`): nobody gets there.
 
 ## Questions for Neon
 
