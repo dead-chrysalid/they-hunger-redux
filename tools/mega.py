@@ -257,7 +257,7 @@ def pairs(m, area, count=12):
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
     def side(which):
-        lines = ['r_drawviewmodel 0', 'god', 'noclip', '@wait 60']
+        lines = ['r_drawviewmodel 0', 'god', 'noclip', '@wait 400']         # openings fade in
         if which == 'new':      # the weather of that area
             lines.insert(0, f'rt_weather_zone "0|{file}|{sky}"')
         for i, (p, yaw) in enumerate(places):
