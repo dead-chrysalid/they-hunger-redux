@@ -196,6 +196,12 @@ struct VegetationForestWall
     float heightScale = 1.0f;
     // index into VegetationSeeds::movers (set at load), -1: still
     int mover = -1;
+    // p and n before MoveVegetation (empty: not moved). The trees are grown there and moved afterwards, so that they
+    // are the same ones wherever the map lies, and the editor's marks for removed trees still fit
+    std::vector< std::array< float, 3 > > homeP  = {};
+    std::array< float, 3 >                homeN  = {};
+    std::array< float, 3 >                moved  = {};
+    float                                 turned = 0.0f; // degrees
 };
 
 struct VegetationTreeSeed
@@ -203,6 +209,8 @@ struct VegetationTreeSeed
     std::array< float, 3 > origin = {};
     std::string            kind   = {};
     float                  scale  = 1.0f;
+    // origin before MoveVegetation: decides which tree it becomes
+    std::optional< std::array< float, 3 > > home = {};
 };
 
 // an up-facing brush entity face with a grass texture (world space polygon)
@@ -307,6 +315,8 @@ struct TreesFile
     std::vector< TreePlacement > trees = {};
     // forest band trees removed in the editor: [ x, y, radius ] around their trunks
     std::vector< std::array< float, 3 > > forestErase = {};
+    // only for maps made of several: forestErase is added to what the single maps have, instead of replacing it
+    bool more = false;
 };
 
 std::optional< TreesFile > ReadTreesFile( const std::filesystem::path& path );

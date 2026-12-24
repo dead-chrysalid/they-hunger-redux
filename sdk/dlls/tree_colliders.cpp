@@ -66,12 +66,11 @@ struct TreeColliderEntry
 	float r, h;
 };
 
-static bool TreeColliders_ReadFile( const char *map, std::vector<TreeColliderEntry> &out, bool &exists )
+static bool TreeColliders_ReadText( const char *map, const char *extension, std::string &text )
 {
-	exists = false;
 	char gamedir[256] = "";
 	GET_GAME_DIR( gamedir );
-	const std::string rel = std::string( "rt/scenes/" ) + map + "/" + map + ".trees.json";
+	const std::string rel = std::string( "rt/scenes/" ) + map + "/" + map + extension;
 	const std::string candidates[] = { rel, "../" + rel, std::string( gamedir ) + "/../" + rel };
 
 	FILE *f = NULL;
@@ -83,14 +82,48 @@ static bool TreeColliders_ReadFile( const char *map, std::vector<TreeColliderEnt
 	}
 	if( !f )
 		return false;
-	exists = true;
 
-	std::string text;
 	char buf[4096];
 	size_t n;
 	while( ( n = fread( buf, 1, sizeof( buf ), f ) ) > 0 )
 		text.append( buf, n );
 	fclose( f );
+	return true;
+}
+
+// where the tree entities of a map without a trees file stand: { "origin": [ x, y, z ], ... }
+static void TreeColliders_ReadSeeds( const char *map, std::vector<Vector> &out )
+{
+	std::string text;
+	if( !TreeColliders_ReadText( map, ".vegetation.json", text ) )
+		return;
+	size_t pos = text.find( "\"trees\"" );
+	const size_t end = pos == std::string::npos ? pos : text.find( '}', text.rfind( "\"kind\"" ) );
+	while( pos != std::string::npos && ( pos = text.find( "\"origin\"", pos ) ) != std::string::npos && pos < end )
+	{
+		Vector v;
+		pos = text.find( '[', pos );
+		if( pos == std::string::npos || sscanf( text.c_str() + pos + 1, " %f , %f , %f", &v.x, &v.y, &v.z ) != 3 )
+			break;
+		out.push_back( v );
+	}
+}
+
+static bool TreeColliders_ReadFile( const char *map, std::vector<TreeColliderEntry> &out, bool &exists )
+{
+	std::string text;
+	exists = false;
+	if( !TreeColliders_ReadText( map, ".trees.json", text ) )
+		return false;
+	exists = true;
+
+	// "more": only adds removed forest trees to those of the maps that this one is made of, whose trees all stay
+	const size_t more = text.find( "\"more\"" );
+	if( more != std::string::npos && text.compare( text.find_first_not_of( " \t\r\n:", more + 6 ), 4, "true" ) == 0 )
+	{
+		exists = false;
+		return false;
+	}
 
 	// objects of the "trees" array: { ..., "p": [ x, y, z ], ..., "r": R, "h": H }
 	size_t pos = text.find( "\"trees\"" );
@@ -127,7 +160,8 @@ static bool TreeColliders_ReadFile( const char *map, std::vector<TreeColliderEnt
 	return true;
 }
 
-static void TreeColliders_SetCyclersSolid( bool solid )
+// keep: these stay solid in any case
+static void TreeColliders_SetCyclersSolid( bool solid, const std::vector<Vector> &keep )
 {
 	const char *classes[] = { "cycler_tree", "cycler_tree_large" };
 	for( const char *cls : classes )
@@ -137,7 +171,10 @@ static void TreeColliders_SetCyclersSolid( bool solid )
 		{
 			if( pEnt->pev->deadflag != DEAD_NO )
 				continue;
-			pEnt->pev->solid = solid ? SOLID_BBOX : SOLID_NOT;
+			bool kept = solid;
+			for( size_t i = 0; i < keep.size() && !kept; i++ )
+				kept = ( keep[i] - pEnt->pev->origin ).Make2D().Length() < 2.0f;
+			pEnt->pev->solid = kept ? SOLID_BBOX : SOLID_NOT;
 			UTIL_SetOrigin( pEnt->pev, pEnt->pev->origin );
 		}
 	}
@@ -157,6 +194,7 @@ void TreeColliders_Rebuild( void )
 	TreeColliders_ReadFile( STRING( gpGlobals->mapname ), trees, exists );
 	// a map from Blender: the trees of the maps it was made from, unless they were edited here
 	CBaseEntity *pPlants = NULL;
+	std::vector<Vector> keep;
 	const bool edited = exists;
 	while( !edited && ( pPlants = UTIL_FindEntityByClassname( pPlants, "info_plants" ) ) != NULL )
 	{
@@ -165,6 +203,14 @@ void TreeColliders_Rebuild( void )
 		bool there = false;
 		TreeColliders_ReadFile( STRING( pPlants->pev->message ), some, there );
 		exists |= there;
+		if( !there )
+		{
+			// the renderer draws a tree at each tree entity of this map
+			std::vector<Vector> seeds;
+			TreeColliders_ReadSeeds( STRING( pPlants->pev->message ), seeds );
+			for( const Vector &v : seeds )
+				keep.push_back( pPlants->pev->origin + Vector( v.x * cos( yaw ) - v.y * sin( yaw ), v.x * sin( yaw ) + v.y * cos( yaw ), v.z ) );
+		}
 		for( TreeColliderEntry &t : some )
 		{
 			const float x = t.p[0], y = t.p[1];
@@ -174,7 +220,7 @@ void TreeColliders_Rebuild( void )
 			trees.push_back( t );
 		}
 	}
-	TreeColliders_SetCyclersSolid( !exists );
+	TreeColliders_SetCyclersSolid( !exists, keep );
 	if( !exists )
 		return;
 
@@ -187,7 +233,7 @@ void TreeColliders_Rebuild( void )
 		UTIL_SetOrigin( c->pev, c->pev->origin );
 	}
 	char msg[128];
-	snprintf( msg, sizeof( msg ), "Trees: %d trunk colliders from the trees file\n", (int)trees.size() );
+	snprintf( msg, sizeof( msg ), "Trees: %d trunk colliders from the trees file, %d tree entities kept\n", (int)trees.size(), (int)keep.size() );
 	g_engfuncs.pfnServerPrint( msg );
 }
 

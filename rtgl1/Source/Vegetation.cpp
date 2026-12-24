@@ -147,6 +147,33 @@ RgPrimitiveVertex MakeVertex( V3 p, V3 n, V3 t, float u, float v )
 constexpr uint32_t MaxVerticesPerPrimitive = 96 * 1024;
 
 // accumulates triangles into primitives, split by key and size
+struct Placing
+{
+    float                  c, s;
+    std::array< float, 3 > by;
+
+    Placing( float yaw, const std::array< float, 3 >& _by )
+        : c( std::cos( yaw * std::numbers::pi_v< float > / 180.0f ) )
+        , s( std::sin( yaw * std::numbers::pi_v< float > / 180.0f ) )
+        , by( _by )
+    {
+    }
+    void Turn( float* v ) const
+    {
+        const float x = v[ 0 ] * c - v[ 1 ] * s;
+        v[ 1 ]        = v[ 0 ] * s + v[ 1 ] * c;
+        v[ 0 ]        = x;
+    }
+    void Move( std::array< float, 3 >& p ) const
+    {
+        Turn( p.data() );
+        for( int i = 0; i < 3; i++ )
+        {
+            p[ i ] += by[ i ];
+        }
+    }
+};
+
 struct Output
 {
     std::map< std::string, std::vector< RTGL1::VegetationPrimitive > > byKey;
@@ -1135,6 +1162,12 @@ void AddToCatalog( Output& out, ModelLibrary& lib, const RTGL1::VegetationConfig
     }
 }
 
+uint32_t TreeSeed( const RTGL1::VegetationTreeSeed& t )
+{
+    const auto& p = t.home ? *t.home : t.origin;
+    return HashU( uint32_t( std::lround( p[ 0 ] ) ) * 73u ^ uint32_t( std::lround( p[ 1 ] ) ) * 19349663u );
+}
+
 struct ModelTreeStats
 {
     uint32_t placed = 0, duplicates = 0, blocked = 0, budget = 0, shrunk = 0;
@@ -1176,7 +1209,7 @@ void GenerateModelTrees( const RTGL1::VegetationConfig&             config,
     for( const auto& sd : seeds.trees )
     {
         V3             base{ sd.origin[ 0 ], sd.origin[ 1 ], sd.origin[ 2 ] };
-        const uint32_t seed = HashU( uint32_t( std::lround( base.x ) ) * 73u ^ uint32_t( std::lround( base.y ) ) * 19349663u );
+        const uint32_t seed = TreeSeed( sd );
         Rng            rng( seed );
 
         if( scene )
@@ -1515,7 +1548,7 @@ void GenerateTrees( const RTGL1::VegetationConfig&             config,
     {
         i++;
         const V3       base{ s.origin[ 0 ], s.origin[ 1 ], s.origin[ 2 ] };
-        const uint32_t seed = HashU( uint32_t( std::lround( base.x ) ) * 73u ^ uint32_t( std::lround( base.y ) ) * 19349663u );
+        const uint32_t seed = TreeSeed( s );
         Rng            rng( seed );
         const float    H = config.treeHeight * std::clamp( s.scale, 0.25f, 4.0f ) * ( 0.85f + 0.3f * rng.Next() );
         const bool     conifer =
@@ -1641,20 +1674,27 @@ void GenerateForest( const RTGL1::VegetationConfig&             config,
         {
             continue;
         }
-        out.mover     = w.mover;
-        const V3 n    = Normalize( { w.n[ 0 ], w.n[ 1 ], 0 } );
-        const V3 side = { n.y, -n.x, 0 };
+        out.mover = w.mover;
 
-        float amin = FLT_MAX, amax = -FLT_MAX, zmin = FLT_MAX, zmax = -FLT_MAX, plane = 0;
-        for( const auto& p : w.p )
-        {
-            const V3 v{ p[ 0 ], p[ 1 ], p[ 2 ] };
-            amin = std::min( amin, Dot( v, side ) );
-            amax = std::max( amax, Dot( v, side ) );
-            zmin = std::min( zmin, v.z );
-            zmax = std::max( zmax, v.z );
-            plane += Dot( v, n ) / float( w.p.size() );
-        }
+        V3    n, side;
+        float amin, amax, zmin, zmax, plane;
+        auto  measure = [ & ]( const std::vector< std::array< float, 3 > >& polygon, const std::array< float, 3 >& normal ) {
+            n    = Normalize( { normal[ 0 ], normal[ 1 ], 0 } );
+            side = { n.y, -n.x, 0 };
+            amin = FLT_MAX, amax = -FLT_MAX, zmin = FLT_MAX, zmax = -FLT_MAX, plane = 0;
+            for( const auto& p : polygon )
+            {
+                const V3 v{ p[ 0 ], p[ 1 ], p[ 2 ] };
+                amin = std::min( amin, Dot( v, side ) );
+                amax = std::max( amax, Dot( v, side ) );
+                zmin = std::min( zmin, v.z );
+                zmax = std::max( zmax, v.z );
+                plane += Dot( v, n ) / float( polygon.size() );
+            }
+        };
+        const bool    isMoved = !w.homeP.empty();
+        const Placing to( w.turned, w.moved );
+        measure( isMoved ? w.homeP : w.p, isMoved ? w.homeN : w.n );
         const float wallH = zmax - zmin;
         if( amax - amin < 16.0f || wallH < 64.0f )
         {
@@ -1674,7 +1714,13 @@ void GenerateForest( const RTGL1::VegetationConfig&             config,
                                 ( 1.0f + 0.35f * ( dd / std::max( config.forestDepth, 1.0f ) ) );
                 // crowns (up to ~0.31 H wide) stay behind the card
                 dd            = std::max( dd, config.forestOffset + 0.32f * H );
-                const V3 base = side * a + n * ( plane + dd ) + V3{ 0, 0, zmin - 4.0f };
+                V3 base       = side * a + n * ( plane + dd ) + V3{ 0, 0, zmin - 4.0f };
+                if( isMoved )
+                {
+                    std::array< float, 3 > at{ base.x, base.y, base.z };
+                    to.Move( at );
+                    base = { at[ 0 ], at[ 1 ], at[ 2 ] };
+                }
                 if( w.ghost )
                 {
                     trees++;
@@ -1725,6 +1771,7 @@ void GenerateForest( const RTGL1::VegetationConfig&             config,
 
         if( config.forestClumps > 0 && foliage && !w.ghost )
         {
+            measure( w.p, w.n );
             AddWallClumps( out, n, side, plane, amin, amax, zmin, wallH, config, *foliage, wi );
         }
     }
@@ -1979,36 +2026,6 @@ RTGL1::VegetationResult RTGL1::GenerateVegetation( const VegetationConfig&      
     return result;
 }
 
-namespace
-{
-struct Placing
-{
-    float                  c, s;
-    std::array< float, 3 > by;
-
-    Placing( float yaw, const std::array< float, 3 >& _by )
-        : c( std::cos( yaw * std::numbers::pi_v< float > / 180.0f ) )
-        , s( std::sin( yaw * std::numbers::pi_v< float > / 180.0f ) )
-        , by( _by )
-    {
-    }
-    void Turn( float* v ) const
-    {
-        const float x = v[ 0 ] * c - v[ 1 ] * s;
-        v[ 1 ]        = v[ 0 ] * s + v[ 1 ] * c;
-        v[ 0 ]        = x;
-    }
-    void Move( std::array< float, 3 >& p ) const
-    {
-        Turn( p.data() );
-        for( int i = 0; i < 3; i++ )
-        {
-            p[ i ] += by[ i ];
-        }
-    }
-};
-}
-
 void RTGL1::MoveVegetation( VegetationSeeds& seeds, float yaw, const std::array< float, 3 >& by )
 {
     if( yaw == 0.0f && by == std::array< float, 3 >{} )
@@ -2022,6 +2039,7 @@ void RTGL1::MoveVegetation( VegetationSeeds& seeds, float yaw, const std::array<
     }
     for( auto& t : seeds.trees )
     {
+        t.home = t.origin;
         to.Move( t.origin );
     }
     for( auto* faces : { &seeds.covers, &seeds.ground } )
@@ -2036,6 +2054,10 @@ void RTGL1::MoveVegetation( VegetationSeeds& seeds, float yaw, const std::array<
     }
     for( auto& w : seeds.forestWalls )
     {
+        w.homeP  = w.p;
+        w.homeN  = w.n;
+        w.moved  = by;
+        w.turned = yaw;
         for( auto& p : w.p )
         {
             to.Move( p );
