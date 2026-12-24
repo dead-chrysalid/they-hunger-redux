@@ -34,7 +34,7 @@ import blender_map as BM        # noqa: E402
 import regress as R             # noqa: E402
 
 RUNTIME = R.ROOT / R.STATE['runtime']
-WINDOWS = 3
+WINDOWS = 2
 LINKS = threading.Lock()
 if (HERE.parent / 'sdk/build/dlls/Release/einar_amd64.dll').exists():
     os.environ.setdefault('MEGA_CODE', str(HERE.parent))        # the build of this worktree. MEGA_CODE= (empty): the live game's

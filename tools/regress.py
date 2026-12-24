@@ -34,6 +34,10 @@ BASELINE = ROOT / 'repos/content/.workspace/regress'
 SANDBOX = ROOT / 'work/regress'
 STATE = json.loads((ROOT / 'work/active-feature.json').read_text(encoding='utf-8-sig'))
 
+# What the new programs need and the live game does not have yet, in the layout of a game folder. Only with --built
+EXTRA = ROOT / 'work/maps/extra'
+with_extra = False
+
 # Data folders the game only reads
 LINKED = ['events', 'gfx', 'looks', 'mapfixes', 'media', 'models', 'pickups', 'resource', 'sound', 'sprites']
 FILES = ['*.wad', 'delta.lst', 'gameinfo.txt', 'skill.cfg', 'titles.txt', 'weapon_guide_framing.txt']
@@ -47,7 +51,7 @@ NOISE = re.compile(r'Schedule Failed|Failed to move|xashcomm|TEST |rt_bench|Benc
 
 WORLD_WORKERS = 6
 WORLD_SECONDS = 3.0
-PLAY_WORKERS = 3
+PLAY_WORKERS = 2        # three and a bake kept the graphics card busy for so long that Neon's screens suffered
 SILENCE = 60    # seconds without console output that mean the game is stuck
 
 
@@ -59,6 +63,18 @@ def is_link(path):
         return True
     except OSError:
         return False
+
+
+def unmix(folder):
+    """Removes a folder of links and copies that stage.overlay made. Links go first, never what they point to"""
+    for f in list(folder.iterdir()):
+        if is_link(f):
+            os.rmdir(f)
+        elif f.is_dir():
+            unmix(f)
+        else:
+            f.unlink()
+    os.rmdir(folder)
 
 
 def link(target, path):
@@ -111,9 +127,19 @@ def sandbox(name, runtime, programs):
     for rel, src in programs.items():
         (link if src.is_dir() else refresh)(src, box / rel)
     link(runtime / 'valve', box / 'valve')
+    extra = {d.name: d for d in (EXTRA / 'HungerRedux').iterdir()} if with_extra and EXTRA.exists() else {}
     for d in LINKED:
-        if (live / d).exists():
+        if d in extra:
+            sys.path.insert(0, str(Path(__file__).resolve().parent / 'scenes'))
+            import stage
+            stage.overlay(live / d, extra[d], game / d)
+        elif (live / d).exists():
+            if (game / d).is_dir() and not is_link(game / d):
+                unmix(game / d)
             link(live / d, game / d)
+    for f in extra.values():
+        if f.is_file():
+            refresh(f, game / f.name)
     for d in ('data', 'mat', 'textures'):
         if (runtime / 'rt' / d).exists():
             link(runtime / 'rt' / d, box / 'rt' / d)
@@ -1166,6 +1192,8 @@ def main():
         ap.error('no such map')
     programs, failed = binaries(args.runtime, args.built), False
     if args.built:
+        global with_extra
+        with_extra = True
         print('testing the build of', programs['rt_bin/xash.dll'].parents[4].name)
 
     for name in args.checks or CHECKS:
