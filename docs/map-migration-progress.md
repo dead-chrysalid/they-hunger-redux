@@ -98,3 +98,5 @@ For whoever goes on: read [the plan](map-migration-plan.md), then this. Newest s
 - The light runs of episode3a and episode1 crashed at 14:06 because three big windows filled the graphics memory. `mega.py bake` now takes two places and only one bake runs at a time.
 - Agent B stopped at the usage limit; episode2 was built and its walks done. The main session finishes it: light, one check.
 - Left for later, untested: under water it is too bright in they5, they10, they11 (rain and fog go on below the surface). A first change lies in the content repository, `.workspace/mapsrc/water-rain.patch`.
+- 24 Dec 17:05: all maps built, light and visibility done. Episode two: 38 of 38 walks, 16 of 16 ladders, 3 small holes left (not compared with the originals). Level changes between all big maps and saves right (three ways back lead into the void, as in the originals).
+- `work/whole-try/StartGame.cmd`: the whole game with all joined maps, handed to Neon for playing. Not in the live game. Next: Neon's findings (T key), then the live game after their yes. The wishes stay on hold.
