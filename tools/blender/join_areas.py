@@ -10,7 +10,7 @@ import os
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
+sys.path[:0] = [HERE, os.path.dirname(HERE)]
 import areas as lib
 from areas import *
 
@@ -60,6 +60,9 @@ for n, a in A.items():
         for lo, hi, _ in a.gone: k = [r for x in k for r in without(x, (lo, hi))]
         if len(q) != len(k): say('barriers', n, len(q), '->', len(k))
         if len(q) != len(k): write(o, k)
+
+
+open_sky(list(A.values()), {n: [([-INF if v is None else v for v in b[0]], [INF if v is None else v for v in b[1]]) for b in a.get('changed', ())] for n, a in where.items()})
 
 
 # entities that are there twice
