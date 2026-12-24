@@ -26,6 +26,7 @@ GNU General Public License for more details.
 #include "viewmodel_scale.h"
 #include "gl_ragdoll.h"
 #include "gl_skel.h"
+#include "gl_still.h"
 #include "gl_wounds.h"
 
 #define EVENT_CLIENT	5000	// less than this value it's a server-side studio events
@@ -2144,81 +2145,61 @@ static uint32_t R_StudioBulkColor( const short *cmd, vec3_t *pstudionorms )
 // the plain normal / float-UV mesh, strips and fans turned into the indices the
 // immediate path would have produced
 static qboolean s_bisectActive = false;
+static int      s_stillMesh = -1;	// is kept while it is drawn, see gl_still.c
 static byte     s_bisectVertUpper[MAXSTUDIOVERTS];
 
 static void R_StudioDrawMeshBulk( short *ptricmds, vec3_t *pstudionorms, float s, float t, qboolean floatUV )
 {
-	const short *cmd = ptricmds;
-	int i, verts = 0, indices = 0, nv = 0, ni = 0;
+	// where the renderer makes the normals itself, a vertex belongs to one triangle
+	const still_layout_t	*l = R_StillLayout( ptricmds, RT_CVAR_TO_BOOL( rt_norms_studio ));
+	const uint32_t		*indices;
+	int			i, ni;
 
-	while(( i = *( cmd++ )))
-	{
-		if( i < 0 ) i = -i;
-		verts += i;
-		indices += i >= 3 ? ( i - 2 ) * 3 : 0;
-		cmd += i * 4;
-	}
-	if( !verts || !R_StudioBulkReserve( verts, indices, false ))
+	if( !l || !l->numindices || !R_StudioBulkReserve( l->numcorners, l->numindices, false ))
 		return;
 
-	cmd = ptricmds;
-	while(( i = *( cmd++ )))
+	for( i = 0; i < l->numcorners; i++ )
 	{
-		const qboolean fan = i < 0;
-		const int base = nv;
-		int k;
-		if( i < 0 ) i = -i;
-		for( k = 0; k < i; k++, cmd += 4 )
+		const short *cmd = l->corners[i];
+		RgPrimitiveVertex *o = &s_bulkVerts[i];
+
+		memset( o, 0, sizeof( *o ));
+		VectorCopy( g_studio.verts[cmd[0]], o->position );
+		VectorCopy( g_studio.norms[cmd[0]], o->normal );
+		o->tangent[2] = 1.0f;
+		if( floatUV )
 		{
-			RgPrimitiveVertex *o = &s_bulkVerts[nv++];
-			memset( o, 0, sizeof( *o ));
-			VectorCopy( g_studio.verts[cmd[0]], o->position );
-			VectorCopy( g_studio.norms[cmd[0]], o->normal );
-			o->tangent[2] = 1.0f;
-			if( floatUV )
-			{
-				o->texCoord[0] = HalfToFloat( cmd[2] );
-				o->texCoord[1] = HalfToFloat( cmd[3] );
-			}
-			else
-			{
-				o->texCoord[0] = cmd[2] * s;
-				o->texCoord[1] = cmd[3] * t;
-			}
-			o->color = R_StudioBulkColor( cmd, pstudionorms );
+			o->texCoord[0] = HalfToFloat( cmd[2] );
+			o->texCoord[1] = HalfToFloat( cmd[3] );
 		}
-		// RTGL1's counter-clockwise strip / fan conversion
-		const short *stripCmd = cmd - i * 4;
-		for( k = 0; k + 2 < i; k++ )
+		else
 		{
-			int i0, i1, i2;
-			if( fan )
-			{
-				i0 = 0;
-				i1 = k + 2;
-				i2 = k + 1;
-			}
-			else
-			{
-				i0 = k + ( 2 - k % 2 );
-				i1 = k + ( 1 + k % 2 );
-				i2 = k;
-			}
-			if( s_bisectActive )
-			{
-				const byte u0 = s_bisectVertUpper[stripCmd[i0 * 4]];
-				const byte u1 = s_bisectVertUpper[stripCmd[i1 * 4]];
-				const byte u2 = s_bisectVertUpper[stripCmd[i2 * 4]];
-				if( u0 != u1 || u0 != u2 )
-					continue;
-			}
-			s_bulkIdx[ni++] = base + i0;
-			s_bulkIdx[ni++] = base + i1;
-			s_bulkIdx[ni++] = base + i2;
+			o->texCoord[0] = cmd[2] * s;
+			o->texCoord[1] = cmd[3] * t;
 		}
+		o->color = R_StudioBulkColor( cmd, pstudionorms );
+	}
+
+	indices = l->indices;
+	ni = l->numindices;
+	if( s_bisectActive )
+	{
+		for( i = ni = 0; i < l->numindices; i += 3 )
+		{
+			const uint32_t	*k = &l->indices[i];
+			const byte	u = s_bisectVertUpper[l->corners[k[0]][0]];
+
+			if( u != s_bisectVertUpper[l->corners[k[1]][0]] || u != s_bisectVertUpper[l->corners[k[2]][0]] ) continue;
+			VectorCopy( k, &s_bulkIdx[ni] );
+			ni += 3;
+		}
+		indices = s_bulkIdx;
 	}
 	if( ni > 0 )
-		RT_DrawReady( s_bulkVerts, nv, s_bulkIdx, ni );	// a part of its own, see curStudioGlend
+	{
+		if( s_stillMesh >= 0 ) R_StillRecord( s_stillMesh, s_bulkVerts, l->numcorners, indices, ni, NULL );
+		RT_DrawReady( s_bulkVerts, l->numcorners, indices, ni );	// a part of its own, see curStudioGlend
+	}
 	rt_state.curStudioGlend++;
 }
 #endif
@@ -3037,6 +3018,7 @@ void R_StudioWoundsShutdown( void )
 		if( s_woundCache[i].v )
 			free( s_woundCache[i].v );
 	memset( s_woundCache, 0, sizeof( s_woundCache ));
+	R_StillForget();
 }
 
 static void R_StudioDrawWoundMesh( short *ptricmds, float s, float t, qboolean floatUV )
@@ -3104,6 +3086,7 @@ static void R_StudioDrawWoundMesh( short *ptricmds, float s, float t, qboolean f
 				// RTGL1's counter-clockwise triangle-list order
 				s_bulkIdx[i] = ( i / 3 ) * 3 + 2 - i % 3;
 			}
+			if( s_stillMesh >= 0 ) R_StillRecord( s_stillMesh, s_bulkVerts, n, s_bulkIdx, n, s_bulkLayer1 );
 			RT_ImScratchTriangles( s_bulkVerts, n, s_bulkIdx, n, s_bulkLayer1 );
 		}
 		rt_state.curStudioGlend++;
@@ -3266,6 +3249,60 @@ static void R_StudioWoundRays( const byte *pvertbone, const mstudioboneweight_t 
 		}
 	}
 }
+
+// Everything that the vertices of this submodel depend on, as a number. 0: it depends on more, on the viewer or lights around it
+static uint64_t R_StudioStillKey( const mstudiotexture_t *ptexture, const short *pskinref, const byte *upperBoneMask )
+{
+	const cl_entity_t		*e = RI.currententity;
+	const mstudiomesh_t		*pmesh = (mstudiomesh_t *)((byte *)m_pStudioHeader + m_pSubModel->meshindex);
+	const size_t		bones = m_pStudioHeader->numbones * sizeof( matrix3x4 );
+	uint64_t			hash = 1469598103934665603ull;
+	int			i;
+	struct
+	{
+		const void	*header, *model;
+		int		skin, rendermode, renderfx, renderamt, flags, normals;
+		float		blend, light[8];
+		byte		color[4];
+	} key;
+
+	if( !RI.drawWorld || e == gEngfuncs.GetViewModel() || e->player || !R_StudioBulkEnabled() || r_shadows.value
+		|| g_studio.numlocallights > 0 || g_studio.numpendingwounds > 0 || e->curstate.renderfx == kRenderFxGlowShell ) return 0;
+	for( i = 0; i < m_pSubModel->nummesh; i++ )
+		if( FBitSet( ptexture[pskinref[pmesh[i].skinref]].flags | g_nForceFaceFlags, STUDIO_NF_CHROME )) return 0;
+
+	memset( &key, 0, sizeof( key ));
+	key.header = m_pStudioHeader;
+	key.model = RI.currentmodel;
+	key.skin = e->curstate.skin;
+	key.rendermode = e->curstate.rendermode;
+	key.renderfx = e->curstate.renderfx;
+	key.renderamt = e->curstate.renderamt;
+	key.flags = g_nForceFaceFlags;
+	key.normals = RT_CVAR_TO_BOOL( rt_norms_studio );
+	key.blend = tr.blend;
+	key.light[0] = g_studio.ambientlight;
+	key.light[1] = g_studio.shadelight;
+	VectorCopy( g_studio.lightvec, key.light + 2 );
+	VectorCopy( g_studio.lightcolor, key.light + 5 );
+	memcpy( key.color, &e->curstate.rendercolor, 3 );
+	hash = R_StillHash( hash, &key, sizeof( key ));
+	hash = R_StillHash( hash, g_studio.bonestransform, bones );
+	if( FBitSet( m_pStudioHeader->flags, STUDIO_HAS_BONEWEIGHTS )) hash = R_StillHash( hash, g_studio.worldtransform, bones );
+	if( s_bisectActive ) hash = R_StillHash( hash, upperBoneMask, m_pStudioHeader->numbones );
+	if( g_studio.numwounds > 0 )
+	{
+		const float	dist = VectorDistance( RI.vieworg, e->origin );
+		const float	wounds[5] = { dist < 120.0f ? 0 : dist < 240.0f ? 1 : dist < 480.0f ? 2 : 3, R_WoundsTessEdge(), R_WoundsTile(), R_WoundsDepth(),
+				R_WoundsTextureName() != NULL };
+		const int		revision = R_WoundsRevision( RI.currententity );
+
+		hash = R_StillHash( hash, wounds, sizeof( wounds ));
+		hash = R_StillHash( hash, &revision, sizeof( revision ));
+		hash = R_StillHash( hash, g_studio.wounds, g_studio.numwounds * sizeof( g_studio.wounds[0] ));
+	}
+	return hash ? hash : 1;
+}
 #endif // XASH_RAYTRACING
 
 /*
@@ -3287,6 +3324,10 @@ static void R_StudioDrawPoints( void )
 	mstudiomesh_t	*pmesh;
 	short		*pskinref;
 	float		lv_tmp;
+#if XASH_RAYTRACING
+	still_state_t	still = STILL_NOT;
+	uint64_t		stillKey;
+#endif
 
 	if( !m_pStudioHeader ) return;
 	PROF_BEGIN( skinStart );
@@ -3298,6 +3339,9 @@ static void R_StudioDrawPoints( void )
 	m_skinnum = bound( 0, RI.currententity->curstate.skin, ( m_pStudioHeader->numskinfamilies - 1 ));
 	ptexture = (mstudiotexture_t *)((byte *)m_pStudioHeader + m_pStudioHeader->textureindex);
 	pvertbone = ((byte *)m_pStudioHeader + m_pSubModel->vertinfoindex);
+	pmesh = (mstudiomesh_t *)((byte *)m_pStudioHeader + m_pSubModel->meshindex);
+	pskinref = (short *)((byte *)m_pStudioHeader + m_pStudioHeader->skinindex);
+	if( m_skinnum != 0 ) pskinref += (m_skinnum * m_pStudioHeader->numskinref);
 	{
 		byte upperBoneMask[MAXSTUDIOBONES];
 		const mstudioboneweight_t *pvertweights = ( FBitSet( m_pStudioHeader->flags, STUDIO_HAS_BONEWEIGHTS ) && m_pSubModel->blendvertinfoindex != 0 )
@@ -3311,15 +3355,31 @@ static void R_StudioDrawPoints( void )
 				s_bisectVertUpper[i] = ( bone >= 0 && bone < m_pStudioHeader->numbones ) ? upperBoneMask[bone] : 0;
 			}
 		}
+#if XASH_RAYTRACING
+		stillKey = R_StudioStillKey( ptexture, pskinref, upperBoneMask );
+		still = R_StillBegin( RI.currententity->index, m_pSubModel, stillKey );
+#endif
 	}
+#if XASH_RAYTRACING
+	if( still == STILL_SHOW )
+	{
+		for( j = 0; j < m_pSubModel->nummesh; j++ )
+		{
+			g_studio.meshes[j].flags = ptexture[pskinref[pmesh[j].skinref]].flags | g_nForceFaceFlags;
+			g_studio.meshes[j].mesh = &pmesh[j];
+			if( FBitSet( g_studio.meshes[j].flags, STUDIO_NF_MASKED|STUDIO_NF_ADDITIVE )) need_sort = true;
+		}
+		if( r_studio_sort_textures->value && need_sort )
+			qsort( g_studio.meshes, m_pSubModel->nummesh, sizeof( sortedmesh_t ), R_StudioMeshCompare );
+		pstudionorms = (vec3_t *)((byte *)m_pStudioHeader + m_pSubModel->normindex);
+		goto meshes;
+	}
+#endif
 	pnormbone = ((byte *)m_pStudioHeader + m_pSubModel->norminfoindex);
 
 	pmesh = (mstudiomesh_t *)((byte *)m_pStudioHeader + m_pSubModel->meshindex);
 	pstudioverts = (vec3_t *)((byte *)m_pStudioHeader + m_pSubModel->vertindex);
 	pstudionorms = (vec3_t *)((byte *)m_pStudioHeader + m_pSubModel->normindex);
-
-	pskinref = (short *)((byte *)m_pStudioHeader + m_pStudioHeader->skinindex);
-	if( m_skinnum != 0 ) pskinref += (m_skinnum * m_pStudioHeader->numskinref);
 
 	if( FBitSet( m_pStudioHeader->flags, STUDIO_HAS_BONEWEIGHTS ) && m_pSubModel->blendvertinfoindex != 0 && m_pSubModel->blendnorminfoindex != 0 )
 	{
@@ -3471,6 +3531,9 @@ static void R_StudioDrawPoints( void )
 
 	// NOTE: rewind normals at start
 	pstudionorms = (vec3_t *)((byte *)m_pStudioHeader + m_pSubModel->normindex);
+#if XASH_RAYTRACING
+meshes:
+#endif
 	PROF_END( PROF_SKIN, skinStart );
 	PROF_BEGIN( meshesStart );
 
@@ -3551,7 +3614,7 @@ static void R_StudioDrawPoints( void )
 #endif
 		{
 #if XASH_RAYTRACING
-			const qboolean wounded = !s_bisectActive && g_studio.numwounds > 0 && shellscale == 0.0f &&
+			const qboolean wounded = still != STILL_SHOW && !s_bisectActive && g_studio.numwounds > 0 && shellscale == 0.0f &&
 				!FBitSet( g_nFaceFlags, STUDIO_NF_CHROME | STUDIO_NF_ADDITIVE | STUDIO_NF_MASKED ) &&
 				R_WoundsTextureName() != NULL && R_StudioWoundsForMesh( ptricmds );
 			if( g_studio.numwounds > 0 && R_WoundsDebug( ))
@@ -3565,7 +3628,17 @@ static void R_StudioDrawPoints( void )
 						R_WoundsTextureName() ? R_WoundsTextureName() : "(none)", wounded ? "wound path" : "normal path" );
 				}
 			}
-			if( wounded )
+			s_stillMesh = still == STILL_RECORD ? (int)( pmesh - (mstudiomesh_t *)((byte *)m_pStudioHeader + m_pSubModel->meshindex )) : -1;
+			if( still == STILL_SHOW )
+			{
+				const int	number = (int)( pmesh - (mstudiomesh_t *)((byte *)m_pStudioHeader + m_pSubModel->meshindex ));
+
+				rt_state.curStudioWound = R_StillIsWound( number );
+				R_StillDraw( number );
+				rt_state.curStudioWound = false;
+				rt_state.curStudioGlend++;
+			}
+			else if( wounded )
 			{
 				PROF_BEGIN( woundStart );
 				rt_state.curStudioWound = true;
@@ -3610,6 +3683,10 @@ static void R_StudioDrawPoints( void )
 		r_stats.c_studio_polys += pmesh->numtris;
 		tr.blend = oldblend;
 	}
+#if XASH_RAYTRACING
+	s_stillMesh = -1;
+	if( still != STILL_NOT ) R_StillEnd();
+#endif
 	PROF_END( PROF_MESHES, meshesStart );
 }
 
@@ -5324,6 +5401,8 @@ void Mod_StudioUnloadTextures( void *data )
 	studiohdr_t	*phdr = (studiohdr_t *)data;
 	mstudiotexture_t	*ptexture;
 	int		i;
+
+	R_StillForget();	// its triangles go, too
 
 	if( !phdr )
 		return;

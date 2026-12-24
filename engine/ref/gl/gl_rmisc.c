@@ -211,6 +211,9 @@ void R_NewMap( void )
 	R_WeatherNewMap();
 #endif
 	R_WoundsNewMap();
+#if XASH_RAYTRACING
+	{ void R_StillForget( void ); R_StillForget(); }
+#endif
 
 	R_StudioResetPlayerModels();
 

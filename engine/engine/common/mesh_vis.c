@@ -42,6 +42,7 @@ The result is saved as world.vis next to world.glb, and made again when the tria
 #define VIS_ASK_FRAMES	12	// a hidden object is looked for again after so many frames
 #define VIS_LEARN_LINES	24	// to an object
 #define VIS_LEARN_PLACES	4000	// to others where somebody can stand
+#define VIS_MOVED		8.0f	// less than that: where it is needs no new answer
 #define VIS_NEAR		384.0f	// always seen: their shadows and reflections may come around the corner
 
 typedef struct
@@ -1093,8 +1094,15 @@ qboolean MeshVis_BoxSeen( const byte *set, int number, const vec3_t mins, const 
 		vis.numthings = more;
 	}
 	thing = &vis.things[number];
-	if( !thing->count || !VectorCompare( mins, thing->mins ) || !VectorCompare( maxs, thing->maxs ))
-		Vis_FindThing( thing, mins, maxs );
+	if( thing->count )
+	{
+		// what moves a little is still in the same rooms
+		const float	most = vis_strict ? 0.0f : VIS_MOVED;
+
+		for( i = 0; i < 3; i++ )
+			if( fabsf( mins[i] - thing->mins[i] ) > most || fabsf( maxs[i] - thing->maxs[i] ) > most ) thing->count = 0;
+	}
+	if( !thing->count ) Vis_FindThing( thing, mins, maxs );
 	if( thing->count < 0 ) return true;
 	for( i = 0; i < thing->count; i++ )
 		if( FBitSet( set[thing->places[i] >> 3], 1 << ( thing->places[i] & 7 ))) return true;

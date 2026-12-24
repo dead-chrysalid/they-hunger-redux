@@ -422,6 +422,8 @@ void Test_Route_f( void )
 	if( !g_enable_cheats || g_enable_cheats->value == 0 || !p ) return;
 	route = Route();
 	std::vector<Vector> at;
+	// one that has caught the player would not let go of them at the end
+	for( edict_t *e = nullptr; !FNullEnt( e = FIND_ENTITY_BY_CLASSNAME( e, "monster_barnacle" )); ) e->v.flags |= FL_KILLME;
 	for( int i = 1; i < gpGlobals->maxEntities; i++ )
 	{
 		edict_t *e = INDEXENT( i );

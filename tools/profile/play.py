@@ -100,6 +100,7 @@ def main():
     ap.add_argument('--saves', type=int, default=0, help='saved games on the way, as the game does it')
     ap.add_argument('--start', help='x,y,z: where the route begins')
     ap.add_argument('--save', help='a saved game to load first. Its place is measured as "saved"')
+    ap.add_argument('--then', action='append', default=[], help='a console line, and the last place is measured again')
     ap.add_argument('--console', action='append', default=[])
     ap.add_argument('--frames', type=int, default=300)
     ap.add_argument('--functions', type=float, default=0, help='sample the main thread for that many seconds, at the last place or on the route')
@@ -109,6 +110,7 @@ def main():
     out, began = m.out / 'speed' / a.label, time.time()
     out.mkdir(parents=True, exist_ok=True)
     places = [(p.strip(), [float(v) for v in p.split(',')], 0) for p in a.places] + (reports(a.map) if a.reports else [])
+    places += [(x, x, 0) for x in a.then]
     lines = ['load measured', '@wait 30', f'@waitmap {m.name}', '@seconds 3'] if a.save else []
     lines += ['god', '@wait 200', *a.console]
     if a.save:
@@ -119,7 +121,9 @@ def main():
             f.unlink(missing_ok=True)
         yield f'frame_log "{(out / f"{table}.csv").as_posix()}"'
         for i, (_, p, _) in enumerate(places):
-            if p:
+            if isinstance(p, str):
+                yield p
+            elif p:
                 x, y, z, yaw, pitch = [*p, 0, 0][:5]
                 yield f'test_place {x:g} {y:g} {z:g} {yaw:g} {pitch:g}'
             yield from ('@wait 200', f'frame_log mark place{i}', f'rt_bench_begin p{i}', f'@wait {a.frames}',
