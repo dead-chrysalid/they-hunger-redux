@@ -124,7 +124,8 @@ def materials(m):
     m.material('lamp', np.full((8, 8, 3), (255, 226, 170), np.uint8), emissiveMult=1.0, roughnessDefault=.3)
     m.material('lampoff', pixels(tint(noise(32, 4, 20), (120, 122, 120), (168, 170, 166))), roughnessDefault=.12, metallicDefault=.6)
     m.material('tail', np.full((8, 8, 3), (170, 12, 8), np.uint8), emissiveMult=.6, roughnessDefault=.3)
-    m.material('needle', np.full((8, 8, 3), (222, 74, 34), np.uint8), emissiveMult=.02, roughnessDefault=.4)
+    m.material('needle', np.full((8, 8, 3), (222, 74, 34), np.uint8), emissiveMult=.005, roughnessDefault=.4)
+    m.material('mark', np.full((8, 8, 3), (150, 44, 22), np.uint8), roughnessDefault=.5)
     m.material('drop', np.full((8, 8, 3), 255, np.uint8), isGlass=True)
     # the world in the mirror
     m.material('mirror', np.full((8, 8, 3), 235, np.uint8), roughnessDefault=0.0, metallicDefault=1.0, isMirror=True)
@@ -508,7 +509,7 @@ def dashboard(m):
         g = grid([[(x - .08, 4.6, 43.9), (x - .08, -4.6, 43.9)], [(x - .08, 4.6, 41.5), (x - .08, -4.6, 41.5)]])
         m.add(g, 'dial_radio' + ('_on' if on else ''), uv=(0, 0, 1, 1), toward=(-1, 0, 0), group=('radio', on))
     m.add(tube([(x - .1, y, z) for y, z in ((4.8, 44.1), (-4.8, 44.1), (-4.8, 41.3), (4.8, 41.3), (4.8, 44.1))], .24, 5), 'chrome')
-    m.add(grid([[(x - .3, .12, 43.9), (x - .3, -.12, 43.9)], [(x - .3, .12, 41.5), (x - .3, -.12, 41.5)]]) + V(0, 1.4, 0), 'needle', toward=(-1, 0, 0), joint='radio_needle')
+    m.add(grid([[(x - .3, .12, 43.9), (x - .3, -.12, 43.9)], [(x - .3, .12, 41.5), (x - .3, -.12, 41.5)]]) + V(0, 1.4, 0), 'mark', toward=(-1, 0, 0), joint='radio_needle')
     for y in (6.1, -6.1):
         o = V(x, y, 42.7)
         m.add(turned([(0, 1.15), (.9, 1.05), (1.2, .7), (1.25, 0)], o, (-1, 0, 0), 12), 'ivory', away=o + V(1, 0, 0), joint='radio_knob' if y < 0 else 'root')
@@ -816,10 +817,10 @@ def build(scene):
         'controllers': [{'name': 'speed', 'joint': 'needle_speed', 'axis': [1, 0, 0], 'start': 0, 'end': 220}],
         'attachments': [{'name': n, 'joint': 'root', 'position': [float(x) for x in p]} for n, p in (('eye', EYE), ('hood', (55, 0, 50)), ('radio', RADIO))],
         'lights': [
-            *({'joint': 'root', 'position': [80, s * 23.6, 46], 'direction': [1, s * .015, -.055], 'color': [255, 214, 150], 'intensity': 2300, 'inner': 7, 'outer': 25,
+            *({'joint': 'root', 'position': [80, s * 23.6, 46], 'direction': [1, s * .03, -.026], 'color': [255, 206, 138], 'intensity': 1250, 'inner': 5, 'outer': 27,
                'radius': 2.2, 'bodygroup': 'lamps', 'scatters': 1} for s in (1, -1)),
             {'joint': 'root', 'position': [-100, 0, 30], 'color': [255, 24, 10], 'intensity': 2.5, 'bodygroup': 'lamps', 'radius': 2},
-            {'joint': 'root', 'position': [17.5, 17.5, 46.6], 'color': amber, 'intensity': .022, 'bodygroup': 'gauges', 'radius': 1.6},
+            {'joint': 'root', 'position': [17.5, 17.5, 46.6], 'color': amber, 'intensity': .045, 'bodygroup': 'gauges', 'radius': 1.6},
             {'joint': 'root', 'position': [18.5, 0, 43], 'color': [255, 160, 60], 'intensity': .016, 'bodygroup': 'radio', 'radius': 1.6}],
     }
     mo.Surface.normals.__defaults__ = (35.0,)          # flat faces, hard edges

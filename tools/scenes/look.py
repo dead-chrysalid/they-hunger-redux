@@ -9,7 +9,7 @@ A place is        seat:S[,yaw,pitch]                   from the driver's seat, t
                   play:SECONDS[,yaw,pitch]             the scene by itself, from the start or from the last place
 Lua between places: lua:part("car","lamps",0)
 The window is hidden, its folder is work/regress/<scene folder>-look. The game is the build of this worktree, or the live one.
---bright: the pictures brighter than in the game.
+--bright: the pictures brighter than in the game. --torch: with the flashlight, for details. --second: at the same time as another one
 """
 import json
 import re
@@ -27,8 +27,8 @@ import stage                    # noqa: E402
 READY = 'stop("start") stop("rain") fade_in(0.1) part("car","lamps",1) part("car","gauges",1) anim("car","drive") seat("car",EYE,{side=179,up=80,down=80})'
 
 
-def look(scene, name, places, speed=False, bright=False, size=(1280, 536)):
-    box = stage.stage(M.RUNTIME, R.SANDBOX / f'{scene.name}-look', scene, HERE.parents[1])
+def look(scene, name, places, speed=False, bright=False, size=(1280, 536), torch=False, second=False):
+    box = stage.stage(M.RUNTIME, R.SANDBOX / f'{scene.name}-look{2 if second else 1}', scene, HERE.parents[1])
     out = R.ROOT / 'work/maps' / scene.name / name
     out.mkdir(parents=True, exist_ok=True)
     keep = [l.strip() for l in (M.RUNTIME / 'HungerRedux/rt.cfg').read_text(errors='replace').splitlines()
@@ -58,7 +58,8 @@ def look(scene, name, places, speed=False, bright=False, size=(1280, 536)):
                 q = ride.place(s, lat, up, 'ground')
                 v = [*map(float, q), yaw + float(np.degrees(ride.heading(s))), pitch]
             if seated or not files:
-                lines += [f'script_run {READY}', '@wait 4', 'script_run seat()', '@wait 4', 'noclip', 'r_drawviewmodel 0']
+                lines += [f'script_run {READY}', '@wait 4', 'script_run seat()', '@wait 4', 'noclip', 'r_drawviewmodel 0', *(['give item_suit', '@wait 5', 'impulse 100'] if torch else [])]
+                torch = False
             seated = False
             lines += [f'test_place {v[0]:.0f} {v[1]:.0f} {v[2] - 28:.0f} {v[3]:.1f} {v[4]:.1f}']
         f = out / f'{i:02}.png'
@@ -94,4 +95,4 @@ def look(scene, name, places, speed=False, bright=False, size=(1280, 536)):
 
 if __name__ == '__main__':
     a = [x for x in sys.argv[1:] if not x.startswith('--')]
-    look(Path(a[0]).resolve(), a[1], a[2:], '--speed' in sys.argv, '--bright' in sys.argv)
+    look(Path(a[0]).resolve(), a[1], a[2:], '--speed' in sys.argv, '--bright' in sys.argv, torch='--torch' in sys.argv, second='--second' in sys.argv)
