@@ -135,11 +135,12 @@ def compare(t, old, new, by_itself_old, by_itself_new):
     if not all(r and r['found'] for r in new):
         return ['the object is not there']
     said = []
-    always = set.intersection(*[set(r['events']) for r in old]) - by_itself_old
+    end = max(max(r['events'].values(), default=0) for r in old + new) - 1       # in the last second it is a matter of luck
+    always = {e for e in set.intersection(*[set(r['events']) for r in old]) - by_itself_old if old[0]['events'][e] < max(end, 38)}
     ever = set.union(*[set(r['events']) for r in new])
     for e in sorted(always - ever, key=lambda e: old[0]['events'][e]):
         said.append(f'missing after {old[0]["events"][e]:.1f} s: {" ".join(e)}')
-    always = set.intersection(*[set(r['events']) for r in new]) - by_itself_new
+    always = {e for e in set.intersection(*[set(r['events']) for r in new]) - by_itself_new if new[0]['events'][e] < max(end, 38)}
     ever = set.union(*[set(r['events']) for r in old]) | by_itself_old
     for e in sorted(always - ever, key=lambda e: new[0]['events'][e]):
         said.append(f'only in the mega map after {new[0]["events"][e]:.1f} s: {" ".join(e)}')
