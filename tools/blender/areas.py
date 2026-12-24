@@ -57,10 +57,10 @@ def write(o, polys):
         if len({i for i, _ in ids}) < 3 or len({i for i, _ in ids}) != len(ids): continue
         if q.mat not in mats: mats.append(q.mat)
         F.append([i for i, _ in ids]); U += [u for _, u in ids]; M.append(mats.index(q.mat))
-    v = B(np.array(V)); v = v @ inv[:3, :3].T + inv[:3, 3]
+    v = B(np.array(V, float).reshape(-1, 3)); v = v @ inv[:3, :3].T + inv[:3, 3]
     m = bpy.data.meshes.new(o.data.name); m.from_pydata(v.tolist(), [], F)
     for x in mats: m.materials.append(bpy.data.materials[x])
-    m.uv_layers.new(name='UVMap').data.foreach_set('uv', np.array(U).ravel()); m.polygons.foreach_set('material_index', M); m.update()
+    m.uv_layers.new(name='UVMap').data.foreach_set('uv', np.array(U, float).ravel()); m.polygons.foreach_set('material_index', M); m.update()
     o.data = m
 
 

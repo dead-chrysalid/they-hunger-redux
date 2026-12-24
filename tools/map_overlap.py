@@ -102,7 +102,12 @@ def crossings(tris, edges, size=128.):
 
 def main(layout, dump, maps='../mesh-maps/HungerRedux/maps'):
     layout, dump = json.loads(Path(layout).read_text(encoding='utf-8')), json.loads(Path(dump).read_text(encoding='utf-8'))
-    maps, areas, found = Path(layout.get('maps', maps)), layout['areas'], 0
+    maps, areas, found = Path(maps), layout['areas'], 0
+    for a in areas.values():        # null: endless
+        for key in ('gives', 'changed'):
+            a[key] = [([-1e6 if v is None else v for v in b[0]], [1e6 if v is None else v for v in b[1]], *b[2:]) for b in a.get(key, ())]
+    fine = [(np.array(lo) - 1, np.array(hi) + 1) for lo, hi, *_ in layout.get('fine', ())]      # looked at, and good as it is
+    known = lambda q: any((q >= lo).all() and (q <= hi).all() for lo, hi in fine)
     trees = {n: Tree(maps / f'{a.get("map", n)}.bsp', a['offset']) for n, a in areas.items()}
     for e in dump:
         name = e['keys'].get('classname', '')
@@ -124,6 +129,8 @@ def main(layout, dump, maps='../mesh-maps/HungerRedux/maps'):
             for g in groups(p[inside]):
                 if len(g) > 2:
                     q = p[inside][g]
+                    if known(q):
+                        continue
                     found += 1
                     print(f'{e["name"]} of {e["root"]} stands in {other}: {q.min(0).round().astype(int).tolist()} to {q.max(0).round().astype(int).tolist()}, {len(g)} points')
     solid = {}
@@ -140,6 +147,8 @@ def main(layout, dump, maps='../mesh-maps/HungerRedux/maps'):
             if a != b:
                 q = crossings(np.array(solid[a][0]), np.array(solid[b][1]))
                 for g in groups(q) if len(q) else ():
+                    if known(q[g]):
+                        continue
                     found += 1
                     print(f'CUT: {b} goes through a wall of {a}: {q[g].min(0).round().astype(int).tolist()} to {q[g].max(0).round().astype(int).tolist()}, {len(g)} edges')
     print(found, 'places' if found else 'nothing stands in the way')

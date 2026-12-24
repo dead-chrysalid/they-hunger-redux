@@ -44,6 +44,7 @@ The valley (`mapsrc/valley`) is the finished example, look at it.
   same place. Where the map is open towards the box, and the other map has a wall there, the gap is closed. A texture as a
   third value closes against everything: `"sky"` where the map looked out over its edge.
 - **changed**: boxes where rooms were reshaped by `extra.py`, so that `check` does not compare them with the original.
+- **fine**: boxes with a reason, where `check` finds walls in each other and it was looked at: harmless, nobody can see it.
 - **keep**, **remove**: names of objects. Things that are in a given-up box and exist in the other map at the same place are
   removed by themselves, and whoever asks for their name asks for the twin. What is reported as `ONLY IN` stays: decide on each.
 - **walks**: `fN` waits N frames, 60 a second. Without monsters attacking (`notarget`), but doors, water and falls are real.
@@ -89,5 +90,8 @@ It runs in Blender after the cuts, with everything from `tools/blender/areas.py`
 - **Sky**: a map must not be seen through the sky of another. Sky faces that stand in the open have to go.
 - **Monsters behind the crossing** wake up earlier than before, because the map is loaded at once.
 - **The same name twice**: the second map's get `_<map>` added, everywhere they are used.
+
+Without the current of the dive or other new game code a walk can fail in the live game: `MEGA_CODE=<worktree>` uses the build of
+that worktree.
 
 A big map can have about 7,500 objects, 3,700 of them with a shape, and 220 groups of switched lamps.

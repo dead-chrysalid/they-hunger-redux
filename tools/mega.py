@@ -192,16 +192,33 @@ def originals(m):
     return {n: [dict(e) for e in tool.Bsp(RUNTIME / f'HungerRedux/maps/{a.get("map", n)}.bsp').entities] for n, a in m.layout['areas'].items()}
 
 
+def removed(name):
+    """Names of things that a map fix removes on purpose"""
+    f = RUNTIME / f'HungerRedux/mapfixes/{name}.txt'
+    return set(re.findall(r'^\s*remove\s+targetname\s+(\S+)', f.read_text(errors='replace'), re.M)) if f.exists() else set()
+
+
 def compare(m):
     """What the original maps had and the joined one has not, by area and class"""
     lost = 0
-    there = Counter((e['root'], e['keys'].get('classname', '').lower()) for e in facts(m))
-    skip = re.compile(r'^(worldspawn|light.*|info_landmark|trigger_changelevel|info_player.*|infodecal|trigger_transition|)$')
+    all_ = facts(m)
+    there = Counter((e['root'], e['keys'].get('classname', '').lower()) for e in all_)
+    skip = re.compile(r'^(worldspawn|light.*|info_landmark|trigger_changelevel|info_player.*|infodecal|trigger_transition|item_.*|weapon_.*|ammo_.*|)$')
     for n, entities in originals(m).items():
-        for c, k in sorted(Counter(e.get('classname', '').lower() for e in entities).items()):
+        file = m.layout['areas'][n].get('map', n)
+        gone = removed(file)
+        for c, k in sorted(Counter(e.get('classname', '').lower() for e in entities if e.get('targetname') not in gone).items()):
             if not skip.match(c) and there[n, c] < k:
                 print(f'  {n}: {c} {k} -> {there[n, c]}')
                 lost += k - there[n, c]
+        # weapons and items come from the list of the balance, not from the original map
+        f = RUNTIME / f'HungerRedux/pickups/{file}.txt'
+        if f.exists():
+            want = Counter(l.split()[1] for l in f.read_text(errors='replace').splitlines() if re.match(r'\w+\s+(item|weapon|ammo)_', l))
+            for c, k in want.items():
+                if there[n, c] < k:
+                    print(f'  {n}: {c} {k} -> {there[n, c]} (list of pickups)')
+                    lost += k - there[n, c]
     print(f'{lost} objects of the originals are not there: each has to be a double, or part of the walls')
 
 
@@ -210,6 +227,8 @@ def names(m):
     all_ = facts(m)
     have = {e['keys'].get(k, '') for e in all_ for k in ('targetname', 'netname')}
     had = {e.get('targetname') for es in originals(m).values() for e in es} - {None}
+    for n, a in m.layout['areas'].items():
+        had -= removed(a.get('map', n))
     bad = 0
     for e in all_:
         k = e['keys']
@@ -239,7 +258,7 @@ def check(m):
         print('  outside of the world:', outside[:9])
         good = False
     print('--- walls')
-    good &= not map_overlap.main(m.file, m.out / 'facts.json')
+    good &= not map_overlap.main(m.file, m.out / 'facts.json', RUNTIME / 'HungerRedux/maps')
     print('--- the game')
     text, end = run(m, 'holes', ['noclip', 'map_edit holes', '@wait 5', 'test_state end'])
     print(end)
