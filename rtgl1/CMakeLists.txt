@@ -12,6 +12,9 @@ if (MSVC)
         "$<$<OR:$<CONFIG:Release>,$<CONFIG:RelWithDebInfo>>:/Ob2>"
         "$<$<CONFIG:MinSizeRel>:/O1>")
     add_compile_definitions("$<$<NOT:$<CONFIG:Debug>>:NDEBUG>")
+    # names of functions for profilers and crash dumps, in a file of their own: the DLL stays as it is
+    add_compile_options("$<$<CONFIG:Release>:/Zi>")
+    add_link_options("$<$<CONFIG:Release>:/DEBUG>" "$<$<CONFIG:Release>:/OPT:REF>" "$<$<CONFIG:Release>:/OPT:ICF>")
 endif()
 
 string(TOUPPER "${CMAKE_BUILD_TYPE}" BUILD_TYPE )

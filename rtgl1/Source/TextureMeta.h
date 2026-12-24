@@ -44,7 +44,8 @@ public:
     TextureMetaManager& operator=( TextureMetaManager&& other ) noexcept = delete;
 
     bool Modify( RgMeshPrimitiveInfo& prim, RgEditorInfo& editor, bool isStatic ) const;
-    std::optional< TextureMeta > Access( const char* pTextureName ) const;
+    // valid until a setting changes
+    const std::optional< TextureMeta >& Access( const char* pTextureName ) const;
     std::optional< TextureMetaConfig > AccessConfig( std::string_view textureName,
                                                      bool perScene ) const;
     void SetLiveOverride( std::string textureName,
@@ -61,6 +62,7 @@ public:
 
 private:
     void RereadFromFiles( std::filesystem::path sceneFile );
+    std::optional< TextureMeta > Resolve( const char* pTextureName ) const;
 
 private:
     std::filesystem::path databaseFolder;
@@ -72,6 +74,14 @@ private:
     rgl::unordered_map< std::string, TextureMetaConfig > dataScene;
     rgl::unordered_map< std::string, TextureMetaConfig > liveGlobal;
     rgl::unordered_map< std::string, TextureMetaConfig > liveScene;
+
+    // what was found out: it is asked for each part of each thing in every frame
+    struct NameHash
+    {
+        using is_transparent = void;
+        size_t operator()( std::string_view s ) const { return std::hash< std::string_view >{}( s ); }
+    };
+    mutable std::unordered_map< std::string, std::optional< TextureMeta >, NameHash, std::equal_to<> > resolved;
 
     // stable c-strings for RgEditorInfo fields
     const char* InternName( const std::string& name ) const

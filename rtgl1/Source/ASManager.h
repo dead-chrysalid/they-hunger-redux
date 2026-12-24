@@ -208,6 +208,7 @@ private:
     TreeSway                     treeSway;
     // per instanced TLAS instance: a tree crown / its shadow proxy (swayed every frame)
     std::vector< uint8_t >       instancedSway;
+    std::vector< VkAccelerationStructureInstanceKHR > swayedInstances; // of this frame
 
     // instanced static models
     static constexpr int INSTANCED_KINDS = 4;
@@ -220,6 +221,8 @@ private:
         std::vector< VkAccelerationStructureBuildRangeInfoKHR > ranges[ INSTANCED_KINDS ];
         std::vector< uint32_t >                                 primCounts[ INSTANCED_KINDS ];
         std::vector< ShGeometryInstance >                       infos[ INSTANCED_KINDS ];
+        // for moving it in every frame: the driver takes its time to answer
+        std::optional< VkAccelerationStructureBuildSizesInfoKHR > sizes[ INSTANCED_KINDS ];
         bool                                                    wind  = false;
         bool                                                    grass = false;
     };

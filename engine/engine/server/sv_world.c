@@ -738,6 +738,10 @@ void SV_WaterLinks( const vec3_t origin, int *pCont, areanode_t *node )
 		if( touch->v.solid != SOLID_NOT ) // disabled ?
 			continue;
 
+		// first: most of them are somewhere else
+		if( !BoundsIntersect( origin, origin, touch->v.absmin, touch->v.absmax ))
+			continue;
+
 		if( touch->v.groupinfo )
 		{
 			if( svs.groupop == GROUP_OP_AND && !FBitSet( touch->v.groupinfo, svs.groupmask ))
@@ -751,9 +755,6 @@ void SV_WaterLinks( const vec3_t origin, int *pCont, areanode_t *node )
 
 		// only brushes can have special contents
 		if( !mod || mod->type != mod_brush )
-			continue;
-
-		if( !BoundsIntersect( origin, origin, touch->v.absmin, touch->v.absmax ))
 			continue;
 
 		// check water brushes accuracy

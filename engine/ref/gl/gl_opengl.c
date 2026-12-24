@@ -2497,11 +2497,26 @@ static qboolean ArePrimitivesSame( rt_batchtype_t             a_type,
 }
 
 
+// a part of a moving thing that needs no putting together, see RT_DrawReady
+static struct
+{
+	const RgPrimitiveVertex	*vertices;
+	const uint32_t		*indices;
+	uint32_t			numvertices, numindices;
+} rt_ready;
+
 static void FlushBatch()
 {
     if( rt_batch.type != RT_BATCH_TYPE_NONE )
     {
         rgUtilImScratchSetToPrimitive( rg_instance, &rt_batch.primitive );
+		if( rt_ready.vertices )
+		{
+			rt_batch.primitive.pVertices = rt_ready.vertices;
+			rt_batch.primitive.vertexCount = rt_ready.numvertices;
+			rt_batch.primitive.pIndices = rt_ready.indices;
+			rt_batch.primitive.indexCount = rt_ready.numindices;
+		}
 
         if( rt_batch.type != RT_BATCH_TYPE_2D )
         {
@@ -3024,6 +3039,20 @@ static void TryBeginBatch( RgUtilImScratchTopology glbegin_topology )
 void pglEnd( void )
 {
     rgUtilImScratchEnd( rg_instance );
+}
+
+// Like pglBegin, all the vertices, pglEnd: with the texture, the entity and the mode that are set
+void RT_DrawReady( const RgPrimitiveVertex *vertices, uint32_t numvertices, const uint32_t *indices, uint32_t numindices )
+{
+	TryBeginBatch_Finalize( RT_BATCH_TYPE_NONE, NULL, NULL );
+	TryBeginBatch( RG_UTIL_IM_SCRATCH_TOPOLOGY_TRIANGLES );
+	rgUtilImScratchEnd( rg_instance );
+	rt_ready.vertices = vertices;
+	rt_ready.numvertices = numvertices;
+	rt_ready.indices = indices;
+	rt_ready.numindices = numindices;
+	TryBeginBatch_Finalize( RT_BATCH_TYPE_NONE, NULL, NULL );
+	rt_ready.vertices = NULL;
 }
 
 void RT_OnBeforeDrawFrame()

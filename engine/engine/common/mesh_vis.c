@@ -86,14 +86,18 @@ static byte	*vis_set;
 static vec3_t	vis_eye;
 
 // for the lamps: what the camera sees of places with walls or ground, light in empty air doesn't show
-#define VIS_LAMPS		256	// remembered
+#define VIS_LAMPS		4096	// remembered
+#define VIS_LAMP_WAYS	8	// places in the list that one can be in
 static byte	*vis_view, *vis_solid;
 static vec3_t	vis_camera;
 static qboolean	vis_viewed;
+static uint	vis_views;	// counts the changes of vis_view
 static struct
 {
 	vec3_t	at;
 	int	count;
+	uint	answered;	// for this view
+	qboolean	matters;
 	int	rooms[VIS_ROOMS];
 } vis_lamps[VIS_LAMPS];
 
@@ -685,7 +689,10 @@ byte *MeshVis_Seen( const vec3_t org, qboolean merge )
 qboolean MeshVis_LightMatters( const vec3_t eye, const vec3_t light )
 {
 	const uint	*bits = (const uint *)light;
-	int		i, k, slot;
+	const int	words = vis.rowbytes >> 3;
+	static uint	replace;
+	int		i, k, slot, empty = -1;
+	uint		hash;
 
 	if( !MeshVis_Ready( ) || VectorDistance( eye, light ) < VIS_NEAR ) return true;
 	if( !vis_viewed || !VectorCompare( eye, vis_camera ))
@@ -694,25 +701,40 @@ qboolean MeshVis_LightMatters( const vec3_t eye, const vec3_t light )
 		vis_viewed = Vis_Gather( eye, vis_view ) > 0;
 		VectorCopy( eye, vis_camera );
 		for( k = 0; k < vis.rowbytes; k++ ) vis_view[k] &= vis_solid[k];
+		vis_views++;
 	}
 	if( !vis_viewed ) return true;
 
-	slot = (( bits[0] * 73856093u ) ^ ( bits[1] * 19349663u ) ^ ( bits[2] * 83492791u )) >> 16 & ( VIS_LAMPS - 1 );
-	if( !vis_lamps[slot].count || !VectorCompare( vis_lamps[slot].at, light ))
+	hash = (( bits[0] * 73856093u ) ^ ( bits[1] * 19349663u ) ^ ( bits[2] * 83492791u )) >> 12;
+	for( i = 0; i < VIS_LAMP_WAYS; i++ )
+	{
+		slot = ( hash + i ) & ( VIS_LAMPS - 1 );
+		if( vis_lamps[slot].count && VectorCompare( vis_lamps[slot].at, light )) break;
+		if( empty < 0 && !vis_lamps[slot].count ) empty = slot;
+	}
+	if( i == VIS_LAMP_WAYS )
 	{
 		const int	cell = Vis_CellAt( light );
 
+		slot = empty >= 0 ? empty : ( hash + replace++ % VIS_LAMP_WAYS ) & ( VIS_LAMPS - 1 );
+		vis_lamps[slot].answered = 0;
 		VectorCopy( light, vis_lamps[slot].at );
 		vis_lamps[slot].count = cell >= 0 ? Vis_RoomsAt( cell, light, vis_lamps[slot].rooms, VIS_ROOMS ) : 0;
 		if( !vis_lamps[slot].count ) return true;
 	}
+	if( vis_lamps[slot].answered == vis_views ) return vis_lamps[slot].matters;
+	vis_lamps[slot].answered = vis_views;
+	vis_lamps[slot].matters = true;
 	for( i = 0; i < vis_lamps[slot].count; i++ )
 	{
 		const byte	*row = vis.rows + (size_t)vis_lamps[slot].rooms[i] * vis.rowbytes;
 
-		for( k = 0; k < vis.rowbytes; k++ )
+		for( k = 0; k < words; k++ )
+			if( FBitSet( ((const uint64_t *)row)[k], ((const uint64_t *)vis_view)[k] )) return true;
+		for( k = words << 3; k < vis.rowbytes; k++ )
 			if( FBitSet( row[k], vis_view[k] )) return true;
 	}
+	vis_lamps[slot].matters = false;
 	return false;
 }
 

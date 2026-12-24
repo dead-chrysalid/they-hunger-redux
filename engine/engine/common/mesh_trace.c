@@ -62,6 +62,7 @@ typedef struct
 } mesh_sweep_t;
 
 static mclipnode_t	mesh_clipnode[2];	// only its address matters
+static uint		mesh_changes = 1;	// counts what was built, joined and moved
 
 void Mesh_SetHull( hull_t *hull, mesh_t *mesh )
 {
@@ -281,6 +282,7 @@ mesh_t *Mesh_BuildPart( poolhandle_t pool, const model_t *mod, int first, int nu
 
 	mesh->pool = pool;
 	mesh->world = mod->name[0] != '*';
+	mesh_changes++;
 	Mesh_Fill( mesh, mod, first, numsurfaces );
 	return mesh;
 }
@@ -294,6 +296,7 @@ void Mesh_Join( mesh_t *mesh, mesh_t *part )
 {
 	while( mesh->next ) mesh = mesh->next;
 	mesh->next = part;
+	mesh_changes++;
 }
 
 static mesh_t *Mesh_Part( mesh_t *mesh, int part )
@@ -313,6 +316,7 @@ void Mesh_RebuildPart( mesh_t *mesh, int part, const model_t *mod, int first, in
 	if( !mesh ) return;
 	Mem_Free( mesh->tris );
 	Mem_Free( mesh->nodes );
+	mesh_changes++;
 	Mesh_Fill( mesh, mod, first, numsurfaces );
 }
 
@@ -322,6 +326,7 @@ void Mesh_MovePart( mesh_t *mesh, int part, const vec3_t delta )
 
 	mesh = Mesh_Part( mesh, part );
 	if( !mesh || !mesh->numtris ) return;
+	mesh_changes++;
 	for( i = 0; i < mesh->numtris; i++ )
 		for( j = 0; j < 3; j++ )
 			VectorAdd( mesh->tris[i].v[j], delta, mesh->tris[i].v[j] );
@@ -879,6 +884,30 @@ static int Mesh_PointContents( const mesh_t *mesh, const vec3_t p )
 	return CONTENTS_SOLID;
 }
 
+// The game asks in every frame if each thing that can fall, and each monster, is in water, and most of them lie still:
+// the answers for the map are kept. Only for the thread of the game
+static int Mesh_WorldContents( const mesh_t *mesh, const vec3_t p )
+{
+	static struct
+	{
+		const mesh_t	*mesh;
+		uint		changes;
+		vec3_t		at;
+		int		contents;
+	} known[4096], *k;
+	const uint	*bits = (const uint *)p;
+
+	k = &known[(( bits[0] * 73856093u ) ^ ( bits[1] * 19349663u ) ^ ( bits[2] * 83492791u )) >> 12 & 4095];
+	if( k->mesh != mesh || k->changes != mesh_changes || memcmp( k->at, p, sizeof( k->at )))
+	{
+		k->contents = Mesh_PointContents( mesh, p );
+		k->mesh = mesh;
+		k->changes = mesh_changes;
+		VectorCopy( p, k->at );
+	}
+	return k->contents;
+}
+
 int Mesh_HullContents( const hull_t *hull, const vec3_t p )
 {
 	const mesh_t	*mesh = Mesh_ForHull( hull );
@@ -894,7 +923,7 @@ int Mesh_HullContents( const hull_t *hull, const vec3_t p )
 		Mesh_Sweep( mesh, &s, center, center, size, 0 );
 		if( s.startsolid ) return CONTENTS_SOLID;
 	}
-	return Mesh_PointContents( mesh, center );
+	return mesh->world ? Mesh_WorldContents( mesh, center ) : Mesh_PointContents( mesh, center );
 }
 
 // A line hits the back of a surface. Does it come from inside? Things of fences are as solid as others, for the map a
