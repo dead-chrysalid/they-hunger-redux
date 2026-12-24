@@ -1,6 +1,33 @@
 # The new section of the swamp: "Mosquito Control"
 
-STATEHERE
+**State (2026-12-24, 22:40): built, tested, light baked, playable. Not merged, not deployed, not pushed.**
+
+Try it: `work/swamp-try/StartGame.cmd`. It starts in they7, shortly before the bend, with umbrella, Colt and Winchester. The first start works out the
+ways of the monsters once ("Node Graph out of Date"). The presentation of new weapons is off in this folder.
+
+## Tests
+
+| | |
+| --- | --- |
+| Walks with keys, no enemies | leg by leg on the small map, both directions, both ramps. On the finished full map `they7-swamp`, `swamp-they8`, `they8-swamp`, `swamp-tree` pass. `swamp-they7`, `they7-they8`, `they8-they7` passed on the build before the last changes (table, mud, boulder, crew) |
+| With enemies | landing to the hollow tree without god mode, no shot fired: 84 health left. Mud and station in single runs with god mode |
+| The lamp | three waves come, spit, and all ten mosquitoes alive at 25 s burn within about 11 s. The fatty breaks out and hunts the player on the platform. The gate opens. Seen before the last changes, which did not touch it |
+| Save and load | twice in the middle of the fight (before and after the lamp burns): everything goes on |
+| Closed? | 120,000 rays from 49 places inside: none gets out. The search of the editor says 8 holes for the whole map, `episode1` has 5; the others were not looked up one by one |
+| Names, crossing walls | 0 missing, 0 in the way (the walls on the build before the last changes) |
+
+**Not tested:** frame rate; the whole way in one go by a person who shoots; whether the fights are too hard or too easy; how the sounds sound (they are made
+by a program, nobody has listened); easy and hard; the span that breaks was walked, not looked at while it falls; all walks and scenes of the other
+places of episode one were not repeated (nothing there was changed except the tunnel).
+
+## Open
+
+- **Walking monsters get stuck on slopes** in maps made from Blender (seen with `monster_zombie` on a bank of 30 degrees: it stands with its box in the
+  ground). That is the engine or the game DLL, not this map, and may matter for all joined maps. Here they stand on flat ground instead.
+- Zombies under water see nobody on land, so the mud has none in the water.
+- A fatty finds the way into the hut slowly: who stays inside is safe from him for a while.
+- For Neon: is the lamp fight long enough (33 s)? Should the way back through the channel close behind the player?
+
 
 Branch `swamp`, map source `mapsrc/ep1swamp`, everything in `swamp.py`. Try it in `work/swamp-try`.
 
@@ -28,7 +55,7 @@ there nothing exists, so no other map moves.
 | 2 | **Boardwalk** over the water | Two more from the trees. One span breaks under the player: waist-deep water, leeches, a slanted plank leads out again on both sides |
 | 3 | **Trapper's cabin** on stilts | The quiet moment. A lamp still burns, a bed, a stove, medkit and shells. From the back door the tower again, closer |
 | 4 | **The hollow tree** | A fallen giant trunk is the bridge to the south. Inside are the glowing eggs. Two hatch when the player is between them: the first surprise |
-| 5 | **Mud island** | Reeds, the sunk fogger truck, leaking drums. Three of the crew get up from the mud |
+| 5 | **Mud island** | Reeds, the sunk fogger truck, leaking drums. Three of the crew lie there, one of them in the poison, and get up |
 | 6 | **Station** on stilts | Fence, hut, generator, tower, a shed in which something heavy hits the door |
 | 7 | **The lamp** (the set piece) | Generator on: lights, noise, three waves of mosquitoes in 25 seconds, the shed door breaks and a fatty comes out. Then the lamp is at full power: every mosquito turns to it and is burnt. Its foot sparks too, and roasts who gets too close: fatty and player |
 | 8 | **Sluice and channel** | The gate rises. A concrete channel leads back into the rock, behind the rockfall |
@@ -69,9 +96,10 @@ Changed old files:
 - `sdk/dlls/CMakeLists.txt`: `swamp.cpp`.
 - `tools/mega.py`: a map may bring its own files in `<source>/files` (the layout of a game folder: sounds, models). `own_files`, one
   line in `run`, two in `game_folder`.
+- `tools/Feature.ps1`: the commit `53fc40fa0` from `assets` (builds at the lowest priority), picked on request.
 
 In the content repository: `.workspace/mapsrc/ep1swamp` (table of what differs from `episode1` at the top of its `notes.md`).
-`mapsrc/swampquick` is a small map of they2, they7, they8 and the section that builds in ten seconds; it is not committed.
+`mapsrc/swampquick` is a small map of they2, they7, they8 and the section that builds in ten seconds; it is not committed and can go.
 
 ## `th_buglamp`
 
@@ -80,6 +108,8 @@ burns them (90), `target`: an `info_target` at its foot, `footreach`: how close 
 
 ## How to merge
 
+`check` says NOT FINISHED for `episode1` already (5 holes, one ladder, both from the originals). With the section it is 8 holes, see Tests.
+
 1. Code: merge `swamp`, build the SDK (server DLL).
 2. Map: copy `swamp.py`, `pictures/`, `things/`, `files/` into `mapsrc/episode1`; the two lines at the end of `extra.py`; the entries of
    `textures.json` (episode1 has none so far: copy the file); the walks `*swamp*` of `layout.json`. **Not** `"try": true` and **not** `script.lua`.
@@ -87,3 +117,4 @@ burns them (90), `target`: an `info_target` at its foot, `footreach`: how close 
 4. The sounds of `files/HungerRedux/sound/swamp` must reach the game: `mega.py play` copies them. For the live game they belong into
    `HungerRedux/sound/swamp` of the content repository.
 5. The zone of the weather, see above.
+6. The way of the originals through the tunnel is closed from then on. The walks `they7-they8` and `they8-they7` start south of the rockfall and still pass.
