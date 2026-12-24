@@ -15,6 +15,8 @@ Branch `fire`, folder `work/fire-src`, game to try `work/fire-try/StartGame.cmd`
   (`monster_zombie` and `monster_th_dog`).
 - Saved in the middle of a fire: 53 places and 3 bodies burning before, 56 and 3 a tenth of a second after loading, same picture.
 - Rain: 32 burning places became 5 in four seconds. Water puts out the burning player.
+- The barrel in the garage explodes in the flames, the block in the `func_fire_zone` does not catch fire, the button
+  switches the fire in the bin off.
 - The bottle from three directions, standing still, moving sideways, lit and thrown.
 - `regress.py --built script`: no differences.
 
@@ -51,8 +53,8 @@ Branch `fire`, folder `work/fire-src`, game to try `work/fire-try/StartGame.cmd`
 
 ## To merge
 
-1. Merge `fire`. `Generated/*` was edited by hand as the generator would write it: after conflicts run
-   `GenerateShaderCommon.py` again. The free flag `GEOM_INST_FLAG_RESERVED_4` is used now.
+1. Merge `fire`. `Generated/*` is what the generator writes: after conflicts run `GenerateShaderCommon.py`
+   again. The free flag `GEOM_INST_FLAG_RESERVED_4` is used now.
 2. Build all of `rtgl1`, `engine`, `sdk` and copy them together. `RgMeshPrimitiveInfo` grew: an old `ref_gl.dll` and a
    new `RayTracedGL1.dll` do not fit together.
 3. Take from the content repository, branch `mobs`: `fire_materials.txt`, `sound/fire`, `sprites/fx/scorch.png` and

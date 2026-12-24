@@ -39,9 +39,10 @@ entity monster_turret none
 - `entity`: a class name; a kind makes it burn, `none` makes it fireproof.
 
 **By object.** Every entity takes the key `flammable`: `1` (burns like its texture, or like wood), a kind, or `none`.
-Wooden breakables that stay in flames break after about eleven seconds; explosive ones explode.
+Wooden breakables that stay in flames break after about eleven seconds; explosive ones explode sooner.
 
 **By area.** `func_fire_zone` is an invisible box; everything in it is of the kind in its key `flammable`, or `none`.
+Spilled fuel burns there too, but nothing else catches fire from it.
 
 **Puddles and fires.**
 
