@@ -1,0 +1,100 @@
+#version 460
+
+// The smooth shape of the flames of one cluster, in its brick:
+// r how much flame, g the height in it (0 at the fuel, 1 at the tip), b smoke, a light of the fire
+#define DESC_SET_FIRE 3
+#define FIRE_WRITE_FIELD
+#include "Fire.h"
+
+layout( local_size_x = 8, local_size_y = 8, local_size_z = 8 ) in;
+
+layout( push_constant ) uniform FireFieldPush_BT
+{
+    int cluster;
+} push;
+
+// 1 below lo, 0 above hi
+float fall( const float lo, const float hi, const float x )
+{
+    return 1.0 - smoothstep( lo, hi, x );
+}
+
+// free space from the cell towards a direction
+float clearanceTo( const FireCell c, const vec2 dir )
+{
+    const float a  = atan( dir.y, dir.x ) * ( 8.0 / 6.28318530718 ) + 8.0;
+    const int   i0 = int( floor( a ) ) & 7;
+    const int   i1 = ( i0 + 1 ) & 7;
+    const float v0 = i0 < 4 ? c.clear0[ i0 ] : c.clear1[ i0 - 4 ];
+    const float v1 = i1 < 4 ? c.clear0[ i1 ] : c.clear1[ i1 - 4 ];
+    return mix( v0, v1, fract( a ) );
+}
+
+void main()
+{
+    const FireCluster cl   = fireClusters[ push.cluster ];
+    const vec3        size = vec3( FIRE_BRICK_XY, FIRE_BRICK_XY, FIRE_BRICK_Z );
+    const ivec3       v    = ivec3( gl_GlobalInvocationID );
+    if( any( greaterThanEqual( v, ivec3( size ) ) ) )
+    {
+        return;
+    }
+    const vec3  p     = mix( cl.boxMin.xyz, cl.boxMax.xyz, ( vec3( v ) + 0.5 ) / size );
+    const ivec2 bin   = v.xy * FIRE_BINS / FIRE_BRICK_XY;
+    const uint  range = fireBins[ push.cluster * FIRE_BINS * FIRE_BINS + bin.y * FIRE_BINS + bin.x ];
+    const uint  first = range >> 16;
+    const uint  count = range & 0xFFFFu;
+    const float S     = cl.boxMin.w;
+
+    // slow swaying, the same for neighbours
+    const vec3 sway = fireNoise( vec3( p.xy / ( S * 9.0 ), p.z / ( S * 14.0 ) - fireTime * 0.34 ) ).xyz - 0.5;
+
+    float clearFlame = 1.0, clearSmoke = 1.0;
+    float sumT = 0.0, sumW = 0.0, light = 0.0;
+    for( uint k = 0; k < count; k++ )
+    {
+        const FireCell c  = fireCells[ fireIndices[ first + k ] ];
+        const float    R  = c.posRadius.w;
+        const float    I  = c.shape.y;
+        // each flame has its own rhythm
+        const float    fl = fireNoise( vec3( c.shape.w * 0.137, c.shape.w * 0.071, fireTime * 0.55 + c.shape.w ) ).r;
+        const float    H  = c.shape.x * mix( 0.62, 1.3, fl ) * mix( 0.45, 1.0, I );
+        vec3           d  = p - c.posRadius.xyz;
+
+        // under a ceiling the flames bend and spread sideways
+        const float ceiling = max( c.lean.w, 4.0 );
+        const float pressed = clamp( ( d.z + H * 0.25 ) / ceiling, 0.0, 1.0 ) * clamp( 1.3 * H / ceiling - 0.6, 0.0, 1.0 );
+
+        const float h  = d.z / H;
+        const float hc = clamp( h, 0.0, 1.0 );
+        const float bend = hc * sqrt( hc );
+        d.xy -= c.lean.xy * bend + sway.xy * ( 1.1 * R + 0.22 * H ) * hc;
+
+        const float dist = length( d.xy );
+        const float free = dist > 0.01 ? clearanceTo( c, d.xy / dist ) : 1000.0;
+        const float wall = fall( free - 1.0, free + 2.0, dist ) * fall( ceiling - 2.0, ceiling + 1.0, d.z );
+
+        // wide at the bottom, a point on top
+        const float r    = R * ( mix( 1.0, 0.24, hc * ( 1.6 - 0.6 * hc ) ) + pressed * 1.3 );
+        const float side = clamp( 1.0 - dist / max( r * 1.45, 0.01 ), 0.0, 1.0 );
+        const float up   = fall( 0.35, 1.12, h ) * smoothstep( -0.35 * R, 0.10 * R, d.z );
+        const float e    = I * side * ( 2.0 - side ) * up * wall;
+        clearFlame *= 1.0 - clamp( e, 0.0, 1.0 );
+        sumT += e * hc;
+        sumW += e;
+
+        // smoke starts in the upper half of the flame and widens
+        const float sh  = d.z / H;
+        const float sr  = R * ( 0.55 + 0.75 * max( sh, 0.0 ) );
+        const float ss  = clamp( 1.0 - dist / max( sr, 0.01 ), 0.0, 1.0 );
+        const float top = cl.brick.w;
+        const float sm  = c.shape.z * I * ss * smoothstep( 0.45, 1.0, sh ) * fall( top * 0.35, top, sh ) * wall;
+        clearSmoke *= 1.0 - clamp( sm, 0.0, 1.0 );
+
+        // light of this flame on the smoke: from its middle
+        const vec3 toLight = p - ( c.posRadius.xyz + vec3( 0.0, 0.0, 0.4 * H ) );
+        light += I * mix( 0.7, 1.3, fl ) * R * R / ( dot( toLight, toLight ) + R * R );
+    }
+    imageStore( fireFieldImage, ivec3( cl.brick.xyz ) + v,
+                vec4( 1.0 - clearFlame, sumW > 1e-4 ? sumT / sumW : clamp( sumT, 0.0, 1.0 ), 1.0 - clearSmoke, light ) );
+}

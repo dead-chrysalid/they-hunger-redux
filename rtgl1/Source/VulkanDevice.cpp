@@ -1266,6 +1266,7 @@ void RTGL1::VulkanDevice::Render( VkCommandBuffer cmd, const RgDrawFrameInfo& dr
 
     benchmark->WriteMark( cmd, frameIndex, Benchmark::MARK_COMPOSITE_END );
     imageComposition->PrepareForRaster( cmd, frameIndex, uniform.get() );
+    firePass->Draw( cmd, frameIndex, *uniform, *tonemapping );
     volumetric->BarrierToReadIllumination( cmd, frameIndex );
 
     if( !drawInfo.disableRasterization )
@@ -1683,6 +1684,15 @@ void RTGL1::VulkanDevice::ProvideMapGeometry( const char*                pMapNam
         geometry->contentHash = hash;
     }
     sceneImportExport->SetMapGeometry( std::move( geometry ) );
+}
+
+void RTGL1::VulkanDevice::ProvideFire( const RgFireInfo* pInfo )
+{
+    if( pInfo == nullptr || ( pInfo->cellCount > 0 && pInfo->pCells == nullptr ) )
+    {
+        throw RgException( RG_RESULT_WRONG_FUNCTION_ARGUMENT, "Argument is null" );
+    }
+    firePass->Provide( *pInfo );
 }
 
 void RTGL1::VulkanDevice::GetWeather( RgWeatherState* state ) const

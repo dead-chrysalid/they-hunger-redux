@@ -29,6 +29,8 @@ GNU General Public License for more details.
 #include "gl_skel.h"
 #include "gl_still.h"
 #include "gl_wounds.h"
+#include "gl_fire.h"
+#include "gl_liquid.h"
 
 #define EVENT_CLIENT	5000	// less than this value it's a server-side studio events
 #define MAX_LOCALLIGHTS	4
@@ -1187,6 +1189,8 @@ static void R_StudioSaveBonesInner( void )
 			g_studio.wounds, WOUND_MAX_SPHERES );
 		g_studio.numpendingwounds = R_WoundsPendingCount( RI.currententity );
 	}
+	if( RI.drawWorld && RI.currentmodel == RI.currententity->model )
+		R_FireModel( RI.currententity, m_pStudioHeader, (const matrix3x4 *)g_studio.bonestransform );
 #endif
 	pbones = (mstudiobone_t *)((byte *)m_pStudioHeader + m_pStudioHeader->boneindex);
 	g_studio.cached_numbones = m_pStudioHeader->numbones;
@@ -3648,6 +3652,8 @@ meshes:
 				PROF_END( PROF_WOUNDMESH, woundStart );
 				R_ProfCount( PROFC_WOUNDMESHES, 1 );
 			}
+			else if( R_IsLiquidTexture( ptexture[pskinref[pmesh->skinref]].name ))
+				R_LiquidDraw( ptricmds, s, t, g_studio.verts, g_studio.norms );
 			else
 #endif
 			if( FBitSet( g_nFaceFlags, STUDIO_NF_CHROME ))

@@ -346,6 +346,8 @@ typedef enum RgMeshPrimitiveFlagBits
 	RG_MESH_PRIMITIVE_SHADOW_PROXY                   = 268435456,
 	// rgProvideMapGeometry: only plants stand on it. It is drawn by someone else, or not at all
 	RG_MESH_PRIMITIVE_GROUND_ONLY                    = 536870912,
+	// with GLASS and THIN_MEDIA: what is behind is tinted by the texture (a bottle)
+	RG_MESH_PRIMITIVE_TINTED_GLASS                   = 1073741824,
 } RgMeshPrimitiveFlagBits;
 typedef uint32_t RgMeshPrimitiveFlags;
 
@@ -464,6 +466,11 @@ typedef struct RgMeshPrimitiveInfo
 
     // Additional info for the Editor. Can be null.
     const RgEditorInfo*             pEditorInfo;
+
+    // How far it is burnt, 0..1: black patches in the texture grow with it.
+    float                           scorch;
+    // How much the edges of these patches glow, 0..1.
+    float                           scorchGlow;
 } RgMeshPrimitiveInfo;
 
 // Mesh is a set of primitives.
@@ -1527,6 +1534,42 @@ RGAPI RgResult RGCONV rgProvideMapGeometry( RgInstance                 instance,
                                             const RgMeshPrimitiveInfo* pPrimitives,
                                             uint32_t                   primitiveCount );
 RGAPI RgBool32 RGCONV rgUtilIsStaticMeshLoaded( RgInstance instance, const char* pMeshName );
+
+// A place that burns. Units are those of the world.
+typedef struct RgFireCell
+{
+    RgFloat3D position;     // the fuel: the bottom of the flame
+    float     radius;
+    float     height;
+    float     intensity;    // 0..1
+    float     smoke;        // 0..1
+    float     seed;         // any number, another one for each flame
+    RgFloat3D lean;         // how far the tip is pushed sideways
+    float     ceiling;      // free height above it
+    float     clearance[ 8 ]; // free space around it, every 45 degrees from +x: flames don't reach through walls
+} RgFireCell;
+typedef struct RgFireInfo
+{
+    const RgFireCell* pCells;   // at most 512
+    uint32_t          cellCount;
+    float             time;     // of the game: the flames stand still when it is paused
+    float             brightness;
+    float             smoke;    // multiplier, 0: none, which is faster
+    float             detail;   // 0..1: how torn the flames are
+    float             haze;     // how much hot air bends the picture
+    RgFloat3D         wind;     // units per second
+    uint32_t          steps;    // along each ray through a fire
+    uint32_t          emberCount;
+    float             emberSize;
+    float             emberBrightness;
+    RgFloat3D         colorHot;
+    RgFloat3D         colorMid;
+    RgFloat3D         colorCool;
+    RgFloat3D         colorSmoke;
+    float             smokeAmbient;
+} RgFireInfo;
+// What burns in the next rgDrawFrame. The cells are copied.
+RGAPI RgResult RGCONV rgProvideFire( RgInstance instance, const RgFireInfo* pInfo );
 
 
 

@@ -16,6 +16,7 @@
 #include	"extdll.h"
 #include	"util.h"
 #include	"cbase.h"
+#include "fire.h"
 #include	"saverestore.h"
 #include	"client.h"
 #include	"decals.h"
@@ -235,6 +236,8 @@ void DispatchKeyValue( edict_t *pentKeyvalue, KeyValueData *pkvd )
 	if( !pEntity )
 		return;
 
+	if( Fire_KeyValue( pEntity, pkvd ))
+		return;
 	pEntity->KeyValue( pkvd );
 }
 
@@ -624,6 +627,7 @@ TYPEDESCRIPTION	CBaseEntity::m_SaveData[] =
 	DEFINE_FIELD( CBaseEntity, m_pfnTouch, FIELD_FUNCTION ),
 	DEFINE_FIELD( CBaseEntity, m_pfnUse, FIELD_FUNCTION ),
 	DEFINE_FIELD( CBaseEntity, m_pfnBlocked, FIELD_FUNCTION ),
+	DEFINE_FIELD( CBaseEntity, m_iFlammable, FIELD_INTEGER ),
 };
 
 int CBaseEntity::Save( CSave &save )

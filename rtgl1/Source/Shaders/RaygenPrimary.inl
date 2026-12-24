@@ -551,6 +551,12 @@ void main()
 
                 rayOrigin += rayDir * len;
                 throughput *= getMediaTransmittance( newRayMedia, len );
+                if( ( h.geometryInstanceFlags & GEOM_INST_FLAG_TINTED_GLASS ) != 0 )
+                {
+                    // a wall of colored glass takes most of the light its color does not have
+                    const float most = max( h.albedo.r, max( h.albedo.g, h.albedo.b ) );
+                    throughput *= mix( vec3( 0.9 ), h.albedo / max( most, 0.001 ), 0.6 );
+                }
                 fullPathLength += len;
                 
                 // change media back

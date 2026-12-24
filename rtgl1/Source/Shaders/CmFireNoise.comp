@@ -1,0 +1,51 @@
+#version 460
+
+// Tiling 3D noise for the flames, calculated once: four independent gradient noises (rgba)
+#define DESC_SET_FIRE 3
+#define FIRE_WRITE_NOISE
+#include "Fire.h"
+
+layout( local_size_x = 8, local_size_y = 8, local_size_z = 8 ) in;
+
+vec3 gradient( ivec3 cell, const int period, const uint salt )
+{
+    cell    = ( ( cell % period ) + period ) % period;
+    uint  h = firePcg( uint( cell.x ) + 157u * uint( cell.y ) + 8191u * uint( cell.z ) + salt );
+    vec3  g;
+    g.x = fireRand( h ) * 2.0 - 1.0;
+    g.y = fireRand( h ) * 2.0 - 1.0;
+    g.z = fireRand( h ) * 2.0 - 1.0;
+    return g / max( length( g ), 0.001 );
+}
+
+float perlin( const vec3 uvw, const int period, const uint salt )
+{
+    const vec3  p = uvw * float( period );
+    const ivec3 i = ivec3( floor( p ) );
+    const vec3  f = fract( p );
+    const vec3  u = f * f * f * ( f * ( f * 6.0 - 15.0 ) + 10.0 );
+    float v[ 8 ];
+    for( int k = 0; k < 8; k++ )
+    {
+        const ivec3 o = ivec3( k & 1, ( k >> 1 ) & 1, ( k >> 2 ) & 1 );
+        v[ k ]        = dot( gradient( i + o, period, salt ), f - vec3( o ) );
+    }
+    return mix( mix( mix( v[ 0 ], v[ 1 ], u.x ), mix( v[ 2 ], v[ 3 ], u.x ), u.y ),
+                mix( mix( v[ 4 ], v[ 5 ], u.x ), mix( v[ 6 ], v[ 7 ], u.x ), u.y ), u.z );
+}
+
+float fbm( const vec3 uvw, const uint salt )
+{
+    float a = 0.0;
+    a += perlin( uvw, 4, salt ) * 0.60;
+    a += perlin( uvw, 8, salt + 77u ) * 0.30;
+    a += perlin( uvw, 16, salt + 191u ) * 0.15;
+    return clamp( a * 0.85 + 0.5, 0.0, 1.0 );
+}
+
+void main()
+{
+    const vec3 uvw = ( vec3( gl_GlobalInvocationID ) + 0.5 ) / float( FIRE_NOISE_SIZE );
+    imageStore( fireNoiseImage, ivec3( gl_GlobalInvocationID ),
+                vec4( fbm( uvw, 11u ), fbm( uvw, 1213u ), fbm( uvw, 5119u ), fbm( uvw, 9973u ) ) );
+}

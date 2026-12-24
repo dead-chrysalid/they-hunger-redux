@@ -67,6 +67,7 @@ set (CLDLL_SOURCES
 	weapon_fx.cpp
 	water_fx.cpp
 	weather_fx.cpp
+	fire_fx.cpp
 	hl/hl_baseentity.cpp
 	hl/hl_events.cpp
 	hl/hl_objects.cpp

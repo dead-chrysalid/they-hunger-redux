@@ -195,6 +195,11 @@ uint32_t RTGL1::GeomInfoManager::GetPrimitiveFlags( const RgMeshPrimitiveInfo& i
         f |= GEOM_INST_FLAG_THIN_MEDIA;
     }
 
+    if( info.flags & RG_MESH_PRIMITIVE_TINTED_GLASS )
+    {
+        f |= GEOM_INST_FLAG_TINTED_GLASS;
+    }
+
     return f;
 }
 

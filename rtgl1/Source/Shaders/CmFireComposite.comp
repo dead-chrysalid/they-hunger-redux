@@ -1,0 +1,101 @@
+#version 460
+
+// The fire over the picture, from half resolution, with edges where things stand in front of it.
+// Step 0 copies the picture (hot air bends what is behind), step 1 puts them together.
+#define DESC_SET_FRAMEBUFFERS   0
+#define DESC_SET_GLOBAL_UNIFORM 1
+#define DESC_SET_TONEMAPPING    2
+#define DESC_SET_FIRE           3
+#include "ShaderCommonGLSLFunc.h"
+#include "Exposure.h"
+#include "Fire.h"
+
+layout( local_size_x = 8, local_size_y = 8 ) in;
+
+layout( push_constant ) uniform FireCompositePush_BT
+{
+    ivec2 offset;   // in full resolution, even
+    ivec2 size;
+    int   stage;
+} push;
+
+void main()
+{
+    const ivec2 full = ivec2( globalUniform.renderWidth, globalUniform.renderHeight );
+    const ivec2 pix  = ivec2( gl_GlobalInvocationID.xy ) + push.offset;
+    if( any( greaterThanEqual( ivec2( gl_GlobalInvocationID.xy ), push.size ) ) || any( greaterThanEqual( pix, full ) ) )
+    {
+        return;
+    }
+    if( push.stage == 0 )
+    {
+        imageStore( framebufNrdDiffIn, pix, vec4( imageLoad( framebufFinal, pix ).rgb, 1.0 ) );
+        return;
+    }
+
+    const float depth = texelFetch( framebufDepthWorld_Sampler, getCheckerboardPix( pix ), 0 ).r;
+    const ivec2 sub   = ivec2( globalUniform.frameId & 1, ( globalUniform.frameId >> 1 ) & 1 );
+    const vec2  at    = ( vec2( pix ) - vec2( sub ) ) * 0.5;
+    const ivec2 base  = ivec2( floor( at + 0.5 ) );
+    const ivec2 loMin = push.offset / 2, loMax = ( push.offset + push.size - 1 ) / 2;
+
+    vec4  sum = vec4( 0.0 );
+    float w = 0.0, haze = 0.0;
+    vec4  best = vec4( 0.0, 0.0, 0.0, 1.0 );
+    float bestDiff = 1e9;
+    // three by three: this evens out the pattern in which the rays start
+    for( int i = 0; i < 9; i++ )
+    {
+        const ivec2 o  = ivec2( i % 3, i / 3 ) - 1;
+        const ivec2 q  = clamp( base + o, loMin, loMax );
+        const vec4  v  = imageLoad( framebufNrdDiffOut, q );
+        const float z  = imageLoad( framebufNrdViewZ, q ).r;
+        const float dz = abs( z - depth ) / max( min( z, depth ), 1.0 );
+        const vec2  e  = max( 1.55 - abs( vec2( base + o ) - at ), vec2( 0.0 ) );
+        const float b  = e.x * e.y;
+        const float k  = b * exp( -dz * 24.0 );
+        sum += v * k;
+        haze += imageLoad( framebufNrdSpecOut, q ).r * k;
+        w += k;
+        if( dz < bestDiff )
+        {
+            bestDiff = dz;
+            best     = v;
+        }
+    }
+    if( w > 0.002 )
+    {
+        sum /= w;
+        haze /= w;
+    }
+    else
+    {
+        sum = best;
+    }
+    if( sum.a > 0.9995 && haze < 0.002 )
+    {
+        return;
+    }
+
+    vec3 behind = imageLoad( framebufNrdDiffIn, pix ).rgb;
+    if( ( fireCounts.w & FIRE_FLAG_HAZE ) != 0 && haze > 0.01 )
+    {
+        // hot air: what is behind trembles. Only with what is behind as well, not with things in front
+        const vec2  uv    = vec2( pix ) / globalUniform.renderHeight;
+        const float zoom  = clamp( depth / 220.0, 0.7, 4.0 );
+        const vec2  n     = fireNoise( vec3( uv.x * 5.0 * zoom, uv.y * 3.2 * zoom + fireTime * 0.9, fireTime * 0.35 ) ).xy - 0.5;
+        const vec2  shift = n * min( haze, 1.5 ) * fireWind.z * globalUniform.renderHeight * 0.02;
+        const ivec2 q     = clamp( pix + ivec2( round( shift ) ), push.offset, min( push.offset + push.size, full ) - 1 );
+        const float zq    = texelFetch( framebufDepthWorld_Sampler, getCheckerboardPix( q ), 0 ).r;
+        if( zq > depth * 0.9 )
+        {
+            behind = imageLoad( framebufNrdDiffIn, q ).rgb;
+        }
+    }
+    imageStore( framebufFinal, pix, vec4( behind * sum.a + sum.rgb, 0.0 ) );
+
+    // moves differently from what is behind it: tell the upscaler
+    const float seen  = getLuminance( sum.rgb ) * ev100ToLuminousExposure( getCurrentEV100() );
+    const float react = clamp( max( 1.0 - sum.a, seen * 0.6 ), 0.0, 0.7 );
+    imageStore( framebufReactivity, pix, vec4( max( imageLoad( framebufReactivity, pix ).r, react ) ) );
+}

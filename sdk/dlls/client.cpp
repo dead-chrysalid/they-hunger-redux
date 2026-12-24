@@ -26,6 +26,7 @@
 #include "extdll.h"
 #include "util.h"
 #include "cbase.h"
+#include "fire.h"
 #include "script.h"
 #include "cinema.h"
 #include "current.h"
@@ -940,6 +941,7 @@ void ServerActivate( edict_t *pEdictList, int edictCount, int clientMax )
 	TreeColliders_Rebuild();
 	extern void Weather_MapStarted( void );
 	Weather_MapStarted();
+	Fire_MapStarted();
 	Cinema_MapStarted();
 	Current_Reset();
 	Script_MapStarted();
@@ -1000,6 +1002,7 @@ void StartFrame( void )
 {
 	PickupLayout_Frame();
 	Script_Frame();
+	Fire_Frame();
 	Cinema_Frame();
 	Regress_Frame();
 	CorpseCleanup_Frame();

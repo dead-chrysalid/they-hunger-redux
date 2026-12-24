@@ -15,6 +15,7 @@ GNU General Public License for more details.
 
 #include "gl_local.h"
 #include "gl_wounds.h"
+#include "gl_fire.h"
 #include "gl_ragdoll.h"
 #include "gl_weather.h"
 #include "xash3d_mathlib.h"
@@ -2401,6 +2402,7 @@ void R_EndFrame( void )
 #if XASH_RAYTRACING
     RT_OnBeforeDrawFrame();
     RT_UploadAllLights();
+    R_FireSubmit();
 
     RgExtent2D       pixstorage = { 0 };
     const RgExtent2D winsize    = { .width = gpGlobals->width, .height = gpGlobals->height };

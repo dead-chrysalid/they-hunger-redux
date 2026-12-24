@@ -4,3 +4,5 @@ Ragdoll_Trace
 Ragdoll_Save
 Ragdoll_Load
 Ragdoll_Bone
+Fire_Frame
+Fire_Flame

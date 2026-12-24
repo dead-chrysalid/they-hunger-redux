@@ -1,0 +1,215 @@
+#version 460
+
+// Along the view rays through the fire, one for each 2 x 2 pixels -> framebufNrdDiffOut
+// (light, and how much of what is behind comes through), framebufNrdSpecOut (hot air), framebufNrdViewZ
+#define DESC_SET_FRAMEBUFFERS   0
+#define DESC_SET_GLOBAL_UNIFORM 1
+#define DESC_SET_TONEMAPPING    2
+#define DESC_SET_FIRE           3
+#include "ShaderCommonGLSLFunc.h"
+#include "Exposure.h"
+#include "Fire.h"
+
+layout( local_size_x = 8, local_size_y = 8 ) in;
+
+layout( push_constant ) uniform FireMarchPush_BT
+{
+    ivec2 offset;   // of the part of the picture with fire, in half resolution
+    ivec2 size;
+} push;
+
+struct Sample
+{
+    vec3  emission;
+    float extinction;
+    float haze;
+    float glow;     // burning gas; its color follows from how much of it the ray goes through
+};
+
+Sample fireSample( const vec3 p, const float S, const float rise, const vec4 field )
+{
+    Sample s;
+    s.emission   = vec3( 0.0 );
+    s.extinction = 0.0;
+    s.glow       = 0.0;
+    s.haze       = field.b * 0.6 + field.r * 0.5;
+
+    const float t  = field.g;
+    const float up = fireTime * rise;
+
+    if( field.r > 0.004 )
+    {
+        // noise that rises, stretched into tongues, and is stirred more the higher it gets
+        const vec3 q    = vec3( p.xy - fireWind.xy * t * 0.12, p.z ) / ( S * 6.4 );
+        const vec3 warp = fireNoise( vec3( q.xy * 1.2, q.z * 0.42 - up * 0.34 ) ).gba - 0.5;
+        const vec3 q1   = vec3( q.xy * 2.3 + warp.xy * mix( 0.08, 0.38, t ), q.z * 0.46 - up * 0.80 );
+        const vec3 q2   = vec3( q.xy * 5.2 + warp.yz * mix( 0.10, 0.60, t ), q.z * 1.15 - up * 1.50 );
+        const float n1  = fireNoise( q1 ).r;
+        const float n2  = fireNoise( q2 ).g;
+        const float n   = clamp( ( mix( n1, n2, 0.42 * fireDetail ) - 0.31 ) * 2.7, 0.0, 1.0 );
+
+        // closed at the fuel, torn into tongues towards the tip
+        const float cut = mix( 0.05, 0.26, t ) + n * mix( 0.80, 1.25, sqrt( t ) );
+        const float d   = clamp( ( field.r - cut ) * 5.0, 0.0, 1.0 );
+        // right above the fuel it hardly glows, and the tips are cooler
+        const float low = smoothstep( 0.0, 0.13, t + ( n - 0.5 ) * 0.10 );
+        s.glow          = d * ( 0.35 + 0.65 * d ) * mix( 0.30, 1.0, low ) * ( 1.0 - 0.72 * t ) / S;
+        s.extinction   += s.glow * 0.35;
+    }
+
+    const float smokeField = field.b * fireSmoke;
+    if( smokeField > 0.004 )
+    {
+        const vec3  q  = vec3( p.xy - fireWind.xy * 0.3 * fireTime * 0.0, p.z ) / ( S * 11.0 );
+        const vec3  w  = fireNoise( vec3( q.xy, q.z * 0.8 - up * 0.20 ) ).bgr - 0.5;
+        const float n  = fireNoise( vec3( q.xy * 1.2, q.z - up * 0.36 ) + w * 0.5 ).a;
+        const float n2 = fireNoise( vec3( q.xy * 3.0, q.z * 2.4 - up * 0.75 ) + w * 0.7 ).b;
+        const float d  = clamp( smokeField * 1.9 - ( mix( n, n2, 0.35 ) - 0.12 ) * 1.35, 0.0, 1.0 );
+        const float k  = d * 0.60 / S;
+        s.extinction += k;
+        // the fire below lights it, the rest of the room a little
+        s.emission += k * fireSmokeColor.rgb * ( fireColorMid.rgb * min( field.a, 2.5 ) * fireBrightness * 0.22 + vec3( fireSmokeColor.w ) );
+    }
+    return s;
+}
+
+float jitterOf( const ivec2 pix )
+{
+    // interleaved gradient noise, another pattern each frame: the upscaler averages it
+    const vec2 p = vec2( pix ) + 5.588238 * float( globalUniform.frameId % 64 );
+    return fract( 52.9829189 * fract( dot( p, vec2( 0.06711056, 0.00583715 ) ) ) );
+}
+
+void main()
+{
+    const ivec2 lo = ivec2( gl_GlobalInvocationID.xy ) + push.offset;
+    if( any( greaterThanEqual( ivec2( gl_GlobalInvocationID.xy ), push.size ) ) )
+    {
+        return;
+    }
+    const ivec2 full = ivec2( globalUniform.renderWidth, globalUniform.renderHeight );
+    // the pixel of the four whose depth counts changes, so that edges come out right on average
+    const ivec2 sub  = ivec2( globalUniform.frameId & 1, ( globalUniform.frameId >> 1 ) & 1 );
+    const ivec2 pix  = min( lo * 2 + sub, full - 1 );
+
+    const vec3  dir   = getRayDir( getPixelUVWithJitter( pix ) );
+    const vec3  org   = globalUniform.cameraPosition.xyz;
+    const float depth = texelFetch( framebufDepthWorld_Sampler, getCheckerboardPix( pix ), 0 ).r;
+
+    // where the ray is in which cluster
+    float t0[ FIRE_MAX_CLUSTERS ], t1[ FIRE_MAX_CLUSTERS ];
+    int   hit[ FIRE_MAX_CLUSTERS ];
+    int   hits  = 0;
+    float start = 1e9, end = 0.0;
+    const vec3 inv = 1.0 / mix( dir, vec3( 1e-6 ), lessThan( abs( dir ), vec3( 1e-6 ) ) );
+    for( int i = 0; i < fireCounts.y; i++ )
+    {
+        const vec3  a  = ( fireClusters[ i ].boxMin.xyz - org ) * inv;
+        const vec3  b  = ( fireClusters[ i ].boxMax.xyz - org ) * inv;
+        const vec3  lo3 = min( a, b ), hi3 = max( a, b );
+        const float n  = max( max( lo3.x, lo3.y ), max( lo3.z, 0.0 ) );
+        const float f  = min( min( hi3.x, hi3.y ), min( hi3.z, depth ) );
+        if( f > n )
+        {
+            hit[ hits ] = i;
+            t0[ hits ]  = n;
+            t1[ hits ]  = f;
+            hits++;
+            start = min( start, n );
+            end   = max( end, f );
+        }
+    }
+
+    vec3  color = vec3( 0.0 );
+    float through = 1.0, haze = 0.0, glow = 0.0;
+    if( hits > 0 )
+    {
+        const float jitter = jitterOf( lo );
+        float       t      = start;
+        bool        first  = true;
+        const int   steps  = fireCounts.z;
+        for( int i = 0; i < steps * 3 && t < end && through > 0.02; i++ )
+        {
+            // the flames of all clusters here become one
+            float next = 1e9, stepSize = 1e9, S = 0.0, rise = 0.0, w = 0.0;
+            bool  inside = false;
+            for( int k = 0; k < hits; k++ )
+            {
+                if( t < t0[ k ] )
+                {
+                    next = min( next, t0[ k ] );
+                }
+                else if( t < t1[ k ] )
+                {
+                    inside   = true;
+                    const FireCluster c = fireClusters[ hit[ k ] ];
+                    // fine enough for its noise, coarse enough to get through
+                    stepSize = min( stepSize, max( c.boxMin.w * 0.23, length( c.boxMax.xyz - c.boxMin.xyz ) / float( steps * 2 ) ) );
+                }
+            }
+            if( !inside )
+            {
+                t = next;
+                first = true;
+                continue;
+            }
+            if( first )
+            {
+                t += stepSize * jitter;
+                first = false;
+            }
+            const vec3 p = org + dir * t;
+            vec4  field   = vec4( 0.0 );
+            float thinFlame = 1.0, thinSmoke = 1.0;
+            for( int k = 0; k < hits; k++ )
+            {
+                if( t < t0[ k ] || t >= t1[ k ] )
+                {
+                    continue;
+                }
+                const FireCluster c = fireClusters[ hit[ k ] ];
+                const vec4        f = fireFieldAt( c, p );
+                const float       g = f.r + f.b * 0.25 + 1e-4;
+                thinFlame *= 1.0 - f.r;
+                thinSmoke *= 1.0 - f.b;
+                field.g += f.g * g;
+                field.a += f.a;
+                S += c.boxMin.w * g;
+                rise += c.boxMax.w * g;
+                w += g;
+            }
+            field   = vec4( 1.0 - thinFlame, field.g / w, 1.0 - thinSmoke, field.a );
+            float dt = stepSize;
+            if( field.r + field.b < 0.004 )
+            {
+                // nothing here: faster
+                t += stepSize * 1.4;
+                continue;
+            }
+            dt = min( dt, end - t + stepSize * 0.5 );
+            const Sample s   = fireSample( p, S / w, rise / w, field );
+            const float  cut = exp( -s.extinction * dt );
+            color += through * s.emission * dt * ( s.extinction > 1e-5 ? ( 1.0 - cut ) / ( s.extinction * dt ) : 1.0 );
+            through *= cut;
+            glow += through * s.glow * dt;
+            haze += s.haze * dt / ( S / w );
+            t += stepSize;
+        }
+    }
+
+    if( glow > 0.0 )
+    {
+        // from a dull red where there is little gas to yellow where there is much. It never gets whiter than that
+        const float x   = 1.0 - exp( -glow * 1.25 );
+        vec3        col = mix( fireColorCool.rgb * 0.30, fireColorMid.rgb * 0.62, smoothstep( 0.10, 0.52, x ) );
+        col             = mix( col, fireColorHot.rgb * 1.2, smoothstep( 0.50, 0.95, x ) );
+        color += col * smoothstep( 0.02, 0.42, x ) * fireBrightness;
+        through *= 1.0 - 0.55 * x * x;
+    }
+
+    // seen brightness, whatever the eye has adapted to; the picture is exposed later
+    const float unexpose = 1.0 / max( ev100ToLuminousExposure( getCurrentEV100() ), 1e-8 );
+    imageStore( framebufNrdDiffOut, lo, vec4( min( color, vec3( 64.0 ) ) * unexpose, through ) );
+    imageStore( framebufNrdSpecOut, lo, vec4( min( haze, 4.0 ), 0.0, 0.0, 0.0 ) );
+    imageStore( framebufNrdViewZ, lo, vec4( depth ) );
+}

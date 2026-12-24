@@ -15,6 +15,7 @@
 #include "extdll.h"
 #include "eiface.h"
 #include "util.h"
+#include "fire.h"
 #include "game.h"
 #include "pickup_layout.h"
 #include "regress.h"
@@ -657,6 +658,7 @@ void GameDLLInit( void )
 	Regress_RegisterCommands();
 	ModelViewer_RegisterCommands();
 	Script_RegisterCommands();
+	Fire_RegisterCommands();
 	Turret_RegisterCvars();
 	g_psv_gravity = CVAR_GET_POINTER( "sv_gravity" );
 	g_psv_aim = CVAR_GET_POINTER( "sv_aim" );

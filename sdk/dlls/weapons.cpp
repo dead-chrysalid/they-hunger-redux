@@ -798,6 +798,7 @@ void W_Precache( void )
 	UTIL_PrecacheOtherWeapon( "weapon_fireaxe" );
 	UTIL_PrecacheOtherWeapon( "weapon_pyramidaxe" );
 	UTIL_PrecacheOtherWeapon( "weapon_tnt" );
+	UTIL_PrecacheOtherWeapon( "weapon_molotov" );
 	UTIL_PrecacheOtherWeapon( "weapon_chainsaw" );
 	UTIL_PrecacheOtherWeapon( "weapon_colt1902" );
 	UTIL_PrecacheOtherWeapon( "weapon_luger" );

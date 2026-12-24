@@ -23,6 +23,7 @@
 #include "extdll.h"
 #include "util.h"
 #include "cbase.h"
+#include "fire.h"
 #include "nodes.h"
 #include "monsters.h"
 #include "animation.h"
@@ -536,7 +537,9 @@ void CBaseMonster::MonsterThink( void )
 	if( ++iThinkers > 12 )
 		pev->nextthink += Q_min( gpGlobals->frametime * ( 1 + iThinkers / 24 ), 0.05f );
 
+	Fire_MonsterThink( this );
 	RunAI();
+	Fire_MonsterPace( this );
 
 	float flInterval = StudioFrameAdvance( ); // animate
 

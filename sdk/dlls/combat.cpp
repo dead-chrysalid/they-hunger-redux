@@ -23,6 +23,7 @@
 #include "extdll.h"
 #include "util.h"
 #include "cbase.h"
+#include "fire.h"
 #include "regress.h"
 #include "monsters.h"
 #include "soundent.h"
@@ -1331,6 +1332,8 @@ void RadiusDamage( Vector vecSrc, entvars_t *pevInflictor, entvars_t *pevAttacke
 {
 	if( bitsDamageType & DMG_BLAST )
 		WaterSplash_Blast( vecSrc, flDamage );
+	if( bitsDamageType & DMG_BLAST )
+		Fire_Blast( vecSrc, flRadius, CBaseEntity::Instance( pevAttacker ));
     if((bitsDamageType & DMG_BLAST) && flDamage>0 && flRadius>0 && !g_pGameRules->IsMultiplayer()) {
         char command[192];
         snprintf(command,sizeof(command),"ragdoll_blast %g %g %g %g %g\n",vecSrc.x,vecSrc.y,vecSrc.z+1,flRadius,Q_min(1800.0f,flDamage*12));

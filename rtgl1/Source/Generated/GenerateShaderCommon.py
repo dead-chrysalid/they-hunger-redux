@@ -374,7 +374,7 @@ CONST = {
     "GEOM_INST_FLAG_FOLIAGE"                : BIT( 9 ),
     "GEOM_INST_FLAG_WIND"                   : BIT( 10 ),
     "GEOM_INST_FLAG_VERTEX_AO"              : BIT( 11 ),
-    "GEOM_INST_FLAG_RESERVED_4"             : BIT( 12 ),
+    "GEOM_INST_FLAG_TINTED_GLASS"           : BIT( 12 ),
     "GEOM_INST_FLAG_GLASS_IF_SMOOTH"        : BIT( 13 ),
     "GEOM_INST_FLAG_MIRROR_IF_SMOOTH"       : BIT( 14 ),
     "GEOM_INST_FLAG_EXISTS_LAYER1"          : BIT( 15 ),
@@ -928,7 +928,7 @@ GEOM_INSTANCE_STRUCT = [
     (TYPE_FLOAT32,      1,      "detailStrength",       1),
     (TYPE_FLOAT32,      1,      "parallaxDepth",        1),
     (TYPE_UINT32,       1,      "pbrOverrideFlags",     1),
-    (TYPE_UINT32,       1,      "_unused10",            1),
+    (TYPE_UINT32,       1,      "scorch",               1),
 ]
 
 # TODO: make more compact

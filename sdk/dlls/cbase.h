@@ -156,6 +156,7 @@ public:
 	// path corners
 	CBaseEntity *m_pGoalEnt;// path corner we are heading towards
 	CBaseEntity *m_pLink;// used for temporary link-list operations. 
+	int m_iFlammable;	// "flammable" of the map, see fire.cpp
 
 	// initialization functions
 	virtual void Spawn( void ) { return; }

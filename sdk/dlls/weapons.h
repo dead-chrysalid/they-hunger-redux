@@ -132,6 +132,7 @@ public:
 #define WEAPON_AXE				WEAPON_VALVEBAT	// fire axe
 #define WEAPON_PYRAMIDAXE		WEAPON_KNIFE	// great cleaver
 #define WEAPON_TNT				WEAPON_HANDGRENADE
+#define WEAPON_MOLOTOV			WEAPON_TRIPMINE
 
 enum RosterWeaponState
 {

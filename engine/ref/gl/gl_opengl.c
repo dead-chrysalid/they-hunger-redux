@@ -3,6 +3,8 @@
 #include "gl_ragdoll.h"
 #include "gl_weather.h"
 #include "gl_wounds.h"
+#include "gl_fire.h"
+#include "gl_liquid.h"
 #if XASH_GL4ES
 #include "gl4es/include/gl4esinit.h"
 #include "gl4es/include/gl4eshint.h"
@@ -1079,6 +1081,8 @@ qboolean R_Init( void )
 	R_RagdollInit(); // Register before valve.rc/config.cfg execute.
 #if XASH_RAYTRACING
 	R_WeatherInit();
+	R_FireInit();
+	R_LiquidInit();
 #endif
 	R_WoundsInit();
 	GL_InitRandomTable();
@@ -2960,6 +2964,10 @@ static void TryBeginBatch( RgUtilImScratchTopology glbegin_topology )
             prim.flags |= RG_MESH_PRIMITIVE_DONT_GENERATE_NORMALS;
         }
 
+		R_FireScorch( RI.currententity, &prim.scorch, &prim.scorchGlow );
+		if( prim.pTextureName && R_IsBottleGlass( prim.pTextureName ))
+			prim.flags |= RG_MESH_PRIMITIVE_GLASS | RG_MESH_PRIMITIVE_THIN_MEDIA | RG_MESH_PRIMITIVE_TINTED_GLASS;
+
 		// impact wounds: flesh on layer 1, the damage is in the vertex alpha (gl_wounds.c)
 		RgEditorInfo wound = { 0 };
 		if( rt_state.curStudioWound && R_WoundsTextureName() )
@@ -3019,6 +3027,9 @@ static void TryBeginBatch( RgUtilImScratchTopology glbegin_topology )
             .emissive     = 0.0f,
             .pEditorInfo  = &additional,
         };
+
+        if( RI.currentmodel != WORLDMODEL )
+            R_FireScorch( RI.currententity, &prim.scorch, &prim.scorchGlow );
 
         if( RT_CVAR_TO_BOOL( rt_norms_brush ) )
         {

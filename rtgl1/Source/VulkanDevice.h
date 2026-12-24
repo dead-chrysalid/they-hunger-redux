@@ -61,6 +61,7 @@
 #include "FSR.h"
 #include "FrameGeneration.h"
 #include "NrdDenoiser.h"
+#include "FirePass.h"
 #include "HybridComposite.h"
 #include "SharcCache.h"
 #include "FrameState.h"
@@ -165,6 +166,7 @@ public:
                              const RgMeshPrimitiveInfo* pPrimitives,
                              uint32_t                   primitiveCount );
     bool IsStaticMeshLoaded( const char* pMeshName ) const;
+    void ProvideFire( const RgFireInfo* pInfo );
     void EditorRetrySave();
 
     void        BenchmarkBegin( const char* pLabel );
@@ -245,6 +247,7 @@ private:
     std::shared_ptr< Denoiser >                  denoiser;
     std::shared_ptr< NrdDenoiser >               nrdDenoiser;
     std::shared_ptr< HybridComposite >           hybridComposite;
+    std::shared_ptr< FirePass >                  firePass;
     bool                                         nrdUsedPrevFrame = false;
     std::shared_ptr< SharcCache >                sharcCache;
     std::string                                  sharcMapName;

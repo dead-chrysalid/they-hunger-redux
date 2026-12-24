@@ -123,7 +123,7 @@
 #define GEOM_INST_FLAG_FOLIAGE (1 << 9)
 #define GEOM_INST_FLAG_WIND (1 << 10)
 #define GEOM_INST_FLAG_VERTEX_AO (1 << 11)
-#define GEOM_INST_FLAG_RESERVED_4 (1 << 12)
+#define GEOM_INST_FLAG_TINTED_GLASS (1 << 12)
 #define GEOM_INST_FLAG_GLASS_IF_SMOOTH (1 << 13)
 #define GEOM_INST_FLAG_MIRROR_IF_SMOOTH (1 << 14)
 #define GEOM_INST_FLAG_EXISTS_LAYER1 (1 << 15)
@@ -528,7 +528,7 @@ struct ShGeometryInstance
     float detailStrength;
     float parallaxDepth;
     uint pbrOverrideFlags;
-    uint _unused10;
+    uint scorch;
 };
 
 struct ShTonemapping
