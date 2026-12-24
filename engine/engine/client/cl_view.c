@@ -14,6 +14,7 @@ GNU General Public License for more details.
 */
 
 #include "common.h"
+#include "frame_log.h"
 #include "client.h"
 #include "const.h"
 #include "entity_types.h"
@@ -282,6 +283,8 @@ V_PreRender
 */
 qboolean V_PreRender( void )
 {
+	int	part;
+
 	// too early
 	if( !ref.initialized )
 		return false;
@@ -319,7 +322,9 @@ qboolean V_PreRender( void )
 	// Keep renderer timing current even when no world view is drawn (for example,
 	// on the title screen). Post-effect transitions still need to advance there.
 	R_UpdateRefState();
+	part = FrameLog_Enter( PART_WAIT );
 	ref.dllFuncs.R_BeginFrame( !cl.paused && ( cls.state == ca_active ));
+	FrameLog_Leave( part );
 
 	GL_UpdateSwapInterval( );
 
@@ -338,7 +343,7 @@ void V_RenderView( void )
 {
 	ref_params_t	rp;
 	ref_viewpass_t	rvp;
-	int		viewnum = 0;
+	int		viewnum = 0, part;
 
 	if( !cl.video_prepped || ( !ui_renderworld->value && UI_IsVisible() && !cl.background ))
 		return; // still loading
@@ -361,7 +366,9 @@ void V_RenderView( void )
 			ref.dllFuncs.R_ClearScreen();
 		}
 
+		part = FrameLog_Enter( PART_DRAW );
 		GL_RenderFrame( &rvp );
+		FrameLog_Leave( part );
 		S_UpdateFrame( &rvp );
 		viewnum++;
 
@@ -476,6 +483,7 @@ void V_PostRender( void )
 {
 	static double	oldtime;
 	qboolean		draw_2d = false;
+	int		part = FrameLog_Enter( PART_HUD );
 	qboolean		consoleOverMenu = cls.key_dest == key_console && UI_IsVisible();
 
 	ref.dllFuncs.R_AllowFog( false );
@@ -533,5 +541,7 @@ void V_PostRender( void )
 
 	SCR_MakeScreenShot();
 	ref.dllFuncs.R_AllowFog( true );
+	FrameLog_Enter( PART_SUBMIT );
 	ref.dllFuncs.R_EndFrame();
+	FrameLog_Leave( part );
 }

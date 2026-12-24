@@ -506,6 +506,7 @@ const char *RT_PlacedLightText( void );
 #endif
 void R_DrawClouds( void );
 void EmitWaterPolys( msurface_t *warp, qboolean reverse );
+void R_WaterTexCoord( float os, float ot, float *out );
 
 //
 // gl_vgui.c

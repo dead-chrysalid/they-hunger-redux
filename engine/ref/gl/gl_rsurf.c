@@ -1735,6 +1735,106 @@ static qboolean RT_DrawKept( const cl_entity_t *e, const model_t *mod )
 	rt_state.curBrushSurface = -1;
 	return true;
 }
+
+/*
+	Water of a map from Blender, all faces with the same texture at once: corner by corner it took a seventh of the time of a frame.
+	In a .bsp the surface has a face for each side, in a .glb only the outer one: it is turned to who looks at it.
+	The texture moves as in EmitWaterPolys
+*/
+static qboolean RT_IsWaterSurface( const cl_entity_t *e, const model_t *mod, const msurface_t *surf )
+{
+	return FBitSet( surf->flags, SURF_DRAWTURB ) && !FBitSet( surf->flags, SURF_NODRAW ) && surf->polys && surf->texinfo && surf->texinfo->texture
+		&& ( surf->plane->type == PLANE_Z || FBitSet( e->curstate.effects, EF_WATERSIDES ))
+		&& mod->mins[2] + 1.0f < surf->plane->dist;	// both in the space of the model, which has its origin in the middle
+}
+
+static void RT_DrawWater( const cl_entity_t *e, const model_t *mod )
+{
+	static RgPrimitiveVertex	*vertices;
+	static uint32_t	*indices;
+	static uint32_t	maxvertices, maxindices;
+	msurface_t	*surfaces = &mod->surfaces[mod->firstmodelsurface];
+	const texture_t	*drawn[16];
+	int		numdrawn = 0, i, j, k;
+	uint32_t		color;
+
+	switch( e->curstate.rendermode )	// as R_SetRenderMode
+	{
+	case kRenderNormal:
+	case kRenderTransAlpha: color = rgUtilPackColorByte4D( 255, 255, 255, 255 ); break;
+	case kRenderTransColor: color = rgUtilPackColorByte4D( e->curstate.rendercolor.r, e->curstate.rendercolor.g, e->curstate.rendercolor.b, e->curstate.renderamt ); break;
+	case kRenderTransAdd: color = rgUtilPackColorFloat4D( tr.blend, tr.blend, tr.blend, 1.0f ); break;
+	default: color = rgUtilPackColorFloat4D( 1.0f, 1.0f, 1.0f, tr.blend ); break;
+	}
+
+	for( i = 0; i < mod->nummodelsurfaces && numdrawn < ARRAYSIZE( drawn ); i++ )
+	{
+		const texture_t	*texture;
+		uint32_t	numvertices = 0, numindices = 0;
+
+		if( !RT_IsWaterSurface( e, mod, &surfaces[i] )) continue;
+		texture = surfaces[i].texinfo->texture;
+		for( k = 0; k < numdrawn && drawn[k] != texture; k++ );
+		if( k < numdrawn ) continue;
+		drawn[numdrawn++] = texture;
+
+		for( j = i; j < mod->nummodelsurfaces; j++ )
+		{
+			const msurface_t	*surf = &surfaces[j];
+			const glpoly_t	*p;
+			vec3_t		normal;
+			qboolean		behind;
+			float		dist;
+
+			if( surf->texinfo->texture != texture || !RT_IsWaterSurface( e, mod, surf )) continue;
+			dist = PlaneDiff( tr.modelorg, surf->plane );
+			if( FBitSet( surf->flags, SURF_PLANEBACK )) dist = -dist;
+			behind = dist < 0.0f;
+			VectorScale( surf->plane->normal, !FBitSet( surf->flags, SURF_PLANEBACK ) == !behind ? 1.0f : -1.0f, normal );
+
+			for( p = surf->polys; p; p = p->next )
+			{
+				const float	*v = p->verts[0];
+
+				if( numvertices + p->numverts > maxvertices )
+				{
+					maxvertices = ( numvertices + p->numverts ) * 2 + 1024;
+					vertices = Mem_Realloc( r_temppool, vertices, maxvertices * sizeof( *vertices ));
+				}
+				if( numindices + p->numverts * 3 > maxindices )
+				{
+					maxindices = ( numindices + p->numverts * 3 ) * 2 + 1024;
+					indices = Mem_Realloc( r_temppool, indices, maxindices * sizeof( *indices ));
+				}
+				for( k = 2; k < p->numverts; k++ )
+				{
+					indices[numindices++] = numvertices;
+					indices[numindices++] = numvertices + ( behind ? k - 1 : k );
+					indices[numindices++] = numvertices + ( behind ? k : k - 1 );
+				}
+				for( k = 0; k < p->numverts; k++, v += VERTEXSIZE )
+				{
+					RgPrimitiveVertex	*out = &vertices[numvertices++];
+
+					memset( out, 0, sizeof( *out ));
+					VectorCopy( v, out->position );
+					VectorCopy( normal, out->normal );
+					out->tangent[2] = 1.0f;
+					R_WaterTexCoord( v[3], v[4], out->texCoord );
+					out->color = color;
+				}
+			}
+		}
+		if( !numindices ) continue;
+		GL_Bind( XASH_TEXTURE0, R_TextureAnimation( &surfaces[i] )->gl_texturenum );
+		RT_BindLightmapTexture( 0 );
+		rt_state.curBrushSurface = i;
+		rt_state.curBrushSurfaceIsWater = true;
+		RT_DrawReady( vertices, numvertices, indices, numindices );
+		rt_state.curBrushSurface = -1;
+		rt_state.curBrushSurfaceIsWater = false;
+	}
+}
 #endif
 
 /*
@@ -1755,7 +1855,7 @@ void R_DrawBrushModel( cl_entity_t *e )
 	dlight_t		*l;
 	qboolean allow_vbo = CVAR_TO_BOOL( r_vbo );
 #if XASH_RAYTRACING
-	qboolean		kept;
+	qboolean		kept, ready;
 #endif
 
 	if( !RI.drawWorld ) return;
@@ -1847,6 +1947,8 @@ void R_DrawBrushModel( cl_entity_t *e )
 
 #if XASH_RAYTRACING
 	kept = RT_DrawKept( e, clmodel );
+	ready = FBitSet( WORLDMODEL->flags, MODEL_MESH ) && clmodel->surfaces == WORLDMODEL->surfaces;
+	if( ready ) RT_DrawWater( e, clmodel );
 #endif
 	for( i = 0; i < clmodel->nummodelsurfaces; i++, psurf++ )
 	{
@@ -1859,6 +1961,7 @@ void R_DrawBrushModel( cl_entity_t *e )
 			else if( tr.num_draw_decals < MAX_DECAL_SURFS ) tr.draw_decals[tr.num_draw_decals++] = psurf;
 			continue;
 		}
+		if( ready && FBitSet( psurf->flags, SURF_DRAWTURB )) continue;
 #endif
 		if( FBitSet( psurf->flags, SURF_DRAWTURB ) && !ENGINE_GET_PARM( PARM_QUAKE_COMPATIBLE ))
 		{

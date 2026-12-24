@@ -446,7 +446,7 @@ areanode_t *SV_CreateAreaNode( int depth, vec3_t mins, vec3_t maxs )
 	ClearLink( &anode->solid_edicts );
 	ClearLink( &anode->portal_edicts );
 
-	if( depth == AREA_DEPTH )
+	if( depth == ( FBitSet( sv.worldmodel->flags, MODEL_MESH ) ? AREA_DEPTH_MESH : AREA_DEPTH ))
 	{
 		anode->axis = -1;
 		anode->children[0] = anode->children[1] = NULL;
@@ -472,6 +472,26 @@ areanode_t *SV_CreateAreaNode( int depth, vec3_t mins, vec3_t maxs )
 }
 
 /*
+	All water of the map. To look for it among everything that is solid, for every monster in every frame, took a twentieth of a frame
+*/
+static edict_t	**sv_water;
+static int	sv_numwater, sv_maxwater;
+
+static void SV_AddWater( edict_t *ent )
+{
+	int	i;
+
+	for( i = 0; i < sv_numwater; i++ )
+		if( sv_water[i] == ent ) return;
+	if( sv_numwater == sv_maxwater )
+	{
+		sv_maxwater += 64;
+		sv_water = Mem_Realloc( host.mempool, sv_water, sv_maxwater * sizeof( *sv_water ));
+	}
+	sv_water[sv_numwater++] = ent;
+}
+
+/*
 ===============
 SV_ClearWorld
 
@@ -492,6 +512,7 @@ void SV_ClearWorld( void )
 
 	memset( sv_areanodes, 0, sizeof( sv_areanodes ));
 	iTouchLinkSemaphore = 0;
+	sv_numwater = 0;
 	sv_numareanodes = 0;
 
 	SV_CreateAreaNode( 0, sv.worldmodel->mins, sv.worldmodel->maxs );
@@ -686,6 +707,8 @@ void SV_LinkEdict( edict_t *ent, qboolean touch_triggers )
 	if( ent->v.solid == SOLID_NOT && ent->v.skin >= CONTENTS_EMPTY )
 		return;
 
+	if( ent->v.skin < CONTENTS_EMPTY && ent->v.solid != SOLID_TRIGGER ) SV_AddWater( ent );
+
 	// find the first node that the ent's box crosses
 	node = sv_areanodes;
 
@@ -721,20 +744,24 @@ POINT TESTING IN HULLS
 
 ===============================================================================
 */
-void SV_WaterLinks( const vec3_t origin, int *pCont, areanode_t *node )
+void SV_WaterLinks( const vec3_t origin, int *pCont )
 {
-	link_t	*l, *next;
+	int	i;
 	edict_t	*touch;
 	hull_t	*hull;
 	vec3_t	test, offset;
 	model_t	*mod;
 
 	// get water edicts
-	for( l = node->solid_edicts.next; l != &node->solid_edicts; l = next )
+	for( i = 0; i < sv_numwater; i++ )
 	{
-		next = l->next;
-		touch = EDICT_FROM_AREA( l );
+		touch = sv_water[i];
 
+		if( touch->free || !touch->area.prev )
+		{
+			sv_water[i--] = sv_water[--sv_numwater];
+			continue;
+		}
 		if( touch->v.solid != SOLID_NOT ) // disabled ?
 			continue;
 
@@ -781,14 +808,6 @@ void SV_WaterLinks( const vec3_t origin, int *pCont, areanode_t *node )
 		if( RankForContents( touch->v.skin ) > RankForContents( *pCont ))
 			*pCont = touch->v.skin; // new content has more priority
 	}
-
-	// recurse down both sides
-	if( node->axis == -1 ) return;
-
-	if( origin[node->axis] > node->dist )
-		SV_WaterLinks( origin, pCont, node->children[0] );
-	if( origin[node->axis] < node->dist )
-		SV_WaterLinks( origin, pCont, node->children[1] );
 }
 
 /*
@@ -808,7 +827,7 @@ int SV_TruePointContents( const vec3_t p )
 	cont = PM_HullPointContents( &sv.worldmodel->hulls[0], 0, p );
 
 	// check all water entities
-	SV_WaterLinks( p, &cont, sv_areanodes );
+	SV_WaterLinks( p, &cont );
 
 	return cont;
 }

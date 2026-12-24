@@ -30,8 +30,9 @@ ENTITY AREA CHECKING
 ===============================================================================
 */
 #define MAX_TOTAL_ENT_LEAFS		128
-#define AREA_NODES			32
+#define AREA_NODES			256
 #define AREA_DEPTH			4
+#define AREA_DEPTH_MESH		7	// maps from Blender are many times larger
 
 #include "lightstyle.h"
 

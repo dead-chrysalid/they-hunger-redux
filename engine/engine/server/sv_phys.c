@@ -14,6 +14,7 @@ GNU General Public License for more details.
 */
 
 #include "common.h"
+#include "frame_log.h"
 #include "server.h"
 #include "const.h"
 #include "library.h"
@@ -1806,7 +1807,15 @@ void SV_Physics( void )
 		if( i > 0 && i <= svs.maxclients )
 			continue;
 
-		SV_Physics_Entity( ent );
+		if( framelog_on )
+		{
+			const double	started = Sys_DoubleTime();
+			const char	*name = SV_ClassName( ent );	// it may be gone afterwards
+
+			SV_Physics_Entity( ent );
+			FrameLog_Think( Sys_DoubleTime() - started, name );
+		}
+		else SV_Physics_Entity( ent );
 	}
 
 	if( svgame.globals->force_retouch != 0.0f )

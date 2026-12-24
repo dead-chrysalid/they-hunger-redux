@@ -789,6 +789,13 @@ void R_InitSkyClouds( mip_t *mt, texture_t *tx, qboolean custom_palette )
 	Mem_Free( trans );
 }
 
+// how the texture of water moves
+void R_WaterTexCoord( float os, float ot, float *out )
+{
+	out[0] = ( os + r_turbsin[(int)((ot * 0.125f + gpGlobals->time) * TURBSCALE) & 255] ) * ( 1.0f / SUBDIVIDE_SIZE );
+	out[1] = ( ot + r_turbsin[(int)((os * 0.125f + gpGlobals->time) * TURBSCALE) & 255] ) * ( 1.0f / SUBDIVIDE_SIZE );
+}
+
 /*
 =============
 EmitWaterPolys
