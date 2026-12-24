@@ -176,6 +176,24 @@ It is very short. One more section in the middle of it, with the new enemies, mo
 - Enemies catch fire as in Half-Life 2, run and scream, and their models are scorched. It must work for old `.mdl` and new `.glb` enemies.
 - Rain and water put it out. Burning things have to survive saving and loading.
 
+### 6. The maps polished, and one kind of tree
+
+Idea of Neon, 2026-12-24, **not started**. Its own person. After the speed work, because real trees cost frames, and never at the same
+time as the ride or the swamp on the same map. Neon's collected `T` reports can be fixed by the same person.
+
+Trees are three systems today:
+
+| System | Where it lives | Problem |
+| --- | --- | --- |
+| Single trees | The renderer draws them from `rt/scenes/<map>/<map>.trees.json`; the game makes an invisible solid box for each (`tree_colliders.cpp`). They replace about 210 tree objects of the original maps | Picture and solid trunk are two things, and neither is in the map |
+| Forest edge | Grown by the renderer along the walls with trees on them (`GltfImporter.cpp`, `forestWalls`) | Belongs to nobody, reaches into neighbouring places, can only be erased with circles |
+| Tree walls | Flat painted surfaces of the original maps, about 1,000 with `{nm_tree_bkgd` | Look flat from close by |
+
+The goal: every tree is an object in the map, with its trunk solid, that can be placed, moved and deleted in F10 like the things of the
+asset browser and moves with its area. The forest edges are grown once by a tool and saved as such objects. In place of the
+painted walls: rows of real trees, and behind them something simple and dark that closes the view. What the player can't walk
+through today stays closed. Drawn as copies of a few models, simpler ones far away; measured before and after.
+
 ## Working without Neon
 
 - The state is written down after every finished step in `docs/map-migration-progress.md`: done, in work, next, open questions. Any
