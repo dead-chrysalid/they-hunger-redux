@@ -27,6 +27,9 @@
 
 #include "Generated/ShaderCommonC.h"
 
+#include <algorithm>
+#include <cfloat>
+#include <set>
 #include <array>
 #include <cstring>
 
@@ -712,6 +715,10 @@ RTGL1::StaticGeometryToken RTGL1::ASManager::BeginStaticGeometry()
     // the whole static vertex data must be recreated, clear previous data
     collectorStatic->Reset();
     windRanges.clear();
+    grass.patches.clear();
+    grass.look.clear();
+    grass.places.clear();
+    grass.wanted.clear();
     geomInfoMgr->ResetOnlyStatic();
 
     // BLASes may be in use: destroyed in SubmitStaticGeometry, after waiting for the device
@@ -1677,7 +1684,277 @@ VkDescriptorSetLayout RTGL1::ASManager::GetTLASDescSetLayout() const
     return asDescSetLayout;
 }
 
-void RTGL1::ASManager::RefitWindBLAS( VkCommandBuffer cmd )
+namespace
+{
+constexpr uint32_t GRASS_PLACE_BLADES = 512;
+constexpr uint32_t GRASS_PER_FRAME    = 24; // places filled in one frame
+}
+
+void RTGL1::ASManager::SetGrass( std::vector< GrassPatch >&& patches, uint32_t maxBlades, const TextureManager& textureManager )
+{
+    if( patches.empty() )
+    {
+        return;
+    }
+    size_t blades = 0, parts = 0;
+    for( const auto& p : patches )
+    {
+        blades += p.blades.size();
+        parts += ( p.blades.size() + GRASS_PLACE_BLADES - 1 ) / GRASS_PLACE_BLADES;
+    }
+    const auto count = uint32_t( std::min< size_t >( maxBlades / GRASS_PLACE_BLADES, parts ) );
+
+    // empty blades, all in one point
+    std::vector< RgPrimitiveVertex > vertices( GRASS_PLACE_BLADES * 3 );
+    std::vector< uint32_t >          indices;
+    for( uint32_t b = 0; b < GRASS_PLACE_BLADES; b++ )
+    {
+        // instances face the other way than the static scene geometry
+        indices.insert( indices.end(), { b * 3, b * 3 + 2, b * 3 + 1 } );
+    }
+    auto part = [ & ]( const std::string& texture ) {
+        return RgMeshPrimitiveInfo{
+            .pPrimitiveNameInMesh = "rt_veg_grass",
+            .primitiveIndexInMesh = 0,
+            .flags         = RgMeshPrimitiveFlags( RG_MESH_PRIMITIVE_DONT_GENERATE_NORMALS | RG_MESH_PRIMITIVE_FOLIAGE ),
+            .pVertices     = vertices.data(),
+            .vertexCount   = uint32_t( vertices.size() ),
+            .pIndices      = indices.data(),
+            .indexCount    = uint32_t( indices.size() ),
+            .pTextureName  = texture.c_str(),
+            .textureFrame  = 0,
+            .color         = 0xFFFFFFFF,
+            .emissive      = 0.0f,
+            .pEditorInfo   = nullptr,
+        };
+    };
+    for( uint32_t i = 0; i < count; i++ )
+    {
+        const auto p     = part( patches[ 0 ].texture );
+        const auto model = AddInstancedModel( std::span( &p, 1 ), textureManager, true );
+        if( !model || !AddModelInstance( *model, RgTransform{ { { 1, 0, 0, 0 }, { 0, 1, 0, 0 }, { 0, 0, 1, 0 } } } ) )
+        {
+            break;
+        }
+        // far away until it is filled
+        auto& r       = windRanges.back();
+        r.vertexCount = 0;
+        for( int k = 0; k < 3; k++ )
+        {
+            r.boundsMin[ k ] = r.boundsMax[ k ] = 1e15f;
+        }
+        grass.places.push_back( GrassPlace{
+            .model = *model, .range = uint32_t( windRanges.size() - 1 ), .geomInfo = modelInstances.back().geomInfoOffset } );
+    }
+    std::map< std::string, ShGeometryInstance > looks;
+    for( const auto& p : patches )
+    {
+        auto it = looks.find( p.texture );
+        if( it == looks.end() )
+        {
+            const auto info     = part( p.texture );
+            const auto textures = textureManager.GetTexturesForLayers( info );
+            auto       look     = instancedModels[ grass.places.at( 0 ).model ].infos[ 0 ].at( 0 );
+            look.texture_base     = textures[ 0 ].indices[ TEXTURE_ALBEDO_ALPHA_INDEX ];
+            look.texture_base_ORM = textures[ 0 ].indices[ TEXTURE_OCCLUSION_ROUGHNESS_METALLIC_INDEX ];
+            look.texture_base_N   = textures[ 0 ].indices[ TEXTURE_NORMAL_INDEX ];
+            look.texture_base_E   = textures[ 0 ].indices[ TEXTURE_EMISSIVE_INDEX ];
+            it                    = looks.emplace( p.texture, look ).first;
+        }
+        grass.look.push_back( it->second );
+    }
+    grass.patches = std::move( patches );
+    grass.next    = 0;
+    grass.at[ 0 ] = FLT_MAX;
+    if( !grass.staging )
+    {
+        grass.staging = std::make_unique< AutoBuffer >( allocator );
+        grass.staging->Create( VkDeviceSize( GRASS_PER_FRAME ) * GRASS_PLACE_BLADES * 3 * sizeof( ShVertex ),
+                               VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                               "Grass near the camera" );
+    }
+    debug::Info( "Grass around the camera: {} blades in {} patches, room for {}",
+                 blades, grass.patches.size(), grass.places.size() * GRASS_PLACE_BLADES );
+}
+
+void RTGL1::ASManager::PlanGrass( const float camera[ 3 ] )
+{
+    memcpy( grass.at, camera, sizeof( grass.at ) );
+    std::vector< std::pair< float, int32_t > > order;
+    order.reserve( grass.patches.size() );
+    for( size_t i = 0; i < grass.patches.size(); i++ )
+    {
+        const auto& p  = grass.patches[ i ];
+        float       d2 = 0;
+        for( int k = 0; k < 3; k++ )
+        {
+            const float d = std::max( { p.lo[ k ] - camera[ k ], 0.0f, camera[ k ] - p.hi[ k ] } );
+            d2 += d * d;
+        }
+        order.emplace_back( std::sqrt( d2 ), int32_t( i ) );
+    }
+    std::ranges::sort( order );
+
+    // full up to a distance, thinner behind it: the largest one that fits
+    auto partsOf = [ & ]( float d, int32_t i, float full ) {
+        const float n = float( grass.patches[ i ].blades.size() ) / float( GRASS_PLACE_BLADES );
+        const float f = d <= full ? 1.0f : ( full / d ) * ( full / d );
+        return f >= 1.0f ? int32_t( std::ceil( n ) ) : int32_t( std::ceil( n ) * f + 0.5f );
+    };
+    float lo = 0, hi = 65536;
+    for( int i = 0; i < 18; i++ )
+    {
+        const float mid = 0.5f * ( lo + hi );
+        size_t      sum = 0;
+        for( const auto& [ d, p ] : order )
+        {
+            sum += partsOf( d, p, mid );
+        }
+        ( sum <= grass.places.size() ? lo : hi ) = mid;
+    }
+    grass.wanted.clear();
+    for( const auto& [ d, p ] : order )
+    {
+        const int32_t n = partsOf( d, p, lo );
+        for( int32_t k = 0; k < n && grass.wanted.size() < grass.places.size(); k++ )
+        {
+            grass.wanted.emplace_back( p, k );
+        }
+    }
+    grass.next = 0;
+}
+
+bool RTGL1::ASManager::StreamGrass( VkCommandBuffer cmd, uint32_t frameIndex, const float camera[ 3 ] )
+{
+    if( grass.places.empty() )
+    {
+        return false;
+    }
+    float moved2 = 0;
+    for( int k = 0; k < 3; k++ )
+    {
+        moved2 += ( camera[ k ] - grass.at[ k ] ) * ( camera[ k ] - grass.at[ k ] );
+    }
+    if( !( moved2 < 128.0f * 128.0f ) )
+    {
+        PlanGrass( camera );
+    }
+    if( grass.next >= grass.wanted.size() )
+    {
+        return false;
+    }
+
+    // which places have something that is not wanted any more?
+    const std::set< std::pair< int32_t, int32_t > > wanted( grass.wanted.begin(), grass.wanted.end() );
+    std::set< std::pair< int32_t, int32_t > >       there;
+    std::vector< uint32_t >                         unused;
+    for( uint32_t i = 0; i < grass.places.size(); i++ )
+    {
+        const auto& s = grass.places[ i ];
+        if( s.patch >= 0 && wanted.contains( { s.patch, s.part } ) )
+        {
+            there.emplace( s.patch, s.part );
+        }
+        else
+        {
+            unused.push_back( i );
+        }
+    }
+
+    auto*                       staging = static_cast< ShVertex* >( grass.staging->GetMapped( frameIndex ) );
+    std::vector< VkBufferCopy > copies;
+    for( ; grass.next < grass.wanted.size() && copies.size() < GRASS_PER_FRAME && !unused.empty(); grass.next++ )
+    {
+        const auto w = grass.wanted[ grass.next ];
+        if( there.contains( w ) )
+        {
+            continue;
+        }
+        GrassPlace& s = grass.places[ unused.back() ];
+        unused.pop_back();
+        const GrassPatch& p     = grass.patches[ w.first ];
+        const size_t      first = size_t( w.second ) * GRASS_PLACE_BLADES;
+        const auto        n     = uint32_t( std::min< size_t >( GRASS_PLACE_BLADES, p.blades.size() - first ) );
+
+        const size_t base = copies.size() * GRASS_PLACE_BLADES * 3;
+        for( uint32_t b = 0; b < n; b++ )
+        {
+            const GrassBlade& g = p.blades[ first + b ];
+            ShVertex          v[ 3 ] = {};
+            float             side[ 3 ], length = 0;
+            for( int k = 0; k < 3; k++ )
+            {
+                v[ 0 ].position[ k ] = g.left[ k ];
+                v[ 1 ].position[ k ] = g.right[ k ];
+                v[ 2 ].position[ k ] = g.tip[ k ];
+                // for the wind: where the tip rests, and where it was
+                v[ 0 ].tangent[ k ] = v[ 2 ].tangent[ k ] = g.tip[ k ];
+                side[ k ] = g.right[ k ] - g.left[ k ];
+                length += side[ k ] * side[ k ];
+            }
+            for( int k = 0; k < 3; k++ )
+            {
+                v[ 1 ].tangent[ k ] = side[ k ] / std::sqrt( std::max( length, 1e-6f ) );
+                v[ k ].normal[ 2 ]  = 1.0f; // lit like the ground
+                v[ k ].tangent[ 3 ] = 1.0f;
+            }
+            v[ 0 ].texCoord[ 0 ] = g.u - g.du;
+            v[ 1 ].texCoord[ 0 ] = g.u + g.du;
+            v[ 2 ].texCoord[ 0 ] = g.u;
+            v[ 0 ].texCoord[ 1 ] = v[ 1 ].texCoord[ 1 ] = g.v;
+            v[ 2 ].texCoord[ 1 ] = g.v - g.dv;
+            v[ 0 ].color = v[ 1 ].color = g.root;
+            v[ 2 ].color                = g.top;
+            memcpy( &staging[ base + size_t( b ) * 3 ], v, sizeof( v ) );
+        }
+
+        WindRange&      r = windRanges[ s.range ];
+        InstancedModel& m = instancedModels[ s.model ];
+        copies.push_back( VkBufferCopy{ .srcOffset = base * sizeof( ShVertex ),
+                                        .dstOffset = VkDeviceSize( r.vertexBase ) * sizeof( ShVertex ),
+                                        .size      = VkDeviceSize( n ) * 3 * sizeof( ShVertex ) } );
+        r.vertexCount = n * 3;
+        memcpy( r.boundsMin, p.lo, sizeof( p.lo ) );
+        memcpy( r.boundsMax, p.hi, sizeof( p.hi ) );
+        m.ranges[ 0 ][ 0 ].primitiveCount = n;
+
+        ShGeometryInstance& info = m.infos[ 0 ][ 0 ];
+        const auto&         look = grass.look[ w.first ];
+        info.texture_base        = look.texture_base;
+        info.texture_base_ORM    = look.texture_base_ORM;
+        info.texture_base_N      = look.texture_base_N;
+        info.texture_base_E      = look.texture_base_E;
+        geomInfoMgr->RewriteInstancedGeomInfos( s.geomInfo, m.infos[ 0 ] );
+        instancedGeomDirty = true;
+
+        s.patch = w.first;
+        s.part  = w.second;
+        s.fresh = true;
+    }
+    if( copies.empty() )
+    {
+        return false;
+    }
+
+    // earlier frames may still draw what was there
+    auto barrier = [ cmd ]( VkPipelineStageFlags from, VkAccessFlags wrote, VkPipelineStageFlags to, VkAccessFlags reads ) {
+        const VkMemoryBarrier b = {
+            .sType         = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
+            .srcAccessMask = wrote,
+            .dstAccessMask = reads,
+        };
+        vkCmdPipelineBarrier( cmd, from, to, 0, 1, &b, 0, nullptr, 0, nullptr );
+    };
+    barrier( VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_ACCESS_MEMORY_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT );
+    vkCmdCopyBuffer( cmd, grass.staging->GetStaging( frameIndex ), collectorStatic->GetVertexBuffer(), uint32_t( copies.size() ), copies.data() );
+    barrier( VK_PIPELINE_STAGE_TRANSFER_BIT,
+             VK_ACCESS_TRANSFER_WRITE_BIT,
+             VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+             VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT );
+    return true;
+}
+
+void RTGL1::ASManager::RefitWindBLAS( VkCommandBuffer cmd, bool animated )
 {
     if( windRanges.empty() )
     {
@@ -1688,9 +1965,18 @@ void RTGL1::ASManager::RefitWindBLAS( VkCommandBuffer cmd )
     std::vector< bool > refit( instancedModels.size(), false );
     for( const WindRange& r : windRanges )
     {
-        if( r.active && r.model < refit.size() )
+        if( animated && r.active && r.model < refit.size() )
         {
             refit[ r.model ] = true;
+        }
+    }
+    // new grass is built, not only moved
+    std::vector< bool > build( instancedModels.size(), false );
+    for( GrassPlace& s : grass.places )
+    {
+        if( std::exchange( s.fresh, false ) )
+        {
+            refit[ s.model ] = build[ s.model ] = true;
         }
     }
 
@@ -1716,7 +2002,7 @@ void RTGL1::ASManager::RefitWindBLAS( VkCommandBuffer cmd )
                                 m.ranges[ kind ].data(),
                                 sizes,
                                 true,
-                                true,
+                                !build[ mi ],
                                 true );
             any = true;
         }

@@ -31,6 +31,8 @@
 #include "ScratchBuffer.h"
 #include "TextureManager.h"
 #include "VertexCollector.h"
+#include "Vegetation.h"
+#include "AutoBuffer.h"
 #include "ASComponent.h"
 #include "Token.h"
 
@@ -112,7 +114,12 @@ public:
     // marks the ranges whose bounds are within 'radius' of 'camera'; returns if any is active
     bool                            SelectWindRanges( const float camera[ 3 ], float radius );
     // after the wind pass wrote the vertices: refits the BLASes of the active ranges
-    void                            RefitWindBLAS( VkCommandBuffer cmd );
+    void                            RefitWindBLAS( VkCommandBuffer cmd, bool animated );
+    // Grass of maps that have too much of it. Between BeginStaticGeometry and SubmitStaticGeometry: takes the patches and
+    // makes room for maxBlades. Then every frame, before the wind: puts the patches near the camera there, some at a time,
+    // thinner with the distance. Returns if RefitWindBLAS has something to build
+    void                            SetGrass( std::vector< GrassPatch >&& patches, uint32_t maxBlades, const TextureManager& textureManager );
+    bool                            StreamGrass( VkCommandBuffer cmd, uint32_t frameIndex, const float camera[ 3 ] );
     bool                      AddModelInstance( uint32_t model, const RgTransform& transform, uint32_t tag = 0 );
     // replaces every instance with this tag (editor-placed trees: 1, its preview: 2) from the
     // next frame on; unchanged ones keep their geometry infos. False if the region is full
@@ -217,6 +224,25 @@ private:
         bool                                                    grass = false;
     };
     std::vector< WindRange > windRanges;
+    struct GrassPlace
+    {
+        uint32_t model;    // in instancedModels
+        uint32_t range;    // in windRanges
+        uint32_t geomInfo; // offset of its instance
+        int32_t  patch = -1, part = 0;
+        bool     fresh = false; // to be built
+    };
+    struct GrassStream
+    {
+        std::vector< GrassPatch >                      patches;
+        std::vector< ShGeometryInstance >              look; // for each patch: textures
+        std::vector< GrassPlace >                      places;
+        std::vector< std::pair< int32_t, int32_t > >   wanted; // patch, part: the nearest first
+        size_t                                         next = 0;  // of wanted, those before are there
+        float                                          at[ 3 ] = { FLT_MAX, FLT_MAX, FLT_MAX };
+        std::unique_ptr< AutoBuffer >                  staging;
+    } grass;
+    void PlanGrass( const float camera[ 3 ] );
     struct ModelInstance
     {
         uint32_t    model;
