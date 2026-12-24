@@ -7,7 +7,7 @@ For whoever goes on: read [the plan](map-migration-plan.md), then this. Newest s
 | 1 Valley (`they2` to `they5`) into the live game | done 02:27, previous files in `work/editor/before-deploy-2026-12-24` |
 | 2 General joining tools, object limit | done: `tools/mega.py`, [guide](mega-maps.md); 8192 objects |
 | 3 Bug reports with `T` | done, `tools/reports.py` reads them |
-| 4 Trial: E (`they48` to `they53`) | joined, `check` ALL GOOD without workarounds. Pictures of all areas compared, level changes to and from it tested. Open: playable copy `mega.py play finale`, a walk with enemies, the scenes |
+| 4 Trial: E (`they48` to `they53`) | joined, `check` ALL GOOD without workarounds. Pictures of all areas compared, level changes to and from it tested. Open: playable copy is `work/finale-try` (not started yet), a walk with enemies, the scenes |
 | 5 A, B, C, D | open: start the agents (at most three, with `docs/mega-maps.md`) when the finale is committed and the 5-hour limit has room; it resets at 06:00 on 12-24 |
 | 6 Single maps | converted as `they15x`, `they30x`, `they42x`, `they54x`, `they55x`, `they56x` in `work/maps`, compared by pictures. Scenes not played yet |
 | 7 Speed, loading in parts, whole game tested | open |
@@ -32,13 +32,13 @@ For whoever goes on: read [the plan](map-migration-plan.md), then this. Newest s
 - All tests share three places for windows with graphics (`regress.window`): six at once filled the graphics memory and made tests fail.
 - `maps/worlds.txt` does not exist yet: a new game still plays the original maps. Switch it on when the whole game was tested.
 
-- 03:30 `tools/worlds.py` written: level changes between original and big maps, saving and loading.
+- 03:28 `tools/worlds.py` written: level changes between original and big maps, saving and loading.
 - 03:36 All seven regression checks without differences on the repaired renderer (finer baked light only for `.glb` maps: it had made the baked light of 25 original maps invalid). Not deployed yet.
 - 03:20 Trial of the finale found: names of map textures depended on capitals (white windows in every `.glb` map), too many trees stopped big maps
   from loading, settings of single maps in `rt/data/scenes` got lost, baked light too coarse. All repaired in the renderer and `mega.py`.
   My build script is now in the scratchpad under `main/`, the asset agent uses its own folder.
 
-- 03:50 `tools/worlds.py`: 17 level changes between original maps and valley, finale, `they30x`, `they42x`, `they54x` arrive in the right place, saves load.
+- 03:40 `tools/worlds.py`: 17 level changes between original maps and valley, finale, `they30x`, `they42x`, `they54x` arrive in the right place, saves load.
   Three never worked in the original (`they1` onroad and onrail, `they55` back to `they54`): nobody gets there.
 
 ## Questions for Neon
