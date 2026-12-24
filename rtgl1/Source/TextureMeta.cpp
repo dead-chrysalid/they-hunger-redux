@@ -76,8 +76,21 @@ auto RTGL1::TextureMetaManager::Access( const char* pTextureName ) const
     const std::string name = CanonicalTextureRuleName( pTextureName );
     TextureMeta result{};
     bool foundAny = false;
+    const std::string base = UnlabeledTextureName( name );
     auto applyAll = [ & ]( const std::string& key ) {
         bool any = false;
+        if( key == name && base != name )
+        {
+            // what every map has, but not what is meant for the other parts of this one
+            for( const auto* source : { &dataGlobal, &liveGlobal } )
+            {
+                if( auto found = source->find( base ); found != source->end() )
+                {
+                    ApplyTextureMetaPatch( result, found->second );
+                    any = true;
+                }
+            }
+        }
         for( const auto* source : { &dataGlobal, &liveGlobal, &dataScene, &liveScene } )
         {
             if( auto found = source->find( key ); found != source->end() )

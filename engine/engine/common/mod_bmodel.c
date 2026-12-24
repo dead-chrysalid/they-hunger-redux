@@ -1908,6 +1908,13 @@ static void Mod_LoadMarkSurfaces( dbspmodel_t *bmod )
 Mod_LoadTextures
 =================
 */
+#if !XASH_DEDICATED
+static const char *Mod_PictureName( const char *name, const dmappicture_t *picture )
+{
+	return picture->label[0] ? va( "#maps/%s@%s.mip", name, picture->label ) : va( "#maps/%s.mip", name );
+}
+#endif
+
 static void Mod_LoadTextures( dbspmodel_t *bmod )
 {
 	dmiptexlump_t	*in;
@@ -2049,7 +2056,7 @@ static void Mod_LoadTextures( dbspmodel_t *bmod )
 
 				if( pic )
 				{
-					tx->gl_texturenum = ref.dllFuncs.GL_LoadTextureFromBuffer( va( "#maps/%s.mip", mt->name ), pic, txFlags, false );
+					tx->gl_texturenum = ref.dllFuncs.GL_LoadTextureFromBuffer( Mod_PictureName( mt->name, picture ), pic, txFlags, false );
 					FS_FreeImage( pic );
 				}
 			}
@@ -2060,7 +2067,7 @@ static void Mod_LoadTextures( dbspmodel_t *bmod )
 
 				for( j = 0; j < (int)sizeof( pixels ); j++ )
 					pixels[j] = j % 4 == 3 ? 255 : picture->color[j % 4];
-				tx->gl_texturenum = ref.dllFuncs.GL_CreateTexture( va( "#maps/%s.mip", mt->name ), 4, 4, pixels, txFlags );
+				tx->gl_texturenum = ref.dllFuncs.GL_CreateTexture( Mod_PictureName( mt->name, picture ), 4, 4, pixels, txFlags );
 			}
 
 			// wad failed, so use internal texture (if present)
@@ -2169,6 +2176,8 @@ static void Mod_LoadTextures( dbspmodel_t *bmod )
 				continue;
 
 			if( Q_strcmp( tx2->name + 2, tx->name + 2 ))
+				continue;
+			if( bmod->picturesize && Q_strcmp( ((const dmappicture_t *)bmod->pictures )[i].label, ((const dmappicture_t *)bmod->pictures )[j].label ))
 				continue;
 
 			num = tx2->name[1];

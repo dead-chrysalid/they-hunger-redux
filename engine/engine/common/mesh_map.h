@@ -21,6 +21,9 @@ typedef struct dmappicture_s
 	int	size;		// 0: only a color
 	byte	color[4];
 	char	extension[4];
+	// joined maps: a material "name@label" is the texture "name" for the game. Only the renderer knows the label, so that
+	// the same texture can have other settings in one part of the map
+	char	label[16];
 } dmappicture_t;
 
 #define MAP_MAX_ZONES	64

@@ -228,7 +228,7 @@ static int Map_Texture( map_compiler_t *c, const cgltf_material *material )
 	static const float	plain[4] = { 0.6f, 0.6f, 0.6f, 1.0f };
 	const cgltf_texture	*picture = material ? material->pbr_metallic_roughness.base_color_texture.texture : NULL;
 	map_texture_t	*texture;
-	char		name[64], *dot;
+	char		name[64], *dot, *label;
 	const char	*extension;
 	int		i;
 
@@ -244,6 +244,11 @@ static int Map_Texture( map_compiler_t *c, const cgltf_material *material )
 	// a copy in Blender is called name.001
 	dot = Q_strrchr( name, '.' );
 	if( dot && Q_strlen( dot ) == 4 && Q_isdigit( dot + 1 )) *dot = 0;
+	if(( label = Q_strrchr( name, '@' )) && label > name )
+	{
+		*label++ = 0;
+		Q_strncpy( texture->picture.label, label, sizeof( texture->picture.label ));
+	}
 	if( Q_strlen( name ) >= sizeof( texture->name ))
 		Con_Printf( S_WARN "%s: the name of material \"%s\" is cut to 15 letters\n", c->path, name );
 	Q_strncpy( texture->name, name, sizeof( texture->name ));
@@ -269,7 +274,7 @@ static int Map_Texture( map_compiler_t *c, const cgltf_material *material )
 	{
 		const map_texture_t	*other = &c->textures[i];
 
-		if( Q_strcmp( other->name, texture->name )) continue;
+		if( Q_strcmp( other->name, texture->name ) || Q_strcmp( other->picture.label, texture->picture.label )) continue;
 		if( other->size == texture->size && !memcmp( other->picture.color, texture->picture.color, sizeof( texture->picture.color ))
 			&& ( !texture->size || !memcmp( other->bytes, texture->bytes, texture->size )))
 		{

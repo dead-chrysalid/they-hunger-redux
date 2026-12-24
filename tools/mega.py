@@ -93,20 +93,79 @@ def loose(text):
 
 
 def surfaces(m):
-    """The settings of textures that only one of the maps had, put together. A layout can have its own textures.json, that wins"""
-    found, all_ = {}, {}
-    for n, a in m.layout['areas'].items():
-        f = RUNTIME / f'rt/data/scenes/{a.get("map", n)}/textures.json'
+    """The settings of textures that only some of the maps have (rt/data/scenes/<map>/textures.json), put together. When the maps do not
+    agree, the areas get materials of their own, "name@area": the same texture for the game, but not for the renderer.
+    A layout can have its own textures.json: what is in there holds for all areas"""
+    def entries(f):
+        found = {}
         for e in loose(f.read_text(encoding='utf-8-sig'))['array'] if f.exists() else ():
             name = e['textureName'].lower() if e['textureName'].startswith('#maps/') else e['textureName']
-            if name in found and found[name] != {**e, 'textureName': name}:
-                print(f'textures.json: {name} is different in {all_[name]} and {n}, that of {all_[name]} is taken')
-                continue
-            found[name], all_[name] = {**e, 'textureName': name}, n
-    own = m.source / 'textures.json'
-    for e in loose(own.read_text(encoding='utf-8-sig'))['array'] if own.exists() else ():
-        name = e['textureName'].lower() if e['textureName'].startswith('#maps/') else e['textureName']
-        found[name] = {**e, 'textureName': name}
+            found.setdefault(name, {**e, 'textureName': name})
+        return found
+    asked = {n: entries(RUNTIME / f'rt/data/scenes/{a.get("map", n)}/textures.json') for n, a in m.layout['areas'].items()}
+    own = entries(m.source / 'textures.json')
+    file = m.out / 'world.glb'
+    data = file.read_bytes()
+    size = int.from_bytes(data[12:16], 'little')
+    g = json.loads(data[20:20 + size])
+    # which area shows which material
+    parts, users = {}, {}
+    def walk(n, area):
+        node = g['nodes'][n]
+        if 'mesh' in node:
+            parts.setdefault(area, set()).add(node['mesh'])
+            for p in g['meshes'][node['mesh']]['primitives']:
+                if 'material' in p:
+                    users.setdefault(plain(p['material']), set()).add(area)
+        for c in node.get('children', ()):
+            walk(c, area)
+    def plain(material):
+        return '#maps/' + re.sub(r'\.\d{3}$', '', g['materials'][material].get('name', '').lower()) + '.mip'
+    for r in g['scenes'][0]['nodes']:
+        walk(r, g['nodes'][r].get('name'))
+    found, labels = {}, {}
+    for name in sorted({x for e in asked.values() for x in e}):
+        groups = {}
+        for area in m.layout['areas']:
+            if area in users.get(name, ()) or name not in users:
+                groups.setdefault(json.dumps(asked[area].get(name), sort_keys=True), []).append(area)
+        if name in own:
+            continue
+        settings = [k for k in groups if k != 'null']
+        if name not in users or len(groups) == 1:           # nobody shows it: animated frames, things that monsters carry
+            if settings:
+                found[name] = json.loads(settings[0])
+            continue
+        # those without a setting keep the name, or else the most
+        stay = 'null' if 'null' in groups else max(groups, key=lambda k: len(groups[k]))
+        if stay != 'null':
+            found[name] = json.loads(stay)
+        for k, areas in groups.items():
+            if k != stay:
+                label = areas[0]
+                found[name.replace('.mip', f'@{label}.mip')] = {**json.loads(k), 'textureName': name.replace('.mip', f'@{label}.mip')}
+                labels.update({(area, name): label for area in areas})
+    found.update(own)
+    copies, first = {}, {}
+    for area, meshes in parts.items():
+        for number in meshes:
+            if first.setdefault(number, area) != area and any((a, plain(p['material'])) in labels for a in (area, first[number]) for p in g['meshes'][number]['primitives'] if 'material' in p):
+                raise SystemExit(f'{area} and {first[number]} share the mesh {g["meshes"][number].get("name")}: make it a copy')
+            for p in g['meshes'][number]['primitives'] if first[number] == area else ():
+                label = labels.get((area, plain(p['material']))) if 'material' in p else None
+                if label:
+                    key = p['material'], label
+                    if key not in copies:
+                        old = g['materials'][p['material']]
+                        copies[key] = len(g['materials'])
+                        g['materials'].append({**old, 'name': re.sub(r'\.\d{3}$', '', old['name']) + '@' + label})
+                    p['material'] = copies[key]
+    if copies:
+        text = json.dumps(g, separators=(',', ':')).encode()
+        text += b' ' * (-len(text) % 4)
+        rest = data[20 + size:]
+        file.write_bytes(data[:8] + (20 + len(text) + len(rest)).to_bytes(4, 'little') + len(text).to_bytes(4, 'little') + data[16:20] + text + rest)
+    print('textures with settings of their own:', ', '.join(sorted(k[6:-4] for k in found if '@' in k)) or 'none')
     folder = m.out / 'data/scenes' / m.name
     folder.mkdir(parents=True, exist_ok=True)
     (folder / 'textures.json').write_text(json.dumps({'version': 0, 'array': [found[k] for k in sorted(found)]}, indent=1), encoding='utf-8')

@@ -115,7 +115,7 @@ static int Export_Material( export_t *e, int texture )
 	for( i = 0; i < e->world->numtextures; i++ )
 		if( e->material[i] >= 0 && !Q_strcmp( e->world->textures[i]->name, name )) same++;
 	Say( &e->materials, "%s{\"name\":", e->nummaterials ? "," : "" );
-	SayText( &e->materials, same ? va( "%s.%03i", name, same ) : name );
+	SayText( &e->materials, picture->label[0] ? va( "%s@%s", name, picture->label ) : same ? va( "%s.%03i", name, same ) : name );
 	if( picture->size )
 	{
 		const int	view = Export_View( e, bytes, picture->size );

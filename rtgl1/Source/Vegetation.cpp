@@ -1844,6 +1844,11 @@ std::string RTGL1::VegetationTextureBaseName( std::string_view name )
     {
         name = name.substr( 0, dot );
     }
+    // the label of a part of a joined map, see UnlabeledTextureName
+    if( const size_t at = name.rfind( '@' ); at != std::string_view::npos && at > 0 )
+    {
+        name = name.substr( 0, at );
+    }
     std::string r( name );
     std::ranges::transform( r, r.begin(), []( unsigned char ch ) { return char( std::tolower( ch ) ); } );
     return r;

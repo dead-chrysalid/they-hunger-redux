@@ -30,6 +30,18 @@ inline std::string CanonicalTextureRuleName( std::string_view textureName )
     return result;
 }
 
+// Joined maps: "#maps/name@they6.mip" is the texture "#maps/name.mip" with settings of its own
+inline std::string UnlabeledTextureName( std::string_view textureName )
+{
+    std::string  result( textureName );
+    const size_t at = result.rfind( '@' ), dot = result.rfind( '.' );
+    if( result.starts_with( "#maps/" ) && at != std::string::npos && at > 6 )
+    {
+        result.erase( at, dot != std::string::npos && dot > at ? dot - at : std::string::npos );
+    }
+    return result;
+}
+
 #define RT_TEXTURE_META_OPTIONAL_FIELDS( F ) \
     F( forceIgnore ) F( forceIgnoreIfRasterized ) F( forceAlphaTest ) \
     F( forceTranslucent ) F( forceOpaque ) F( forceGenerateNormals ) \
