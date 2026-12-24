@@ -1756,6 +1756,11 @@ int CSaveRestoreBuffer::EntityIndex( edict_t *pentLookup )
 	int i;
 	ENTITYTABLE *pTable;
 
+	// nearly always at its own number. A big map asks many thousand times for each saved game
+	i = ENTINDEX( pentLookup );
+	if( i >= 0 && i < m_pdata->tableCount && m_pdata->pTable[i].pent == pentLookup )
+		return i;
+
 	for( i = 0; i < m_pdata->tableCount; i++ )
 	{
 		pTable = m_pdata->pTable + i;

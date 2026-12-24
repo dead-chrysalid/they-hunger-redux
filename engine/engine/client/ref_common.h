@@ -29,7 +29,7 @@ struct ref_state_s
 	ref_interface_t dllFuncs;
     rd_trace_export ragdollTrace;
     rd_bone_export ragdollBone;
-    rd_save_export ragdollSave;
+    rd_saveto_export ragdollSaveTo;
     rd_load_export ragdollLoad;
 
 	int numRenderers;

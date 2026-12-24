@@ -31,6 +31,7 @@ GNU General Public License for more details.
 #endif
 #include <errno.h>
 #include "common.h"
+#include "../server/sv_savewrite.h"
 #include "frame_log.h"
 #include "base_cmd.h"
 #include "client.h"
@@ -1371,6 +1372,7 @@ void EXPORT Host_Shutdown( void )
 		Host_WriteConfig();
 #endif
 
+	SaveFile_Finish();	// a saved game that is still being written
 	SV_Shutdown( "Server shutdown\n" );
 	SV_ShutdownFilter();
 	CL_Shutdown();

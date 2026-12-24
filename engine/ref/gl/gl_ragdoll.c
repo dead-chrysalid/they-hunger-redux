@@ -305,29 +305,26 @@ static void R_RagdollRotateHeld(void) {
 int EXPORT Ragdoll_Trace(const float *start,const float *end,float limit,rd_hit *hit) {
     return enabled && enabled->value && mapReady && ENGINE_GET_PARM(PARM_LOCAL_GAME) && RD_Trace(start,end,limit,hit);
 }
-void EXPORT Ragdoll_Save(const char *level) {
-    char path[MAX_QPATH],map[MAX_QPATH];
-    file_t *file;
+// write: to where the engine collects the saved game
+void EXPORT Ragdoll_SaveTo(const char *level,rd_save_write write,void *to) {
+    char map[MAX_QPATH];
     int header[3]={RD_SAVE_MAGIC,1,0},i,j;
     static rd_record record;
-    COM_FileBase(level,map); Q_snprintf(path,sizeof(path),"SAVE/%s.HL4",map);
-    file = gEngfuncs.fsapi->Open(path,"wb",true);
-    if (!file) { gEngfuncs.Con_Printf("Ragdoll save: cannot write %s\n",path); return; }
+    COM_FileBase(level,map);
     for (i=0; i<RD_POSE_CACHE; ++i) if (poses[i].entity && RD_BodyCount(poses[i].entity) &&
         gEngfuncs.GetEntityByIndex(poses[i].entity)->curstate.iuser4==RD_MARKER) ++header[2];
     // Preserve restored corpses outside the view that have not yet been drawn.
     if (!Q_strcmp(map,restoredMap)) for (i=0; i<restoredCount; ++i) if (restored[i].entity && !RD_BodyCount(restored[i].entity)) ++header[2];
-    gEngfuncs.fsapi->Write(file,header,sizeof(header));
+    write(to,header,sizeof(header));
     for (i=0; i<RD_POSE_CACHE; ++i) if (poses[i].entity &&
         gEngfuncs.GetEntityByIndex(poses[i].entity)->curstate.iuser4==RD_MARKER && RD_Capture(poses[i].entity,&record.state)) {
         studiohdr_t *h=(studiohdr_t *)gEngfuncs.Mod_Extradata(mod_studio,poses[i].model);
         record.entity=poses[i].entity; record.rig=R_RagdollRig(h); Q_strncpy(record.model,poses[i].model->name,sizeof(record.model));
-        gEngfuncs.fsapi->Write(file,&record,sizeof(record));
+        write(to,&record,sizeof(record));
     }
     if (!Q_strcmp(map,restoredMap)) for (j=0; j<restoredCount; ++j) if(restored[j].entity && !RD_BodyCount(restored[j].entity))
-        gEngfuncs.fsapi->Write(file,&restored[j],sizeof(restored[j]));
-    gEngfuncs.fsapi->Close(file);
-    gEngfuncs.Con_Printf("Ragdoll save: %d corpses in %s\n",header[2],path);
+        write(to,&restored[j],sizeof(restored[j]));
+    gEngfuncs.Con_Printf("Ragdoll save: %d corpses in SAVE/%s.HL4\n",header[2],map);
 }
 void EXPORT Ragdoll_Load(const char *level,const int *remap,int count) {
     char path[MAX_QPATH]; file_t *file; int header[3],i;

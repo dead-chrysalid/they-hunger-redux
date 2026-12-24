@@ -464,7 +464,7 @@ static void R_UnloadProgs( void )
 
 	COM_FreeLibrary( ref.hInstance );
 	ref.hInstance = NULL;
-    ref.ragdollTrace = NULL; ref.ragdollSave = NULL; ref.ragdollLoad = NULL;
+    ref.ragdollTrace = NULL; ref.ragdollSaveTo = NULL; ref.ragdollLoad = NULL;
 
 	memset( &refState, 0, sizeof( refState ));
 	memset( &ref.dllFuncs, 0, sizeof( ref.dllFuncs ));
@@ -549,7 +549,7 @@ static qboolean R_LoadProgs( const char *name )
     // Optional SP companion exports; public renderer API 4 remains unchanged.
     ref.ragdollTrace = (rd_trace_export)COM_GetProcAddress(ref.hInstance, "Ragdoll_Trace");
     ref.ragdollBone = (rd_bone_export)COM_GetProcAddress(ref.hInstance, "Ragdoll_Bone");
-    ref.ragdollSave = (rd_save_export)COM_GetProcAddress(ref.hInstance, "Ragdoll_Save");
+    ref.ragdollSaveTo = (rd_saveto_export)COM_GetProcAddress(ref.hInstance, "Ragdoll_SaveTo");
     ref.ragdollLoad = (rd_load_export)COM_GetProcAddress(ref.hInstance, "Ragdoll_Load");
 
 	// initialize TriAPI callbacks

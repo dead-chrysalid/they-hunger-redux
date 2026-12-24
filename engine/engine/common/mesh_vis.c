@@ -22,6 +22,7 @@ The result is saved as world.vis next to world.glb, and made again when the tria
 #include "mod_local.h"
 #include "mesh_trace.h"
 #include "mesh_vis.h"
+#include "frame_log.h"
 
 #define VIS_MAGIC		(('S'<<24)+('I'<<16)+('V'<<8)+'M')
 #define VIS_VERSION		5
@@ -1102,7 +1103,18 @@ qboolean MeshVis_BoxSeen( const byte *set, int number, const vec3_t mins, const 
 		for( i = 0; i < 3; i++ )
 			if( fabsf( mins[i] - thing->mins[i] ) > most || fabsf( maxs[i] - thing->maxs[i] ) > most ) thing->count = 0;
 	}
-	if( !thing->count ) Vis_FindThing( thing, mins, maxs );
+	if( !thing->count )
+	{
+		static double	spent;
+		const double	began = framelog_on ? Sys_DoubleTime() : 0.0;
+
+		Vis_FindThing( thing, mins, maxs );
+		if( framelog_on && ( spent += Sys_DoubleTime() - began ) > 0.001 )
+		{
+			FrameLog_Note( spent, "where things are", "" );
+			spent = 0.0;
+		}
+	}
 	if( thing->count < 0 ) return true;
 	for( i = 0; i < thing->count; i++ )
 		if( FBitSet( set[thing->places[i] >> 3], 1 << ( thing->places[i] & 7 ))) return true;

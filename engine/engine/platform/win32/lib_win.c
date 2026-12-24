@@ -505,7 +505,10 @@ void *COM_GetProcAddress( void *hInstance, const char *name )
 
 void COM_FreeLibrary( void *hInstance )
 {
+	extern void COM_ForgetFunctionNames( void );
 	dll_user_t *hInst = (dll_user_t *)hInstance;
+
+	COM_ForgetFunctionNames();
 
 	if( !hInst || !hInst->hInstance )
 		return; // already freed
@@ -559,25 +562,45 @@ void *COM_FunctionFromName( void *hInstance, const char *pName )
 	return 0;
 }
 
+// A saved game asks for the same few hundred functions many thousand times
+static struct
+{
+	void		*library, *function;
+	const char	*name;
+} lib_known[1024];
+
 const char *COM_NameForFunction( void *hInstance, void *function )
 {
 	dll_user_t	*hInst = (dll_user_t *)hInstance;
 	int		i, index;
+	const uint	known = (uint)(((size_t)function >> 4 ) * 2654435761u ) >> 22;
 
 	if( !hInst || !hInst->hInstance )
 		return NULL;
+	if( lib_known[known].library == hInstance && lib_known[known].function == function )
+		return lib_known[known].name;
 
 	for( i = 0; i < hInst->num_ordinals; i++ )
 	{
 		index = hInst->ordinals[i];
 
 		if(( (char*)function - (char*)hInst->funcBase ) == hInst->funcs[index] )
+		{
+			lib_known[known].library = hInstance;
+			lib_known[known].function = function;
+			lib_known[known].name = hInst->names[i];
 			return hInst->names[i];
+		}
 	}
 
 	// couldn't find the function address to return name
 	Con_Printf( "Can't find address: %08lx\n", function );
 
 	return NULL;
+}
+
+void COM_ForgetFunctionNames( void )
+{
+	memset( lib_known, 0, sizeof( lib_known ));
 }
 #endif // _WIN32
