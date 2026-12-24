@@ -717,6 +717,7 @@ void RTGL1::LiveEditor::DrawMapPanel()
     ImGui::Separator();
 
     const auto snaps = [ & ] {
+        ImGui::AlignTextToFramePadding();
         ImGui::TextUnformatted( "Steps of" );
         for( int step : { 1, 4, 8, 16, 64 } )
         {
@@ -1124,8 +1125,9 @@ void RTGL1::LiveEditor::DrawThingsPanel( const map_edit_state_s& s )
 
     if( ImGui::BeginChild( "##things", ImVec2( 0, 330 ), true ) )
     {
-        const float  size    = 84.0f, gap = 4.0f;
-        const int    columns = std::max( 1, int( ( ImGui::GetContentRegionAvail().x + gap ) / ( size + gap ) ) );
+        const float  gap     = 4.0f, wide = ImGui::GetContentRegionAvail().x + gap;
+        const int    columns = std::max( 1, int( wide / ( 78.0f + gap ) ) );
+        const float  size    = std::floor( wide / columns ) - gap;
         const ImVec2 cell( float( s.picture ) / s.pictureswidth, float( s.picture ) / std::max( 1, s.picturesheight ) );
         const int    rows = ( int( shown.size() ) + columns - 1 ) / columns;
 
@@ -1180,6 +1182,7 @@ void RTGL1::LiveEditor::DrawThingsPanel( const map_edit_state_s& s )
     DrawNewThing( s );
     if( s.ghost )
     {
+        ImGui::AlignTextToFramePadding();
         ImGui::TextUnformatted( Title( s.ghost ).c_str() );
         for( int turn : { -90, -15, 15, 90 } )
         {
@@ -1212,6 +1215,7 @@ void RTGL1::LiveEditor::DrawThingSettings( const map_edit_state_s& s )
     {
         ImGui::TextWrapped( "It is not in the folder assets any more, so it is not shown." );
     }
+    ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted( "Turn" );
     for( int turn : { -90, -15, 15, 90 } )
     {
@@ -1346,7 +1350,7 @@ void RTGL1::LiveEditor::DrawNewThing( const map_edit_state_s& s )
     }
     Tip( "Your own model, for example from Blender" );
     ImGui::SameLine();
-    if( BigButton( "Save from the map", mapTool.taking, 0 ) )
+    if( ImGui::Button( mapTool.taking ? "Stop##taking" : "Save from the map" ) )
     {
         mapTool.taking = !mapTool.taking;
         mapTool.prop   = -1;

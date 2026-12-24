@@ -220,6 +220,13 @@ static struct
 static void Edit_Apply( void );
 static void Edit_GhostOff( void );
 
+static void Edit_CountStep( double start )
+{
+	edit.steps++;
+	edit.time += Sys_DoubleTime() - start;
+	edit.longest = Q_max( edit.longest, Sys_DoubleTime() - start );
+}
+
 static void Edit_Say( const char *format, ... )
 {
 	va_list	args;
@@ -1855,18 +1862,32 @@ static qboolean Edit_PutProps( qboolean loading )
 		used += want.count;
 		if( memcmp( &want, &now.props[i], sizeof( want )))
 		{
+			edit_put_t	was = now.props[i];
+			vec3_t		delta;
+
 			now.props[i] = want;
 			changed = true;
+			VectorSubtract( want.origin, was.origin, delta );
+			VectorCopy( want.origin, was.origin );
+			if( !loading && !want.hidden && !memcmp( &want, &was, sizeof( want )))
+			{
+				Mod_EditMove( now.world, want.first, want.count, delta );	// its area is moved
+				continue;
+			}
 			if( want.hidden ) Edit_ClearFaces( want.first, want.count );
 			else if( want.asset ) Edit_PutAsset( a, want.origin, want.turn, NULL, want.first, a->solid ? 0 : TEX_NOTSOLID );
+			if( !loading ) Mod_EditPolys( now.world, want.first, want.count );
 		}
 	}
 	for( ; i < EDIT_MAX_PROPS && now.props[i].asset; i++ ) memset( &now.props[i], 0, sizeof( now.props[i] ));
 	if( used != now.numpropfaces ) changed = true;
 	if( changed )
 	{
-		if( used < now.numpropfaces ) Edit_ClearFaces( now.layout.firstprop + used, now.numpropfaces - used );
-		if( !loading ) Mod_EditPolys( now.world, now.layout.firstprop, Q_max( used, now.numpropfaces ));
+		if( used < now.numpropfaces )
+		{
+			Edit_ClearFaces( now.layout.firstprop + used, now.numpropfaces - used );
+			if( !loading ) Mod_EditPolys( now.world, now.layout.firstprop + used, now.numpropfaces - used );
+		}
 		now.numpropfaces = used;
 	}
 
@@ -1926,6 +1947,7 @@ static qboolean Edit_PutProps( qboolean loading )
 static void Edit_PutGhost( void )
 {
 	const int		first = now.layout.firstprop + now.layout.numprop - EDIT_GHOST_FACES;
+	const double	start = Sys_DoubleTime();
 	asset_t		*a = edit.ghost.shown ? Asset_Get( edit.ghost.asset ) : NULL;
 	edit_put_t	want = { NULL };
 
@@ -1944,6 +1966,7 @@ static void Edit_PutGhost( void )
 	now.ghost = want;
 	Edit_TellLights();
 	Edit_TellRenderer( false );
+	Edit_CountStep( start );
 }
 
 static void Edit_WorldBounds( void )
@@ -2069,9 +2092,7 @@ static void Edit_Apply( void )
 	const double	start = Sys_DoubleTime();
 
 	Edit_Put( false );
-	edit.steps++;
-	edit.time += Sys_DoubleTime() - start;
-	edit.longest = Q_max( edit.longest, Sys_DoubleTime() - start );
+	Edit_CountStep( start );
 }
 
 void MapEdit_Attach( model_t *world )
@@ -2723,7 +2744,8 @@ static qboolean Edit_ReadVector( int first, vec3_t out )
 // where a line hits a thing that was placed, solid or not
 static int Edit_HitProp( const vec3_t start, const vec3_t direction, float *away )
 {
-	int	i, j, best = -1;
+	float	nearbox = *away;
+	int	i, j, best = -1, box = -1;
 
 	for( i = 0; i < doc.numprops; i++ )
 	{
@@ -2746,6 +2768,11 @@ static int Edit_HitProp( const vec3_t start, const vec3_t direction, float *away
 			leave = Q_min( leave, Q_max( t0, t1 ));
 		}
 		if( enter > leave || !Asset_Load( a )) continue;
+		if( enter > 0.0f && enter < nearbox )
+		{
+			nearbox = enter;
+			box = i;
+		}
 		for( j = 0; j < a->numfaces; j++ )
 		{
 			const vec3_t	*v = (const vec3_t *)a->faces[j].v;
@@ -2767,7 +2794,8 @@ static int Edit_HitProp( const vec3_t start, const vec3_t direction, float *away
 			best = i;
 		}
 	}
-	return best;
+	// next to something thin is good enough
+	return best >= 0 ? best : box;
 }
 
 typedef struct
