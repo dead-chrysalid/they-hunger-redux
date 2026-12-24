@@ -23,6 +23,7 @@
 #include "extdll.h"
 #include "util.h"
 #include "cbase.h"
+#include "regress.h"
 #include "script.h"
 #include "saverestore.h"
 #include "nodes.h"
@@ -189,6 +190,7 @@ void FireTargets( const char *targetName, CBaseEntity *pActivator, CBaseEntity *
 		return;
 
 	ALERT( at_aiconsole, "Firing: (%s)\n", targetName );
+	Regress_Event( "fire", targetName, "" );
 	Script_Fired( targetName, pActivator, useType, value );
 
 	for( ; ; )

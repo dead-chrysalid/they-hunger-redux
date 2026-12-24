@@ -23,6 +23,7 @@
 #include "extdll.h"
 #include "util.h"
 #include "cbase.h"
+#include "regress.h"
 #include "monsters.h"
 #include "soundent.h"
 #include "decals.h"
@@ -761,6 +762,7 @@ void CBaseMonster::Killed( entvars_t *pevAttacker, int iGib )
 	}
 
 	Remember( bits_MEMORY_KILLED );
+	Regress_Event( "dead", STRING( pev->classname ), STRING( pev->targetname ));
 
 	// clear the deceased's sound channels.(may have been firing or reloading when killed)
 	EMIT_SOUND( ENT( pev ), CHAN_WEAPON, "common/null.wav", 1, ATTN_NORM );

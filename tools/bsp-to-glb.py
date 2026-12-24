@@ -44,6 +44,8 @@ TURNING = {'func_rotating', 'func_door_rotating', 'func_rot_button', 'momentary_
 # keys that never hold the name of an entity
 NOT_NAMES = {'classname', 'model', 'origin', 'angles', 'globalname', 'map', 'landmark', 'm_iszidle', 'm_iszplay', 'skyname', 'weather', 'loot', 'loot_easy', 'skill',
              'was', 'spawnobject', 'sentence'}
+# keys whose value is the name of something else
+CALLS = ('target', 'killtarget', 'master', 'm_iszentity', 'triggertarget', 'message', 'moveto', 'lightningstart', 'lightningend', 'entity', 'listener', 'changetarget', 'm_isznewtarget', 'm_iszaltname')
 MANAGER_KEYS = {'classname', 'targetname', 'origin', 'angles', 'angle', 'spawnflags', 'master', 'wait', 'delay', 'style', 'globalname', 'skill', 'killtarget'}
 # entities that are nowhere: it doesn't matter where in the map they were put
 NOWHERE = ('multi_manager', 'multisource', 'trigger_relay', 'trigger_auto', 'trigger_changetarget', 'trigger_counter', 'env_global', 'game_', 'player_', 'info_target',
@@ -1414,6 +1416,26 @@ class Joiner:
                 part.styles[style] = free
             self.used.add(part.styles[style])
 
+    def nowhere(self):
+        """A map often calls names that nobody has there. In the joined map a neighbour may have one: it must not hear that"""
+        has = {}
+        for part in self.parts:
+            own = {e[k].lower() for e in ({k: v for k, v in e if k and v} for e in part.bsp.entities) for k in ('targetname', 'netname') if k in e}
+            has[part] = own
+        everyone = {part.names.get(n, n).lower() for part in self.parts for n in has[part]}
+        for part in self.parts:
+            called = set()
+            for e in part.bsp.entities:
+                keys = {k: v for k, v in e if k and v}
+                manager = keys.get('classname') == 'multi_manager'
+                called |= {k.partition('#')[0].lower() for k in keys if manager and k.lower() not in MANAGER_KEYS}
+                called |= {v.lower() for k, v in keys.items() if k.lower() in CALLS}
+            dead = sorted(n for n in called - has[part] if n in everyone and n not in part.names)
+            for n in dead:
+                part.names[n] = f'{n}_{part.map}'
+            if dead:
+                self.warnings.append(f'{part.map} calls names that it does not have, but another map: ' + ', '.join(dead))
+
     def run(self):
         self.place()
         if not self.whole:
@@ -1421,6 +1443,7 @@ class Joiner:
         gone = self.entities()
         if self.apart:
             self.spread()
+        self.nowhere()
         for part in self.parts:
             part.run()
         # objects without a class: the game doesn't care, tools/blender reads them
@@ -1431,7 +1454,7 @@ class Joiner:
             self.warnings.append(f'{len(self.used)} of 223 light styles are taken')
         for part in self.parts:
             if part.names:
-                self.warnings.append(f'names of {part.map} that another map has, too: ' + ', '.join(f'{v}' for v in part.names.values()))
+                self.warnings.append(f'names of {part.map} that another map has, too: ' + ', '.join(f'{v}' for v in part.names.values() if v.lower() in {n.lower() for e in part.bsp.entities for k, n in e if k == 'targetname' and n} | {f'{n.lower()}_{part.map}' for e in part.bsp.entities for k, n in e if k == 'targetname' and n}))
         if gone:
             self.warnings.append('left out: ' + ', '.join(f'{n} {k}' for k, n in gone.items()))
         return self.glb

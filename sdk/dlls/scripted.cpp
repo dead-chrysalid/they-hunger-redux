@@ -22,6 +22,7 @@
 #include "extdll.h"
 #include "util.h"
 #include "cbase.h"
+#include "regress.h"
 #include "monsters.h"
 
 #if !defined(ANIMATION_H)
@@ -473,6 +474,7 @@ void CCineMonster::CineThink( void )
 // lookup a sequence name and setup the target monster to play it
 BOOL CCineMonster::StartSequence( CBaseMonster *pTarget, int iszSeq, BOOL completeOnEmpty )
 {
+	Regress_Event( "play", STRING( pev->targetname ), iszSeq ? STRING( iszSeq ) : "-" );
 	if( !iszSeq && completeOnEmpty )
 	{
 		SequenceDone( pTarget );
@@ -505,6 +507,7 @@ BOOL CCineMonster::StartSequence( CBaseMonster *pTarget, int iszSeq, BOOL comple
 // for the monster to play. For a regular Scripted Sequence, that situation is an error.
 BOOL CCineAI::StartSequence( CBaseMonster *pTarget, int iszSeq, BOOL completeOnEmpty )
 {
+	Regress_Event( "play", STRING( pev->targetname ), iszSeq ? STRING( iszSeq ) : "-" );
 	if( iszSeq == 0 && completeOnEmpty )
 	{
 		// no sequence was provided. Just let the monster proceed, however, we still have to fire any Sequence target
@@ -539,6 +542,7 @@ BOOL CCineAI::StartSequence( CBaseMonster *pTarget, int iszSeq, BOOL completeOnE
 //=========================================================
 void CCineMonster::SequenceDone( CBaseMonster *pMonster )
 {
+	Regress_Event( "played", STRING( pev->targetname ), STRING( pMonster->pev->classname ));
 	//ALERT( at_aiconsole, "Sequence %s finished\n", STRING( m_pCine->m_iszPlay ) );
 
 	if( !( pev->spawnflags & SF_SCRIPT_REPEATABLE ) )

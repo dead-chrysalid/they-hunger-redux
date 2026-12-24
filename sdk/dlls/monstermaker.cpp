@@ -20,6 +20,7 @@
 #include "extdll.h"
 #include "util.h"
 #include "cbase.h"
+#include "regress.h"
 #include "monsters.h"
 #include "saverestore.h"
 #include "game.h"
@@ -214,6 +215,7 @@ void CMonsterMaker::MakeMonster( void )
 	}
 
 	pent = CREATE_NAMED_ENTITY( m_iszMonsterClassname );
+	Regress_Event( "made", STRING( m_iszMonsterClassname ), STRING( pev->targetname ));
 
 	if( FNullEnt( pent ) )
 	{

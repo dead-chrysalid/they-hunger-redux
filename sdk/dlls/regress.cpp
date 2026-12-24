@@ -9,6 +9,16 @@
 //     after  what is left when the map has run for a while
 //   Quits when the list is done. Works without graphics.
 //
+// test_scenes <list file> <report> <seconds of game time for each>
+//   What happens after a trigger was touched or a button was pressed? Each line of the list is one try on a fresh map:
+//     <id> <map> <touch|use|start> <class> <x> <y> <z>      the middle of the object
+//   A player without a window stands there, cannot be hurt and is not seen by monsters. The report has for each try
+//     try <id> <found|missing>
+//     <seconds> <fire|play|played|break|dead|made> <name> <more>
+//     moved <name> <class> <x> <y> <z>                      how far things with a name went
+//     player <x> <y> <z>
+//   "start" touches nothing and tells what the map does by itself. Works without graphics; for maxplayers 1.
+//
 // test_state <label>
 //   Prints the player and a summary of the map, for scripts that play the game.
 // test_place <x> <y> <z> [yaw] [pitch]
@@ -27,6 +37,7 @@
 #include <stdio.h>
 
 extern cvar_t *g_enable_cheats;
+void ClientPutInServer( edict_t *pEntity );
 
 namespace
 {
@@ -43,6 +54,25 @@ struct Run
 	int frames = 0;
 	bool requested = false;	// the map command has been sent
 } run;
+
+struct SceneTry
+{
+	std::string id, map, how, type;
+	Vector at;
+};
+
+struct Scenes
+{
+	bool active = false, requested = false, begun = false;
+	std::vector<SceneTry> tries;
+	size_t current = 0;
+	std::string report;
+	float seconds = 0;
+	FILE *f = nullptr;
+	edict_t *player = nullptr;
+	std::map<int, Vector> places;	// of things with a name, when it began
+} scenes;
+const float SCENE_BEGINS = 2.0f;	// monsters have dropped to the floor
 
 // The same numbers on every computer, whatever the game does with its own generator
 struct Random
@@ -246,6 +276,112 @@ void Test_Run_f( void )
 	}
 }
 
+void Test_Scenes_f( void )
+{
+	if( !g_enable_cheats || g_enable_cheats->value == 0 || CMD_ARGC() < 4 )
+	{
+		g_engfuncs.pfnServerPrint( "test_scenes <list file> <report> <seconds>, needs sv_cheats 1\n" );
+		return;
+	}
+	scenes = Scenes();
+	if( FILE *f = fopen( CMD_ARGV( 1 ), "r" ))
+	{
+		char id[128], map[64], how[16], type[64];
+		Vector at;
+		while( fscanf( f, "%127s %63s %15s %63s %f %f %f", id, map, how, type, &at.x, &at.y, &at.z ) == 7 )
+			scenes.tries.push_back( { id, map, how, type, at } );
+		fclose( f );
+	}
+	scenes.f = fopen( CMD_ARGV( 2 ), "a" );
+	scenes.seconds = (float)atof( CMD_ARGV( 3 ));
+	scenes.active = scenes.f && !scenes.tries.empty();
+	if( scenes.active )
+	{
+		scenes.requested = true;
+		SERVER_COMMAND( UTIL_VarArgs( "map %s\n", scenes.tries[0].map.c_str() ));
+	}
+}
+
+bool HasPlace( edict_t *e )
+{
+	return e && !e->free && e->pvPrivateData && *( STRING( e->v.targetname ));
+}
+
+void Scenes_Begin( const SceneTry &t )
+{
+	CBaseEntity *player = CBaseEntity::Instance( scenes.player );
+	CBaseEntity *found = nullptr;
+	float nearest = 6.0f;
+	for( int i = gpGlobals->maxClients + 1; i < gpGlobals->maxEntities; ++i )
+	{
+		edict_t *e = INDEXENT( i );
+		if( HasPlace( e )) scenes.places[i] = e->v.origin;
+		if( !e || e->free || !e->pvPrivateData || strcmp( STRING( e->v.classname ), t.type.c_str() )) continue;
+		const float away = (( e->v.absmin + e->v.absmax ) * 0.5f - t.at ).Length();
+		if( away < nearest ) { nearest = away; found = CBaseEntity::Instance( e ); }
+	}
+	fprintf( scenes.f, "try %s %s\n", t.id.c_str(), found || t.how == "start" ? "found" : "missing" );
+	scenes.begun = true;
+	g_engfuncs.pfnServerPrint( UTIL_VarArgs( "TEST scene %s\n", t.id.c_str() ));
+	if( !found ) return;
+	UTIL_SetOrigin( player->pev, t.at );
+	// locked: what opens it is another try
+	if( CBaseToggle *toggle = dynamic_cast<CBaseToggle *>( found )) toggle->m_sMaster = 0;
+	if( t.how == "touch" ) found->Touch( player );
+	else found->Use( player, player, USE_TOGGLE, 0 );
+}
+
+void Scenes_End()
+{
+	for( const auto &p : scenes.places )
+	{
+		edict_t *e = INDEXENT( p.first );
+		if( !HasPlace( e )) continue;
+		const Vector went = e->v.origin - p.second;
+		if( went.Length() > 8.0f )
+			fprintf( scenes.f, "moved %s %s %.0f %.0f %.0f\n", STRING( e->v.targetname ), STRING( e->v.classname ), went.x, went.y, went.z );
+	}
+	const Vector at = scenes.player->v.origin;
+	fprintf( scenes.f, "player %.0f %.0f %.0f\ndone %s\n", at.x, at.y, at.z, scenes.tries[scenes.current].id.c_str() );
+	fflush( scenes.f );
+	scenes.requested = true;
+	SERVER_COMMAND( UTIL_VarArgs( "kick #%d\n", GETPLAYERUSERID( scenes.player )));	// else it keeps its place
+	if( ++scenes.current < scenes.tries.size() )
+		SERVER_COMMAND( UTIL_VarArgs( "map %s\n", scenes.tries[scenes.current].map.c_str() ));
+	else
+	{
+		scenes.active = false;
+		fclose( scenes.f );
+		scenes.f = nullptr;
+		SERVER_COMMAND( "quit\n" );
+	}
+}
+
+void Scenes_Frame()
+{
+	if( !scenes.active || scenes.requested ) return;
+	const SceneTry &t = scenes.tries[scenes.current];
+	if( !scenes.player )
+	{
+		scenes.player = g_engfuncs.pfnCreateFakeClient( "tester" );
+		if( !scenes.player )
+		{
+			g_engfuncs.pfnServerPrint( "test_scenes: no place for a player\n" );
+			scenes.active = false;
+			return;
+		}
+		ClientPutInServer( scenes.player );
+		scenes.player->v.flags |= FL_FAKECLIENT;
+	}
+	entvars_t &v = scenes.player->v;
+	v.flags |= FL_GODMODE | FL_NOTARGET;
+	v.movetype = MOVETYPE_NOCLIP;
+	v.velocity = g_vecZero;
+	g_engfuncs.pfnRunPlayerMove( scenes.player, v.v_angle, 0, 0, 0, 0, 0, (byte)( gpGlobals->frametime * 1000 ));
+	if( !scenes.begun && gpGlobals->time >= SCENE_BEGINS ) Scenes_Begin( t );
+	else if( scenes.begun && gpGlobals->time >= SCENE_BEGINS + scenes.seconds ) Scenes_End();
+}
+
 // where to look, without moving: in a seat it is relative to that
 void Test_Look_f( void )
 {
@@ -291,6 +427,7 @@ void Test_State_f( void )
 void Regress_RegisterCommands( void )
 {
 	g_engfuncs.pfnAddServerCommand( "test_run", Test_Run_f );
+	g_engfuncs.pfnAddServerCommand( "test_scenes", Test_Scenes_f );
 	g_engfuncs.pfnAddServerCommand( "test_state", Test_State_f );
 	g_engfuncs.pfnAddServerCommand( "test_place", Test_Place_f );
 	g_engfuncs.pfnAddServerCommand( "test_look", Test_Look_f );
@@ -300,10 +437,20 @@ void Regress_MapStarted( void )
 {
 	run.frames = 0;
 	run.requested = false;
+	scenes.requested = scenes.begun = false;
+	scenes.player = nullptr;
+	scenes.places.clear();
+}
+
+void Regress_Event( const char *kind, const char *name, const char *more )
+{
+	if( !scenes.active || !scenes.begun || !scenes.f ) return;
+	fprintf( scenes.f, "%.2f %s %s %s\n", gpGlobals->time - SCENE_BEGINS, kind, name && *name ? name : "-", more && *more ? more : "-" );
 }
 
 void Regress_Frame( void )
 {
+	Scenes_Frame();
 	if( !run.active || run.requested ) return;
 	const std::string &map = run.maps[run.current];
 	if( stricmp( STRING( gpGlobals->mapname ), map.c_str() )) return;

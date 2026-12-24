@@ -22,6 +22,7 @@
 #include "extdll.h"
 #include "util.h"
 #include "cbase.h"
+#include "regress.h"
 #include "skill.h"
 #include "pickup_layout.h"
 #include "saverestore.h"
@@ -606,6 +607,7 @@ int CBreakable::TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, flo
 
 void CBreakable::Die( void )
 {
+	Regress_Event( "break", STRING( pev->targetname ), STRING( pev->target ));
 	Vector vecSpot;// shard origin
 	Vector vecVelocity;// shard velocity
 	char cFlag = 0;
