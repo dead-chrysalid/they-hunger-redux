@@ -156,6 +156,8 @@ set (SVDLL_SOURCES
 	xen.cpp
 	zombie.cpp
 	th_enemies.cpp
+	puzzle.cpp
+	swamp.cpp
 	regress.cpp
 	model_viewer.cpp
 	cinema.cpp

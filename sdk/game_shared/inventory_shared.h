@@ -42,6 +42,7 @@ enum InventoryItemId
 	INV_MEDKIT,
 	INV_MOLOTOV, // a weapon; here because the numbers are saved
 	// key items follow; give with item_inventory / "inv_give <key>"
+	INV_FUSE,
 	INV_COUNT
 };
 
@@ -127,6 +128,9 @@ static const InventoryItemDef g_InventoryItems[] =
 		"First aid kit", "Bandages, iodine and a shot of morphine. Restores health.", "medkit", true },
 	{ INV_MOLOTOV, INV_CAT_WEAPON, INV_KIND_WEAPON, "weapon_molotov", -1,
 		"Molotov", "Petrol, a bottle, a rag. Light it, throw it, step back.", "molotov", true, "MOLOTOV" },
+
+	{ INV_FUSE, INV_CAT_ITEM, INV_KIND_KEY, "fuse", -1,
+		"Fuse", "A thick glass fuse, still whole. It belongs in a fuse box.", "fuse", false },
 };
 
 static const char *const g_InventoryCategoryNames[INV_CAT_COUNT] =

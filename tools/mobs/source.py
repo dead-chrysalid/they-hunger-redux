@@ -8,7 +8,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 import goldsrc_mdl as g  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-CONTENT = os.path.normpath(os.path.join(HERE, "..", "..", "repos", "content"))
+CONTENT = os.path.normpath(os.environ.get("HUNGER_CONTENT") or os.path.join(HERE, "..", "..", "repos", "content"))      # a worktree has none of its own
 SRC = os.path.join(CONTENT, ".workspace", "modelsrc", "mobs", "source")
 
 

@@ -223,7 +223,9 @@ def run(m, box, lines, size=(960, 540), timeout=110, original=None, enemies=Fals
     data = R.SANDBOX / f'{m.name}-{box}' / 'rt/data'
     if data.exists() and not R.is_link(data):
         clear(data)
+    R.LINKED = [d for d in R.LINKED if not (m.source / 'files/HungerRedux' / d).is_dir()]       # a mixture, see own_files, and not a link
     b = R.sandbox(f'{m.name}-{box}', RUNTIME, programs)
+    own_files(m, b)
     data_of(m, data)
     trees = b / f'rt/scenes/{m.name}/{m.name}.trees.json'
     if (m.source / trees.name).exists():
@@ -269,6 +271,16 @@ def run(m, box, lines, size=(960, 540), timeout=110, original=None, enemies=Fals
     (m.out / f'{box}.log').write_text('\n'.join(l for l in text.splitlines() if not re.match(r'TEST \S+ \S+ count', l)), encoding='utf-8')
     stopped = re.search(r'(Host_Error|Sys_Error|Error: |Vulkan call failed)[^\n]*', text) if end != 'ok' else None
     return text, end + (f', {stopped.group(0)[:200]}' if stopped else '')
+
+
+def own_files(m, box):
+    """<source>/files has the layout of a game folder: sounds, models and sprites that only this map brings along"""
+    own = m.source / 'files/HungerRedux'
+    if own.exists():
+        sys.path.insert(0, str(HERE / 'scenes'))
+        import stage
+        for d in own.iterdir():
+            stage.overlay(RUNTIME / 'HungerRedux' / d.name, d, box / 'HungerRedux' / d.name)
 
 
 def sheet(files, titles, target, columns=3, size=(632, 356)):
@@ -547,7 +559,8 @@ def bake(m):
     for f in (light, R.SANDBOX / f'{m.name}-bake/HungerRedux/maps/{m.name}/world.vis'):
         f.unlink(missing_ok=True)
     # it needs the memory of two windows: one at a time, and only one other window next to it
-    with R.window(1, 'bake'), R.window():
+    # 'measure': a measurement of the speed takes all windows, and each of the two would hold some and wait for the other forever
+    with R.window(1, 'bake'), R.window(1, 'measure'), R.window():
         text, end = run(m, 'bake', ['rt_lightmap_samples 512', 'god', '@wait 9999999'], (320, 180), 1800, until=('Lightmap bake finished', 'places of'))
     print(end, *[l for l in text.splitlines() if 'Lightmap bake' in l or 'places of' in l], sep='\n  ')
     if end != 'ok':
@@ -592,6 +605,8 @@ def game_folder(maps, name, start, worlds=None):
             shutil.copy2(m.out / 'zones.json', looks / f'{m.name}.zones.json')
         if (m.source / f'{m.name}.trees.json').exists():
             shutil.copy2(m.source / f'{m.name}.trees.json', looks)
+        if (m.source / 'files').exists():
+            shutil.copytree(m.source / 'files', scene, dirs_exist_ok=True)
         if (m.out / 'data').exists():
             shutil.copytree(m.out / 'data', scene / 'rt/nothing', dirs_exist_ok=True)       # goes over the links to rt/data
     if worlds:
