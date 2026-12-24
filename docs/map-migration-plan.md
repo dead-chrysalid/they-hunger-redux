@@ -120,12 +120,63 @@ Neon agreed with these proposals on 2026-12-24. The start itself still needs a c
 | Episode one runs into episode two without a jump (`they15`-`they16` match). One map? | Two maps, cut there. Together they would have about 9,000 objects |
 | May agents change places to make them better? | No. First everything as it was, then new ideas, one place at a time |
 
-## Open: polishing the opening ride
+## After the migration
 
-Neon likes it and thinks about including the polish here. State on 2026-12-24:
+Wishes of Neon, 2026-12-24, in this order. **Each one starts only when everything before it is finished and tested.** The migration
+comes first: tested from the beginning of the game to the end, so that it works well without repairs by hand.
 
-- Complete from the gas station to waking up in `they2`, about two minutes. Only in the folder `work/ride`; the game code it needs is
-  in the live game, the map is not. A new game still starts with the old intro.
-- To do in any case: it must lead into the joined valley and not into the original `they2`, and a new game must start with it.
-- Known to be open: sounds were made without being heard, about 100 instead of 144 frames per second at 3440 x 1440, the driver's body is hidden.
-- It shares no files with the map groups, so it can be done at the same time.
+### 1. The opening ride, polished
+
+State: complete from the gas station to waking up in `they2`, about two minutes, only in the folder `work/ride`. The game code it
+needs is in the live game, the map is not. A new game still starts with the old intro.
+
+The mood decides everything here: a dark, scary night, not Christmas.
+
+| Part | What to do |
+| --- | --- |
+| Speed | About 100 instead of 144 frames per second, probably because of the processor. Measure first, then make it faster |
+| Light | Too bright everywhere, in the car most of all. Moon weaker, fewer and weaker lamps |
+| Ground | Far too shiny. It has to make sense: verge, ditch, mud, grass, stones, tracks |
+| Around the road | Looks unfinished and distracts. Trees help a lot; the ground and the edges between them need the work |
+| Trees | Many float or stand awkwardly in the ground: put each one on the real height, with its roots in it |
+| Windows | Someone stands in all of them. Only a few, most are dark |
+| Zombie at one of the signs | Remove |
+| Car | Holes in the model, most of them at the back. Many round shapes inside: simplify with taste, PSX look |
+| Fuel gauge | Shows empty, has to show full |
+| Sounds | Engine and key are really bad: make them again. ElevenLabs perhaps later, Neon decides |
+| End | The place where the lightning strikes is barren. Build a real place there |
+
+### 2. A new start for `they2`
+
+The ride ends in the river. Now a very compact new place replaces the beginning of `they2`: the current has carried the car into a
+dead end. The player needs a reason to swim into the pipe.
+
+First idea: a narrow gorge with steep walls and an old weir. The storm makes the water rise, the roof of the car is the last dry
+spot, and the car has broken the grate of the pipe when it hit it. So the way out is visible, and waiting is no choice. The ride
+leads there, and a new game starts with the ride.
+
+### 3. `they12`: a short way out of the pump station
+
+Today one has to walk the whole way back after the button. The room with the button already has a locked door, and the square on
+the surface has one, too. Connect the two with a corridor in the style of the station. The player unlocks the door on the surface
+**from inside**; from outside it stays locked.
+
+### 4. A longer swamp
+
+It is very short. One more section in the middle of it, with the new enemies, mosquitoes most of all. Free to invent.
+
+### 5. Fire and the molotov
+
+- Fire as a volumetric effect that gives light, spreads and burns out.
+- A molotov as an item: it breaks where it lands and leaves a burning puddle.
+- A foundation for what burns: materials and puddles can be marked as flammable.
+- Enemies catch fire as in Half-Life 2, run and scream, and their models are scorched. It must work for old `.mdl` and new `.glb` enemies.
+- Rain and water put it out. Burning things have to survive saving and loading.
+
+## Working without Neon
+
+- The state is written down after every finished step in `docs/map-migration-progress.md`: done, in work, next, open questions. Any
+  session can go on from there after a break or a limit.
+- Finished steps are committed at once. Nothing important stays in temporary folders.
+- When something needs a decision, the simplest version that is close to the original is built, and the question is written down.
+- Agents use up the limit faster than one session. Near the limit no new ones are started, and the running ones save their state.
