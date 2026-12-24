@@ -145,6 +145,12 @@ def run(m, box, lines, size=(960, 540), timeout=110, original=None, enemies=Fals
         clear(data)
     b = R.sandbox(f'{m.name}-{box}', RUNTIME, programs)
     data_of(m, data)
+    trees = b / f'rt/scenes/{m.name}/{m.name}.trees.json'
+    if (m.source / trees.name).exists():
+        trees.parent.mkdir(exist_ok=True)
+        shutil.copy2(m.source / trees.name, trees)
+    elif trees.exists():
+        trees.unlink()
     plays = original or m.name
     folder = b / 'HungerRedux/maps' / m.name
     (folder / 'source').mkdir(parents=True, exist_ok=True)
@@ -453,6 +459,9 @@ def play(m):
     if (m.source / 'script.lua').exists():
         shutil.copy2(m.source / 'script.lua', folder / 'script.lua')
     code = Path(os.environ.get('MEGA_CODE') or R.ROOT / R.STATE['source'])
+    if (m.source / f'{m.name}.trees.json').exists():
+        (scene / f'rt/scenes/{m.name}').mkdir(parents=True)
+        shutil.copy2(m.source / f'{m.name}.trees.json', scene / f'rt/scenes/{m.name}')
     if (m.out / 'data').exists():
         shutil.copytree(m.out / 'data', scene / 'rt/nothing', dirs_exist_ok=True)       # goes over the links to rt/data
     data = R.ROOT / f'work/{m.name}-try/rt/data'
