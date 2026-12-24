@@ -1058,11 +1058,35 @@ Plants LoadPlants( const std::filesystem::path& gltf, const MapGeometry* geometr
             {
                 // the editor saves all trees of a map into one file
                 const bool first = out.regions.empty();
-                trees.emplace();
-                trees->forestErase = edited->forestErase;
-                if( first )
+                if( edited->more )
                 {
-                    trees->trees = edited->trees;
+                    // written by hand: added to what the single maps have
+                    if( !trees && seeds && !seeds->trees.empty() )
+                    {
+                        // a trees file replaces the trees at the map's tree entities, and this map has none of its own
+                        debug::Warning( "{}: nothing added to the plants of \"{}\", it has no trees file", own, map );
+                    }
+                    else
+                    {
+                        if( !trees )
+                        {
+                            trees.emplace();
+                        }
+                        trees->forestErase.insert( trees->forestErase.end(), edited->forestErase.begin(), edited->forestErase.end() );
+                    }
+                    if( first && !edited->trees.empty() )
+                    {
+                        debug::Warning( "{}: \"more\" is only for forestErase, its trees are left out", own );
+                    }
+                }
+                else
+                {
+                    trees.emplace();
+                    trees->forestErase = edited->forestErase;
+                    if( first )
+                    {
+                        trees->trees = edited->trees;
+                    }
                 }
             }
             out.regions.push_back( { map, std::move( seeds ) } );

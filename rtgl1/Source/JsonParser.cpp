@@ -462,6 +462,7 @@ JSON_TYPE_END;
 JSON_TYPE( RTGL1::TreesFile )
       "trees", &T::trees
     , "forestErase", &T::forestErase
+    , "more", &T::more
 JSON_TYPE_END;
 JSON_TYPE( RTGL1::SkyPreset )
       "name", &T::name
