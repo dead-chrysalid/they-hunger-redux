@@ -819,6 +819,8 @@ GLOBAL_UNIFORM_STRUCT = [
     # 20 cloud scale, altitude, wind (deg), stretch  21 cloud speed, how much of it is left, fog noise scale, noise speed
     # 22 fog wind xy
     (TYPE_FLOAT32,    4,      "skyProc",                           23),
+    # min.xyz, zone, max.xyz, layer. See WeatherZones.h
+    (TYPE_FLOAT32,    4,      "weatherZoneBoxes",                  256),
 
     # characters the grass bends away from: feet xyz, radius w (CmGrassWind.comp)
     (TYPE_FLOAT32,    4,      "grassActors",                       8),
@@ -836,8 +838,9 @@ GLOBAL_UNIFORM_STRUCT = [
     # 16x16 screen-space tiled light list dimensions (0 when disabled)
     (TYPE_UINT32,     1,      "hybridLightTilesW",                 1),
     (TYPE_UINT32,     1,      "hybridLightTilesH",                 1),
-    (TYPE_UINT32,     1,      "_shadowTilePad0",                   1),
-    (TYPE_UINT32,     1,      "_shadowTilePad1",                   1),
+    # the light bake: the weather zone whose turn it is, and how many of weatherZoneBoxes there are
+    (TYPE_UINT32,     1,      "weatherZoneBake",                   1),
+    (TYPE_UINT32,     1,      "weatherZoneBoxCount",               1),
 
     # rain: where it stops (a roof or the ground) in a 64x64 window of 32-unit cells around the
     # camera, int16 heights two to a uint (EfRain.comp); fog wind direction for the storm

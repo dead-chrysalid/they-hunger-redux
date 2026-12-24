@@ -459,6 +459,28 @@ JSON_TYPE( RTGL1::TreePlacement )
     , "r", &T::r
     , "h", &T::h
 JSON_TYPE_END;
+JSON_TYPE( RTGL1::WeatherZoneSun )
+      "color", &T::color
+    , "intensity", &T::intensity
+    , "pitch", &T::pitch
+    , "yaw", &T::yaw
+JSON_TYPE_END;
+JSON_TYPE( RTGL1::WeatherZoneBox )
+      "min", &T::min
+    , "max", &T::max
+JSON_TYPE_END;
+JSON_TYPE( RTGL1::WeatherZone )
+      "name", &T::name
+    , "weather", &T::weather
+    , "sky", &T::sky
+    , "blend", &T::blend
+    , "sun", &T::sun
+    , "boxes", &T::boxes
+JSON_TYPE_END;
+JSON_TYPE( RTGL1::WeatherZonesFile )
+      "version", &T::version
+    , "zones", &T::zones
+JSON_TYPE_END;
 JSON_TYPE( RTGL1::TreesFile )
       "trees", &T::trees
     , "forestErase", &T::forestErase
@@ -727,6 +749,37 @@ std::optional< std::vector< float > > RTGL1::GetWeatherField( const SkyPreset& w
 #undef WF_C
 #undef WF_B
     return std::nullopt;
+}
+
+std::optional< RTGL1::WeatherZonesFile > RTGL1::ReadWeatherZonesFile( const std::filesystem::path& path )
+{
+    return LoadFileAs< WeatherZonesFile >( path );
+}
+
+bool RTGL1::WriteWeatherZonesFile( const std::filesystem::path& path, const WeatherZonesFile& file )
+{
+    std::string out;
+    try
+    {
+        glz::write< glz::opts{ .no_except = false, .prettify = true, .indentation_width = 1 } >( file, out );
+    }
+    catch( const std::exception& e )
+    {
+        debug::Warning( "Failed to write {}: {}", path.string(), e.what() );
+        return false;
+    }
+    std::error_code ec;
+    std::filesystem::create_directories( path.parent_path(), ec );
+    const auto tmp = std::filesystem::path( path ).concat( ".tmp" );
+    {
+        std::ofstream f( tmp, std::ios::binary | std::ios::trunc );
+        if( !f || !f.write( out.data(), std::streamsize( out.size() ) ) )
+        {
+            return false;
+        }
+    }
+    std::filesystem::rename( tmp, path, ec );
+    return !ec;
 }
 
 std::optional< RTGL1::TreesFile > RTGL1::ReadTreesFile( const std::filesystem::path& path )

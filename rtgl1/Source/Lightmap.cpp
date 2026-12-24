@@ -568,6 +568,7 @@ bool RTGL1::Lightmap::PrepareForFrame( const std::shared_ptr< LightmapLayout >& 
     {
         baking      = true;
         bakeSamples = 0;
+        bakeZone    = 0;
         bakeTarget  = std::max( bakeTargetSamples, 1u );
         debug::Info( "Lightmap bake started: {}x{}, {} samples", width, height, bakeTarget );
     }
@@ -678,8 +679,16 @@ void RTGL1::Lightmap::OnFrameEnd()
         debug::Info( "Lightmap bake: {} / {} samples", bakeSamples, bakeTarget );
     }
 
+    if( bakeSamples >= bakeTarget && bakeZone + 1 < bakeZones )
+    {
+        bakeZone++;
+        bakeSamples = 0;
+        debug::Info( "Lightmap bake: weather zone {} of {}", bakeZone + 1, bakeZones );
+        return;
+    }
     if( bakeSamples >= bakeTarget )
     {
+        bakeZone   = 0;
         baking     = false;
         autoBaking = false;
         available  = true;

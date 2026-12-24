@@ -82,6 +82,8 @@ def build(m):
     print('\n'.join(l[2:] for l in text.splitlines() if l.startswith('L ')))
     BM.export(m.out / 'joined.blend', m.out / 'world.glb')
     surfaces(m)
+    import weather_zones
+    weather_zones.write(m)
     print(f'{m.out / "world.glb"}: {(m.out / "world.glb").stat().st_size / 1e6:.1f} MB, {time.time() - started:.0f} s')
 
 
@@ -229,6 +231,9 @@ def run(m, box, lines, size=(960, 540), timeout=110, original=None, enemies=Fals
         shutil.copy2(m.source / trees.name, trees)
     elif trees.exists():
         trees.unlink()
+    if (m.out / 'zones.json').exists():
+        trees.parent.mkdir(exist_ok=True)
+        shutil.copy2(m.out / 'zones.json', trees.parent / f'{m.name}.zones.json')
     plays = original or m.name
     folder = b / 'HungerRedux/maps' / m.name
     (folder / 'source').mkdir(parents=True, exist_ok=True)
@@ -577,6 +582,8 @@ def game_folder(maps, name, start, worlds=None):
             shutil.copy2(light, looks)
         else:
             print(f'{m.name}: no baked light for this version. Run bake first, or the first start does it in the background')
+        if (m.out / 'zones.json').exists():
+            shutil.copy2(m.out / 'zones.json', looks / f'{m.name}.zones.json')
         if (m.source / f'{m.name}.trees.json').exists():
             shutil.copy2(m.source / f'{m.name}.trees.json', looks)
         if (m.out / 'data').exists():

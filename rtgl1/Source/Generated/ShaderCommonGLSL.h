@@ -448,6 +448,7 @@ struct ShGlobalUniform
     uint groundGridH;
     float _groundPad1;
     vec4 skyProc[23];
+    vec4 weatherZoneBoxes[256];
     vec4 grassActors[8];
     uint grassActorCount;
     float grassPush;
@@ -459,8 +460,8 @@ struct ShGlobalUniform
     uint shadowAtlasHeight;
     uint hybridLightTilesW;
     uint hybridLightTilesH;
-    uint _shadowTilePad0;
-    uint _shadowTilePad1;
+    uint weatherZoneBake;
+    uint weatherZoneBoxCount;
     float rainGridOriginX;
     float rainGridOriginY;
     float rainGridCell;

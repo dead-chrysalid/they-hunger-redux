@@ -227,6 +227,9 @@ private:
     void       DrawEntityPanel( const RgDrawFrameInfo& drawInfo, Scene& scene );
     void       DrawEntityGizmo( const RgDrawFrameInfo& drawInfo );
     void       DrawEntityGlyphs( const RgDrawFrameInfo& drawInfo );
+    void       DrawWeatherZones( const RgDrawFrameInfo& drawInfo );
+    int        zoneSelected = -1;
+    bool       zonesShown   = true;
     void       EntityClick( const RgDrawFrameInfo& drawInfo, Scene& scene, bool move );
 
     // Map building (LiveEditorMap.cpp)

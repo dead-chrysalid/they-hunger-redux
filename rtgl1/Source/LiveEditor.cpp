@@ -1626,6 +1626,236 @@ void RTGL1::LiveEditor::Draw( const RgDrawFrameInfo& drawInfo,
 #endif
 }
 
+// Boxes with a weather and a sun of their own: rt/scenes/<map>/<map>.zones.json
+void RTGL1::LiveEditor::DrawWeatherZones( const RgDrawFrameInfo& drawInfo )
+{
+    SkyRuntime&   sr    = *skyRuntime;
+    WeatherZones& wz    = sr.zones;
+    auto&         zones = wz.file.zones;
+    if( wz.map.empty() || !ImGui::CollapsingHeader( "Weather zones of this map", ImGuiTreeNodeFlags_DefaultOpen ) )
+    {
+        return;
+    }
+    if( wz.dirty && !ImGui::IsAnyItemActive() )
+    {
+        wz.dirty = false;
+        std::error_code ec;
+        if( WriteWeatherZonesFile( wz.path, wz.file ) )
+        {
+            wz.time   = std::filesystem::last_write_time( wz.path, ec );
+            skyStatus = "Zones saved. Bake the light again when the sun or a border was changed.";
+        }
+        else
+        {
+            skyStatus = "Zones: save failed";
+        }
+    }
+    auto label = [ & ]( int i ) { return zones[ i ].name.empty() ? zones[ i ].weather : zones[ i ].name; };
+    if( zones.empty() )
+    {
+        ImGui::TextDisabled( "None: the same weather everywhere" );
+    }
+    else if( !sr.zonesCount )
+    {
+        ImGui::TextDisabled( "Off now: a trigger, a script or the preview decides" );
+    }
+    else if( sr.here.from == sr.here.to )
+    {
+        ImGui::Text( "You are in: %s", label( sr.here.from ).c_str() );
+    }
+    else
+    {
+        ImGui::Text( "You are between: %s %.0f %%, %s %.0f %%", label( sr.here.from ).c_str(), 100.0f * ( 1.0f - sr.here.amount ),
+                     label( sr.here.to ).c_str(), 100.0f * sr.here.amount );
+    }
+    auto boxHere = [ & ] {
+        WeatherZoneBox b;
+        for( int k = 0; k < 3; k++ )
+        {
+            b.min[ k ] = std::floor( sr.camera[ k ] / 16.0f ) * 16.0f - ( k == 2 ? 256.0f : 512.0f );
+            b.max[ k ] = b.min[ k ] + ( k == 2 ? 512.0f : 1024.0f );
+        }
+        return b;
+    };
+    if( ImGui::BeginCombo( "Zone", zoneSelected >= 0 && zoneSelected < int( zones.size() ) ? label( zoneSelected ).c_str() : "(pick one)" ) )
+    {
+        for( int i = 0; i < int( zones.size() ); i++ )
+        {
+            ImGui::PushID( i );
+            if( ImGui::Selectable( label( i ).c_str(), i == zoneSelected ) )
+            {
+                zoneSelected = i;
+            }
+            ImGui::PopID();
+        }
+        ImGui::EndCombo();
+    }
+    if( ImGui::Button( "New zone here" ) )
+    {
+        WeatherZone z;
+        z.name = "zone " + std::to_string( zones.size() + 1 );
+        if( sr.here.from >= 0 && sr.here.Main() < int( zones.size() ) )
+        {
+            const WeatherZone& like = zones[ sr.here.Main() ];
+            z.weather = like.weather, z.sky = like.sky, z.sun = like.sun;
+        }
+        else
+        {
+            // so far one weather everywhere: that stays, as a zone around everything
+            z.weather = sr.activeMap;
+            z.sky     = sr.activeSky;
+            WeatherZone all = z;
+            all.name        = "everywhere else";
+            all.boxes       = { { { -65536, -65536, -65536 }, { 65536, 65536, 65536 } } };
+            zones.push_back( all );
+        }
+        z.boxes = { boxHere() };
+        zones.push_back( z );
+        zoneSelected = int( zones.size() ) - 1;
+        wz.dirty     = true;
+    }
+    ImGui::SameLine();
+    if( ImGui::Button( "Select the one I'm in" ) && sr.here.from >= 0 )
+    {
+        zoneSelected = sr.here.Main();
+    }
+    if( zoneSelected >= 0 && zoneSelected < int( zones.size() ) )
+    {
+        WeatherZone& z = zones[ zoneSelected ];
+        ImGui::PushID( "zone" );
+        char text[ 96 ];
+        std::snprintf( text, sizeof( text ), "%s", z.name.c_str() );
+        if( ImGui::InputText( "Name", text, sizeof( text ) ) )
+        {
+            z.name   = text;
+            wz.dirty = true;
+        }
+        if( ImGui::BeginCombo( "Weather here", z.weather.c_str() ) )
+        {
+            auto pick = [ & ]( const std::string& name ) {
+                if( ImGui::Selectable( name.c_str(), name == z.weather ) )
+                {
+                    z.weather = name;
+                    wz.dirty  = true;
+                }
+            };
+            ImGui::TextDisabled( "Weathers" );
+            for( const auto& w : sr.file->weathers )
+            {
+                pick( w.name );
+            }
+            ImGui::Separator();
+            ImGui::TextDisabled( "As it was in" );
+            for( const auto& [ name, m ] : sr.file->maps )
+            {
+                pick( name );
+            }
+            ImGui::EndCombo();
+        }
+        wz.dirty |= ImGui::DragFloat( "Goes over within", &z.blend, 8.0f, 0.0f, 8192.0f, "%.0f units" );
+        bool own = z.sun.has_value();
+        if( ImGui::Checkbox( "Own sun / moon", &own ) )
+        {
+            z.sun    = own ? std::optional( WeatherZoneSun{ .intensity = 20.0f } ) : std::nullopt;
+            wz.dirty = true;
+        }
+        if( z.sun )
+        {
+            wz.dirty |= ImGui::ColorEdit3( "Sun color", z.sun->color.data(), ImGuiColorEditFlags_Float );
+            wz.dirty |= ImGui::SliderFloat( "Sun strength", &z.sun->intensity, 0.0f, 100.0f, "%.1f", ImGuiSliderFlags_Logarithmic );
+            wz.dirty |= ImGui::SliderFloat( "Sun height", &z.sun->pitch, -90.0f, 0.0f, "%.0f deg" );
+            wz.dirty |= ImGui::SliderFloat( "Sun direction", &z.sun->yaw, -180.0f, 180.0f, "%.0f deg" );
+        }
+        int gone = -1;
+        for( int i = 0; i < int( z.boxes.size() ); i++ )
+        {
+            ImGui::PushID( i );
+            WeatherZoneBox& b = z.boxes[ i ];
+            float           at[ 3 ], size[ 3 ];
+            for( int k = 0; k < 3; k++ )
+            {
+                at[ k ]   = ( b.min[ k ] + b.max[ k ] ) * 0.5f;
+                size[ k ] = b.max[ k ] - b.min[ k ];
+            }
+            bool changed = ImGui::DragFloat3( "Box at", at, 8.0f, 0.0f, 0.0f, "%.0f" );
+            changed |= ImGui::DragFloat3( "Size", size, 8.0f, 16.0f, 262144.0f, "%.0f" );
+            if( changed )
+            {
+                for( int k = 0; k < 3; k++ )
+                {
+                    b.min[ k ] = at[ k ] - size[ k ] * 0.5f;
+                    b.max[ k ] = at[ k ] + size[ k ] * 0.5f;
+                }
+                wz.dirty = true;
+            }
+            if( ImGui::SmallButton( "Shift+click: delete this box" ) && ImGui::GetIO().KeyShift )
+            {
+                gone = i;
+            }
+            ImGui::PopID();
+        }
+        if( gone >= 0 )
+        {
+            z.boxes.erase( z.boxes.begin() + gone );
+            wz.dirty = true;
+        }
+        if( ImGui::Button( "Another box here" ) )
+        {
+            z.boxes.push_back( boxHere() );
+            wz.dirty = true;
+        }
+        ImGui::SameLine();
+        if( ImGui::Button( "Shift+click: delete the zone" ) && ImGui::GetIO().KeyShift )
+        {
+            zones.erase( zones.begin() + zoneSelected );
+            zoneSelected = -1;
+            wz.dirty     = true;
+        }
+        ImGui::PopID();
+    }
+    ImGui::Checkbox( "Show the boxes", &zonesShown );
+    ImGui::Separator();
+
+    if( zonesShown )
+    {
+        ImDrawList*  draw        = ImGui::GetBackgroundDrawList();
+        const ImVec2 displaySize = ImGui::GetIO().DisplaySize;
+        for( int i = 0; i < int( zones.size() ); i++ )
+        {
+            float r, g, bl;
+            ImGui::ColorConvertHSVtoRGB( std::fmod( float( i ) * 0.618f, 1.0f ), 0.65f, 1.0f, r, g, bl );
+            const bool  selected = i == zoneSelected;
+            const ImU32 col      = ImGui::ColorConvertFloat4ToU32( { r, g, bl, selected ? 1.0f : 0.45f } );
+            for( const auto& b : zones[ i ].boxes )
+            {
+                for( int edge = 0; edge < 12; edge++ )
+                {
+                    const int axis = edge / 4, u = ( axis + 1 ) % 3, v = ( axis + 2 ) % 3;
+                    // in short pieces: a long line that starts behind the camera would be missing as a whole
+                    constexpr int PIECES = 24;
+                    ImVec2        last{};
+                    bool          lastSeen = false;
+                    for( int s = 0; s <= PIECES; s++ )
+                    {
+                        RgFloat3D p{};
+                        p.data[ axis ] = b.min[ axis ] + ( b.max[ axis ] - b.min[ axis ] ) * float( s ) / PIECES;
+                        p.data[ u ]    = edge & 1 ? b.max[ u ] : b.min[ u ];
+                        p.data[ v ]    = edge & 2 ? b.max[ v ] : b.min[ v ];
+                        ImVec2     at{};
+                        const bool seen = Project( drawInfo.view, drawInfo.fovYRadians, displaySize.x, displaySize.y, p, at );
+                        if( seen && lastSeen )
+                        {
+                            draw->AddLine( last, at, col, selected ? 2.5f : 1.0f );
+                        }
+                        last     = at;
+                        lastSeen = seen;
+                    }
+                }
+            }
+        }
+    }
+}
+
 void RTGL1::LiveEditor::DrawWeatherPanel( const RgDrawFrameInfo& drawInfo, Scene& scene )
 {
     if( !skyRuntime )
@@ -1694,6 +1924,8 @@ void RTGL1::LiveEditor::DrawWeatherPanel( const RgDrawFrameInfo& drawInfo, Scene
     {
         mw = &it->second;
     }
+
+    DrawWeatherZones( drawInfo );
 
     ImGui::Text( "Map: %s", sr.activeMap.empty() ? "(none)" : sr.activeMap.c_str() );
     if( !sr.zone.empty() )

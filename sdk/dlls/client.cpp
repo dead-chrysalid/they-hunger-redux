@@ -37,6 +37,7 @@
 #include "th_enemies.h"
 #include "spectator.h"
 #include "client.h"
+void CorpseCleanup_Frame( void );	// corpse_cleanup.cpp
 #include "soundent.h"
 #include "gamerules.h"
 #include "game.h"
@@ -1000,6 +1001,7 @@ void StartFrame( void )
 	Script_Frame();
 	Cinema_Frame();
 	Regress_Frame();
+	CorpseCleanup_Frame();
 	//ALERT( at_console, "SV_Physics( %g, frametime %g )\n", gpGlobals->time, gpGlobals->frametime );
 	struct EditorPlayerState
 	{
