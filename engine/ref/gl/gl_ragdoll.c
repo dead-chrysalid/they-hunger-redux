@@ -16,8 +16,8 @@ static double heldPartDeadline;
 static int R_PhysicsEntity(cl_entity_t *e) {
     return e && (e->curstate.iuser4==RD_MARKER || e->curstate.iuser4==RD_PROP_MARKER || e->curstate.iuser4==RD_GRENADE_MARKER);
 }
-#define RD_POSE_CACHE 256
-#define RD_BRUSH_LIMIT 2048
+#define RD_POSE_CACHE 512
+#define RD_BRUSH_LIMIT 8192 // all objects of a mega map
 static unsigned char actorColliders[RD_BRUSH_LIMIT];
 typedef struct {
     int entity, count;

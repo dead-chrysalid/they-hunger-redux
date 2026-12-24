@@ -686,11 +686,14 @@ extern "C" void RD_Step(double time, float gravity) {
             d->sampleTime += step;
             if (d->sampleTime >= 0.25) {
                 bool quiet = true;
+                // One that still trembles after a while, on a slope or on others, comes to rest too.
+                const bool late = d->activeTime>10;
+                const float still = late ? 0.25f*Scale*Scale : 0.000025f, straight = late ? 0.9995f : 0.99996f;
                 for (size_t i=0; i<d->parts.size(); ++i) {
                     const auto &t = d->parts[i].body->getWorldTransform();
                     const float travel = (t.getOrigin()-d->previousPosition[i]).length2();
                     const float rotation = std::fabs(t.getRotation().dot(d->previousRotation[i]));
-                    if (travel > 0.000025f || rotation < 0.99996f) quiet = false;
+                    if (travel > still || rotation < straight) quiet = false;
                     d->previousPosition[i]=t.getOrigin(); d->previousRotation[i]=t.getRotation();
                 }
                 // Constraint correction can leave nonzero velocities on a

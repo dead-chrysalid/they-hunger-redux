@@ -57,6 +57,7 @@ cvar_t sv_kill_push = { "sv_kill_push", "0.5", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_kill_push_min = { "sv_kill_push_min", "260", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_kill_push_max = { "sv_kill_push_max", "520", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_kill_push_damage = { "sv_kill_push_damage", "4", FCVAR_SERVER | FCVAR_ARCHIVE };
+extern cvar_t sv_corpses;	// corpse_cleanup.cpp
 cvar_t sv_ragdoll_death_speed = { "sv_ragdoll_death_speed", "105", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_ragdoll_death_lift = { "sv_ragdoll_death_lift", "20", FCVAR_SERVER | FCVAR_ARCHIVE };
 cvar_t sv_zork_heart_hit_radius = { "sv_zork_heart_hit_radius", "5", FCVAR_SERVER | FCVAR_ARCHIVE };
@@ -699,6 +700,7 @@ void GameDLLInit( void )
 	CVAR_REGISTER( &sv_kill_push_max );
 	CVAR_REGISTER( &sv_kill_push_damage );
 	CVAR_REGISTER( &sv_ragdoll_death_speed );
+	CVAR_REGISTER( &sv_corpses );
 	CVAR_REGISTER( &sv_ragdoll_death_lift );
 	CVAR_REGISTER( &killfx_human_head_gibs );
 	if( cvar_t *existing = CVAR_GET_POINTER(sv_dismemberment_storage.name) ) sv_dismemberment=existing;

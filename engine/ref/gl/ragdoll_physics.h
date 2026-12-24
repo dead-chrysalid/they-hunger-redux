@@ -7,7 +7,7 @@ extern "C" {
 #include "../../common/ragdoll_bridge.h"
 #define RD_MAX_BONES 128
 #define RD_MAX_BODIES 64
-#define RD_MAX_CORPSES 64
+#define RD_MAX_CORPSES 192 /* those with items stay: sdk/dlls/corpse_cleanup.cpp */
 #define RD_MAX_PROPS 128
 #define RD_MAX_GRENADES 16
 /* Account for delta.lst's 1000x float quantization without accepting stale IDs. */
