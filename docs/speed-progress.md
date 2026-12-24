@@ -15,11 +15,13 @@ Branch `speed`, worktree `work/speed-src`. For whoever goes on: the task is in [
 | episode3a, five reports | 111 to 144 | | 175 to 199 | 4.6 to 5.6 ms |
 | episode3b, two reports | 88, 144 | | 174, 194 | 3.7 to 4.9 ms |
 
-Walk through episode1, 60 seconds at 400 units a second: 162 frames per second, processor over 7 ms in 1 % of the frames, 12 frames over 14 ms,
-one over 30 ms (an automatic save that waited for the disk; saved games are written by a thread since then).
+Walk through episode1, 40 seconds at 400 units a second with five saves: 162 frames per second, worst 1 % 15.1 ms, processor over 7 ms in 2 % of
+the frames. Two frames over 30 ms: 50 ms by a scientist who looked for cover (repaired since, 15 ms), 33 ms at a jump of the test route into
+another part of the map (9 ms sending, 17 drawing everything for the first time; also after a teleport or a level change in the game).
+The runs after the last repairs (r6, r7) had somebody playing at the same time: the scientist and the saves are measured, the frame rate is not.
 A place before and after the walk: the same speed. Time alone makes nothing slower, corpses do.
 
-Visibility, 300 places in each map with other random numbers than those it learned from: 0 missing in all five
+Visibility, 300 places in each map with other random numbers than those it learned from: 0 missing in all five and in the six small ones
 (before: episode1 2, episode3a 20, finale 37 at only 60 places).
 
 ## Done
@@ -32,11 +34,25 @@ Visibility, 300 places in each map with other random numbers than those it learn
 - Visibility: finer borders, learns from 40,000 places of the player, hidden objects are looked for again in the game.
   `tools/vis_check.py` tests it and makes it (`--bake`).
 - Models at rest keep their finished vertices (`gl_still.c`), every corner of a mesh is sent once instead of once for each triangle strip.
-- Saved games: 26 ms, sometimes 150 because of the disk. Now 7 to 9 ms and the disk does not matter: no clearing of 64 MB twice, tables instead
+- Saved games: 26 ms, sometimes 150 because of the disk. Now 5 to 15 ms and the disk does not matter: no clearing of 64 MB twice, tables instead
   of searches for objects and functions, no empty screenshot of the whole screen, and a thread writes the files (`sv_savewrite.c`).
   Everything that reads, lists or deletes saved games calls `SaveFile_Finish` first.
+- Monsters: walking around obstacles was tried for each node that could be cover, 41 ms for one scientist. At most 300 trial steps in one thought,
+  then the node graph as before (`TRIANGULATE_STEPS` in `monsters.cpp`).
 - Path search: `BuildNearestRoute` asks for the distance before the way. The renderer asked the disk for `weather.json` in every frame, now twice a second.
 - Sounds of thunder are loaded with the map.
+
+## Not reached
+
+- 64 corpses: 101 to 109 frames per second instead of 144 (Neon had 53). More corpses cost more: about 0.06 ms of processor time for each one near the player.
+- Rain, episode1_172517: 121 to 127, the graphics card needs 8 ms there. Only a lower setting would help, nothing was turned down.
+- episode1_171122: 74 to 76. About 250 animated models are drawn there, 7 ms for them alone.
+- Grass: is already around the player. Its cost is 0.1 ms, and up to 0.8 ms for the wind.
+- Not measured again: the finale and episode2 (no reports from there); whether fights feel the same after the change for monsters.
+
+## Try it
+
+`work/speed-try/StartGame.cmd`: all eleven big and small maps with this code. New game, save, load and the change to episode2 were tested.
 
 ## To merge
 
@@ -51,7 +67,7 @@ Visibility, 300 places in each map with other random numbers than those it learn
 | `engine/common/host.c` | no sleep before a late frame; hooks of the frame log |
 | `engine/server/sv_main.c`, `sv_phys.c`, `client/cl_main.c`, `cl_view.c`, `s_load.c`, `common/model.c`, `cmd.c` | hooks of the frame log, one or two lines each |
 | `engine/server/sv_world.c`, `common/world.h` | list of water objects, finer tree of areas for `.glb` maps |
-| `engine/server/sv_save.c`, `sv_cmds.c`, `client/cl_report.c`, `client/ref_common.[ch]`, `common/ragdoll_bridge.h`, `ref/gl/gl_ragdoll.c` (only `Ragdoll_Save`, now `Ragdoll_SaveTo`), `platform/win32/lib_win.c`, `sdk/dlls/util.cpp` | saving |
+| `engine/server/sv_save.c`, `sv_cmds.c`, `client/cl_report.c`, `client/cl_scrn.c`, `common/imagelib/img_bmp.c`, `client/ref_common.[ch]`, `common/ragdoll_bridge.h`, `ref/gl/gl_ragdoll.c` (only `Ragdoll_Save`, now `Ragdoll_SaveTo`), `platform/win32/lib_win.c`, `sdk/dlls/util.cpp` | saving |
 | `engine/common/mesh_trace.c` | larger cache, faster box test |
 | `engine/common/mesh_vis.[ch]` | visibility |
 | `engine/common/mod_skel.c` | looks for changed models less often while the game has been in front for 20 seconds |
