@@ -937,6 +937,10 @@ static edict_t *SV_PushMove( edict_t *pusher, float movetime )
 		if( !SV_CanPushed( check ))
 			continue;
 
+		// most entities of a large map are far away: that costs less to find out than a trace
+		if( !( FBitSet( check->v.flags, FL_ONGROUND ) && check->v.groundentity == pusher ) && !BoundsIntersect( check->v.absmin, check->v.absmax, mins, maxs ))
+			continue;
+
 		pusher->v.solid = SOLID_NOT;
 		block = SV_TestEntityPosition( check, pusher );
 		pusher->v.solid = oldsolid;
@@ -1054,6 +1058,10 @@ static edict_t *SV_PushRotate( edict_t *pusher, float movetime )
 
 		// filter movetypes to collide with
 		if( !SV_CanPushed( check ))
+			continue;
+
+		// most entities of a large map are far away: that costs less to find out than a trace
+		if( !( FBitSet( check->v.flags, FL_ONGROUND ) && check->v.groundentity == pusher ) && !BoundsIntersect( check->v.absmin, check->v.absmax, pusher->v.absmin, pusher->v.absmax ))
 			continue;
 
 		pusher->v.solid = SOLID_NOT;

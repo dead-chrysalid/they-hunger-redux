@@ -184,6 +184,8 @@ struct Output
     std::vector< RTGL1::VegetationTreeModel >     treeModels;
     std::vector< RTGL1::TreePlacement >           placements;
 
+    std::map< std::string, RTGL1::GrassPatch > patches;
+
     // what is generated now is part of this mover (-1: the still world)
     int mover = -1;
 
@@ -226,7 +228,8 @@ void GenerateGrass( const RTGL1::VegetationConfig&             config,
                     Output&                                    out,
                     uint32_t&                                  outBlades,
                     const RTGL1::GroundGrid*                   ground,
-                    const RTGL1::VegetationSeeds*              seeds )
+                    const RTGL1::VegetationSeeds*              seeds,
+                    bool                                       mayStream )
 {
     // brush entity tops: no grass under them (within a blade's height); bucketed by 256 units
     struct CoverTri
@@ -357,7 +360,11 @@ void GenerateGrass( const RTGL1::VegetationConfig&             config,
         }
     }
 
-    const float scale = expectedBlades > config.grassMaxBlades ? float( config.grassMaxBlades / expectedBlades ) : 1.0f;
+    // too much for the graphics card: thinner, or only around the camera
+    const bool     stream = mayStream && config.grassWind && expectedBlades > config.grassMaxBlades;
+    const double   most   = stream ? 6'000'000.0 : double( config.grassMaxBlades );
+    const float    scale  = expectedBlades > most ? float( most / expectedBlades ) : 1.0f;
+    constexpr float PatchSize = 256.0f;
 
     const RgColor4DPacked32 variants[] = {
         Pack( 0.80f, 0.86f, 0.76f ),
@@ -437,10 +444,25 @@ void GenerateGrass( const RTGL1::VegetationConfig&             config,
                 chunk = "_c" + std::to_string( int( std::floor( P.x / config.grassWindChunk ) ) ) + "_" +
                         std::to_string( int( std::floor( P.y / config.grassWindChunk ) ) );
             }
-            auto& prim = out.Get( RTGL1::VegetationTextureBaseName( *t.texture ) + "_" + std::to_string( variant ) + chunk,
-                                  *t.texture,
-                                  variants[ variant ],
-                                  count * 3 );
+            RTGL1::GrassPatch* patch = nullptr;
+            if( stream && t.mover < 0 )
+            {
+                patch = &out.patches[ std::format( "{} {} {}", *t.texture, int( std::floor( P.x / PatchSize ) ), int( std::floor( P.y / PatchSize ) ) ) ];
+                if( patch->blades.empty() )
+                {
+                    patch->texture = *t.texture;
+                    for( int k = 0; k < 3; k++ )
+                    {
+                        patch->lo[ k ] = FLT_MAX;
+                        patch->hi[ k ] = -FLT_MAX;
+                    }
+                }
+            }
+            auto* target = patch ? nullptr
+                                 : &out.Get( RTGL1::VegetationTextureBaseName( *t.texture ) + "_" + std::to_string( variant ) + chunk,
+                                             *t.texture,
+                                             variants[ variant ],
+                                             count * 3 );
 
             for( uint32_t k = 0; k < count; k++ )
             {
@@ -472,6 +494,36 @@ void GenerateGrass( const RTGL1::VegetationConfig&             config,
                 const float du = 0.5f * w * uvPerUnit;
                 const float dv = 0.35f * h * uvPerUnit;
 
+                if( patch )
+                {
+                    auto tinted = [ & ]( RgColor4DPacked32 c ) {
+                        auto part = [ & ]( int shift ) { return float( c >> shift & 255 ) * float( variants[ variant ] >> shift & 255 ) / 65025.0f; };
+                        return Pack( part( 0 ), part( 8 ), part( 16 ) );
+                    };
+                    patch->blades.push_back( RTGL1::GrassBlade{
+                        .left  = { bl.x, bl.y, bl.z },
+                        .right = { br.x, br.y, br.z },
+                        .tip   = { tip.x, tip.y, tip.z },
+                        .u     = U,
+                        .v     = Vv,
+                        .du    = du,
+                        .dv    = dv,
+                        .root  = tinted( aoRoot ),
+                        .top   = tinted( aoTip ),
+                    } );
+                    for( const V3& c : { bl, br, tip } )
+                    {
+                        const float xyz[] = { c.x, c.y, c.z };
+                        for( int k2 = 0; k2 < 3; k2++ )
+                        {
+                            patch->lo[ k2 ] = std::min( patch->lo[ k2 ], xyz[ k2 ] );
+                            patch->hi[ k2 ] = std::max( patch->hi[ k2 ], xyz[ k2 ] );
+                        }
+                    }
+                    blades++;
+                    continue;
+                }
+                auto&          prim  = *target;
                 const uint32_t first = uint32_t( prim.vertices.size() );
                 prim.vertices.push_back( MakeVertex( bl, nb, side, U - du, Vv ) );
                 prim.vertices.push_back( MakeVertex( br, nb, side, U + du, Vv ) );
@@ -1817,8 +1869,16 @@ RTGL1::VegetationResult RTGL1::GenerateVegetation( const VegetationConfig&      
     uint32_t grassBlades = 0;
     if( config.grass && !( ms && ms->grass && !*ms->grass ) )
     {
-        GenerateGrass( config, ms, sources, up, out, grassBlades, ground, seeds );
+        GenerateGrass( config, ms, sources, up, out, grassBlades, ground, seeds, regions.size() > 1 );
     }
+
+    // the room that the grass around the camera takes (ASManager::SetGrass)
+    uint64_t streamed = 0;
+    for( const auto& [ key, p ] : out.patches )
+    {
+        streamed += p.blades.size();
+    }
+    streamed = std::min< uint64_t >( streamed, config.grassMaxBlades ) * 3;
 
     ModelLibrary lib{ .dataDir = dataDir };
 
@@ -1826,7 +1886,7 @@ RTGL1::VegetationResult RTGL1::GenerateVegetation( const VegetationConfig&      
     // and no more than modelVertexBudget vertices: overflowing them aborts the map load
     Budget budget;
     {
-        uint64_t usedV = 0, usedI = 0;
+        uint64_t usedV = streamed, usedI = streamed;
         for( const auto& s : sources )
         {
             usedV += s.vertices->size();
@@ -1889,7 +1949,7 @@ RTGL1::VegetationResult RTGL1::GenerateVegetation( const VegetationConfig&      
     // the editor's catalog: the map's sets, then the configured ones, while the budget lasts. After the forest,
     // whose trees without a model are plain geometry and need room, too
     {
-        uint64_t usedV = 0, usedI = 0;
+        uint64_t usedV = streamed, usedI = streamed;
         for( const auto& s : sources )
         {
             usedV += s.vertices->size();
@@ -1987,6 +2047,16 @@ RTGL1::VegetationResult RTGL1::GenerateVegetation( const VegetationConfig&      
                 result.primitives.push_back( std::move( p ) );
             }
         }
+    }
+    result.grassMaxBlades = config.grassMaxBlades;
+    for( auto& [ key, p ] : out.patches )
+    {
+        Rng rng( HashU( uint32_t( p.blades.size() ) ) );
+        for( size_t i = p.blades.size(); i > 1; i-- )
+        {
+            std::swap( p.blades[ i - 1 ], p.blades[ std::min( size_t( rng.Next() * float( i ) ), i - 1 ) ] );
+        }
+        result.grass.push_back( std::move( p ) );
     }
     size_t modelVertices = 0;
     for( const auto& m : out.models )

@@ -365,8 +365,25 @@ struct BandTree
     float                  r = 0;  // crown radius
 };
 
+// One blade of the grass that is loaded around the camera
+struct GrassBlade
+{
+    float    left[ 3 ], right[ 3 ], tip[ 3 ];
+    float    u, v, du, dv;
+    uint32_t root, top; // colors
+};
+struct GrassPatch
+{
+    std::string               texture;
+    float                     lo[ 3 ], hi[ 3 ];
+    std::vector< GrassBlade > blades; // shuffled: the first ones are a thinner patch
+};
+
 struct VegetationResult
 {
+    // Maps made of several can have more grass than fits: all of it is here, ASManager::StreamGrass shows what is near
+    std::vector< GrassPatch >              grass;
+    uint32_t                               grassMaxBlades = 0;
     std::vector< VegetationPrimitive >     primitives; // world space, static
     std::vector< VegetationModelMesh >     models;
     std::vector< VegetationModelInstance > instances;

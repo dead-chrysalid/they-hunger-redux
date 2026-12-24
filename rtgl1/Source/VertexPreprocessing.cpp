@@ -279,7 +279,7 @@ void RTGL1::VertexPreprocessing::AnimateWind( VkCommandBuffer      cmd,
     const float a = directionDeg * 3.14159265f / 180.0f;
     for( const auto& rg : ranges )
     {
-        if( !rg.active )
+        if( !rg.active || rg.vertexCount == 0 )
         {
             continue;
         }

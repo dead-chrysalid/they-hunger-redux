@@ -2031,6 +2031,8 @@ void RTGL1::GltfImporter::UploadToScene( VkCommandBuffer           cmd,
                 scene.UploadPrimitive( frameIndex, mesh, prim, textureManager, true );
             }
 
+            scene.UploadGrass( std::move( veg.grass ), veg.grassMaxBlades, textureManager );
+
             // instanced models: geometry once, a TLAS instance per placement
             std::vector< std::optional< uint32_t > > modelIds;
             for( const VegetationModelMesh& m : veg.models )

@@ -95,6 +95,8 @@ public:
                                   const TextureManager&      textureManager,
                                   bool                       isStatic );
 
+    // grass of which only a part is shown (see ASManager::SetGrass); only while making static
+    void UploadGrass( std::vector< GrassPatch >&& patches, uint32_t maxBlades, const TextureManager& textureManager );
     // instanced static models (see ASManager::AddInstancedModel); only while making static
     std::optional< uint32_t > UploadInstancedModel( std::span< const RgMeshPrimitiveInfo > parts,
                                                     const TextureManager&                  textureManager,

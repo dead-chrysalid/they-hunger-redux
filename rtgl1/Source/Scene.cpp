@@ -97,6 +97,9 @@ void RTGL1::Scene::SubmitForFrame( VkCommandBuffer                         cmd,
         g_benchmark->WriteMark( cmd, frameIndex, Benchmark::MARK_SCENE_DYN );
     }
 
+    const bool newGrass     = asManager->StreamGrass( cmd, frameIndex, uniform->GetData()->cameraPosition );
+    bool       grassIsMoved = false;
+
     // grass wind: move the blade tips, refit their BLAS (once more at strength 0, to rest)
     if( !asManager->GetWindRanges().empty() && ( wind.strength > 0 || windWasActive ) &&
         asManager->SelectWindRanges( uniform->GetData()->cameraPosition, windRadius ) )
@@ -110,8 +113,12 @@ void RTGL1::Scene::SubmitForFrame( VkCommandBuffer                         cmd,
                                   wind.speed,
                                   wind.directionDeg,
                                   wind.gust );
-        asManager->RefitWindBLAS( cmd );
+        grassIsMoved  = true;
         windWasActive = wind.strength > 0;
+    }
+    if( newGrass || grassIsMoved )
+    {
+        asManager->RefitWindBLAS( cmd, grassIsMoved );
     }
     if( g_benchmark )
     {
@@ -257,6 +264,12 @@ RTGL1::UploadResult RTGL1::Scene::UploadLight( uint32_t               frameIndex
 
     return isStatic ? ( isExportable ? UploadResult::ExportableStatic : UploadResult::Static )
                     : ( isExportable ? UploadResult::ExportableDynamic : UploadResult::Dynamic );
+}
+
+void RTGL1::Scene::UploadGrass( std::vector< GrassPatch >&& patches, uint32_t maxBlades, const TextureManager& textureManager )
+{
+    assert( makingStatic );
+    asManager->SetGrass( std::move( patches ), maxBlades, textureManager );
 }
 
 std::optional< uint32_t > RTGL1::Scene::UploadInstancedModel( std::span< const RgMeshPrimitiveInfo > parts,
