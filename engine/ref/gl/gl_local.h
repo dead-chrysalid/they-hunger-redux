@@ -501,6 +501,8 @@ void R_DecalsRemoveFromSurface( msurface_t *surf );
 void RT_MapFace( model_t *world, msurface_t *surf );
 void RT_MapPieces( const int (*live)[2], int count, int added, qboolean editing, qboolean rebuild );
 void RT_MapEntities( void );
+void RT_PlacedLights( const char *entities );
+const char *RT_PlacedLightText( void );
 #endif
 void R_DrawClouds( void );
 void EmitWaterPolys( msurface_t *warp, qboolean reverse );

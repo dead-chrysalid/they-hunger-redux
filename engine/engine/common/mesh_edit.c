@@ -14,11 +14,12 @@ loading all end there. While something is edited all counts as seen, and the lig
 #include "mesh_edit.h"
 #include "mesh_map.h"
 #include "mesh_shape.h"
+#include "mesh_asset.h"
 #include "mesh_trace.h"
 #include "mesh_vis.h"
 #include "gltf.h"
 
-#define EDIT_FORMAT		1
+#define EDIT_FORMAT		2	// 2: with things that are placed
 #define EDIT_MAX_WAYS	96
 #define EDIT_MAX_PATCHES	512
 #define EDIT_MAX_HOLES	256
@@ -26,6 +27,10 @@ loading all end there. While something is edited all counts as seen, and the lig
 #define EDIT_MAX_FACES	4096	// of one tunnel
 #define EDIT_MAX_CAPS	256	// faces of a wall that was opened
 #define EDIT_MAX_WATERS	256
+#define EDIT_MAX_PROPS	1024
+#define EDIT_MAX_TEXTURES	1024	// of things, that the map did not have
+#define EDIT_GHOST_FACES	ASSET_MAX_FACES	// the last ones of the things: what hangs at the mouse
+#define EDIT_MAX_TAKEN	768.0f	// larger is no thing, but a room
 #define HOLE_SIZE		4.0f	// smaller ones are cracks that nobody sees
 #define OPENING_SIZE	24.0f	// nothing smaller is meant for a tunnel
 #define STUB		48.0f	// a tunnel goes straight on for this long before it turns
@@ -71,6 +76,17 @@ typedef struct
 	char		like[224];
 } edit_patch_t;
 
+// a thing of the library
+typedef struct
+{
+	char	asset[64];
+	int	zone;
+	vec3_t	origin;		// in the zone
+	float	turn;		// degrees around the upright axis
+	char	keys[256];	// key=value;key=value: what is different from the asset
+	int	slot;		// for entities: the number of their model. -1: it is a part of the walls
+} edit_prop_t;
+
 typedef struct
 {
 	edit_zone_t	zones[MAP_MAX_ZONES];
@@ -79,7 +95,27 @@ typedef struct
 	int		numways;
 	edit_patch_t	patches[EDIT_MAX_PATCHES];
 	int		numpatches;
+	edit_prop_t	props[EDIT_MAX_PROPS];
+	int		numprops;
 } edit_doc_t;
+
+// the faces that a thing has now. Compared as a whole, so there are no gaps in it
+typedef struct
+{
+	const asset_t	*asset;
+	vec3_t		origin;
+	float		turn;
+	int		first, count;
+	int		hidden;
+	int		unused;
+} edit_put_t;
+
+typedef struct
+{
+	edit_put_t	put;
+	edit_prop_t	is;		// what the entity was made from
+	qboolean		failed;
+} edit_slot_t;
 
 static edit_doc_t	doc;
 
@@ -99,6 +135,13 @@ static struct
 	qboolean		live[MAP_MAX_ZONES + 1];	// drawn as something that moves. The last one: the faces that were added
 	qboolean		editing;			// changed since the last bake
 	int		wayfaces[EDIT_MAX_WAYS];
+	edit_put_t	props[EDIT_MAX_PROPS];
+	int		numpropfaces;
+	edit_slot_t	slots[MAP_MAX_SLOTS];
+	int		numparts;			// faces of those
+	edit_put_t	ghost;
+	int		filetextures;		// how many textures the file of the map has
+	const asset_texture_t	*pictures[EDIT_MAX_TEXTURES];	// of the others
 	int		geometry;			// counts changes
 } now;
 
@@ -151,9 +194,31 @@ static struct
 	int		messages;
 	int		serial;
 	char		*saved;			// as in the file
+
+	struct
+	{
+		int	asset;			// or -1
+		qboolean	shown;
+		vec3_t	origin;
+		float	turn;
+		float	added;			// by the user, to how it stands on its own
+		int	zone;
+		char	keys[256];
+		vec3_t	ray[2];			// the last one
+		float	grid;
+		qboolean	pulled;			// by an arrow, not by the mouse
+	} ghost;				// what will be placed
+	int		moving;			// the thing that is moved: the ghost takes its place. Or -1
+	int		aimprop;			// or -1
+	int		lastprop;			// the last one that was placed, or -1
+	int		taken[ASSET_MAX_FACES];	// faces that will be an asset
+	int		numtaken, takenmodel, takengeometry;
+	vec3_t		takenmins, takenmaxs, takenorigin, takenfront;
+	qboolean		scanned;			// the window has asked for the library
 } edit;
 
 static void Edit_Apply( void );
+static void Edit_GhostOff( void );
 
 static void Edit_Say( const char *format, ... )
 {
@@ -234,7 +299,7 @@ static char *Edit_Write( void )
 	edit_text_t	t = { NULL };
 	int		i;
 
-	Text_Add( &t, "{\n\t\"format\": %i,\n\t\"zones\": [", EDIT_FORMAT );
+	Text_Add( &t, "{\n\t\"format\": %i,\n\t\"zones\": [", doc.numprops ? EDIT_FORMAT : 1 );
 	for( i = 0; i < doc.numzones; i++ )
 	{
 		const edit_zone_t	*z = &doc.zones[i];
@@ -266,6 +331,17 @@ static char *Edit_Write( void )
 		Text_Outline( &t, "edge", &p->edge );
 		if( p->water ) Text_Add( &t, ",\n\t\t\"water\": {\"texture\": \"%s\", \"like\": \"%s\"}", p->liquid, p->like );
 		Text_Add( &t, "\n\t}" );
+	}
+	if( doc.numprops ) Text_Add( &t, "\n\t],\n\t\"props\": [" );
+	for( i = 0; i < doc.numprops; i++ )
+	{
+		const edit_prop_t	*p = &doc.props[i];
+
+		Text_Add( &t, "%s\n\t\t{\"asset\": \"%s\", \"zone\": \"%s\", \"at\": [%.7g, %.7g, %.7g], \"turn\": %.6g", i ? "," : "", p->asset,
+			p->zone >= 0 ? doc.zones[p->zone].name : "", p->origin[0], p->origin[1], p->origin[2], p->turn );
+		if( p->keys[0] ) Text_Add( &t, ", \"keys\": \"%s\"", p->keys );
+		if( p->slot >= 0 ) Text_Add( &t, ", \"slot\": %i", p->slot );
+		Text_Add( &t, "}" );
 	}
 	Text_Add( &t, "\n\t]\n}\n" );
 	return t.text;
@@ -386,6 +462,22 @@ static qboolean Edit_Read( const char *text )
 			Json_String( &json, water, "like", p->like, sizeof( p->like ));
 		}
 		doc.numpatches++;
+	}
+	list = Json_Get( &json, 0, "props" );
+	for( i = 0, token = list + 1; i < Json_Count( &json, list ) && doc.numprops < EDIT_MAX_PROPS; i++, token = Json_Skip( &json, token ))
+	{
+		edit_prop_t	*p = &doc.props[doc.numprops];
+		char		zone[32] = "";
+
+		Json_String( &json, token, "asset", p->asset, sizeof( p->asset ));
+		if( !p->asset[0] ) continue;
+		Json_String( &json, token, "zone", zone, sizeof( zone ));
+		p->zone = Edit_ZoneByName( zone );
+		Json_Vector( &json, Json_Get( &json, token, "at" ), p->origin );
+		p->turn = Json_Float( &json, token, "turn", 0.0f );
+		Json_String( &json, token, "keys", p->keys, sizeof( p->keys ));
+		p->slot = bound( -1, (int)Json_Float( &json, token, "slot", -1.0f ), MAP_MAX_SLOTS - 1 );
+		doc.numprops++;
 	}
 	Json_Free( &json );
 	if( !doc.numzones ) Con_Printf( S_ERROR "map.json has no zones\n" );
@@ -559,6 +651,7 @@ static int Edit_IsWall( int face )
 	const msurface_t	*surf = &now.world->surfaces[face];
 	const int		flags = surf->texinfo->flags;
 
+	if( now.editable && face >= now.layout.firstprop ) return 0;	// a thing
 	if(( flags & HIDDEN ) == HIDDEN || FBitSet( flags, TEX_CLIP|TEX_NOTSOLID ) || FBitSet( surf->flags, SURF_DRAWTURB )) return 0;
 	if( surf->texinfo->texture->name[0] == '{' ) return 0;
 	return FBitSet( surf->flags, SURF_DRAWSKY ) || FBitSet( flags, TEX_NODRAW ) ? 2 : 1;
@@ -1344,7 +1437,7 @@ static void Edit_PutVolumes( qboolean loading )
 // what the renderer gets in every frame, and what it keeps
 static void Edit_TellRenderer( qboolean rebuild )
 {
-	int	ranges[MAP_MAX_ZONES + 1][2], count = 0, i;
+	int	ranges[MAP_MAX_ZONES + 2][2], count = 0, i;
 
 	if( !now.world || !ref.initialized || !ref.dllFuncs.RT_MapPieces ) return;
 	for( i = 0; i < now.layout.numzones; i++ )
@@ -1356,7 +1449,12 @@ static void Edit_TellRenderer( qboolean rebuild )
 	if( now.live[MAP_MAX_ZONES] )
 	{
 		ranges[count][0] = now.layout.firstspare;
-		ranges[count++][1] = now.layout.numspare;
+		ranges[count++][1] = now.layout.numspare + now.layout.numprop - EDIT_GHOST_FACES;
+	}
+	if( now.ghost.count )
+	{
+		ranges[count][0] = now.ghost.first;
+		ranges[count++][1] = now.ghost.count;
 	}
 	ref.dllFuncs.RT_MapPieces((const int (*)[2])ranges, count, now.layout.firstspare, now.editing, rebuild );
 }
@@ -1430,13 +1528,431 @@ static void Edit_MoveText( void )
 	Edit_FindWaters();
 }
 
+/*
+------------------------------------------------------------------------------
+	things that are placed (mesh_asset.c). Those of the class "world" become faces of the world. The others are entities
+	with a model of their own: its number is their "slot", so that a saved game finds it again
+------------------------------------------------------------------------------
+*/
+// around the upright axis. Quarters are exact
+static void Edit_Turn( const vec3_t in, float turn, vec3_t out )
+{
+	const float	quarters = turn / 90.0f;
+	float		cs = cosf( DEG2RAD( turn )), sn = sinf( DEG2RAD( turn )), x = in[0];
+
+	if( fabsf( quarters - Q_rint( quarters )) < 0.0001f )
+	{
+		cs = Q_rint( cs );
+		sn = Q_rint( sn );
+	}
+	out[0] = cs * x - sn * in[1];
+	out[1] = sn * x + cs * in[1];
+	out[2] = in[2];
+}
+
+static float Edit_Degrees( float turn )
+{
+	turn = fmodf( turn, 360.0f );
+	return turn < 0.0f ? turn + 360.0f : turn;
+}
+
+static asset_t *Edit_Asset( const edit_prop_t *prop )
+{
+	return Asset_Get( Asset_Find( prop->asset ));
+}
+
+static void Edit_PropPlace( const edit_prop_t *prop, vec3_t out )
+{
+	VectorAdd( prop->origin, Edit_Offset( prop->zone ), out );
+}
+
+static void Edit_PropBox( const asset_t *a, float turn, vec3_t mins, vec3_t maxs )
+{
+	int	i;
+
+	ClearBounds( mins, maxs );
+	for( i = 0; i < 8; i++ )
+	{
+		vec3_t	p = { i & 1 ? a->maxs[0] : a->mins[0], i & 2 ? a->maxs[1] : a->mins[1], i & 4 ? a->maxs[2] : a->mins[2] };
+
+		Edit_Turn( p, turn, p );
+		AddPointToBounds( p, mins, maxs );
+	}
+}
+
+// a picture that the file of the map does not have, for mesh_export.c
+const dmappicture_t *MapEdit_Picture( int texture, const byte **bytes )
+{
+	static dmappicture_t	picture;
+	const asset_texture_t	*t;
+
+	if( texture < now.filetextures || texture - now.filetextures >= EDIT_MAX_TEXTURES ) return NULL;
+	t = now.pictures[texture - now.filetextures];
+	*bytes = t->bytes;
+	picture.size = t->size;
+	memcpy( picture.color, t->color, sizeof( picture.color ));
+	Q_strncpy( picture.extension, t->extension, sizeof( picture.extension ));
+	return &picture;
+}
+
+static qboolean Edit_SamePicture( int texture, const asset_texture_t *t )
+{
+	const map_layout_t	*layout = Map_Layout( now.world->name );
+	const dmappicture_t	*picture;
+	const byte		*bytes;
+
+	picture = MapEdit_Picture( texture, &bytes );
+	if( !picture )
+	{
+		const dextrahdr_t	*extra;
+
+		if( !layout ) return false;
+		extra = (const dextrahdr_t *)( layout->bsp + sizeof( dheader_t ));
+		bytes = layout->bsp + extra->lumps[LUMP_MAPPICTURES].fileofs;
+		picture = (const dmappicture_t *)bytes + texture;
+		bytes += picture->offset;
+	}
+	return picture->size == t->size && !memcmp( picture->color, t->color, 3 ) && ( !t->size || !memcmp( bytes, t->bytes, t->size ));
+}
+
+// the shape and the textures of it, for this map
+static qboolean Edit_UseAsset( asset_t *a )
+{
+	int	i, j;
+
+	if( !a || !Asset_Load( a )) return false;
+	for( i = 0; i < a->numtextures; i++ )
+	{
+		asset_texture_t	*t = &a->textures[i];
+		char		name[16];
+		int		same = 0;
+
+		if( t->number >= 0 || !t->width ) continue;
+		Q_strncpy( name, t->name, sizeof( name ));
+		for( j = 0; j < now.world->numtextures; j++ )
+		{
+			const texture_t	*other = now.world->textures[j];
+
+			if( !other || Q_stricmp( other->name, name )) continue;
+			// those of the game are known by their name. Others may be called "Material" twice
+			if( other->width == t->width && other->height == t->height && ( !a->own || Edit_SamePicture( j, t ))) break;
+			Q_snprintf( name, sizeof( name ), "%.11s.%03i", t->name, ++same );
+			j = -1;
+		}
+		if( j == now.world->numtextures )
+		{
+			if( j - now.filetextures >= EDIT_MAX_TEXTURES )
+			{
+				t->number = 0;
+				continue;
+			}
+			now.pictures[j - now.filetextures] = t;
+			j = Mod_AddTexture( now.world, name, t->width, t->height, t->extension, t->bytes, t->size, t->color );
+		}
+		t->number = j;
+	}
+	return true;
+}
+
+// pivot: what the faces are measured from, or NULL
+static void Edit_PutAsset( const asset_t *a, const vec3_t origin, float turn, const float *pivot, int first, int flags )
+{
+	int	i, j;
+
+	for( i = 0; i < a->numfaces; i++ )
+	{
+		const asset_texture_t	*t = &a->textures[a->faces[i].texture];
+		shape_face_t		f = a->faces[i];
+
+		for( j = 0; j < 3; j++ )
+		{
+			if( pivot ) VectorSubtract( f.v[j], pivot, f.v[j] );
+			Edit_Turn( f.v[j], turn, f.v[j] );
+			VectorAdd( f.v[j], origin, f.v[j] );
+		}
+		f.texture = t->number;
+		Edit_PutFace( first + i, &f, flags | t->flags );
+	}
+}
+
+static void Edit_ClearFaces( int first, int count )
+{
+	int	i;
+
+	for( i = first; i < first + count; i++ )
+		Mod_EditFace( now.world, i, NULL, NULL, 0, 0 );
+}
+
+// what one key of it is: its own, or that of the asset
+static const char *Edit_PropKey( const edit_prop_t *prop, const asset_t *a, const char *key )
+{
+	const char	*own = Asset_Key( prop->keys, key );
+
+	return own ? own : Asset_Key( a->keys, key );
+}
+
+static void Edit_WriteKeys( char *out, size_t size, const char *keys, const char *without )
+{
+	while( *keys )
+	{
+		const char	*is = Q_strchr( keys, '=' ), *end = Q_strchr( keys, ';' );
+		char		key[64];
+
+		if( !is || !end || is > end ) break;
+		Q_strncpy( key, keys, Q_min( sizeof( key ), (size_t)( is - keys + 1 )));
+		// what is written elsewhere, and what is only for the editor
+		if( Q_strcmp( key, "angle" ) && Q_strcmp( key, "angles" ) && Q_strcmp( key, "lamp" ) && !( without && Asset_Key( without, key )))
+			Q_strncat( out, va( "\"%s\" \"%.*s\"\n", key, (int)( end - is - 1 ), is + 1 ), size );
+		keys = end + 1;
+	}
+}
+
+int MapEdit_NumProps( void )
+{
+	return doc.numprops;
+}
+
+const char *MapEdit_PropEntity( int index, int firstslot )
+{
+	static char		text[2048];
+	const edit_prop_t	*prop = &doc.props[index];
+	const asset_t	*a = prop->slot >= 0 ? Edit_Asset( prop ) : NULL;
+	const char	*angle;
+	vec3_t		origin, pivot;
+
+	if( !a ) return NULL;
+	Edit_PropPlace( prop, origin );
+	Edit_Turn( a->pivot, prop->turn, pivot );
+	VectorAdd( origin, pivot, origin );
+	Q_snprintf( text, sizeof( text ), "{\n\"classname\" \"%s\"\n\"origin\" \"%.7g %.7g %.7g\"\n\"_prop\" \"%i\"\n", a->classname, origin[0], origin[1], origin[2], prop->slot );
+	if( prop->zone >= 0 ) Q_strncat( text, va( "\"_zone\" \"%s\"\n", doc.zones[prop->zone].name ), sizeof( text ));
+	Q_strncat( text, a->model[0] ? va( "\"model\" \"%s\"\n", a->model ) : va( "\"model\" \"*%i\"\n", firstslot + prop->slot ), sizeof( text ));
+	// a model from the map is turned already. There the angle says where a door goes; -1 and -2 are up and down
+	angle = Edit_PropKey( prop, a, "angle" );
+	if( a->model[0] ) Q_strncat( text, va( "\"angles\" \"0 %.6g 0\"\n", prop->turn ), sizeof( text ));
+	else if( angle ) Q_strncat( text, va( "\"angle\" \"%.6g\"\n", Q_atof( angle ) < 0.0f ? Q_atof( angle ) : Edit_Degrees( Q_atof( angle ) + prop->turn )), sizeof( text ));
+	Edit_WriteKeys( text, sizeof( text ), a->keys, prop->keys );
+	Edit_WriteKeys( text, sizeof( text ), prop->keys, NULL );
+	Q_strncat( text, "}\n", sizeof( text ));
+	return text;
+}
+
+int MapEdit_PropFaces( int index, int *first, int *zone, const char **name )
+{
+	*zone = doc.props[index].zone;
+	*name = doc.props[index].asset;
+	*first = now.props[index].first;
+	return doc.props[index].slot < 0 ? now.props[index].count : 0;
+}
+
+static void Edit_LampText( edit_text_t *t, const asset_t *a, const vec3_t origin, float turn, int zone, const char *lamp )
+{
+	const float	scale = lamp ? Q_atof( lamp ) : 1.0f;
+	int		i;
+
+	for( i = 0; i < a->numlights && scale > 0.0f; i++ )
+	{
+		const asset_light_t	*l = &a->lights[i];
+		vec3_t		p;
+
+		Edit_Turn( l->at, turn, p );
+		VectorAdd( p, origin, p );
+		Text_Add( t, "{\n\"classname\" \"%s\"\n\"origin\" \"%.7g %.7g %.7g\"\n\"_light\" \"%.4g %.4g %.4g %.6g\"\n\"_radius\" \"%.4g\"\n", l->cones[1] > 0.0f ? "light_spot" : "light",
+			p[0], p[1], p[2], l->color[0], l->color[1], l->color[2], l->strength * scale, l->radius );
+		if( zone >= 0 ) Text_Add( t, "\"_zone\" \"%s\"\n", doc.zones[zone].name );
+		if( l->style ) Text_Add( t, "\"style\" \"%i\"\n", l->style );
+		if( l->cones[1] > 0.0f )
+		{
+			vec3_t	forward;
+
+			Edit_Turn( l->forward, turn, forward );
+			Text_Add( t, "\"pitch\" \"%.4g\"\n\"angle\" \"%.4g\"\n\"_cone\" \"%.4g\"\n\"_cone2\" \"%.4g\"\n", RAD2DEG( asinf( bound( -1.0f, forward[2], 1.0f ))),
+				Edit_Degrees( RAD2DEG( atan2f( forward[1], forward[0] ))), l->cones[0], l->cones[1] );
+		}
+		Text_Add( t, "}\n" );
+	}
+}
+
+const char *MapEdit_PropLights( qboolean preview )
+{
+	static edit_text_t	t;
+	int		i;
+
+	t.size = 0;
+	Text_Add( &t, "\n" );
+	for( i = 0; i < doc.numprops; i++ )
+	{
+		const edit_prop_t	*prop = &doc.props[i];
+		const asset_t	*a = Edit_Asset( prop );
+		vec3_t		origin;
+
+		if( !a || ( preview && i == edit.moving )) continue;
+		Edit_PropPlace( prop, origin );
+		Edit_LampText( &t, a, origin, prop->turn, prop->zone, Asset_Key( prop->keys, "lamp" ));
+	}
+	if( preview && edit.ghost.shown )
+		Edit_LampText( &t, Asset_Get( edit.ghost.asset ), edit.ghost.origin, edit.ghost.turn, -1, Asset_Key( edit.ghost.keys, "lamp" ));
+	return t.text;
+}
+
+static void Edit_TellLights( void )
+{
+	if( ref.initialized && ref.dllFuncs.RT_PlacedLights ) ref.dllFuncs.RT_PlacedLights( MapEdit_PropLights( true ));
+}
+
+static void Edit_SetPart( int number, int first, int count )
+{
+	model_t	*mod = Edit_Model( number );
+	int	i;
+
+	Edit_SetModel( number, first, count );
+	ClearBits( mod->flags, MODEL_LIQUID|MODEL_TRANSPARENT|MODEL_CONVEYOR );
+	SetBits( mod->flags, MODEL_HAS_ORIGIN );
+	for( i = first; i < first + count; i++ )
+	{
+		if( FBitSet( mod->surfaces[i].flags, SURF_CONVEYOR )) SetBits( mod->flags, MODEL_CONVEYOR );
+		if( FBitSet( mod->surfaces[i].flags, SURF_TRANSPARENT )) SetBits( mod->flags, MODEL_TRANSPARENT );
+		if( FBitSet( mod->surfaces[i].flags, SURF_DRAWTURB )) SetBits( mod->flags, MODEL_LIQUID );
+	}
+}
+
+static qboolean Edit_SameProp( const edit_prop_t *a, const edit_prop_t *b )
+{
+	return !Q_strcmp( a->asset, b->asset ) && !Q_strcmp( a->keys, b->keys ) && a->zone == b->zone && VectorCompareEpsilon( a->origin, b->origin, 0.001f )
+		&& fabsf( a->turn - b->turn ) < 0.001f;
+}
+
+// Only what is different from before. Returns whether walls are
+static qboolean Edit_PutProps( qboolean loading )
+{
+	const int		room = now.layout.numprop - EDIT_GHOST_FACES;
+	int		i, used = 0, parts = 0, bySlot[MAP_MAX_SLOTS];
+	qboolean		changed = false;
+
+	if( !doc.numprops && !now.numpropfaces && !now.numparts ) return false;
+	for( i = 0; i < MAP_MAX_SLOTS; i++ ) bySlot[i] = -1;
+	for( i = 0; i < doc.numprops; i++ )
+	{
+		const edit_prop_t	*prop = &doc.props[i];
+		asset_t		*a = Edit_Asset( prop );
+		edit_put_t	want = { NULL };
+
+		if( prop->slot >= 0 )
+		{
+			bySlot[prop->slot] = i;
+			now.props[i] = want;
+			continue;
+		}
+		if( Edit_UseAsset( a ) && used + a->numfaces <= room )
+		{
+			want.asset = a;
+			want.first = used + now.layout.firstprop;
+			want.count = a->numfaces;
+			want.turn = prop->turn;
+			want.hidden = i == edit.moving;
+			Edit_PropPlace( prop, want.origin );
+		}
+		else if( !now.props[i].asset ) Con_Printf( S_WARN "Map: %s: %s\n", prop->asset, a ? "there is no room left for it" : "it is not in the folder assets" );
+		used += want.count;
+		if( memcmp( &want, &now.props[i], sizeof( want )))
+		{
+			now.props[i] = want;
+			changed = true;
+			if( want.hidden ) Edit_ClearFaces( want.first, want.count );
+			else if( want.asset ) Edit_PutAsset( a, want.origin, want.turn, NULL, want.first, a->solid ? 0 : TEX_NOTSOLID );
+		}
+	}
+	if( used != now.numpropfaces ) changed = true;
+	if( changed )
+	{
+		if( used < now.numpropfaces ) Edit_ClearFaces( now.layout.firstprop + used, now.numpropfaces - used );
+		if( !loading ) Mod_EditPolys( now.world, now.layout.firstprop, Q_max( used, now.numpropfaces ));
+		now.numpropfaces = used;
+	}
+
+	used = 0;
+	for( i = 0; i < MAP_MAX_SLOTS; i++ )
+	{
+		edit_slot_t	*slot = &now.slots[i];
+		edit_prop_t	want;
+		edit_put_t	put = { NULL };
+		asset_t		*a;
+
+		memset( &want, 0, sizeof( want ));
+		if( bySlot[i] >= 0 && bySlot[i] != edit.moving ) want = doc.props[bySlot[i]];
+		a = want.asset[0] ? Edit_Asset( &want ) : NULL;
+		if( !a ) memset( &want, 0, sizeof( want ));
+		else if( !a->model[0] )
+		{
+			if( !Edit_UseAsset( a ) || used + a->numfaces > now.layout.numpart )
+			{
+				if( !slot->failed ) Con_Printf( S_WARN "Map: %s: there is no room left for it\n", want.asset );
+				memset( &want, 0, sizeof( want ));
+				a = NULL;
+				slot->failed = true;
+			}
+			else
+			{
+				put.asset = a;
+				put.first = used + now.layout.firstpart;
+				put.count = a->numfaces;
+				put.turn = want.turn;
+			}
+		}
+		used += put.count;
+		if( memcmp( &put, &slot->put, sizeof( put )))
+		{
+			slot->put = put;
+			if( put.count )
+			{
+				Edit_PutAsset( a, vec3_origin, put.turn, a->pivot, put.first, 0 );
+				if( !loading ) Mod_EditPolys( now.world, put.first, put.count );
+			}
+			Edit_SetPart( now.layout.firstslot + i, put.count ? put.first : now.layout.firstpart, put.count );
+			parts++;
+		}
+		// a new entity in the place of the old one. One that only moved with its area is where it should be already
+		if( !Edit_SameProp( &want, &slot->is ))
+		{
+			slot->is = want;
+			if( !loading ) SV_EditProp( i, a && a->model[0] ? -1 : now.layout.firstslot + i, a ? MapEdit_PropEntity( bySlot[i], now.layout.firstslot ) : NULL );
+		}
+	}
+	now.numparts = used;
+	return changed;
+}
+
+// what follows the mouse. It is only seen: nothing collides with it
+static void Edit_PutGhost( void )
+{
+	const int		first = now.layout.firstprop + now.layout.numprop - EDIT_GHOST_FACES;
+	asset_t		*a = edit.ghost.shown ? Asset_Get( edit.ghost.asset ) : NULL;
+	edit_put_t	want = { NULL };
+
+	if( a && Edit_UseAsset( a ))
+	{
+		want.asset = a;
+		want.first = first;
+		want.count = a->numfaces;
+		want.turn = edit.ghost.turn;
+		VectorCopy( edit.ghost.origin, want.origin );
+	}
+	if( !memcmp( &want, &now.ghost, sizeof( want ))) return;
+	if( want.count ) Edit_PutAsset( a, want.origin, want.turn, NULL, first, TEX_NOTSOLID );
+	if( want.count < now.ghost.count ) Edit_ClearFaces( first + want.count, now.ghost.count - want.count );
+	Mod_EditPolys( now.world, first, Q_max( want.count, now.ghost.count ));
+	now.ghost = want;
+	Edit_TellLights();
+	Edit_TellRenderer( false );
+}
+
 static void Edit_WorldBounds( void )
 {
 	int	i;
 
 	if( !now.layout.numzones ) return;
 	ClearBounds( now.world->mins, now.world->maxs );
-	for( i = 0; i <= now.layout.numzones; i++ )
+	for( i = 0; i <= now.layout.numzones + 1; i++ )
 	{
 		vec3_t	mins, maxs;
 
@@ -1452,7 +1968,7 @@ static void Edit_Put( qboolean loading )
 	static shape_face_t	faces[EDIT_MAX_FACES];
 	mesh_t		*mesh = loading ? NULL : Mesh_ForHull( &now.world->hulls[0] );
 	byte		*hidden;
-	qboolean		dirty[MAP_MAX_ZONES] = { false }, rebuild = false, water = loading;
+	qboolean		dirty[MAP_MAX_ZONES] = { false }, rebuild = false, water = loading, props;
 	int		i, j, used = 0, count, before = now.numfaces;
 
 	if( !loading )
@@ -1522,6 +2038,8 @@ static void Edit_Put( qboolean loading )
 
 	water |= now.numvolumes || MapEdit_NumVolumes();
 	if( water ) Edit_PutVolumes( loading );
+	props = Edit_PutProps( loading );
+	Edit_TellLights();
 	now.geometry++;
 	edit.serial++;
 	if( loading ) return;	// the collision comes next
@@ -1536,6 +2054,11 @@ static void Edit_Put( qboolean loading )
 	{
 		Mesh_RebuildPart( mesh, now.layout.numzones, now.world, now.layout.firstspare, used );
 		Mod_EditPolys( now.world, now.layout.firstspare, Q_max( used, before ));
+	}
+	if( props )
+	{
+		Mesh_RebuildPart( mesh, now.layout.numzones + 1, now.world, now.layout.firstprop, now.numpropfaces );
+		if( !now.live[MAP_MAX_ZONES] ) now.live[MAP_MAX_ZONES] = rebuild = true;
 	}
 	Edit_WorldBounds();
 	Edit_TellRenderer( rebuild );
@@ -1568,7 +2091,9 @@ void MapEdit_Attach( model_t *world )
 	memset( &now, 0, sizeof( now ));
 	memset( &edit, 0, sizeof( edit ));
 	edit.serial = i + 1;
-	edit.aimface = -1;
+	edit.aimface = edit.moving = edit.aimprop = edit.lastprop = edit.ghost.asset = -1;
+	Asset_NewMap();
+	if( ref.initialized && ref.dllFuncs.RT_PlacedLights ) ref.dllFuncs.RT_PlacedLights( NULL );
 	if( ref.initialized && ref.dllFuncs.RT_MapPieces ) ref.dllFuncs.RT_MapPieces( NULL, 0, 0, false, false );
 	if( !layout ) return;
 
@@ -1598,8 +2123,9 @@ void MapEdit_Attach( model_t *world )
 		refState.max_surfaces = EDIT_MAX_FACES;
 	}
 	Edit_FindWaters();
+	now.filetextures = world->numtextures;
 	Edit_Put( true );
-	Mod_EditPolys( world, now.layout.firstwater, now.layout.numwater );	// the renderer does it for the others when the map starts
+	Mod_EditPolys( world, now.layout.firstwater, now.layout.numwater + now.layout.numpart );	// the renderer does it for the others when the map starts
 	edit.saved = Edit_Write();
 }
 
@@ -1613,6 +2139,7 @@ mesh_t *MapEdit_BuildCollision( model_t *world )
 	for( i = 1; i < now.layout.numzones; i++ )
 		Mesh_Join( mesh, Mesh_BuildPart( world->mempool, world, now.layout.zones[i].firstface, now.layout.zones[i].numfaces ));
 	Mesh_Join( mesh, Mesh_BuildPart( world->mempool, world, now.layout.firstspare, now.numfaces ));
+	Mesh_Join( mesh, Mesh_BuildPart( world->mempool, world, now.layout.firstprop, now.numpropfaces ));
 	return mesh;
 }
 
@@ -1674,6 +2201,11 @@ static void Edit_Done( const char *what )
 	int	i;
 
 	if( !edit.before ) return;
+	if( edit.ghost.pulled )
+	{
+		edit.ghost.pulled = false;
+		Edit_GhostOff();
+	}
 	if( edit.steps ) Con_Reportf( "Map: %i steps, %.1f ms each, the longest %.1f ms\n", edit.steps, edit.time * 1000.0 / edit.steps, edit.longest * 1000.0 );
 	edit.steps = 0;
 	edit.time = edit.longest = 0.0;
@@ -1700,6 +2232,7 @@ static void Edit_Step( qboolean back )
 	int	*count = back ? &edit.numundo : &edit.numredo;
 	char	*state, *present, what[64];
 
+	if( edit.moving >= 0 ) Edit_GhostOff();
 	if( edit.before ) Edit_Done( "change" );
 	if( !*count )
 	{
@@ -1715,7 +2248,8 @@ static void Edit_Step( qboolean back )
 	else Edit_Push( edit.undo, edit.undotext, &edit.numundo, present, what );
 	Z_Free( state );
 	edit.hovers = edit.chooses = edit.searched = false;
-	edit.numholes = 0;
+	edit.numholes = edit.numtaken = 0;
+	edit.aimprop = edit.lastprop = -1;
 	Edit_Apply();
 	Edit_MoveText();
 	Edit_Save();
@@ -1905,6 +2439,7 @@ static qboolean Edit_CloseHole( int index )
 // light and visibility for how it is now
 static void Edit_Finish( void )
 {
+	if( edit.ghost.asset >= 0 ) Edit_GhostOff();
 	if( edit.before ) Edit_Done( "change" );
 	if( !now.editing )
 	{
@@ -1985,6 +2520,80 @@ static void Edit_ShowHole( const edit_hole_t *hole, map_edit_outline_t *out )
 	out->water = hole->water;
 }
 
+static int Edit_PropOfFace( int face )
+{
+	int	i;
+
+	for( i = 0; i < doc.numprops; i++ )
+		if( now.props[i].count && face >= now.props[i].first && face < now.props[i].first + now.props[i].count ) return i;
+	return -1;
+}
+
+static void Edit_ShowProps( map_edit_state_t *state )
+{
+	static map_edit_prop_t	props[EDIT_MAX_PROPS];
+	static map_edit_asset_t	*assets;
+	static const char		*imports[256];
+	static int		room;
+	int			i, j;
+
+	state->props = props;
+	state->numprops = doc.numprops;
+	for( i = 0; i < doc.numprops; i++ )
+	{
+		const edit_prop_t	*prop = &doc.props[i];
+		const asset_t	*a = Edit_Asset( prop );
+		map_edit_prop_t	*out = &props[i];
+
+		out->asset = prop->asset;
+		out->zone = prop->zone;
+		out->turn = prop->turn;
+		out->keys = prop->keys;
+		out->missing = !a;
+		out->classname = a ? a->classname : "";
+		out->assetkeys = a ? a->keys : "";
+		out->lights = a ? a->numlights : 0;
+		Edit_PropPlace( prop, out->origin );
+		for( j = 0; j < 8; j++ )
+		{
+			vec3_t	p = { 0.0f };
+
+			if( a ) VectorSet( p, j & 1 ? a->maxs[0] : a->mins[0], j & 2 ? a->maxs[1] : a->mins[1], j & 4 ? a->maxs[2] : a->mins[2] );
+			Edit_Turn( p, prop->turn, p );
+			VectorAdd( p, out->origin, out->corners[j] );
+		}
+	}
+	state->scanned = edit.scanned;
+	if( !edit.scanned ) return;
+	if( Asset_Count() > room )
+	{
+		room = Asset_Count() + 256;
+		assets = Z_Realloc( assets, room * sizeof( *assets ));
+	}
+	state->assets = assets;
+	state->numassets = 0;
+	for( i = 0; i < Asset_Count(); i++ )
+	{
+		const asset_t	*a = Asset_Get( i );
+		map_edit_asset_t	*out = &assets[state->numassets];
+
+		if( a->gone || a->cell < 0 ) continue;
+		out->name = a->name;
+		out->classname = a->classname;
+		out->cell = a->cell;
+		out->lights = a->numlights;
+		out->on = a->on;
+		for( j = 0; j < 3; j++ ) out->size[j] = a->maxs[j] - a->mins[j];
+		state->numassets++;
+	}
+	state->imports = imports;
+	state->numimports = Asset_NumImports();
+	for( i = 0; i < state->numimports; i++ ) imports[i] = Asset_ImportName( i );
+	state->columns = ASSET_COLUMNS;
+	state->picture = ASSET_PICTURE;
+	state->pictures = Asset_Pictures( &state->pictureswidth, &state->picturesheight, &state->picturesserial );
+}
+
 const map_edit_state_t *MapEdit_State( void )
 {
 	static map_edit_state_t	state;
@@ -2006,7 +2615,9 @@ const map_edit_state_t *MapEdit_State( void )
 	state.aimtexture = NULL;
 	if( now.world && edit.aimface >= 0 )
 	{
-		state.aimzone = Edit_ZoneOfFace( edit.aimface );
+		const int	prop = Edit_PropOfFace( edit.aimface );
+
+		state.aimzone = prop >= 0 ? doc.props[prop].zone : Edit_ZoneOfFace( edit.aimface );
 		state.aimtexture = now.world->surfaces[edit.aimface].texinfo->texture->name;
 		VectorCopy( edit.aim, state.aim );
 	}
@@ -2020,6 +2631,13 @@ const map_edit_state_t *MapEdit_State( void )
 		Edit_ShowHole( &edit.chosen, &chosen );
 		state.chosen = &chosen;
 	}
+	state.aimprop = edit.aimprop;
+	state.lastprop = edit.lastprop;
+	state.ghost = edit.ghost.asset >= 0 && !edit.ghost.pulled ? Asset_Get( edit.ghost.asset )->name : NULL;
+	state.ghostshown = edit.ghost.shown;
+	state.taken = edit.takengeometry == now.geometry ? edit.numtaken : 0;
+	VectorCopy( edit.takenmins, state.takenmins );
+	VectorCopy( edit.takenmaxs, state.takenmaxs );
 	if( shown == edit.serial ) return &state;
 
 	state.serial = shown = edit.serial;
@@ -2062,6 +2680,7 @@ const map_edit_state_t *MapEdit_State( void )
 	state.searched = edit.searched;
 	for( i = 0; i < edit.numholes; i++ )
 		Edit_ShowHole( &edit.holes[i], &holes[i] );
+	Edit_ShowProps( &state );
 	return &state;
 }
 
@@ -2080,7 +2699,11 @@ static void Edit_Print( void )
 	for( i = 0; i < s->numholes; i++ )
 		Con_Printf( " hole %i: %.0f units at %g %g %g, %s%s\n", i, s->holes[i].size, s->holes[i].center[0], s->holes[i].center[1], s->holes[i].center[2],
 			s->holes[i].zone ? s->holes[i].zone : "", s->holes[i].water ? " water" : "" );
-	Con_Printf( " %i patches, %i faces added, %i steps to undo\n", s->numpatches, now.numfaces, edit.numundo );
+	for( i = 0; i < s->numprops; i++ )
+		Con_Printf( " thing %i %s: %s at %g %g %g, turned %g, zone %s%s\n", i, s->props[i].asset, s->props[i].missing ? "missing" : s->props[i].classname,
+			s->props[i].origin[0], s->props[i].origin[1], s->props[i].origin[2], s->props[i].turn, s->props[i].zone >= 0 ? doc.zones[s->props[i].zone].name : "none",
+			s->props[i].keys[0] ? va( ", %s", s->props[i].keys ) : "" );
+	Con_Printf( " %i patches, %i faces added, %i faces of things, %i steps to undo\n", s->numpatches, now.numfaces, now.numpropfaces + now.numparts, edit.numundo );
 }
 
 static qboolean Edit_ReadVector( int first, vec3_t out )
@@ -2092,12 +2715,694 @@ static qboolean Edit_ReadVector( int first, vec3_t out )
 	return true;
 }
 
+/*
+------------------------------------------------------------------------------
+	placing things
+------------------------------------------------------------------------------
+*/
+// where a line hits a thing that was placed, solid or not
+static int Edit_HitProp( const vec3_t start, const vec3_t direction, float *away )
+{
+	int	i, j, best = -1;
+
+	for( i = 0; i < doc.numprops; i++ )
+	{
+		const edit_prop_t	*prop = &doc.props[i];
+		asset_t		*a = Edit_Asset( prop );
+		vec3_t		origin, from, dir;
+		float		enter = 0.0f, leave = *away;
+
+		if( !a || i == edit.moving ) continue;
+		Edit_PropPlace( prop, origin );
+		VectorSubtract( start, origin, from );
+		Edit_Turn( from, -prop->turn, from );
+		Edit_Turn( direction, -prop->turn, dir );
+		for( j = 0; j < 3; j++ )
+		{
+			const float	d = fabsf( dir[j] ) < 0.000001f ? 0.000001f : dir[j];
+			const float	t0 = ( a->mins[j] - 0.5f - from[j] ) / d, t1 = ( a->maxs[j] + 0.5f - from[j] ) / d;
+
+			enter = Q_max( enter, Q_min( t0, t1 ));
+			leave = Q_min( leave, Q_max( t0, t1 ));
+		}
+		if( enter > leave || !Asset_Load( a )) continue;
+		for( j = 0; j < a->numfaces; j++ )
+		{
+			const vec3_t	*v = (const vec3_t *)a->faces[j].v;
+			vec3_t		e1, e2, p, q, s;
+			float		det, x, y, t;
+
+			VectorSubtract( v[1], v[0], e1 );
+			VectorSubtract( v[2], v[0], e2 );
+			CrossProduct( dir, e2, p );
+			det = DotProduct( e1, p );
+			if( fabsf( det ) < 0.000001f ) continue;
+			VectorSubtract( from, v[0], s );
+			x = DotProduct( s, p ) / det;
+			CrossProduct( s, e1, q );
+			y = DotProduct( dir, q ) / det;
+			t = DotProduct( e2, q ) / det;
+			if( x < 0.0f || y < 0.0f || x + y > 1.0f || t < 0.0f || t > *away ) continue;
+			*away = t;
+			best = i;
+		}
+	}
+	return best;
+}
+
+typedef struct
+{
+	vec3_t	point, normal;
+	int	zone;
+	int	face;		// of the world, or -1
+	int	model;		// of an entity, or 0
+	vec3_t	origin;		// of that entity
+	float	away;
+} edit_aim_t;
+
+// walls, and models that stand around: a book lies on a desk
+static qboolean Edit_AimAt( const vec3_t start, const vec3_t direction, float length, edit_aim_t *out )
+{
+	vec3_t		end, normal, origin;
+	float		fraction = 1.0f, dist;
+	msurface_t	*surf;
+	char		zone[32] = "";
+	int		model;
+
+	memset( out, 0, sizeof( *out ));
+	out->zone = out->face = -1;
+	VectorMA( start, length, direction, end );
+	surf = Mod_LineSurface( now.world, start, end, &fraction );
+	if( surf && fraction < 1.0f )
+	{
+		out->face = surf - now.world->surfaces;
+		VectorCopy( surf->plane->normal, out->normal );
+		out->zone = Edit_ZoneOfFace( out->face );
+		if( out->zone < 0 && Edit_PropOfFace( out->face ) >= 0 ) out->zone = doc.props[Edit_PropOfFace( out->face )].zone;
+		dist = surf->plane->dist;
+	}
+	else fraction = 1.0f;
+	model = SV_EditTrace( start, end, &fraction, normal, origin, zone, sizeof( zone ));
+	if( model )
+	{
+		out->face = -1;
+		out->model = model;
+		out->zone = Edit_ZoneByName( zone );
+		VectorCopy( normal, out->normal );
+		VectorCopy( origin, out->origin );
+	}
+	if( out->face < 0 && !model ) return false;
+	out->away = fraction * length;
+	VectorMA( start, out->away, direction, out->point );
+	// a line ends a little before the wall
+	if( !model ) VectorMA( out->point, dist - DotProduct( out->point, out->normal ), out->normal, out->point );
+	else VectorMA( out->point, -0.03125f, out->normal, out->point );
+	if( out->zone < 0 )
+	{
+		float	best = 1e30f;
+		int	i;
+
+		// a tunnel, or something that came later: the smallest area around it
+		for( i = 0; i < now.layout.numzones; i++ )
+		{
+			vec3_t	mins, maxs;
+
+			Mesh_PartBounds( Mesh_ForHull( &now.world->hulls[0] ), i, mins, maxs );
+			if( mins[0] > maxs[0] || !BoundsIntersect( out->point, out->point, mins, maxs ) || VectorDistance( mins, maxs ) >= best ) continue;
+			best = VectorDistance( mins, maxs );
+			out->zone = i;
+		}
+	}
+	return true;
+}
+
+static float Edit_Grid( float value, float grid )
+{
+	return grid > 0.0f ? Q_rint( value / grid ) * grid : value;
+}
+
+// where this thing goes when the mouse points there. turn: what the user added
+static void Edit_Stand( const asset_t *a, const edit_aim_t *aim, float turn, float grid, vec3_t origin, float *yaw )
+{
+	const qboolean	wall = fabsf( aim->normal[2] ) < 0.7f;
+	vec3_t		mins, maxs;
+	int		i;
+
+	*yaw = Edit_Degrees( turn );
+	VectorCopy( aim->point, origin );
+	if( wall && a->on == ASSET_WALL )
+	{
+		// its back on the wall
+		vec3_t	out = { aim->normal[0], aim->normal[1], 0.0f }, side;
+		float	along;
+
+		VectorNormalize( out );
+		VectorSet( side, -out[1], out[0], 0.0f );
+		*yaw = Edit_Degrees( turn + RAD2DEG( atan2f( out[1], out[0] )));
+		if( fabsf( *yaw - Q_rint( *yaw )) < 0.01f ) *yaw = Q_rint( *yaw );
+		Edit_PropBox( a, *yaw, mins, maxs );
+		origin[2] = Edit_Grid( origin[2] - ( a->maxs[2] - a->mins[2] ) * 0.5f, grid );
+		// a grid along a wall that is not straight would not be the one of the map
+		along = DotProduct( origin, side );
+		if( fabsf( out[0] ) > 0.999f || fabsf( out[1] ) > 0.999f ) VectorMA( origin, Edit_Grid( along, grid ) - along, side, origin );
+		VectorMA( origin, turn == 0.0f ? -a->mins[0] : fabsf( out[0] ) > fabsf( out[1] ) ? ( out[0] > 0.0f ? -mins[0] : maxs[0] ) : ( out[1] > 0.0f ? -mins[1] : maxs[1] ), out, origin );
+		return;
+	}
+	Edit_PropBox( a, *yaw, mins, maxs );
+	if( wall )
+	{
+		// next to the wall, on the floor below
+		edit_aim_t	floor;
+		const vec3_t	down = { 0.0f, 0.0f, -1.0f };
+		vec3_t		p;
+
+		for( i = 0; i < 2; i++ )
+		{
+			if( fabsf( aim->normal[1 - i] ) > 0.001f ) continue;
+			origin[1 - i] = Edit_Grid( origin[1 - i], grid );
+		}
+		VectorMA( origin, fabsf( aim->normal[0] ) * ( aim->normal[0] > 0.0f ? -mins[0] : maxs[0] ) + fabsf( aim->normal[1] ) * ( aim->normal[1] > 0.0f ? -mins[1] : maxs[1] ), aim->normal, origin );
+		VectorCopy( origin, p );
+		if( Edit_AimAt( p, down, 1024.0f, &floor )) origin[2] = floor.point[2];
+		origin[2] -= a->mins[2];
+		return;
+	}
+	for( i = 0; i < 2; i++ ) origin[i] = Edit_Grid( origin[i], grid );
+	// a slope is somewhere else there
+	if( fabsf( aim->normal[2] ) < 0.999f )
+		origin[2] -= (( origin[0] - aim->point[0] ) * aim->normal[0] + ( origin[1] - aim->point[1] ) * aim->normal[1] ) / aim->normal[2];
+	origin[2] -= aim->normal[2] > 0.0f ? a->mins[2] : a->maxs[2];
+}
+
+static void Edit_GhostOff( void )
+{
+	const qboolean	moved = edit.moving >= 0;
+
+	edit.ghost.asset = -1;
+	edit.ghost.shown = false;
+	edit.moving = -1;
+	Edit_PutGhost();
+	if( moved ) Edit_Apply();
+	edit.serial++;
+}
+
+static void Edit_GhostAt( const vec3_t start, const vec3_t direction, float grid )
+{
+	asset_t	*a = Asset_Get( edit.ghost.asset );
+	edit_aim_t	aim;
+	float	away;
+
+	edit.ghost.grid = grid;
+	VectorCopy( start, edit.ghost.ray[0] );
+	VectorCopy( direction, edit.ghost.ray[1] );
+	edit.aimface = -1;
+	edit.aimprop = -1;
+	if( a )
+	{
+		edit.ghost.shown = Edit_AimAt( start, direction, 8192.0f, &aim );
+		if( edit.ghost.shown )
+		{
+			edit.ghost.zone = aim.zone;
+			Edit_Stand( a, &aim, edit.ghost.added, grid, edit.ghost.origin, &edit.ghost.turn );
+		}
+		Edit_PutGhost();
+		return;
+	}
+	if( Edit_AimAt( start, direction, 131072.0f, &aim ))
+	{
+		edit.aimface = aim.face;
+		VectorCopy( aim.point, edit.aim );
+		away = aim.away + 0.5f;
+	}
+	else away = 131072.0f;
+	edit.aimprop = Edit_HitProp( start, direction, &away );
+}
+
+static qboolean Edit_CanAdd( const asset_t *a, int *slot )
+{
+	int	i;
+
+	*slot = -1;
+	if( doc.numprops == EDIT_MAX_PROPS )
+	{
+		Edit_Say( "there are too many things in this map, %i are possible", EDIT_MAX_PROPS );
+		return false;
+	}
+	if( Asset_IsWorld( a ))
+	{
+		if( now.numpropfaces + a->numfaces <= now.layout.numprop - EDIT_GHOST_FACES ) return true;
+		Edit_Say( "there is no room left for this many triangles" );
+		return false;
+	}
+	for( *slot = 0; *slot < MAP_MAX_SLOTS; ( *slot )++ )
+	{
+		for( i = 0; i < doc.numprops && doc.props[i].slot != *slot; i++ );
+		if( i == doc.numprops ) break;
+	}
+	if( *slot < MAP_MAX_SLOTS && ( a->model[0] || now.numparts + a->numfaces <= now.layout.numpart )) return true;
+	Edit_Say( "there is no room left for things that move or break, %i are possible", MAP_MAX_SLOTS );
+	return false;
+}
+
+// a new one, in the world. Returns its number, or -1
+static int Edit_AddProp( asset_t *a, const vec3_t origin, float turn, int zone, const char *keys )
+{
+	edit_prop_t	*prop = &doc.props[doc.numprops];
+	int		slot;
+
+	if( !Edit_UseAsset( a ) || !Edit_CanAdd( a, &slot )) return -1;
+	Edit_Begin();
+	memset( prop, 0, sizeof( *prop ));
+	Q_strncpy( prop->asset, a->name, sizeof( prop->asset ));
+	Q_strncpy( prop->keys, keys, sizeof( prop->keys ));
+	prop->zone = zone;
+	prop->turn = Edit_Degrees( turn );
+	prop->slot = slot;
+	VectorSubtract( origin, Edit_Offset( zone ), prop->origin );
+	return doc.numprops++;
+}
+
+static void Edit_PutDown( void )
+{
+	asset_t	*a = Asset_Get( edit.ghost.asset );
+	const char	*title = a ? Q_strchr( a->name, '/' ) + 1 : "";
+
+	if( !a || !edit.ghost.shown ) return;
+	if( edit.moving >= 0 )
+	{
+		edit_prop_t	*prop = &doc.props[edit.moving];
+
+		Edit_Begin();
+		prop->zone = edit.ghost.zone;
+		prop->turn = edit.ghost.turn;
+		VectorSubtract( edit.ghost.origin, Edit_Offset( prop->zone ), prop->origin );
+		edit.lastprop = edit.moving;
+		Edit_GhostOff();
+		Edit_Done( va( "moving %s", title ));
+		return;
+	}
+	edit.lastprop = Edit_AddProp( a, edit.ghost.origin, edit.ghost.turn, edit.ghost.zone, edit.ghost.keys );
+	if( edit.lastprop < 0 ) return;
+	Edit_Apply();
+	Edit_Done( va( "placing %s", title ));
+}
+
+static void Edit_StartGhost( int asset, const char *keys, float turn )
+{
+	edit.ghost.asset = asset;
+	edit.ghost.shown = false;
+	edit.ghost.added = Edit_Degrees( turn );
+	Q_strncpy( edit.ghost.keys, keys, sizeof( edit.ghost.keys ));
+	edit.hovers = false;
+	edit.aimprop = -1;
+	edit.numtaken = 0;
+	edit.serial++;
+}
+
+/*
+Something of the map as an asset: what hangs together there. faces: the numbers are kept until the next change
+*/
+static void Edit_TakeFace( int face )
+{
+	if( edit.numtaken < ASSET_MAX_FACES ) edit.taken[edit.numtaken++] = face;
+}
+
+static void Edit_Take( const vec3_t start, const vec3_t direction, qboolean more )
+{
+	edit_aim_t	aim;
+	vec3_t		size;
+	float		away;
+	int		i, j, k, done;
+
+	if( !more || edit.takengeometry != now.geometry ) edit.numtaken = 0;
+	edit.serial++;
+	if( !Edit_AimAt( start, direction, 131072.0f, &aim ) || ( away = aim.away + 0.5f, Edit_HitProp( start, direction, &away ) >= 0 ))
+	{
+		if( !edit.numtaken ) Edit_Say( "click a thing that belongs to the map itself" );
+		return;
+	}
+	if( edit.numtaken && ( aim.model != edit.takenmodel ))
+	{
+		Edit_Say( "this moves or breaks on its own, and can not be one thing with the rest" );
+		return;
+	}
+	edit.takengeometry = now.geometry;
+	edit.takenmodel = aim.model;
+	if( !edit.numtaken ) VectorCopy( aim.normal, edit.takenfront );
+	if( aim.model )
+	{
+		const model_t	*mod = Edit_Model( aim.model );
+
+		VectorCopy( aim.origin, edit.takenorigin );
+		if( mod->nummodelsurfaces > ASSET_MAX_FACES )
+		{
+			Edit_Say( "this is too large" );
+			return;
+		}
+		edit.numtaken = 0;
+		for( i = 0; i < mod->nummodelsurfaces; i++ ) Edit_TakeFace( mod->firstmodelsurface + i );
+	}
+	else
+	{
+		const map_zone_t	*zone = aim.zone >= 0 ? &now.layout.zones[aim.zone] : NULL;
+		const int		before = edit.numtaken;
+		byte		*in;
+
+		VectorClear( edit.takenorigin );
+		for( i = 0; i < edit.numtaken; i++ ) if( edit.taken[i] == aim.face ) return;
+		if( !zone || aim.face < zone->firstface || aim.face >= zone->firstface + zone->numfaces ) return;
+		in = Z_Calloc( zone->numfaces );
+		for( i = 0; i < edit.numtaken; i++ )
+			if( edit.taken[i] >= zone->firstface && edit.taken[i] < zone->firstface + zone->numfaces ) in[edit.taken[i] - zone->firstface] = 1;
+		in[aim.face - zone->firstface] = 1;
+		Edit_TakeFace( aim.face );
+		// every triangle that has a corner together with one of them
+		for( done = before; done < edit.numtaken && edit.numtaken < ASSET_MAX_FACES; done++ )
+		{
+			vec3_t	v[3], w[3];
+
+			Edit_FacePoints( now.world, edit.taken[done], v );
+			for( i = 0; i < zone->numfaces; i++ )
+			{
+				const msurface_t	*surf = &now.world->surfaces[zone->firstface + i];
+
+				if( in[i] || FBitSet( surf->flags, SURF_NODRAW|SURF_DRAWSKY )) continue;
+				if( !BoundsIntersect( surf->info->mins, surf->info->maxs, now.world->surfaces[edit.taken[done]].info->mins, now.world->surfaces[edit.taken[done]].info->maxs )) continue;
+				Edit_FacePoints( now.world, zone->firstface + i, w );
+				for( j = 0; j < 9 && !in[i]; j++ )
+				{
+					for( k = 0; k < 3 && fabsf( v[j / 3][k] - w[j % 3][k] ) < 0.05f; k++ );
+					if( k < 3 ) continue;
+					in[i] = 1;
+					Edit_TakeFace( zone->firstface + i );
+				}
+			}
+		}
+		Z_Free( in );
+	}
+	ClearBounds( edit.takenmins, edit.takenmaxs );
+	for( i = 0; i < edit.numtaken; i++ )
+	{
+		const mextrasurf_t	*info = now.world->surfaces[edit.taken[i]].info;
+
+		AddPointToBounds( info->mins, edit.takenmins, edit.takenmaxs );
+		AddPointToBounds( info->maxs, edit.takenmins, edit.takenmaxs );
+	}
+	VectorAdd( edit.takenmins, edit.takenorigin, edit.takenmins );
+	VectorAdd( edit.takenmaxs, edit.takenorigin, edit.takenmaxs );
+	VectorSubtract( edit.takenmaxs, edit.takenmins, size );
+	if( edit.numtaken >= ASSET_MAX_FACES || VectorLength( size ) > EDIT_MAX_TAKEN )
+	{
+		edit.numtaken = 0;
+		Edit_Say( "this hangs together with the walls of the room" );
+	}
+}
+
+// what the text of the entities says about this model, and lamps in the box
+static void Edit_TakeFacts( asset_t *like, int quarters )
+{
+	char		key[MAX_TOKEN], value[MAX_TOKEN], *text = now.world->entities;
+	char		classname[64] = "", keys[256] = "";
+	vec3_t		origin = { 0.0f }, bottom;
+	asset_light_t	light;
+	int		model = 0;
+
+	VectorSet( bottom, ( edit.takenmins[0] + edit.takenmaxs[0] ) * 0.5f, ( edit.takenmins[1] + edit.takenmaxs[1] ) * 0.5f, edit.takenmins[2] );
+	while(( text = COM_ParseFile( text, key, sizeof( key ))) != NULL )
+	{
+		if( key[0] == '{' )
+		{
+			classname[0] = keys[0] = 0;
+			model = 0;
+			VectorClear( origin );
+			memset( &light, 0, sizeof( light ));
+			light.radius = 2.0f;
+			continue;
+		}
+		if( key[0] == '}' )
+		{
+			if( model && model == edit.takenmodel )
+			{
+				Q_strncpy( like->classname, classname, sizeof( like->classname ));
+				Q_strncpy( like->keys, keys, sizeof( like->keys ));
+				VectorSubtract( origin, bottom, like->pivot );
+				Edit_Turn( like->pivot, quarters * 90.0f, like->pivot );
+				if( quarters && Asset_Key( keys, "angle" ) && Q_atof( Asset_Key( keys, "angle" )) >= 0.0f )
+					Asset_SetKey( like->keys, sizeof( like->keys ), "angle", va( "%g", Edit_Degrees( Q_atof( Asset_Key( keys, "angle" )) + quarters * 90.0f )));
+			}
+			if(( !Q_strcmp( classname, "light" ) || !Q_strcmp( classname, "light_spot" )) && light.strength > 0.0f && like->numlights < ASSET_MAX_LIGHTS )
+			{
+				vec3_t	mins, maxs;
+				int	i;
+
+				for( i = 0; i < 3; i++ )
+				{
+					mins[i] = edit.takenmins[i] - 14.0f;
+					maxs[i] = edit.takenmaxs[i] + 14.0f;
+				}
+				if( BoundsIntersect( origin, origin, mins, maxs ))
+				{
+					VectorSubtract( origin, bottom, light.at );
+					Edit_Turn( light.at, quarters * 90.0f, light.at );
+					light.cones[0] = light.cones[1] = 0.0f;
+					like->lights[like->numlights++] = light;
+				}
+			}
+			continue;
+		}
+		if(( text = COM_ParseFile( text, value, sizeof( value ))) == NULL ) break;
+		if( !Q_strcmp( key, "classname" )) Q_strncpy( classname, value, sizeof( classname ));
+		else if( !Q_strcmp( key, "origin" )) Q_atov( origin, value, 3 );
+		else if( !Q_strcmp( key, "model" )) model = value[0] == '*' ? Q_atoi( value + 1 ) : 0;
+		else if( !Q_strcmp( key, "_light" )) sscanf( value, "%f %f %f %f", &light.color[0], &light.color[1], &light.color[2], &light.strength );
+		else if( !Q_strcmp( key, "_radius" )) light.radius = Q_atof( value );
+		else if( key[0] != '_' && Q_strcmp( key, "was" ) && Q_strcmp( key, "targetname" ) && Q_strcmp( key, "target" ) && Q_strcmp( key, "globalname" ))
+			Asset_SetKey( keys, sizeof( keys ), key, value );
+	}
+}
+
+static void Edit_SaveAsset( const char *name, const char *place )
+{
+	const int		on = !Q_stricmp( place, "wall" ) ? ASSET_WALL : !Q_stricmp( place, "ceiling" ) ? ASSET_CEILING : ASSET_FLOOR;
+	const map_layout_t	*layout = Map_Layout( now.world->name );
+	const char	*problem = "";
+	asset_t		like;
+	size_t		size = 0;
+	byte		*glb;
+	int		quarters = 0, index;
+	vec3_t		origin;
+
+	if( !edit.numtaken || edit.takengeometry != now.geometry || !layout )
+	{
+		Edit_Say( !layout ? "start the map again first" : "nothing is selected" );
+		return;
+	}
+	// what was looked at becomes its front
+	if( fabsf( edit.takenfront[0] ) + fabsf( edit.takenfront[1] ) > 0.7f )
+		quarters = (int)Q_rint( 4.0f - RAD2DEG( atan2f( edit.takenfront[1], edit.takenfront[0] )) / 90.0f ) & 3;
+	memset( &like, 0, sizeof( like ));
+	Q_strncpy( like.classname, "world", sizeof( like.classname ));
+	like.solid = true;
+	Edit_TakeFacts( &like, quarters );
+	if( edit.takenmodel && !Q_strcmp( like.classname, "world" )) VectorClear( like.pivot );
+	VectorSet( origin, ( edit.takenmins[0] + edit.takenmaxs[0] ) * 0.5f, ( edit.takenmins[1] + edit.takenmaxs[1] ) * 0.5f, edit.takenmins[2] );
+	VectorSubtract( origin, edit.takenorigin, origin );
+	glb = Map_MakeGlb( now.world, layout, edit.taken, edit.numtaken, origin, quarters, &size );
+	index = glb ? Asset_Make( name, glb, size, &like, on, &problem ) : -1;
+	if( glb ) Z_Free( glb );
+	if( index < 0 ) Edit_Say( "not saved: %s", problem );
+	else Edit_Say( "saved as %s", Asset_Get( index )->name );
+	edit.numtaken = 0;
+	edit.serial++;
+}
+
+// map_edit prop ...
+static void Edit_Prop_f( void )
+{
+	const char	*part = Cmd_Argv( 3 );
+	const int		number = !Q_strcmp( Cmd_Argv( 2 ), "last" ) ? edit.lastprop : Q_atoi( Cmd_Argv( 2 ));
+	edit_prop_t	*prop;
+	asset_t		*a;
+	const char	*title;
+	vec3_t		at;
+
+	if( !Q_strcmp( Cmd_Argv( 2 ), "add" ))
+	{
+		const vec3_t	down = { 0.0f, 0.0f, -1.0f };
+		edit_aim_t	aim;
+
+		a = Asset_Get( Asset_Find( part ));
+		if( !a )
+		{
+			Edit_Say( "there is no %s in the folder assets", part );
+			return;
+		}
+		if( !Edit_ReadVector( 4, at )) return;
+		at[2] += 1.0f;
+		if( !Edit_AimAt( at, down, 4096.0f, &aim )) aim.zone = now.layout.numzones == 1 ? 0 : -1;
+		at[2] -= 1.0f;
+		edit.lastprop = Edit_AddProp( a, at, Q_atof( Cmd_Argv( 7 )), aim.zone, "" );
+		if( edit.lastprop < 0 ) return;
+		Edit_Apply();
+		Edit_Done( va( "placing %s", Q_strchr( a->name, '/' ) + 1 ));
+		return;
+	}
+	if( number < 0 || number >= doc.numprops || !Cmd_Argv( 2 )[0] )
+	{
+		Con_Printf( "map_edit prop add <asset> <x> <y> <z> [turn], prop <number> move|turn|key|copy|carry|delete\n" );
+		return;
+	}
+	prop = &doc.props[number];
+	a = Edit_Asset( prop );
+	title = Q_strchr( prop->asset, '/' );
+	title = title ? title + 1 : prop->asset;
+	if( !Q_strcmp( part, "move" ) && Edit_ReadVector( 4, at ))
+	{
+		if( !a || !Edit_UseAsset( a )) return;
+		Edit_Begin();
+		VectorSubtract( at, Edit_Offset( prop->zone ), prop->origin );
+		// until map_edit done it is only a picture
+		if( edit.moving != number )
+		{
+			edit.moving = number;
+			Edit_Apply();
+		}
+		edit.ghost.asset = Asset_Find( prop->asset );
+		edit.ghost.shown = true;
+		edit.ghost.turn = prop->turn;
+		edit.ghost.pulled = true;
+		Q_strncpy( edit.ghost.keys, prop->keys, sizeof( edit.ghost.keys ));
+		VectorCopy( at, edit.ghost.origin );
+		Edit_PutGhost();
+		edit.serial++;
+	}
+	else if( !Q_strcmp( part, "turn" ))
+	{
+		Edit_Begin();
+		prop->turn = Edit_Degrees( prop->turn + Q_atof( Cmd_Argv( 4 )));
+		Edit_Apply();
+		Edit_Done( va( "turning %s", title ));
+	}
+	else if( !Q_strcmp( part, "key" ) && Cmd_Argc() > 4 )
+	{
+		Edit_Begin();
+		Asset_SetKey( prop->keys, sizeof( prop->keys ), Cmd_Argv( 4 ), Cmd_Argv( 5 ));
+		Edit_Apply();
+		Edit_Done( va( "settings of %s", title ));
+	}
+	else if( !Q_strcmp( part, "copy" ) && a )
+	{
+		// the copy hangs at the mouse
+		if( edit.ghost.asset >= 0 ) Edit_GhostOff();
+		Edit_StartGhost( Asset_Find( prop->asset ), prop->keys, a->on == ASSET_WALL ? 0.0f : prop->turn );
+	}
+	else if( !Q_strcmp( part, "carry" ) && a )
+	{
+		if( edit.ghost.asset >= 0 ) Edit_GhostOff();
+		Edit_StartGhost( Asset_Find( prop->asset ), prop->keys, a->on == ASSET_WALL ? 0.0f : prop->turn );
+		edit.moving = number;
+		Edit_Apply();
+	}
+	else if( !Q_strcmp( part, "delete" ))
+	{
+		char	what[64];
+
+		if( edit.ghost.asset >= 0 ) Edit_GhostOff();
+		Edit_Begin();
+		Q_snprintf( what, sizeof( what ), "deleting %s", title );
+		memmove( prop, prop + 1, ( doc.numprops - number - 1 ) * sizeof( *prop ));
+		doc.numprops--;
+		edit.aimprop = -1;
+		edit.lastprop = -1;
+		Edit_Apply();
+		Edit_Done( what );
+	}
+}
+
+// what has to do with the library. False: another command
+static qboolean Edit_Asset_f( const char *what )
+{
+	vec3_t	start, direction;
+
+	if( !Q_strcmp( what, "assets" ))
+	{
+		const char	*search = Cmd_Argv( 2 );
+		int		i, shown = 0;
+
+		Asset_Scan();
+		edit.scanned = true;
+		edit.serial++;
+		if( !Q_strcmp( search, "quiet" )) return true;
+		for( i = 0; i < Asset_Count(); i++ )
+		{
+			const asset_t	*a = Asset_Get( i );
+
+			if( a->gone || ( search[0] && !Q_stristr( a->name, search ))) continue;
+			Con_Printf( " %s: %s%s\n", a->name, a->classname, a->numlights ? ", with light" : "" );
+			shown++;
+		}
+		Con_Printf( "%i things\n", shown );
+	}
+	else if( !Q_strcmp( what, "import" ))
+	{
+		const char	*problem = "", *place = Cmd_Argv( 4 );
+		const int		on = !Q_stricmp( place, "wall" ) ? ASSET_WALL : !Q_stricmp( place, "ceiling" ) ? ASSET_CEILING : ASSET_FLOOR;
+		const int		index = Asset_Import( Cmd_Argv( 2 ), Cmd_Argv( 3 ), on, &problem );
+
+		if( index < 0 ) Edit_Say( "%s: %s", Cmd_Argv( 2 ), problem );
+		else Edit_Say( "added as %s", Asset_Get( index )->name );
+		edit.serial++;
+	}
+	else if( !now.editable ) return false;
+	else if( !Q_strcmp( what, "place" ))
+	{
+		asset_t	*a = Asset_Get( Asset_Find( Cmd_Argv( 2 )));
+
+		if( edit.ghost.asset >= 0 ) Edit_GhostOff();
+		if( !Cmd_Argv( 2 )[0] ) return true;
+		if( !a || !Edit_UseAsset( a )) Edit_Say( "%s is missing or damaged", Cmd_Argv( 2 ));
+		else Edit_StartGhost( Asset_Find( a->name ), "", 0.0f );
+	}
+	else if( !Q_strcmp( what, "at" ))
+	{
+		if( Edit_ReadVector( 2, start ) && Edit_ReadVector( 5, direction ))
+		{
+			VectorNormalize( direction );
+			Edit_GhostAt( start, direction, Q_atof( Cmd_Argv( 8 )));
+		}
+	}
+	else if( !Q_strcmp( what, "turn" ))
+	{
+		edit.ghost.added = Edit_Degrees( edit.ghost.added + Q_atof( Cmd_Argv( 2 )));
+		if( edit.ghost.asset >= 0 && edit.ghost.shown )
+		{
+			VectorCopy( edit.ghost.ray[0], start );
+			VectorCopy( edit.ghost.ray[1], direction );
+			Edit_GhostAt( start, direction, edit.ghost.grid );
+		}
+	}
+	else if( !Q_strcmp( what, "put" )) Edit_PutDown();
+	else if( !Q_strcmp( what, "take" ))
+	{
+		if( Edit_ReadVector( 2, start ) && Edit_ReadVector( 5, direction ))
+		{
+			VectorNormalize( direction );
+			Edit_Take( start, direction, !Q_strcmp( Cmd_Argv( 8 ), "more" ));
+		}
+	}
+	else if( !Q_strcmp( what, "save" )) Edit_SaveAsset( Cmd_Argv( 2 ), Cmd_Argv( 3 ));
+	else if( !Q_strcmp( what, "prop" )) Edit_Prop_f();
+	else return false;
+	return true;
+}
+
 static void MapEdit_f( void )
 {
 	const char	*what = Cmd_Argv( 1 );
 	const int		number = Q_atoi( Cmd_Argv( 2 ));
 	vec3_t		at, direction;
 
+	if( Edit_Asset_f( what )) return;
 	if( !now.world )
 	{
 		Con_Printf( "Only maps from a .glb can be edited\n" );
@@ -2155,7 +3460,9 @@ static void MapEdit_f( void )
 	else if( !Q_strcmp( what, "choose" )) Edit_Connect();
 	else if( !Q_strcmp( what, "cancel" ))
 	{
+		if( edit.ghost.asset >= 0 ) Edit_GhostOff();
 		edit.hovers = edit.chooses = false;
+		edit.numtaken = 0;
 		edit.serial++;
 	}
 	else if( !Q_strcmp( what, "way" ) && number >= 0 && number < doc.numways )
@@ -2273,10 +3580,11 @@ static void MapEdit_f( void )
 			Edit_Say( Map_WriteGlb( path, now.world, &layout, now.numfaces, now.numvolumes ) ? "%s is written" : "cannot write %s", path );
 		}
 	}
-	else Con_Printf( "map_edit: status, create, zone, done, aim, hover, go, choose, cancel, way, holes, close, open, undo, redo, finish, export\n" );
+	else Con_Printf( "map_edit: status, create, zone, done, aim, hover, go, choose, cancel, way, holes, close, open, assets, import, place, at, turn, put, prop, take, save, undo, redo, finish, export\n" );
 }
 
 void MapEdit_Init( void )
 {
+	edit.moving = edit.aimprop = edit.lastprop = edit.ghost.asset = -1;
 	Cmd_AddCommand( "map_edit", MapEdit_f, "change a map from a .glb while it runs, see docs/map-editor.md" );
 }

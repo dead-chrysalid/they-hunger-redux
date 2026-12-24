@@ -3085,6 +3085,54 @@ void Mod_EditFace( model_t *mod, int face, const vec3_t v[3], const float uv[3][
 	loadmodel = before;
 }
 
+// One more texture for the running map. It gets the name that it would have from the file. Returns its number
+int Mod_AddTexture( model_t *world, const char *name, int width, int height, const char *extension, const byte *bytes, int size, const byte color[4] )
+{
+	texture_t	**list = Mem_Calloc( world->mempool, ( world->numtextures + 1 ) * sizeof( *list ));
+	texture_t	*tx = Mem_Calloc( world->mempool, sizeof( *tx ));
+	const int	number = world->numtextures;
+	int	i;
+
+	Q_strncpy( tx->name, name, sizeof( tx->name ));
+	tx->width = width;
+	tx->height = height;
+#if !XASH_DEDICATED
+	if( ref.initialized )
+	{
+		rgbdata_t	*pic = size ? FS_LoadImage( va( "#%s.%s", name, extension ), bytes, size ) : NULL;
+
+		if( pic )
+		{
+			tx->gl_texturenum = ref.dllFuncs.GL_LoadTextureFromBuffer( va( "#maps/%s.mip", name ), pic, 0, false );
+			FS_FreeImage( pic );
+		}
+		else
+		{
+			byte	pixels[4 * 4 * 4];
+
+			for( i = 0; i < (int)sizeof( pixels ); i++ )
+				pixels[i] = i % 4 == 3 ? 255 : color[i % 4];
+			tx->gl_texturenum = ref.dllFuncs.GL_CreateTexture( va( "#maps/%s.mip", name ), 4, 4, pixels, 0 );
+		}
+		if( !tx->gl_texturenum ) tx->gl_texturenum = R_GetBuiltinTexture( REF_DEFAULT_TEXTURE );
+	}
+#endif
+	if( number ) memcpy( list, world->textures, number * sizeof( *list ));
+	list[number] = tx;
+	if( world->textures ) Mem_Free( world->textures );
+	world->textures = list;
+	world->numtextures = number + 1;
+	// its parts have the same list
+	for( i = 1; i < world->numsubmodels; i++ )
+	{
+		model_t	*mod = Mod_FindName( va( "*%i", i ), false );
+
+		mod->textures = list;
+		mod->numtextures = number + 1;
+	}
+	return number;
+}
+
 // flags: TEX_NODRAW, TEX_NOTSOLID
 void Mod_EditFlags( model_t *mod, int face, int flags )
 {

@@ -3420,7 +3420,7 @@ typedef struct
 // Parts of a map that are edited are sent in every frame, see mesh_edit.c
 static struct
 {
-	int		faces[65][2];
+	int		faces[66][2];
 	int		count;
 	int		added;	// from this face on: tunnels and such
 	qboolean		editing;
@@ -3490,9 +3490,8 @@ static void RT_PlantsOfMap( char *entities, char *out, size_t size )
 }
 
 // a number that changes with the lights of the map: baked light is only good for the lights it was made with
-static uint32_t RT_BakeKey( const char *entities )
+static uint32_t RT_BakeKey( const char *entities, uint32_t key )
 {
-	uint32_t		key = 2166136261u;
 	const char	*start, *end;
 
 	for( start = Q_strchr( entities, '{' ); start; start = Q_strchr( end, '{' ))
@@ -3687,7 +3686,7 @@ void RT_ProvideMapGeometry( void )
 	}
 	RT_PlantsOfMap( world->entities, plants, sizeof( plants ));
 	r = rgProvideMapGeometry( rg_instance, RT_MapName( name, sizeof( name )), RT_WorldKey( world->entities, "looklike" ), plants,
-		rt_live.editing ? 0 : RT_BakeKey( world->entities ), &mesh, parts.parts, parts.numparts );
+		rt_live.editing ? 0 : RT_BakeKey( RT_PlacedLightText(), RT_BakeKey( world->entities, 2166136261u )), &mesh, parts.parts, parts.numparts );
 	RG_CHECK( r );
 	gEngfuncs.Con_Reportf( "Map for the graphics card: %i triangles in %i parts, %i moving surfaces, %.3f sec\n",
 		parts.numindices / 3, parts.numparts, rt_map.nummoving, gEngfuncs.pfnTime() - start );

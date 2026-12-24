@@ -45,6 +45,12 @@ void Json_Merge( json_t *out, const json_t *a, int objecta, const json_t *b, int
 void Json_CheckKeys( const char *file, const json_t *json, int object, const char *const *known, const char *place );
 int Json_Size( const json_t *json, int object );
 
+// the triangles of a mesh, which begin at every third corner. turned: the object is mirrored, so they go around the other way
+const cgltf_accessor *Gltf_Attribute( const cgltf_primitive *prim, cgltf_attribute_type type, int index );
+size_t Gltf_NumCorners( const cgltf_primitive *prim );	// 0: these are no triangles
+void Gltf_Triangle( const cgltf_primitive *prim, size_t first, qboolean turned, vec3_t points[3], float uv[3][2] );
+qboolean Gltf_IsMirrored( const float m[16] );
+
 const char *Gltf_Image( const cgltf_image *image, const byte **bytes, int *size, int *width, int *height );
 void Gltf_Color( const float *linear, byte out[4] );
 

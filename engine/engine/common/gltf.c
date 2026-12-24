@@ -329,6 +329,56 @@ static qboolean Gltf_JpegSize( const byte *bytes, int size, int *width, int *hei
 	return false;
 }
 
+const cgltf_accessor *Gltf_Attribute( const cgltf_primitive *prim, cgltf_attribute_type type, int index )
+{
+	size_t	i;
+
+	for( i = 0; i < prim->attributes_count; i++ )
+		if( prim->attributes[i].type == type && prim->attributes[i].index == index ) return prim->attributes[i].data;
+	return NULL;
+}
+
+size_t Gltf_NumCorners( const cgltf_primitive *prim )
+{
+	const cgltf_accessor	*points = Gltf_Attribute( prim, cgltf_attribute_type_position, 0 );
+
+	if( !points || prim->type != cgltf_primitive_type_triangles ) return 0;
+	return prim->indices ? prim->indices->count : points->count;
+}
+
+qboolean Gltf_IsMirrored( const float m[16] )
+{
+	return m[0] * ( m[5] * m[10] - m[6] * m[9] ) - m[4] * ( m[1] * m[10] - m[2] * m[9] ) + m[8] * ( m[1] * m[6] - m[2] * m[5] ) < 0.0f;
+}
+
+void Gltf_Triangle( const cgltf_primitive *prim, size_t first, qboolean turned, vec3_t points[3], float uv[3][2] )
+{
+	const cgltf_texture_view	*view = prim->material ? &prim->material->pbr_metallic_roughness.base_color_texture : NULL;
+	const cgltf_accessor	*positions = Gltf_Attribute( prim, cgltf_attribute_type_position, 0 );
+	const cgltf_accessor	*uvs = Gltf_Attribute( prim, cgltf_attribute_type_texcoord, view ? view->texcoord : 0 );
+	int			i;
+
+	for( i = 0; i < 3; i++ )
+	{
+		const int		corner = turned ? 2 - i : i;
+		const size_t	index = prim->indices ? cgltf_accessor_read_index( prim->indices, first + i ) : first + i;
+
+		VectorClear( points[corner] );
+		uv[corner][0] = uv[corner][1] = 0.0f;
+		cgltf_accessor_read_float( positions, index, points[corner], 3 );
+		if( !uvs ) continue;
+		cgltf_accessor_read_float( uvs, index, uv[corner], 2 );
+		if( view && view->has_transform )
+		{
+			const float	x = uv[corner][0] * view->transform.scale[0], y = uv[corner][1] * view->transform.scale[1];
+			const float	cs = cosf( view->transform.rotation ), sn = sinf( view->transform.rotation );
+
+			uv[corner][0] = view->transform.offset[0] + cs * x + sn * y;
+			uv[corner][1] = view->transform.offset[1] - sn * x + cs * y;
+		}
+	}
+}
+
 // the extension of a PNG or JPEG inside the file, or NULL
 const char *Gltf_Image( const cgltf_image *image, const byte **bytes, int *size, int *width, int *height )
 {

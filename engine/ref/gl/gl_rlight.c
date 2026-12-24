@@ -537,6 +537,7 @@ typedef struct rt_static_light_t
     float             radius;        // 0: rt_light_radius
     int               ambient;       // see RgLightExtraInfo
     qboolean          is_volumetric;
+    qboolean          is_placed;     // by the map editor
 } rt_static_light_t;
 
 #define RT_MAX_STATIC_LIGHTS        2048
@@ -553,6 +554,10 @@ struct
 
     rt_sun_light_t sun;
     qboolean       sun_exists;
+
+    int            map_lights_count; // the others were placed by the map editor
+    char*          placed;           // their text
+    qboolean       placed_changed;
 } g_lights;
 
 
@@ -594,6 +599,7 @@ static void AddStaticLight( const vec3_t      abs_position,
         dst->radius        = radius;
         dst->ambient       = ambient;
         dst->is_volumetric = is_volumetric;
+        dst->is_placed     = false;
     }
 
     g_lights.static_lights_count++;
@@ -631,15 +637,8 @@ static void FilterTheSunFromPotential( const char* mapname )
 }
 
 
-void RT_ParseStaticLightEntities()
+static void ParseLightEntities( char* pos )
 {
-    g_lights.static_lights_count = 0;
-    g_lights.potential_sun_count = 0;
-    g_lights.sun_exists          = 0;
-
-    const model_t* const world   = WORLDMODEL;
-    ASSERT( world );
-
     enum
     {
         LT_CLASS_UNKNOWN,
@@ -680,7 +679,6 @@ void RT_ParseStaticLightEntities()
 
 
     uint32_t has = 0;
-    char*    pos = world->entities;
 
     for( ;; )
     {
@@ -945,7 +943,58 @@ void RT_ParseStaticLightEntities()
         }
     }
 
+}
+
+void RT_ParseStaticLightEntities()
+{
+    g_lights.static_lights_count = 0;
+    g_lights.potential_sun_count = 0;
+    g_lights.sun_exists          = 0;
+
+    ASSERT( WORLDMODEL );
+    ParseLightEntities( WORLDMODEL->entities );
     FilterTheSunFromPotential( WORLDMODEL->name );
+    g_lights.map_lights_count = g_lights.static_lights_count;
+    g_lights.placed_changed   = true;
+}
+
+const char* RT_PlacedLightText( void )
+{
+    return g_lights.placed ? g_lights.placed : "";
+}
+
+void RT_PlacedLights( const char* entities )
+{
+    if( Q_strcmp( RT_PlacedLightText(), entities ? entities : "" ) == 0 )
+    {
+        return;
+    }
+    if( g_lights.placed )
+    {
+        Mem_Free( g_lights.placed );
+        g_lights.placed = NULL;
+    }
+    if( entities )
+    {
+        const size_t size = Q_strlen( entities ) + 1;
+        g_lights.placed   = Mem_Malloc( r_temppool, size );
+        memcpy( g_lights.placed, entities, size );
+    }
+    g_lights.placed_changed = true;
+}
+
+static void UsePlacedLights( void )
+{
+    g_lights.placed_changed      = false;
+    g_lights.static_lights_count = Q_min( g_lights.map_lights_count, RT_MAX_STATIC_LIGHTS );
+    if( g_lights.placed )
+    {
+        ParseLightEntities( g_lights.placed );
+    }
+    for( int i = g_lights.map_lights_count; i < Q_min( g_lights.static_lights_count, RT_MAX_STATIC_LIGHTS ); i++ )
+    {
+        g_lights.static_lights[ i ].is_placed = true;
+    }
 }
 
 
@@ -1186,6 +1235,11 @@ void RT_UploadAllLights()
 {
     rt_state.flashlight_uniqueid = RT_ID_LIGHTNONE;
 
+    if( g_lights.placed_changed )
+    {
+        UsePlacedLights();
+    }
+
     if( g_lights.sun_exists && RI.isSkyVisible )
     {
         rt_sun_light_t* sun = &g_lights.sun;
@@ -1217,7 +1271,7 @@ void RT_UploadAllLights()
             RgSpotLightUploadInfo info = {
                 .uniqueID     = RT_IDBASE_STATICLIGHT + src->index,
                 .isExportable = true,
-                .extra        = { .exists = true, .lightstyle = src->light_style, .isVolumetric = src->is_volumetric, .ambient = src->ambient },
+                .extra        = { .exists = true, .lightstyle = src->light_style, .isVolumetric = src->is_volumetric, .ambient = src->ambient, .placed = src->is_placed },
                 .color        = src->pcolor,
                 .intensity    = RT_CVAR_TO_FLOAT( rt_light_s ) * src->intensity,
                 .position     = RT_VEC3( src->abs_position ),
@@ -1235,7 +1289,7 @@ void RT_UploadAllLights()
             RgSphericalLightUploadInfo info = {
                 .uniqueID     = RT_IDBASE_STATICLIGHT + src->index,
                 .isExportable = true,
-                .extra        = { .exists = true, .lightstyle = src->light_style, .isVolumetric = src->is_volumetric, .ambient = src->ambient },
+                .extra        = { .exists = true, .lightstyle = src->light_style, .isVolumetric = src->is_volumetric, .ambient = src->ambient, .placed = src->is_placed },
                 .color        = src->pcolor,
                 .intensity    = RT_CVAR_TO_FLOAT( rt_light_s ) * src->intensity,
                 .position     = RT_VEC3( src->abs_position ),

@@ -22,6 +22,9 @@ typedef struct
 	int		numviews, numaccessors, nummeshes, numnodes, nummaterials, numimages;
 	int		*material;	// of each texture, or -1
 	const byte	*bsp;
+	const int		*list;	// of faces, instead of all that follow each other
+	vec3_t		origin;
+	int		quarters;	// turned to the left by these
 } export_t;
 
 static void Grow( grow_t *g, const void *data, size_t size )
@@ -98,19 +101,24 @@ static float Export_Linear( byte value )
 static int Export_Material( export_t *e, int texture )
 {
 	const dextrahdr_t	*extra = (const dextrahdr_t *)( e->bsp + sizeof( dheader_t ));
-	const byte	*lump = e->bsp + extra->lumps[LUMP_MAPPICTURES].fileofs;
-	const dmappicture_t	*picture = (const dmappicture_t *)lump + texture;
+	const byte	*lump = e->bsp + extra->lumps[LUMP_MAPPICTURES].fileofs, *bytes;
+	const dmappicture_t	*picture = MapEdit_Picture( texture, &bytes );
 	const char	*name = e->world->textures[texture]->name;
 	int		i, same = 0;
 
 	if( e->material[texture] >= 0 ) return e->material[texture];
+	if( !picture )
+	{
+		picture = (const dmappicture_t *)lump + texture;
+		bytes = lump + picture->offset;
+	}
 	for( i = 0; i < e->world->numtextures; i++ )
 		if( e->material[i] >= 0 && !Q_strcmp( e->world->textures[i]->name, name )) same++;
 	Say( &e->materials, "%s{\"name\":", e->nummaterials ? "," : "" );
 	SayText( &e->materials, same ? va( "%s.%03i", name, same ) : name );
 	if( picture->size )
 	{
-		const int	view = Export_View( e, lump + picture->offset, picture->size );
+		const int	view = Export_View( e, bytes, picture->size );
 
 		Say( &e->images, "%s{\"bufferView\":%i,\"mimeType\":\"image/%s\",\"name\":", e->numimages ? "," : "", view, Q_strstr( picture->extension, "png" ) ? "png" : "jpeg" );
 		SayText( &e->images, name );
@@ -136,7 +144,7 @@ static int Export_Mesh( export_t *e, int first, int count, int solid )
 	for( t = 0; t < world->numtextures; t++ ) heads[t] = -1;
 	for( i = count - 1; i >= 0; i-- )
 	{
-		const msurface_t	*surf = &world->surfaces[first + i];
+		const msurface_t	*surf = &world->surfaces[e->list ? e->list[i] : first + i];
 		const int		flags = surf->texinfo->flags;
 
 		if(( flags & ( TEX_NODRAW|TEX_NOTSOLID )) == ( TEX_NODRAW|TEX_NOTSOLID )) continue;	// hidden by the editor
@@ -152,16 +160,27 @@ static int Export_Mesh( export_t *e, int first, int count, int solid )
 
 		for( i = heads[t]; i >= 0; i = next[i] )
 		{
-			const msurface_t	*surf = &world->surfaces[first + i];
+			const msurface_t	*surf = &world->surfaces[e->list ? e->list[i] : first + i];
 
 			for( j = 0; j < 3; j++, n++ )
 			{
 				const int		edge = world->surfedges[surf->firstedge + order[j]];
 				const float	*v = world->vertexes[edge >= 0 ? world->edges[edge].v[0] : world->edges[-edge].v[1]].position;
 
-				points[n * 3] = v[1] / GLTF_UNITS;
-				points[n * 3 + 1] = v[2] / GLTF_UNITS;
-				points[n * 3 + 2] = v[0] / GLTF_UNITS;
+				vec3_t		p;
+				int		k;
+
+				VectorSubtract( v, e->origin, p );
+				for( k = 0; k < e->quarters; k++ )
+				{
+					const float	x = p[0];
+
+					p[0] = -p[1];
+					p[1] = x;
+				}
+				points[n * 3] = p[1] / GLTF_UNITS;
+				points[n * 3 + 1] = p[2] / GLTF_UNITS;
+				points[n * 3 + 2] = p[0] / GLTF_UNITS;
 				uvs[n * 2] = ( DotProduct( v, surf->texinfo->vecs[0] ) + surf->texinfo->vecs[0][3] ) / surf->texinfo->texture->width;
 				uvs[n * 2 + 1] = ( DotProduct( v, surf->texinfo->vecs[1] ) + surf->texinfo->vecs[1][3] ) / surf->texinfo->texture->height;
 			}
@@ -215,6 +234,7 @@ static char *Export_Entity( export_t *e, char *text, const map_layout_t *layout,
 				if( !Q_strcmp( layout->zones[i].name, value )) *zone = i;
 			continue;
 		}
+		if( !Q_strcmp( key, "_prop" )) continue;
 		if( !Q_strcmp( key, "origin" )) { Q_atov( origin, value, 3 ); continue; }
 		if( !Q_strcmp( key, "model" ) && value[0] == '*' ) { model = Q_atoi( value + 1 ); continue; }
 		if( !Q_strcmp( key, "classname" )) Q_strncpy( classname, value, sizeof( classname ));
@@ -237,11 +257,85 @@ static char *Export_Entity( export_t *e, char *text, const map_layout_t *layout,
 	return text;
 }
 
+static void Export_File( export_t *e, const grow_t *roots, grow_t *file )
+{
+	uint	head[5];
+	int	i;
+
+	Say( &e->json, "{\"asset\":{\"version\":\"2.0\",\"generator\":\"They Hunger Redux map editor\"},\"scene\":0,\"scenes\":[{\"nodes\":[" );
+	Grow( &e->json, roots->data, roots->size );
+	Say( &e->json, "]}],\"nodes\":[" );
+	Grow( &e->json, e->nodes.data, e->nodes.size );
+	Say( &e->json, "],\"meshes\":[" );
+	Grow( &e->json, e->meshes.data, e->meshes.size );
+	Say( &e->json, "],\"materials\":[" );
+	Grow( &e->json, e->materials.data, e->materials.size );
+	if( e->numimages )
+	{
+		Say( &e->json, "],\"textures\":[" );
+		for( i = 0; i < e->numimages; i++ ) Say( &e->json, "%s{\"source\":%i}", i ? "," : "", i );
+		Say( &e->json, "],\"images\":[" );
+		Grow( &e->json, e->images.data, e->images.size );
+	}
+	Say( &e->json, "],\"accessors\":[" );
+	Grow( &e->json, e->accessors.data, e->accessors.size );
+	Say( &e->json, "],\"bufferViews\":[" );
+	Grow( &e->json, e->views.data, e->views.size );
+	Say( &e->json, "],\"buffers\":[{\"byteLength\":%u}]}", (uint)e->bin.size );
+	while( e->json.size & 3 ) Grow( &e->json, " ", 1 );
+
+	head[0] = 0x46546C67;	// glTF
+	head[1] = 2;
+	head[2] = 12 + 8 + e->json.size + 8 + e->bin.size;
+	head[3] = e->json.size;
+	head[4] = 0x4E4F534A;
+	Grow( file, head, sizeof( head ));
+	Grow( file, e->json.data, e->json.size );
+	head[0] = e->bin.size;
+	head[1] = 0x004E4942;
+	Grow( file, head, 8 );
+	Grow( file, e->bin.data, e->bin.size );
+}
+
+static void Export_Free( export_t *e )
+{
+	grow_t	*all[] = { &e->json, &e->bin, &e->views, &e->accessors, &e->meshes, &e->nodes, &e->materials, &e->images };
+	int	i;
+
+	for( i = 0; i < (int)ARRAYSIZE( all ); i++ )
+		if( all[i]->data ) Z_Free( all[i]->data );
+	Z_Free( e->material );
+}
+
+byte *Map_MakeGlb( const model_t *world, const map_layout_t *layout, const int *faces, int count, const vec3_t origin, int quarters, size_t *size )
+{
+	export_t	e = { world };
+	grow_t	roots = { NULL }, file = { NULL };
+	int	i;
+
+	e.bsp = layout->bsp;
+	e.list = faces;
+	e.quarters = quarters;
+	VectorCopy( origin, e.origin );
+	e.material = Z_Malloc( world->numtextures * sizeof( int ));
+	for( i = 0; i < world->numtextures; i++ ) e.material[i] = -1;
+	i = Export_Mesh( &e, 0, count, -1 );
+	if( i >= 0 )
+	{
+		Say( &e.nodes, "{\"name\":\"asset\",\"mesh\":%i}", i );
+		Say( &roots, "0" );
+		Export_File( &e, &roots, &file );
+		Z_Free( roots.data );
+	}
+	Export_Free( &e );
+	*size = file.size;
+	return file.data;
+}
+
 qboolean Map_WriteGlb( const char *path, const model_t *world, const map_layout_t *layout, int numfaces, int numvolumes )
 {
 	export_t	e = { world };
 	grow_t	children[MAP_MAX_ZONES + 1] = {{ NULL }}, roots = { NULL }, file = { NULL };
-	uint	head[5];
 	char	*text = world->entities, *next;
 	int	i, zone;
 	qboolean	good;
@@ -256,10 +350,10 @@ qboolean Map_WriteGlb( const char *path, const model_t *world, const map_layout_
 	while( text && ( next = Q_strchr( text, '{' )) != NULL )
 	{
 		const int	before = e.numnodes;
-		const char	*model = Q_strstr( next, "\"model\" \"*" ), *end = Q_strchr( next, '}' );
+		const char	*model = Q_strstr( next, "\"model\" \"*" ), *prop = Q_strstr( next, "\"_prop\"" ), *end = Q_strchr( next, '}' );
 
-		// water that the editor made is written below, as it is now
-		if( model && end && model < end && layout->nummodels && Q_atoi( model + 10 ) >= layout->firstmodel )
+		// water and things that the editor made are written below, as they are now
+		if( end && layout->nummodels && (( model && model < end && Q_atoi( model + 10 ) >= layout->firstmodel ) || ( prop && prop < end )))
 		{
 			text = (char *)end + 1;
 			continue;
@@ -272,6 +366,24 @@ qboolean Map_WriteGlb( const char *path, const model_t *world, const map_layout_
 	{
 		Export_Entity( &e, (char *)MapEdit_VolumeEntity( i, layout->firstmodel + i ), layout, &zone );
 		Say( &children[MAP_MAX_ZONES], "%s%i", children[MAP_MAX_ZONES].size ? "," : "", e.numnodes++ );
+	}
+	for( i = 0; i < MapEdit_NumProps(); i++ )
+	{
+		const char	*name, *entity = MapEdit_PropEntity( i, layout->firstslot );
+		int		first, count = MapEdit_PropFaces( i, &first, &zone, &name );
+
+		if( zone < 0 ) zone = MAP_MAX_ZONES;
+		if( count ) Export_Walls( &e, name, first, count, &children[zone] );
+		if( !entity ) continue;
+		Export_Entity( &e, (char *)entity, layout, &first );
+		Say( &children[zone], "%s%i", children[zone].size ? "," : "", e.numnodes++ );
+	}
+	text = (char *)MapEdit_PropLights( false );
+	while( text && ( text = Q_strchr( text, '{' )) != NULL )
+	{
+		text = Export_Entity( &e, text, layout, &zone );
+		if( zone < 0 ) zone = MAP_MAX_ZONES;
+		Say( &children[zone], "%s%i", children[zone].size ? "," : "", e.numnodes++ );
 	}
 	for( i = 0; i < layout->numzones; i++ )
 	{
@@ -289,49 +401,13 @@ qboolean Map_WriteGlb( const char *path, const model_t *world, const map_layout_
 		Grow( &roots, children[MAP_MAX_ZONES].data, children[MAP_MAX_ZONES].size );
 	}
 
-	Say( &e.json, "{\"asset\":{\"version\":\"2.0\",\"generator\":\"They Hunger Redux map editor\"},\"scene\":0,\"scenes\":[{\"nodes\":[" );
-	Grow( &e.json, roots.data, roots.size );
-	Say( &e.json, "]}],\"nodes\":[" );
-	Grow( &e.json, e.nodes.data, e.nodes.size );
-	Say( &e.json, "],\"meshes\":[" );
-	Grow( &e.json, e.meshes.data, e.meshes.size );
-	Say( &e.json, "],\"materials\":[" );
-	Grow( &e.json, e.materials.data, e.materials.size );
-	if( e.numimages )
-	{
-		Say( &e.json, "],\"textures\":[" );
-		for( i = 0; i < e.numimages; i++ ) Say( &e.json, "%s{\"source\":%i}", i ? "," : "", i );
-		Say( &e.json, "],\"images\":[" );
-		Grow( &e.json, e.images.data, e.images.size );
-	}
-	Say( &e.json, "],\"accessors\":[" );
-	Grow( &e.json, e.accessors.data, e.accessors.size );
-	Say( &e.json, "],\"bufferViews\":[" );
-	Grow( &e.json, e.views.data, e.views.size );
-	Say( &e.json, "],\"buffers\":[{\"byteLength\":%u}]}", (uint)e.bin.size );
-	while( e.json.size & 3 ) Grow( &e.json, " ", 1 );
-
-	head[0] = 0x46546C67;	// glTF
-	head[1] = 2;
-	head[2] = 12 + 8 + e.json.size + 8 + e.bin.size;
-	head[3] = e.json.size;
-	head[4] = 0x4E4F534A;
-	Grow( &file, head, sizeof( head ));
-	Grow( &file, e.json.data, e.json.size );
-	head[0] = e.bin.size;
-	head[1] = 0x004E4942;
-	Grow( &file, head, 8 );
-	Grow( &file, e.bin.data, e.bin.size );
+	Export_File( &e, &roots, &file );
 	good = FS_WriteFile( path, file.data, file.size );
 
 	for( i = 0; i <= MAP_MAX_ZONES; i++ )
 		if( children[i].data ) Z_Free( children[i].data );
-	{
-		grow_t	*all[] = { &roots, &file, &e.json, &e.bin, &e.views, &e.accessors, &e.meshes, &e.nodes, &e.materials, &e.images };
-
-		for( i = 0; i < (int)ARRAYSIZE( all ); i++ )
-			if( all[i]->data ) Z_Free( all[i]->data );
-	}
-	Z_Free( e.material );
+	if( roots.data ) Z_Free( roots.data );
+	Z_Free( file.data );
+	Export_Free( &e );
 	return good;
 }

@@ -458,8 +458,10 @@ uint32_t RTGL1::StaticShadowMap::PrepareForFrame( VkCommandBuffer  cmd,
     // a map from Blender has its own lamps, until F10 saves a scene file
     const auto& staticLights =
         scene.GetActiveStaticLights().empty() ? scene.GetMapLights() : scene.GetActiveStaticLights();
-    for( const GenericLight& gl : staticLights )
+    const auto& placedLights = scene.GetPlacedLights();
+    for( size_t n = 0; n < staticLights.size() + placedLights.size(); n++ )
     {
+        const GenericLight& gl = n < staticLights.size() ? staticLights[ n ] : placedLights[ n - staticLights.size() ];
         uint64_t uniqueID   = 0;
         uint32_t lightType  = 0;
         float    pos[ 3 ]   = {};

@@ -1313,8 +1313,9 @@ ref_interface_t gReffuncs =
 	RT_MapFace,
 	RT_MapPieces,
 	RT_MapEntities,
+	RT_PlacedLights,
 #else
-	NULL, NULL, NULL,
+	NULL, NULL, NULL, NULL,
 #endif
 };
 
