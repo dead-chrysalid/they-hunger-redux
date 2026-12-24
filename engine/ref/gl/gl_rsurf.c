@@ -1569,6 +1569,175 @@ void R_SetRenderMode( cl_entity_t *e )
 }
 
 /*
+------------------------------------------------------------------------------
+	Doors, crates, fences: in a map from Blender with a thousand of them, putting every corner of every face together
+	in every frame took a quarter of the time. Their faces are kept as they go to the graphics card, one part for each
+	texture. What changes by itself (water, sky, running belts, animated and glowing textures) is drawn face by face
+------------------------------------------------------------------------------
+*/
+#if XASH_RAYTRACING
+typedef struct
+{
+	int		texture;		// of the engine
+	qboolean		holes;
+	int		surface;		// the first: the number of the part
+	uint32_t		firstvertex, numvertices, firstindex, numindices;
+} rt_keptpart_t;
+
+typedef struct
+{
+	const msurface_t	*surfaces;	// what it was made from
+	int		numsurfaces;
+	uint32_t		changes;
+	int		numparts;
+	rt_keptpart_t	*parts;
+	RgPrimitiveVertex	*vertices;
+	uint32_t		*indices;
+} rt_kept_t;
+
+static struct
+{
+	rt_kept_t		*models;		// by the number of the model
+	int		count;
+	uint32_t		changes;		// of the faces of the map
+} rt_kept = { NULL, 0, 1 };
+
+static void RT_FreeKept( rt_kept_t *k )
+{
+	if( k->parts ) Mem_Free( k->parts );
+	if( k->vertices ) Mem_Free( k->vertices );
+	if( k->indices ) Mem_Free( k->indices );
+	memset( k, 0, sizeof( *k ));
+}
+
+static void RT_ForgetKept( void )
+{
+	int	i;
+
+	for( i = 0; i < rt_kept.count; i++ ) RT_FreeKept( &rt_kept.models[i] );
+	if( rt_kept.models ) Mem_Free( rt_kept.models );
+	rt_kept.models = NULL;
+	rt_kept.count = 0;
+}
+
+static qboolean RT_CanKeepSurface( const msurface_t *surf )
+{
+	return !FBitSet( surf->flags, SURF_DRAWTURB|SURF_DRAWSKY|SURF_CONVEYOR|SURF_NODRAW )
+		&& surf->texinfo && surf->texinfo->texture && !surf->texinfo->texture->anim_total && !surf->texinfo->texture->fb_texturenum
+		&& surf->polys && surf->polys->numverts >= 3;
+}
+
+static void RT_Keep( rt_kept_t *k, const model_t *mod )
+{
+	const uint32_t	white = rgUtilPackColorByte4D( 255, 255, 255, 255 );
+	const int		count = mod->nummodelsurfaces;
+	int		i, j, n, numvertices = 0, numindices = 0;
+	byte		*done;
+
+	RT_FreeKept( k );
+	k->surfaces = &mod->surfaces[mod->firstmodelsurface];
+	k->numsurfaces = count;
+	k->changes = rt_kept.changes;
+	k->parts = Mem_Calloc( r_temppool, ( count + 1 ) * sizeof( *k->parts ));
+	done = Mem_Calloc( r_temppool, count + 1 );
+	for( i = 0; i < count; i++ )
+	{
+		const msurface_t	*surf = &k->surfaces[i];
+
+		done[i] = !RT_CanKeepSurface( surf );
+		if( done[i] ) continue;
+		numvertices += surf->polys->numverts;
+		numindices += ( surf->polys->numverts - 2 ) * 3;
+	}
+	k->vertices = Mem_Calloc( r_temppool, ( numvertices + 1 ) * sizeof( *k->vertices ));
+	k->indices = Mem_Calloc( r_temppool, ( numindices + 1 ) * sizeof( *k->indices ));
+	numvertices = numindices = 0;
+	for( i = 0; i < count; i++ )
+	{
+		rt_keptpart_t	*part;
+
+		if( done[i] ) continue;
+		part = &k->parts[k->numparts++];
+		part->surface = i;
+		part->texture = k->surfaces[i].texinfo->texture->gl_texturenum;
+		part->holes = FBitSet( k->surfaces[i].flags, SURF_TRANSPARENT ) != 0;
+		part->firstvertex = numvertices;
+		part->firstindex = numindices;
+		for( n = i; n < count; n++ )
+		{
+			const msurface_t	*surf = &k->surfaces[n];
+			const glpoly_t	*p = surf->polys;
+			const float	*v;
+
+			if( done[n] || surf->texinfo->texture->gl_texturenum != part->texture || ( FBitSet( surf->flags, SURF_TRANSPARENT ) != 0 ) != part->holes )
+				continue;
+			done[n] = true;
+			for( j = 2; j < p->numverts; j++ )
+			{
+				// as the renderer does it for a fan
+				k->indices[numindices++] = part->numvertices;
+				k->indices[numindices++] = part->numvertices + j;
+				k->indices[numindices++] = part->numvertices + j - 1;
+			}
+			for( j = 0, v = p->verts[0]; j < p->numverts; j++, v += VERTEXSIZE )
+			{
+				RgPrimitiveVertex	*out = &k->vertices[numvertices++];
+
+				VectorCopy( v, out->position );
+				VectorScale( surf->plane->normal, FBitSet( surf->flags, SURF_PLANEBACK ) ? -1.0f : 1.0f, out->normal );
+				out->tangent[2] = 1.0f;
+				out->texCoord[0] = v[3];
+				out->texCoord[1] = v[4];
+				out->color = white;
+			}
+			part->numvertices += p->numverts;
+		}
+		part->numindices = numindices - part->firstindex;
+	}
+	Mem_Free( done );
+}
+
+// Draws what is kept. false: all of it has to be done the other way
+static qboolean RT_DrawKept( const cl_entity_t *e, const model_t *mod )
+{
+	const int	number = mod->name[0] == '*' ? Q_atoi( mod->name + 1 ) : 0;
+	rt_kept_t	*k;
+	int	i;
+
+	if( !FBitSet( WORLDMODEL->flags, MODEL_MESH ) || mod->surfaces != WORLDMODEL->surfaces || number <= 0 || number > 65535 ) return false;
+	if( e->curstate.rendermode != kRenderNormal && e->curstate.rendermode != kRenderTransAlpha ) return false;
+	if( RT_CVAR_TO_FLOAT( rt_classic ) > 0.01f || RT_HybridWantsLightmaps( )) return false;	// they need the light of the faces
+	if( number >= rt_kept.count )
+	{
+		const int	more = number + 256;
+
+		rt_kept.models = Mem_Realloc( r_temppool, rt_kept.models, more * sizeof( *rt_kept.models ));
+		memset( rt_kept.models + rt_kept.count, 0, ( more - rt_kept.count ) * sizeof( *rt_kept.models ));
+		rt_kept.count = more;
+	}
+	k = &rt_kept.models[number];
+	if( k->surfaces != &mod->surfaces[mod->firstmodelsurface] || k->numsurfaces != mod->nummodelsurfaces || k->changes != rt_kept.changes )
+		RT_Keep( k, mod );
+
+	RT_BindLightmapTexture( 0 );
+	rt_state.curBrushSurfaceIsWater = rt_state.curBrushSurfaceIsAnimated = false;
+	for( i = 0; i < k->numparts; i++ )
+	{
+		const rt_keptpart_t	*part = &k->parts[i];
+		const qboolean	holes = part->holes && e->curstate.rendermode == kRenderNormal;	// see R_RenderBrushPoly
+
+		GL_Bind( XASH_TEXTURE0, part->texture );
+		rt_state.curBrushSurface = part->surface;
+		if( holes ) pglEnable( GL_ALPHA_TEST );
+		RT_DrawReady( &k->vertices[part->firstvertex], part->numvertices, &k->indices[part->firstindex], part->numindices );
+		if( holes ) pglDisable( GL_ALPHA_TEST );
+	}
+	rt_state.curBrushSurface = -1;
+	return true;
+}
+#endif
+
+/*
 =================
 R_DrawBrushModel
 =================
@@ -1585,6 +1754,9 @@ void R_DrawBrushModel( cl_entity_t *e )
 	qboolean		rotated;
 	dlight_t		*l;
 	qboolean allow_vbo = CVAR_TO_BOOL( r_vbo );
+#if XASH_RAYTRACING
+	qboolean		kept;
+#endif
 
 	if( !RI.drawWorld ) return;
 
@@ -1673,8 +1845,21 @@ void R_DrawBrushModel( cl_entity_t *e )
 	psurf = &clmodel->surfaces[clmodel->firstmodelsurface];
 	num_sorted = 0;
 
+#if XASH_RAYTRACING
+	kept = RT_DrawKept( e, clmodel );
+#endif
 	for( i = 0; i < clmodel->nummodelsurfaces; i++, psurf++ )
 	{
+#if XASH_RAYTRACING
+		if( kept && RT_CanKeepSurface( psurf ))
+		{
+			// only the shots and the blood on it are left
+			if( !psurf->pdecals ) continue;
+			if( e->curstate.rendermode != kRenderNormal ) DrawSurfaceDecals( psurf, true, false );
+			else if( tr.num_draw_decals < MAX_DECAL_SURFS ) tr.draw_decals[tr.num_draw_decals++] = psurf;
+			continue;
+		}
+#endif
 		if( FBitSet( psurf->flags, SURF_DRAWTURB ) && !ENGINE_GET_PARM( PARM_QUAKE_COMPATIBLE ))
 		{
 			if( psurf->plane->type != PLANE_Z && !FBitSet( e->curstate.effects, EF_WATERSIDES ))
@@ -3662,6 +3847,7 @@ void RT_ProvideMapGeometry( void )
 		.isExportable = true,
 	};
 
+	RT_ForgetKept();
 	if( !FBitSet( world->flags, MODEL_MESH ))
 	{
 		if( rt_map.moving ) Mem_Free( rt_map.moving );
@@ -3705,6 +3891,7 @@ void RT_MapFace( model_t *world, msurface_t *surf )
 		Mem_Free( poly );
 	}
 	surf->polys = NULL;
+	rt_kept.changes++;
 	R_DecalsRemoveFromSurface( surf );
 	if( FBitSet( surf->flags, SURF_NODRAW )) return;
 	if( FBitSet( surf->flags, SURF_DRAWTURB )) GL_SubdivideSurface( surf );

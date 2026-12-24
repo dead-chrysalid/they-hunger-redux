@@ -66,7 +66,11 @@ def write(o, polys):
 
 def split(q, axis, at):
     """(below, above) a plane"""
-    s = q.p[:, axis] - at
+    return split_by(q, q.p[:, axis] - at)
+
+
+def split_by(q, s):
+    """(behind, before) a plane, s: how far each corner is before it"""
     if s.max() <= 1e-3: return q, None
     if s.min() >= -1e-3: return None, q
     out = ([], [])
@@ -91,6 +95,79 @@ def without(q, box):
             a, b = split(rest, ax, at); out, rest = (a, b) if side == 0 else (b, a)
             if out is not None: left.append(out)
     return left if rest is not None else [q]
+
+
+def pieces(q, area):
+    """A face divided along the walls of the rooms of an original map: each piece is in one of them or in the rock"""
+    area.air(np.zeros((1, 3)))
+    n, dist, child, _ = area.tree; at = AT[area.name][1]
+
+    def divide(f, k):
+        out, todo = [], [(f, k)]
+        while todo:
+            f, k = todo.pop()
+            while k >= 0:
+                s = (f.p - at) @ n[k] - dist[k]
+                if abs(s).max() < .05:                # lies in the plane: what is before it and what is behind it count
+                    todo += [(g, child[k][1]) for g in divide(f, child[k][0])]; f = None; break
+                back, front = split_by(f, s)
+                if front is None: f, k = back, child[k][1]
+                elif back is None: f, k = front, child[k][0]
+                else: todo.append((back, child[k][1])); f, k = front, child[k][0]
+            if f is not None: out.append(f)
+        return out
+    return [f for f in divide(q, 0) if np.linalg.norm(np.cross(f.p, np.roll(f.p, -1, 0)).sum(0)) > .5]
+
+
+def open_sky(areas, changed={}):
+    """The sky of an area, and what nobody sees but nobody gets through, is as solid as a wall. Where it stands in the open of
+    a neighbour and somebody who walks there would run into it, it goes, as far as it is in the open there"""
+    import map_overlap as O
+    reach = {}
+    for A in areas:
+        hidden = OB.get(A.name + ' invisible walls')
+        for kind, faces in (('sky', [q for q in A.kept if q.mat == 'sky']), ('barrier', read(hidden) if hidden else [])):
+            faces = [q for q in faces if np.linalg.norm(np.cross(q.p, np.roll(q.p, -1, 0)).sum(0)) > .02]     # some are only a line
+            for C in areas:
+                if C is A or not faces: continue
+                C.air(np.zeros((1, 3)))
+                P, who = [], []
+                for i, q in enumerate(faces):
+                    p, _ = O.samples(q.p, [list(range(len(q.p)))], 24.)
+                    P.append(p); who += [i] * len(p)
+                P, who = np.concatenate(P), np.array(who, int)
+                ok = ~C.lost(P)
+                for lo, hi in changed.get(C.name, ()): ok &= ~((P > np.array(lo) - 3) & (P < np.array(hi) + 3)).all(1)
+                for a in range(3):
+                    for d in (-3., 3.):
+                        k = np.where(ok)[0]; m = np.zeros(3); m[a] = d
+                        if len(k): ok[k] = C.air(P[k] + m)
+                if not ok.any(): continue
+                if C.name not in reach: reach[C.name] = O.Reach(f'{MAPS}/{AT[C.name][0]}.bsp', AT[C.name][1])
+                k = np.where(ok)[0]; hit = set(who[k[reach[C.name].near(P[k])]].tolist())
+                if not hit: continue
+                # and what continues it
+                rest = set(who[k].tolist()) - hit; todo = list(hit)
+                L = np.array([q.p.min(0) for q in faces]); H = np.array([q.p.max(0) for q in faces])
+                while todo and rest:
+                    i = todo.pop(); r = np.array(sorted(rest)); t = r[((L[r] <= H[i] + 1) & (H[r] >= L[i] - 1)).all(1)].tolist()
+                    rest -= set(t); hit |= set(t); todo += t
+                left, area = [], 0
+                for i, q in enumerate(faces):
+                    if i not in hit: left.append(q); continue
+                    keep = []
+                    for f in pieces(q, C):
+                        c = f.p.mean(0)[None]; free = C.air(c + q.n * .6)[0] and C.air(c - q.n * .6)[0] and not C.lost(c)[0]
+                        free &= not any((c[0] > np.array(lo) - 1).all() and (c[0] < np.array(hi) + 1).all() for lo, hi in changed.get(C.name, ()))
+                        if free: area += np.linalg.norm(np.cross(f.p, np.roll(f.p, -1, 0)).sum(0)) / 2
+                        else: keep.append(f)
+                    left += keep if area else [q]
+                w = np.concatenate([faces[i].p for i in hit])
+                say('opened', kind, 'of', A.name, 'in', C.name, len(hit), 'faces, area', round(area), w.min(0).round().astype(int).tolist(), w.max(0).round().astype(int).tolist())
+                faces = left
+            if kind == 'sky': A.kept = [q for q in A.kept if q.mat != 'sky'] + faces
+            elif hidden: write(hidden, faces)
+        A.store()
 
 
 class Area:

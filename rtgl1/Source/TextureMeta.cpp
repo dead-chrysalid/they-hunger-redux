@@ -66,6 +66,21 @@ RTGL1::TextureMetaManager::TextureMetaManager( std::filesystem::path _databaseFo
 }
 
 auto RTGL1::TextureMetaManager::Access( const char* pTextureName ) const
+    -> const std::optional< TextureMeta >&
+{
+    static const std::optional< TextureMeta > nothing;
+    if( Utils::IsCstrEmpty( pTextureName ) )
+    {
+        return nothing;
+    }
+    if( auto found = resolved.find( std::string_view( pTextureName ) ); found != resolved.end() )
+    {
+        return found->second;
+    }
+    return resolved.emplace( pTextureName, Resolve( pTextureName ) ).first->second;
+}
+
+auto RTGL1::TextureMetaManager::Resolve( const char* pTextureName ) const
     -> std::optional< TextureMeta >
 {
     if( Utils::IsCstrEmpty( pTextureName ) )
@@ -147,6 +162,7 @@ void RTGL1::TextureMetaManager::SetLiveOverride( std::string textureName,
                                                   TextureMetaConfig value,
                                                   bool perScene )
 {
+    resolved.clear();
     textureName = CanonicalTextureRuleName( textureName );
     value.textureName = textureName;
     ( perScene ? liveScene : liveGlobal ).insert_or_assign( std::move( textureName ),
@@ -155,6 +171,7 @@ void RTGL1::TextureMetaManager::SetLiveOverride( std::string textureName,
 
 void RTGL1::TextureMetaManager::ClearLiveOverrides()
 {
+    resolved.clear();
     liveGlobal.clear();
     liveScene.clear();
 }
@@ -183,6 +200,7 @@ void RTGL1::TextureMetaManager::RereadFromFiles( std::filesystem::path sceneFile
 {
     sourceScene = std::move( sceneFile );
 
+    resolved.clear();
     dataGlobal.clear();
     dataScene.clear();
 
@@ -224,7 +242,7 @@ bool RTGL1::TextureMetaManager::Modify( RgMeshPrimitiveInfo& prim,
 {
     assert( prim.pEditorInfo == &editor );
 
-    if( auto meta = Access( prim.pTextureName ) )
+    if( const auto& meta = Access( prim.pTextureName ) )
     {
         if( meta->forceGenerateNormals )
         {

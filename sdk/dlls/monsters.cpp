@@ -2038,6 +2038,41 @@ void CBaseMonster::MonsterInitThink( void )
 	StartMonster();
 }
 
+// Some were put a little into the ground or a wall: where the map is made of triangles they would never get out.
+// Looks for the nearest place that is free, a step up and half a foot to the side at most
+static bool Monster_GetUnstuck( entvars_t *pev )
+{
+	static const float up[] = { 0, 2, 5, 9, 13, 18 }, away[] = { 0, 2, 4, 8 };
+	const Vector origin = pev->origin;
+	const int flags = pev->flags;
+
+	for( float side : away )
+	{
+		for( float height : up )
+		{
+			for( int i = 0; i < ( side > 0 ? 8 : 1 ); i++ )
+			{
+				const float angle = i * ( M_PI / 4 );
+				const Vector place = origin + Vector( cos( angle ) * side, sin( angle ) * side, height );
+				TraceResult tr;
+
+				TRACE_MONSTER_HULL( ENT( pev ), place, place, dont_ignore_monsters, ENT( pev ), &tr );
+				if( tr.fStartSolid || tr.fAllSolid )
+					continue;
+				UTIL_SetOrigin( pev, place );
+				if( DROP_TO_FLOOR( ENT( pev ) ) == 1 && pev->origin.z > origin.z - 4 && WALK_MOVE( ENT( pev ), 0, 0, WALKMOVE_NORMAL ) )
+				{
+					ALERT( at_console, "Monster %s got out of the wall it stood in\n", STRING( pev->classname ) );
+					return true;
+				}
+				pev->flags = flags;
+			}
+		}
+	}
+	UTIL_SetOrigin( pev, origin );
+	return false;
+}
+
 //=========================================================
 // StartMonster - final bit of initization before a monster 
 // is turned over to the AI. 
@@ -2069,7 +2104,7 @@ void CBaseMonster::StartMonster( void )
 		DROP_TO_FLOOR( ENT( pev ) );
 
 		// Try to move the monster to make sure it's not stuck in a brush.
-		if( !WALK_MOVE( ENT( pev ), 0, 0, WALKMOVE_NORMAL ) )
+		if( !WALK_MOVE( ENT( pev ), 0, 0, WALKMOVE_NORMAL ) && !Monster_GetUnstuck( pev ) )
 		{
 			ALERT( at_error, "Monster %s stuck in wall--level design error\n", STRING( pev->classname ) );
 

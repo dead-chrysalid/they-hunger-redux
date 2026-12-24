@@ -1521,20 +1521,24 @@ void RTGL1::ASManager::BuildTLAS( VkCommandBuffer          cmd,
             mapped, r.instances, r.instanceCount * sizeof( VkAccelerationStructureInstanceKHR ) );
         if( r.instancedCount > 0 )
         {
-            memcpy( mapped + r.instanceCount,
-                    instancedTlasInstances.data(),
-                    r.instancedCount * sizeof( VkAccelerationStructureInstanceKHR ) );
-            // tree crowns and their shadow proxies sway (the shaders apply the same tilt)
+            // tree crowns and their shadow proxies sway (the shaders apply the same tilt). In our own memory:
+            // reading what is meant for the graphics card is very slow
+            const VkAccelerationStructureInstanceKHR* source = instancedTlasInstances.data();
             if( treeSway.angle != 0 )
             {
+                swayedInstances.assign( instancedTlasInstances.begin(), instancedTlasInstances.begin() + r.instancedCount );
                 for( uint32_t i = 0; i < r.instancedCount && i < instancedSway.size(); i++ )
                 {
                     if( instancedSway[ i ] )
                     {
-                        treeSway.Apply( mapped[ r.instanceCount + i ].transform.matrix );
+                        treeSway.Apply( swayedInstances[ i ].transform.matrix );
                     }
                 }
+                source = swayedInstances.data();
             }
+            memcpy( mapped + r.instanceCount,
+                    source,
+                    r.instancedCount * sizeof( VkAccelerationStructureInstanceKHR ) );
         }
 
         instanceBuffer->CopyFromStaging(
@@ -1994,13 +1998,16 @@ void RTGL1::ASManager::RefitWindBLAS( VkCommandBuffer cmd, bool animated )
             {
                 continue;
             }
-            const auto sizes = asBuilder->GetBottomBuildSizes(
-                m.geoms[ kind ].size(), m.geoms[ kind ].data(), m.primCounts[ kind ].data(), true, m.wind );
+            if( !m.sizes[ kind ] || build[ mi ] )
+            {
+                m.sizes[ kind ] = asBuilder->GetBottomBuildSizes(
+                    m.geoms[ kind ].size(), m.geoms[ kind ].data(), m.primCounts[ kind ].data(), true, m.wind );
+            }
             asBuilder->AddBLAS( m.blas[ kind ]->GetAS(),
                                 m.geoms[ kind ].size(),
                                 m.geoms[ kind ].data(),
                                 m.ranges[ kind ].data(),
-                                sizes,
+                                *m.sizes[ kind ],
                                 true,
                                 !build[ mi ],
                                 true );
