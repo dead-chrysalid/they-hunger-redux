@@ -47,6 +47,26 @@ How it is made: `docs/scenes.md`.
   machine was busier then, the new lamps did not cost anything that can be seen. The big map takes most of it (`episode1`: processor 15 to 25). Measure again when branch `speed` is in.
 - `Error: SV_StartSound: !0 not precached` in the console comes from `episode1` and was there before.
 
+## After Neon has played (24 December, third round)
+
+| Neon | Cause, and what was done |
+| --- | --- |
+| Radio: only the first line | The file was whole (`radio1.wav`, 19 s). The radio is a hidden actor, hidden ones are not sent to the player, so its sound stayed on the road and the car drove away from it. Now the car speaks for its hidden parts (`Cinema_Voice`, sdk). Hits every script with sounds from hidden, attached actors |
+| Car too fast | 320 instead of 440 units a second (needle just over 30 miles), 190 at both bend signs, 230 in the village and between the houses. From the first gear to the strike about 2:18 (reckoned), before about 1:45 |
+| Gas pedal at the bend sign | Brakes before the sign, faster only behind it. Same at the first one |
+| Crab | Brakes hard to walking speed when it lands, pedal down when it is at the glass: that throws it over the roof |
+| First half weaker than the second | A farm with one lit window, barn, washing, scarecrow (s 4000), a chapel with a red window and crosses (6830), candles at the wreck (8580), a sawmill (9720), flickering lamps, lightning twice |
+| Gorge: zombies, noise | No figure but the outline in the window. The siren sounds six seconds, the waterfall is quieter, thunder is far away and rare |
+| Light without a source | The fill lamp over the car is gone. Its place took the glare of the floodlight, right at that lamp |
+| Shorter waking up | Three seconds, then the door is stuck: it glows, four kicks with the use key, each bends it further, then it flies off. Two seconds later the player stands on the roof and is free. Before 20 seconds without control |
+| Outlines on zombies, gate, water | Gate and water were doors with the flag "use only", which makes them usable: flag removed, and rising water is never usable now (`doors.cpp`). Zombies: the script made them visible with `usable`; an actor without `target` is not usable any more (`cinema.cpp`) |
+| Crash | Very likely not the zombie. Using all three kinds of zombie 13 times (HUD on, script running, after loading) does not crash. But the game ended at 22:35:28, while two test windows of this session were loading: the graphics card runs out of memory then, the game closes, Windows writes no report (there is none). A test died the same way later ("Vulkan call failed with result -2") |
+| Heavy on the graphics card | Partly this session again: a light bake ran from 22:33 to 22:35. By itself the ride takes 7.2 to 8.5 ms at 3440x1440, less than the gorge. All trees together cost .2 to .6 ms; a fifth of them, hidden behind others, is gone, which cannot be measured. The rest is the resolution: lighting 4.1, post 2.0, upscaling 1.2 |
+
+So that this does not happen again: while a game runs from a folder in `work/`, `regress.window` gives all tests one window together, and bakes wait (`somebody_plays`). It works only for branches that have it: **merge it early**.
+
+An empty list of trees (`"trees":[]`) makes the renderer lose the device. Not looked into.
+
 ## The light of the gorge (second round)
 
 It was nearly black (half of a picture below 0 to 5 of 255). Now: a cold floodlight on a mast at the western edge shines on the wreck and the water, a warm work lamp
@@ -65,6 +85,17 @@ health. The current does not let anybody swim back into the gorge, so the walk `
 
 ## Tested
 
+Third round, on the finished files:
+
+- The ride in one go with key, lever, radio, crab, title, strike and level change; saved and loaded while the host talks. His voice has the place of the car all the time
+  (`s_show 1`).
+- Door: real presses of the use key; saved and loaded between the kicks. New Game, kicks, roof, pipe, y 1902, saved and loaded in the ride and in the pipe.
+- Nobody presses anything, no god mode: the door gives way after half a minute, then the water takes the player to the air at y 1329, health 100. Saved and loaded in the car
+  and on the roof.
+- Not done: `tools/regress.py --built`. The change in the sdk is small, but doors, sounds of scripts and all actors go through it.
+
+Earlier rounds:
+
 - New Game in a folder made like `beginning-try` (hidden window): ride starts; saved and loaded while the lightning hits; level change; wakes up in the car;
   swims into the pipe; saved and loaded there; on past the place to breathe (y 1706). The baked light of both maps is loaded.
 - The start of the ride with real presses of the use key: key three times, lever; saved and loaded while driving; up to the village.
@@ -77,7 +108,6 @@ health. The current does not let anybody swim back into the gorge, so the walk `
 ## Not tested
 
 - Nobody has heard the sounds. Engine, starter, key, lever were only compared as spectra with recordings.
-- The ride in one go from start to end. It was run in pieces: start to village, crab and title, storm to river.
 - The rest of episode one after the first tunnel in this copy. Only they2 was changed, the walks of the layout were not run again.
 - `work/beginning-try` was made again after the last change and compared, but not started: its twin in `work/regress/beginning-try-test` was.
 

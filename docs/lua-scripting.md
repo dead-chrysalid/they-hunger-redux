@@ -116,7 +116,7 @@ and the keys below.
 
 | Key | |
 | --- | --- |
-| `target`, `usable` | With a target it is something to use: it lights up when the player looks at it, and fires the target. It is hidden while `usable(who, false)`, so model it as a copy of the part that lies over the real one |
+| `target`, `usable` | With a target it is something to use: it lights up when the player looks at it, and fires the target. It is hidden while `usable(who, false)`, so model it as a copy of the part that lies over the real one. Without a target it is never usable |
 | `axles`, `rough` | For `drive`: distance of the axles, so that a car turns and pitches like one, and how much the road shakes it |
 | `gauge` | Degrees of the first bone controller for each unit per second: a speedometer |
 | `shelter` | `x0 y0 x1 y1 height`: keeps the rain out while the player sits in it |
