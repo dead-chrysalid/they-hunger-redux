@@ -36,7 +36,20 @@ key `loot` (`loot_easy` on easy). `skill` = `easy` or `normal` on any entity mea
 Lights have three more properties: `_radius` is the size of the lamp in game units, `_fill` = 1 marks a light that only
 brightens the area, `_volumetric` = 1 the one that is seen in the fog.
 
-## Weather that changes on the way
+## Weather zones
+
+A joined map has the weather, sky and sun of each of its areas in `rt/scenes/<map>/<map>.zones.json`. A zone is a name, a weather,
+a sun of its own if it needs one, and one or more boxes. Only the place of the camera decides: outside of all boxes the nearest
+one counts, and at a border the two go over into each other within `blend` units. A box inside another zone's box wins.
+
+- **F10, weather window, "Weather zones of this map"**: see where you are, make a zone around you, change its weather, sun and boxes.
+  It is saved when you let go of a slider, and the game takes over changes of the file at once.
+- `mega.py build` makes the file from the layout (`tools/weather_zones.py`). To keep changes made in F10, copy the file to
+  `mapsrc/<map>/zones.json`: that one is then used as it is.
+- The baked light holds the sky and the sun of each zone. Bake again after changing a sun or a border.
+- A `trigger_weather`, a script or the preview in F10 goes before the zones for as long as it is in force.
+
+## Weather that changes by a trigger
 
 A trigger with `classname` = `trigger_weather` goes over to another weather when the player touches it. If the player turns
 around and touches the trigger of the first place, it goes back from where it is.

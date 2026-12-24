@@ -226,7 +226,8 @@ static long _stdcall Sys_Crash( PEXCEPTION_POINTERS pInfo )
 
 void Sys_SetupCrashHandler( void )
 {
-	SetErrorMode( SEM_FAILCRITICALERRORS );	// no abort/retry/fail errors
+	// no abort/retry/fail errors. A test, nobody sits in front of it, doesn't show the crash window of Windows either
+	SetErrorMode( SEM_FAILCRITICALERRORS | ( getenv( "XASH_QUIET" ) ? SEM_NOGPFAULTERRORBOX : 0 ));
 	oldFilter = SetUnhandledExceptionFilter( Sys_Crash );
 	host.hInst = GetModuleHandle( NULL );
 }

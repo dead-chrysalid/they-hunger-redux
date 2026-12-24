@@ -155,6 +155,8 @@ public:
     void EditorGetStatus( RgEditorStatus* status ) const;
     void GetWeather( RgWeatherState* state ) const;
     std::string_view SceneMetaName() const;
+    WeatherZones::Place WeatherZoneHere() const;
+    void                FillWeatherZones( ShGlobalUniform& gu ) const;
     void ProvideMapGeometry( const char*                pMapName,
                              const char*                pLookLikeMap,
                              const char*                pPlants,

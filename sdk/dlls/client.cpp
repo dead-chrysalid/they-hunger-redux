@@ -37,6 +37,7 @@
 #include "th_enemies.h"
 #include "spectator.h"
 #include "client.h"
+void CorpseCleanup_Frame( void );	// corpse_cleanup.cpp
 #include "soundent.h"
 #include "gamerules.h"
 #include "game.h"
@@ -644,6 +645,7 @@ void ClientCommand( edict_t *pEntity )
 			CBaseMonster *monster = target->MyMonsterPointer();
 			if( monster && monster->IsAlive() )
 			{
+				monster->pev->targetname = 0;	// a body with a name would stay for ever
 				monster->TakeDamage(pev, pev, 10000, DMG_BULLET | DMG_NEVERGIB);
 				ALERT(at_console, "Ragdoll test killed entity %d; ragdoll %d\n", monster->entindex(), monster->m_fRagdoll);
 			}
@@ -1000,6 +1002,7 @@ void StartFrame( void )
 	Script_Frame();
 	Cinema_Frame();
 	Regress_Frame();
+	CorpseCleanup_Frame();
 	//ALERT( at_console, "SV_Physics( %g, frametime %g )\n", gpGlobals->time, gpGlobals->frametime );
 	struct EditorPlayerState
 	{

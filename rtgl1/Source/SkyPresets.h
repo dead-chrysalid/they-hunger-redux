@@ -7,6 +7,8 @@
 #include <string>
 #include <vector>
 
+#include "WeatherZones.h"
+
 namespace RTGL1
 {
 
@@ -188,7 +190,11 @@ struct SkyRuntime
     std::string                     activeMap    = {}; // the map's name (for "map:" entries)
     std::string                     lookLikeMap  = {}; // whose entry counts while that map has none
     bool                            activeByMap  = false; // picked by a "map:" entry
-    std::string                     zone         = {}; // the map or weather a trigger_weather asked for
+    std::string                     zone         = {}; // the map or weather of the zone here, or that a trigger_weather asked for
+    WeatherZones                    zones        = {}; // of this map
+    WeatherZones::Place             here         = {}; // in them
+    float                           camera[ 3 ]  = {};
+    bool                            zonesCount   = false; // no trigger and no preview decides
     int                             activePreset = -1; // index into file->weathers
     std::string                     activeSource = {}; // "map", "sky name", "default"
     SkyPreset                       effective    = {}; // the active weather with the map's adjustments

@@ -131,7 +131,8 @@ def sandbox(name, runtime, programs):
         for f in live.glob(pattern):
             refresh(f, game / f.name)
     # the game may rewrite node graphs, so it gets copies
-    for f in [*(live / 'maps').glob('*.bsp'), *(live / 'maps').glob('*.txt'), *(live / 'maps/graphs').glob('*.n*')]:
+    # no worlds.txt: level changes of the originals are to lead to the originals
+    for f in [*(live / 'maps').glob('*.bsp'), *(f for f in (live / 'maps').glob('*.txt') if f.name != 'worlds.txt'), *(live / 'maps/graphs').glob('*.n*')]:
         refresh(f, game / f.relative_to(live))
     # map scripts, and none that a check has left here
     for f in [*(game / 'maps').glob('*/script.lua'), *(game / 'scripts').glob('**/*.lua')]:

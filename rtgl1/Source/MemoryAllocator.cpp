@@ -253,8 +253,9 @@ struct DedicatedRecord
     VkDeviceSize size;
     std::string  name;
 };
-std::mutex                                                 g_dedicatedMutex;
-std::unordered_map< VkDeviceMemory, DedicatedRecord >       g_dedicated;
+// never destroyed: when the process is closed from outside, memory is still freed after the static objects of the DLL are gone
+std::mutex&                                            g_dedicatedMutex = *new std::mutex;
+std::unordered_map< VkDeviceMemory, DedicatedRecord >& g_dedicated = *new std::unordered_map< VkDeviceMemory, DedicatedRecord >;
 }
 
 void RTGL1::MemoryAllocator::LogDedicatedUsage( const char* when )

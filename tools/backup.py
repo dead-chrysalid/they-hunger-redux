@@ -26,11 +26,8 @@ ROOT = Path(subprocess.run(['git', '-C', str(Path(__file__).resolve().parent), '
 REPOS = {
     'tooling': ROOT,
     'content': ROOT / 'repos/content',
-    'engine': ROOT / 'repos/engine',
-    'sdk': ROOT / 'repos/sdk',
-    'rtgl1': ROOT / 'repos/rtgl1',
-    'mainui': ROOT / 'repos/mainui',
 }
+ARCHIVES = ROOT / 'archives'           # packed old folders, never changed again
 LIVE = ROOT / 'work/lighting'          # the data folder every runtime links to
 SETTINGS = ['config.cfg', 'rt.cfg', 'video.cfg', 'userconfig.cfg', 'cvar_editor.cfg']
 
@@ -42,6 +39,7 @@ Updated by `tools/backup.py`; `manifest.json` lists the branch heads.
 | --- | --- |
 | `bundles/` | One file per git repository, with all branches and tags |
 | `packs/` | The large files of the content repository (maps, models, textures, sounds) and the baked lightmaps, which are not in git. Every archive is needed; the numbers give the order |
+| `archives/` | The old separate repositories and game folders, packed. Not needed to go on working |
 | `loose.tar` | Game settings, workspace notes, Claude's memory, uncommitted work |
 
 ## Restore
@@ -50,7 +48,6 @@ Updated by `tools/backup.py`; `manifest.json` lists the branch heads.
 $b = 'E:\\TheyHungerRedux-backup'
 git clone "$b\\bundles\\tooling.bundle" they-hunger-redux
 cd they-hunger-redux
-foreach ($r in 'engine','sdk','rtgl1','mainui') { git clone "$b\\bundles\\$r.bundle" "repos\\$r" }
 git clone --no-checkout "$b\\bundles\\content.bundle" repos\\content
 mkdir restored
 Get-ChildItem "$b\\packs\\*.tar" | Sort-Object Name | ForEach-Object { tar -xf $_.FullName -C restored }
@@ -256,6 +253,13 @@ def write(dest, tmp):
     if old_bakes:
         print(f'not kept: {len(old_bakes)} old versions of baked lightmaps')
     problems += [f'large file missing on this computer: {f}' for f in missing if f not in old_bakes]
+    for f in ARCHIVES.rglob('*') if ARCHIVES.exists() else ():
+        there = dest / 'archives' / f.relative_to(ARCHIVES)
+        if f.is_file() and not (there.exists() and there.stat().st_size == f.stat().st_size):
+            made = tmp / f.name
+            shutil.copy2(f, made)
+            deliver(made, there)
+            print(f'archives: {f.name}', flush=True)
     for note in loose(dest, tmp):
         print(note)
 

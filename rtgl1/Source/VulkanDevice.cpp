@@ -420,8 +420,41 @@ void RTGL1::VulkanDevice::FillUniform( RTGL1::ShGlobalUniform* gu,
 
                 const WeatherFade::Look zone = { lower( Utils::SafeCstr( params.pWeatherZone ) ),
                                                  Utils::SafeCstr( params.pWeatherZoneSky ) };
+                // the zones of this map, re-read when they change
+                {
+                    WeatherZones& wz  = sr.zones;
+                    const auto    map = std::string( sceneImportExport->GetImportMapName() );
+                    if( wz.map != map )
+                    {
+                        wz      = {};
+                        wz.map  = map;
+                        wz.path = ovrdFolder / SCENES_FOLDER / map / ( map + ".zones.json" );
+                    }
+                    std::error_code ez;
+                    const auto      written = std::filesystem::last_write_time( wz.path, ez );
+                    if( !map.empty() && !wz.dirty && ( ez ? !wz.file.zones.empty() : written != wz.time ) )
+                    {
+                        wz.time = ez ? std::filesystem::file_time_type{} : written;
+                        wz.file = ez ? WeatherZonesFile{} : ReadWeatherZonesFile( wz.path ).value_or( WeatherZonesFile{} );
+                        debug::Info( "{}: {} weather zones", map, wz.file.zones.size() );
+                    }
+                    memcpy( sr.camera, gu->cameraPosition, 3 * sizeof( float ) );
+                    sr.zonesCount = zone.name.empty() && wz.Any() && !( params.pWeatherPreview && params.pWeatherPreview[ 0 ] );
+                    sr.here       = sr.zonesCount ? WeatherZoneHere() : WeatherZones::Place{};
+                }
                 weatherFade.Update( sr.activeMap, zone.name + '|' + zone.sky, zone, params.weatherZoneFade, currentFrameTime );
-                sr.zone = weatherFade.to.name;
+                WeatherFade::Look lookFrom = weatherFade.from, lookTo = weatherFade.to;
+                float             lookAmount = weatherFade.Amount();
+                bool              lookFades  = weatherFade.Fading();
+                if( sr.zonesCount && sr.here.from >= 0 )
+                {
+                    const auto& zones = sr.zones.file.zones;
+                    lookFrom          = { lower( zones[ sr.here.from ].weather ), zones[ sr.here.from ].sky };
+                    lookTo            = { lower( zones[ sr.here.to ].weather ), zones[ sr.here.to ].sky };
+                    lookAmount        = sr.here.amount;
+                    lookFades         = sr.here.from != sr.here.to;
+                }
+                sr.zone = lookFades && lookAmount < 0.5f && sr.zonesCount ? lookFrom.name : lookTo.name;
 
                 Found now;
                 if( params.pWeatherPreview && params.pWeatherPreview[ 0 ] )
@@ -436,7 +469,7 @@ void RTGL1::VulkanDevice::FillUniform( RTGL1::ShGlobalUniform* gu,
                 const bool preview = now.preset >= 0;
                 if( !preview )
                 {
-                    now = resolve( weatherFade.to );
+                    now = resolve( lookTo );
                 }
                 if( now.preset >= 0 )
                 {
@@ -445,11 +478,11 @@ void RTGL1::VulkanDevice::FillUniform( RTGL1::ShGlobalUniform* gu,
                     sr.activeByMap    = now.byMap;
                     sr.effective      = now.values;
                     sr.effectiveValid = true;
-                    if( weatherFade.Fading() && !preview )
+                    if( lookFades && !preview )
                     {
-                        if( const Found old = resolve( weatherFade.from ); old.preset >= 0 )
+                        if( const Found old = resolve( lookFrom ); old.preset >= 0 )
                         {
-                            const float t = weatherFade.Amount();
+                            const float t = lookAmount;
                             const auto& o = old.values;
                             sr.effective  = BlendWeather( o, now.values, t, gu->skyColorMultiplier );
                             float* q      = &gu->skyProc[ 20 * 4 ];
@@ -768,6 +801,7 @@ void RTGL1::VulkanDevice::FillUniform( RTGL1::ShGlobalUniform* gu,
         }
 
         lightmap->FillUniform( *gu );
+        FillWeatherZones( *gu );
         staticShadowMap->FillUniform( *gu, !!params.hybridEnable && !!params.hybridBakedShadows );
         {
             const auto meta = sceneMetaManager->Access( SceneMetaName() );
@@ -1876,6 +1910,7 @@ void RTGL1::VulkanDevice::DrawFrame( const RgDrawFrameInfo* pOriginalInfo )
                                                                illum.lightmapBakeSamples,
                                                                illum.hybridEnable && illum.hybridIndirectSource ==
                                                                    HYBRID_INDIRECT_BAKED );
+            lightmap->SetBakeZones( skyRuntime->zonesCount ? uint32_t( skyRuntime->zones.file.zones.size() ) : 1 );
             lightManager->SetLeaveOut( illum.hybridEnable &&
                                        illum.hybridIndirectSource == HYBRID_INDIRECT_BAKED &&
                                        lightmap->IsAvailable() && !lightmap->IsBaking() &&
@@ -2226,7 +2261,62 @@ void RTGL1::VulkanDevice::UploadDirectionalLight( const RgDirectionalLightUpload
         throw RgException( RG_RESULT_WRONG_FUNCTION_ARGUMENT, "Argument is null" );
     }
 
-    UploadLight( pInfo );
+    RgDirectionalLightUploadInfo info = *pInfo;
+    if( skyRuntime->zonesCount )
+    {
+        if( const auto sun = skyRuntime->zones.SunAt( WeatherZoneHere() ) )
+        {
+            const float most = std::max( { sun->color[ 0 ], sun->color[ 1 ], sun->color[ 2 ], 1e-6f } );
+            info.color       = Utils::PackColorFromFloat( sun->color[ 0 ] / most, sun->color[ 1 ] / most, sun->color[ 2 ] / most, 1.0f );
+            info.intensity   = most;
+            info.direction   = { sun->direction[ 0 ], sun->direction[ 1 ], sun->direction[ 2 ] };
+        }
+    }
+    UploadLight( &info );
+}
+
+// where the camera is in the weather zones; while light is baked, the zone whose turn it is
+RTGL1::WeatherZones::Place RTGL1::VulkanDevice::WeatherZoneHere() const
+{
+    const auto& zones = skyRuntime->zones;
+    if( lightmap->IsBaking() && lightmap->GetBakeZone() < zones.file.zones.size() )
+    {
+        const int zone = int( lightmap->GetBakeZone() );
+        return { zone, zone, 0.0f };
+    }
+    return zones.At( skyRuntime->camera );
+}
+
+// for the light bake: each place gets the light of its own zone
+void RTGL1::VulkanDevice::FillWeatherZones( ShGlobalUniform& gu ) const
+{
+    const auto& zones     = skyRuntime->zones;
+    gu.weatherZoneBake    = lightmap->GetBakeZone();
+    gu.weatherZoneBoxCount = 0;
+    if( !skyRuntime->zonesCount || !lightmap->IsBaking() )
+    {
+        return;
+    }
+    constexpr uint32_t most = std::size( gu.weatherZoneBoxes ) / 8;
+    for( int i = 0; i < int( zones.file.zones.size() ); i++ )
+    {
+        for( const auto& b : zones.file.zones[ i ].boxes )
+        {
+            if( gu.weatherZoneBoxCount >= most )
+            {
+                debug::Warning( "More than {} boxes of weather zones: the light bake leaves out the rest", most );
+                return;
+            }
+            float* q = &gu.weatherZoneBoxes[ 8 * gu.weatherZoneBoxCount++ ];
+            for( int k = 0; k < 3; k++ )
+            {
+                q[ k ]     = b.min[ k ];
+                q[ 4 + k ] = b.max[ k ];
+            }
+            q[ 3 ] = float( i );
+            q[ 7 ] = float( zones.Layer( i, b ) );
+        }
+    }
 }
 
 void RTGL1::VulkanDevice::UploadSphericalLight( const RgSphericalLightUploadInfo* pInfo )

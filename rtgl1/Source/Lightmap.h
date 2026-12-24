@@ -68,6 +68,10 @@ public:
     // the target sample count is reached
     void OnFrameEnd();
 
+    // Zones with a weather and a sun of their own are baked one after the other. 1: none
+    void     SetBakeZones( uint32_t count ) { bakeZones = std::max( count, 1u ); }
+    uint32_t GetBakeZone() const { return bakeZone; }
+
     uint32_t GetWidth() const { return width; }
     bool     HasLayout() const { return layoutHash != 0; }
     bool     IsAvailable() const { return available; }
@@ -160,6 +164,8 @@ private:
     bool     baking           = false;
     uint32_t bakeSamples      = 0;
     uint32_t bakeTarget       = 0;
+    uint32_t bakeZones        = 1;
+    uint32_t bakeZone         = 0;
     bool     saveAfterFrame   = false;
     // frames until a missing lightmap is baked: lights, sky and moving parts have to be there first
     uint32_t autoBakeIn = 0;

@@ -116,3 +116,27 @@ dynamic liquid inside the bottle".
 - Enemies burn: catch fire, panic, scream, run, die; models scorch step by step and stay so as corpses and ragdolls, `.mdl` and `.glb` both. Fire jumps from them to what is flammable. The player burns as well and can put it out in water.
 - A small test room made by a script, with wood, grass, a puddle, water, rain and some zombies.
 - The interface between engine and game (client 10, renderer 4 in `AGENTS.md`) can be extended at the end of the structures; everything is built and deployed together.
+
+## State of the coordinator (2026-12-24, 19:10)
+
+- **Live** since 18:56: `work/editor` has all joined maps, the asset library, programs of commit 276b8d7a0 (`tools/golive.py whole-try`). Before: `work/editor/before-deploy-2026-12-24-1856`. Neon's 14 reports are copied to the live `reports` folder. `active-feature.json`: code is `work/assets-src`.
+- **Pushed**: `master` = 276b8d7a0 on GitHub. Neon approved commit and push of the new default on 2026-12-24.
+- **Legacy**: old repositories and folders packed and checked in `archives/legacy-2026-12-24`. Left until the four are done, they may link to it: `mesh-maps`, `mesh-maps-src`, `editor-src`, `ride`, `ride-scene`, `whole-try`; `inventory` holds the real `valve`.
+- **Weather zones**: done and compared on `episode1` (they4, they8 like the originals). `episode1` is baked with them; the other four get theirs with the one build and bake after the merges.
+- **Corpses**: done. `sv_corpses` 40, limit 192 ragdolls, tremblers rest after 10 s. Tried on they4: 51 bodies became 40 out of sight, new ragdolls work.
+- **Tests**: never cut a test off with `timeout`: the game is then closed from outside while it loads. Three or four big maps at once fill the graphics card (3.8 GB each): "result -2" means that, not a bug.
+- Trial merges of all four branches (19:28): no conflicts.
+- **Next**: merge `speed`, `fire`, `beginning`, `swamp` one by one as they finish, all maps built and baked once, regression tests once, play folder for Neon, then live and push. USB backup when the stick is in (`E:`).
+
+## Second round (2026-12-24, 23:25)
+
+Neon played all four folders. The sessions got the full words and the T reports (kept in `work/reports-kept/2026-12-24-try`) and work on:
+
+- **beginning**: whole monologue of the radio, slower car that brakes at the bend and for the crab, cheaper trees; gorge without zombies and noise, short waking up, kick the car door open, wrong outlines and the crash when using a zombie.
+- **swamp**: fuse for the box before the lever works, lever moves, fatty with eggs, handwritten DON'T OPEN, weaker lamps, poison hurts, six reports. The way back stays open.
+- **fire**: burning zombies get slow and keep attacking, no running around.
+- **speed**: three places in episode one where the processor chokes.
+
+**Approved by Neon**: "i'd say send them to work on those, then merge and lets me try everything at once. we'll place molotovs and such later." So when they are done: merge speed, fire, beginning, swamp into `assets`, take over the maps (`ep1start` and `ep1swamp` into `episode1`), build and bake all big maps with their weather zones, full regression run once, one folder with everything to play. Not into the live game and not pushed before Neon has played it.
+
+Swamp: the zone of the new section has the weather `they7`, box -1000 -8300 -400 to 2900 -4500 900.

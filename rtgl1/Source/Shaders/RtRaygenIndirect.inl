@@ -703,6 +703,30 @@ vec3 lightmapBakePath( const ivec2 t, vec3 origin, vec3 normal, out bool backfac
     return radiance;
 }
 
+// Is this place in the weather zone whose light is baked now? As WeatherZones::At
+bool lightmapZoneTurn( const vec3 p )
+{
+    if( globalUniform.weatherZoneBoxCount == 0 )
+    {
+        return globalUniform.weatherZoneBake == 0;
+    }
+    float zone = 0, layer = -1, nearest = 1e30;
+    for( uint i = 0; i < globalUniform.weatherZoneBoxCount; i++ )
+    {
+        const vec4  lo = globalUniform.weatherZoneBoxes[ i * 2 ], hi = globalUniform.weatherZoneBoxes[ i * 2 + 1 ];
+        const vec3  o  = max( lo.xyz - p, p - hi.xyz );
+        const float m  = max( o.x, max( o.y, o.z ) );
+        const float d  = m > 0 ? length( max( o, vec3( 0 ) ) ) : m;
+        if( ( hi.w == 0 || d <= 0 ) && ( hi.w > layer || ( hi.w == layer && d < nearest ) ) )
+        {
+            zone    = lo.w;
+            layer   = hi.w;
+            nearest = d;
+        }
+    }
+    return uint( zone ) == globalUniform.weatherZoneBake;
+}
+
 // Rows from 'lightmapProbeLaunchRow' on: one probe face per launch index.
 void bakeProbeFace( const ivec2 t )
 {
@@ -720,6 +744,11 @@ void bakeProbeFace( const ivec2 t )
 
     vec3 normal = vec3( 0.0 );
     normal[ face / 2 ] = ( face % 2 == 0 ) ? 1.0 : -1.0;
+
+    if( !lightmapZoneTurn( lightmapProbePosition( c ) ) )
+    {
+        return;
+    }
 
     bool       backface;
     const vec3 radiance = lightmapBakePath( t, lightmapProbePosition( c ), normal, backface );
@@ -759,6 +788,10 @@ void main()
 
     const vec3 normal = lightmapDecodeNormal( texel.w );
     const vec3 origin = uintBitsToFloat( texel.xyz ) + normal * LIGHTMAP_BAKE_ORIGIN_BIAS;
+    if( !lightmapZoneTurn( origin ) )
+    {
+        return;
+    }
 
     bool       backface;
     const vec3 radiance = lightmapBakePath( t, origin, normal, backface );
