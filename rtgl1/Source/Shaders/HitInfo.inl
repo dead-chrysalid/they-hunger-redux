@@ -101,9 +101,10 @@ void applyScorch( const uint packed, const uint texture_, const vec2 uv, inout v
 
     if( amounts.y > 0.0 )
     {
-        const float crack = 1.0 - smoothstep( 0.0, 0.055, abs( w - 0.05 ) );
+        // a few texels along the edge of what is black
+        const float crack = ( 1.0 - smoothstep( 0.0, 0.035, abs( w - 0.05 ) ) ) * step( 0.62, scorchHash( at + 9.0 ) );
         const float beat  = 0.55 + 0.45 * sin( globalUniform.time * ( 2.0 + 3.0 * scorchHash( floor( at / 6.0 ) ) ) + 40.0 * scorchHash( floor( at / 6.0 ) + 3.0 ) );
-        emission += vec3( 1.0, 0.23, 0.03 ) * crack * beat * amounts.y * ( 0.25 + 0.75 * scorchHash( at + 9.0 ) );
+        emission += vec3( 1.0, 0.23, 0.03 ) * crack * beat * amounts.y * 0.055;
     }
 }
 

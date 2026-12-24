@@ -36,22 +36,23 @@ void main()
     const float depth = texelFetch( framebufDepthWorld_Sampler, getCheckerboardPix( pix ), 0 ).r;
     const ivec2 sub   = ivec2( globalUniform.frameId & 1, ( globalUniform.frameId >> 1 ) & 1 );
     const vec2  at    = ( vec2( pix ) - vec2( sub ) ) * 0.5;
-    const ivec2 base  = ivec2( floor( at ) );
-    const vec2  f     = at - vec2( base );
+    const ivec2 base  = ivec2( floor( at + 0.5 ) );
     const ivec2 loMin = push.offset / 2, loMax = ( push.offset + push.size - 1 ) / 2;
 
     vec4  sum = vec4( 0.0 );
     float w = 0.0, haze = 0.0;
     vec4  best = vec4( 0.0, 0.0, 0.0, 1.0 );
     float bestDiff = 1e9;
-    for( int i = 0; i < 4; i++ )
+    // three by three: this evens out the pattern in which the rays start
+    for( int i = 0; i < 9; i++ )
     {
-        const ivec2 o  = ivec2( i & 1, i >> 1 );
+        const ivec2 o  = ivec2( i % 3, i / 3 ) - 1;
         const ivec2 q  = clamp( base + o, loMin, loMax );
         const vec4  v  = imageLoad( framebufNrdDiffOut, q );
         const float z  = imageLoad( framebufNrdViewZ, q ).r;
         const float dz = abs( z - depth ) / max( min( z, depth ), 1.0 );
-        const float b  = ( o.x == 1 ? f.x : 1.0 - f.x ) * ( o.y == 1 ? f.y : 1.0 - f.y );
+        const vec2  e  = max( 1.55 - abs( vec2( base + o ) - at ), vec2( 0.0 ) );
+        const float b  = e.x * e.y;
         const float k  = b * exp( -dz * 24.0 );
         sum += v * k;
         haze += imageLoad( framebufNrdSpecOut, q ).r * k;
@@ -95,6 +96,6 @@ void main()
 
     // moves differently from what is behind it: tell the upscaler
     const float seen  = getLuminance( sum.rgb ) * ev100ToLuminousExposure( getCurrentEV100() );
-    const float react = clamp( max( 1.0 - sum.a, seen * 0.8 ), 0.0, 0.85 );
+    const float react = clamp( max( 1.0 - sum.a, seen * 0.6 ), 0.0, 0.7 );
     imageStore( framebufReactivity, pix, vec4( max( imageLoad( framebufReactivity, pix ).r, react ) ) );
 }

@@ -27,6 +27,7 @@ GNU General Public License for more details.
 #include "gl_skel.h"
 #include "gl_wounds.h"
 #include "gl_fire.h"
+#include "gl_liquid.h"
 
 #define EVENT_CLIENT	5000	// less than this value it's a server-side studio events
 #define MAX_LOCALLIGHTS	4
@@ -3574,6 +3575,8 @@ static void R_StudioDrawPoints( void )
 				PROF_END( PROF_WOUNDMESH, woundStart );
 				R_ProfCount( PROFC_WOUNDMESHES, 1 );
 			}
+			else if( R_IsLiquidTexture( ptexture[pskinref[pmesh->skinref]].name ))
+				R_LiquidDraw( ptricmds, s, t, g_studio.verts, g_studio.norms );
 			else
 #endif
 			if( FBitSet( g_nFaceFlags, STUDIO_NF_CHROME ))

@@ -135,6 +135,8 @@ set (SVDLL_SOURCES
 	pickup_layout.cpp
 	map_fixes.cpp
 	corpse_loot.cpp
+	fire.cpp
+	molotov.cpp
 	subs.cpp
 	talkmonster.cpp
 	teamplay_gamerules.cpp

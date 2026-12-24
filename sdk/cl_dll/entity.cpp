@@ -47,6 +47,7 @@ extern "C"
 #include "turret_hud.h"
 #include "water_fx.h"
 #include "weather_fx.h"
+#include "fire_fx.h"
 
 static bool IsChainsawSoundEvent( const char *pszSound )
 {
@@ -113,6 +114,7 @@ int DLLEXPORT HUD_AddEntity( int type, struct cl_entity_s *ent, const char *mode
 	if( g_Turret.mounted && g_Turret.prop && ent->index == g_Turret.prop )
 		return 0;
 	gHUD.m_Interaction.ApplyEntityGlow( ent );
+	FireFx_Entity( ent );
 	if( type == ET_NORMAL && ent->curstate.body == 1 && ModelNameEndsWith( ent->model, "/w_tnt.mdl" ))
 		FuseLight( ent->index, ent->origin, 0.6f, 0.02f );
 
@@ -578,6 +580,7 @@ void DLLEXPORT HUD_CreateEntities( void )
 {
 	WaterFx_Frame();
 	WeatherFx_Frame();
+	FireFx_Frame();
 	gHUD.m_Interaction.ForceCandidateEntities();
 	ViewmodelFuseLight();
 	// e.g., create a persistent cl_entity_t somewhere.

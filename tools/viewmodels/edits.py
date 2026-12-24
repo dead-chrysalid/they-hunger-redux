@@ -208,3 +208,6 @@ def fireaxe_head(model, texture="g.bmp", bone="CSO_hammer", handle_center=(0.15,
         sm.meshes.append(g.Mesh(skinref, tris))
         tris = []  # only once
     return model
+
+
+from molotov import molotov_bottle  # noqa: E402,F401 - the bottle in place of the dynamite

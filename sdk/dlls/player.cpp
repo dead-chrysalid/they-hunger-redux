@@ -25,6 +25,7 @@
 #include "util.h"
 
 #include "cbase.h"
+#include "fire.h"
 #include "player.h"
 #include "corpse_loot.h"
 #include "turret_shared.h"
@@ -313,6 +314,7 @@ void LinkUserMessages( void )
 	gmsgStamina = REG_USER_MSG( "Stamina", 5 );
 	gmsgInteraction = REG_USER_MSG( "Interaction", -1 );
 	Cinema_RegisterMessages();
+	Fire_LinkMessages();
 	gmsgTurret = REG_USER_MSG( "Turret", TURRET_MESSAGE_SIZE );
     gmsgBodyCarry = REG_USER_MSG("BodyCarry",1);
 	gmsgItemSlot = REG_USER_MSG( "ItemSlot", 4 );
@@ -4419,6 +4421,8 @@ void CBasePlayer::CheatImpulseCommands( int iImpulse )
 		GiveNamedItem( "weapon_pyramidaxe" );
 		GiveNamedItem( "weapon_tnt" );
 		GiveAmmo( 5, "TNT", AMMO_CARRY_LIMIT );
+		GiveNamedItem( "weapon_molotov" );
+		GiveAmmo( 5, "MOLOTOV", AMMO_CARRY_LIMIT );
 		GiveQuickItem( QUICK_ITEM_MEDKIT, 5 );
 
 		gEvilImpulse101 = FALSE;
@@ -4850,6 +4854,7 @@ void CBasePlayer::UpdateClientData( void )
 
 	if( m_fInitHUD )
 	{
+		Fire_Resend();
 		m_fInitHUD = FALSE;
 		gInitHUD = FALSE;
 		Cinema_PlayerJoined();

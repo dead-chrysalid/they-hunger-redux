@@ -346,6 +346,8 @@ typedef enum RgMeshPrimitiveFlagBits
 	RG_MESH_PRIMITIVE_SHADOW_PROXY                   = 268435456,
 	// rgProvideMapGeometry: only plants stand on it. It is drawn by someone else, or not at all
 	RG_MESH_PRIMITIVE_GROUND_ONLY                    = 536870912,
+	// with GLASS and THIN_MEDIA: what is behind is tinted by the texture (a bottle)
+	RG_MESH_PRIMITIVE_TINTED_GLASS                   = 1073741824,
 } RgMeshPrimitiveFlagBits;
 typedef uint32_t RgMeshPrimitiveFlags;
 

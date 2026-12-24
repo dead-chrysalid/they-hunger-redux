@@ -23,6 +23,7 @@ struct Sample
     vec3  emission;
     float extinction;
     float haze;
+    float glow;     // burning gas; its color follows from how much of it the ray goes through
 };
 
 Sample fireSample( const vec3 p, const float S, const float rise, const vec4 field )
@@ -30,6 +31,7 @@ Sample fireSample( const vec3 p, const float S, const float rise, const vec4 fie
     Sample s;
     s.emission   = vec3( 0.0 );
     s.extinction = 0.0;
+    s.glow       = 0.0;
     s.haze       = field.b * 0.6 + field.r * 0.5;
 
     const float t  = field.g;
@@ -37,30 +39,22 @@ Sample fireSample( const vec3 p, const float S, const float rise, const vec4 fie
 
     if( field.r > 0.004 )
     {
-        // noise that rises, stretched upwards, and is stirred more the higher it gets
+        // noise that rises, stretched into tongues, and is stirred more the higher it gets
         const vec3 q    = vec3( p.xy - fireWind.xy * t * 0.12, p.z ) / ( S * 6.4 );
-        const vec3 warp = fireNoise( vec3( q.xy * 1.1, q.z * 0.6 - up * 0.42 ) ).gba - 0.5;
-        const vec3 q1   = vec3( q.xy * 1.35, q.z * 0.62 - up ) + warp * mix( 0.10, 0.34, t );
-        const vec3 q2   = vec3( q.xy * 3.1, q.z * 1.55 - up * 1.75 ) + warp * mix( 0.12, 0.45, t );
+        const vec3 warp = fireNoise( vec3( q.xy * 1.2, q.z * 0.42 - up * 0.34 ) ).gba - 0.5;
+        const vec3 q1   = vec3( q.xy * 1.7 + warp.xy * mix( 0.08, 0.38, t ), q.z * 0.40 - up * 0.72 );
+        const vec3 q2   = vec3( q.xy * 3.9 + warp.yz * mix( 0.10, 0.60, t ), q.z * 0.95 - up * 1.35 );
         const float n1  = fireNoise( q1 ).r;
         const float n2  = fireNoise( q2 ).g;
-        const float n   = mix( n1, n2, 0.30 * fireDetail );
+        const float n   = clamp( ( mix( n1, n2, 0.36 * fireDetail ) - 0.29 ) * 2.4, 0.0, 1.0 );
 
-        // solid at the fuel, torn into tongues towards the tip
-        const float body = field.r * ( 1.75 - 0.55 * t );
-        const float cut  = ( n - 0.18 ) * mix( 1.25, 2.6, t );
-        const float d    = clamp( ( body - cut ) * 2.4, 0.0, 1.0 );
-        if( d > 0.0 )
-        {
-            const float heat = clamp( d * ( 1.12 - 0.62 * t ) - 0.10 * ( n2 - 0.5 ), 0.0, 1.0 );
-            vec3        col  = mix( fireColorCool.rgb, fireColorMid.rgb, smoothstep( 0.12, 0.55, heat ) );
-            col              = mix( col, fireColorHot.rgb, smoothstep( 0.55, 0.98, heat ) );
-            // burning gas right above the fuel hardly glows
-            const float low  = smoothstep( 0.0, 0.16, t + ( n - 0.5 ) * 0.2 );
-            const float glow = d * d * mix( 0.25, 1.0, low ) * ( 0.35 + 0.65 * heat );
-            s.emission       += col * glow * ( fireBrightness / S );
-            s.extinction     += d * 0.55 / S;
-        }
+        // closed at the fuel, torn into tongues towards the tip
+        const float cut = mix( 0.05, 0.26, t ) + n * mix( 0.68, 1.15, sqrt( t ) );
+        const float d   = clamp( ( field.r - cut ) * 4.2, 0.0, 1.0 );
+        // right above the fuel it hardly glows, and the tips are cooler
+        const float low = smoothstep( 0.0, 0.13, t + ( n - 0.5 ) * 0.10 );
+        s.glow          = d * ( 0.35 + 0.65 * d ) * mix( 0.30, 1.0, low ) * ( 1.0 - 0.72 * t ) / S;
+        s.extinction   += s.glow * 0.35;
     }
 
     const float smokeField = field.b * fireSmoke;
@@ -70,11 +64,11 @@ Sample fireSample( const vec3 p, const float S, const float rise, const vec4 fie
         const vec3  w  = fireNoise( vec3( q.xy, q.z * 0.8 - up * 0.20 ) ).bgr - 0.5;
         const float n  = fireNoise( vec3( q.xy * 1.2, q.z - up * 0.36 ) + w * 0.5 ).a;
         const float n2 = fireNoise( vec3( q.xy * 3.0, q.z * 2.4 - up * 0.75 ) + w * 0.7 ).b;
-        const float d  = clamp( smokeField * 1.5 - ( mix( n, n2, 0.35 ) - 0.12 ) * 1.35, 0.0, 1.0 );
-        const float k  = d * 0.42 / S;
+        const float d  = clamp( smokeField * 1.9 - ( mix( n, n2, 0.35 ) - 0.12 ) * 1.35, 0.0, 1.0 );
+        const float k  = d * 0.60 / S;
         s.extinction += k;
         // the fire below lights it, the rest of the room a little
-        s.emission += k * fireSmokeColor.rgb * ( fireColorMid.rgb * min( field.a, 2.5 ) * fireBrightness * 0.05 + vec3( fireSmokeColor.w ) );
+        s.emission += k * fireSmokeColor.rgb * ( fireColorMid.rgb * min( field.a, 2.5 ) * fireBrightness * 0.22 + vec3( fireSmokeColor.w ) );
     }
     return s;
 }
@@ -127,14 +121,14 @@ void main()
     }
 
     vec3  color = vec3( 0.0 );
-    float through = 1.0, haze = 0.0;
+    float through = 1.0, haze = 0.0, glow = 0.0;
     if( hits > 0 )
     {
         const float jitter = jitterOf( lo );
         float       t      = start;
         bool        first  = true;
         const int   steps  = fireCounts.z;
-        for( int i = 0; i < steps * 2 && t < end && through > 0.02; i++ )
+        for( int i = 0; i < steps * 3 && t < end && through > 0.02; i++ )
         {
             // the flames of all clusters here become one
             float next = 1e9, stepSize = 1e9, S = 0.0, rise = 0.0, w = 0.0;
@@ -150,7 +144,7 @@ void main()
                     inside   = true;
                     const FireCluster c = fireClusters[ hit[ k ] ];
                     // fine enough for its noise, coarse enough to get through
-                    stepSize = min( stepSize, max( c.boxMin.w * 0.34, length( c.boxMax.xyz - c.boxMin.xyz ) / float( steps ) ) );
+                    stepSize = min( stepSize, max( c.boxMin.w * 0.23, length( c.boxMax.xyz - c.boxMin.xyz ) / float( steps * 2 ) ) );
                 }
             }
             if( !inside )
@@ -189,7 +183,7 @@ void main()
             if( field.r + field.b < 0.004 )
             {
                 // nothing here: faster
-                t += stepSize * 1.6;
+                t += stepSize * 1.4;
                 continue;
             }
             dt = min( dt, end - t + stepSize * 0.5 );
@@ -197,9 +191,20 @@ void main()
             const float  cut = exp( -s.extinction * dt );
             color += through * s.emission * dt * ( s.extinction > 1e-5 ? ( 1.0 - cut ) / ( s.extinction * dt ) : 1.0 );
             through *= cut;
+            glow += through * s.glow * dt;
             haze += s.haze * dt / ( S / w );
             t += stepSize;
         }
+    }
+
+    if( glow > 0.0 )
+    {
+        // from a dull red where there is little gas to yellow where there is much. It never gets whiter than that
+        const float x   = 1.0 - exp( -glow * 0.95 );
+        vec3        col = mix( fireColorCool.rgb * 0.30, fireColorMid.rgb * 0.62, smoothstep( 0.08, 0.50, x ) );
+        col             = mix( col, fireColorHot.rgb, smoothstep( 0.48, 0.93, x ) );
+        color += col * smoothstep( 0.0, 0.30, x ) * fireBrightness;
+        through *= 1.0 - 0.55 * x * x;
     }
 
     // seen brightness, whatever the eye has adapted to; the picture is exposed later

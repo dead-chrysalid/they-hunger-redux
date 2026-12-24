@@ -75,7 +75,7 @@ void R_FireInit( void )
 {
 #define FIRE_CVAR( name, value, text ) name = gEngfuncs.Cvar_Get( #name, value, FCVAR_ARCHIVE, text )
 	FIRE_CVAR( rt_fire, "1", "volumetric fire. 0: none, burning things still give light" );
-	FIRE_CVAR( rt_fire_bright, "7", "brightness of the flames" );
+	FIRE_CVAR( rt_fire_bright, "1.6", "brightness of the flames" );
 	FIRE_CVAR( rt_fire_size, "1", "size of all flames" );
 	FIRE_CVAR( rt_fire_smoke, "1", "how thick the smoke is, 0: none" );
 	FIRE_CVAR( rt_fire_steps, "36", "steps through a fire, 8 to 128: more are smoother and slower" );
@@ -87,9 +87,9 @@ void R_FireInit( void )
 	FIRE_CVAR( rt_fire_light, "1", "how much light fire gives" );
 	FIRE_CVAR( rt_fire_lights, "6", "light sources for all fires together, at most 12" );
 	FIRE_CVAR( rt_fire_flicker, "1", "how much its light flickers" );
-	FIRE_CVAR( rt_fire_hot, "1 0.74 0.34", "color of the hottest flames" );
-	FIRE_CVAR( rt_fire_mid, "1 0.36 0.055", "color of flames" );
-	FIRE_CVAR( rt_fire_cool, "0.72 0.09 0.012", "color of their edges" );
+	FIRE_CVAR( rt_fire_hot, "1 0.6 0.18", "color of the hottest flames" );
+	FIRE_CVAR( rt_fire_mid, "1 0.27 0.03", "color of flames" );
+	FIRE_CVAR( rt_fire_cool, "0.7 0.07 0.008", "color of their edges" );
 #undef FIRE_CVAR
 }
 
@@ -223,7 +223,7 @@ void R_FireModel( const cl_entity_t *e, const studiohdr_t *hdr, const matrix3x4 
 		VectorSubtract( b->bbmax, b->bbmin, d );
 		// the longest side is the direction of the limb
 		radius = 0.5f * ( d[0] + d[1] + d[2] - Q_max( d[0], Q_max( d[1], d[2] ))) * 0.5f;
-		radius = bound( 3.0f, radius * 1.35f, 16.0f );
+		radius = bound( 5.0f, radius * 1.4f, 16.0f );
 
 		// flames lag behind what they burn on
 		if( elapsed > 0.0f )
@@ -247,8 +247,8 @@ void R_FireModel( const cl_entity_t *e, const studiohdr_t *hdr, const matrix3x4 
 
 		// each part flares up and calms down by itself
 		lively = 0.62f + 0.38f * sinf( gpGlobals->time * ( 1.7f + 0.13f * i ) + seed * 5.0f );
-		height = ( 9.0f + radius * 2.7f ) * ( 0.75f + 0.25f * lively );
-		center[2] -= radius * 0.45f;
+		height = ( 17.0f + radius * 3.0f ) * ( 0.75f + 0.25f * lively );
+		center[2] -= radius * 0.7f;
 		flame = R_FireAdd( center, radius, height, f->burn * lively, 0.42f, seed );
 		if( flame )
 		{
@@ -378,7 +378,7 @@ static void R_FireDecals( void )
 		if( c->scorch > 0.02f )
 			R_FireDecal( c, fire_scorchtex, c->radius * ( 1.4f + 2.6f * sqrtf( c->scorch )), 0.0f );
 		if( c->fuel > 0.02f )
-			R_FireDecal( c, fire_fueltex, c->radius * ( 1.6f + 1.6f * sqrtf( c->fuel )), 1.0f );
+			R_FireDecal( c, fire_fueltex, c->radius * ( 1.6f + 1.6f * sqrtf( c->fuel )), 0.7f );
 	}
 }
 
@@ -399,7 +399,7 @@ static void R_FireLights( void )
 		vec3_t		p, d;
 
 		VectorCopy( c->position.data, p );
-		p[2] += Q_min( c->height * 0.42f, c->ceiling * 0.5f );
+		p[2] += Q_min( c->height * 0.6f, c->ceiling * 0.5f );
 		for( j = 0; j < numgroups; j++ )
 		{
 			VectorScale( groups[j].sum, 1.0f / groups[j].weight, d );
@@ -490,7 +490,7 @@ static void R_FireLights( void )
 		info.extra.ambient = -1;
 		info.color = rgUtilPackColorByte4D( 255, 122, 44, 255 );
 		// a puddle of 20 flames weighs about 10000
-		info.intensity = rt_fire_light->value * 26.0f * powf( l->power, 0.62f ) * ( 1.0f + f );
+		info.intensity = rt_fire_light->value * 2.6f * powf( l->power, 0.62f ) * ( 1.0f + f );
 		info.position.data[0] = l->origin[0] + 2.2f * flicker * sinf( t * 5.1f );
 		info.position.data[1] = l->origin[1] + 2.2f * flicker * sinf( t * 6.3f + 2.0f );
 		info.position.data[2] = l->origin[2] + 2.5f * flicker * sinf( t * 8.2f + 1.0f );

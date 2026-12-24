@@ -23,6 +23,7 @@
 #include "extdll.h"
 #include "util.h"
 #include "cbase.h"
+#include "fire.h"
 #include "nodes.h"
 #include "monsters.h"
 #include "animation.h"
@@ -524,6 +525,7 @@ void CBaseMonster::MonsterThink( void )
 {
 	pev->nextthink = gpGlobals->time + 0.1f;// keep monster thinking.
 
+	Fire_MonsterThink( this );
 	RunAI();
 
 	float flInterval = StudioFrameAdvance( ); // animate

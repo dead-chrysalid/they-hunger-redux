@@ -43,6 +43,7 @@
 #include "cinema.h"
 #include "water_fx.h"
 #include "weather_fx.h"
+#include "fire_fx.h"
 
 hud_player_info_t	 g_PlayerInfoList[MAX_PLAYERS+1];	   // player info from the engine
 extra_player_info_t  g_PlayerExtraInfo[MAX_PLAYERS+1];   // additional player info sent directly to the client dll
@@ -436,6 +437,7 @@ void CHud::Init( void )
 	WeaponFx_Init();
 	WaterFx_Init();
 	WeatherFx_Init();
+	FireFx_Init();
 	HOOK_MESSAGE( Logo );
 	HOOK_MESSAGE( ResetHUD );
 	HOOK_MESSAGE( GameMode );
@@ -632,6 +634,7 @@ void CHud::VidInit( void )
 	WeaponFx_VidInit();
 	WaterFx_Reset();
 	WeatherFx_Reset();
+	FireFx_Reset();
 	Turret_LevelReset();
 	m_scrinfo.iSize = sizeof(m_scrinfo);
 	GetScreenInfo( &m_scrinfo );
