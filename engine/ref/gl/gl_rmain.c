@@ -860,6 +860,24 @@ void R_DrawFog( void )
 	pglHint( GL_FOG_HINT, GL_NICEST );
 }
 
+// r_list: one line for each solid object of the next frame, with what drawing it costs
+static qboolean	r_list_costs;
+
+void R_List_f( void )
+{
+	r_list_costs = true;
+}
+
+static void R_ListCost( const cl_entity_t *ent, double seconds )
+{
+	vec3_t	away;
+
+	VectorSubtract( ent->origin, RI.vieworg, away );
+	if( ent->model->type == mod_brush ) VectorClear( away );
+	gEngfuncs.Con_Printf( "DRAWN %.3f ms %i %s away %.0f ragdoll %i prop %i\n", seconds * 1000.0, ent->index, ent->model->name, VectorLength( away ),
+		ent->curstate.iuser4 == 19780 ? ent->curstate.iuser3 : 0, ent->curstate.iuser4 == 19781 || ent->curstate.iuser4 == 19782 );
+}
+
 /*
 =============
 R_DrawEntitiesOnList
@@ -868,6 +886,8 @@ R_DrawEntitiesOnList
 void R_DrawEntitiesOnList( void )
 {
 	int	i;
+	const qboolean	list = r_list_costs;
+	double	began;
 
 	tr.blend = 1.0f;
 	GL_CheckForErrors();
@@ -881,6 +901,7 @@ void R_DrawEntitiesOnList( void )
 		Assert( RI.currententity != NULL );
 		Assert( RI.currentmodel != NULL );
 
+		began = list ? gEngfuncs.pfnTime() : 0.0;
 		switch( RI.currentmodel->type )
 		{
 		case mod_brush:
@@ -895,7 +916,9 @@ void R_DrawEntitiesOnList( void )
 		default:
 			break;
 		}
+		if( list ) R_ListCost( RI.currententity, gEngfuncs.pfnTime() - began );
 	}
+	r_list_costs = false;
 
 	GL_CheckForErrors();
 

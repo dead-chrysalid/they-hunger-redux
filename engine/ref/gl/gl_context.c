@@ -1116,6 +1116,7 @@ void RT_EditorInit( void )
 	rt_editor_mode = gEngfuncs.Cvar_Get( "rt_editor_mode", "1", FCVAR_SPONLY|FCVAR_UNLOGGED, "Active developer editor mode: 1 map, 2 cvars" );
 	gEngfuncs.Cvar_Get( "rt_editor_speed", "500", FCVAR_ARCHIVE, "RT editor noclip speed in game units per second" );
 	gEngfuncs.Cmd_AddCommand( "rt_editor_toggle", RT_EditorToggle_f, "Toggle developer mode (F10)" );
+	gEngfuncs.Cmd_AddCommand( "r_list", R_List_f, "What drawing each object costs, once" );
 	gEngfuncs.Cmd_AddCommand( "rt_editor_input", RT_EditorInput_f, "For checks: move <x> <y>, button <down>, key <scancode> <down> <modifiers>" );
 	gEngfuncs.Cmd_AddCommand( "rt_cvar_editor_toggle", RT_CvarEditorToggle_f, "Toggle developer mode, opening the Game tuning window (F9)" );
 	gEngfuncs.Cmd_AddCommand( "rt_cvar_editor_export", RT_CvarEditorExport_f, "Export every Cvar Editor value to release content" );
