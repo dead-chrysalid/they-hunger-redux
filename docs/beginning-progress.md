@@ -92,7 +92,8 @@ Third round, on the finished files:
 - Door: real presses of the use key; saved and loaded between the kicks. New Game, kicks, roof, pipe, y 1902, saved and loaded in the ride and in the pipe.
 - Nobody presses anything, no god mode: the door gives way after half a minute, then the water takes the player to the air at y 1329, health 100. Saved and loaded in the car
   and on the roof.
-- Not done: `tools/regress.py --built`. The change in the sdk is small, but doors, sounds of scripts and all actors go through it.
+- `tools/regress.py --built script room world play`: no differences, but a picture of they5 taken during lightning; the same map again: none. `edit`, `blender` and `convert`
+  were not run.
 
 Earlier rounds:
 
