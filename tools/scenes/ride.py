@@ -829,7 +829,8 @@ def trees(m, taken):
             RS.roots(m, place(s, lat, 0, 'ground'), thick, 3000 + len(out), (dx, dy))
     for _ in range(9000):
         s, side = r.uniform(START + 60, END - 60), 1 if r.random() < .5 else -1
-        a = 246 + 1150 * r.random() ** 1.5
+        # behind the fifth row nobody sees a tree at night
+        a = 246 + 760 * r.random() ** 1.35
         lat = side * a
         if TUNNEL[0] - 100 < s < TUNNEL[1] + 100 and a < 620:
             continue

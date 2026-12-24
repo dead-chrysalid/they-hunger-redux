@@ -166,6 +166,9 @@ def window(places=PLAY_WORKERS, kind=''):
     files, mine = [open(folder / f'{kind}{i}', 'a+b') for i in range(places)], None
     try:
         while mine is None:
+            if kind and somebody_plays():           # baking takes the whole graphics card
+                time.sleep(5)
+                continue
             for f in files[:1] if not kind and somebody_plays() else files:
                 f.seek(0)
                 try:

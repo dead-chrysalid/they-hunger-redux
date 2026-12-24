@@ -865,8 +865,8 @@ def build(scene):
         'controllers': [{'name': 'speed', 'joint': 'needle_speed', 'axis': [1, 0, 0], 'start': 0, 'end': 220}],
         'attachments': [{'name': n, 'joint': 'root', 'position': [float(x) for x in p]} for n, p in (('eye', EYE), ('hood', (55, 0, 50)), ('radio', RADIO))],
         'lights': [
-            *({'joint': 'root', 'position': [80, s * 23.6, 46], 'direction': [1, s * .03, -.026], 'color': [255, 206, 138], 'intensity': 1250, 'inner': 5, 'outer': 27,
-               'radius': 2.2, 'bodygroup': 'lamps', 'scatters': 1} for s in (1, -1)),
+            # one beam for both lamps: from the seat nobody can tell, and it is one shadow less for each pixel
+            {'joint': 'root', 'position': [80, 0, 46], 'direction': [1, 0, -.026], 'color': [255, 206, 138], 'intensity': 2400, 'inner': 6, 'outer': 29, 'radius': 2.6, 'bodygroup': 'lamps', 'scatters': 1},
             {'joint': 'root', 'position': [80, 23.6, 46], 'direction': [1, -.05, -.1], 'color': [255, 206, 138], 'intensity': 150, 'inner': 8, 'outer': 40, 'radius': 2.2, 'bodygroup': 'drowned', 'scatters': 1},
             {'joint': 'root', 'position': [-100, 0, 30], 'color': [255, 24, 10], 'intensity': 2.5, 'bodygroup': 'lamps', 'radius': 2},
             {'joint': 'root', 'position': [17.5, 17.5, 46.6], 'color': amber, 'intensity': .045, 'bodygroup': 'gauges', 'radius': 1.6},
