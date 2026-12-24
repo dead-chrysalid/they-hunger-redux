@@ -277,10 +277,21 @@ bool RTGL1::UnwrapLightmap( std::span< LightmapPrimitive > primitives,
     xatlas::PackCharts( atlas, packOptions );
 
     // a single atlas: shrink the density until everything fits
-    for( int attempt = 0; attempt < 8 && atlas->atlasCount > 1; attempt++ )
+    const auto fit = [ & ] {
+        for( int attempt = 0; attempt < 8 && atlas->atlasCount > 1; attempt++ )
+        {
+            packOptions.texelsPerUnit = atlas->texelsPerUnit * 0.85f;
+            xatlas::PackCharts( atlas, packOptions );
+        }
+    };
+    fit();
+    // several maps joined to one: the usual size would make their light coarse
+    if( atlas->texelsPerUnit < 0.4f )
     {
-        packOptions.texelsPerUnit = atlas->texelsPerUnit * 0.85f;
+        packOptions.resolution    = maxResolution * 2;
+        packOptions.texelsPerUnit = 0.0f;
         xatlas::PackCharts( atlas, packOptions );
+        fit();
     }
 
     if( atlas->atlasCount != 1 || atlas->width == 0 || atlas->height == 0 ||

@@ -8,6 +8,7 @@ what is cut and what is built. `tools/mega.py` makes the map from it, any time a
 | --- | --- |
 | `repos/content/.workspace/mapsrc/<name>/layout.json` | places, cuts, walks. Private content repository |
 | `.../<name>/extra.py` | everything that is built or changed by hand, as a script that runs in Blender |
+| `.../<name>/textures.json` | only where maps disagree on a texture: `build` puts the settings of the single maps together and prints conflicts, an entry here wins. An entry with nothing but the name switches a setting off (also for a map that uses the texture and had no setting) |
 | `.../<name>/script.lua` | only if the map needs [Lua](lua-scripting.md) |
 | `work/maps/<name>/` | what is made: `joined.blend`, `world.glb`, `facts.json` (all objects as data), pictures, logs |
 
@@ -48,7 +49,8 @@ The valley (`mapsrc/valley`) is the finished example, look at it.
 - **fine**: boxes with a reason, where `check` finds walls in each other and it was looked at: harmless, nobody can see it.
 - **keep**, **remove**: names of objects. Things that are in a given-up box and exist in the other map at the same place are
   removed by themselves, and whoever asks for their name asks for the twin. What is reported as `ONLY IN` stays: decide on each.
-- **walks**: `fN` waits N frames, 60 a second. Without monsters attacking (`notarget`), but doors, water and falls are real.
+- **walks**: `fN` waits N frames, 60 a second, in steps of ten. Monsters do not attack (`notarget`) unless the walk has
+  `"enemies": true`; they can stand in the way. Doors, water and falls are real. At least one walk per map with enemies.
   One walk through every crossing, in each direction that the original allows.
 
 ## The order of work
@@ -83,6 +85,11 @@ It runs in Blender after the cuts, with everything from `tools/blender/areas.py`
 
 ## What often goes wrong
 
+- **Maps that were pulled apart**: what both have twice is only found where it lies in the same place. After moving a map look for
+  doubles by hand: doors, lamps, monsters, sounds of the shared room. Gaps in a corridor that was made longer are closed with walls
+  by `gives`: look into it from both ends.
+- **A map that does not load**: the reason is printed after "stuck" (`Host_Error`...), the whole log is next to the pictures.
+
 - **Scripted walks of monsters** begin and end at names. If the scene of map 2 waited until the player "arrived" there
   (`trigger_auto`, `info_player_start`), it now starts at the wrong time: the converter makes a trigger at the crossing for
   `trigger_auto`. Look at each of these.
@@ -94,5 +101,7 @@ It runs in Blender after the cuts, with everything from `tools/blender/areas.py`
 
 Without the current of the dive or other new game code a walk can fail in the live game: `MEGA_CODE=<worktree>` uses the build of
 that worktree.
+
+`check` takes three minutes and more: run it in the background, and `build`, `pairs` or a single walk (`walks NAME WALK`) while working.
 
 A big map can have about 7,500 objects, 3,700 of them with a shape, and 220 groups of switched lamps.

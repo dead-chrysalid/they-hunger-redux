@@ -77,12 +77,61 @@ def build(m):
     text = BM.run('join_areas.py', m.file, RUNTIME / 'HungerRedux/maps', m.out / 'joined.blend', m.out / 'facts.json', project=apart)
     print('\n'.join(l[2:] for l in text.splitlines() if l.startswith('L ')))
     BM.export(m.out / 'joined.blend', m.out / 'world.glb')
+    surfaces(m)
     print(f'{m.out / "world.glb"}: {(m.out / "world.glb").stat().st_size / 1e6:.1f} MB, {time.time() - started:.0f} s')
+
+
+def loose(text):
+    """JSON as the renderer reads it: with comments and missing or extra commas"""
+    text = re.sub(r'//[^\n"]*$', '', text.lstrip('\ufeff'), flags=re.M)
+    text = re.sub(r'("|\d|\]|true|false)(\s+)(")', r'\1,\2\3', re.sub(r'\}(\s*)\{', r'},\1{', text))
+    return json.loads(re.sub(r',(\s*[\]}])', r'\1', text))
+
+
+def surfaces(m):
+    """The settings of textures that only one of the maps had, put together. A layout can have its own textures.json, that wins"""
+    found, all_ = {}, {}
+    for n, a in m.layout['areas'].items():
+        f = RUNTIME / f'rt/data/scenes/{a.get("map", n)}/textures.json'
+        for e in loose(f.read_text(encoding='utf-8-sig'))['array'] if f.exists() else ():
+            name = e['textureName'].lower() if e['textureName'].startswith('#maps/') else e['textureName']
+            if name in found and found[name] != {**e, 'textureName': name}:
+                print(f'textures.json: {name} is different in {all_[name]} and {n}, that of {all_[name]} is taken')
+                continue
+            found[name], all_[name] = {**e, 'textureName': name}, n
+    own = m.source / 'textures.json'
+    for e in loose(own.read_text(encoding='utf-8-sig'))['array'] if own.exists() else ():
+        name = e['textureName'].lower() if e['textureName'].startswith('#maps/') else e['textureName']
+        found[name] = {**e, 'textureName': name}
+    folder = m.out / 'data/scenes' / m.name
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / 'textures.json').write_text(json.dumps({'version': 0, 'array': [found[k] for k in sorted(found)]}, indent=1), encoding='utf-8')
+
+
+def clear(folder):
+    """Removes links, files and then the empty folders. Never what a link points to"""
+    for f in folder.iterdir():
+        if R.is_link(f):
+            os.rmdir(f)
+        elif f.is_dir():
+            clear(f)
+        else:
+            f.unlink()
+    os.rmdir(folder)
+
+
+def data_of(m, data):
+    """rt/data of a test folder: that of the game as links, and what belongs to this map"""
+    sys.path.insert(0, str(HERE / 'scenes'))
+    import stage
+    if R.is_link(data):
+        os.rmdir(data)
+    stage.overlay(RUNTIME / 'rt/data', m.out / 'data', data)
 
 
 # --- the game ---------------------------------------------------------------------------------------------------------
 
-def run(m, box, lines, size=(960, 540), timeout=110, original=None):
+def run(m, box, lines, size=(960, 540), timeout=110, original=None, enemies=False):
     """Loads the map and runs console lines, then quits. Returns the console output and how it ended"""
     code = os.environ.get('MEGA_CODE')          # a worktree whose build is to be used instead of the live game
     programs = R.binaries(RUNTIME, False)
@@ -90,7 +139,11 @@ def run(m, box, lines, size=(960, 540), timeout=110, original=None):
         sys.path.insert(0, str(HERE / 'scenes'))
         import stage
         programs = stage.programs(RUNTIME, Path(code))
+    data = R.SANDBOX / f'{m.name}-{box}' / 'rt/data'
+    if data.exists() and not R.is_link(data):
+        clear(data)
     b = R.sandbox(f'{m.name}-{box}', RUNTIME, programs)
+    data_of(m, data)
     plays = original or m.name
     folder = b / 'HungerRedux/maps' / m.name
     (folder / 'source').mkdir(parents=True, exist_ok=True)
@@ -110,13 +163,14 @@ def run(m, box, lines, size=(960, 540), timeout=110, original=None):
     if script.exists():
         shutil.copy2(script, folder / 'script.lua')
     settings = [l.strip() for l in (RUNTIME / 'HungerRedux/rt.cfg').read_text(errors='replace').splitlines() if KEYS.match(l) and not l.startswith(('rt_lightmap_bake', 'rt_weather_zone'))]
-    begin = [*R.SETUP, *settings, 'rt_lightmap_samples 32', 'hud_draw 0', 'volume 0', 'MP3Volume 0', f'map {plays}', f'@waitmap {plays}', 'con_notifytime 0', 'notarget', '@wait 40']
+    begin = [*R.SETUP, *settings, 'rt_lightmap_samples 32', 'hud_draw 0', 'volume 0', 'MP3Volume 0', f'map {plays}', f'@waitmap {plays}', 'con_notifytime 0', *([] if enemies else ['notarget']), '@wait 40']
     (b / 'script.txt').write_text('\n'.join([*begin, *lines, '@wait 12', 'quit']) + '\n')
     (b / 'HungerRedux/regress.cfg').write_text(f'rt_bench_run "{(b / "script.txt").as_posix()}"\n')
     text, end = R.launch(b, ['-windowed', '-width', str(size[0]), '-height', str(size[1]), '-dev', '1', '-log', '+exec', 'regress.cfg'], timeout)
     text = re.sub(r'\^\d', '', text)
     (m.out / f'{box}.log').write_text('\n'.join(l for l in text.splitlines() if not re.match(r'TEST \S+ \S+ count', l)), encoding='utf-8')
-    return text, end
+    stopped = re.search(r'(Host_Error|Sys_Error|Error: |Vulkan call failed)[^\n]*', text) if end != 'ok' else None
+    return text, end + (f', {stopped.group(0)[:200]}' if stopped else '')
 
 
 def sheet(files, titles, target, columns=3, size=(632, 356)):
@@ -169,12 +223,18 @@ def pairs(m, area, count=12):
             way = np.array([np.cos(np.radians(yaw)), np.sin(np.radians(yaw)), 0])
             open_ = tree.contents(p + np.array([0, 0, 30]) + way * np.arange(16, 1200, 16)[:, None]) != tool.SOLID
             far[yaw] = int(np.argmin(open_)) if not open_.all() else 999
-        places.append((p + np.array([0, 0, 40]), max(far, key=far.get)))
+        up = 40                 # the eyes are 28 above the middle of the player: not into a low ceiling
+        while up > -8 and (tree.contents(p + np.array([[0, 0, up + 28.], [0, 0, up + 36.]])) == tool.SOLID).any():
+            up -= 8
+        places.append((p + np.array([0, 0, up]), max(far, key=far.get)))
+    sky = next((dict(e).get('skyname', '') for e in bsp.entities if dict(e).get('classname') == 'worldspawn'), '')
     out = m.out / 'shots' / f'pairs-{area}'
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
     def side(which):
         lines = ['r_drawviewmodel 0', 'god', 'noclip', '@wait 60']
+        if which == 'new':      # the weather of that area
+            lines.insert(0, f'rt_weather_zone "0|{file}|{sky}"')
         for i, (p, yaw) in enumerate(places):
             x, y, z = p + (at if which == 'new' else 0)
             lines += [f'test_place {x:g} {y:g} {z:g} {yaw}', f'test_look 0 {yaw}', '@wait 40', f'rt_bench_capture "{(out / f"{i:02}{which}.png").as_posix()}"', '@wait 6']
@@ -214,7 +274,7 @@ def walk(m, name, w):
         else:
             lines.append(c)
     lines.append(f'test_state s{count}')
-    text, end = run(m, f'walk-{name}', lines, (800, 450))
+    text, end = run(m, f'walk-{name}', lines, (800, 450), enemies=w.get('enemies', False))
     way = [[float(v) for v in re.search(r'player at (-?[\d.]+) (-?[\d.]+) (-?[\d.]+)', l).groups()] for l in text.splitlines() if re.match(r'TEST s\d+ .*player at', l)]
     if not way:
         return False, f'{name}: {end}, the player was never seen'
@@ -359,6 +419,11 @@ def play(m):
     if (m.source / 'script.lua').exists():
         shutil.copy2(m.source / 'script.lua', folder / 'script.lua')
     code = Path(os.environ.get('MEGA_CODE') or R.ROOT / R.STATE['source'])
+    if (m.out / 'data').exists():
+        shutil.copytree(m.out / 'data', scene / 'rt/nothing', dirs_exist_ok=True)       # goes over the links to rt/data
+    data = R.ROOT / f'work/{m.name}-try/rt/data'
+    if data.exists() and not R.is_link(data):
+        clear(data)
     box = stage.stage(RUNTIME, R.ROOT / f'work/{m.name}-try', scene, code, True)
     info = box / 'HungerRedux/gameinfo.txt'
     info.write_text(re.sub(r'max_edicts\s+\d+', 'max_edicts\t8192', info.read_text()))

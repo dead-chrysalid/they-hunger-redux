@@ -7,8 +7,8 @@ For whoever goes on: read [the plan](map-migration-plan.md), then this. Newest s
 | 1 Valley (`they2` to `they5`) into the live game | done 02:27, previous files in `work/editor/before-deploy-2026-12-24` |
 | 2 General joining tools, object limit | done: `tools/mega.py`, [guide](mega-maps.md); 8192 objects |
 | 3 Bug reports with `T` | done, `tools/reports.py` reads them |
-| 4 Trial: E (`they48` to `they53`) | an agent works on it, layout `finale` |
-| 5 A, B, C, D | open |
+| 4 Trial: E (`they48` to `they53`) | joined by an agent, being checked again after repairs of the tools (texture names, tree limit, finer baked light) |
+| 5 A, B, C, D | open: start the agents (at most three, with `docs/mega-maps.md`) when the finale is committed and the 5-hour limit has room; it resets at 06:00 on 12-24 |
 | 6 Single maps | converted as `they15x`, `they30x`, `they42x`, `they54x`, `they55x`, `they56x` in `work/maps`, compared by pictures. Scenes not played yet |
 | 7 Speed, loading in parts, whole game tested | open |
 | Asset browser | an agent works on it: branch `assets`, `work/assets-src`, its state in `docs/assets-progress.md` there |
@@ -32,6 +32,12 @@ For whoever goes on: read [the plan](map-migration-plan.md), then this. Newest s
 - All tests share three places for windows with graphics (`regress.window`): six at once filled the graphics memory and made tests fail.
 - `maps/worlds.txt` does not exist yet: a new game still plays the original maps. Switch it on when the whole game was tested.
 
+- 03:30 Trial of the finale found: names of map textures depended on capitals (white windows in every `.glb` map), too many trees stopped big maps
+  from loading, settings of single maps in `rt/data/scenes` got lost, baked light too coarse. All repaired in the renderer and `mega.py`.
+  My build script is now in the scratchpad under `main/`, the asset agent uses its own folder.
+
 ## Questions for Neon
 
-None yet.
+- Finale: the brick tunnel between `they48` and `they49` is 1024 units longer (4 s of walking), because the two yards were in one place.
+- Finale: shooting the lamp `outbulb7` in `they48` also switches the lamps of that tunnel, as in the original. Left as it is.
+- Finale: the door frames of `they50` glowed a little, those of the next maps never did. Off everywhere now.

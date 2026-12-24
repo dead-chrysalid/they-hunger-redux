@@ -1828,8 +1828,46 @@ RTGL1::VegetationResult RTGL1::GenerateVegetation( const VegetationConfig&      
             GenerateTrees( config, rs, *regions[ r ].seeds, sources, out, entityTrees, lib, budget, treeStats );
         }
     }
-    // the editor's catalog: the map's sets, then the configured ones, while the budget lasts
+    uint32_t                       forestTrees = 0, bandErased = 0;
+    std::vector< RTGL1::BandTree > bandTrees;
+    for( size_t r = 0; r < regions.size(); r++ )
     {
+        const VegetationMapSettings* rs = FindMap( config, regions[ r ].map );
+        if( regions[ r ].seeds && config.forest && !( rs && rs->forest && !*rs->forest ) )
+        {
+            GenerateForest( config, rs, *regions[ r ].seeds, sources, out, forestTrees, lib, budget, forestStats, treesOf( r ), bandTrees, bandErased );
+        }
+    }
+
+    // the editor's catalog: the map's sets, then the configured ones, while the budget lasts. After the forest,
+    // whose trees without a model are plain geometry and need room, too
+    {
+        uint64_t usedV = 0, usedI = 0;
+        for( const auto& s : sources )
+        {
+            usedV += s.vertices->size();
+            usedI += s.indices->size();
+        }
+        for( const auto& [ key, list ] : out.byKey )
+        {
+            for( const auto& p : list )
+            {
+                usedV += p.vertices.size();
+                usedI += p.indices.size();
+            }
+        }
+        for( const auto& m : out.models )
+        {
+            for( const auto& p : m.parts )
+            {
+                usedV += p.vertices.size();
+                usedI += p.indices.size();
+            }
+        }
+        const uint64_t maxV = uint64_t( MAX_STATIC_VERTEX_COUNT ) * 9 / 10;
+        const uint64_t maxI = uint64_t( MAX_INDEXED_PRIMITIVE_COUNT ) * 3 * 9 / 10;
+        budget.vertices     = std::min< uint64_t >( budget.vertices, maxV > usedV ? maxV - usedV : 0 );
+        budget.indices      = std::min< uint64_t >( budget.indices, maxI > usedI ? maxI - usedI : 0 );
         std::vector< std::string > sets;
         for( const auto& r : regions )
         {
@@ -1849,17 +1887,6 @@ RTGL1::VegetationResult RTGL1::GenerateVegetation( const VegetationConfig&      
                     }
                 }
             }
-        }
-    }
-
-    uint32_t                       forestTrees = 0, bandErased = 0;
-    std::vector< RTGL1::BandTree > bandTrees;
-    for( size_t r = 0; r < regions.size(); r++ )
-    {
-        const VegetationMapSettings* rs = FindMap( config, regions[ r ].map );
-        if( regions[ r ].seeds && config.forest && !( rs && rs->forest && !*rs->forest ) )
-        {
-            GenerateForest( config, rs, *regions[ r ].seeds, sources, out, forestTrees, lib, budget, forestStats, treesOf( r ), bandTrees, bandErased );
         }
     }
 

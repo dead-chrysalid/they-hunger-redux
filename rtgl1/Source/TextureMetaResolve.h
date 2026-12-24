@@ -19,6 +19,14 @@ inline std::string CanonicalTextureRuleName( std::string_view textureName )
         // Rules target the family so every surface receives the same metadata.
         result[ leaf + 1 ] = '0';
     }
+    // names of map textures come in capitals from a .bsp and in small letters from a .glb
+    if( result.starts_with( "#maps/" ) )
+    {
+        for( char& c : result )
+        {
+            c = c >= 'A' && c <= 'Z' ? char( c - 'A' + 'a' ) : c;
+        }
+    }
     return result;
 }
 
