@@ -15,6 +15,7 @@ GNU General Public License for more details.
 
 #include "common.h"
 #include "server.h"
+#include "frame_log.h"
 #include "const.h"
 #include "net_encode.h"
 
@@ -640,6 +641,7 @@ void SV_WriteEntitiesToClient( sv_client_t *cl, sizebuf_t *msg )
 	entity_state_t	*state;
 	static sv_ents_t	frame_ents;
 	int		i, send_pings;
+	double		began = framelog_on ? Sys_DoubleTime() : 0.0, step;
 
 	frame = &cl->frames[cl->netchan.outgoing_sequence & SV_UPDATE_MASK];
 	send_pings = SV_ShouldUpdatePing( cl );
@@ -653,6 +655,11 @@ void SV_WriteEntitiesToClient( sv_client_t *cl, sizebuf_t *msg )
 	// add all the entities directly visible to the eye, which
 	// may include portal entities that merge other viewpoints
 	SV_AddEntitiesToPacket( cl->pViewEntity, cl->edict, frame, &frame_ents, true );
+	if( framelog_on )
+	{
+		FrameLog_Note(( step = Sys_DoubleTime( )) - began, "send", "what is seen" );
+		began = step;
+	}
 
 	if( c_notsend != cl->ignored_ents )
 	{
@@ -690,6 +697,7 @@ void SV_WriteEntitiesToClient( sv_client_t *cl, sizebuf_t *msg )
 	}
 
 	SV_EmitPacketEntities( cl, frame, msg );
+	if( framelog_on ) FrameLog_Note( Sys_DoubleTime() - began, "send", va( "changes of %i", frame->num_entities ));
 	SV_EmitEvents( cl, frame, msg );
 	if( send_pings ) SV_EmitPings( msg );
 }

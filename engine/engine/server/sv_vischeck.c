@@ -81,6 +81,17 @@ static void Check_Points( check_thing_t *t, const mesh_t *mesh, const edict_t *e
 	}
 }
 
+// Fallen out of the world. It is never seen, but it is missing where it should be
+static qboolean Check_Lost( const mesh_t *mesh, const edict_t *ent )
+{
+	vec3_t	mins, maxs;
+
+	Mesh_Bounds( mesh, mins, maxs );
+	if( ent->v.absmax[2] > mins[2] - 1024.0f ) return false;
+	Con_Printf( "vis_check: %s \"%s\" has fallen out of the world at %.0f %.0f\n", SV_ClassName( ent ), STRING( ent->v.targetname ), ent->v.origin[0], ent->v.origin[1] );
+	return true;
+}
+
 // some steps away from something, on the ground
 static qboolean Check_Place( const mesh_t *mesh, vec3_t eye )
 {
@@ -135,7 +146,7 @@ static void SV_VisCheck_f( void )
 	{
 		const edict_t	*ent = EDICT_NUM( i );
 
-		if( !SV_IsValidEdict( ent ) || i <= svs.maxclients || !ent->v.modelindex || FBitSet( ent->v.effects, EF_NODRAW )) continue;
+		if( !SV_IsValidEdict( ent ) || i <= svs.maxclients || !ent->v.modelindex || FBitSet( ent->v.effects, EF_NODRAW ) || Check_Lost( mesh, ent )) continue;
 		Check_Points( &things[i], mesh, ent );
 		number += things[i].count > 0;
 	}
@@ -207,7 +218,7 @@ static void SV_VisLearn_f( void )
 	{
 		const edict_t	*ent = EDICT_NUM( i );
 
-		if( !SV_IsValidEdict( ent ) || i <= svs.maxclients || !ent->v.modelindex || FBitSet( ent->v.effects, EF_NODRAW )) continue;
+		if( !SV_IsValidEdict( ent ) || i <= svs.maxclients || !ent->v.modelindex || FBitSet( ent->v.effects, EF_NODRAW ) || Check_Lost( mesh, ent )) continue;
 		things[number].number = i;
 		Check_Points( &things[number], mesh, ent );
 		MeshVis_BoxSeen( set, i, ent->v.absmin, ent->v.absmax );
