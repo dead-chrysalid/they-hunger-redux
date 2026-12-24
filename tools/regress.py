@@ -146,15 +146,31 @@ def sandbox(name, runtime, programs):
     return box
 
 
+def somebody_plays():
+    """a game runs from one of the folders to play in: Windows does not let anybody write into a program that runs"""
+    for exe in (ROOT / 'work').glob('*/rt_bin/xash3d.exe'):
+        try:
+            open(exe, 'r+b').close()
+        except PermissionError:
+            return True
+        except OSError:
+            pass
+    return False
+
+
 @contextlib.contextmanager
 def window(places=PLAY_WORKERS, kind=''):
-    """Waits for one of the places for windows with graphics. All tests of all sessions share them: more fill up the memory of the graphics card"""
+    """Waits for one of the places for windows with graphics. All tests of all sessions share them: more fill up the memory of the graphics card.
+    While somebody plays there is only one: two tests that started next to a game have closed it (out of memory, no report)"""
     folder = SANDBOX / 'places'
     folder.mkdir(parents=True, exist_ok=True)
     files, mine = [open(folder / f'{kind}{i}', 'a+b') for i in range(places)], None
     try:
         while mine is None:
-            for f in files:
+            if kind and somebody_plays():           # baking takes the whole graphics card
+                time.sleep(5)
+                continue
+            for f in files[:1] if not kind and somebody_plays() else files:
                 f.seek(0)
                 try:
                     msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)

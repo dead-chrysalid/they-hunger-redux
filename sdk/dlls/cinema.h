@@ -10,7 +10,7 @@ public:
 	void Spawn( void );
 	void Precache( void );
 	void KeyValue( KeyValueData *pkvd );
-	int ObjectCaps( void ) { return ( CBaseAnimating::ObjectCaps() & ~FCAP_ACROSS_TRANSITION ) | ( m_fUsable ? FCAP_IMPULSE_USE : 0 ); }
+	int ObjectCaps( void ) { return ( CBaseAnimating::ObjectCaps() & ~FCAP_ACROSS_TRANSITION ) | ( m_fUsable && !FStringNull( pev->target ) ? FCAP_IMPULSE_USE : 0 ); }
 	int InteractionKind( CBasePlayer * );
 	void Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE useType, float value );
 	int TakeDamage( entvars_t *, entvars_t *, float, int ) { return 0; }
@@ -50,6 +50,7 @@ public:
 	Vector	m_vecShelterMin, m_vecShelterMax;
 };
 
+edict_t *Cinema_Voice( CBaseEntity *entity );	// from where its sounds come
 CCineActor *Cinema_Actor( CBaseEntity *entity );	// NULL if it is something else
 void Cinema_SetPath( const char *name, const std::vector<Vector> &points );
 bool Cinema_HasPath( const char *name );

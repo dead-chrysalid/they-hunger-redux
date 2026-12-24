@@ -41,7 +41,8 @@ public:
 
 	virtual int ObjectCaps( void ) 
 	{ 
-		if( pev->spawnflags & SF_ITEM_USE_ONLY )
+		// water that rises is a door, too, but nobody takes hold of it
+		if( ( pev->spawnflags & SF_ITEM_USE_ONLY ) && !FClassnameIs( pev, "func_water" ))
 			return ( CBaseToggle::ObjectCaps() & ~FCAP_ACROSS_TRANSITION ) | FCAP_IMPULSE_USE;
 		else
 			return (CBaseToggle::ObjectCaps() & ~FCAP_ACROSS_TRANSITION);

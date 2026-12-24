@@ -5,6 +5,8 @@ from pathlib import Path
 
 import numpy as np
 
+import car_sounds as car
+
 RATE = 22050
 
 
@@ -36,30 +38,6 @@ def ringing(t, *modes):
     return sum(a * np.exp(-t * d) * np.sin(2 * np.pi * f * t) for f, a, d in modes)
 
 
-def strokes(n, beats, seed, uneven=.18):
-    """an engine: one push for each cylinder that fires. beats: when, in samples; wraps around"""
-    r = np.random.default_rng(seed)
-    out = np.zeros(n)
-    k = np.arange(1500)
-    for i, b in enumerate(beats):
-        push = np.exp(-k / 95) * np.sin(2 * np.pi * k * (46 + 5 * (i % 6 == 2)) / RATE) + .32 * np.exp(-k / 40) * r.standard_normal(len(k))
-        np.add.at(out, (int(b) + k) % n, push * (1 + uneven * [0, .6, -.5, .9, -.8, .2][i % 6]))
-    return out
-
-
-def engine():
-    t = time(2.4)
-    n = len(t)
-    out = strokes(n, np.arange(72) * n / 72, 1)                         # six cylinders, about 600 turns a minute
-    tappets = np.zeros(n)
-    for i in range(144):
-        k = np.arange(260)
-        np.add.at(tappets, (int(i * n / 144 + 90) + k) % n, np.exp(-k / 28) * np.sin(2 * np.pi * k * (2300 + 340 * (i % 5)) / RATE) * (.5 + .5 * (i % 3 == 0)))
-    out = shape(out, (0, 0), (28, .12), (60, .4), (120, .9), (320, 1), (620, .6), (1500, .2), (4000, .04))
-    fan = shape(hiss(n, 2), (0, 0), (150, .1), (500, .16), (1400, .1), (3500, .03))
-    return out / out.std() + .16 * tappets / tappets.std() + .22 * fan / fan.std()
-
-
 def road():
     n = int(RATE * 3)
     low = shape(hiss(n, 3), (0, 0), (35, .5), (90, 1), (260, .55), (700, .16), (2500, .05), (6000, .01))
@@ -69,48 +47,6 @@ def road():
         np.add.at(grit, (r.integers(n) + k) % n, np.exp(-k / r.uniform(10, 45)) * r.standard_normal(len(k)) * r.random() ** 2)
     wet = shape(hiss(n, 5), (0, 0), (900, 0), (2600, .5), (6000, .35), (9000, .1))
     return low / low.std() + .3 * grit / grit.std() + .17 * wet / wet.std()
-
-
-def starter(seconds, catches):
-    t = time(seconds)
-    n, out = len(t), np.zeros(len(t))
-    # an electric motor that turns a cold engine: it slows down with every compression
-    speed = 1 + .28 * np.sin(2 * np.pi * np.cumsum(5.2 - 1.2 * np.minimum(t, 1.2)) / RATE)
-    whine = 2 * np.pi * np.cumsum(195 * speed) / RATE
-    on = np.clip(t / .03, 0, 1) * np.clip((seconds - (1.05 if catches else .35) - t) / .06, 0, 1)
-    out += on * (np.sin(whine) + .6 * np.sin(2 * whine + 1) + .45 * np.sin(5 * whine) + .25 * np.sin(11 * whine)) * (.7 + .3 * speed)
-    out += on * .5 * shape(hiss(n, 6), (0, 0), (300, .4), (1500, 1), (4000, .3))
-    puffs = strokes(n, [int(RATE * b) for b in np.arange(.12, seconds - .5, .19)], 7) * on
-    out += 1.7 * puffs / max(np.abs(puffs).max(), 1e-6)
-    if catches:                             # it coughs, then runs up
-        beats, b, gap = [], seconds - 1.15, .14
-        while b < seconds - .02:
-            beats.append(int(RATE * b))
-            gap = max(gap * .84, .022)
-            b += gap
-        run = strokes(n, beats, 8, .4)
-        run[: int(RATE * (seconds - 1.2))] = 0
-        out += 2.6 * shape(run, (0, 0), (40, 1), (200, .9), (700, .4), (3000, .1)) / np.abs(run).max()
-        out *= np.clip((seconds - t) / .25, 0, 1)
-    else:                                   # and gives up with a sigh
-        k = t - (seconds - .35)
-        out += np.where(k > 0, np.exp(-np.clip(k, 0, 9) * 9) * np.sin(2 * np.pi * 130 * k * (1 - k)), 0) * .8
-    return out
-
-
-def click(seed, body=(900, 2300, 4100), low=150, seconds=.22):
-    t = time(seconds)
-    return ringing(t, *((f, .5 / (i + 1), 60 + 25 * i) for i, f in enumerate(body)), (low, .7, 40)) + .5 * np.exp(-t * 300) * hiss(len(t), seed)
-
-
-def shift():
-    t = time(.75)
-    out = np.zeros(len(t))
-    for at, x, g in ((.02, click(10, (420, 1300, 2700), 120), .6), (.36, click(11, (300, 760, 1900), 78, .35), 1)):
-        i = int(at * RATE)
-        out[i:i + len(x)] += x * g
-    slide = shape(hiss(len(t), 12), (0, 0), (500, .3), (1800, 1), (5000, .3))
-    return out + .1 * slide * np.interp(t, (.05, .12, .3, .36), (0, 1, .6, 0))
 
 
 def thump():
@@ -219,8 +155,8 @@ def static(seconds=2.0):
 
 if __name__ == '__main__':
     out = Path(sys.argv[1]) / 'HungerRedux/sound/ride'
-    for name, x, *more in (('engine', engine(), True, .7), ('road', road(), True, .6), ('starter', starter(1.9, False), False), ('start', starter(2.6, True), False), ('key', click(9), False, .5),
-                           ('shift', shift(), False), ('thump', thump(), False, .98), ('scratch1', scratch(31), False, .5), ('scratch2', scratch(41, .7), False, .5), ('scratch3', scratch(51, .4), False, .5),
+    for name, x, *more in (('idle', car.idle(), True, .7), ('engine', car.pulling(), True, .7), ('road', road(), True, .6), ('starter', car.starter(), False), ('start', car.start(), False),
+                           ('key', car.key(), False, .6), ('button', car.button(), False, .5), ('shift', car.shift(), False, .8), ('thump', thump(), False, .98), ('scratch1', scratch(31), False, .5), ('scratch2', scratch(41, .7), False, .5), ('scratch3', scratch(51, .4), False, .5),
                            ('steps', steps(61), False, .8), ('wipe', wipers(), False, .14), ('strike', strike(), False, .99), ('splash', splash(), False, .95), ('sting', sting(), False, .9),
                            ('static', static(), True, .45)):
         save(out / f'{name}.wav', x, *more)

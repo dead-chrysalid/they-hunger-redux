@@ -185,6 +185,13 @@ CCineActor *Cinema_Actor( CBaseEntity *entity )
 	return entity && FClassnameIs( entity->pev, "cine_actor" ) ? (CCineActor *)entity : NULL;
 }
 
+// The player's side hears nothing of where a hidden actor goes: its sounds would stay behind. So the car speaks for its radio
+edict_t *Cinema_Voice( CBaseEntity *entity )
+{
+	for( CCineActor *a; ( a = Cinema_Actor( entity )) && FBitSet( a->pev->effects, EF_NODRAW ) && a->m_hParent; ) entity = a->m_hParent;
+	return entity->edict();
+}
+
 void CCineActor::KeyValue( KeyValueData *pkvd )
 {
 	const float value = atof( pkvd->szValue );
@@ -263,7 +270,8 @@ void CCineActor::SetUsable( bool usable )
 	else SetBits( pev->effects, EF_NODRAW );
 }
 
-int CCineActor::InteractionKind( CBasePlayer * ) { return m_fUsable ? INTERACTION_USE : INTERACTION_NONE; }
+// without a target there is nothing to use: no outline for those that were only made visible
+int CCineActor::InteractionKind( CBasePlayer * ) { return m_fUsable && !FStringNull( pev->target ) ? INTERACTION_USE : INTERACTION_NONE; }
 
 void CCineActor::Use( CBaseEntity *pActivator, CBaseEntity *, USE_TYPE, float )
 {
@@ -337,7 +345,7 @@ void CCineActor::Glide( const Vector &to, float seconds, const Vector *turn, flo
 
 void CCineActor::Motor( const char *sound, float low, float high, float volume )
 {
-	if( m_iMotorPitch ) STOP_SOUND( edict(), CHAN_STATIC, STRING( m_iszMotor ));
+	if( m_iMotorPitch ) STOP_SOUND( Cinema_Voice( this ), CHAN_STATIC, STRING( m_iszMotor ));
 	m_iMotorPitch = 0;
 	m_iszMotor = sound ? ALLOC_STRING( sound ) : 0;
 	if( sound ) PRECACHE_SOUND( (char *)STRING( m_iszMotor ));
@@ -353,7 +361,7 @@ void CCineActor::UpdateMotor( void )
 	const float wave = 1.5f * sin( gpGlobals->time * 2.1f ) + sin( gpGlobals->time * 5.3f );
 	const int pitch = (int)Within( 20.0f, m_flMotorLow + ( m_flMotorHigh - m_flMotorLow ) * m_flSpeed / 500.0f + wave, 250.0f );
 	if( m_iMotorPitch && abs( pitch - m_iMotorPitch ) < 2 ) return;
-	EMIT_SOUND_DYN( edict(), CHAN_STATIC, STRING( m_iszMotor ), m_flMotorVolume, ATTN_NORM, m_iMotorPitch ? SND_CHANGE_PITCH | SND_CHANGE_VOL : 0, pitch );
+	EMIT_SOUND_DYN( Cinema_Voice( this ), CHAN_STATIC, STRING( m_iszMotor ), m_flMotorVolume, ATTN_NORM, m_iMotorPitch ? SND_CHANGE_PITCH | SND_CHANGE_VOL : 0, pitch );
 	m_iMotorPitch = pitch;
 }
 

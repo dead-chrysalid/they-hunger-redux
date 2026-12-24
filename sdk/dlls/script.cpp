@@ -841,7 +841,7 @@ int LuaSound( lua_State *L )
 	if( !source ) return 0;
 	const char *name = STRING( EngineString( file ));
 	if( name[0] != '!' ) PRECACHE_SOUND( (char *)name );
-	EMIT_SOUND_DYN( source->edict(), name[0] == '!' ? CHAN_VOICE : CHAN_AUTO, name, volume, source->IsPlayer() ? ATTN_NONE : ATTN_NORM, 0, PITCH_NORM );
+	EMIT_SOUND_DYN( Cinema_Voice( source ), name[0] == '!' ? CHAN_VOICE : CHAN_AUTO, name, volume, source->IsPlayer() ? ATTN_NONE : ATTN_NORM, 0, PITCH_NORM );
 	return 0;
 }
 
@@ -1020,7 +1020,11 @@ int LuaSilence( lua_State *L )
 {
 	const char *file = luaL_checkstring( L, 2 );
 	for( CBaseEntity *e : Who( L, 1 ))
-		for( int channel = CHAN_AUTO; channel <= CHAN_STATIC; ++channel ) STOP_SOUND( e->edict(), channel, file );
+		for( int channel = CHAN_AUTO; channel <= CHAN_STATIC; ++channel )
+		{
+			STOP_SOUND( e->edict(), channel, file );
+			if( Cinema_Voice( e ) != e->edict( )) STOP_SOUND( Cinema_Voice( e ), channel, file );
+		}
 	return 0;
 }
 
