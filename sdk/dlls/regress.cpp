@@ -378,6 +378,8 @@ void Scenes_Frame()
 	v.movetype = MOVETYPE_NOCLIP;
 	v.velocity = g_vecZero;
 	g_engfuncs.pfnRunPlayerMove( scenes.player, v.v_angle, 0, 0, 0, 0, 0, (byte)( gpGlobals->frametime * 1000 ));
+	// whoever breaks something stands in the middle of it: must not be between a blast and what it reaches
+	if( t.how == "use" ) v.solid = SOLID_NOT;
 	if( !scenes.begun && gpGlobals->time >= SCENE_BEGINS ) Scenes_Begin( t );
 	else if( scenes.begun && gpGlobals->time >= SCENE_BEGINS + scenes.seconds ) Scenes_End();
 }

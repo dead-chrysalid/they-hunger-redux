@@ -52,6 +52,7 @@ typedef struct
 	vec3_t	size;		// half of the box
 	vec3_t	inverse;
 	qboolean	point;
+	qboolean	onlyfront;	// a line that comes from inside of something: out of it, and what comes then
 	qboolean	startsolid;
 	qboolean	allsolid;
 	float	fraction;	// how far it can go
@@ -719,6 +720,7 @@ static void Mesh_SweepPointTri( mesh_sweep_t *s, const mesh_tri_t *tri )
 	int		i;
 
 	if( d2 >= 0.0f ) return;	// does not reach the other side
+	if( s->onlyfront && side < 0.0f ) return;
 	f = d1 / ( d1 - d2 );
 	VectorMA( s->start, f, s->move, hit );
 
@@ -794,6 +796,7 @@ static void Mesh_Sweep( const mesh_t *mesh, mesh_sweep_t *s, const vec3_t start,
 		s->inverse[i] = s->move[i] != 0.0f ? 1.0f / s->move[i] : 0.0f;
 	s->point = VectorIsNull( size );
 	s->startsolid = s->allsolid = false;
+	s->onlyfront = FBitSet( ignore, MESH_BACKS ) != 0;
 	s->fraction = s->contact = 1.0f;
 	s->tri = NULL;
 	VectorClear( s->normal );
@@ -894,6 +897,19 @@ int Mesh_HullContents( const hull_t *hull, const vec3_t p )
 	return Mesh_PointContents( mesh, center );
 }
 
+// A line hits the back of a surface. Does it come from inside? Things of fences are as solid as others, for the map a
+// single card must not count
+static qboolean Mesh_ComesFromInside( const mesh_t *mesh, const vec3_t start, const vec3_t move )
+{
+	mesh_sweep_t	s;
+	vec3_t		end;
+
+	if( mesh->world ) return Mesh_PointContents( mesh, start ) == CONTENTS_SOLID;
+	VectorMA( start, -131072.0f / Q_max( VectorLength( move ), 0.001f ), move, end );
+	Mesh_Sweep( mesh, &s, start, end, vec3_origin, MESH_CLIP );
+	return s.tri && DotProduct( s.tri->normal, s.move ) > 0.0f;
+}
+
 void Mesh_HullTrace( const hull_t *hull, const vec3_t p1, const vec3_t p2, pmtrace_t *trace )
 {
 	const mesh_t	*mesh = Mesh_ForHull( hull );
@@ -913,6 +929,14 @@ void Mesh_HullTrace( const hull_t *hull, const vec3_t p1, const vec3_t p2, pmtra
 	{
 		s.startsolid = true;
 		s.allsolid = Mesh_PointContents( mesh, end ) == CONTENTS_SOLID;
+	}
+
+	// A shot or a blast that begins inside of something comes out of it, as in a .bsp: the back of a wall stops nobody
+	if( point && s.tri && DotProduct( s.tri->normal, s.move ) > 0.0f && !FBitSet( s.tri->flags, MESH_SKY ) && Mesh_ComesFromInside( mesh, start, s.move ))
+	{
+		Mesh_Sweep( mesh, &s, start, end, size, MESH_CLIP|MESH_BACKS );
+		s.startsolid = true;
+		s.allsolid = false;	// it left
 	}
 
 	if( point && s.tri && FBitSet( s.tri->flags, MESH_SKY ))

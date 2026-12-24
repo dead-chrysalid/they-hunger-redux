@@ -11,6 +11,7 @@ mesh_trace.h - collision with triangles
 #define MESH_SKY		BIT( 0 )
 #define MESH_CLIP		BIT( 1 )	// stops things with a size, not points: as the CLIP texture does
 #define MESH_FENCE		BIT( 2 )	// a card with holes, not the surface of something solid
+#define MESH_BACKS		BIT( 30 )	// what to ignore: the back of every surface
 
 struct mesh_s;
 typedef struct mesh_s mesh_t;
