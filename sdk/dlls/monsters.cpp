@@ -1289,6 +1289,28 @@ void CBaseMonster::SetSequenceByName( const char *szSequence )
 // DON"T USE SETORIGIN! 
 //=========================================================
 #define	LOCAL_STEP_SIZE	16
+
+// Looking for cover tries to walk around the obstacles before each node, up to 32 walks each time. In a joined map with many nodes that took
+// 40 milliseconds. After so many steps in one thought only the node graph is asked, as it always was when walking around failed.
+#define	TRIANGULATE_STEPS	300
+static struct
+{
+	float		time;
+	CBaseMonster	*monster;
+	int		steps;
+} s_walked;
+
+static int &StepsOfThisThought( CBaseMonster *pMonster )
+{
+	if( s_walked.time != gpGlobals->time || s_walked.monster != pMonster )
+	{
+		s_walked.time = gpGlobals->time;
+		s_walked.monster = pMonster;
+		s_walked.steps = 0;
+	}
+	return s_walked.steps;
+}
+
 int CBaseMonster::CheckLocalMove( const Vector &vecStart, const Vector &vecEnd, CBaseEntity *pTarget, float *pflDist )
 {
 	Vector vecStartPos;// record monster's position before trying the move
@@ -1328,8 +1350,10 @@ int CBaseMonster::CheckLocalMove( const Vector &vecStart, const Vector &vecEnd, 
 	}
 */
 	// this loop takes single steps to the goal.
+	int &iSteps = StepsOfThisThought( this );
 	for( flStep = 0; flStep < flDist; flStep += LOCAL_STEP_SIZE )
 	{
+		iSteps++;
 		stepSize = LOCAL_STEP_SIZE;
 
 		if( ( flStep + LOCAL_STEP_SIZE ) >= ( flDist - 1 ) )
@@ -1657,6 +1681,8 @@ BOOL CBaseMonster::FTriangulate( const Vector &vecStart, const Vector &vecEnd, f
 
 	for( i = 0; i < 8; i++ )
 	{
+		if( StepsOfThisThought( this ) > TRIANGULATE_STEPS )
+			return FALSE;
 // Debug, Draw the triangulation
 #if 0
 		MESSAGE_BEGIN( MSG_BROADCAST, SVC_TEMPENTITY );

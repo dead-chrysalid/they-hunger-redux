@@ -20,6 +20,7 @@ GNU General Public License for more details.
 #include "input.h"
 #include "library.h"
 #include "hud_text.h"
+#include "frame_log.h"
 
 convar_t *scr_centertime;
 convar_t *scr_loading;
@@ -318,6 +319,7 @@ void SCR_MakeScreenShot( void )
 {
 	qboolean	iRet = false;
 	int	viewsize;
+	double	began;
 
 	if( cls.envshot_viewsize > 0 )
 		viewsize = cls.envshot_viewsize;
@@ -335,7 +337,9 @@ void SCR_MakeScreenShot( void )
 		iRet = ref.dllFuncs.VID_ScreenShot( cls.shotname, VID_LEVELSHOT );
 		break;
 	case scrshot_savegame:
+		began = Sys_DoubleTime();
 		iRet = ref.dllFuncs.VID_ScreenShot( cls.shotname, VID_MINISHOT );
+		FrameLog_Note( Sys_DoubleTime() - began, "save", "picture" );
 		break;
 	case scrshot_envshot:
 		iRet = ref.dllFuncs.VID_CubemapShot( cls.shotname, viewsize, cls.envshot_vieworg, false );
