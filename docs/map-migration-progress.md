@@ -63,6 +63,9 @@ For whoever goes on: read [the plan](map-migration-plan.md), then this. Newest s
   3. tell the three agents to use scenes_test.py (if they stopped at the limit: continue them with a message); 4. grass around the player.
   they55/they56: pictures fine (they55 darker on the ground only because the original has no baked light).
 
+- All seven regression checks of the build in mesh-maps-src (ladders, model numbers, trees) are clean. Scene test of episode1 done, results in
+  `work/maps/episode1/scenes.txt`. Usage limit reached, resets 11:40: go on with the list "Next" above, from 2.
+
 ## Questions for Neon
 
 - May the asset browser and tonight's repairs go into the live game?
