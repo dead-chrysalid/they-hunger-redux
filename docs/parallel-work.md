@@ -140,3 +140,14 @@ Neon played all four folders. The sessions got the full words and the T reports 
 **Approved by Neon**: "i'd say send them to work on those, then merge and lets me try everything at once. we'll place molotovs and such later." So when they are done: merge speed, fire, beginning, swamp into `assets`, take over the maps (`ep1start` and `ep1swamp` into `episode1`), build and bake all big maps with their weather zones, full regression run once, one folder with everything to play. Not into the live game and not pushed before Neon has played it.
 
 Swamp: the zone of the new section has the weather `they7`, box -1000 -8300 -400 to 2900 -4500 900.
+
+## Merge (2026-12-25, 0:25)
+
+All four second rounds are merged into `assets` (beginning, speed, fire, swamp). `mapsrc/episode1` has the gorge and the swamp section. Found while merging:
+
+- A bottle at rest lost its liquid (kept vertices of `gl_still.c` and the liquid of `gl_liquid.c`): fixed in `R_StudioStillKey`.
+- `swamp.py` and `start.py` use the same names: each runs with its own copy of the names in `extra.py`.
+- `work/maps/extra` has the layout of a game folder: what the maps need and the live game does not have yet (ride, fire). `mega.py` puts it into tests and play folders
+  (`MEGA_EXTRA`). When this goes live, these files go into the content of the live game, and the folder can go.
+- `work/vis-merge` has the visibility of all maps (`MEGA_VIS`).
+- Known: `!TH_SCREAM1` (they9, "lavaman") can never be heard, because the first line of `sentences.txt` has the number 0. As in the original.
