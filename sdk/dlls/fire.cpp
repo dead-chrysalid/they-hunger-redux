@@ -106,7 +106,8 @@ cvar_t sv_fire_damage = { "sv_fire_damage", "10", FCVAR_SERVER };	// a second, i
 cvar_t sv_fire_player_time = { "sv_fire_player_time", "2", FCVAR_SERVER };	// burns on for
 cvar_t sv_fire_monster_time = { "sv_fire_monster_time", "10", FCVAR_SERVER };
 cvar_t sv_fire_monster_damage = { "sv_fire_monster_damage", "11", FCVAR_SERVER };	// a second
-cvar_t sv_fire_panic = { "sv_fire_panic", "1", FCVAR_SERVER };
+cvar_t sv_fire_panic = { "sv_fire_panic", "1", FCVAR_SERVER };	// the living run about
+cvar_t sv_fire_undead_speed = { "sv_fire_undead_speed", "0.625", FCVAR_SERVER };	// how fast the burning dead still walk
 cvar_t sv_fire_rain = { "sv_fire_rain", "-1", FCVAR_SERVER };	// -1: the map's weather
 
 float Clamp01( float v ) { return v < 0.0f ? 0.0f : ( v > 1.0f ? 1.0f : v ); }
@@ -370,7 +371,7 @@ public:
 	float m_flNextHurt[MAX_BURNERS];
 	float m_flNextPanic[MAX_BURNERS];
 	float m_flNextScream[MAX_BURNERS];
-	int m_iBurnerFlags[MAX_BURNERS];	// 1: the player did it, 2: it runs
+	int m_iBurnerFlags[MAX_BURNERS];	// 1: the player did it, 2: it runs, 4: it walks slower
 
 	EHANDLE m_hPlayerHurt;
 	float m_flNextTick;
@@ -1081,6 +1082,19 @@ static bool IsZombie( CBaseEntity *entity )
 	return strstr( name, "zomb" ) || strstr( name, "zgrunt" ) || strstr( name, "bullsquid" ) || strstr( name, "th_" );
 }
 
+// The dead do not mind burning. The class does not tell: many of them are cops and soldiers with another model.
+static bool IsUndead( CBaseEntity *entity )
+{
+	static const char *const names[] = { "zomb", "zgrunt", "skeleton", "islave", "th_fatty", "th_executioner", "th_dog", "/fatty", "/executioner", "/dog." };
+	const char *name = STRING( entity->pev->classname ), *model = STRING( entity->pev->model );
+	for( int i = 0; i < (int)ARRAYSIZE( names ); ++i )
+	{
+		if( strstr( name, names[i] ) || strstr( model, names[i] ))
+			return true;
+	}
+	return false;
+}
+
 static bool IsHuman( CBaseEntity *entity )
 {
 	const int c = entity->Classify();
@@ -1164,7 +1178,7 @@ void CFireManager::Burners( void )
 }
 
 //=========================================================
-// panic
+// what the burning do: the living panic, the dead come on, slower
 //=========================================================
 static Task_t tlFirePanic[] =
 {
@@ -1187,6 +1201,22 @@ void Fire_MonsterThink( CBaseMonster *monster )
 	const int i = g_fire->Burner( monster, false );
 	if( i < 0 )
 		return;
+	if( IsUndead( monster ))
+	{
+		// it comes for the player who set it on fire, or who stands there and watches
+		CBaseEntity *player = UTIL_PlayerByIndex( 1 );
+		if( g_fire->m_flBurn[i] > 0.0f && monster->m_hEnemy == 0 && monster->IsAlive() && monster->pev->deadflag == DEAD_NO && player &&
+			( monster->m_MonsterState == MONSTERSTATE_IDLE || monster->m_MonsterState == MONSTERSTATE_ALERT ) &&
+			!( monster->pev->spawnflags & SF_MONSTER_PRISONER ) && player->IsAlive() && !( player->pev->flags & FL_NOTARGET ) &&
+			( player->pev->origin - monster->pev->origin ).Length() < 1200.0f && monster->IRelationship( player ) > R_NO && monster->FVisible( player ))
+		{
+			monster->m_hEnemy = player;
+			monster->m_vecEnemyLKP = player->pev->origin;
+			monster->SetConditions( bits_COND_NEW_ENEMY );
+			monster->m_IdealMonsterState = MONSTERSTATE_COMBAT;
+		}
+		return;
+	}
 	const bool panic = sv_fire_panic.value && g_fire->m_flBurn[i] > 0.0f && monster->IsAlive() && monster->pev->deadflag == DEAD_NO &&
 		monster->m_MonsterState != MONSTERSTATE_SCRIPT && monster->m_MonsterState != MONSTERSTATE_PRONE &&
 		monster->pev->movetype == MOVETYPE_STEP;
@@ -1247,6 +1277,35 @@ void Fire_MonsterThink( CBaseMonster *monster )
 	const float speed = monster->LookupActivity( ACT_RUN ) == ACTIVITY_NOT_AVAILABLE ? 2.1f : 1.25f;
 	if( monster->m_pSchedule == slFirePanic )
 		monster->pev->framerate = speed;
+}
+
+void Fire_MonsterPace( CBaseMonster *monster )
+{
+	const int i = g_fire ? g_fire->Burner( monster, false ) : -1;
+	if( i < 0 || !IsUndead( monster ))
+		return;
+	const Activity activity = monster->m_Activity;
+	const bool walks = activity == ACT_WALK || activity == ACT_RUN || activity == ACT_WALK_HURT || activity == ACT_RUN_HURT ||
+		activity == ACT_WALK_SCARED || activity == ACT_RUN_SCARED;
+	if( !walks || !monster->IsAlive() || monster->pev->deadflag != DEAD_NO )
+		return;		// a blow is as fast as ever
+	// The animation and the way it covers both follow the frame rate, so the feet do not slide. It is sent in
+	// steps of 1/16: anything between them would be walked faster or slower than it is seen
+	const float speed = floor( Q_max( 0.25f, Q_min( 1.0f, sv_fire_undead_speed.value )) * 16.0f ) / 16.0f;
+	if( g_fire->m_flBurn[i] > 0.0f )
+	{
+		if( monster->pev->framerate >= 0.99f && speed < 1.0f )
+		{
+			monster->pev->framerate = Q_min( 0.9375f, floor( monster->pev->framerate * speed * 16.0f ) / 16.0f );
+			g_fire->m_iBurnerFlags[i] |= 4;
+		}
+	}
+	else if( g_fire->m_iBurnerFlags[i] & 4 )
+	{
+		g_fire->m_iBurnerFlags[i] &= ~4;
+		if( monster->pev->framerate < 0.99f )
+			monster->pev->framerate = 1.0f;
+	}
 }
 
 //=========================================================
@@ -1781,6 +1840,17 @@ static void Fire_Test_f( void )
 		bodies += g_fire->m_hBurners[i] != 0 && g_fire->m_flBurn[i] > 0.0f;
 		scorched += g_fire->m_hBurners[i] != 0 && g_fire->m_flScorch[i] > 0.1f;
 	}
+	for( int e = 1; e < gpGlobals->maxEntities; ++e )
+	{
+		edict_t *edict = INDEXENT( e );
+		CBaseEntity *entity = edict && !edict->free && edict->pvPrivateData && ( edict->v.flags & FL_MONSTER ) ? CBaseEntity::Instance( edict ) : NULL;
+		CBaseMonster *monster = entity ? entity->MyMonsterPointer() : NULL;
+		if( !monster || !Fire_IsBurning( monster ))
+			continue;
+		ALERT( at_console, "fire: body %d %s health %.0f activity %d rate %.4f speed %.1f at %.1f %.1f enemy %d schedule %s\n", e, STRING( monster->pev->classname ),
+			monster->pev->health, monster->m_Activity, monster->pev->framerate, monster->m_flGroundSpeed, monster->pev->origin.x, monster->pev->origin.y,
+			monster->m_hEnemy != 0 ? monster->m_hEnemy->entindex() : 0, monster->m_pSchedule ? monster->m_pSchedule->pName : "-" );
+	}
 	ALERT( at_console, "fire: time %.1f fuel %d burning %d ash %d on things %d; bodies burning %d scorched %d; rain %.2f\n",
 		gpGlobals->time, state[CELL_FUEL], state[CELL_BURNING], state[CELL_ASH], attached, bodies, scorched, Rain() );
 }
@@ -1788,7 +1858,7 @@ static void Fire_Test_f( void )
 void Fire_RegisterCommands( void )
 {
 	cvar_t *all[] = { &sv_fire, &sv_fire_cells, &sv_fire_spread, &sv_fire_time, &sv_fire_damage, &sv_fire_player_time,
-		&sv_fire_monster_time, &sv_fire_monster_damage, &sv_fire_panic, &sv_fire_rain };
+		&sv_fire_monster_time, &sv_fire_monster_damage, &sv_fire_panic, &sv_fire_undead_speed, &sv_fire_rain };
 	for( int i = 0; i < (int)ARRAYSIZE( all ); ++i )
 		CVAR_REGISTER( all[i] );
 	g_engfuncs.pfnAddServerCommand( "fire_test", Fire_Test_f );

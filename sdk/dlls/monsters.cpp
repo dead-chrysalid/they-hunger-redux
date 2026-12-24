@@ -527,6 +527,7 @@ void CBaseMonster::MonsterThink( void )
 
 	Fire_MonsterThink( this );
 	RunAI();
+	Fire_MonsterPace( this );
 
 	float flInterval = StudioFrameAdvance( ); // animate
 

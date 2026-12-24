@@ -23,8 +23,11 @@ BOOL Fire_IsBurning( CBaseEntity *entity );
 float Fire_Scorch( CBaseEntity *entity );	// 0..1: how black it is
 void Fire_CopyScorch( CBaseEntity *from, CBaseEntity *to );	// a limb of a burnt body
 
-// The monster burns: it runs about instead of doing what it would do. Called before its AI.
+// The monster burns: a living one runs about instead of doing what it would do, a dead one comes for the player.
+// Called before its AI.
 void Fire_MonsterThink( CBaseMonster *monster );
+// The burning dead walk slower. Called after the AI, which may have chosen another animation.
+void Fire_MonsterPace( CBaseMonster *monster );
 
 // "flammable" of any entity: "1" burns, "0" never does, or the name of a kind (wood, cloth, ...)
 BOOL Fire_KeyValue( CBaseEntity *entity, KeyValueData *pkvd );
