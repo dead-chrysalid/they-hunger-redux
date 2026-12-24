@@ -94,3 +94,7 @@ For whoever goes on: read [the plan](map-migration-plan.md), then this. Newest s
 - Finale: the brick tunnel between `they48` and `they49` is 1024 units longer (4 s of walking), because the two yards were in one place.
 - Finale: shooting the lamp `outbulb7` in `they48` also switches the lamps of that tunnel, as in the original. Left as it is.
 - Finale: the door frames of `they50` glowed a little, those of the next maps never did. Off everywhere now.
+- 24 Dec 16:45: Neon wants fewer tests ("getting out of hand"): one short check per finished map, no repeated picture comparisons, no re-runs of what passed. The hourly wake-up is deleted at their wish.
+- The light runs of episode3a and episode1 crashed at 14:06 because three big windows filled the graphics memory. `mega.py bake` now takes two places and only one bake runs at a time.
+- Agent B stopped at the usage limit; episode2 was built and its walks done. The main session finishes it: light, one check.
+- Left for later, untested: under water it is too bright in they5, they10, they11 (rain and fog go on below the surface). A first change lies in the content repository, `.workspace/mapsrc/water-rain.patch`.
