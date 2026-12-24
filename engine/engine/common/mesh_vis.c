@@ -348,7 +348,7 @@ static DWORD WINAPI Vis_FindBorders( void *unused )
 			}
 		}
 		for( j = 0; j < words; j++ ) ask[j] &= ~( before[j] | tested[j] );
-		for( j = 0; j < n && !vis.cancel; j++ )
+		for( j = 0; j < i && !vis.cancel; j++ )	// the others ask for this one
 		{
 			if( !ask[j >> 3] ) { j |= 7; continue; }
 			if( !FBitSet( ask[j >> 3], 1 << ( j & 7 ))) continue;
@@ -968,6 +968,36 @@ qboolean MeshVis_IsSet( const byte *set )
 	return set && set == vis_set;
 }
 
+// The rooms of a cube that a thing is in: those that can be reached from its corners and the middles of its sides, a little outside.
+// A window belongs to both sides of its wall
+static int Vis_RoomsOfBox( int cell, const vec3_t mins, const vec3_t maxs, int *out )
+{
+	const int	first = vis.first[cell], total = vis.rooms[cell];
+	int	i, k, r, count = 0;
+	byte	found[VIS_ROOMS] = { 0 };
+
+	for( i = 0; i < 27 && total > 1 && count < total; i++ )
+	{
+		const int	at[3] = { i % 3, i / 3 % 3, i / 9 };
+		vec3_t	p;
+
+		for( k = 0; k < 3; k++ )
+			p[k] = at[k] == 0 ? mins[k] - 2.0f : at[k] == 1 ? maxs[k] + 2.0f : ( mins[k] + maxs[k] ) * 0.5f;
+		if( !Mesh_IsOpen( vis.mesh, p )) continue;
+		for( r = 0; r < total; r++ )
+		{
+			if( found[r] ) continue;
+			for( k = 0; k < vis.numpoints[first + r] && Mesh_Line( vis.mesh, p, vis.points[( first + r ) * VIS_SAMPLES + k].at ) < 1.0f; k++ );
+			if( k == vis.numpoints[first + r] ) continue;
+			found[r] = true;
+			count++;
+		}
+	}
+	for( i = r = 0; r < total; r++ )
+		if( found[r] || !count ) out[i++] = first + r;	// nobody knows: any of them
+	return i;
+}
+
 static void Vis_FindThing( vis_thing_t *thing, const vec3_t mins, const vec3_t maxs )
 {
 	int	low[3], high[3], c[3], i;
@@ -998,8 +1028,7 @@ static void Vis_FindThing( vis_thing_t *thing, const vec3_t mins, const vec3_t m
 					thing->count = -1;
 					return;
 				}
-				// all rooms: a window belongs to both sides of its wall
-				for( i = 0; i < vis.rooms[cell]; i++ ) thing->places[thing->count++] = vis.first[cell] + i;
+				thing->count += Vis_RoomsOfBox( cell, mins, maxs, thing->places + thing->count );
 			}
 		}
 	}

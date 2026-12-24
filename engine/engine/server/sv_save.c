@@ -701,7 +701,9 @@ static SAVERESTOREDATA *SaveInit( int size, int tokenCount )
 {
 	SAVERESTOREDATA	*pSaveData;
 
-	pSaveData = Mem_Calloc( host.mempool, sizeof( SAVERESTOREDATA ) + size );
+	// only the head has to be empty (see SaveClear): writing zeros to 64 MB, twice for each save, was a hitch of its own
+	pSaveData = Mem_Malloc( host.mempool, sizeof( SAVERESTOREDATA ) + size );
+	memset( pSaveData, 0, sizeof( SAVERESTOREDATA ));
 	pSaveData->pTokens = (char **)Mem_Calloc( host.mempool, tokenCount * sizeof( char* ));
 	pSaveData->tokenCount = tokenCount;
 

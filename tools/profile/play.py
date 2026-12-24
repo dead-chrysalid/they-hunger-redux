@@ -87,6 +87,7 @@ def main():
     ap.add_argument('--route', type=float, help='speed in units a second')
     ap.add_argument('--seconds', type=float, default=40)
     ap.add_argument('--again', action='store_true', help='the places before and after the route: what does the time that one has played cost?')
+    ap.add_argument('--saves', type=int, default=0, help='saved games on the way, as the game does it')
     ap.add_argument('--start', help='x,y,z: where the route begins')
     ap.add_argument('--console', action='append', default=[])
     ap.add_argument('--frames', type=int, default=300)
@@ -116,7 +117,7 @@ def main():
         if a.start:
             lines += ['test_place ' + a.start.strip().replace(',', ' '), '@wait 100']
         lines += [f'frame_log "{(out / "route.csv").as_posix()}"', f'test_route {a.route:g} {a.seconds:g}', *(['echo SAMPLE_NOW'] if a.functions else []),
-                  f'@seconds {a.seconds}', 'frame_log off']
+                  *(x for _ in range(a.saves) for x in (f'@seconds {a.seconds / (a.saves + 1):.1f}', 'autosave')), f'@seconds {a.seconds / (a.saves + 1):.1f}', 'frame_log off']
         if a.again:
             lines += measure('again')
     size = tuple(int(v) for v in a.size.split('x'))
