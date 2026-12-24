@@ -10,7 +10,7 @@
       status                                  Show the active feature and what is uncommitted
       use    -Name <feat>                     Make an existing feature the active one
       new    -Name <feat> [-IncludeDirty]     Branch from the active feature and set up its game
-      build  [-Components rtgl1,engine,mainui,sdk] [-NoDeploy]
+      build  [-Components rtgl1,engine,mainui,sdk] [-NoDeploy] [-Source work\<other>-src]
                                               Build (default: everything) and deploy into the active game
       deploy                                  Copy what is already built into the active game
 
@@ -28,7 +28,9 @@ param(
     [string[]]$Components = @('rtgl1', 'engine', 'mainui', 'sdk'),
     [switch]$IncludeDirty,
     [switch]$NoDeploy,
-    [switch]$Rebuild
+    [switch]$Rebuild,
+    # build another worktree than that of the active feature. Never deploys
+    [string]$Source = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -221,6 +223,9 @@ function Invoke-Build {
     # a fresh clone has no features yet: build the clone itself
     if (-not (Test-Path -LiteralPath $StateFile)) {
         $st = [pscustomobject]@{ name = ''; source = '.' }
+        $NoDeploy = $true
+    } elseif ($Source) {
+        $st = [pscustomobject]@{ name = ''; source = $Source }
         $NoDeploy = $true
     } else { $st = Read-ActiveState }
     if ($Name -and $Name -ne $st.name) {
