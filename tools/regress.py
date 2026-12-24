@@ -20,6 +20,7 @@ import msvcrt
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import time
@@ -908,17 +909,87 @@ def with_hole(source, target, place):
     target.write_bytes(data)
 
 
+# Things of the library in the same map: placed, moved with their area, saved, undone. The library is made here
+THINGS_MAP = EDIT_MAP + '-things'
+LANE = [('place', (0, -100, 37, 0)), '@wait 5', '+forward', '@wait 120', '-forward']     # a table stands in the way
+DOWN = 'map_edit at %g %g 60 0 0 -1 8'
+THINGS_STEPS = [
+    *LANE, 'test_state free', 'echo MARK_library', 'map_edit assets', 'echo MARK_placing',
+    # the grid is 8: 203 becomes 200
+    'map_edit place furniture/table', DOWN % (203, -101), 'map_edit turn 90', 'map_edit put', 'map_edit cancel', *LANE, 'test_state blocked',
+    'map_edit undo', '@wait 2', *LANE, 'test_state undone', 'map_edit redo', '@wait 2', *LANE, 'test_state redone',
+    # on top of the table, against a wall, under it
+    'map_edit place containers/box', DOWN % (200, -100), 'map_edit put', 'map_edit cancel', 'test_state box',
+    'map_edit place signs/plate', 'map_edit at 0 -100 80 1 0 0 8', 'map_edit put', 'map_edit cancel',
+    'echo MARK_placed', 'map_edit status', 'echo MARK_more',
+    'map_edit prop 1 copy', DOWN % (100, 100), 'map_edit put', 'map_edit cancel', 'test_state copied',
+    'map_edit prop 1 move 200 -100 80', '@wait 2', 'map_edit prop 1 move 200 -100 90', '@wait 2', 'map_edit done moved', 'map_edit prop 1 key health 77', 'map_edit prop 2 turn 15',
+    'map_edit prop 3 delete', 'test_state deleted', 'map_edit undo', 'test_state back', 'map_edit redo', 'echo MARK_changed', 'map_edit status', 'echo MARK_light',
+    # a lamp, seen from the same place without it
+    ('place', (0, 150, 37, 180)), '@wait 150', 'shot dark', 'map_edit prop add lamps/lamp -80 150 0', '@wait 150', 'shot lit', 'map_edit undo', '@wait 200', 'shot dark again', 'map_edit redo',
+    'map_edit finish', '@wait 150', 'shot baked',
+    # own files, and something of the map
+    'echo MARK_own', 'map_edit import "Own Lamp.glb" "lamps/Own Lamp" floor', 'map_edit import nothing.glb other/nothing floor', 'map_edit prop add lamps/own_lamp 100 100 0 45',
+    'map_edit take 20 120 200 0 0 -1', 'map_edit save containers/crate floor', 'map_edit prop add containers/crate -100 100 0', 'test_state own', 'map_edit assets',
+    'echo MARK_zone', 'map_edit zone west 0 0 64', 'map_edit zone west 0 0 128', 'map_edit done moved', ('place', (0, -100, 165, 0)), *LANE[1:], 'test_state zone', 'map_edit zone west 0 0 0', 'map_edit done moved',
+    'echo MARK_before', 'map_edit status', 'echo MARK_reload', 'map_edit export', 'save regress', '@wait 10', 'load regress', '@waitmap', '@wait 20', 'test_state loaded', 'map_edit prop 1 turn 90', 'test_state turned', 'map_edit undo',
+    'restart', '@wait 5', '@waitmap', '@wait 20', 'echo MARK_after', 'map_edit status', 'echo MARK_end', 'test_state again', *LANE, 'test_state solid',
+]
+THINGS_WRITTEN = ['test_state again', *LANE, 'test_state solid']
+
+
+def small_glb(target, color, low, high, light=None, **extras):
+    """A box as a .glb, in units of the game"""
+    data, corners = b'', [[(high if i >> k & 1 else low)[k] for k in range(3)] for i in range(8)]
+    points = [corners[i] for a, b, c, d in ((0, 4, 6, 2), (1, 3, 7, 5), (0, 1, 5, 4), (2, 6, 7, 3), (0, 2, 3, 1), (4, 5, 7, 6)) for i in (a, b, c, a, c, d)]
+    flat = [v * 0.0254 for p in points for v in (p[1], p[2], p[0])]
+    data = struct.pack(f'<{len(flat)}f', *flat)
+    g = {'asset': {'version': '2.0'}, 'scene': 0, 'scenes': [{'nodes': [0]}], 'nodes': [{'mesh': 0, **({'extras': extras} if extras else {})}],
+         'meshes': [{'primitives': [{'attributes': {'POSITION': 0}, 'material': 0}]}],
+         'materials': [{'name': target.stem, 'pbrMetallicRoughness': {'baseColorFactor': color, 'metallicFactor': 0}}],
+         'accessors': [{'bufferView': 0, 'componentType': 5126, 'count': len(points), 'type': 'VEC3', 'min': [min(flat[k::3]) for k in range(3)], 'max': [max(flat[k::3]) for k in range(3)]}],
+         'bufferViews': [{'buffer': 0, 'byteLength': len(data)}], 'buffers': [{'byteLength': len(data)}]}
+    if light:
+        g['nodes'].append({'translation': [light[1] * 0.0254, light[2] * 0.0254, light[0] * 0.0254], 'extensions': {'KHR_lights_punctual': {'light': 0}}})
+        g['scenes'][0]['nodes'].append(1)
+        g['extensionsUsed'] = ['KHR_lights_punctual']
+        g['extensions'] = {'KHR_lights_punctual': {'lights': [{'type': 'point', 'color': [1, 1, 1], 'intensity': light[3]}]}}
+    text = json.dumps(g).encode()
+    text += b' ' * (-len(text) % 4)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(struct.pack('<4sIIII', b'glTF', 2, 28 + len(text) + len(data), len(text), 0x4E4F534A) + text + struct.pack('<II', len(data), 0x004E4942) + data)
+
+
+def small_library(folder):
+    shutil.rmtree(folder, ignore_errors=True)
+    for name, color, low, high, facts in (
+            ('furniture/table', [.5, .3, .1, 1], (-32, -16, 0), (32, 16, 48), {}),
+            ('containers/box', [.6, .5, .3, 1], (-8, -8, 0), (8, 8, 16), {'class': 'func_breakable', 'keys': {'health': '20', 'material': '1'}}),
+            ('signs/plate', [.2, .5, .8, 1], (-1, -16, 0), (1, 16, 16), {'on': 'wall'}),
+            ('lamps/lamp', [.9, .9, .8, 1], (-4, -4, 0), (4, 4, 40), {'solid': 0, 'lights': [{'at': [0, 0, 60], 'color': [255, 160, 60], 'strength': 4000, 'radius': 2}]})):
+        small_glb(folder / f'{name}.glb', color, low, high)
+        (folder / f'{name}.json').write_text(json.dumps({'mins': low, 'maxs': high, **facts}))
+    small_glb(folder / 'import/Own Lamp.glb', [1, 0, 0, 1], (100, 100, 100), (110, 110, 130), (105, 105, 135, 100))
+
+
 def edited(runtime, programs, maps):
     """A map that is changed while it runs. Needs no baseline."""
+    with cf.ThreadPoolExecutor(2) as pool:
+        shapes, placed = pool.submit(edited_shapes, runtime, programs), pool.submit(edited_things, runtime, programs)
+        return {EDIT_MAP: {}}, shapes.result() + placed.result()
+
+
+def edit_box(name, runtime, programs):
+    """Two of the rooms as one map in a folder of its own. Returns it, and what plays steps there"""
     room_file = Path(__file__).with_name('regress-room.glb')
-    box = sandbox(EDIT_MAP, runtime, programs)
-    folder, source = box / 'HungerRedux/maps' / EDIT_MAP, box / 'HungerRedux/maps' / EDIT_MAP / 'source'
+    box = sandbox(name, runtime, programs)
+    folder = box / 'HungerRedux/maps' / name
     shutil.rmtree(folder, ignore_errors=True)
-    source.mkdir(parents=True)
-    with_hole(room_file, source / 'west.glb', (640, -100, 60))
-    shutil.copy2(room_file, source / 'east.glb')
+    (folder / 'source').mkdir(parents=True)
+    for n in ('west', 'east'):
+        shutil.copy2(room_file, folder / f'source/{n}.glb')
     zones = [{'name': n, 'file': n + '.glb', 'offset': o} for n, o in (('west', [0, 0, 0]), ('east', [0, 6000, 0]))]
-    (source / 'map.json').write_text(json.dumps({'format': 1, 'zones': zones, 'ways': [], 'patches': []}))
+    (folder / 'source/map.json').write_text(json.dumps({'format': 1, 'zones': zones, 'ways': [], 'patches': []}))
     (folder / 'script.lua').write_text('-- only here for script_run\n')
 
     def play_steps(name, steps):
@@ -926,17 +997,94 @@ def edited(runtime, programs, maps):
         for step in steps:
             if step[0] == 'place':
                 step = 'test_place %g %g %g %s' % step[1]
+            if step.startswith('shot '):
+                lines += [f'rt_bench_capture "{(box / step[5:]).as_posix()}.png"', '@wait 5']
+                continue
             lines.append(step.replace('@waitmap', f'@waitmap {name}'))
         text, end = play_lines(box, lines, 80)
-        p, w = {}, {}
+        states = {}
         for v in (l.split() for l in text.splitlines() if l.startswith('TEST')):
+            s = states.setdefault(v[1], {'count': {}})
             if v[3] == 'player':
-                p[v[1]], w[v[1]] = tuple(float(x) for x in v[5:8]), int(v[v.index('water', 5) + 1])
-        return text, end, p, w
+                s['at'], s['water'] = tuple(float(x) for x in v[5:8]), int(v[v.index('water', 5) + 1])
+            elif v[3] == 'count':
+                s['count'][v[4]] = int(v[5])
+        parts = dict(re.findall(r'^MARK_(\w+)[^\n]*\n(.*?)(?=^MARK_)', text, re.M | re.S))
+        return text, end, states, parts
+    return box, folder, play_steps
 
-    text, end, p, w = play_steps(EDIT_MAP, EDIT_STEPS)
+
+def edited_things(runtime, programs):
+    box, folder, play_steps = edit_box(THINGS_MAP, runtime, programs)
+    small_library(box / 'HungerRedux/assets')
+    for f in box.glob('*.png'):
+        f.unlink()
+    text, end, s, parts = play_steps(THINGS_MAP, THINGS_STEPS)
+    (box / 'things.txt').write_text(text, encoding='utf-8')
     if end != 'ok':
-        return {}, [f'the game closed badly: {end}']
+        return [f'things: the game closed badly: {end}']
+    found = []
+
+    def check(what, test):
+        try:
+            good = test()
+        except (KeyError, IndexError, AttributeError, OSError) as e:
+            good, what = False, f'{what} ({e!r})'
+        if not good:
+            found.append(f'things: not true: {what}')
+
+    def lines(part):
+        return re.findall(r'^ thing \d+ (.*)', parts[part], re.M)
+
+    def boxes(state):
+        return s[state]['count'].get('func_breakable', 0)
+
+    def light(name):
+        p = picture(box / f'{name}.png')
+        return sum(p) / len(p)
+    x = lambda state: s[state]['at'][0]
+    stopped = 200 - 16 - 16     # half of the turned table, half of the player
+    check('the library is listed', lambda: re.search(r'^4 things', parts['library'], re.M) and 'lamps/lamp: world, with light' in parts['library'])
+    check('pictures of it were made', lambda: (box / 'HungerRedux/assets/furniture/table.png').exists())
+    check('nothing is in the way at first', lambda: x('free') > 400)
+    check('the table stops the player', lambda: abs(x('blocked') - stopped) < 1)
+    check('undo takes it away', lambda: x('undone') > 400)
+    check('redo brings it back', lambda: abs(x('redone') - stopped) < 1)
+    check('on the grid, on the table, at the wall', lambda: lines('placed')[:2] == ['furniture/table: world at 200 -104 0, turned 90, zone west', 'containers/box: func_breakable at 200 -104 48, turned 0, zone west']
+          and re.match(r'signs/plate: world at \S+ -104 72, turned 180, zone west', lines('placed')[2]))
+    check('the box is an entity', lambda: boxes('box') == boxes('redone') + 1)
+    check('copied, deleted, undone', lambda: [boxes(k) - boxes('box') for k in ('copied', 'deleted', 'back')] == [1, 0, 1])
+    check('moved, turned, with a key', lambda: 'at 200 -100 90, turned 0, zone west, health=77;' in lines('changed')[1] and 'turned 195' in lines('changed')[2])
+    check('the lamp is light', lambda: light('lit') > light('dark') + 8 and abs(light('dark again') - light('dark')) < 4 and light('baked') > light('dark') + 8)
+    check('an own file is added with its light', lambda: 'added as lamps/own_lamp' in parts['own'] and 'lamps/own_lamp: world, with light' in parts['own'] and 'nothing.glb: there is no such file' in parts['own'])
+    check('something of the map is saved', lambda: 'saved as containers/crate' in parts['own'] and json.loads((box / 'HungerRedux/assets/containers/crate.json').read_text())['class'].startswith('func_'))
+    check('things move with their area', lambda: abs(x('zone') - stopped) < 1 and s['zone']['at'][2] > 120)
+    check('a saved game has them', lambda: s['loaded']['count'] == s['own']['count'])
+    check('and they can be changed there', lambda: s['turned']['count'] == s['own']['count'])
+    check('all is there after a restart', lambda: len(lines('before')) == 6 and lines('before') == lines('after') and boxes('again') == boxes('own'))
+    check('and solid', lambda: abs(x('solid') - stopped) < 1)
+
+    name = THINGS_MAP + '-written'
+    other = folder.with_name(name)
+    shutil.rmtree(other, ignore_errors=True)
+    other.mkdir()
+    shutil.copy2(folder / 'world.glb', other / 'world.glb')
+    text, end, q, _ = play_steps(name, THINGS_WRITTEN)
+    check(f'the written map has them, too ({end})', lambda: end == 'ok' and abs(q['solid']['at'][0] - stopped) < 1 and q['again']['count'].get('func_breakable') == boxes('again'))
+    return found
+
+
+def edited_shapes(runtime, programs):
+    box, folder, play_steps = edit_box(EDIT_MAP, runtime, programs)
+    with_hole(folder / 'source/east.glb', folder / 'source/west.glb', (640, -100, 60))
+
+    def places(states):
+        return {k: v['at'] for k, v in states.items()}, {k: v['water'] for k, v in states.items()}
+
+    text, end, states, parts = play_steps(EDIT_MAP, EDIT_STEPS)
+    p, w = places(states)
+    if end != 'ok':
+        return [f'the game closed badly: {end}']
     found = []
 
     def fine(test, *values):
@@ -948,7 +1096,6 @@ def edited(runtime, programs, maps):
     said = re.findall(r'^Map: (no holes|\d+ holes? found)', text, re.M)
     if said != ['1 holes found'] + ['no holes'] * 4:
         found.append(f'holes: {said}')
-    parts = dict(re.findall(r'^MARK_(\w+)[^\n]*\n(.*?)(?=^MARK_)', text, re.M | re.S))
     state = [re.findall(r'^ (?:zone|tunnel) .*', parts.get(k, ''), re.M) for k in ('before', 'after')]
     if len(state[0]) != 3 or state[0] != state[1]:
         found.append(f'the map is another one after a restart: {state}')
@@ -956,7 +1103,7 @@ def edited(runtime, programs, maps):
     if not crate:
         found.append('no crate')
     if not (folder / 'world.glb').exists():
-        return {}, found + ['world.glb was not written']
+        return found + ['world.glb was not written']
 
     # what is written plays without the editor
     name = EDIT_MAP + '-written'
@@ -964,12 +1111,13 @@ def edited(runtime, programs, maps):
     shutil.rmtree(other, ignore_errors=True)
     other.mkdir()
     shutil.copy2(folder / 'world.glb', other / 'world.glb')
-    text, end, q, v = play_steps(name, EXPORT_STEPS)
+    text, end, states, _ = play_steps(name, EXPORT_STEPS)
+    q, v = places(states)
     if end != 'ok':
         found.append(f'the written map: {end}')
     elif not fine(lambda: v['bend'] >= 2 and abs(q['moved'][2] - p['moved'][2]) < .1):
         found.append(f'the written map is another one: {q} {v}')
-    return {EDIT_MAP: {}}, found + ([f'    {p} {w}'] if found else [])
+    return found + ([f'    {p} {w}'] if found else [])
 
 
 CHECKS = {'script': (script, compare_nothing), 'room': (room, compare_room), 'edit': (edited, compare_nothing), 'world': (world, compare_world), 'convert': (convert, compare_convert), 'blender': (blender, compare_convert), 'play': (play, compare_play)}

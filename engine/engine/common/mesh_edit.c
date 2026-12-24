@@ -2845,6 +2845,8 @@ static qboolean Edit_AimAt( const vec3_t start, const vec3_t direction, float le
 	// a line ends a little before the wall
 	if( !model ) VectorMA( out->point, dist - DotProduct( out->point, out->normal ), out->normal, out->point );
 	else VectorMA( out->point, -0.03125f, out->normal, out->point );
+	// where two walls stand back to back, the line may find the other one
+	if( DotProduct( out->normal, direction ) > 0.0f ) VectorNegate( out->normal, out->normal );
 	if( out->zone < 0 )
 	{
 		float	best = 1e30f;
