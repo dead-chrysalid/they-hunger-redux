@@ -58,3 +58,10 @@ blood spray and splash.
 `-meshcollision` on the command line of the game does that: original maps
 collide as triangles, as maps from Blender do. `test_place <x> <y> <z> [yaw]
 [pitch]` puts the player somewhere for a test.
+
+## Out of the way
+
+Tests start the game with `XASH_QUIET=1` in the environment. Its window then opens to the right of all screens, never takes
+the focus, the keyboard or the mouse, shows no console window and no error pop-up (errors are in `output.txt` of the test
+folder), and runs at a lower priority. A game started by hand is not affected. To watch a test, remove the variable in
+`started_in` of `tools/regress.py`.

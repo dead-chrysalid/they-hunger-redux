@@ -291,7 +291,7 @@ Called when the window gains focus or changes in some way
 */
 void IN_ActivateMouse( void )
 {
-	if( !in_mouseinitialized )
+	if( !in_mouseinitialized || getenv( "XASH_QUIET" )) // a test: the mouse is somebody's who works next to it
 		return;
 
 	IN_CheckMouseState( true );

@@ -183,7 +183,9 @@ def started_in(box, args, timeout, until=()):
     with open(log, 'wb') as out:
         p = subprocess.Popen([str(box / 'rt_bin/xash3d.exe'), '-game', 'HungerRedux', '-noip', *args],
                              cwd=box, stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
-                             env={**os.environ, 'RTGL1_PRESENT_EVERY': '64'})       # else 7 frames a second when the screen is off
+                             env={**os.environ, 'RTGL1_PRESENT_EVERY': '64',       # else 7 frames a second when the screen is off
+                                  'XASH_QUIET': '1'},       # beside the screens, without keyboard and mouse: somebody works here
+                             creationflags=getattr(subprocess, 'BELOW_NORMAL_PRIORITY_CLASS', 0))
         started = heard = time.time()
         size, end = 0, None
         while end is None:

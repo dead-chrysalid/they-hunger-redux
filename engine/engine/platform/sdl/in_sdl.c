@@ -54,7 +54,8 @@ Platform_SetMousePos
 */
 void GAME_EXPORT Platform_SetMousePos( int x, int y )
 {
-	SDL_WarpMouseInWindow( host.hWnd, x, y );
+	if( !getenv( "XASH_QUIET" ))
+		SDL_WarpMouseInWindow( host.hWnd, x, y );
 }
 
 /*

@@ -630,6 +630,33 @@ static void WIN_SetWindowIcon( HICON ico )
 }
 #endif
 
+#if XASH_WIN32
+/*
+=================
+VID_ShowQuietly
+
+For tests: right of all screens, and it never comes to the front or takes the keyboard
+=================
+*/
+static void VID_ShowQuietly( void )
+{
+	SDL_SysWMinfo wm;
+	HWND          wnd;
+
+	SDL_VERSION( &wm.version );
+	if( !SDL_GetWindowWMInfo( host.hWnd, &wm ))
+	{
+		Con_Printf( S_ERROR "quiet window: %s\n", SDL_GetError( ));
+		return;
+	}
+	wnd = wm.info.win.window;
+	SetWindowLongPtr( wnd, GWL_EXSTYLE, GetWindowLongPtr( wnd, GWL_EXSTYLE ) | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW );
+	SetWindowPos( wnd, HWND_BOTTOM, GetSystemMetrics( SM_XVIRTUALSCREEN ) + GetSystemMetrics( SM_CXVIRTUALSCREEN ) + 64,
+		GetSystemMetrics( SM_YVIRTUALSCREEN ), 0, 0, SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED );
+	ShowWindow( wnd, SW_SHOWNOACTIVATE );
+}
+#endif
+
 /*
 =================
 VID_CreateWindow
@@ -682,6 +709,16 @@ qboolean VID_CreateWindow( int width, int height, qboolean fullscreen )
 		xpos = ypos = SDL_WINDOWPOS_CENTERED;
 #endif
 	}
+
+#if XASH_WIN32
+	// a test: right of all screens, and it never comes to the front or takes the keyboard
+	if( getenv( "XASH_QUIET" ) && !fullscreen )
+	{
+		wndFlags = ( wndFlags & ~( SDL_WINDOW_SHOWN | SDL_WINDOW_MOUSE_FOCUS )) | SDL_WINDOW_HIDDEN;
+		xpos = GetSystemMetrics( SM_XVIRTUALSCREEN ) + GetSystemMetrics( SM_CXVIRTUALSCREEN ) + 64;
+		ypos = GetSystemMetrics( SM_YVIRTUALSCREEN );
+	}
+#endif
 
 	while( glw_state.safe >= SAFE_NO && glw_state.safe < SAFE_LAST )
 	{
@@ -769,6 +806,11 @@ qboolean VID_CreateWindow( int width, int height, qboolean fullscreen )
 	}
 #endif
 
+#if XASH_WIN32
+	if( getenv( "XASH_QUIET" ) && !fullscreen )
+		VID_ShowQuietly();
+	else
+#endif
 	SDL_ShowWindow( host.hWnd );
 
 	if( glw_state.software )
@@ -1142,6 +1184,11 @@ rserr_t R_ChangeDisplaySettings( int width, int height, qboolean fullscreen )
 
 #if XASH_RAYTRACING
 		SDL_SetWindowGrab(host.hWnd, fullscreen ? SDL_TRUE : SDL_FALSE);
+#if XASH_WIN32
+		if( getenv( "XASH_QUIET" ))
+			VID_ShowQuietly();
+		else
+#endif
 		SDL_SetWindowPosition(host.hWnd, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
 #endif
 

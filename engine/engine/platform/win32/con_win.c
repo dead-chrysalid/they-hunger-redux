@@ -509,7 +509,8 @@ void Wcon_CreateConsole( void )
 		s_wcd.log_active = true; // always make log
 	}
 
-	AllocConsole();
+	if( !getenv( "XASH_QUIET" )) // a test: its output goes to a file, no window comes to the front
+		AllocConsole();
 	SetConsoleTitle( s_wcd.title );
 	SetConsoleCP( CP_UTF8 );
 	SetConsoleOutputCP( CP_UTF8 );
