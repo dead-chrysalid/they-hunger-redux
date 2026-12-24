@@ -551,6 +551,12 @@ def game_folder(maps, name, start, worlds=None):
     """work/<name>: a game folder of its own with these big maps, with the player's settings. `start`: a map, or None for the menu"""
     sys.path.insert(0, str(HERE / 'scenes'))
     import stage
+    program = R.ROOT / f'work/{name}/rt_bin/xash3d.exe'
+    try:
+        if program.exists():
+            open(program, 'r+b').close()
+    except OSError:
+        sys.exit(f'work/{name}: somebody plays there right now. Nothing changed')
     scene = R.ROOT / f'work/maps/scenes/{name}'
     shutil.rmtree(scene, ignore_errors=True)
     for m in maps:

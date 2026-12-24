@@ -78,10 +78,18 @@ For whoever goes on: read [the plan](map-migration-plan.md), then this. Newest s
   `play`, tests use it too), `worlds.py --play` (`work/whole-try`: all big maps, a new game goes through them). T inside F10 and `bug_goto` tested. Scenes of the six
   single maps: all as in the originals. Finale: playable copy renewed.
 - they14, 15, 17, 19, 20, 34, 36, 41, 42 and 44 to 56 have no baked light in the original: rooms without lamps are brighter there than in the big maps.
+- 14:10 Speed: moving parts are handed over ready-made (`RT_DrawKept`), lamps, water tests and texture settings are remembered, trees sway in our own
+  memory. The same 16 places in `episode1` and `episode3a`: 8 to 15 ms before, 6 to 10 ms after (the dive: 35 to 16, over 100 models in view).
+  Tool for the next time: `tools/profile` shows in which function the game spends its time.
+- 14:10 Sky and barriers of one map stood in the way in another (30 places in `episode3a`, 4 in `episode1`): `build` opens them, `check` finds them.
+- 14:10 Monsters that stand a little in the ground step out. All seven checks without differences.
+- 14:10 Being made again with all this: light, checks and playable copies of `episode3a`, `finale`, `episode1`, `episode3b` (`work/final-*.log`).
 
 ## Questions for Neon
 
-- May the asset browser and tonight's repairs go into the live game?
+- May the asset browser and the repairs of today go into the live game?
+- `episode3a`: the dive from `they39` to `they40` is about 400 units shorter; from the roof in `they40` rocks and treetops of other areas can be seen.
+- `episode1`: the tunnel between `they5` and `they6` has another shape, as long as before. One steamer goes the whole way. One sun for all: `they7` to `they14` had a higher one.
 
 - Finale: the brick tunnel between `they48` and `they49` is 1024 units longer (4 s of walking), because the two yards were in one place.
 - Finale: shooting the lamp `outbulb7` in `they48` also switches the lamps of that tunnel, as in the original. Left as it is.

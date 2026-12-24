@@ -46,7 +46,8 @@ The valley (`mapsrc/valley`) is the finished example, look at it.
   same place. Where the map is open towards the box, and the other map has a wall there, the gap is closed. A texture as a
   third value closes against everything: `"sky"` where the map looked out over its edge.
 - **changed**: boxes where rooms were reshaped by `extra.py`, so that `check` does not compare them with the original.
-- **fine**: boxes with a reason, where `check` finds walls in each other and it was looked at: harmless, nobody can see it.
+- **fine**: boxes with a reason, where `check` finds walls in each other and it was looked at: harmless, nobody can see it. The ladder test skips
+  ladders with their middle in such a box: for those that were climbed by hand, because the test starts badly there.
 - **keep**, **remove**: names of objects. Things that are in a given-up box and exist in the other map at the same place are
   removed by themselves, and whoever asks for their name asks for the twin. What is reported as `ONLY IN` stays: decide on each.
 - **walks**: `fN` waits N frames, 60 a second, in steps of ten. Monsters do not attack (`notarget`) unless the walk has
@@ -95,7 +96,12 @@ It runs in Blender after the cuts, with everything from `tools/blender/areas.py`
   `trigger_auto`. Look at each of these.
 - **A level change that only a trigger starts** (`gates` says so) is a jump. If the two places are one place, it is not needed;
   if they are not, it becomes a teleport or a scene.
-- **Sky**: a map must not be seen through the sky of another. Sky faces that stand in the open have to go.
+- **Sky**: a map must not be seen through the sky of another. Sky faces that stand in the open have to go. Sky and the invisible
+  barriers are also as solid as a wall: `build` opens them where somebody who walks in a neighbour would run into them ("opened sky
+  of ... in ..."), and `check` lists what is left. It finds out from the original map where somebody can walk, jump and fall to.
+- **Monsters in the ground**: those that stand a little in the ground or a wall step out by themselves, 18 units up and 8 to the side
+  at most.
+- **Textures**: when two original maps had different settings for one texture, `build` gives each area its own version by itself.
 - **Monsters behind the crossing** wake up earlier than before, because the map is loaded at once.
 - **The same name twice**: the second map's get `_<map>` added, everywhere they are used.
 
