@@ -24,7 +24,7 @@ static void Say( string_t message )
 	hudtextparms_t p;
 	memset( &p, 0, sizeof( p ));
 	p.x = -1;
-	p.y = 0.7f;
+	p.y = 0.6f;		// above the prompt of the thing
 	p.r1 = p.g1 = p.b1 = 230;
 	p.a1 = 255;
 	p.fadeinTime = 0.2f;

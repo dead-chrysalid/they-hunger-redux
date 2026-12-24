@@ -1,6 +1,6 @@
 # The new section of the swamp: "Mosquito Control"
 
-**State (2026-12-24, 22:40): built, tested, light baked, playable. Not merged, not deployed, not pushed.**
+**State (2026-12-25, 0:00): second round done after Neon's playtest. Built, light baked, `work/swamp-try` refreshed. Not merged, not deployed, not pushed.**
 
 Try it: `work/swamp-try/StartGame.cmd`. It starts in they7, shortly before the bend, with umbrella, Colt and Winchester. The first start works out the
 ways of the monsters once ("Node Graph out of Date"). The presentation of new weapons is off in this folder.
@@ -24,8 +24,10 @@ ways of the monsters once ("Node Graph out of Date"). The presentation of new we
 | 225527 | the folder of this report is empty |
 
 Checked on the small map: lever without the fuse, taking and inserting it, saving and loading with the fuse in the pocket, in the box and with
-the lever down, the shed, poison (40 health in 4 s), eggs hatching. Not seen: the short texts ("One fuse is missing."), test pictures do not
-record any text; the same call as `text` of the scripts.
+the lever down, the shed, poison (40 health in 4 s), eggs hatching. the texts (tests need `hud_draw 1` to show any).
+On the full map: `they7-swamp`, `swamp-they7`, `swamp-tree` pass, 8 holes as before, 0 names missing; the try folder started with Neon's settings.
+Not tested: the fight as a whole by somebody who shoots, how much harder the eggs make it, frame rate, sounds by ear. The walks to and from
+`they8` were not repeated (nothing changed there).
 
 ## Tests
 
@@ -123,6 +125,8 @@ Changed old files:
 - `sdk/game_shared/inventory_shared.h`: the key item `INV_FUSE`, last in the list and in the table. Client and server use it: build both.
 - `tools/mobs/source.py`: `HUNGER_CONTENT` names the content repository, for worktrees, which have none of their own.
 - `sdk/dlls/CMakeLists.txt`: `puzzle.cpp`, `swamp.cpp`.
+- `tools/mega.py`, `bake`: takes the lock `measure` as well. A bake and a speed measurement (`tools/profile/play.py` of the branch `speed`) each held
+  some of the three windows and waited for the other forever. **Other branches have the old line**, keep this one when merging.
 - `tools/mega.py`: a map may bring its own files in `<source>/files` (the layout of a game folder: sounds, models). `own_files`, one
   line in `run`, two in `game_folder`.
 - `tools/Feature.ps1`: the commit `53fc40fa0` from `assets` (builds at the lowest priority), picked on request.
