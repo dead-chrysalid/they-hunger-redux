@@ -121,6 +121,18 @@ def clear(folder):
     os.rmdir(folder)
 
 
+def tidy(hours=3):
+    """Test folders of joined maps take half a gigabyte each. Those that nobody used for some hours go"""
+    names = tuple(f'{d.name}-' for d in BM.PROJECTS.iterdir() if d.is_dir()) + ('scenes-', 'worlds-')
+    for box in R.SANDBOX.iterdir():
+        used = box / 'output.txt'
+        if box.name.startswith(names) and used.exists() and time.time() - used.stat().st_mtime > hours * 3600:
+            try:
+                clear(box)
+            except OSError:
+                pass        # in use after all
+
+
 def data_of(m, data):
     """rt/data of a test folder: that of the game as links, and what belongs to this map"""
     sys.path.insert(0, str(HERE / 'scenes'))
@@ -135,6 +147,9 @@ def data_of(m, data):
 
 def run(m, box, lines, size=(960, 540), timeout=110, original=None, enemies=False):
     """Loads the map and runs console lines, then quits. Returns the console output and how it ended"""
+    tidy()
+    if shutil.disk_usage(R.ROOT).free < 15e9:
+        raise SystemExit('Less than 15 GB are free on the disk. Remove old folders of your map in work/regress with mega.clear(folder)')
     code = os.environ.get('MEGA_CODE')          # a worktree whose build is to be used instead of the live game
     programs = R.binaries(RUNTIME, False)
     if code:

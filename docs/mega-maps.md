@@ -116,3 +116,12 @@ reaches into a place of its neighbour, remove those trees with circles (x, y, ra
     { "version": 1, "more": true, "forestErase": [ [ -6, -2668, 60 ] ] }
 
 `mega.py` puts the file into its test folders and the playable copy; for the real game it belongs into `rt/scenes/<name>/`.
+
+## Do the scenes still work?
+
+`python tools/scenes_test.py <name> [area ...]` touches every trigger and presses every button of the original maps and of the mega map, each on
+a fresh map and without a window, and compares what follows: fired names, played scenes, spawned and dead monsters, moved things. A map takes one
+to ten minutes; the report is `work/maps/<name>/scenes.txt`. Try some again with `--only they49:12,15`. Each difference has to be mended or explained in
+`notes.md`. Names that one map calls but only its neighbour has are renamed by the converter since 24 December; `build` again to have that.
+
+Test folders are removed when nobody used them for three hours.
