@@ -88,7 +88,7 @@ static qboolean Check_Lost( const mesh_t *mesh, const edict_t *ent )
 
 	Mesh_Bounds( mesh, mins, maxs );
 	if( ent->v.absmax[2] > mins[2] - 1024.0f ) return false;
-	Con_Printf( "vis_check: %s \"%s\" has fallen out of the world at %.0f %.0f\n", SV_ClassName( ent ), STRING( ent->v.targetname ), ent->v.origin[0], ent->v.origin[1] );
+	Con_Printf( "LOST: %s \"%s\" has fallen out of the world at %.0f %.0f\n", SV_ClassName( ent ), STRING( ent->v.targetname ), ent->v.origin[0], ent->v.origin[1] );
 	return true;
 }
 
