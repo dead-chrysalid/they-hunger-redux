@@ -316,6 +316,7 @@ typedef struct ref_api_s
 	struct msurface_s *(*Mod_LineSurface)( model_t *mod, const vec3_t p1, const vec3_t p2, float *fraction ); // only for MODEL_MESH
 	qboolean (*Mod_LightMatters)( const vec3_t eye, const vec3_t light );	// false: it lights nothing that can be seen. Only MODEL_MESH knows
 	void (*Mod_CreatePolygonsForHull)( int hullnum );
+	const struct map_edit_state_s *(*MapEdit_State)( void );
 
 	// studio models
 	void (*R_StudioSlerpBones)( int numbones, vec4_t q1[], float pos1[][3], vec4_t q2[], float pos2[][3], float s );
@@ -668,6 +669,13 @@ typedef struct ref_interface_s
 	qboolean (*RT_EditorSetEnabled)( qboolean enabled );
 	qboolean (*RT_EditorHandleInput)( const ref_editor_event_t *event );
 	void (*RT_EditorGetStatus)( ref_editor_status_t *status );
+
+	// The map changes while the game runs (mesh_edit.c). These may be null, too.
+	void (*RT_MapFace)( model_t *world, struct msurface_s *surf );	// this face is new
+	// live: first and count of the faces that are drawn as something that moves. editing: without baked light.
+	// rebuild: what the renderer keeps is different now. Else only live faces changed
+	void (*RT_MapPieces)( const int (*live)[2], int count, int added, qboolean editing, qboolean rebuild );
+	void (*RT_MapEntities)( void );	// lamps or plants are somewhere else
 } ref_interface_t;
 
 typedef int (*REFAPI)( int version, ref_interface_t *pFunctionTable, ref_api_t* engfuncs, ref_globals_t *pGlobals );

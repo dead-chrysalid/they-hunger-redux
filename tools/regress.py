@@ -2,6 +2,7 @@
 
     python tools/regress.py                 # every check, about two and a half minutes
     python tools/regress.py room            # a map made in Blender
+    python tools/regress.py edit            # changing a map while it runs
     python tools/regress.py world           # maps, entities and collision, without graphics
     python tools/regress.py play            # movement, save and load, level changes, rendering
     python tools/regress.py --built         # test the last build before it is deployed
@@ -808,12 +809,139 @@ def compare_convert(old, new):
     return found
 
 
-CHECKS = {'script': (script, compare_nothing), 'room': (room, compare_room), 'world': (world, compare_world), 'convert': (convert, compare_convert), 'blender': (blender, compare_convert), 'play': (play, compare_play)}
+# --- the map editor --------------------------------------------------------------------------------
+# Two of the rooms in one map: one is moved, they are connected, and everything is done with a map that runs.
+
+EDIT_MAP = 'regress-edit'
+FAR = (2400, 0, 64)     # where the second room goes
+THROUGH = [('place', (700, 0, 37, 0)), '@wait 5', '+forward', '@wait 400', '-forward']
+CONNECT = ['map_edit hover 700 0 40 1 0 0', 'map_edit choose', f'map_edit hover {FAR[0] - 100} -100 {FAR[2] + 40} -1 0 0', 'map_edit choose', '@wait 5']
+EDIT_STEPS = [
+    'map_edit holes', 'map_edit close all', 'map_edit holes', '@wait 5',
+    # dragged, a little in every frame
+    *[s for k in range(1, 33) for s in (f'map_edit zone east {FAR[0] * k / 32} 0 {FAR[2] * k / 32}', '@wait 1')], 'map_edit done moved',
+    ('place', (FAR[0] - 200, -60, FAR[2] + 40, 0)), '@wait 40', 'test_state moved', 'echo MARK_moved', 'script_run print("CRATE", pos("crate"))',
+    *THROUGH, 'test_state closed',
+    'echo MARK_tunnel', *CONNECT, 'map_edit holes', *THROUGH, 'test_state open',
+    'map_edit undo', '@wait 5', *THROUGH, 'test_state undone',
+    'map_edit redo', '@wait 5', *THROUGH, 'test_state redone',
+    'map_edit way 0 add 0 1200 40 20', 'map_edit way 0 point 0 1200 120 -40', 'map_edit done bend', 'map_edit way 0 water 1', 'map_edit way 0 level 60', 'map_edit done level',
+    ('place', (1200, 120, 0, 0)), '@wait 20', 'test_state bend', 'map_edit holes',
+    'echo MARK_before', 'map_edit status', 'echo MARK_reload', 'map_edit export', 'save regress', '@wait 10', 'load regress', '@waitmap', '@wait 20', 'test_state loaded',
+    'restart', '@wait 5', '@waitmap', '@wait 20', 'echo MARK_after', 'map_edit status', 'echo MARK_end', 'map_edit holes',
+    ('place', (1200, 120, 0, 0)), '@wait 20', 'test_state again', 'map_edit finish', '@wait 30', 'test_state finished',
+]
+EXPORT_STEPS = [('place', (1200, 120, 0, 0)), '@wait 20', 'test_state bend', ('place', (FAR[0] - 200, -60, FAR[2] + 40, 0)), '@wait 40', 'test_state moved']
+EDIT_WANTED = [
+    ('the player stands in the room that was moved', lambda p, w: abs(p['moved'][2] - 100.031) < .01),
+    ('the wall is closed first', lambda p, w: abs(p['closed'][0] - 751.969) < .1),
+    ('the tunnel leads into the other room', lambda p, w: p['open'][0] > FAR[0] - 400 and p['open'][2] > 90),
+    ('undo closes the wall', lambda p, w: abs(p['undone'][0] - 751.969) < .1),
+    ('redo opens it', lambda p, w: p['redone'][0] > FAR[0] - 400),
+    ('there is water in the bend', lambda p, w: w['bend'] >= 2 and p['bend'][2] < 20),
+    ('a saved game is loaded', lambda p, w: abs(p['loaded'][0] - p['bend'][0]) < 40),
+    ('all is there after a restart', lambda p, w: w['again'] >= 2),
+    ('and with the real light', lambda p, w: w['finished'] >= 2),
+]
+
+
+def with_hole(source, target, place):
+    """A copy of a .glb without the triangle of the world that is the nearest to this place"""
+    import numpy as np
+    data = bytearray(source.read_bytes())
+    size = int.from_bytes(data[12:16], 'little')
+    g = json.loads(data[20:20 + size])
+
+    def values(number, kind, width):
+        a = g['accessors'][number]
+        start = 28 + size + g['bufferViews'][a['bufferView']].get('byteOffset', 0) + a.get('byteOffset', 0)
+        return start, np.frombuffer(bytes(data[start:start + a['count'] * width * np.dtype(kind).itemsize]), kind)
+    best = None
+    for n in g['nodes']:
+        if 'mesh' not in n or n.get('extras', {}).get('classname', 'worldspawn') != 'worldspawn' or 'translation' in n:
+            continue
+        for part in g['meshes'][n['mesh']]['primitives']:
+            points = values(part['attributes']['POSITION'], '<f4', 3)[1].reshape(-1, 3)[:, (2, 0, 1)] / 0.0254
+            kind = {5123: '<u2', 5125: '<u4'}[g['accessors'][part['indices']]['componentType']]
+            start, corners = values(part['indices'], kind, 1)
+            away = np.linalg.norm(points[corners.reshape(-1, 3)].mean(1) - np.array(place), axis=1)
+            k = int(away.argmin())
+            if best is None or away[k] < best[0]:
+                best = away[k], start + k * 3 * corners.itemsize, np.repeat(corners[k * 3], 3).tobytes()
+    data[best[1]:best[1] + len(best[2])] = best[2]
+    target.write_bytes(data)
+
+
+def edited(runtime, programs, maps):
+    """A map that is changed while it runs. Needs no baseline."""
+    room_file = Path(__file__).with_name('regress-room.glb')
+    box = sandbox(EDIT_MAP, runtime, programs)
+    folder, source = box / 'HungerRedux/maps' / EDIT_MAP, box / 'HungerRedux/maps' / EDIT_MAP / 'source'
+    shutil.rmtree(folder, ignore_errors=True)
+    source.mkdir(parents=True)
+    with_hole(room_file, source / 'west.glb', (640, -100, 60))
+    shutil.copy2(room_file, source / 'east.glb')
+    zones = [{'name': n, 'file': n + '.glb', 'offset': o} for n, o in (('west', [0, 0, 0]), ('east', [0, 6000, 0]))]
+    (source / 'map.json').write_text(json.dumps({'format': 1, 'zones': zones, 'ways': [], 'patches': []}))
+    (folder / 'script.lua').write_text('-- only here for script_run\n')
+
+    def play_steps(name, steps):
+        lines = [f'map {name}', f'@waitmap {name}', '@wait 30', 'god', 'notarget']
+        for step in steps:
+            if step[0] == 'place':
+                step = 'test_place %g %g %g %s' % step[1]
+            lines.append(step.replace('@waitmap', f'@waitmap {name}'))
+        text, end = play_lines(box, lines, 80)
+        p, w = {}, {}
+        for v in (l.split() for l in text.splitlines() if l.startswith('TEST')):
+            if v[3] == 'player':
+                p[v[1]], w[v[1]] = tuple(float(x) for x in v[5:8]), int(v[v.index('water', 5) + 1])
+        return text, end, p, w
+
+    text, end, p, w = play_steps(EDIT_MAP, EDIT_STEPS)
+    if end != 'ok':
+        return {}, [f'the game closed badly: {end}']
+    found = []
+
+    def fine(test, *values):
+        try:
+            return test(*values)
+        except (KeyError, IndexError):
+            return False
+    found += [f'not true: {what}' for what, test in EDIT_WANTED if not fine(test, p, w)]
+    said = re.findall(r'^Map: (no holes|\d+ holes? found)', text, re.M)
+    if said != ['1 holes found'] + ['no holes'] * 4:
+        found.append(f'holes: {said}')
+    parts = dict(re.findall(r'^MARK_(\w+)[^\n]*\n(.*?)(?=^MARK_)', text, re.M | re.S))
+    state = [re.findall(r'^ (?:zone|tunnel) .*', parts.get(k, ''), re.M) for k in ('before', 'after')]
+    if len(state[0]) != 3 or state[0] != state[1]:
+        found.append(f'the map is another one after a restart: {state}')
+    crate = re.search(r'CRATE\s+(\S+)', parts.get('moved', ''))
+    if not crate:
+        found.append('no crate')
+    if not (folder / 'world.glb').exists():
+        return {}, found + ['world.glb was not written']
+
+    # what is written plays without the editor
+    name = EDIT_MAP + '-written'
+    other = box / 'HungerRedux/maps' / name
+    shutil.rmtree(other, ignore_errors=True)
+    other.mkdir()
+    shutil.copy2(folder / 'world.glb', other / 'world.glb')
+    text, end, q, v = play_steps(name, EXPORT_STEPS)
+    if end != 'ok':
+        found.append(f'the written map: {end}')
+    elif not fine(lambda: v['bend'] >= 2 and abs(q['moved'][2] - p['moved'][2]) < .1):
+        found.append(f'the written map is another one: {q} {v}')
+    return {EDIT_MAP: {}}, found + ([f'    {p} {w}'] if found else [])
+
+
+CHECKS = {'script': (script, compare_nothing), 'room': (room, compare_room), 'edit': (edited, compare_nothing), 'world': (world, compare_world), 'convert': (convert, compare_convert), 'blender': (blender, compare_convert), 'play': (play, compare_play)}
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('checks', nargs='*', metavar='check', help='script, room, world, convert, blender, play (default: all)')
+    ap.add_argument('checks', nargs='*', metavar='check', help='script, room, edit, world, convert, blender, play (default: all)')
     ap.add_argument('--maps', help='only these, separated by commas')
     ap.add_argument('--runtime', type=Path, default=ROOT / STATE['runtime'])
     ap.add_argument('--built', action='store_true', help='use what was built last, not the deployed files')

@@ -787,6 +787,12 @@ static void RGCONV RT_EditorCommand( void *userdata, const char *command )
 	gEngfuncs.Cbuf_AddText( "\n" );
 }
 
+static const struct map_edit_state_s *RGCONV RT_EditorMapState( void *userdata )
+{
+	(void)userdata;
+	return gEngfuncs.MapEdit_State();
+}
+
 static uint32_t RGCONV RT_EditorListLookPresets( void *userdata, char *buffer, uint32_t size )
 {
 	search_t *t;
@@ -1054,6 +1060,34 @@ static void RT_EditorToggle_f( void )
 	RT_EditorToggleMode( RG_EDITOR_MODE_MAP );
 }
 
+// for checks: what the mouse and the keyboard would send
+static void RT_EditorInput_f( void )
+{
+	const char	*what = gEngfuncs.Cmd_Argv( 1 );
+	ref_editor_event_t	event = { 0 };
+
+	if( !Q_strcmp( what, "move" ))
+	{
+		event.type = REF_EDITOR_EVENT_MOUSE_MOVE;
+		event.x = Q_atof( gEngfuncs.Cmd_Argv( 2 ));
+		event.y = Q_atof( gEngfuncs.Cmd_Argv( 3 ));
+	}
+	else if( !Q_strcmp( what, "button" ))
+	{
+		event.type = REF_EDITOR_EVENT_MOUSE_BUTTON;
+		event.down = Q_atoi( gEngfuncs.Cmd_Argv( 2 ));
+	}
+	else if( !Q_strcmp( what, "key" ))
+	{
+		event.type = REF_EDITOR_EVENT_KEY;
+		event.key = Q_atoi( gEngfuncs.Cmd_Argv( 2 ));
+		event.down = Q_atoi( gEngfuncs.Cmd_Argv( 3 ));
+		event.modifiers = Q_atoi( gEngfuncs.Cmd_Argv( 4 ));
+	}
+	else return;
+	RT_EditorHandleInputImpl( &event );
+}
+
 static void RT_CvarEditorToggle_f( void )
 {
 	RT_EditorToggleMode( RG_EDITOR_MODE_CVARS );
@@ -1082,6 +1116,7 @@ void RT_EditorInit( void )
 	rt_editor_mode = gEngfuncs.Cvar_Get( "rt_editor_mode", "1", FCVAR_SPONLY|FCVAR_UNLOGGED, "Active developer editor mode: 1 map, 2 cvars" );
 	gEngfuncs.Cvar_Get( "rt_editor_speed", "500", FCVAR_ARCHIVE, "RT editor noclip speed in game units per second" );
 	gEngfuncs.Cmd_AddCommand( "rt_editor_toggle", RT_EditorToggle_f, "Toggle developer mode (F10)" );
+	gEngfuncs.Cmd_AddCommand( "rt_editor_input", RT_EditorInput_f, "For checks: move <x> <y>, button <down>, key <scancode> <down> <modifiers>" );
 	gEngfuncs.Cmd_AddCommand( "rt_cvar_editor_toggle", RT_CvarEditorToggle_f, "Toggle developer mode, opening the Game tuning window (F9)" );
 	gEngfuncs.Cmd_AddCommand( "rt_cvar_editor_export", RT_CvarEditorExport_f, "Export every Cvar Editor value to release content" );
 	gEngfuncs.Cmd_AddCommand( "rt_editor_retry_save", RT_EditorRetrySave_f, "Retry pending RT editor saves" );
@@ -1096,6 +1131,7 @@ void RT_EditorInit( void )
 	cvarHost.pfnSetString = RT_EditorCvarSetString;
 	cvarHost.pfnCommand = RT_EditorCommand;
 	cvarHost.pfnListLookPresets = RT_EditorListLookPresets;
+	cvarHost.pfnGetMapState = RT_EditorMapState;
 	if( rg_instance )
 		rgEditorSetCvarHost( rg_instance, &cvarHost );
 }
@@ -1273,6 +1309,13 @@ ref_interface_t gReffuncs =
 	RT_EditorSetEnabledImpl,
 	RT_EditorHandleInputImpl,
 	RT_EditorGetStatusImpl,
+#if XASH_RAYTRACING
+	RT_MapFace,
+	RT_MapPieces,
+	RT_MapEntities,
+#else
+	NULL, NULL, NULL,
+#endif
 };
 
 int EXPORT GetRefAPI( int version, ref_interface_t *funcs, ref_api_t *engfuncs, ref_globals_t *globals )

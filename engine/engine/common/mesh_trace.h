@@ -17,6 +17,15 @@ typedef struct mesh_s mesh_t;
 
 mesh_t *Mesh_Build( poolhandle_t pool, const model_t *mod );
 
+// A map that is edited: a mesh of parts, so that one can change without the others. first: relative to the model.
+// Stop MeshVis before changing something
+mesh_t *Mesh_BuildPart( poolhandle_t pool, const model_t *mod, int first, int numsurfaces );
+void Mesh_Join( mesh_t *mesh, mesh_t *part );	// becomes its last part
+qboolean Mesh_HasPart( const mesh_t *mesh, int part );
+void Mesh_RebuildPart( mesh_t *mesh, int part, const model_t *mod, int first, int numsurfaces );
+void Mesh_MovePart( mesh_t *mesh, int part, const vec3_t delta );
+void Mesh_PartBounds( const mesh_t *mesh, int part, vec3_t mins, vec3_t maxs );
+
 // let a hull use the triangles instead of its clipnodes. Its size is clip_mins and clip_maxs
 void Mesh_SetHull( hull_t *hull, mesh_t *mesh );
 mesh_t *Mesh_ForHull( const hull_t *hull );

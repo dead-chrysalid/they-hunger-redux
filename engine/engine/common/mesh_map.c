@@ -8,6 +8,7 @@ everything collides with the triangles (mesh_trace.c). See Documentation/mesh-ma
 #include "mod_local.h"
 #include "xash3d_mathlib.h"
 #include "mesh_map.h"
+#include "mesh_edit.h"
 #include "gltf.h"
 #include "world_size.h"
 #include "wadfile.h"
@@ -19,6 +20,11 @@ everything collides with the triangles (mesh_trace.c). See Documentation/mesh-ma
 #define MAP_LIGHT_SCALE	( 255.0f / 100000.0f )	// lumen to the fourth number of _light
 #define MAP_SUN_SCALE	( 255.0f / 7000.0f )	// the same for the sun, see rt_sun
 #define MAP_FAR		1048576.0f
+#define MAP_MAX_FILES	32
+// what the editor can add while the game runs
+#define MAP_SPARE_FACES	12288
+#define MAP_SPARE_WATER	4096
+#define MAP_SPARE_MODELS	48
 
 typedef struct
 {
@@ -37,15 +43,32 @@ typedef struct
 	dmappicture_t	picture;
 } map_texture_t;
 
+// one .glb
+typedef struct
+{
+	char		name[MAX_QPATH];
+	cgltf_data	*gltf;
+	byte		*file;
+	int		*owners;		// per node: the node of the entity it is a part of, or -1 for the world
+	json_t		*extras;		// per node
+	int		*zones;		// per node: which zone of the map, or -1
+	char		zonenames[MAP_MAX_ZONES][32];
+	int		numzones;
+} map_file_t;
+
 typedef struct
 {
 	const char	*path;
-	cgltf_data	*gltf;
+	map_file_t	files[MAP_MAX_FILES];
+	int		numfiles;
+	const map_file_t	*from;		// the one that is read now
+	vec3_t		offset;		// where its zone is
+	map_layout_t	layout;
+	vec3_t		offsets[MAP_MAX_ZONES];
+	qboolean		editable;
 	lump_t		lumps[HEADER_LUMPS];
 	map_texture_t	textures[MAP_MAX_TEXTURES];
 	int		numtextures;
-	int		*owners;		// per node: the node of the entity it is a part of, or -1 for the world
-	json_t		*extras;		// per node
 	char		wads[MAX_TOKEN];
 	int		skipped;
 } map_compiler_t;
@@ -56,6 +79,7 @@ static struct
 	int	time;
 	byte	*data;
 	size_t	size;
+	map_layout_t	layout;
 } map_last;
 
 /*
@@ -119,7 +143,7 @@ static void Map_Point( const float in[3], vec3_t out )
 	}
 }
 
-static void Map_Transform( const float m[16], const float in[3], vec3_t out )
+static void Map_Transform( const map_compiler_t *c, const float m[16], const float in[3], vec3_t out )
 {
 	float	p[3];
 	int	i;
@@ -127,6 +151,7 @@ static void Map_Transform( const float m[16], const float in[3], vec3_t out )
 	for( i = 0; i < 3; i++ )
 		p[i] = m[i] * in[0] + m[4 + i] * in[1] + m[8 + i] * in[2] + m[12 + i];
 	Map_Point( p, out );
+	VectorAdd( out, c->offset, out );
 }
 
 // where something looks to, whose own front is this axis of glTF
@@ -290,16 +315,10 @@ static void Map_WriteTextures( map_compiler_t *c, lump_t *pictures )
 	triangles. Each is a face with a texture mapping of its own, so any UV map can be written
 ------------------------------------------------------------------------------
 */
-static void Map_AddTriangle( map_compiler_t *c, vec3_t v[3], const float uv[3][2], int texture, int flags )
+qboolean Map_FacePlane( const vec3_t v[3], const float uv[3][2], const double size[2], dplane_t *plane, float vecs[2][4] )
 {
-	const map_texture_t	*t = &c->textures[texture];
-	const int		face = c->lumps[LUMP_FACES].size / sizeof( dface32_t );
-	const double	size[2] = { t->width, t->height };
-	double		a[3], b[3], n[3], aa, ab, bb, det, length;
-	dplane_t		plane;
-	dtexinfo_t	info;
-	dface32_t		out;
-	int		i, j, axis = 0;
+	double	a[3], b[3], n[3], aa, ab, bb, det, length;
+	int	i, j, axis = 0;
 
 	for( i = 0; i < 3; i++ )
 	{
@@ -314,32 +333,24 @@ static void Map_AddTriangle( map_compiler_t *c, vec3_t v[3], const float uv[3][2
 	bb = b[0] * b[0] + b[1] * b[1] + b[2] * b[2];
 	ab = a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 	det = aa * bb - ab * ab;
-	if( length < 0.001 || length < 0.0001 * Q_max( aa, bb ))
-	{
-		c->skipped++;	// a line
-		return;
-	}
+	if( length < 0.001 || length < 0.0001 * Q_max( aa, bb )) return false;	// a line
 
-	memset( &plane, 0, sizeof( plane ));
+	memset( plane, 0, sizeof( *plane ));
 	for( i = 0; i < 3; i++ )
 	{
-		plane.normal[i] = n[i] / length;
-		if( fabsf( plane.normal[i] ) > fabsf( plane.normal[axis] )) axis = i;
+		plane->normal[i] = n[i] / length;
+		if( fabsf( plane->normal[i] ) > fabsf( plane->normal[axis] )) axis = i;
 	}
-	if( fabsf( plane.normal[axis] ) > 0.999999f )
+	if( fabsf( plane->normal[axis] ) > 0.999999f )
 	{
-		const float	sign = plane.normal[axis] > 0.0f ? 1.0f : -1.0f;
+		const float	sign = plane->normal[axis] > 0.0f ? 1.0f : -1.0f;
 
-		VectorClear( plane.normal );
-		plane.normal[axis] = sign;
+		VectorClear( plane->normal );
+		plane->normal[axis] = sign;
 	}
-	plane.dist = DotProduct( plane.normal, v[0] );
-	plane.type = PlaneTypeForNormal( plane.normal );
+	plane->dist = DotProduct( plane->normal, v[0] );
+	plane->type = PlaneTypeForNormal( plane->normal );
 
-	memset( &info, 0, sizeof( info ));
-	info.miptex = texture;
-	info.faceinfo = -1;
-	info.flags = TEX_SPECIAL|t->flags|flags;
 	for( i = 0; i < 2; i++ )
 	{
 		// whole repeats don't change the picture, and small numbers are more precise
@@ -350,18 +361,33 @@ static void Map_AddTriangle( map_compiler_t *c, vec3_t v[3], const float uv[3][2
 
 		for( j = 0; j < 3; j++ )
 		{
-			info.vecs[i][j] = ka * a[j] + kb * b[j];
-			offset -= (double)info.vecs[i][j] * v[0][j];
+			vecs[i][j] = ka * a[j] + kb * b[j];
+			offset -= (double)vecs[i][j] * v[0][j];
 		}
-		info.vecs[i][3] = offset;
+		vecs[i][3] = offset;
 	}
-	if( VectorIsNull( info.vecs[0] ) || VectorIsNull( info.vecs[1] ))
+	if( VectorIsNull( vecs[0] ) || VectorIsNull( vecs[1] ))
 	{
 		// nothing is unwrapped here: one texel per unit
-		memset( info.vecs, 0, sizeof( info.vecs ));
-		info.vecs[0][axis == 0 ? 1 : 0] = 1.0f;
-		info.vecs[1][axis == 2 ? 1 : 2] = -1.0f;
+		memset( vecs, 0, sizeof( float ) * 8 );
+		vecs[0][axis == 0 ? 1 : 0] = 1.0f;
+		vecs[1][axis == 2 ? 1 : 2] = -1.0f;
 	}
+	return true;
+}
+
+static void Map_AddFace( map_compiler_t *c, const vec3_t v[3], const dplane_t *plane, const float vecs[2][4], int texture, int flags )
+{
+	const int		face = c->lumps[LUMP_FACES].size / sizeof( dface32_t );
+	dtexinfo_t	info;
+	dface32_t		out;
+	int		i;
+
+	memset( &info, 0, sizeof( info ));
+	info.miptex = texture;
+	info.faceinfo = -1;
+	info.flags = TEX_SPECIAL|c->textures[texture].flags|flags;
+	memcpy( info.vecs, vecs, sizeof( info.vecs ));
 
 	memset( &out, 0, sizeof( out ));
 	out.planenum = face;
@@ -384,9 +410,19 @@ static void Map_AddTriangle( map_compiler_t *c, vec3_t v[3], const float uv[3][2
 		Lump_Add( &c->lumps[LUMP_EDGES], &edge, sizeof( edge ));
 		Lump_Add( &c->lumps[LUMP_SURFEDGES], &number, sizeof( number ));
 	}
-	Lump_Add( &c->lumps[LUMP_PLANES], &plane, sizeof( plane ));
+	Lump_Add( &c->lumps[LUMP_PLANES], plane, sizeof( *plane ));
 	Lump_Add( &c->lumps[LUMP_TEXINFO], &info, sizeof( info ));
 	Lump_Add( &c->lumps[LUMP_FACES], &out, sizeof( out ));
+}
+
+static void Map_AddTriangle( map_compiler_t *c, vec3_t v[3], const float uv[3][2], int texture, int flags )
+{
+	const double	size[2] = { c->textures[texture].width, c->textures[texture].height };
+	dplane_t		plane;
+	float		vecs[2][4];
+
+	if( Map_FacePlane( (const vec3_t *)v, uv, size, &plane, vecs )) Map_AddFace( c, (const vec3_t *)v, &plane, vecs, texture, flags );
+	else c->skipped++;
 }
 
 static const cgltf_accessor *Map_Attribute( const cgltf_primitive *prim, cgltf_attribute_type type, int index )
@@ -400,7 +436,7 @@ static const cgltf_accessor *Map_Attribute( const cgltf_primitive *prim, cgltf_a
 
 static void Map_AddMesh( map_compiler_t *c, const cgltf_node *node, const vec3_t origin )
 {
-	const json_t	*extras = &c->extras[node - c->gltf->nodes];
+	const json_t	*extras = &c->from->extras[node - c->from->gltf->nodes];
 	const int		flags = Json_Float( extras, 0, "solid", 1.0f ) != 0.0f ? 0 : TEX_NOTSOLID;
 	float		m[16], turned;
 	size_t		p, n;
@@ -431,7 +467,7 @@ static void Map_AddMesh( map_compiler_t *c, const cgltf_node *node, const vec3_t
 				float		value[3] = { 0 };
 
 				cgltf_accessor_read_float( points, index, value, 3 );
-				Map_Transform( m, value, v[corner] );
+				Map_Transform( c, m, value, v[corner] );
 				VectorSubtract( v[corner], origin, v[corner] );
 				if( !uvs ) continue;
 				cgltf_accessor_read_float( uvs, index, uv[corner], 2 );
@@ -449,29 +485,93 @@ static void Map_AddMesh( map_compiler_t *c, const cgltf_node *node, const vec3_t
 	}
 }
 
-// the faces of an entity, or of the world (-1). Returns false when it has none
-static qboolean Map_AddModel( map_compiler_t *c, int owner, const vec3_t origin )
+static int Map_NumFaces( const map_compiler_t *c )
 {
-	dmodel_t	*model;
-	size_t	i;
-	int	first = c->lumps[LUMP_FACES].size / sizeof( dface32_t ), firstvertex = c->lumps[LUMP_VERTEXES].size / sizeof( dvertex_t );
-	int	count;
+	return c->lumps[LUMP_FACES].size / sizeof( dface32_t );
+}
 
-	for( i = 0; i < c->gltf->nodes_count; i++ )
-		if( c->owners[i] == owner && c->gltf->nodes[i].mesh ) Map_AddMesh( c, &c->gltf->nodes[i], origin );
+static void Map_UseFile( map_compiler_t *c, const map_file_t *file, int zone )
+{
+	c->from = file;
+	VectorClear( c->offset );
+	if( zone >= 0 ) VectorCopy( c->offsets[zone], c->offset );
+}
 
-	count = c->lumps[LUMP_FACES].size / sizeof( dface32_t ) - first;
-	if( !count ) return false;
-	model = Lump_Add( &c->lumps[LUMP_MODELS], NULL, sizeof( dmodel_t ));
+// a model of the faces since this one
+static void Map_CloseModel( map_compiler_t *c, int first, int bounded, const vec3_t origin )
+{
+	dmodel_t	*model = Lump_Add( &c->lumps[LUMP_MODELS], NULL, sizeof( dmodel_t ));
+	int	i;
+
 	ClearBounds( model->mins, model->maxs );
-	for( i = firstvertex; i < c->lumps[LUMP_VERTEXES].size / sizeof( dvertex_t ); i++ )
+	for( i = first * 3; i < bounded * 3; i++ )
 		AddPointToBounds(((dvertex_t *)c->lumps[LUMP_VERTEXES].data )[i].point, model->mins, model->maxs );
+	if( bounded == first )
+	{
+		VectorClear( model->mins );
+		VectorClear( model->maxs );
+	}
 	VectorCopy( origin, model->origin );
 	for( i = 1; i < MAX_MAP_HULLS; i++ )
 		model->headnode[i] = -1;	// the triangles take their place
 	model->firstface = first;
-	model->numfaces = count;
+	model->numfaces = Map_NumFaces( c ) - first;
 	model->visleafs = 1;
+}
+
+// the faces of an entity. Returns false when it has none
+static qboolean Map_AddModel( map_compiler_t *c, int owner, const vec3_t origin )
+{
+	const cgltf_data	*gltf = c->from->gltf;
+	const int		first = Map_NumFaces( c );
+	size_t		i;
+
+	for( i = 0; i < gltf->nodes_count; i++ )
+		if( c->from->owners[i] == owner && gltf->nodes[i].mesh ) Map_AddMesh( c, &gltf->nodes[i], origin );
+	if( Map_NumFaces( c ) == first ) return false;
+	Map_CloseModel( c, first, Map_NumFaces( c ), origin );
+	return true;
+}
+
+// the walls: zone after zone, and room for more
+static qboolean Map_AddWorld( map_compiler_t *c )
+{
+	static const vec3_t	nothing[3];
+	const dplane_t	plane = {{ 0.0f, 0.0f, 1.0f }, 0.0f, PLANE_Z };
+	const float	vecs[2][4] = {{ 1.0f }, { 0.0f, 1.0f }};
+	int		z, f, used;
+	size_t		i;
+
+	for( z = 0; z < c->layout.numzones; z++ )
+	{
+		c->layout.zones[z].firstface = Map_NumFaces( c );
+		for( f = 0; f < c->numfiles; f++ )
+		{
+			const map_file_t	*file = &c->files[f];
+
+			Map_UseFile( c, file, z );
+			for( i = 0; i < file->gltf->nodes_count; i++ )
+				if( file->owners[i] < 0 && file->zones[i] == z && file->gltf->nodes[i].mesh ) Map_AddMesh( c, &file->gltf->nodes[i], vec3_origin );
+		}
+		c->layout.zones[z].numfaces = Map_NumFaces( c ) - c->layout.zones[z].firstface;
+	}
+	used = Map_NumFaces( c );
+	if( !used ) return false;
+	c->layout.firstspare = used;
+	if( c->editable )
+	{
+		c->layout.numspare = MAP_SPARE_FACES;
+		for( f = 0; f < MAP_SPARE_FACES; f++ )
+			Map_AddFace( c, nothing, &plane, vecs, 0, TEX_NODRAW|TEX_NOTSOLID );
+	}
+	Map_CloseModel( c, 0, used, vec3_origin );
+	if( c->editable )
+	{
+		c->layout.firstwater = Map_NumFaces( c );
+		c->layout.numwater = MAP_SPARE_WATER;
+		for( f = 0; f < MAP_SPARE_WATER; f++ )
+			Map_AddFace( c, nothing, &plane, vecs, 0, TEX_NODRAW|TEX_NOTSOLID );
+	}
 	return true;
 }
 
@@ -549,8 +649,8 @@ static void Map_WriteLight( map_compiler_t *c, const cgltf_light *light, const f
 
 static void Map_WriteEntity( map_compiler_t *c, int index, int *models )
 {
-	const cgltf_node	*node = &c->gltf->nodes[index];
-	const json_t	*extras = &c->extras[index];
+	const cgltf_node	*node = &c->from->gltf->nodes[index];
+	const json_t	*extras = &c->from->extras[index];
 	const char	*name = node->name ? node->name : "";
 	char		classname[64];
 	float		m[16];
@@ -558,15 +658,17 @@ static void Map_WriteEntity( map_compiler_t *c, int index, int *models )
 
 	cgltf_node_transform_world( node, m );
 	Map_Point( m + 12, origin );
+	VectorAdd( origin, c->offset, origin );
 	Json_String( extras, 0, "classname", classname, sizeof( classname ));
 
 	Map_Write( c, "{\n" );
 	Map_WriteExtras( c, extras );
+	if( c->editable && c->from->zones[index] >= 0 ) Map_WriteKey( c, "_zone", c->layout.zones[c->from->zones[index]].name );
 	if( node->light ) Map_WriteLight( c, node->light, m, extras );
 	if( !Map_HasKey( extras, "origin" ))
 		Map_WriteKey( c, "origin", va( "%.7g %.7g %.7g", origin[0], origin[1], origin[2] ));
 
-	if( *models < MAP_MAX_MODELS && Map_AddModel( c, index, origin ))
+	if( *models < MAP_MAX_MODELS - MAP_SPARE_MODELS && Map_AddModel( c, index, origin ))
 	{
 		Map_WriteKey( c, "model", va( "*%i", *models ));
 		( *models )++;
@@ -650,72 +752,277 @@ static byte *Map_Finish( map_compiler_t *c, lump_t *pictures, size_t *size )
 	return file.data;
 }
 
-static byte *Map_Build( map_compiler_t *c, size_t *size )
+// where something is that was not put into a zone
+static int Map_NearestZone( const map_file_t *file, const vec3_t *mins, const vec3_t *maxs, const cgltf_node *node )
 {
-	const cgltf_scene	*scene = c->gltf->scene ? c->gltf->scene : c->gltf->scenes;
-	const int		numnodes = (int)c->gltf->nodes_count;
+	const char	*name = node->name ? node->name : "";
+	float		m[16], best = 1e30f;
+	vec3_t		p;
+	int		i, j, zone = 0;
+
+	for( i = 0; i < file->numzones; i++ )
+	{
+		const size_t	length = Q_strlen( file->zonenames[i] );
+
+		if( !Q_strncmp( name, file->zonenames[i], length ) && ( name[length] == ' ' || name[length] == '_' || !name[length] )) return i;
+	}
+	cgltf_node_transform_world( node, m );
+	Map_Point( m + 12, p );
+	for( i = 0; i < file->numzones; i++ )
+	{
+		float	away = 0.0f, large = 0.0f;
+
+		for( j = 0; j < 3; j++ )
+		{
+			const float	d = Q_max( 0.0f, Q_max( mins[i][j] - p[j], p[j] - maxs[i][j] ));
+
+			away += d * d;
+			large += maxs[i][j] - mins[i][j];
+		}
+		away = sqrtf( away ) + large * 0.0001f;	// inside of several: the smallest
+		if( away < best )
+		{
+			best = away;
+			zone = i;
+		}
+	}
+	return zone;
+}
+
+// Zones are the objects at the top that hold both walls and entities: tools/blender_map.py makes one for each map
+static void Map_FindZones( map_compiler_t *c, map_file_t *file, const char *whole )
+{
+	const cgltf_data	*gltf = file->gltf;
+	const int		numnodes = (int)gltf->nodes_count;
+	int		*tops = Z_Malloc( Q_max( numnodes, 1 ) * sizeof( int ));
+	byte		*has = Z_Calloc( Q_max( numnodes, 1 ));
+	vec3_t		mins[MAP_MAX_ZONES], maxs[MAP_MAX_ZONES];
+	int		*zoneof = Z_Malloc( Q_max( numnodes, 1 ) * sizeof( int ));
+	int		i, j;
+
+	for( i = 0; i < numnodes; i++ )
+	{
+		const cgltf_node	*node = &gltf->nodes[i];
+
+		while( node->parent ) node = node->parent;
+		tops[i] = node - gltf->nodes;
+		zoneof[i] = -1;
+		if( file->owners[i] < 0 && gltf->nodes[i].mesh ) has[tops[i]] |= 1;
+		if( file->owners[i] == i ) has[tops[i]] |= 2;
+	}
+	for( i = 0; i < numnodes; i++ )
+	{
+		const cgltf_node	*node = &gltf->nodes[i];
+
+		if( node->parent || node->mesh || node->light || file->owners[i] == i || has[i] != 3 || file->numzones == MAP_MAX_ZONES ) continue;
+		ClearBounds( mins[file->numzones], maxs[file->numzones] );
+		Q_strncpy( file->zonenames[file->numzones], node->name && node->name[0] ? node->name : va( "zone%i", file->numzones + 1 ), sizeof( file->zonenames[0] ));
+		zoneof[i] = file->numzones++;
+	}
+	if( !file->numzones )
+	{
+		Q_strncpy( file->zonenames[file->numzones++], whole, sizeof( file->zonenames[0] ));
+		for( i = 0; i < numnodes; i++ ) file->zones[i] = 0;
+	}
+	else
+	{
+		for( i = 0; i < numnodes; i++ )
+		{
+			const cgltf_node	*node = &gltf->nodes[i];
+			size_t		p;
+			float		m[16];
+
+			file->zones[i] = zoneof[tops[i]];
+			if( file->zones[i] < 0 || !node->mesh || file->owners[i] >= 0 ) continue;
+			cgltf_node_transform_world( node, m );
+			for( p = 0; p < node->mesh->primitives_count; p++ )
+			{
+				const cgltf_accessor	*points = Map_Attribute( &node->mesh->primitives[p], cgltf_attribute_type_position, 0 );
+
+				for( j = 0; points && points->has_min && points->has_max && j < 8; j++ )
+				{
+					const float	corner[3] = { ( j & 1 ? points->max : points->min )[0], ( j & 2 ? points->max : points->min )[1], ( j & 4 ? points->max : points->min )[2] };
+					vec3_t		at;
+
+					Map_Transform( c, m, corner, at );
+					AddPointToBounds( at, mins[file->zones[i]], maxs[file->zones[i]] );
+				}
+			}
+		}
+		for( i = 0; i < numnodes; i++ )
+			if( file->zones[i] < 0 ) file->zones[i] = Map_NearestZone( file, (const vec3_t *)mins, (const vec3_t *)maxs, &gltf->nodes[tops[i]] );
+	}
+	Z_Free( tops );
+	Z_Free( zoneof );
+	Z_Free( has );
+}
+
+static map_file_t *Map_ReadFile( map_compiler_t *c, const char *name, const char *whole )
+{
+	map_file_t	*file;
+	cgltf_options	options;
+	fs_offset_t	size;
+	int		i;
+
+	for( i = 0; i < c->numfiles; i++ )
+		if( !Q_stricmp( c->files[i].name, name )) return &c->files[i];
+	if( c->numfiles == MAP_MAX_FILES ) return NULL;
+	file = &c->files[c->numfiles];
+	Q_strncpy( file->name, name, sizeof( file->name ));
+	file->file = FS_LoadFile( name, &size, false );
+	if( !file->file )
+	{
+		Con_Printf( S_ERROR "%s is missing\n", name );
+		return NULL;
+	}
+	memset( &options, 0, sizeof( options ));
+	options.type = cgltf_file_type_glb;
+	if( cgltf_parse( &options, file->file, size, &file->gltf ) != cgltf_result_success )
+		Con_Printf( S_ERROR "%s is not a valid binary glTF file\n", name );
+	else if( cgltf_load_buffers( &options, file->gltf, NULL ) != cgltf_result_success || cgltf_validate( file->gltf ) != cgltf_result_success )
+		Con_Printf( S_ERROR "%s: the glTF data is damaged or not embedded\n", name );
+	else
+	{
+		const int	numnodes = (int)file->gltf->nodes_count;
+
+		c->numfiles++;
+		file->owners = Z_Calloc( Q_max( numnodes, 1 ) * sizeof( int ));
+		file->extras = Z_Calloc( Q_max( numnodes, 1 ) * sizeof( json_t ));
+		file->zones = Z_Calloc( Q_max( numnodes, 1 ) * sizeof( int ));
+		for( i = 0; i < numnodes; i++ )
+			Json_Parse( &file->extras[i], file->gltf->nodes[i].extras.data );
+		for( i = 0; i < numnodes; i++ )
+		{
+			const cgltf_node	*node = &file->gltf->nodes[i];
+
+			for( ; node && !Map_HasKey( &file->extras[node - file->gltf->nodes], "classname" ); node = node->parent );
+			file->owners[i] = node ? node - file->gltf->nodes : -1;
+		}
+		Map_FindZones( c, file, whole );
+		return file;
+	}
+	if( file->gltf ) cgltf_free( file->gltf );
+	Mem_Free( file->file );
+	memset( file, 0, sizeof( *file ));
+	return NULL;
+}
+
+// The zones of the map: those of world.glb, or what the source says
+static qboolean Map_ReadZones( map_compiler_t *c, const char *map )
+{
+	int	i, j, k;
+
+	if( !c->editable )
+	{
+		map_file_t	*file = Map_ReadFile( c, c->path, map );
+
+		if( !file ) return false;
+		c->layout.numzones = file->numzones;
+		for( i = 0; i < file->numzones; i++ )
+			Q_strncpy( c->layout.zones[i].name, file->zonenames[i], sizeof( c->layout.zones[i].name ));
+		return true;
+	}
+	for( i = 0; i < MapEdit_NumZones(); i++ )
+	{
+		const edit_zone_t	*zone = MapEdit_Zone( i );
+
+		Map_ReadFile( c, va( "maps/%s/source/%s", map, zone->file ), map );
+		Q_strncpy( c->layout.zones[i].name, zone->name, sizeof( c->layout.zones[i].name ));
+		VectorCopy( zone->offset, c->offsets[i] );
+	}
+	c->layout.numzones = MapEdit_NumZones();
+	for( i = 0; i < c->numfiles; i++ )
+	{
+		map_file_t	*file = &c->files[i];
+		int		number[MAP_MAX_ZONES];
+
+		// from the zones of the file to those of the map
+		for( j = 0; j < file->numzones; j++ )
+		{
+			number[j] = -1;
+			for( k = 0; k < MapEdit_NumZones(); k++ )
+			{
+				const edit_zone_t	*zone = MapEdit_Zone( k );
+
+				if( !Q_stricmp( zone->file, COM_FileWithoutPath( file->name )) && ( !zone->root[0] || !Q_strcmp( zone->root, file->zonenames[j] ))) number[j] = k;
+			}
+			if( number[j] < 0 ) Con_Printf( S_WARN "%s: the zone \"%s\" is not in map.json, it is left out\n", file->name, file->zonenames[j] );
+		}
+		for( j = 0; j < (int)file->gltf->nodes_count; j++ )
+			file->zones[j] = number[file->zones[j]];
+	}
+	return c->numfiles > 0;
+}
+
+static byte *Map_Build( map_compiler_t *c, const char *map, size_t *size )
+{
 	const dedge32_t	unused = {{ 0, 0 }};
 	lump_t		pictures = { NULL }, points = { NULL };
 	json_t		worldkeys;
-	int		i, models = 1, entities = 0;
+	int		i, f, models = 1, entities = 0;
 	byte		*file = NULL;
 
-	c->owners = Z_Calloc( Q_max( numnodes, 1 ) * sizeof( int ));
-	c->extras = Z_Calloc( Q_max( numnodes, 1 ) * sizeof( json_t ));
-	for( i = 0; i < numnodes; i++ )
-		Json_Parse( &c->extras[i], c->gltf->nodes[i].extras.data );
-	for( i = 0; i < numnodes; i++ )
-	{
-		const cgltf_node	*node = &c->gltf->nodes[i];
-
-		for( ; node && !Map_HasKey( &c->extras[node - c->gltf->nodes], "classname" ); node = node->parent );
-		c->owners[i] = node ? node - c->gltf->nodes : -1;
-	}
-
 	Lump_Add( &c->lumps[LUMP_EDGES], &unused, sizeof( unused ));	// the first edge can't be used
-	if( !Map_AddModel( c, -1, vec3_origin ))
+	if( !Map_ReadZones( c, map ));
+	else if( !Map_AddWorld( c ))
 	{
 		Con_Printf( S_ERROR "%s: there is no mesh for the world. Objects with a \"classname\" are entities\n", c->path );
 	}
 	else
 	{
-		lump_t	*lump = &c->lumps[LUMP_ENTITIES];
-		lump_t	head;
-		int	settings = -1;
+		lump_t		*lump = &c->lumps[LUMP_ENTITIES];
+		lump_t		head;
+		const cgltf_node	*settings = NULL;
+		const cgltf_scene	*scene = c->files[0].gltf->scene ? c->files[0].gltf->scene : c->files[0].gltf->scenes;
 
-		for( i = 0; i < numnodes; i++ )
+		for( f = 0; f < c->numfiles; f++ )
 		{
-			char	classname[64] = "";
+			const map_file_t	*from = &c->files[f];
 
-			if( c->owners[i] != i && !c->gltf->nodes[i].light ) continue;
-			Json_String( &c->extras[i], 0, "classname", classname, sizeof( classname ));
-			if( !Q_strcmp( classname, "worldspawn" ))
+			for( i = 0; i < (int)from->gltf->nodes_count; i++ )
 			{
-				// a map that was joined from several has the settings of each
-				if( settings < 0 ) settings = i;
-				else Con_Printf( S_WARN "%s: the map has the settings of \"%s\", those of \"%s\" are ignored\n", c->path,
-					c->gltf->nodes[settings].name, c->gltf->nodes[i].name );
-				continue;
+				const cgltf_node	*node = &from->gltf->nodes[i];
+				char		classname[64] = "";
+
+				if(( from->owners[i] != i && !node->light ) || from->zones[i] < 0 ) continue;
+				Json_String( &from->extras[i], 0, "classname", classname, sizeof( classname ));
+				if( !Q_strcmp( classname, "worldspawn" ))
+				{
+					// a map that was joined from several has the settings of each
+					if( !settings ) settings = node;
+					else Con_Printf( S_WARN "%s: the map has the settings of \"%s\", those of \"%s\" are ignored\n", c->path, settings->name, node->name );
+					continue;
+				}
+				Map_UseFile( c, from, from->zones[i] );
+				Map_WriteEntity( c, i, &models );
+				entities++;
 			}
-			Map_WriteEntity( c, i, &models );
-			entities++;
+		}
+		if( c->editable )
+		{
+			c->layout.firstmodel = models;
+			c->layout.nummodels = MAP_SPARE_MODELS;
+			for( i = 0; i < MAP_SPARE_MODELS; i++ )
+				Map_CloseModel( c, Map_NumFaces( c ), Map_NumFaces( c ), vec3_origin );
+			for( i = 0; i < Q_min( MapEdit_NumVolumes(), MAP_SPARE_MODELS ); i++ )
+				Map_Write( c, MapEdit_VolumeEntity( i, models + i ));
 		}
 		// the wads are known only now, but the world comes first
 		points = *lump;
 		memset( lump, 0, sizeof( *lump ));
 		// an object with the class worldspawn, or the properties of the scene
-		Json_Parse( &worldkeys, settings >= 0 ? c->gltf->nodes[settings].extras.data : scene ? scene->extras.data : NULL );
+		Json_Parse( &worldkeys, settings ? settings->extras.data : scene ? scene->extras.data : NULL );
 		Map_Write( c, "{\n" );
-		if( settings < 0 ) Map_WriteKey( c, "classname", "worldspawn" );
+		if( !settings ) Map_WriteKey( c, "classname", "worldspawn" );
 		Map_WriteExtras( c, &worldkeys );
 		if( !Map_HasKey( &worldkeys, "MaxRange" ))
 		{
 			const dmodel_t	*world = (const dmodel_t *)c->lumps[LUMP_MODELS].data;
-			vec3_t		size;
+			vec3_t		range;
 
 			// as far as one can see
-			VectorSubtract( world->maxs, world->mins, size );
-			Map_WriteKey( c, "MaxRange", va( "%.0f", Q_max( 4096.0f, ceilf( VectorLength( size )))));
+			VectorSubtract( world->maxs, world->mins, range );
+			Map_WriteKey( c, "MaxRange", va( "%.0f", Q_max( 4096.0f, ceilf( VectorLength( range )))));
 			for( i = 0; i < 3; i++ )
 				if( world->mins[i] < -WORLD_LIMIT || world->maxs[i] > WORLD_LIMIT ) break;
 			if( i < 3 ) Con_Printf( S_WARN "%s: the world is outside of the limits of %g units\n", c->path, WORLD_LIMIT );
@@ -729,81 +1036,108 @@ static byte *Map_Build( map_compiler_t *c, size_t *size )
 
 		Map_WriteTextures( c, &pictures );
 		Con_Printf( "%s: %i triangles, %i materials, %i entities, %i of them with a mesh\n", c->path,
-			(int)( c->lumps[LUMP_FACES].size / sizeof( dface32_t )), c->numtextures, entities, models - 1 );
+			Map_NumFaces( c ) - c->layout.numspare - c->layout.numwater, c->numtextures, entities, models - 1 );
 		if( c->skipped ) Con_Reportf( "%s: left out %i triangles without an area\n", c->path, c->skipped );
 		if( head.size ) file = Map_Finish( c, &pictures, size );
 	}
 
-	for( i = 0; i < numnodes; i++ )
-		Json_Free( &c->extras[i] );
+	for( f = 0; f < c->numfiles; f++ )
+	{
+		map_file_t	*from = &c->files[f];
+
+		for( i = 0; i < (int)from->gltf->nodes_count; i++ )
+			Json_Free( &from->extras[i] );
+		cgltf_free( from->gltf );
+		Mem_Free( from->file );
+		Z_Free( from->owners );
+		Z_Free( from->extras );
+		Z_Free( from->zones );
+	}
 	for( i = 0; i < HEADER_LUMPS; i++ )
 		if( c->lumps[i].data ) Z_Free( c->lumps[i].data );
 	if( pictures.data ) Z_Free( pictures.data );
 	if( points.data ) Z_Free( points.data );
-	Z_Free( c->owners );
-	Z_Free( c->extras );
 	return file;
 }
 
-static qboolean Map_SourcePath( const char *path, char *out, size_t size )
+// where the map is: maps/<name>/source/map.json, then maps/<name>/world.glb. 0: neither, 1: world.glb, 2: the source
+static int Map_SourcePath( const char *path, char *out, size_t size, char *map, size_t mapsize )
 {
-	if( Q_strnicmp( path, "maps/", 5 ) || Q_stricmp( COM_FileExtension( path ), "bsp" )) return false;
-	Q_strncpy( out, path, size );
-	COM_StripExtension( out );
-	Q_strncat( out, "/world.glb", size );
-	return true;
+	string	name;
+
+	if( Q_strnicmp( path, "maps/", 5 ) || Q_stricmp( COM_FileExtension( path ), "bsp" )) return 0;
+	Q_strncpy( name, path, sizeof( name ));
+	COM_StripExtension( name );
+	Q_strncpy( map, name + 5, mapsize );
+	Q_snprintf( out, size, "%s/source/map.json", name );
+	if( FS_FileExists( out, false )) return 2;
+	Q_snprintf( out, size, "%s/world.glb", name );
+	return FS_FileExists( out, false ) ? 1 : 0;
 }
 
 qboolean Map_IsMesh( const char *path )
 {
-	char	source[MAX_QPATH];
+	char	source[MAX_QPATH], map[MAX_QPATH];
 
-	return Map_SourcePath( path, source, sizeof( source )) && FS_FileExists( source, false );
+	return Map_SourcePath( path, source, sizeof( source ), map, sizeof( map )) != 0;
 }
 
 int Map_FileTime( const char *path, qboolean gamedironly )
 {
-	char	source[MAX_QPATH];
+	char	source[MAX_QPATH], map[MAX_QPATH];
+	const int	kind = Map_SourcePath( path, source, sizeof( source ), map, sizeof( map ));
+	search_t	*files;
+	int	i, time;
 
-	if( Map_SourcePath( path, source, sizeof( source )) && FS_FileExists( source, false ))
-		return FS_FileTime( source, false );
-	return FS_FileTime( path, gamedironly );
+	if( !kind ) return FS_FileTime( path, gamedironly );
+	time = FS_FileTime( source, false );
+	if( kind == 1 ) return time;
+	files = FS_Search( va( "maps/%s/source/*.glb", map ), true, false );
+	for( i = 0; files && i < files->numfilenames; i++ )
+		time = Q_max( time, FS_FileTime( files->filenames[i], false ));
+	if( files ) Mem_Free( files );
+	return time;
+}
+
+void Map_Forget( void )
+{
+	map_last.time = -2;
+}
+
+const map_layout_t *Map_Layout( const char *path )
+{
+	char	source[MAX_QPATH], map[MAX_QPATH];
+
+	if( !map_last.data || !Map_SourcePath( path, source, sizeof( source ), map, sizeof( map )) || Q_stricmp( map_last.path, source )) return NULL;
+	map_last.layout.bsp = map_last.data;
+	return &map_last.layout;
 }
 
 byte *Map_LoadFile( const char *path, fs_offset_t *length, qboolean gamedironly )
 {
-	char		source[MAX_QPATH];
-	cgltf_options	options;
+	char		source[MAX_QPATH], map[MAX_QPATH];
+	const int		kind = Map_SourcePath( path, source, sizeof( source ), map, sizeof( map ));
 	map_compiler_t	*c;
-	fs_offset_t	filesize;
 	double		started = Sys_DoubleTime();
-	byte		*file, *copy;
+	byte		*copy;
 	int		time;
 
-	if( !Map_SourcePath( path, source, sizeof( source )) || !FS_FileExists( source, false ))
-		return FS_LoadFile( path, length, gamedironly );
+	if( !kind ) return FS_LoadFile( path, length, gamedironly );
 
 	// it is asked for several times while a map starts
-	time = FS_FileTime( source, false );
+	time = Map_FileTime( path, false );
 	if( !map_last.data || map_last.time != time || Q_stricmp( map_last.path, source ))
 	{
 		if( map_last.data ) Z_Free( map_last.data );
 		memset( &map_last, 0, sizeof( map_last ));
-		file = FS_LoadFile( source, &filesize, false );
-		if( !file ) return NULL;
+		if( kind == 2 && !MapEdit_Load( map )) return NULL;
 
 		c = Z_Calloc( sizeof( *c ));
 		c->path = source;
-		memset( &options, 0, sizeof( options ));
-		options.type = cgltf_file_type_glb;
-		if( cgltf_parse( &options, file, filesize, &c->gltf ) != cgltf_result_success )
-			Con_Printf( S_ERROR "%s is not a valid binary glTF file\n", source );
-		else if( cgltf_load_buffers( &options, c->gltf, NULL ) != cgltf_result_success || cgltf_validate( c->gltf ) != cgltf_result_success )
-			Con_Printf( S_ERROR "%s: the glTF data is damaged or not embedded\n", source );
-		else map_last.data = Map_Build( c, &map_last.size );
-		if( c->gltf ) cgltf_free( c->gltf );
+		c->editable = kind == 2;
+		map_last.data = Map_Build( c, map, &map_last.size );
+		map_last.layout = c->layout;
 		Z_Free( c );
-		Mem_Free( file );
 		if( !map_last.data ) return NULL;
 		Q_strncpy( map_last.path, source, sizeof( map_last.path ));
 		map_last.time = time;

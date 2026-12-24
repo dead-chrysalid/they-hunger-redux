@@ -3,6 +3,9 @@
 How several original maps become one big one, in Blender. `tools/bsp-to-glb.py --join` does it by itself and is good
 for a quick look; for maps that are kept, this is the way.
 
+Moving whole maps, tunnels between them and holes are quicker [in the game](map-editor.md). Both can be used for the same
+map: what is done in the game is kept when `play` writes a new version from Blender.
+
 1. `new`: a Blender project with the maps next to each other, each complete.
 2. By hand: move the maps, open the walls, build what connects them.
 3. `play`: the project becomes a map of the game, any time and as often as you like.

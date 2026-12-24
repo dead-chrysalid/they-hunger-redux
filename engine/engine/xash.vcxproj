@@ -277,6 +277,9 @@
     <ClCompile Include="common\mesh_trace.c" />
     <ClCompile Include="common\mesh_map.c" />
     <ClCompile Include="common\mesh_vis.c" />
+    <ClCompile Include="common\mesh_shape.c" />
+    <ClCompile Include="common\mesh_edit.c" />
+    <ClCompile Include="common\mesh_export.c" />
     <ClCompile Include="common\gltf.c" />
     <ClCompile Include="..\common\skel_pose.c" />
     <ClCompile Include="common\net_buffer.c" />
@@ -328,6 +331,7 @@
     <ClCompile Include="server\sv_main.c" />
     <ClCompile Include="server\sv_move.c" />
     <ClCompile Include="server\sv_phys.c" />
+    <ClCompile Include="server\sv_edit.c" />
     <ClCompile Include="server\sv_pmove.c" />
     <ClCompile Include="server\sv_save.c" />
     <ClCompile Include="server\sv_world.c" />

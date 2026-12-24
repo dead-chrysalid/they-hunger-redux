@@ -488,6 +488,9 @@ void RTGL1::Scene::UploadMapGeometry( uint32_t                  frameIndex,
     };
     size_t                                       triangles = 0;
     std::vector< RgSpotLightUploadInfo >         lights;
+
+    // also when all of it is sent every frame, because it is being edited
+    staticMeshNames.emplace( geometry.meshName );
     std::vector< PositionNormal > temp;
 
     if( !geometry.lightmap )
@@ -499,7 +502,8 @@ void RTGL1::Scene::UploadMapGeometry( uint32_t                  frameIndex,
             parts.push_back( { .vertices = src.vertices, .indices = src.indices, .transform = geometry.transform } );
         }
         auto layout = std::make_shared< LightmapLayout >();
-        if( UnwrapLightmap( parts, 2048, geometry.mapName, *layout ) )
+        // 0: it is being edited, a baked light would be wrong a moment later
+        if( geometry.bakeKey != 0 && UnwrapLightmap( parts, 2048, geometry.mapName, *layout ) )
         {
             for( size_t i = 0; i < parts.size(); i++ )
             {
@@ -521,6 +525,10 @@ void RTGL1::Scene::UploadMapGeometry( uint32_t                  frameIndex,
     for( MapGeometry::Primitive& src : geometry.primitives )
     {
         src.textures = textureManager.GetMaterialTextures( src.textureName.c_str() );
+        if( src.flags & RG_MESH_PRIMITIVE_GROUND_ONLY )
+        {
+            continue;
+        }
 
         // as the game made it: the rules for textures may be different in the next rebuild
         auto                    vertices = src.vertices;

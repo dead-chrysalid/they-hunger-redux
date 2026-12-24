@@ -16,6 +16,7 @@ GNU General Public License for more details.
 #include "mod_local.h"
 #include "mesh_vis.h"
 #include "mesh_map.h"
+#include "mesh_edit.h"
 #include "sprite.h"
 #include "xash3d_mathlib.h"
 #include "alias.h"
@@ -148,6 +149,7 @@ void Mod_Init( void )
 	Cmd_AddCommand( "modellist", Mod_Modellist_f, "display loaded models list" );
 
 	MeshVis_Init();
+	MapEdit_Init();
 	Cmd_AddCommand( "skel_info", Mod_SkelInfo_f, "check a .glb model and describe it" );
 	Cmd_AddCommand( "skel_new", Mod_SkelNew_f, "write a settings file for a .glb model" );
 	Cmd_AddCommand( "skel_reload", Mod_SkelReload_f, "load .glb models again" );

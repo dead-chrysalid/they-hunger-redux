@@ -3409,6 +3409,25 @@ static struct
 	int		nummoving;
 } rt_map;
 
+typedef struct
+{
+	RgMeshPrimitiveInfo	*parts;
+	RgPrimitiveVertex	*vertices;
+	uint32_t		*indices;
+	int		numparts, numindices;
+} rt_parts_t;
+
+// Parts of a map that are edited are sent in every frame, see mesh_edit.c
+static struct
+{
+	int		faces[65][2];
+	int		count;
+	int		added;	// from this face on: tunnels and such
+	qboolean		editing;
+	rt_parts_t	parts;
+	qboolean		changed;
+} rt_live;
+
 // the name of the map for the renderer: without folder and extension
 const char *RT_MapName( char *buffer, size_t size )
 {
@@ -3488,6 +3507,15 @@ static uint32_t RT_BakeKey( const char *entities )
 	return key;
 }
 
+static qboolean RT_IsLive( int face )
+{
+	int	i;
+
+	for( i = 0; i < rt_live.count; i++ )
+		if( face >= rt_live.faces[i][0] && face < rt_live.faces[i][0] + rt_live.faces[i][1] ) return true;
+	return false;
+}
+
 static qboolean RT_IsMovingSurface( const msurface_t *surf )
 {
 	const texture_t	*t = surf->texinfo->texture;
@@ -3501,66 +3529,44 @@ static qboolean RT_IsMapKept( void )
 	return FBitSet( WORLDMODEL->flags, MODEL_MESH ) && rgUtilIsStaticMeshLoaded( rg_instance, WORLDMODEL->name );
 }
 
-void RT_ProvideMapGeometry( void )
+static void RT_FreeParts( rt_parts_t *p )
+{
+	if( p->indices ) Mem_Free( p->indices );
+	if( p->vertices ) Mem_Free( p->vertices );
+	if( p->parts ) Mem_Free( p->parts );
+	memset( p, 0, sizeof( *p ));
+}
+
+// the walls that are kept, or those that are sent in every frame
+// which: 0 what stays, 1 what is edited, 2 what is edited, without what was added to the map: plants stand on it
+static void RT_BuildParts( int which, rt_parts_t *out )
 {
 	const uint32_t		maxvertices = 1 << 19;	// of one part
-	const double		start = gEngfuncs.pfnTime();
 	model_t			*world = WORLDMODEL;
 	RgMeshPrimitiveInfo		*parts;
 	RgPrimitiveVertex		*vertices;
 	uint32_t			*indices;
 	int			i, numparts = 0, maxparts, numvertices = 0, numindices = 0;
 	msurface_t		*surf;
-	char			name[64];
-	RgMeshInfo mesh =
-	{
-		.uniqueObjectID = 0,	// the entity
-		.pMeshName = world->name,
-		.transform = RG_TRANSFORM_IDENTITY,
-		.isExportable = true,
-	};
-
-	if( rt_map.moving ) Mem_Free( rt_map.moving );
-	memset( &rt_map, 0, sizeof( rt_map ));
-
-	if( !FBitSet( world->flags, MODEL_MESH ))
-		return;
 
 	// sort by texture
 	for( i = 0; i < world->nummodelsurfaces; i++ )
 	{
 		surf = &world->surfaces[world->firstmodelsurface + i];
-		if( !surf->texinfo || !surf->texinfo->texture || FBitSet( surf->flags, SURF_NODRAW ))
+		if( !surf->texinfo || !surf->texinfo->texture || FBitSet( surf->flags, SURF_NODRAW ) || !surf->polys )
 			continue;
-
-		if( RT_IsMovingSurface( surf ))
-		{
-			rt_map.nummoving++;
-			continue;
-		}
-		if( !surf->polys ) continue;
+		if( RT_IsMovingSurface( surf ) || surf->polys->numverts < 3 || RT_IsLive( i ) != ( which != 0 )) continue;
+		if( which == 2 && i >= rt_live.added ) continue;
 		surf->texturechain = surf->texinfo->texture->texturechain;
 		surf->texinfo->texture->texturechain = surf;
 		numvertices += surf->polys->numverts;
 		numindices += ( surf->polys->numverts - 2 ) * 3;
 	}
 
-	if( rt_map.nummoving )
-	{
-		rt_map.moving = Mem_Malloc( r_temppool, rt_map.nummoving * sizeof( *rt_map.moving ));
-		rt_map.nummoving = 0;
-		for( i = 0; i < world->nummodelsurfaces; i++ )
-		{
-			surf = &world->surfaces[world->firstmodelsurface + i];
-			if( surf->texinfo && surf->texinfo->texture && !FBitSet( surf->flags, SURF_NODRAW ) && RT_IsMovingSurface( surf ))
-				rt_map.moving[rt_map.nummoving++] = surf;
-		}
-	}
-
 	maxparts = world->numtextures + numvertices / ( maxvertices / 2 ) + 1;
-	parts = Mem_Calloc( r_temppool, maxparts * sizeof( *parts ));
-	vertices = Mem_Calloc( r_temppool, ( numvertices + 1 ) * sizeof( *vertices ));
-	indices = Mem_Malloc( r_temppool, ( numindices + 1 ) * sizeof( *indices ));
+	out->parts = parts = Mem_Calloc( r_temppool, maxparts * sizeof( *parts ));
+	out->vertices = vertices = Mem_Calloc( r_temppool, ( numvertices + 1 ) * sizeof( *vertices ));
+	out->indices = indices = Mem_Malloc( r_temppool, ( numindices + 1 ) * sizeof( *indices ));
 	numvertices = numindices = 0;
 
 	for( i = 0; i < world->numtextures; i++ )
@@ -3613,23 +3619,142 @@ void RT_ProvideMapGeometry( void )
 		}
 		t->texturechain = NULL;
 	}
+	out->numparts = numparts;
+	out->numindices = numindices;
+}
 
-	if( numparts )
+static void RT_FindMovingSurfaces( void )
+{
+	model_t	*world = WORLDMODEL;
+	int	i, pass;
+
+	if( rt_map.moving ) Mem_Free( rt_map.moving );
+	memset( &rt_map, 0, sizeof( rt_map ));
+	for( pass = 0; pass < 2; pass++ )
 	{
-		static char	plants[4096];
-		char	*like = RT_WorldKey( world->entities, "looklike" );
-		RgResult	r;
+		rt_map.nummoving = 0;
+		for( i = 0; i < world->nummodelsurfaces; i++ )
+		{
+			msurface_t	*surf = &world->surfaces[world->firstmodelsurface + i];
 
-		RT_PlantsOfMap( world->entities, plants, sizeof( plants ));
-		r = rgProvideMapGeometry( rg_instance, RT_MapName( name, sizeof( name )), like, plants, RT_BakeKey( world->entities ), &mesh, parts, numparts );
+			if( !surf->texinfo || !surf->texinfo->texture || FBitSet( surf->flags, SURF_NODRAW ) || !RT_IsMovingSurface( surf )) continue;
+			if( pass ) rt_map.moving[rt_map.nummoving] = surf;
+			rt_map.nummoving++;
+		}
+		if( !rt_map.nummoving ) break;
+		if( !pass ) rt_map.moving = Mem_Malloc( r_temppool, rt_map.nummoving * sizeof( *rt_map.moving ));
+	}
+}
+
+void RT_ProvideMapGeometry( void )
+{
+	const double	start = gEngfuncs.pfnTime();
+	model_t		*world = WORLDMODEL;
+	static char	plants[4096];
+	rt_parts_t	parts, ground = { NULL };
+	char		name[64];
+	int		i;
+	RgResult		r;
+	RgMeshInfo mesh =
+	{
+		.uniqueObjectID = 0,	// the entity
+		.pMeshName = world->name,
+		.transform = RG_TRANSFORM_IDENTITY,
+		.isExportable = true,
+	};
+
+	if( !FBitSet( world->flags, MODEL_MESH ))
+	{
+		if( rt_map.moving ) Mem_Free( rt_map.moving );
+		memset( &rt_map, 0, sizeof( rt_map ));
+		return;
+	}
+	RT_FindMovingSurfaces();
+	RT_BuildParts( 0, &parts );
+	if( rt_live.count )
+	{
+		// trees and grass stay while the ground below them is edited
+		RT_BuildParts( 2, &ground );
+		parts.parts = Mem_Realloc( r_temppool, parts.parts, ( parts.numparts + ground.numparts + 1 ) * sizeof( *parts.parts ));
+		for( i = 0; i < ground.numparts; i++ )
+		{
+			RgMeshPrimitiveInfo	*part = &parts.parts[parts.numparts];
+
+			*part = ground.parts[i];
+			part->primitiveIndexInMesh = parts.numparts++;
+			part->flags |= RG_MESH_PRIMITIVE_GROUND_ONLY;
+		}
+	}
+	RT_PlantsOfMap( world->entities, plants, sizeof( plants ));
+	r = rgProvideMapGeometry( rg_instance, RT_MapName( name, sizeof( name )), RT_WorldKey( world->entities, "looklike" ), plants,
+		rt_live.editing ? 0 : RT_BakeKey( world->entities ), &mesh, parts.parts, parts.numparts );
+	RG_CHECK( r );
+	gEngfuncs.Con_Reportf( "Map for the graphics card: %i triangles in %i parts, %i moving surfaces, %.3f sec\n",
+		parts.numindices / 3, parts.numparts, rt_map.nummoving, gEngfuncs.pfnTime() - start );
+	RT_FreeParts( &parts );
+	RT_FreeParts( &ground );
+	rt_live.changed = true;
+}
+
+void RT_MapFace( model_t *world, msurface_t *surf )
+{
+	glpoly_t	*poly, *next;
+
+	for( poly = surf->polys; poly; poly = next )
+	{
+		next = poly->next;
+		Mem_Free( poly );
+	}
+	surf->polys = NULL;
+	R_DecalsRemoveFromSurface( surf );
+	if( FBitSet( surf->flags, SURF_NODRAW )) return;
+	if( FBitSet( surf->flags, SURF_DRAWTURB )) GL_SubdivideSurface( surf );
+	else GL_BuildPolygonFromSurface( world, surf );
+}
+
+void RT_MapPieces( const int (*live)[2], int count, int added, qboolean editing, qboolean rebuild )
+{
+	rt_live.count = Q_min( count, (int)ARRAYSIZE( rt_live.faces ));
+	if( rt_live.count ) memcpy( rt_live.faces, live, rt_live.count * sizeof( *live ));
+	rt_live.added = added;
+	rt_live.editing = editing;
+	rt_live.changed = true;
+	if( !live ) return;	// another map starts
+	if( !WORLDMODEL || !FBitSet( WORLDMODEL->flags, MODEL_MESH )) return;
+	if( rebuild ) RT_ProvideMapGeometry();
+	else RT_FindMovingSurfaces();	// some may be hidden now
+}
+
+void RT_MapEntities( void )
+{
+	if( !WORLDMODEL || !FBitSet( WORLDMODEL->flags, MODEL_MESH )) return;
+	RT_ParseStaticLightEntities();
+	RT_ProvideMapGeometry();	// the plants. Nothing happens when they are the same
+}
+
+static void RT_DrawLiveParts( void )
+{
+	int	i;
+	RgMeshInfo mesh =
+	{
+		.uniqueObjectID = 0x3FFFFFF0,	// no entity
+		.pMeshName = "live map",
+		.transform = RG_TRANSFORM_IDENTITY,
+		.isExportable = false,
+	};
+
+	if( !rt_live.count ) return;
+	if( rt_live.changed )
+	{
+		RT_FreeParts( &rt_live.parts );
+		RT_BuildParts( 1, &rt_live.parts );
+		rt_live.changed = false;
+	}
+	for( i = 0; i < rt_live.parts.numparts; i++ )
+	{
+		RgResult	r = rgUploadMeshPrimitive( rg_instance, &mesh, &rt_live.parts.parts[i] );
 		RG_CHECK( r );
 	}
-
-	Mem_Free( indices );
-	Mem_Free( vertices );
-	Mem_Free( parts );
-	gEngfuncs.Con_Reportf( "Map for the graphics card: %i triangles in %i parts, %i moving surfaces, %.3f sec\n",
-		numindices / 3, numparts, rt_map.nummoving, gEngfuncs.pfnTime() - start );
 }
 
 // instead of R_RecursiveWorldNode, when the renderer has the map
@@ -3711,7 +3836,10 @@ void R_DrawWorld( void )
 		R_DrawWorldTopView( WORLDMODEL->nodes, RI.frustum.clipFlags );
 #if XASH_RAYTRACING
 	else if( RT_IsMapKept( ))
+	{
+		RT_DrawLiveParts();	// first: it sorts by texture with the same chains
 		RT_ChainMovingSurfaces();
+	}
 #endif
 	else R_RecursiveWorldNode( WORLDMODEL->nodes, RI.frustum.clipFlags );
 	end = gEngfuncs.pfnTime();

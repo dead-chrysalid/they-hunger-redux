@@ -17,6 +17,7 @@ GNU General Public License for more details.
 #include "server.h"
 #include "mesh_vis.h"
 #include "mesh_map.h"
+#include "mesh_edit.h"
 #include "net_encode.h"
 #include "event_flags.h"
 #include "library.h"
@@ -5155,6 +5156,12 @@ qboolean SV_ParseEdict( char **pfile, edict_t *ent )
 
 		// ignore attempts to set value ""
 		if( !token[0] ) continue;
+
+		if( !Q_strcmp( keyname, "_zone" ))
+		{
+			SV_EditSetZone( ent, token );
+			continue;
+		}
 
 		// create keyvalue strings
 		pkvd[numpairs].szClassName = (char*)""; // unknown at this moment

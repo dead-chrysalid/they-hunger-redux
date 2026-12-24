@@ -157,6 +157,10 @@ int Mod_ReadLump( const char *filename, const int lump, void **lumpdata, int *lu
 int Mod_SaveLump( const char *filename, const int lump, void *lumpdata, int lumpsize );
 mleaf_t *Mod_PointInLeaf( const vec3_t p, mnode_t *node );
 msurface_t *Mod_LineSurface( model_t *mod, const vec3_t p1, const vec3_t p2, float *fraction );
+void Mod_EditFace( model_t *mod, int face, const vec3_t v[3], const float uv[3][2], int texture, int flags );
+void Mod_EditFlags( model_t *mod, int face, int flags );
+void Mod_EditPolys( model_t *mod, int first, int count );	// what the renderer draws of them
+void Mod_EditMove( model_t *mod, int first, int count, const vec3_t delta );
 void Mod_AmbientLevels( const vec3_t p, byte *pvolumes );
 int Mod_SampleSizeForFace( msurface_t *surf );
 byte *Mod_GetPVSForPoint( const vec3_t p );

@@ -14,6 +14,7 @@ import importlib.util
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -105,7 +106,13 @@ def main():
     if args.what == 'open':
         subprocess.Popen([str(blender()), str(project)], creationflags=getattr(subprocess, 'DETACHED_PROCESS', 0))
     elif args.what == 'play':
-        target = maps / args.name / 'world.glb'
+        target, base = maps / args.name / 'world.glb', maps / args.name / 'source/base.glb'
+        if (base.parent / 'map.json').exists():
+            # it was changed in the game: that is kept in map.json and done again with the new version
+            if base.exists():
+                shutil.copy2(base, base.with_name('base.bak.glb'))
+            target = base
+            print('This map is edited in the game, too. What was moved, connected and closed there stays (source/map.json)')
         export(project, target, *(['cursor'] if args.cursor else []))
         print(f'{target}: {target.stat().st_size / 1e6:.1f} MB. In the game: map {args.name}')
     else:

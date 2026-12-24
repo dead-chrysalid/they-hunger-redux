@@ -598,6 +598,8 @@ void SV_UnloadProgs( void );
 void SV_FreeEdicts( void );
 edict_t *SV_AllocEdict( void );
 void SV_FreeEdict( edict_t *pEdict );
+qboolean SV_ParseEdict( char **pfile, edict_t *ent );
+void pfnSetModel( edict_t *e, const char *m );
 void SV_InitEdict( edict_t *pEdict );
 const char *SV_ClassName( const edict_t *e );
 void SV_FreePrivateData( edict_t *pEdict );

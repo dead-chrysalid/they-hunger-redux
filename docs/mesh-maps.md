@@ -115,6 +115,10 @@ world.
 Faces that meet at less than 40 degrees are shaded smoothly, as on the original maps. `smoothNormalsAngle` in
 `textures.json` changes that for a material; 0 keeps every face flat. The normals from Blender are not used yet.
 
+## Changing it in the game
+
+F10, *Map building*: move whole areas, connect openings, close holes. See [map-editor.md](map-editor.md).
+
 ## What is missing
 
 This is a prototype. These are planned for step 6 of the [roadmap](modernization-roadmap.md):
