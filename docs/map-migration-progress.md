@@ -54,6 +54,15 @@ For whoever goes on: read [the plan](map-migration-plan.md), then this. Newest s
   trees of maps without a trees file had no solid trunk. `mega.py ladders`, part of `check`. Checks of this version run (`work/rm1.log` to `rm3.log`).
   Next, while the agents work: pictures and scenes of the single maps, long scenes of the finale; then grass around the player.
 
+- 09:45 (the clock of the PC jumped one hour at 09:33) Usage limit reached, resets 11:40. New in `work/assets-src` (branch `assets`, committed, NOT yet in
+  `ride`): `tools/scenes_test.py NAME`: touches every trigger and button without a window, original against joined map, 1 to 5 minutes a map. Finale 98 of 98
+  the same. And in `bsp-to-glb.py`: calls for a name that the map itself does not have no longer reach a neighbour that has it.
+  Results: valley 137 of 143 (4 only because of the clock), episode3a 226 of 239: `spider_mm1/2` and `kill_spidy_web1/2` fire in the joined map only (they31, they32),
+  they32:9 `intake_barrier` lacks the generator scene. episode1: `scenes.txt` in `work/maps/episode1`.
+  Next: 1. `work/rm3.log` (walk through the 58 maps with the build of mesh-maps-src); 2. merge `assets` into `ride`, build client server ref xash;
+  3. tell the three agents to use scenes_test.py (if they stopped at the limit: continue them with a message); 4. grass around the player.
+  they55/they56: pictures fine (they55 darker on the ground only because the original has no baked light).
+
 ## Questions for Neon
 
 - May the asset browser and tonight's repairs go into the live game?
