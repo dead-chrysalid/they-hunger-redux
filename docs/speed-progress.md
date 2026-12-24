@@ -24,6 +24,26 @@ A place before and after the walk: the same speed. Time alone makes nothing slow
 Visibility, 300 places in each map with other random numbers than those it learned from: 0 missing in all five and in the six small ones
 (before: episode1 2, episode3a 20, finale 37 at only 60 places).
 
+## Second round: the three places where Neon's processor choked (24 December, evening)
+
+Measured with exactly the saved games of the reports (`work/reports-kept/2026-12-24-try/speed`), `bash work/speed-neon.sh <label>`.
+
+| Report | Neon | before | now | processor before | now |
+| --- | --- | --- | --- | --- | --- |
+| 230115 | 97 | 101 | 184 | 9.5 ms | 4.3 ms |
+| 230226 | 78 | 78 | (being measured) | 12.2 ms | |
+| 230300 | 47 | 75 | (being measured) | 12.5 ms | |
+
+- **Cause 1, most of it:** small rooms, but 600 objects from everywhere were sent and drawn, among them 55 zombies up to 25,000 units away, awake and thinking. The void around
+  the areas of a joined map counted as a room and "saw" half of the world; whoever stood near the border of a cube, or whose room was not found, got its view as well.
+  Now the void is no room (`Mesh_FrontsAround`), and neighbouring cubes count only if one can look into them. Rooms seen from the place of 230300: 3468 before, 31 now.
+- **Cause 2:** all monsters thought in the same frame, ten times a second: 20 ms instead of 12. They are spread now, and look for others in a list of the living instead of all 8192 objects.
+- Monsters that stand somewhere dry ask for water in every 16th frame. Ragdolls at rest in places without a connection to this one are not drawn.
+- `vis_why [all | x y z]` says what is sent and why, `r_list` what drawing each object costs, `vis_check.py --why x,y,z` the same without a window.
+- **`world.vis` has version 6 now.** The files are in `work/speed-vis6`; those in `work/speed-vis` are old and no longer valid.
+- Seen, not repaired: in Neon's saved games three zombies and a leech have fallen out of the world (height -380,000). They cost nothing any more, but they are missing somewhere.
+- Branch `assets` is merged into `speed` (sv_corpses, ragdolls at rest after 10 seconds, weather zones).
+
 ## Done
 
 - `frame_log`, `tools/profile/play.py`: what every single frame spends its time on, places, a route, saved games of reports.
@@ -56,7 +76,7 @@ Visibility, 300 places in each map with other random numbers than those it learn
 
 ## To merge
 
-- **`world.vis` has a new format (version 5): make it again for all big maps**, or copy the ones in `work/speed-vis` if the map has not
+- **`world.vis` has a new format (version 6): make it again for all big maps**, or copy the ones in `work/speed-vis6` if the map has not
   changed (`<map>.vis` is `maps/<map>/world.vis`; it is thrown away by itself if the triangles are others). `python tools/vis_check.py --bake [map]`,
   three to seven minutes for each map, no window. Without it the game makes one in the background at the first start, but without learning.
 - **Baked light stays as it is.** Format of the lightmaps not touched.
