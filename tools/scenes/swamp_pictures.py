@@ -45,10 +45,13 @@ def main(out):
     words(d, (64, 114), 'KEEP CLEAR OF TOWER', 9, (24, 22, 18))
     made['sw_sign2'] = worn(im, 9)
 
-    im, d = draw((128, 64), (196, 190, 172), 3, 5)
-    words(d, (64, 20), 'DO NOT OPEN', 18, (146, 22, 16), 'impact.ttf')
-    words(d, (64, 44), "HE IS STILL IN THERE", 11, (36, 30, 26))
-    made['sw_sign3'] = worn(im, 13, .7)
+    im, d = draw((128, 64), (150, 118, 78), 3, 6)                      # painted by hand on a board, in a hurry
+    for y in (21, 43):
+        d.line((0, y, 127, y), fill=(70, 50, 32))
+    red = (150, 20, 14)
+    words(d, (60, 18), "Don't", 31, red, 'segoescb.ttf')
+    words(d, (70, 45), 'Open', 31, red, 'segoescb.ttf')
+    made['sw_sign3'] = worn(im, 13, .35)
 
     # drums: olive, a label with a skull, ribs
     im, d = draw((128, 64), (88, 92, 48), 4, 6)

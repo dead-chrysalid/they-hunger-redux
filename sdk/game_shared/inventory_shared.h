@@ -41,6 +41,7 @@ enum InventoryItemId
 	// consumables (QuickItemType order)
 	INV_MEDKIT,
 	// key items follow; give with item_inventory / "inv_give <key>"
+	INV_FUSE,
 	INV_COUNT
 };
 
@@ -124,6 +125,9 @@ static const InventoryItemDef g_InventoryItems[] =
 
 	{ INV_MEDKIT, INV_CAT_ITEM, INV_KIND_CONSUMABLE, "item_medkit", 0,
 		"First aid kit", "Bandages, iodine and a shot of morphine. Restores health.", "medkit", true },
+
+	{ INV_FUSE, INV_CAT_ITEM, INV_KIND_KEY, "fuse", -1,
+		"Fuse", "A thick glass fuse, still whole. It belongs in a fuse box.", "fuse", false },
 };
 
 static const char *const g_InventoryCategoryNames[INV_CAT_COUNT] =

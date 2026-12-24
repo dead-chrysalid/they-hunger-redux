@@ -772,6 +772,49 @@ void CFatty::ChargeMove( float distance )
 	}
 }
 
+// The one that lay in the shed of the swamp: mosquitoes have laid their eggs into his back. They hatch when he dies
+class CFattyEggs : public CFatty
+{
+public:
+	const char *ModelName( void ) { return MODEL_DIR "fatty_eggs.glb"; }
+	void Precache( void );
+	void Killed( entvars_t *pevAttacker, int iGib );
+};
+
+LINK_ENTITY_TO_CLASS( monster_th_fatty_eggs, CFattyEggs )
+
+void CFattyEggs::Precache( void )
+{
+	CFatty::Precache();
+	UTIL_PrecacheOther( "monster_th_mosquito" );
+	PRECACHE_SOUND( "swamp/hatch.wav" );
+}
+
+void CFattyEggs::Killed( entvars_t *pevAttacker, int iGib )
+{
+	const BOOL first = !HasMemory( bits_MEMORY_KILLED );
+	CFatty::Killed( pevAttacker, iGib );
+	if( !first ) return;
+
+	// the last part of the body is what is left of the eggs
+	const studiohdr_t *header = (const studiohdr_t *)GET_MODEL_PTR( edict() );
+	if( header ) SetBodygroup( header->numbodyparts - 1, 1 );
+	EMIT_SOUND( edict(), CHAN_ITEM, "swamp/hatch.wav", 1.0f, ATTN_NORM );
+
+	UTIL_MakeVectors( Vector( 0, pev->angles.y, 0 ));
+	const Vector back = pev->origin - gpGlobals->v_forward * 26.0f + Vector( 0, 0, 62 ), right = gpGlobals->v_right;
+	UTIL_BloodStream( back, Vector( 0, 0, 1 ), BLOOD_COLOR_YELLOW, 120 );
+	const int count = g_iSkillLevel == SKILL_EASY ? 2 : 3;
+	for( int i = 0; i < count; i++ )
+	{
+		const Vector at = back + right * ( 30.0f * ( i - ( count - 1 ) * 0.5f )) + Vector( 0, 0, 14.0f * i );
+		TraceResult tr;
+		UTIL_TraceHull( Center() + Vector( 0, 0, 24 ), at, ignore_monsters, head_hull, edict(), &tr );
+		if( tr.fStartSolid ) continue;
+		CBaseEntity::Create( "monster_th_mosquito", tr.vecEndPos, pev->angles );
+	}
+}
+
 const MobVoice &CFatty::Voice( void )
 {
 	static const MobVoice voice =
@@ -1738,6 +1781,7 @@ struct MobType { const char *name, *classname; float height; };
 static const MobType g_mobs[] =
 {
 	{ "fatty", "monster_th_fatty", 0.0f },
+	{ "fatty_eggs", "monster_th_fatty_eggs", 0.0f },
 	{ "executioner", "monster_th_executioner", 0.0f },
 	{ "dog", "monster_th_dog", 0.0f },
 	{ "mosquito", "monster_th_mosquito", 56.0f },
