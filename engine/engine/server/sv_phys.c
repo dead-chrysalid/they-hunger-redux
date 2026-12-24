@@ -1567,6 +1567,25 @@ STEPPING MOVEMENT
 
 ===============================================================================
 */
+// Hundreds of monsters stand somewhere in a joined map. Who is dry and has not moved asks for water in every 16th frame only
+static qboolean SV_StillDry( const edict_t *ent )
+{
+	static struct
+	{
+		vec3_t	mins, maxs;
+	} rest[MAX_EDICTS];
+	const int	number = NUM_FOR_EDICT( ent );
+
+	if( number >= MAX_EDICTS ) return false;
+	if( !VectorCompare( rest[number].mins, ent->v.absmin ) || !VectorCompare( rest[number].maxs, ent->v.absmax ))
+	{
+		VectorCopy( ent->v.absmin, rest[number].mins );
+		VectorCopy( ent->v.absmax, rest[number].maxs );
+		return false;
+	}
+	return ent->v.waterlevel == 0 && ent->v.watertype == CONTENTS_EMPTY && (( sv.framecount + number ) & 15 );
+}
+
 /*
 =============
 SV_Physics_Step
@@ -1580,6 +1599,7 @@ will fall if the floor is pulled out from under them.
 */
 void SV_Physics_Step( edict_t *ent )
 {
+	const qboolean	dry = SV_StillDry( ent );
 	qboolean	inwater;
 	qboolean	wasonground;
 	qboolean	wasonmover;
@@ -1593,7 +1613,7 @@ void SV_Physics_Step( edict_t *ent )
 
 	wasonground = (ent->v.flags & FL_ONGROUND);
 	wasonmover = SV_CheckMover( ent );
-	inwater = SV_CheckWater( ent );
+	inwater = dry ? false : SV_CheckWater( ent );
 
 	if( FBitSet( ent->v.flags, FL_FLOAT ) && ent->v.waterlevel > 0 )
 	{
@@ -1699,7 +1719,7 @@ void SV_Physics_Step( edict_t *ent )
 	}
 
 	if( !SV_RunThink( ent )) return;
-	SV_CheckWaterTransition( ent );
+	if( !dry ) SV_CheckWaterTransition( ent );
 
 }
 

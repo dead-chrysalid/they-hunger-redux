@@ -25,7 +25,7 @@ The result is saved as world.vis next to world.glb, and made again when the tria
 #include "frame_log.h"
 
 #define VIS_MAGIC		(('S'<<24)+('I'<<16)+('V'<<8)+'M')
-#define VIS_VERSION		5
+#define VIS_VERSION		6
 #define VIS_CELL		192.0f	// at least
 #define VIS_MAX_PLACES	7000	// larger maps get larger cubes
 #define VIS_SAMPLES		8	// points in a place that are saved
@@ -34,9 +34,10 @@ The result is saved as world.vis next to world.glb, and made again when the tria
 #define VIS_BORDER_LINES	64	// where a neighbour is seen
 #define VIS_NEIGHBOURS	40
 #define VIS_ROUNDS		8
-#define VIS_ROOMS		4	// places in a cube
+#define VIS_ROOMS		8	// places in a cube
+#define VIS_FRONTS		3	// fewer lines of 14 that end at the front of a surface: outside of the map
 #define VIS_LATTICE		5
-#define VIS_LISTED		32
+#define VIS_LISTED		48
 #define VIS_THREADS		4	// the game goes on meanwhile
 #define VIS_MOST_THREADS	32	// without a game
 #define VIS_MEANWHILE	3072.0f	// seen as long as nothing is known
@@ -44,6 +45,7 @@ The result is saved as world.vis next to world.glb, and made again when the tria
 #define VIS_LEARN_LINES	24	// to an object
 #define VIS_LEARN_PLACES	4000	// to others where somebody can stand
 #define VIS_MOVED		8.0f	// less than that: where it is needs no new answer
+#define VIS_LOST		4096.0f	// so far away from the map nothing is ever seen
 #define VIS_NEAR		384.0f	// always seen: their shadows and reflections may come around the corner
 
 typedef struct
@@ -193,6 +195,19 @@ static void Vis_FindRooms( int cell, vis_cell_t *out )
 	}
 	for( i = 0; i < total; i++ )
 		if( room[i] >= 0 ) size[room[i]]++;
+	// What is outside of the map sees half of the world. Nobody is there
+	for( j = 0; j < total; j++ )
+	{
+		int	fronts = 0, asked = 0;
+
+		if( !size[j] ) continue;
+		for( i = 0; i < total && asked < 3; i++ )
+			if( room[i] == j ) fronts += Mesh_FrontsAround( vis.mesh, p[i] ), asked++;
+		if( fronts >= VIS_FRONTS * asked ) continue;
+		for( i = 0; i < total; i++ )
+			if( room[i] == j ) room[i] = -1;
+		size[j] = 0;
+	}
 	for( i = total - 1; i > 0; i-- )
 	{
 		j = Vis_Random( &seed ) % ( i + 1 );
@@ -823,20 +838,25 @@ qboolean MeshVis_Ready( void )
 }
 
 // The rooms of a cube that a point is in. If none can be reached from there, it may be any of them
-static int Vis_RoomsAt( int cell, const float *p, int *out, int most )
+static int Vis_RoomsFrom( int cell, const float *p, int *out, int most )
 {
 	const int	first = vis.first[cell], end = first + vis.rooms[cell];
 	int		i, k, count = 0;
 
-	if( end - first > 1 )
+	for( i = first; i < end && count < most; i++ )
 	{
-		for( i = first; i < end && count < most; i++ )
-		{
-			for( k = 0; k < vis.numpoints[i] && Mesh_Line( vis.mesh, p, vis.points[i * VIS_SAMPLES + k].at ) < 1.0f; k++ );
-			if( k < vis.numpoints[i] ) out[count++] = i;
-		}
-		if( count ) return count;
+		for( k = 0; k < vis.numpoints[i] && Mesh_Line( vis.mesh, p, vis.points[i * VIS_SAMPLES + k].at ) < 1.0f; k++ );
+		if( k < vis.numpoints[i] ) out[count++] = i;
 	}
+	return count;
+}
+
+static int Vis_RoomsAt( int cell, const float *p, int *out, int most )
+{
+	const int	first = vis.first[cell], end = first + vis.rooms[cell];
+	int		i, count = 0;
+
+	if( end - first > 1 && ( count = Vis_RoomsFrom( cell, p, out, most ))) return count;
 	for( i = first; i < end && count < most; i++ ) out[count++] = i;
 	return count;
 }
@@ -866,8 +886,15 @@ static int Vis_RoomsAround( int cell, const vec3_t eye, int *out )
 }
 
 // The view moves between two updates. Returns 0 outside of the map
+static int Vis_GatherRooms( int cell, int own, const vec3_t org, int *out )
+{
+	// the cube next to it only if one can look into it: there may be a wall between
+	return cell == own ? Vis_RoomsAround( cell, org, out ) : Vis_RoomsFrom( cell, org, out, VIS_ROOMS );
+}
+
 static int Vis_Gather( const vec3_t org, byte *set )
 {
+	const int	own = Vis_CellAt( org );
 	int	i, j, k, cell, rooms[VIS_ROOMS], before[8], cells = 0, count = 0;
 	vec3_t	p;
 
@@ -880,7 +907,7 @@ static int Vis_Gather( const vec3_t org, byte *set )
 		for( k = 0; k < cells && before[k] != cell; k++ );
 		if( k < cells ) continue;
 		before[cells++] = cell;
-		for( j = Vis_RoomsAround( cell, org, rooms ) - 1; j >= 0; j--, count++ )
+		for( j = Vis_GatherRooms( cell, own, org, rooms ) - 1; j >= 0; j--, count++ )
 			for( k = 0; k < vis.rowbytes; k++ )
 				set[k] |= vis.rows[(size_t)rooms[j] * vis.rowbytes + k];
 	}
@@ -978,13 +1005,14 @@ qboolean MeshVis_IsSet( const byte *set )
 
 // The rooms of a cube that a thing is in: those that can be reached from its corners and the middles of its sides, a little outside.
 // A window belongs to both sides of its wall
-static int Vis_RoomsOfBox( int cell, const vec3_t mins, const vec3_t maxs, int *out )
+// sure: only the ones it is certainly in
+static int Vis_RoomsOfBox( int cell, const vec3_t mins, const vec3_t maxs, qboolean sure, int *out )
 {
 	const int	first = vis.first[cell], total = vis.rooms[cell];
 	int	i, k, r, count = 0;
 	byte	found[VIS_ROOMS] = { 0 };
 
-	for( i = 0; i < 27 && total > 1 && count < total; i++ )
+	for( i = 0; i < 27 && ( sure || total > 1 ) && count < total; i++ )
 	{
 		const int	at[3] = { i % 3, i / 3 % 3, i / 9 };
 		vec3_t	p;
@@ -1002,7 +1030,7 @@ static int Vis_RoomsOfBox( int cell, const vec3_t mins, const vec3_t maxs, int *
 		}
 	}
 	for( i = r = 0; r < total; r++ )
-		if( found[r] || !count ) out[i++] = first + r;	// nobody knows: any of them
+		if( found[r] || ( !count && !sure )) out[i++] = first + r;	// nobody knows: any of them
 	return i;
 }
 
@@ -1036,7 +1064,7 @@ static void Vis_Learn( const vec3_t eye, const vec3_t at, const vis_thing_t *thi
 
 static void Vis_FindThing( vis_thing_t *thing, const vec3_t mins, const vec3_t maxs )
 {
-	int	low[3], high[3], c[3], i;
+	int	low[3], high[3], c[3], i, sure;
 
 	VectorCopy( mins, thing->mins );
 	VectorCopy( maxs, thing->maxs );
@@ -1051,6 +1079,8 @@ static void Vis_FindThing( vis_thing_t *thing, const vec3_t mins, const vec3_t m
 			return;
 		}
 	}
+	// at a wall it touches cubes on the other side. They count only if nothing is certain
+	for( sure = 1; sure >= 0 && !thing->count; sure-- )
 	for( c[2] = low[2]; c[2] <= high[2]; c[2]++ )
 	{
 		for( c[1] = low[1]; c[1] <= high[1]; c[1]++ )
@@ -1059,12 +1089,12 @@ static void Vis_FindThing( vis_thing_t *thing, const vec3_t mins, const vec3_t m
 			{
 				const int	cell = ( c[2] * vis.head.count[1] + c[1] ) * vis.head.count[0] + c[0];
 
-				if( thing->count + vis.rooms[cell] > VIS_LISTED )
+				if( thing->count + ( sure ? 0 : vis.rooms[cell] ) > VIS_LISTED - VIS_ROOMS )
 				{
 					thing->count = -1;
 					return;
 				}
-				thing->count += Vis_RoomsOfBox( cell, mins, maxs, thing->places + thing->count );
+				thing->count += Vis_RoomsOfBox( cell, mins, maxs, sure, thing->places + thing->count );
 			}
 		}
 	}
@@ -1084,6 +1114,9 @@ qboolean MeshVis_BoxSeen( const byte *set, int number, const vec3_t mins, const 
 		away += d * d;
 	}
 	if( away < VIS_NEAR * VIS_NEAR ) return true;
+	// fallen out of the world
+	for( i = 0; i < 3; i++ )
+		if( maxs[i] < vis.head.low[i] * vis.head.size - VIS_LOST || mins[i] > ( vis.head.low[i] + vis.head.count[i] ) * vis.head.size + VIS_LOST ) return false;
 	if( number >= vis.numthings )
 	{
 		const int	more = number + 512;
@@ -1132,6 +1165,67 @@ qboolean MeshVis_BoxSeen( const byte *set, int number, const vec3_t mins, const 
 		}
 	}
 	return false;
+}
+
+static int Vis_CountRow( const byte *row )
+{
+	int	i, count = 0;
+
+	for( i = 0; i < vis.head.numplaces; i++ ) count += FBitSet( row[i >> 3], 1 << ( i & 7 )) != 0;
+	return count;
+}
+
+// which rooms the eyes are in, and how many each of them sees
+void MeshVis_Explain( const vec3_t eye )
+{
+	const int	own = Vis_CellAt( eye );
+	int	i, j, k, cell, rooms[VIS_ROOMS], before[8], cells = 0, count;
+	vec3_t	p;
+
+	Con_Printf( "eyes at %.0f %.0f %.0f, %i of %i rooms seen\n", eye[0], eye[1], eye[2], Vis_CountRow( vis_set ), vis.head.numplaces );
+	for( i = 0; i < 8; i++ )
+	{
+		for( k = 0; k < 3; k++ ) p[k] = eye[k] + ( FBitSet( i, 1 << k ) ? 24.0f : -24.0f );
+		cell = Vis_CellAt( p );
+		for( k = 0; k < cells && before[k] != cell; k++ );
+		if( cell < 0 || k < cells ) continue;
+		before[cells++] = cell;
+		count = Vis_GatherRooms( cell, own, eye, rooms );
+		for( j = 0; j < count; j++ )
+		{
+			const float	*at = vis.points[rooms[j] * VIS_SAMPLES].at;
+
+			Con_Printf( "  %s cube %i, room %i of %i near %.0f %.0f %.0f sees %i\n", cell == own ? "own" : "next", cell, rooms[j] - vis.first[cell] + 1, vis.rooms[cell],
+				at[0], at[1], at[2], Vis_CountRow( vis.rows + (size_t)rooms[j] * vis.rowbytes ));
+		}
+	}
+}
+
+// Why it is sent, for vis_why: "" if it is not
+const char *MeshVis_Why( const byte *set, int number, const vec3_t mins, const vec3_t maxs )
+{
+	const vis_thing_t	*thing;
+	float		away = 0.0f;
+	int		i, low, high;
+
+	for( i = 0; i < 3; i++ )
+	{
+		const float	d = Q_max( 0.0f, Q_max( mins[i] - vis_eye[i], vis_eye[i] - maxs[i] ));
+
+		away += d * d;
+	}
+	if( away < VIS_NEAR * VIS_NEAR ) return "near";
+	if( !MeshVis_BoxSeen( set, number, mins, maxs )) return "";
+	thing = &vis.things[number];
+	if( thing->count >= 0 ) return "seen";
+	for( i = 0; i < 3; i++ )
+	{
+		low = (int)floorf(( mins[i] - 8.0f ) / vis.head.size ) - vis.head.low[i];
+		high = (int)floorf(( maxs[i] + 8.0f ) / vis.head.size ) - vis.head.low[i];
+		if( low < 0 || high >= vis.head.count[i] ) return "outside of the map";
+		if( high - low > 3 ) return "huge";
+	}
+	return "in a wall or in too many rooms";
 }
 
 void MeshVis_Strict( qboolean strict )

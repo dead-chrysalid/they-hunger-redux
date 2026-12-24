@@ -25,6 +25,7 @@ GNU General Public License for more details.
 #include "pmtrace.h"
 #include "viewmodel_scale.h"
 #include "gl_ragdoll.h"
+#include "ragdoll_physics.h"
 #include "gl_skel.h"
 #include "gl_still.h"
 #include "gl_wounds.h"
@@ -5085,11 +5086,20 @@ R_DrawStudioModel
 */
 void R_DrawStudioModel( cl_entity_t *e )
 {
+#if XASH_RAYTRACING
+	vec3_t	mins, maxs;
+#endif
 	if( FBitSet( RI.params, RP_ENVVIEW ))
 		return;
 #if XASH_RAYTRACING
 	if( RT_IsStudioEntityCulled( e ))
 		return;
+	// ragdolls are sent wherever they lie. At rest in a place that has nothing to do with this one they are not drawn
+	if( WORLDMODEL && FBitSet( WORLDMODEL->flags, MODEL_MESH ) && R_RagdollBounds( e, mins, maxs ) && RD_Frozen( e->index ))
+	{
+		VectorAverage( mins, maxs, mins );
+		if( !gEngfuncs.Mod_LightMatters( RI.vieworg, mins )) return;
+	}
 #endif
 
 	R_StudioSetupTimings();

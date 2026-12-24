@@ -43,6 +43,7 @@ int Mesh_NumTriangles( const mesh_t *mesh );
 // for mesh_vis.c, from any thread
 float Mesh_Line( const mesh_t *mesh, const vec3_t p1, const vec3_t p2 );	// how far one can see, 0 to 1
 qboolean Mesh_IsOpen( const mesh_t *mesh, const vec3_t p );
+int Mesh_FrontsAround( const mesh_t *mesh, const vec3_t p );	// of 14 lines in all directions, how many end at the front of a surface
 void Mesh_Bounds( const mesh_t *mesh, vec3_t mins, vec3_t maxs );
 uint Mesh_Hash( const mesh_t *mesh );
 int Mesh_TriangleBox( const mesh_t *mesh, int index, vec3_t mins, vec3_t maxs );	// its flags

@@ -395,8 +395,50 @@ void UTIL_MoveToOrigin( edict_t *pent, const Vector &vecGoal, float flDist, int 
 	MOVE_TO_ORIGIN( pent, rgfl, flDist, iMoveType ); 
 }
 
+// All monsters and players, once in a frame: each monster that looks around went through all objects of the map
+static float g_flLivingListed = -1.0f;
+
+void UTIL_LivingChanged( void )
+{
+	g_flLivingListed = -1.0f;
+}
+
+static int UTIL_LivingInBox( CBaseEntity **pList, int listMax, const Vector &mins, const Vector &maxs, int flagMask )
+{
+	static edict_t	*living[4096];
+	static int	number;
+	int		count = 0;
+
+	edict_t *pEdict = g_engfuncs.pfnPEntityOfEntIndex( 1 );
+	if( !pEdict )
+		return 0;
+	if( g_flLivingListed != gpGlobals->time || !number )
+	{
+		g_flLivingListed = gpGlobals->time;
+		number = 0;
+		for( int i = 1; i < gpGlobals->maxEntities && number < 4096; i++, pEdict++ )
+			if( !pEdict->free && ( pEdict->v.flags & ( FL_CLIENT | FL_MONSTER )))
+				living[number++] = pEdict;
+	}
+	for( int i = 0; i < number && count < listMax; i++ )
+	{
+		pEdict = living[i];
+		if( pEdict->free || !( pEdict->v.flags & flagMask ) ||
+			mins.x > pEdict->v.absmax.x || mins.y > pEdict->v.absmax.y || mins.z > pEdict->v.absmax.z ||
+			maxs.x < pEdict->v.absmin.x || maxs.y < pEdict->v.absmin.y || maxs.z < pEdict->v.absmin.z )
+			continue;
+		CBaseEntity *pEntity = CBaseEntity::Instance( pEdict );
+		if( pEntity )
+			pList[count++] = pEntity;
+	}
+	return count;
+}
+
 int UTIL_EntitiesInBox( CBaseEntity **pList, int listMax, const Vector &mins, const Vector &maxs, int flagMask )
 {
+	if( flagMask && !( flagMask & ~( FL_CLIENT | FL_MONSTER )))
+		return UTIL_LivingInBox( pList, listMax, mins, maxs, flagMask );
+
 	edict_t *pEdict = g_engfuncs.pfnPEntityOfEntIndex( 1 );
 	CBaseEntity *pEntity;
 	int count;

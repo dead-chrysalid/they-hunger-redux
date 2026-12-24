@@ -37,7 +37,7 @@ def launch(box, args, timeout, graphics_=True, until=()):
     return R.started_in(box, ['-dedicated', '-dev', '1', '+maxplayers', '1', '+map', local.map, '+exec', 'regress.cfg'], timeout, until)
 
 
-def check(name, places, seed, bake=False, learn=0):
+def check(name, places, seed, bake=False, learn=0, why=()):
     m = M.Map(name)
     out = m.out / 'vis_check.txt'
     box = R.SANDBOX / f'{name}-vis'
@@ -46,10 +46,11 @@ def check(name, places, seed, bake=False, learn=0):
         (box / f'HungerRedux/maps/{name}/world.vis').unlink(missing_ok=True)
         local.bake = True
     local.map, local.lines = name, [f'vis_wait vis_check {places} "{out.as_posix()}" {seed}']
+    local.lines[:0] = ['vis_wait vis_why ' + w.replace(',', ' ') for w in why]
     if learn:
         local.lines.insert(0, f'vis_wait vis_learn {learn} {seed + 1}')
     text, end = M.run(m, 'vis', [], timeout=900, until=('vis_check:',))
-    found = re.findall(r'(?:vis_check:|vis_learn:|world\.vis:) .*', text)
+    found = re.findall(r'(?:vis_check:|vis_learn:|world\.vis:|vis_why:|eyes at|own cube|next cube) .*', text)
     local.bake = False
     if bake or learn:
         if end == 'ok':
@@ -67,12 +68,13 @@ def main():
     ap.add_argument('--seed', type=int, default=4711)
     ap.add_argument('--bake', action='store_true')
     ap.add_argument('--learn', type=int, help='places to learn from (with --bake: 40000)')
+    ap.add_argument('--why', action='append', default=[], help='x,y,z: which objects are sent to eyes there, and why (up to three)')
     ap.add_argument('--at-once', type=int, default=3)
     a = ap.parse_args()
     R.launch, R.SILENCE = launch, 900
     good, learn = True, a.learn if a.learn is not None else 40000 if a.bake else 0
     with ThreadPoolExecutor(1 if a.bake or learn else a.at_once) as pool:
-        for name, end, found in pool.map(lambda n: check(n, a.places, a.seed, a.bake, learn), a.maps or BIG):
+        for name, end, found in pool.map(lambda n: check(n, a.places, a.seed, a.bake, learn, a.why), a.maps or BIG):
             print(name, end, *found, sep='\n  ', flush=True)
             good &= end == 'ok' and any(re.search(r': [1-9]\d* places, [1-9].* 0 missing', f) for f in found)
     print('ALL GOOD' if good else 'SOMETHING IS MISSING')

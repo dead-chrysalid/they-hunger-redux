@@ -1002,6 +1002,31 @@ float Mesh_Line( const mesh_t *mesh, const vec3_t p1, const vec3_t p2 )
 	return s.fraction;
 }
 
+// Between and around the areas of a joined map there is nothing: from there one sees the backs of walls, or no end
+int Mesh_FrontsAround( const mesh_t *mesh, const vec3_t p )
+{
+	int	i, count = 0;
+
+	for( i = 0; i < 14; i++ )
+	{
+		// not exactly along the axes, where the edges are
+		vec3_t		direction = { 0.0137f, 0.0211f, 0.0173f }, end;
+		mesh_sweep_t	s;
+
+		if( i < 6 ) direction[i >> 1] += FBitSet( i, 1 ) ? 1.0f : -1.0f;
+		else
+		{
+			direction[0] += FBitSet( i - 6, 1 ) ? 0.577f : -0.577f;
+			direction[1] += FBitSet( i - 6, 2 ) ? 0.577f : -0.577f;
+			direction[2] += FBitSet( i - 6, 4 ) ? 0.577f : -0.577f;
+		}
+		VectorMA( p, 131072.0f, direction, end );
+		Mesh_Sweep( mesh, &s, p, end, vec3_origin, MESH_FENCE|MESH_CLIP );
+		count += s.tri && DotProduct( s.tri->normal, direction ) < 0.0f;
+	}
+	return count;
+}
+
 qboolean Mesh_IsOpen( const mesh_t *mesh, const vec3_t p )
 {
 	return Mesh_PointContents( mesh, p ) != CONTENTS_SOLID;

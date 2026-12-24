@@ -524,6 +524,18 @@ void CBaseMonster::MonsterThink( void )
 {
 	pev->nextthink = gpGlobals->time + 0.1f;// keep monster thinking.
 
+	// After a start or a saved game all of them think in the same frame, and that one takes 10 milliseconds longer. More than a few in one
+	// frame: some of them think a frame later from now on. How much time went by is measured, so they move as before
+	static float	flThinkFrame;
+	static int	iThinkers;
+	if( flThinkFrame != gpGlobals->time )
+	{
+		flThinkFrame = gpGlobals->time;
+		iThinkers = 0;
+	}
+	if( ++iThinkers > 12 )
+		pev->nextthink += Q_min( gpGlobals->frametime * ( 1 + iThinkers / 24 ), 0.05f );
+
 	RunAI();
 
 	float flInterval = StudioFrameAdvance( ); // animate
@@ -2031,6 +2043,7 @@ void CBaseMonster::MonsterInit( void )
 	m_IdealActivity = ACT_IDLE;
 
 	SetBits( pev->flags, FL_MONSTER );
+	UTIL_LivingChanged();
 	if( pev->spawnflags & SF_MONSTER_HITMONSTERCLIP )
 		pev->flags |= FL_MONSTERCLIP;
 

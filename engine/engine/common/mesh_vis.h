@@ -17,6 +17,8 @@ byte *MeshVis_Seen( const vec3_t org, qboolean merge );
 // number: of the entity, to remember where it is
 qboolean MeshVis_Meanwhile( const vec3_t mins, const vec3_t maxs );
 qboolean MeshVis_IsSet( const byte *set );
+void MeshVis_Explain( const vec3_t eye );
+const char *MeshVis_Why( const byte *set, int number, const vec3_t mins, const vec3_t maxs );
 qboolean MeshVis_BoxSeen( const byte *set, int number, const vec3_t mins, const vec3_t maxs );
 // Points of an object, for learning
 #define VIS_SET_BYTES	1024	// at most

@@ -222,6 +222,45 @@ static void SV_VisLearn_f( void )
 	Mem_Free( eyes );
 }
 
+/*
+vis_why: which objects are sent to the player here, and why. `vis_why all` with a line for each, `vis_why x y z` for eyes in another place
+*/
+static void SV_VisWhy_f( void )
+{
+	const edict_t	*player = SV_Active() ? EDICT_NUM( 1 ) : NULL;
+	const char	*reasons[5] = { "near", "seen", "outside of the map", "huge", "in a wall or in too many rooms" };
+	int		counts[5] = { 0 }, monsters[5] = { 0 }, i, k;
+	const byte	*set;
+	vec3_t		eye;
+
+	if( !player || !MeshVis_Ready( )) return;
+	if( Cmd_Argc() == 4 ) VectorSet( eye, Q_atof( Cmd_Argv( 1 )), Q_atof( Cmd_Argv( 2 )), Q_atof( Cmd_Argv( 3 )));
+	else if( SV_IsValidEdict( player )) VectorAdd( player->v.origin, player->v.view_ofs, eye );
+	else return;
+	set = MeshVis_Seen( eye, false );
+	if( !set )
+	{
+		Con_Printf( "vis_why: the player is outside, everything is sent\n" );
+		return;
+	}
+	for( i = 2; i < svgame.numEntities; i++ )
+	{
+		const edict_t	*ent = EDICT_NUM( i );
+		const char	*why;
+
+		if( !SV_IsValidEdict( ent ) || !ent->v.modelindex || FBitSet( ent->v.effects, EF_NODRAW )) continue;
+		why = MeshVis_Why( set, i, ent->v.absmin, ent->v.absmax );
+		for( k = 0; k < 5 && Q_strcmp( why, reasons[k] ); k++ );
+		if( k == 5 ) continue;
+		counts[k]++;
+		monsters[k] += FBitSet( ent->v.flags, FL_MONSTER ) != 0;
+		if( Cmd_Argc() == 2 )
+			Con_Printf( "SENT %i %s at %.0f %.0f %.0f: %s\n", i, SV_ClassName( ent ), ent->v.origin[0], ent->v.origin[1], ent->v.origin[2], why );
+	}
+	MeshVis_Explain( eye );
+	for( k = 0; k < 5; k++ ) Con_Printf( "vis_why: %i objects, %i of them monsters: %s\n", counts[k], monsters[k], reasons[k] );
+}
+
 static char	check_wait[4][MAX_SYSPATH];
 static int	check_waiting;
 
@@ -244,5 +283,6 @@ void SV_VisCheckInit( void )
 {
 	Cmd_AddCommand( "vis_check", SV_VisCheck_f, "is something hidden that can be seen? [places] [file] [seed]" );
 	Cmd_AddCommand( "vis_learn", SV_VisLearn_f, "look from places of the player at all objects, and add what was hidden to world.vis: [places] [seed]" );
+	Cmd_AddCommand( "vis_why", SV_VisWhy_f, "which objects are sent to the player, and why: [all]" );
 	Cmd_AddCommand( "vis_wait", SV_VisWait_f, "run a command when it is known what can be seen: <command>" );
 }
