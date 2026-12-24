@@ -51,14 +51,14 @@ def original(name):
     return ways, marks
 
 
-def as_ever(start, way):
+def as_ever(mark, way):
     """Level changes that never worked: without a landmark, or into the void. Nobody can get to them in the game"""
     marks = original(way[0])[1]
     if way[1] not in marks:
         return 'no landmark there'
-    if start:
+    if mark is not None:            # where the landmark is in the map that runs
         tree = TOOL.Tree(TOOL.Bsp(M.RUNTIME / f'HungerRedux/maps/{way[0]}.bsp'), 0)
-        at = way[2] - original(start)[1][way[1]] + marks[way[1]]
+        at = way[2] - mark + marks[way[1]]
         around = at + np.array([[x, y, z] for x in (-16, 0, 16) for y in (-16, 0, 16) for z in (0, 24)])
         if (tree.contents(around) == TOOL.SOLID).all():
             return 'leads into the void'
@@ -159,7 +159,7 @@ def main():
             if start not in places and to not in places or (to, way[1]) in seen:
                 continue
             seen.add((to, way[1]))
-            nowhere = as_ever(start if start in old else None, way)
+            nowhere = as_ever(marks.get(way[1]), way)
             if nowhere:
                 jobs.append(lambda s=start, t=to, w=way, n=nowhere: (f'{s} -> {t} at {w[1]}: {n}, as in the original', True))
             elif to not in everything or way[1] not in marks or way[1] not in everything[to][1]:
