@@ -821,7 +821,7 @@ def build(scene):
         'lights': [
             *({'joint': 'root', 'position': [80, s * 23.6, 46], 'direction': [1, s * .03, -.026], 'color': [255, 206, 138], 'intensity': 1250, 'inner': 5, 'outer': 27,
                'radius': 2.2, 'bodygroup': 'lamps', 'scatters': 1} for s in (1, -1)),
-            {'joint': 'root', 'position': [80, 23.6, 46], 'direction': [1, -.05, -.1], 'color': [255, 206, 138], 'intensity': 60, 'inner': 8, 'outer': 40, 'radius': 2.2, 'bodygroup': 'drowned', 'scatters': 1},
+            {'joint': 'root', 'position': [80, 23.6, 46], 'direction': [1, -.05, -.1], 'color': [255, 206, 138], 'intensity': 150, 'inner': 8, 'outer': 40, 'radius': 2.2, 'bodygroup': 'drowned', 'scatters': 1},
             {'joint': 'root', 'position': [-100, 0, 30], 'color': [255, 24, 10], 'intensity': 2.5, 'bodygroup': 'lamps', 'radius': 2},
             {'joint': 'root', 'position': [17.5, 17.5, 46.6], 'color': amber, 'intensity': .045, 'bodygroup': 'gauges', 'radius': 1.6},
             {'joint': 'root', 'position': [18.5, 0, 43], 'color': [255, 160, 60], 'intensity': .016, 'bodygroup': 'radio', 'radius': 1.6}],

@@ -24,12 +24,12 @@ from kit import rg              # noqa: E402
 
 V = lambda *a: np.array(a, float)           # noqa: E731
 # the gorge is all that is left of they2 above ground
-WEATHER = {'weather': 'thunderstorm', 'adjust': {'fogDensity': [.6], 'fogSkyLight': [2.4], 'fogAmbient': [.03, .033, .042], 'lightning': [.1], 'rain': [1], 'rainBrightness': [1.6], 'rainWetness': [.16],
-                                                 'skyIntensity': [.55]}}
+WEATHER = {'weather': 'thunderstorm', 'adjust': {'fogDensity': [2.4], 'fogSkyLight': [10], 'fogAmbient': [.2, .22, .27], 'sunStrength': [2], 'lightning': [.1], 'rain': [1], 'rainBrightness': [1.6], 'rainWetness': [.16],
+                                                 'skyIntensity': [1]}}
 
 
 def flotsam(scene):
-    """choices of "what": a board, the driver's hat, nothing at all, for a seat that nobody sees, and foam"""
+    """choices of "what": a board, the driver's hat, nothing at all, for a seat that nobody sees, foam, and a lit window"""
     m = Model()
     im, pen = draw((64, 32), (62, 48, 34), 3, 9)
     for y in (5, 13, 22, 27):
@@ -50,6 +50,12 @@ def flotsam(scene):
         a[..., 3] = 255 * (noise(n, 9, 50 + k, .8) + .22 * q.random((n, n)) > .5 + .34 * np.hypot(x, y) ** 2)
         m.material(f'foam{k}', a.astype(np.uint8), roughnessDefault=.8, emissiveMult=.01)
         m.add(grid([[(80, -84, 0), (80, 84, 0)], [(-50, -84, 0), (-50, 84, 0)]]), f'foam{k}', uv=(0, 0, 1, 1), toward=(0, 0, 1), group=('what', 3 + k))
+    im, pen = draw((32, 48), (255, 186, 92), 6, 12)      # the lit window of the sluice house
+    pen.rectangle([0, 0, 31, 47], outline=(60, 38, 20), width=2)
+    pen.line([(16, 0), (16, 48)], fill=(50, 32, 18), width=2)
+    pen.line([(0, 18), (32, 18)], fill=(50, 32, 18), width=2)
+    m.material('window', im, emissiveMult=.55, roughnessDefault=.6)
+    m.add(grid([[(0, -16, 48), (0, 16, 48)], [(0, -16, 0), (0, 16, 0)]]), 'window', uv=(0, 0, 1, 1), toward=(1, 0, 0), group=('what', 6))
     r = rg.Rig()
     r.add('root', None, V(0, 0, 0), basis=np.eye(3))
     m.export(scene / 'HungerRedux/models/ride/flotsam.glb', 'flotsam', r, [rg.Clip('idle', [r.bind_local()] * 2, 10, True)])

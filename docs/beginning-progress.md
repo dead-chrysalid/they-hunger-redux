@@ -41,9 +41,18 @@ How it is made: `docs/scenes.md`.
 - **Weather zones (coordinator):** `they2` is only the gorge and the pipe now. Wanted there: what `river.py` writes for `they2` (thunderstorm, `rainWetness` .16,
   `skyIntensity` .55), in the pipe nothing changes. The ride itself still uses one `trigger_weather` (`storm`), fired by its script; it can become a zone.
 - **Speed:** ride, 3440x1440, Neon's settings, nothing else running: 7.5 to 7.9 ms a frame (about 130 a second) at three places, limited by the
-  graphics card: lighting 4.3, post 2.0 to 2.3, upscaling 1.2. 144 would need 6.9: what is left is the renderer's. In the gorge: graphics card 10.6 to 11.7 ms,
-  processor 17 to 22 ms. That is the big map (`episode1` was measured with 15 to 25 before), but the gorge was not compared with the old lake at the same moment.
+  graphics card: lighting 4.3, post 2.0 to 2.3, upscaling 1.2. 144 would need 6.9: what is left is the renderer's. In the gorge, after the second
+  round of light: graphics card 9.7 to 10.5 ms (lighting 5.6 to 7.0, post 2.2 to 2.9, upscaling 1.2 to 1.3), processor 14.4 to 16.3 ms, so about 60 to 70 a second and limited
+  by the processor. Two places on the roof of the car, 3440x1440, another test window was open around that time. In the first round it was 10.6 to 11.7 and 17 to 22: the
+  machine was busier then, the new lamps did not cost anything that can be seen. The big map takes most of it (`episode1`: processor 15 to 25). Measure again when branch `speed` is in.
 - `Error: SV_StartSound: !0 not precached` in the console comes from `episode1` and was there before.
+
+## The light of the gorge (second round)
+
+It was nearly black (half of a picture below 0 to 5 of 255). Now: a cold floodlight on a mast at the western edge shines on the wreck and the water, a warm work lamp
+hangs over the mouth of the pipe, the headlight under water is stronger, three old lamps lead through the pipe, the window of the sluice house glows warm, and the haze of
+the night is brighter (weather `they2` in `river.py`). The ride is unchanged. Average brightness on the roof and the climb
+47 to 61, they4 in `pairs-they4.png` 66; before 2 to 15. Baked again, pictures of the baked map looked at.
 
 ## Tested
 
@@ -59,11 +68,11 @@ How it is made: `docs/scenes.md`.
 - Nobody has heard the sounds. Engine, starter, key, lever were only compared as spectra with recordings.
 - The ride in one go from start to end. It was run in pieces: start to village, crab and title, storm to river.
 - The rest of episode one after the first tunnel in this copy. Only they2 was changed, the walks of the layout were not run again.
-- `work/beginning-try` itself was not started: only its twin in `work/regress/beginning-try-test`.
+- `work/beginning-try` was made again after the second round and compared file by file, but not started: only the map in a test folder was. New Game, saving and loading
+  and the swim were tested in the first round and not again.
 
 ## Open questions for Neon
 
-- Is it dark enough, or too dark? The gorge on the roof of the car and the pipe behind the mouth are nearly black.
 - The figure who opens the gate is never explained. Is that right?
 - They1 later: the road of the ride goes on past the landing. Nothing blocks a way on.
 
