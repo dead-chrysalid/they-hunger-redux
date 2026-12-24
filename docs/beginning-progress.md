@@ -57,7 +57,7 @@ How it is made: `docs/scenes.md`.
 ## Not tested
 
 - Nobody has heard the sounds. Engine, starter, key, lever were only compared as spectra with recordings.
-- The ride in one go from start to end. It was run in three pieces (start to village, storm to river, crab and title from pictures before).
+- The ride in one go from start to end. It was run in pieces: start to village, crab and title, storm to river.
 - The rest of episode one after the first tunnel in this copy. Only they2 was changed, the walks of the layout were not run again.
 - `work/beginning-try` itself was not started: only its twin in `work/regress/beginning-try-test`.
 
