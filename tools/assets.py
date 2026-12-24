@@ -435,7 +435,8 @@ def make_brushes(name, parts, options, maps, kinds):
     quarter, on = back_side(g)[0], next((o for o in options if o in ('floor', 'wall', 'ceiling')), None) or stands_on(instances)
     quarter = (quarter + next((int(o[4:]) // 90 for o in options if o.startswith('turn')), 0)) % 4
     if name.startswith('doors/'):
-        on = 'floor'
+        on, size = 'floor', turned([np.subtract(*reversed(box(g)))], quarter)[0]
+        quarter = (quarter + (abs(size[0]) > abs(size[1]))) % 4     # to be seen from the front
     faces = [f for q in g for f in q.faces]
     if 'near' in options:
         faces += around(g, faces)

@@ -1,22 +1,24 @@
 # Asset browser: progress
 
-Branch `assets`, worktree `work/assets-src`. What is wished: [map-migration-plan.md](map-migration-plan.md), section Asset browser.
+Branch `assets`, worktree `work/assets-src`. How it works: [map-editor.md](map-editor.md), section Things.
 
 ## Done
 
 1. **Library**: `tools/assets.py make` writes 549 assets from `tools/assets.txt` to `work/assets-library` (never commit that folder:
-   it has parts of the mod in it). `find` makes pictures of everything small in the maps, `sheet` of the finished library.
+   it has parts of the mod in it).
+2. **Placing** in the engine, with undo, saved games and `map_edit` commands.
+3. **Window** *Things* in F10 with pictures, search, categories, own files, saving from the map.
+4. `regress.py edit` tests it, `map-editor.md` describes it.
 
-## Next
+## To do when it is merged
 
-2. Engine: `mesh_asset.c` (reads the library), placing in `mesh_edit.c`, `map_edit` commands.
-3. Window in F10, `regress.py edit`, documentation.
+- Copy `work/assets-library` to `HungerRedux/assets` and add it to the content repository.
+- Engine, `ref_gl` and `RayTracedGL1` belong together: `ref_interface_t`, `RgLightExtraInfo` and `map_edit.h` have new fields at the end.
+- `map.json` is written as format 2 as soon as something is placed. Older builds don't read that.
 
-## Design
+## Open
 
-- An asset is `assets/<category>/<name>.glb` (shape, origin in the middle at the bottom, its front to +X), `.json` (class, keys, lights) and `.png`.
-- `map.json` gets a list `props`: asset, place in its zone, turn, own keys, and a number `slot` for those that are entities, so that a
-  saved game finds the same model again.
-- World assets go into the spare faces, like tunnels. Entities use spare models, like the water of tunnels. New textures are added
-  to the map while it runs.
-- Lights of assets are apart from the lights of F10: a flag in `RgLightExtraInfo`.
+- The light of a broken lamp stays on.
+- 13 lamps have a guessed light, because none was near them in the original maps.
+- Moving textures stand still on things.
+- Lights and trees that were placed with F10 still don't move with their area. Those of things do.
