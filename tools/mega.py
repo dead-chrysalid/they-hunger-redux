@@ -281,7 +281,7 @@ def see(m, name, places):
     out = m.out / 'shots' / name
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
-    lines, files = ['r_drawviewmodel 0', 'god', 'noclip'], []
+    lines, files = ['r_drawviewmodel 0', 'god', 'noclip', '@wait 300'], []         # openings fade in
     for i, p in enumerate(places):
         x, y, z, yaw, pitch = [float(v) for v in p.split(',')]
         files.append(out / f'{i:02}.png')
@@ -388,11 +388,14 @@ def walks(m, names=()):
 def ladders(m):
     """climbs every ladder from both sides; a ladder nobody gets up is reported"""
     places, steps = [], ['god', 'notarget']
+    fine = [np.array(b[:2], float) for b in m.layout.get('fine', ())]        # tried by hand
     for e in json.loads((m.out / 'facts.json').read_text(encoding='utf-8')):
         if e['keys'].get('classname') != 'func_ladder' or 'v' not in e:
             continue
         v = np.array(e['v'])
         lo, hi = v.min(0), v.max(0)
+        if any(((lo + hi) / 2 >= a).all() and ((lo + hi) / 2 <= b).all() for a, b in fine):
+            continue
         thin = int(np.argmin((hi - lo)[:2]))
         for side in (-1, 1):
             p = (lo + hi) / 2

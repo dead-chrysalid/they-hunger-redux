@@ -25,6 +25,8 @@ class Tree:
         leafs = np.frombuffer(d, [('c', '<i4'), ('x', 'V24')], at[10][1] // 28, at[10][0])
         self.n, self.d = planes['n'][nodes['p']].astype(float), planes['d'][nodes['p']].astype(float)
         self.child, self.contents, self.offset = nodes['c'].astype(int), leafs['c'].astype(int), np.array(offset, float)
+        box = np.frombuffer(d, '<f4', 6, at[14][0]).astype(float)
+        self.low, self.high = box[:3] + self.offset - 1, box[3:] + self.offset + 1
 
     def open(self, points):
         """In a room (or under the sky, or in water) and not in rock"""
@@ -102,14 +104,27 @@ class Reach:
 
     def near(self, points):
         """Which of these places does somebody touch who walks there"""
-        cells = {}
-        for x, y, z in self.spots:
-            cells.setdefault((int(x // 32), int(y // 32)), []).append((x, y, z))
-        q, out = points - self.offset, np.zeros(len(points), bool)
-        for i, (x, y, z) in enumerate(q):
-            cx, cy = int(x // 32), int(y // 32)
-            out[i] = any(abs(a - x) < 26 and abs(b - y) < 26 and -40 < z - c < 40
-                         for u in (cx - 1, cx, cx + 1) for v in (cy - 1, cy, cy + 1) for a, b, c in cells.get((u, v), ()))
+        size, out = np.array([32., 32., 40.]), np.zeros(len(points), bool)
+        if not len(self.spots) or not len(points):
+            return out
+        key = lambda c: ((c[:, 0] + 4096) * 8192 + c[:, 1] + 4096) * 8192 + c[:, 2] + 4096
+        cells = np.floor(self.spots / size).astype(np.int64)
+        order = np.argsort(key(cells), kind='stable')
+        spots, keys = self.spots[order], key(cells)[order]
+        q = points - self.offset
+        home = np.floor(q / size).astype(np.int64)
+        for x in (-1, 0, 1):
+            for y in (-1, 0, 1):
+                for z in (-1, 0, 1):
+                    k = key(home + (x, y, z))
+                    at, end = np.searchsorted(keys, k), np.searchsorted(keys, k, 'right')
+                    while True:
+                        i = np.where((at < end) & ~out)[0]
+                        if not len(i):
+                            break
+                        d = np.abs(spots[at[i]] - q[i])
+                        out[i] |= (d[:, 0] < 26) & (d[:, 1] < 26) & (d[:, 2] < 40)
+                        at[i] += 1
         return out
 
 
@@ -128,35 +143,34 @@ def samples(v, faces, step=STEP):
     return (np.concatenate(out) if out else np.zeros((0, 3))), np.array(who, int)
 
 
-def sky_in_the_way(dump, areas, trees, known):
-    """The sky of one map is as solid as a wall. Where it stands in the open of another, close enough to the ground there to
-    walk or crawl against it, somebody runs into nothing"""
-    found = 0
+def sky_in_the_way(dump, areas, files, trees, known):
+    """The sky of one map is as solid as a wall, and so are the barriers that nobody sees. Where they stand in the open of
+    another map, and somebody can walk there, he runs into nothing"""
+    found, reach = 0, {}
     for e in dump:
         if 'v' not in e or e['root'] not in areas or e['keys'].get('classname', '').startswith('trigger'):
             continue
-        v = np.array(e['v'], float).reshape(-1, 3)
-        p, _ = samples(v, [f for f, m in zip(e['f'], e['m']) if m == 'sky'], 32.)
+        p, _ = samples(np.array(e['v'], float).reshape(-1, 3), [f for f, m in zip(e['f'], e['m']) if m in ('sky', 'clip')], 24.)
         for other, tree in trees.items():
             if other == e['root'] or not len(p):
                 continue
-            q = p
+            q = p[((p > tree.low) & (p < tree.high)).all(1)]
+            for lo, hi, *_ in [*areas[other].get('gives', ()), *areas[other].get('changed', ())]:
+                q = q[~((q > np.array(lo, float) - DEEP) & (q < np.array(hi, float) + DEEP)).all(1)]
             for a in range(3):
                 for s in (-DEEP, DEEP):
                     move = np.zeros(3)
                     move[a] = s
                     q = q[tree.open(q + move)] if len(q) else q
-            for lo, hi, *_ in [*areas[other].get('gives', ()), *areas[other].get('changed', ())]:
-                q = q[~((q > np.array(lo, float) - DEEP) & (q < np.array(hi, float) + DEEP)).all(1)]
-            # ground of the other map below it
-            near = np.zeros(len(q), bool)
-            for down in range(8, 81, 8):
-                near |= ~tree.open(q - (0, 0, down)) if len(q) else near
-            for g in groups(q[near]):
-                if len(g) > 2 and not known(q[near][g]):
+            if not len(q):
+                continue
+            if other not in reach:
+                reach[other] = Reach(files[other], areas[other]['offset'])
+            q = q[reach[other].near(q)]
+            for g in groups(q):
+                if len(g) > 4 and not known(q[g]):
                     found += 1
-                    k = q[near][g]
-                    print(f'SKY of {e["root"]} stands in {other}: {k.min(0).round().astype(int).tolist()} to {k.max(0).round().astype(int).tolist()}, {len(g)} points')
+                    print(f'SKY OR BARRIER of {e["root"]} stands in {other}: {q[g].min(0).round().astype(int).tolist()} to {q[g].max(0).round().astype(int).tolist()}, {len(g)} points')
     return found
 
 
@@ -217,7 +231,8 @@ def main(layout, dump, maps='../mesh-maps/HungerRedux/maps'):
             a[key] = [([-1e6 if v is None else v for v in b[0]], [1e6 if v is None else v for v in b[1]], *b[2:]) for b in a.get(key, ())]
     fine = [(np.array(lo) - 1, np.array(hi) + 1) for lo, hi, *_ in layout.get('fine', ())]      # looked at, and good as it is
     known = lambda q: any((q >= lo).all() and (q <= hi).all() for lo, hi in fine)
-    trees = {n: Tree(maps / f'{a.get("map", n)}.bsp', a['offset']) for n, a in areas.items()}
+    files = {n: maps / f'{a.get("map", n)}.bsp' for n, a in areas.items()}
+    trees = {n: Tree(files[n], a['offset']) for n, a in areas.items()}
     for e in dump:
         name = e['keys'].get('classname', '')
         if 'v' not in e or name.startswith(('trigger', 'func_water', 'func_ladder', 'func_illusionary')) or e['root'] not in areas:
@@ -227,12 +242,13 @@ def main(layout, dump, maps='../mesh-maps/HungerRedux/maps'):
         for other, tree in trees.items():
             if other == e['root'] or not len(p):
                 continue
-            inside = np.ones(len(p), bool)
+            inside = ((p > tree.low) & (p < tree.high)).all(1)
             for a in range(3):
                 for s in (-DEEP, DEEP):
-                    q = p.copy()
+                    k = np.where(inside)[0]
+                    q = p[k]
                     q[:, a] += s
-                    inside &= tree.open(q)
+                    inside[k] = tree.open(q)
             for lo, hi, *_ in [*areas[other].get('gives', ()), *areas[other].get('changed', ())]:
                 inside &= ~((p > np.array(lo, float) - DEEP) & (p < np.array(hi, float) + DEEP)).all(1)
             for g in groups(p[inside]):
@@ -242,7 +258,7 @@ def main(layout, dump, maps='../mesh-maps/HungerRedux/maps'):
                         continue
                     found += 1
                     print(f'{e["name"]} of {e["root"]} stands in {other}: {q.min(0).round().astype(int).tolist()} to {q.max(0).round().astype(int).tolist()}, {len(g)} points')
-    found += sky_in_the_way(dump, areas, trees, known)
+    found += sky_in_the_way(dump, areas, files, trees, known)
     solid = {}
     for e in dump:
         if 'v' in e and e['root'] in areas and not e['keys'].get('classname', '').startswith(('trigger', 'func_water', 'func_ladder', 'func_illusionary')):

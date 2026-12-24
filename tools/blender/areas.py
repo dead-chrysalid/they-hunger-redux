@@ -127,6 +127,7 @@ def open_sky(areas, changed={}):
     for A in areas:
         hidden = OB.get(A.name + ' invisible walls')
         for kind, faces in (('sky', [q for q in A.kept if q.mat == 'sky']), ('barrier', read(hidden) if hidden else [])):
+            faces = [q for q in faces if np.linalg.norm(np.cross(q.p, np.roll(q.p, -1, 0)).sum(0)) > .02]     # some are only a line
             for C in areas:
                 if C is A or not faces: continue
                 C.air(np.zeros((1, 3)))
