@@ -7,7 +7,7 @@ For whoever goes on: read [the plan](map-migration-plan.md), then this. Newest s
 | 1 Valley (`they2` to `they5`) into the live game | done 02:27, previous files in `work/editor/before-deploy-2026-12-24` |
 | 2 General joining tools, object limit | done: `tools/mega.py`, [guide](mega-maps.md); 8192 objects |
 | 3 Bug reports with `T` | done, `tools/reports.py` reads them |
-| 4 Trial: E (`they48` to `they53`) | joined by an agent, being checked again after repairs of the tools (texture names, tree limit, finer baked light) |
+| 4 Trial: E (`they48` to `they53`) | joined, `check` ALL GOOD without workarounds. Open: pictures of `they48`, `49`, `50`, `53` compared by me, level changes (`tools/worlds.py`), playable copy `mega.py play finale` |
 | 5 A, B, C, D | open: start the agents (at most three, with `docs/mega-maps.md`) when the finale is committed and the 5-hour limit has room; it resets at 06:00 on 12-24 |
 | 6 Single maps | converted as `they15x`, `they30x`, `they42x`, `they54x`, `they55x`, `they56x` in `work/maps`, compared by pictures. Scenes not played yet |
 | 7 Speed, loading in parts, whole game tested | open |
@@ -32,7 +32,8 @@ For whoever goes on: read [the plan](map-migration-plan.md), then this. Newest s
 - All tests share three places for windows with graphics (`regress.window`): six at once filled the graphics memory and made tests fail.
 - `maps/worlds.txt` does not exist yet: a new game still plays the original maps. Switch it on when the whole game was tested.
 
-- 03:30 Trial of the finale found: names of map textures depended on capitals (white windows in every `.glb` map), too many trees stopped big maps
+- 03:30 `tools/worlds.py` written: level changes between original and big maps, saving and loading.
+- 03:20 Trial of the finale found: names of map textures depended on capitals (white windows in every `.glb` map), too many trees stopped big maps
   from loading, settings of single maps in `rt/data/scenes` got lost, baked light too coarse. All repaired in the renderer and `mega.py`.
   My build script is now in the scratchpad under `main/`, the asset agent uses its own folder.
 
