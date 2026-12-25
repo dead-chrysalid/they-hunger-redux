@@ -1577,7 +1577,8 @@ BOOL CBaseMonster::BuildRoute( const Vector &vecGoal, int iMoveFlag, CBaseEntity
 	m_Route[0].iType = iMoveFlag | bits_MF_IS_GOAL;
 
 	// the navmesh of a map from Blender
-	if( Nav_BuildRoute( this, vecGoal, iMoveFlag ) == NAV_FOUND )
+	const NavResult iNav = Nav_BuildRoute( this, vecGoal, iMoveFlag );
+	if( iNav == NAV_FOUND )
 		return TRUE;
 
 	// check simple local move
@@ -1588,6 +1589,10 @@ BOOL CBaseMonster::BuildRoute( const Vector &vecGoal, int iMoveFlag, CBaseEntity
 		// monster can walk straight there!
 		return TRUE;
 	}
+
+	// the navmesh knows both places, and a wall, a locked door or a ledge between them: the nodes would only lead to it
+	if( iNav == NAV_NO_WAY )
+		return FALSE;
 
 	// try to triangulate around any obstacles.
 	else if( iLocalMove != LOCALMOVE_INVALID_DONT_TRIANGULATE && FTriangulate( pev->origin, vecGoal, flDist, pTarget, &vecApex ) )
@@ -1905,7 +1910,11 @@ void CBaseMonster::Move( float flInterval )
 	// If this fails, it should be because of some dynamic entity blocking this guy.
 	// We've already checked this path, so we should wait and time out if the entity doesn't move
 	flDist = 0;
-	if( CheckLocalMove( pev->origin, pev->origin + vecDir * flCheckDist, pTargetEnt, &flDist ) != LOCALMOVE_VALID )
+	int iLocalMove = CheckLocalMove( pev->origin, pev->origin + vecDir * flCheckDist, pTargetEnt, &flDist );
+	// the ground may rise and fall as it likes on a way of the navmesh, that the point is far above or below says nothing
+	if( iLocalMove == LOCALMOVE_INVALID_DONT_TRIANGULATE && ( m_Route[m_iRouteIndex].iType & bits_MF_NAV ) )
+		iLocalMove = LOCALMOVE_VALID;
+	if( iLocalMove != LOCALMOVE_VALID )
 	{
 		CBaseEntity *pBlocker;
 
@@ -1976,6 +1985,8 @@ void CBaseMonster::Move( float flInterval )
 	// the target so that we get a nice natural turn while moving.
 	if( ShouldAdvanceRoute( flWaypointDist ) )///!!!BUGBUG- magic number
 	{
+		if( Nav_IsCareful( this ) )
+			Nav_StepOnGrid( this );
 		AdvanceRoute( flWaypointDist );
 	}
 

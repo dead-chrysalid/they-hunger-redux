@@ -419,6 +419,7 @@ static bool Nav_Side( const NavSize &n, const nav_area_t &a, const nav_link_t &l
 	out.other = out.at + forward * NAV_GRID * l.far_;
 	out.otherlow = std::max( out.low, wide ? to.y0 : to.x0 );
 	out.otherhigh = std::min( out.high, wide ? to.y1 : to.x1 );
+	if( a.pad ) out.low = out.high = wide ? b.y0 : b.x0;
 	if( a.pad || n.areas[l.to].pad )
 	{
 		// one of them lies beside the grid
@@ -667,7 +668,27 @@ static NavResult Nav_FindWay( CBaseMonster *pMonster, const Vector &goal, std::v
 				points.push_back( { begin, 0, l.to } );
 			}
 		}
-		if( l.kind != NAV_DROP && careful )
+		const bool leaves = n.areas[here].pad && !n.areas[l.to].pad;
+		if( l.kind != NAV_DROP && ( leaves || ( !n.areas[here].pad && n.areas[l.to].pad )))
+		{
+			// into a narrow passage or out of it: around the corner, not across
+			const float edge = leaves ? s.other : s.at, beside = leaves ? ( s.low + s.high ) / 2 : s.otherlow;
+			const float on = leaves ? s.otherlow : OnGrid( beside, s.low, s.high );
+			const Vector2D p = s.wide ? Vector2D( edge, beside ) : Vector2D( beside, edge ), q = s.wide ? Vector2D( edge, on ) : Vector2D( on, edge );
+			const Vector2D &one = leaves ? p : q, &two = leaves ? q : p;
+			if( careful && !leaves ) Nav_Corner( n.Box( n.areas[here] ), here, begin, one, points );
+			else Nav_Pull( begin, one, gates, points );
+			points.push_back( { one, bits_MF_DONT_SIMPLIFY, here } );
+			points.push_back( { two, bits_MF_DONT_SIMPLIFY, here } );
+			gates.clear();
+			begin = two;
+			if( !leaves )
+			{
+				begin = s.wide ? Vector2D( s.other, s.otherlow ) : Vector2D( s.otherlow, s.other );
+				points.push_back( { begin, 0, l.to } );
+			}
+		}
+		else if( l.kind != NAV_DROP && careful )
 		{
 			const float low = s.wide ? begin.y : begin.x, across = OnGrid( low, s.low, s.high );
 			Nav_Corner( n.Box( n.areas[here] ), here, begin, s.wide ? Vector2D( s.at, across ) : Vector2D( across, s.at ), points );
@@ -721,7 +742,7 @@ NavResult Nav_BuildRoute( CBaseMonster *pMonster, const Vector &goal, int iMoveF
 		// an edge and the ground below belong together
 		if( p.kind == bits_MF_NAV_DROP && count == ROUTE_SIZE - 1 ) break;
 		route[count].vecLocation = last ? to.at : Vector( p.at.x, p.at.y, n.Height( n.areas[p.area], p.at.x, p.at.y ));
-		route[count].iType = last ? iMoveFlag | bits_MF_IS_GOAL : iMoveFlag | bits_MF_TO_DETOUR | ( p.kind ? p.kind | bits_MF_DONT_SIMPLIFY : 0 );
+		route[count].iType = last ? iMoveFlag | bits_MF_NAV | bits_MF_IS_GOAL : iMoveFlag | bits_MF_NAV | bits_MF_TO_DETOUR | ( p.kind ? p.kind | bits_MF_DONT_SIMPLIFY : 0 );
 		count++;
 	}
 	if( count < ROUTE_SIZE ) route[count].iType = 0;
@@ -763,6 +784,17 @@ const char *Nav_Why( CBaseMonster *pMonster, const Vector &goal )
 }
 
 // --- on the way --------------------------------------------------------------------------------------------------------
+
+void Nav_StepOnGrid( CBaseMonster *pMonster )
+{
+	entvars_t *v = pMonster->pev;
+	const Vector &to = pMonster->m_Route[pMonster->m_iRouteIndex].vecLocation;
+	const Vector at( to.x, to.y, v->origin.z );
+	TraceResult tr;
+	if(( at - v->origin ).Length() > 1.5f ) return;
+	TRACE_MONSTER_HULL( v->pContainingEntity, at, at, dont_ignore_monsters, v->pContainingEntity, &tr );
+	if( !tr.fStartSolid && !tr.fAllSolid ) UTIL_SetOrigin( v, at );
+}
 
 const float DROP_SPEED = 110;
 

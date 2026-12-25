@@ -365,6 +365,10 @@ static void Nav_Squeeze( nav_work_t *w, int from, int side )
 			// it is only narrow as long as the middle does not fit
 			if( n && Nav_Stand( w, begin[0] + dx * NAV_GRID * ( n + 1 ), begin[1] + dy * NAV_GRID * ( n + 1 ), z, NAV_STEP, NAV_STEP, &grid ) == STAND_YES )
 			{
+				nav_stand_t	corner;
+
+				// first past the narrow part, then to the side
+				if( Nav_Stand( w, begin[0] + dx * NAV_GRID * ( n + 1 ) + ox, begin[1] + dy * NAV_GRID * ( n + 1 ) + oy, z, NAV_STEP, NAV_STEP, &corner ) != STAND_YES ) break;
 				last = Nav_Find( w, x + dx * ( n + 1 ), y + dy * ( n + 1 ), grid.at[2] );
 				if( last < 0 ) last = Nav_Add( w, x + dx * ( n + 1 ), y + dy * ( n + 1 ), &grid, false );
 				break;

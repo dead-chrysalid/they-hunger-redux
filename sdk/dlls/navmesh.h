@@ -26,6 +26,8 @@ float Nav_AtPoint( CBaseMonster *pMonster, const WayPoint_t &here, const WayPoin
 // it got stuck on its way
 void Nav_BeCareful( CBaseMonster *pMonster );
 bool Nav_IsCareful( CBaseMonster *pMonster );
+// at a point of its way: exactly there
+void Nav_StepOnGrid( CBaseMonster *pMonster );
 // while it waits and falls
 void Nav_InAir( CBaseMonster *pMonster );
 // A place where the threat does not see the monster, that is nearer to the monster than to the threat. try_: the place is good, go there

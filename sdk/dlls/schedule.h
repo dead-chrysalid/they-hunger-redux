@@ -241,8 +241,9 @@ struct WayPoint_t
 // them off when doing compares.
 #define bits_MF_NAV_DOOR			( 1 << 9 ) // a door has to be opened here (navmesh.cpp)
 #define bits_MF_NAV_DROP			( 1 << 10 ) // the edge of a ledge, the next point is below it (navmesh.cpp)
+#define bits_MF_NAV					( 1 << 11 ) // from the navmesh
 
-#define bits_MF_NOT_TO_MASK (bits_MF_IS_GOAL | bits_MF_DONT_SIMPLIFY | bits_MF_NAV_DOOR | bits_MF_NAV_DROP)
+#define bits_MF_NOT_TO_MASK (bits_MF_IS_GOAL | bits_MF_DONT_SIMPLIFY | bits_MF_NAV_DOOR | bits_MF_NAV_DROP | bits_MF_NAV)
 
 #define MOVEGOAL_NONE				(0)
 #define MOVEGOAL_TARGETENT			(bits_MF_TO_TARGETENT)
