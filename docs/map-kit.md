@@ -22,7 +22,7 @@ them once (`python tools/mega.py build kitsheet`; do that again after a change i
 
 - **Names:** each thing its own. A name in the plural ("swamp drums") is taken apart into single things, so that F10 can move them one by one. Ground, walls, sky, banks,
   water, channel, passage, strip stay whole and cannot be moved.
-- **Style:** straight, pointed, like Half-Life. Columns have six or eight sides. No zombies before the church of `they4`, except as a distant outline.
+- **Style:** see [content-guide.md](content-guide.md). Columns have six or eight sides.
 - **Units:** 1 unit = 2.54 cm. x east, y north, z up. `with here(at, yaw):` gives a group its own zero, so nothing has to be counted again when it moves.
 - **Player:** 32 wide, 72 high (36 ducked), eyes at 64. Steps up to 18, slopes up to 45 degrees, jumps 45 high. Doors 48 to 60 wide, 96 high. `test_place` wants the floor + 36.
 - **Monsters:** on flat ground only, 1 to 2 above it, 24 free on all sides. On slopes they step on the spot, with their eyes under water they see nobody on land.
