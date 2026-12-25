@@ -1,9 +1,10 @@
 """The sound in the real game, out of sight and silent: what the mixer makes is written to a file and measured.
 
-    python tools/sound/test_game.py [door] [gate] [old] [files] [map] [ride]      (without arguments: all, two at a time; one part takes about a minute)
+    python tools/sound/test_game.py [door] [gate] [lips] [old] [files] [map] [ride]      (without arguments: all, two at a time; one part takes about a minute)
 
 door: past the corner of a wall next to a steady tone
 gate: a door that opens
+lips: somebody who speaks
 old: the new mixer against the old one, sentences, saved games
 files: sound.json, .ogg, files that change while the game runs
 map: walls, a walk past a corner, sixty sounds at once, under water
@@ -141,6 +142,18 @@ def gate():
     return text, {}
 
 
+def lips():
+    """the same sentence of somebody with the new mixer and with the old one"""
+    def speak(mixer):
+        text, _ = G.play('they21', ['noclip', f's_mixer {mixer}', 'test_place -1840 -2130 490 270', '@seconds 2.5', *(['s_channels', '@seconds 0.05'] * 60)], f'lips{mixer}',
+                         script='stage("start", function() wait(2.5) fire("talk2") end)')
+        return [int(re.search(r'mouth (\d+)', l).group(1)) for l in text.splitlines() if re.search(r'CHANNEL .* channel 2 ', l)]
+    with ThreadPoolExecutor(2) as pool:
+        new, was = pool.map(speak, (1, 0))
+    print('   new:', new, '\n   old:', was)
+    check('lips move as before', min(len(new), len(was)) > 10 and np.std(new) > 3 and 0.6 < np.mean(new) / max(np.mean(was), 1) < 1.7, f'on average {np.mean(new or [0]):.0f}, before {np.mean(was or [0]):.0f}')
+
+
 def map_():
     # they22 is a .bsp: valley is a map of triangles
     lines = ['s_times', 's_mixer 1.5']
@@ -170,7 +183,7 @@ def ride():
 
 
 if __name__ == '__main__':
-    parts = {'door': door, 'gate': gate, 'old': old, 'files': files, 'map': map_, 'ride': ride}
+    parts = {'door': door, 'gate': gate, 'lips': lips, 'old': old, 'files': files, 'map': map_, 'ride': ride}
     chosen = sys.argv[1:] or list(parts)
     with ThreadPoolExecutor(2) as pool:
         results = {n: pool.submit(parts[n]) for n in chosen}

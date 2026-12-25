@@ -36,13 +36,50 @@ Done and committed:
 - `sound/sound.json`, `.ogg` for sounds and music, hot reload, first sentence of `sentences.txt`, settings in the SOUND window.
 - The buffer in front of the device is 60 ms instead of 120 ms when frames are even, it grows by itself after long frames. What was played is wiped, so a hitch is a gap and no stutter of old sound.
 
-Next: tests in the game, `work/sound-try`, list of places.
+**Finished, Neon has to listen.** `work/sound-try/StartGame.cmd`: the whole game, a new game begins with the ride. Manual: [sound.md](sound.md).
 
-## How to test
+## Where one hears it best (headphones on, `~` for the console)
 
-- `python tools/sound/test.py`: the core alone, seconds.
-- `python tools/sound/test_game.py [old] [map] [ride]`: in the hidden, silent game.
-- By hand in the console: `s_room_info 1`, `s_channels`, `s_path x y z`, `s_play_near file forward right up`, `s_times`, `s_record name` ... `s_record`.
+1. New game: the ride. Radio and engine are below and in front, thunder and rain all around. Look around: the radio stays where it is.
+2. Beginning of episode one (`map episode1`): the waterfall. Turn once around yourself, then go behind a rock.
+3. `test_place -3544 2872 -170 0` in episode one: a metal duct. Shoot or walk: short and hard.
+4. `test_place -8880 -6900 -1160 0`: a cave, 2.4 seconds of echo. Then any place outside.
+5. A house with zombies: stand next to a door, close it, open it. Go past the edge of the door slowly.
+6. Any water: dive.
+7. In the SOUND window switch SOUND SYSTEM between NEW and HALF-LIFE at the same place.
+
+## Tested
+
+`python tools/sound/test.py` (the core, seconds) and `test_game.py [door] [gate] [lips] [old] [files] [map] [ride]` (hidden game, about 50 s a part, two at a time): all as it should be.
+
+| What | Number |
+| --- | --- |
+| New against old, sound in front | loudness within 1.2 dB, each band within 1.5 dB. Without direction: the same |
+| Between the ears at 90 degrees | 0.61 ms and 11 dB |
+| Behind against in front | 5.5 dB less treble |
+| A closed door | 0.62 as loud, treble up to 1800 Hz. Open: unchanged |
+| Past a corner at walking pace | at most 2.4 dB in 30 ms, no click |
+| Cut off in the middle | click 38 dB lower than the old way |
+| Echo | duct 0.3 s, concrete rooms 0.5 to 1 s, caves up to 2.4 s. The core does what it is told within a few percent |
+| Lips | 19 on average with both mixers |
+| Time | 0.03 ms a frame in normal places, 60 sounds at 144 frames 0.12 ms, while turning 0.17 ms, asking the map 0.02 ms |
+| From the mixer to the device | 45 to 65 ms, before 120 |
+
+Not tested: whether it sounds good. Voices over the network. Films. Real loudspeakers. A long session.
+
+## Open, for Neon
+
+- Is front and back clear enough? If not: a measured table instead of the calculated one, that needs a download (about 1 MB).
+- Is the echo too strong or too weak (`s_roomvolume`), are walls too thick?
+- `s_smooth 1`: better or too dull?
+
+## For the merge
+
+- No change of the interfaces between engine, renderer and game. Only `xash.dll` and `menu.dll` are different (the change in `sv_game.c` is in `xash.dll`).
+- New files in `xash.vcxproj`; the vorbis folder comes from the disk, licences are next to it, `THIRD_PARTY.md` has a line.
+- `HungerRedux/sound/sound.json` is committed in the content repository (44 sounds with small differences in pitch). It has to go into the live game, and into `work/maps/extra/HungerRedux/sound` for tests.
+- "lavaman" in they9 can be heard now (`!TH_SCREAM1`).
+- `sound-try` does not have the repair of "Too many geometry infos" of the speed session: it can stop there as in `all-try`.
 
 ## Decisions
 
