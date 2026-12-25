@@ -11,10 +11,12 @@ Today only things that were placed in F10 can be moved. What the maps already ha
 
 - Click any object of the map (drum, table, lamp, crate, door, fence, `func_*` with a shape, item, corpse, tree): it is selected. Arrows move it, rings turn it, around all three axes. Copy, delete, undo as for things.
   Not: walls, ground, water, sky and triggers. The part `walls` of an area is never taken.
-- How: a taken object becomes a **thing whose asset is the object in the file** (`"asset": "=they7/swamp drums"`). Its faces in the map are hidden, the thing takes its place with its keys, `targetname`
-  and lamps. So everything that works for things works for it. Deleted: hidden and no thing (`"gone": ["they7/swamp drums"]`).
-- Things without a shape of their own (items, monsters that lie dead, `cycler`): their entity moves; the box of the model is what one clicks.
-- `turn` becomes three angles in `map.json` (one number is still read).
+- How: **a list of moves by name** in `map.json`: `"moves": [{"object": "swamp drums", "zone": "they7", "pivot": [x,y,z], "shift": [x,y,z], "turn": [pitch,yaw,roll], "gone": 0}]`, all in units of the
+  area. `mesh_map.c` applies it to the node when it reads `world.glb` (`Map_Transform`, for faces, origins, angles, lamps below it), so after a start everything is right whatever kind of object it is.
+  While editing, `mesh_edit.c` does the same to what is in memory: faces of the world (and the collision of the area), the model and place of a `func_*`, the place and angles of anything else.
+- The loader notes for each node: name, area, faces or model, class, middle and box (`map_layout_t.objects`). The entity gets `_object`, so that the running one is known.
+- A click on a wall face finds its object by the face; one on a `func_*` by its model; items, bodies and lamps by their box.
+- Things of the library get three angles, too (`turn`, one number is still read).
 - Clutter must be **separate objects** in what the scripts write: one drum is one object, not "swamp drums" with 108 faces. The kit does that.
 
 ## 2. F10 changes stay when a map is built again
@@ -54,5 +56,5 @@ See section 6 of [map-migration-plan.md](map-migration-plan.md). Every tree an o
 
 | Part | |
 | --- | --- |
-| 1 | begun |
+| 1 | design done, code begun: loader (`moves`, `objects`), then `mesh_edit.c` (`map_edit pick/move/turn/gone`), then the window (`LiveEditorMap.cpp`, rings to turn). Small things that are part of the walls of the original maps (crates made of world brushes) can not be taken yet: they need to be cut out by a tool when the map is built |
 | 2 to 7 | not begun. Feedback of the swamp and beginning sessions comes into `docs/swamp-progress.md` and `docs/beginning-progress.md` of their branches, "Feedback for the tools" |
