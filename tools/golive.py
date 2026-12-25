@@ -15,6 +15,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE / 'scenes')]
+import map_edits            # noqa: E402
+import mega                 # noqa: E402
 import regress as R         # noqa: E402
 import stage                # noqa: E402
 
@@ -37,6 +39,20 @@ def main():
     programs = {n: f for n, f in R.binaries(RUNTIME, True).items() if HERE.parent in f.parents}
     if len(programs) < 7:
         sys.exit(f'not everything is built here, only {", ".join(programs)}. Nothing changed')
+    # what was changed with F10, here and there, is kept
+    maps = [d.name for d in (source / 'HungerRedux/maps').iterdir() if (d / 'world.glb').exists()]
+    for folder in (RUNTIME, source):
+        map_edits.keep_library(folder)
+    for name in maps:
+        m = mega.Map(name)
+        if not m.layout:
+            continue
+        for folder in (RUNTIME, source):
+            map_edits.keep(folder, m)
+        if (source / 'HungerRedux/maps' / name / 'source/base.glb').read_bytes() == (m.out / 'world.glb').read_bytes():
+            map_edits.install(source / 'HungerRedux/maps' / name, m)
+        elif map_edits.read(map_edits.file_of(m)):
+            sys.exit(f'{name}: there are changes from F10, but {source.name} has another version of the map than work/maps. Make the folder again. Nothing changed')
     keep = RUNTIME / f'before-deploy-{datetime.datetime.now():%Y-%m-%d-%H%M}'
     keep.mkdir()
 
@@ -49,7 +65,6 @@ def main():
             (shutil.copytree if new.is_dir() else shutil.copy2)(new, old)
     for name, new in programs.items():
         put(new, (content.parent if name.startswith('HungerRedux') else RUNTIME) / name, name)
-    maps = [d.name for d in (source / 'HungerRedux/maps').iterdir() if (d / 'world.glb').exists()]
     for m in maps:
         put(source / 'HungerRedux/maps' / m, content / 'maps' / m, f'HungerRedux/maps/{m}')
         put(source / 'rt/scenes' / m, looks / m, f'rt/scenes/{m}')

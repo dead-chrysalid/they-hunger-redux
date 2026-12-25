@@ -342,7 +342,7 @@ static char *Edit_Write( void )
 	edit_text_t	t = { NULL };
 	int		i;
 
-	Text_Add( &t, "{\n\t\"format\": %i,\n\t\"zones\": [", doc.numprops ? EDIT_FORMAT : 1 );
+	Text_Add( &t, "{\n\t\"format\": %i,\n\t\"zones\": [", doc.numprops || doc.nummoves ? EDIT_FORMAT : 1 );
 	for( i = 0; i < doc.numzones; i++ )
 	{
 		const edit_zone_t	*z = &doc.zones[i];
@@ -391,7 +391,8 @@ static char *Edit_Write( void )
 	{
 		const edit_move_t	*m = &doc.moves[i];
 
-		Text_Add( &t, "%s\n\t\t{\"object\": \"%s\", \"zone\": \"%s\", \"pivot\": [%.7g, %.7g, %.7g]", i ? "," : "", m->object, m->zone, m->pivot[0], m->pivot[1], m->pivot[2] );
+		Text_Add( &t, "%s\n\t\t{\"object\": \"%s\", \"zone\": \"%s\", \"place\": [%.7g, %.7g, %.7g], \"pivot\": [%.7g, %.7g, %.7g]", i ? "," : "", m->object, m->zone,
+			m->place[0], m->place[1], m->place[2], m->pivot[0], m->pivot[1], m->pivot[2] );
 		if( m->gone ) Text_Add( &t, ", \"gone\": 1" );
 		Text_Add( &t, ", \"shift\": [%.7g, %.7g, %.7g], \"turn\": [%.6g, %.6g, %.6g]}", m->shift[0], m->shift[1], m->shift[2], m->turn[0], m->turn[1], m->turn[2] );
 	}
@@ -538,6 +539,7 @@ static qboolean Edit_Read( const char *text )
 
 		Json_String( &json, token, "object", m->object, sizeof( m->object ));
 		Json_String( &json, token, "zone", m->zone, sizeof( m->zone ));
+		Json_Vector( &json, Json_Get( &json, token, "place" ), m->place );
 		Json_Vector( &json, Json_Get( &json, token, "pivot" ), m->pivot );
 		Json_Vector( &json, Json_Get( &json, token, "shift" ), m->shift );
 		Json_Vector( &json, Json_Get( &json, token, "turn" ), m->turn );
@@ -2967,6 +2969,15 @@ static edit_move_t *Edit_AddMove( int object, const vec3_t pivot )
 	Q_strncpy( move->object, o->name, sizeof( move->object ));
 	Q_strncpy( move->zone, doc.zones[o->zone].name, sizeof( move->zone ));
 	VectorCopy( pivot, move->pivot );
+	if( o->numfaces )
+	{
+		vec3_t	mins, maxs;
+
+		Edit_ObjectBox( object, mins, maxs );
+		VectorAverage( mins, maxs, move->place );
+		VectorSubtract( move->place, Edit_Offset( o->zone ), move->place );
+	}
+	else VectorCopy( now.objects[object].origin, move->place );
 	return move;
 }
 

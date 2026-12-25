@@ -25,6 +25,7 @@ typedef struct
 {
 	char	object[64];
 	char	zone[32];
+	vec3_t	place;		// its middle in the file. For tools/map_edits.py, which finds it again when the map was built anew
 	vec3_t	pivot;		// what it turns around: its middle when it was taken
 	vec3_t	shift;
 	vec3_t	turn;		// pitch, yaw, roll

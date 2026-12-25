@@ -105,8 +105,7 @@ def folder(name, maps, worlds):
         (f / 'source').mkdir(parents=True, exist_ok=True)
         for x in ('world.glb', 'source/base.glb'):
             R.refresh(m.out / 'world.glb', f / x)
-        zones = [{'name': n, 'file': 'base.glb', 'root': n, 'offset': [0, 0, 0]} for n in m.layout['areas']]
-        (f / 'source/map.json').write_text(json.dumps({'format': 1, 'zones': zones, 'ways': [], 'patches': []}))
+        M.map_edits.install(f, m)
         if (m.source / 'script.lua').exists():
             shutil.copy2(m.source / 'script.lua', f / 'script.lua')
     (b / 'HungerRedux/maps/worlds.txt').write_text(''.join(f'{k} {v}\n' for k, v in worlds.items()))

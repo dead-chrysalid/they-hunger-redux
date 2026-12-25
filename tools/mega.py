@@ -31,6 +31,7 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import blender_map as BM        # noqa: E402
+import map_edits                # noqa: E402
 import regress as R             # noqa: E402
 
 RUNTIME = R.ROOT / R.STATE['runtime']
@@ -256,8 +257,7 @@ def run(m, box, lines, size=(960, 540), timeout=110, original=None, enemies=Fals
     for f in ('world.glb', 'source/base.glb'):
         if not (folder / f).exists() or (folder / f).read_bytes() != data:
             (folder / f).write_bytes(data)
-    zones = [{'name': n, 'file': 'base.glb', 'root': n, 'offset': [0, 0, 0]} for n in m.layout['areas']]
-    (folder / 'source/map.json').write_text(json.dumps({'format': 1, 'zones': zones, 'ways': [], 'patches': []}))
+    map_edits.install(folder, m)
     vis = m.out / 'baked/world.vis'
     if box != 'bake' and vis.exists() and vis.stat().st_mtime > (m.out / 'world.glb').stat().st_mtime:      # the light is done already
         shutil.copy2(vis, folder / 'world.vis')
@@ -599,6 +599,11 @@ def game_folder(maps, name, start, worlds=None):
             open(program, 'r+b').close()
     except OSError:
         sys.exit(f'work/{name}: somebody plays there right now. Nothing changed')
+    # what was changed there and in the live game with F10 goes into the new one
+    for folder in (RUNTIME, program.parents[1]):
+        map_edits.keep_library(folder)
+        for m in maps:
+            map_edits.keep(folder, m)
     scene = R.ROOT / f'work/maps/scenes/{name}'
     shutil.rmtree(scene, ignore_errors=True)
     if EXTRA.exists():
@@ -609,8 +614,7 @@ def game_folder(maps, name, start, worlds=None):
         looks.mkdir(parents=True, exist_ok=True)
         for f in ('world.glb', 'source/base.glb'):
             shutil.copy2(m.out / 'world.glb', folder / f)
-        zones = [{'name': n, 'file': 'base.glb', 'root': n, 'offset': [0, 0, 0]} for n in m.layout['areas']]
-        (folder / 'source/map.json').write_text(json.dumps({'format': 1, 'zones': zones, 'ways': [], 'patches': []}, indent=1))
+        map_edits.install(folder, m)
         if (m.source / 'script.lua').exists():
             shutil.copy2(m.source / 'script.lua', folder / 'script.lua')
         vis, light = m.out / 'baked/world.vis', m.out / f'baked/{m.name}.lightmap'
