@@ -65,7 +65,15 @@ Done and committed:
 | Time | 0.03 ms a frame in normal places, 60 sounds at 144 frames 0.12 ms, while turning 0.17 ms, asking the map 0.02 ms |
 | From the mixer to the device | 45 to 65 ms, before 120 |
 
-Not tested: whether it sounds good. Voices over the network. Films. Real loudspeakers. A long session.
+Started once as a whole game, hidden (ride, episode one, save, load). That was a copy like `sound-try` in its own folder, `sound-try` itself was not started.
+
+**Not tested:**
+
+- Whether it sounds good. Nobody has listened yet.
+- `tools/regress.py`: has to run before the merge goes live.
+- Going from one map to the next, music as `.ogg`, LISTENING WITH: SPEAKERS in the game.
+- Under water: only in the core, not in a map.
+- Voices over the network, films, a long session.
 
 ## Open, for Neon
 
