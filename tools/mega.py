@@ -583,8 +583,13 @@ def walk(m, name, w):
 def walks(m, names=()):
     todo = {n: w for n, w in m.layout.get('walks', {}).items() if not names or n in names}
     with ThreadPoolExecutor(WINDOWS) as pool:
-        done = list(pool.map(lambda x: walk(m, *x), todo.items()))
-    print('\n'.join(t for _, t in done) or 'the layout has no walks yet')
+        def one(x):
+            good = walk(m, *x)
+            print(good[1], flush=True)
+            return good
+        done = list(pool.map(one, todo.items()))
+    if not done:
+        print('the layout has no walks yet')
     return all(g for g, _ in done) and bool(done)
 
 
