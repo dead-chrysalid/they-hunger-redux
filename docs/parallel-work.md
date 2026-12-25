@@ -170,3 +170,25 @@ Next:
 - Speed of the new places and of episode2, episode3b, finale: `tools/profile/play.py`, not measured yet, when nobody plays.
 - Neon asked how maps are best made. Proposed: one toolbox for building, quick previews of one section, automatic checks (clipping, stretched, one-sided, floating), F10 changes that survive a build, a sketch
   before each new place. Not approved yet.
+
+## Third round (2026-12-25, 1:30)
+
+Neon played `work/all-try`: "all works, the speed is much much better, maybe even more stable than before the mega maps", the ride has 144 frames. One huge problem: the game stops
+after a while with "Too many geometry infos: the limit is 8192". Neon's plan, approved: the speed session repairs that; the coordinator builds the tools for making maps (moving and turning clutter in F10, a kit of building parts,
+quick previews, checks, one tree system); one session makes the sound system, one the navmeshes. The rules above hold for all.
+
+| Task | Code (branch, cut from `assets`) | Playable result |
+| --- | --- | --- |
+| Crash | `work/speed-src` (`speed`, brought up to `assets`) | `work/speed-try` |
+| Sound | `work/sound-src` (`sound`) | `work/sound-try` |
+| Navmeshes | `work/navmesh-src` (`navmesh`) | `work/navmesh-try` |
+| Tools for maps, trees | `work/assets-src` (`assets`), the coordinator | `work/all-try` |
+
+What the two new ones should do: [map-migration-plan.md](map-migration-plan.md), "7. Navmeshes and sound".
+
+- **Whole game with everything that is merged:** `MEGA_VIS=<ROOT>/work/vis-merge python tools/worlds.py --play <name>-try`. Files that the live game does not have yet are in `work/maps/extra`. Set `MEGA_VIS` for all tests with big maps.
+- **At most two windows with graphics** at once (`regress.window()`); while Neon plays only one. Neon's screens went black once under the load of three windows and a bake.
+- **Downloads only after Neon's yes**, which the coordinator passes on. Until then do what does not need the library. Unpack into a new empty folder outside of the code, look at it, then take only the source files that are needed into `3rdparty`, with the licence.
+- **The weekly limit is at 96 %.** Neon resets it when it is used up and restarts everybody. So commit after every small step and keep `docs/<task>-progress.md` current from the first hour on: goal, done, next step, how to test.
+- About 50 GB are free on the disk. Remove your own old test folders with `mega.clear`.
+- Neon and the coordinator are working on `tools/`, `rtgl1/Source/LiveEditor*` (F10), trees and `engine/ref/gl/gl_vegetation*`: tell the coordinator before you change anything big there.
