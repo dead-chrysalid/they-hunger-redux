@@ -50,7 +50,7 @@
       </PrecompiledHeader>
       <WarningLevel>Level3</WarningLevel>
       <DebugInformationFormat>EditAndContinue</DebugInformationFormat>
-      <AdditionalIncludeDirectories>..\..\shared;server;client;client\vgui;..\bin\engine;.;..\bin\engine\common;common;..\bin\engine\common\imagelib;common\imagelib;..\bin\filesystem;..\filesystem;..\bin\public;..\public;..\bin\common;..\common;..\bin\pm_shared;..\pm_shared;..\bin\3rdparty\opus\opus\include;..\3rdparty\opus\opus\include;..\3rdparty\cgltf;$(XashRtSdl2SdkPath)\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>..\..\shared;server;client;client\vgui;..\bin\engine;.;..\bin\engine\common;common;..\bin\engine\common\imagelib;common\imagelib;..\bin\filesystem;..\filesystem;..\bin\public;..\public;..\bin\common;..\common;..\bin\pm_shared;..\pm_shared;..\bin\3rdparty\opus\opus\include;..\3rdparty\opus\opus\include;..\3rdparty\cgltf;..\3rdparty\vorbis;$(XashRtSdl2SdkPath)\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <Optimization>Disabled</Optimization>
     </ClCompile>
     <Link>
@@ -65,7 +65,7 @@
       <PrecompiledHeader>
       </PrecompiledHeader>
       <WarningLevel>Level3</WarningLevel>
-      <AdditionalIncludeDirectories>..\..\shared;server;client;client\vgui;..\bin\engine;.;..\bin\engine\common;common;..\bin\engine\common\imagelib;common\imagelib;..\bin\filesystem;..\filesystem;..\bin\public;..\public;..\bin\common;..\common;..\bin\pm_shared;..\pm_shared;..\bin\3rdparty\opus\opus\include;..\3rdparty\opus\opus\include;..\3rdparty\cgltf;$(XashRtSdl2SdkPath)\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>..\..\shared;server;client;client\vgui;..\bin\engine;.;..\bin\engine\common;common;..\bin\engine\common\imagelib;common\imagelib;..\bin\filesystem;..\filesystem;..\bin\public;..\public;..\bin\common;..\common;..\bin\pm_shared;..\pm_shared;..\bin\3rdparty\opus\opus\include;..\3rdparty\opus\opus\include;..\3rdparty\cgltf;..\3rdparty\vorbis;$(XashRtSdl2SdkPath)\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <WholeProgramOptimization>true</WholeProgramOptimization>
       <FavorSizeOrSpeed>Speed</FavorSizeOrSpeed>
     </ClCompile>
@@ -234,6 +234,10 @@
     <ClCompile Include="client\s_load.c" />
     <ClCompile Include="client\s_main.c" />
     <ClCompile Include="client\s_mix.c" />
+    <ClCompile Include="client\s_groups.c" />
+    <ClCompile Include="client\s_mixer.c" />
+    <ClCompile Include="client\s_space.c" />
+    <ClCompile Include="client\s_room.c" />
     <ClCompile Include="client\s_mouth.c" />
     <ClCompile Include="client\s_stream.c" />
     <ClCompile Include="client\s_utils.c" />
@@ -307,6 +311,145 @@
     <ClCompile Include="common\soundlib\libmpg\tabinit.c" />
     <ClCompile Include="common\soundlib\snd_main.c" />
     <ClCompile Include="common\soundlib\snd_mp3.c" />
+    <ClCompile Include="common\soundlib\snd_ogg.c" />
+    <ClCompile Include="..\3rdparty\vorbis\lib\analysis.c">
+      <ObjectFileName>$(IntDir)vorbis\</ObjectFileName>
+      <AdditionalIncludeDirectories>..\3rdparty\vorbis;..\3rdparty\vorbis\lib</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;NDEBUG</PreprocessorDefinitions>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="..\3rdparty\vorbis\lib\bitrate.c">
+      <ObjectFileName>$(IntDir)vorbis\</ObjectFileName>
+      <AdditionalIncludeDirectories>..\3rdparty\vorbis;..\3rdparty\vorbis\lib</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;NDEBUG</PreprocessorDefinitions>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="..\3rdparty\vorbis\lib\bitwise.c">
+      <ObjectFileName>$(IntDir)vorbis\</ObjectFileName>
+      <AdditionalIncludeDirectories>..\3rdparty\vorbis;..\3rdparty\vorbis\lib</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;NDEBUG</PreprocessorDefinitions>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="..\3rdparty\vorbis\lib\block.c">
+      <ObjectFileName>$(IntDir)vorbis\</ObjectFileName>
+      <AdditionalIncludeDirectories>..\3rdparty\vorbis;..\3rdparty\vorbis\lib</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;NDEBUG</PreprocessorDefinitions>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="..\3rdparty\vorbis\lib\codebook.c">
+      <ObjectFileName>$(IntDir)vorbis\</ObjectFileName>
+      <AdditionalIncludeDirectories>..\3rdparty\vorbis;..\3rdparty\vorbis\lib</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;NDEBUG</PreprocessorDefinitions>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="..\3rdparty\vorbis\lib\envelope.c">
+      <ObjectFileName>$(IntDir)vorbis\</ObjectFileName>
+      <AdditionalIncludeDirectories>..\3rdparty\vorbis;..\3rdparty\vorbis\lib</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;NDEBUG</PreprocessorDefinitions>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="..\3rdparty\vorbis\lib\floor0.c">
+      <ObjectFileName>$(IntDir)vorbis\</ObjectFileName>
+      <AdditionalIncludeDirectories>..\3rdparty\vorbis;..\3rdparty\vorbis\lib</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;NDEBUG</PreprocessorDefinitions>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="..\3rdparty\vorbis\lib\floor1.c">
+      <ObjectFileName>$(IntDir)vorbis\</ObjectFileName>
+      <AdditionalIncludeDirectories>..\3rdparty\vorbis;..\3rdparty\vorbis\lib</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;NDEBUG</PreprocessorDefinitions>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="..\3rdparty\vorbis\lib\framing.c">
+      <ObjectFileName>$(IntDir)vorbis\</ObjectFileName>
+      <AdditionalIncludeDirectories>..\3rdparty\vorbis;..\3rdparty\vorbis\lib</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;NDEBUG</PreprocessorDefinitions>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="..\3rdparty\vorbis\lib\info.c">
+      <ObjectFileName>$(IntDir)vorbis\</ObjectFileName>
+      <AdditionalIncludeDirectories>..\3rdparty\vorbis;..\3rdparty\vorbis\lib</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;NDEBUG</PreprocessorDefinitions>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="..\3rdparty\vorbis\lib\lookup.c">
+      <ObjectFileName>$(IntDir)vorbis\</ObjectFileName>
+      <AdditionalIncludeDirectories>..\3rdparty\vorbis;..\3rdparty\vorbis\lib</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;NDEBUG</PreprocessorDefinitions>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="..\3rdparty\vorbis\lib\lpc.c">
+      <ObjectFileName>$(IntDir)vorbis\</ObjectFileName>
+      <AdditionalIncludeDirectories>..\3rdparty\vorbis;..\3rdparty\vorbis\lib</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;NDEBUG</PreprocessorDefinitions>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="..\3rdparty\vorbis\lib\lsp.c">
+      <ObjectFileName>$(IntDir)vorbis\</ObjectFileName>
+      <AdditionalIncludeDirectories>..\3rdparty\vorbis;..\3rdparty\vorbis\lib</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;NDEBUG</PreprocessorDefinitions>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="..\3rdparty\vorbis\lib\mapping0.c">
+      <ObjectFileName>$(IntDir)vorbis\</ObjectFileName>
+      <AdditionalIncludeDirectories>..\3rdparty\vorbis;..\3rdparty\vorbis\lib</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;NDEBUG</PreprocessorDefinitions>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="..\3rdparty\vorbis\lib\mdct.c">
+      <ObjectFileName>$(IntDir)vorbis\</ObjectFileName>
+      <AdditionalIncludeDirectories>..\3rdparty\vorbis;..\3rdparty\vorbis\lib</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;NDEBUG</PreprocessorDefinitions>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="..\3rdparty\vorbis\lib\psy.c">
+      <ObjectFileName>$(IntDir)vorbis\</ObjectFileName>
+      <AdditionalIncludeDirectories>..\3rdparty\vorbis;..\3rdparty\vorbis\lib</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;NDEBUG</PreprocessorDefinitions>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="..\3rdparty\vorbis\lib\registry.c">
+      <ObjectFileName>$(IntDir)vorbis\</ObjectFileName>
+      <AdditionalIncludeDirectories>..\3rdparty\vorbis;..\3rdparty\vorbis\lib</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;NDEBUG</PreprocessorDefinitions>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="..\3rdparty\vorbis\lib\res0.c">
+      <ObjectFileName>$(IntDir)vorbis\</ObjectFileName>
+      <AdditionalIncludeDirectories>..\3rdparty\vorbis;..\3rdparty\vorbis\lib</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;NDEBUG</PreprocessorDefinitions>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="..\3rdparty\vorbis\lib\sharedbook.c">
+      <ObjectFileName>$(IntDir)vorbis\</ObjectFileName>
+      <AdditionalIncludeDirectories>..\3rdparty\vorbis;..\3rdparty\vorbis\lib</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;NDEBUG</PreprocessorDefinitions>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="..\3rdparty\vorbis\lib\smallft.c">
+      <ObjectFileName>$(IntDir)vorbis\</ObjectFileName>
+      <AdditionalIncludeDirectories>..\3rdparty\vorbis;..\3rdparty\vorbis\lib</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;NDEBUG</PreprocessorDefinitions>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="..\3rdparty\vorbis\lib\synthesis.c">
+      <ObjectFileName>$(IntDir)vorbis\</ObjectFileName>
+      <AdditionalIncludeDirectories>..\3rdparty\vorbis;..\3rdparty\vorbis\lib</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;NDEBUG</PreprocessorDefinitions>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="..\3rdparty\vorbis\lib\vorbisfile.c">
+      <ObjectFileName>$(IntDir)vorbis\</ObjectFileName>
+      <AdditionalIncludeDirectories>..\3rdparty\vorbis;..\3rdparty\vorbis\lib</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;NDEBUG</PreprocessorDefinitions>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="..\3rdparty\vorbis\lib\window.c">
+      <ObjectFileName>$(IntDir)vorbis\</ObjectFileName>
+      <AdditionalIncludeDirectories>..\3rdparty\vorbis;..\3rdparty\vorbis\lib</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;NDEBUG</PreprocessorDefinitions>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
     <ClCompile Include="common\soundlib\snd_utils.c" />
     <ClCompile Include="common\soundlib\snd_wav.c" />
     <ClCompile Include="common\system.c" />

@@ -77,12 +77,14 @@ typedef struct sfx_s
 	wavdata_t		*cache;
 
 	int		servercount;
+	int		filetime;		// of the file, to load it again when it changes
 	uint		hashValue;
 	struct sfx_s	*hashNext;
 } sfx_t;
 
 extern portable_samplepair_t	paintbuffer[];
 extern portable_samplepair_t	roombuffer[];
+extern portable_samplepair_t	streambuffer[];
 extern portable_samplepair_t	temppaintbuffer[];
 extern portable_samplepair_t	*g_curpaintbuffer;
 extern paintbuffer_t	paintbuffers[];
@@ -166,6 +168,9 @@ typedef struct channel_s
 	qboolean		use_loop;		// don't loop default and local sounds
 	qboolean		staticsound;	// use origin instead of fetching entnum's origin
 	qboolean		localsound;	// it's a local menu sound (not looped, not paused)
+	qboolean		mixstarted;	// the new mixer has seen it
+	sfx_t		*asked;		// what the game asked for, when sound.json chose another file
+	float		ownvolume, ownpitch;	// and how this one is different, 0: not
 	mixer_t		pMixer;
 
 	// sentence mixer
@@ -235,6 +240,7 @@ float S_GetMusicVolume( void );
 // s_main.c
 //
 void S_FreeChannel( channel_t *ch );
+qboolean S_IsClient( int entnum );
 
 //
 // s_mix.c
@@ -244,6 +250,36 @@ void MIX_ClearAllPaintBuffers( int SampleCount, qboolean clearFilters );
 void MIX_InitAllPaintbuffers( void );
 void MIX_FreeAllPaintbuffers( void );
 void MIX_PaintChannels( int endtime );
+qboolean MIX_ChannelPlays( const channel_t *ch );
+void MIX_FetchChannel( channel_t *ch, int sampleCount );
+void MIX_FetchRaw( int end );
+void S_TransferPaintBuffer( int endtime );
+
+//
+// s_mixer.c
+//
+extern convar_t	s_mixer;
+extern convar_t	s_headphones;
+extern convar_t	s_room;
+extern convar_t	s_reverse_channels;
+void SND_InitNew( void );
+void SND_ShutdownNew( void );
+void SND_ResetNew( void );
+void SND_PaintNew( int endtime );
+void SND_Fetch( wavdata_t *source, const void *data, double position, double rate, int offset, int count, qboolean loop );
+void SND_Record( const portable_samplepair_t *in, int count );
+void SND_TimeOld( double spent );
+uint SND_MixUntil( float most );
+
+//
+// s_groups.c
+//
+void SND_InitGroups( void );
+void SND_ShutdownGroups( void );
+qboolean SND_Choose( sfx_t *asked, sfx_t **sfx, float *loudness, float *pitch, float *range );
+sfx_t *SND_AskedFor( sfx_t *sfx );
+void SND_RegisterGroup( const char *name, int sequence, qboolean load );
+void SND_CheckFiles( void );
 
 // s_load.c
 qboolean S_TestSoundChar( const char *pch, char c );
@@ -252,6 +288,8 @@ sfx_t *S_FindName( const char *name, int *pfInCache );
 sound_t S_RegisterSound( const char *name );
 void S_FreeSound( sfx_t *sfx );
 void S_InitSounds( void );
+wavdata_t *S_LoadSoundFile( sfx_t *sfx );
+sfx_t *S_NextLoaded( int *next );
 
 // s_dsp.c
 void SX_Init( void );

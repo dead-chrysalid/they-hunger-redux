@@ -718,9 +718,13 @@ public:
 private:
 	void _Init() override;
 	void _VidInit() override;
+	void SystemChanged();
 	CSourceSlider m_master;
 	CSourceSlider m_music;
 	CSourceSlider m_suit;
+	CSourceDropdown m_output;
+	CSourceCheckBox m_room;
+	CSourceDropdown m_system;
 	CSourceDropdown m_interpolation;
 	CSourceCheckBox m_disableDsp;
 	CSourceCheckBox m_muteInactive;
@@ -729,7 +733,7 @@ private:
 
 void CSourceAudioWindow::_Init()
 {
-	Configure( "SOUND", 820, 480 );
+	Configure( "SOUND", 820, 620 );
 	AddChrome();
 	BeginRows( 0, 74, 820, 42 );
 	CSourceSlider *sliders[] = { &m_master, &m_music, &m_suit };
@@ -743,6 +747,25 @@ void CSourceAudioWindow::_Init()
 		Row( *sliders[i] );
 		AddItem( *sliders[i] );
 	}
+	static const char *outputs[] = { "HEADPHONES", "SPEAKERS" };
+	static const float outputValues[] = { 1, 0 };
+	m_output.SetNameAndStatus( "LISTENING WITH", "Headphones: sounds come from every direction, also from behind and above" );
+	m_output.Setup( outputs, outputValues, 2 );
+	m_output.LinkCvar( "s_headphones" );
+	Row( m_output );
+	AddItem( m_output );
+	m_room.SetNameAndStatus( "ROOM SOUND", "Walls and doors muffle sounds, and every room has its own echo" );
+	m_room.LinkCvar( "s_room" );
+	Row( m_room );
+	AddItem( m_room );
+	static const char *systems[] = { "NEW", "HALF-LIFE" };
+	static const float systemValues[] = { 1, 0 };
+	m_system.SetNameAndStatus( "SOUND SYSTEM", "Half-Life: the old one, without the two settings above" );
+	m_system.Setup( systems, systemValues, 2 );
+	m_system.LinkCvar( "s_mixer" );
+	m_system.onChanged = VoidCb( &CSourceAudioWindow::SystemChanged );
+	Row( m_system );
+	AddItem( m_system );
 	static const char *labels[] = { "OFF", "BALANCED", "QUALITY" };
 	static const float values[] = { 0, 1, 2 };
 	m_interpolation.SetNameAndStatus( "SOUND INTERPOLATION", "" );
@@ -769,10 +792,24 @@ void CSourceAudioWindow::_VidInit()
 	Row( m_master );
 	Row( m_music );
 	Row( m_suit );
+	Row( m_output );
+	Row( m_room );
+	Row( m_system );
 	Row( m_interpolation );
 	Row( m_disableDsp );
 	Row( m_muteInactive );
 	Row( m_reverse );
+	SystemChanged();
+}
+
+// each system has settings of its own
+void CSourceAudioWindow::SystemChanged()
+{
+	const bool old = EngFuncs::GetCvarFloat( "s_mixer" ) == 0.0f;
+	m_output.SetGrayed( old );
+	m_room.SetGrayed( old );
+	m_interpolation.SetGrayed( !old );
+	m_disableDsp.SetGrayed( !old );
 }
 
 class CSourceModSettingsWindow : public CSourceWindow
