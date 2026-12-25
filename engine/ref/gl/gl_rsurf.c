@@ -3809,9 +3809,13 @@ static char *RT_WorldKey( char *entities, const char *wanted )
 }
 
 // info_plants entities, and brush entities that know what they were in the original map: see rgProvideMapGeometry
-static void RT_PlantsOfMap( char *entities, char *out, size_t size )
+static char	*rt_trees;	// "tree kind x y z yaw scale tall seed" for each th_tree, from the map editor's code in the engine
+
+static char *RT_PlantsOfMap( char *entities )
 {
-	string	key, value, classname, map, model, was;
+	const size_t	size = 8192 + ( rt_trees ? Q_strlen( rt_trees ) : 0 );
+	char	*out = Mem_Malloc( r_temppool, size );
+	string	key, value, classname, map, model, was, only;
 	vec3_t	origin, angles;
 
 	out[0] = '\0';
@@ -3819,7 +3823,7 @@ static void RT_PlantsOfMap( char *entities, char *out, size_t size )
 	{
 		if( key[0] == '{' )
 		{
-			classname[0] = map[0] = model[0] = was[0] = '\0';
+			classname[0] = map[0] = model[0] = was[0] = only[0] = '\0';
 			VectorClear( origin );
 			VectorClear( angles );
 			continue;
@@ -3827,7 +3831,7 @@ static void RT_PlantsOfMap( char *entities, char *out, size_t size )
 		if( key[0] == '}' )
 		{
 			if( !Q_strcmp( classname, "info_plants" ) && map[0] )
-				Q_strncat( out, va( "%s %f %f %f %f\n", map, origin[0], origin[1], origin[2], angles[1] ), size );
+				Q_strncat( out, va( "%s %f %f %f %f %s\n", map, origin[0], origin[1], origin[2], angles[1], only ), size );
 			else if( was[0] && model[0] == '*' )
 				Q_strncat( out, va( "%s %s\n", was, model ), size );
 			continue;
@@ -3835,11 +3839,23 @@ static void RT_PlantsOfMap( char *entities, char *out, size_t size )
 		if(( entities = COM_ParseFile( entities, value, sizeof( value ))) == NULL ) break;
 		if( !Q_strcmp( key, "classname" )) Q_strncpy( classname, value, sizeof( classname ));
 		else if( !Q_strcmp( key, "map" )) Q_strncpy( map, value, sizeof( map ));
+		else if( !Q_strcmp( key, "only" )) Q_strncpy( only, value, sizeof( only ));
 		else if( !Q_strcmp( key, "model" )) Q_strncpy( model, value, sizeof( model ));
 		else if( !Q_strcmp( key, "was" )) Q_strncpy( was, value, sizeof( was ));
 		else if( !Q_strcmp( key, "origin" )) Q_atov( origin, value, 3 );
 		else if( !Q_strcmp( key, "angles" )) Q_atov( angles, value, 3 );
 	}
+	if( rt_trees ) Q_strncat( out, rt_trees, size );
+	return out;
+}
+
+void RT_PlacedTrees( const char *lines )
+{
+	if( rt_trees ) Mem_Free( rt_trees );
+	rt_trees = NULL;
+	if( !lines || !lines[0] ) return;
+	rt_trees = Mem_Malloc( r_temppool, Q_strlen( lines ) + 1 );
+	Q_strncpy( rt_trees, lines, Q_strlen( lines ) + 1 );
 }
 
 // a number that changes with the lights of the map: baked light is only good for the lights it was made with
@@ -4012,7 +4028,7 @@ void RT_ProvideMapGeometry( void )
 {
 	const double	start = gEngfuncs.pfnTime();
 	model_t		*world = WORLDMODEL;
-	static char	plants[4096];
+	char		*plants;
 	rt_parts_t	parts, ground = { NULL };
 	char		name[64];
 	int		i;
@@ -4049,9 +4065,10 @@ void RT_ProvideMapGeometry( void )
 			part->flags |= RG_MESH_PRIMITIVE_GROUND_ONLY;
 		}
 	}
-	RT_PlantsOfMap( world->entities, plants, sizeof( plants ));
+	plants = RT_PlantsOfMap( world->entities );
 	r = rgProvideMapGeometry( rg_instance, RT_MapName( name, sizeof( name )), RT_WorldKey( world->entities, "looklike" ), plants,
 		rt_live.editing ? 0 : RT_BakeKey( RT_PlacedLightText(), RT_BakeKey( world->entities, 2166136261u )), &mesh, parts.parts, parts.numparts );
+	Mem_Free( plants );
 	RG_CHECK( r );
 	gEngfuncs.Con_Reportf( "Map for the graphics card: %i triangles in %i parts, %i moving surfaces, %.3f sec\n",
 		parts.numindices / 3, parts.numparts, rt_map.nummoving, gEngfuncs.pfnTime() - start );

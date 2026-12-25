@@ -104,8 +104,12 @@ if extra:
     exec(compile(open(file, encoding='utf-8').read(), file, 'exec'), {**vars(lib), 'layout': layout, 'A': A, 'FOLDER': os.path.dirname(file)})
     bpy.context.view_layer.update()
 
-# new places: each is a script that uses the kit
+# the trees: tools/trees.py wrote down what the renderer grew. It draws these now, and the old entities are not needed
 import kit, checks
+grown = os.path.join(home, 'trees.json')
+if os.path.exists(grown): kit.old_trees(json.load(open(grown, encoding='utf-8')), A)
+
+# new places: each is a script that uses the kit
 kit.LIBRARIES[:] = [f for f in os.environ.get('KIT_LIBRARIES', '').split(os.pathsep) if f]
 kit.NOW.update(folder=home, library=[d for d in os.environ.get('KIT_THINGS', '').split(os.pathsep) if d])
 lib.SIZE.update(sizes())

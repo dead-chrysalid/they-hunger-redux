@@ -249,6 +249,7 @@ struct VegetationRegion
 {
     std::string                    map;
     std::optional< VegetationSeeds > seeds;
+    bool                             grassOnly = false; // its trees are objects of the map
 };
 // to another place: turned around the origin (degrees), then moved
 void MoveVegetation( VegetationSeeds& seeds, float yaw, const std::array< float, 3 >& by );
@@ -363,6 +364,19 @@ struct BandTree
     std::array< float, 3 > p = {}; // trunk base
     float                  h = 0;  // height
     float                  r = 0;  // crown radius
+    uint32_t               seed  = 0;  // the shape
+    int                    mover = -1; // it stands on something that moves
+};
+
+// a tree that is an object of the map: th_tree, see docs/trees.md
+struct PlacedTree
+{
+    std::string            kind;        // "conifer" and "broadleaf" grow from their seed, the others are models
+    std::array< float, 3 > p     = {};  // trunk base
+    float                  yaw   = 0;   // degrees, for models
+    float                  scale = 1;   // for models
+    float                  tall  = 0;   // height of the others
+    uint32_t               seed  = 0;
 };
 
 // One blade of the grass that is loaded around the camera
@@ -405,6 +419,7 @@ VegetationResult GenerateVegetation( const VegetationConfig&             config,
                                                        const std::filesystem::path&        dataDir,
                                                        // for each region, or empty: all trees grow at the seeds
                                                        std::span< const std::optional< TreesFile > > treesFiles,
-                                                       const GroundGrid*                   ground    = nullptr );
+                                                       const GroundGrid*                   ground    = nullptr,
+                                                       std::span< const PlacedTree >       placed    = {} );
 
 }

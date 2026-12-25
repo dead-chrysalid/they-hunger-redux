@@ -103,6 +103,18 @@ typedef struct
 	int		nummoves;
 } edit_doc_t;
 
+// see docs/trees.md
+typedef struct
+{
+	int		object;		// or -1
+	char		kind[32];
+	float		scale, tall, trunk;
+	uint		seed;
+	vec3_t		origin, angles;
+} edit_tree_t;
+
+#define TREE_CLASS		"th_tree"
+
 // an object of the file, as it is in the running game
 typedef struct
 {
@@ -111,6 +123,7 @@ typedef struct
 	qboolean		moved;
 	shape_face_t	*faces;		// as the file has them. Only when it was touched
 	word		*flags;
+	int		tree;			// number + 1 in now.trees
 } edit_object_t;
 
 // the faces that a thing has now. Compared as a whole, so there are no gaps in it
@@ -158,6 +171,9 @@ static struct
 	const asset_texture_t	*pictures[EDIT_MAX_TEXTURES];	// of the others
 	int		geometry;			// counts changes
 	edit_object_t	*objects;			// as many as the layout has
+	edit_tree_t	*trees;			// th_tree, the renderer draws them
+	int		numtrees;
+	qboolean		treesold;			// one of them has moved
 	int		numobjects;
 	qboolean		untouched[MAP_MAX_ZONES];	// the collision does not know yet what was moved there
 	qboolean		textold;			// the text of the entities, too
@@ -1806,7 +1822,8 @@ const char *MapEdit_PropEntity( int index, int firstslot )
 	Edit_PropPlace( prop, origin );
 	Edit_Turn( a->pivot, prop->turn, pivot );
 	VectorAdd( origin, pivot, origin );
-	Q_snprintf( text, sizeof( text ), "{\n\"classname\" \"%s\"\n\"model\" \"*%i\"\n\"origin\" \"%.7g %.7g %.7g\"\n\"_prop\" \"%i\"\n", a->classname,
+	if( Edit_IsTree( a )) Q_snprintf( text, sizeof( text ), "{\n\"classname\" \"%s\"\n\"origin\" \"%.7g %.7g %.7g\"\n\"_prop\" \"%i\"\n", a->classname, origin[0], origin[1], origin[2], prop->slot );
+	else Q_snprintf( text, sizeof( text ), "{\n\"classname\" \"%s\"\n\"model\" \"*%i\"\n\"origin\" \"%.7g %.7g %.7g\"\n\"_prop\" \"%i\"\n", a->classname,
 		firstslot + prop->slot, origin[0], origin[1], origin[2], prop->slot );
 	if( prop->zone >= 0 ) Q_strncat( text, va( "\"_zone\" \"%s\"\n", doc.zones[prop->zone].name ), sizeof( text ));
 	// the model is turned already. The angle says where a door goes; -1 and -2 are up and down
@@ -2004,12 +2021,14 @@ static qboolean Edit_PutProps( qboolean loading )
 				Edit_PutAsset( a, vec3_origin, put.turn, a->pivot, put.first, 0 );
 				if( !loading ) Mod_EditPolys( now.world, put.first, put.count );
 			}
+			if( Edit_IsTree( a )) put.count = 0;	// the renderer draws it
 			Edit_SetPart( now.layout.firstslot + i, put.count ? put.first : now.layout.firstpart, put.count );
 			parts++;
 		}
 		// a new entity in the place of the old one. One that only moved with its area is where it should be already
 		if( !Edit_SameProp( &want, &slot->is ))
 		{
+			if( Edit_IsTree( a ) || Edit_IsTree( slot->is.asset[0] ? Edit_Asset( &slot->is ) : NULL )) now.treesold = true;
 			slot->is = want;
 			if( !loading ) SV_EditProp( i, now.layout.firstslot + i, a ? MapEdit_PropEntity( bySlot[i], now.layout.firstslot ) : NULL );
 		}
@@ -2063,6 +2082,129 @@ static void Edit_WorldBounds( void )
 	}
 }
 
+static void Edit_AddTree( char **at, size_t *room, const edit_tree_t *t, const vec3_t origin, float yaw )
+{
+	const int	used = Q_snprintf( *at, *room, "tree %s %.3f %.3f %.3f %.3f %.5g %.3f %u\n", t->kind, origin[0], origin[1], origin[2], yaw, t->scale, t->tall, t->seed );
+
+	if( used <= 0 || (size_t)used >= *room ) return;
+	*at += used;
+	*room -= used;
+}
+
+static void Edit_TreeOfKeys( const char *assetkeys, const char *keys, edit_tree_t *t )
+{
+	const char	*names[] = { "tree", "scale", "tall", "seed", "trunk" };
+	int		i;
+
+	memset( t, 0, sizeof( *t ));
+	t->object = -1;
+	t->scale = 1.0f;
+	for( i = 0; i < ARRAYSIZE( names ); i++ )
+	{
+		const char	*value = keys ? Asset_Key( keys, names[i] ) : NULL;
+
+		if( !value ) value = Asset_Key( assetkeys, names[i] );
+		if( !value ) continue;
+		if( i == 0 ) Q_strncpy( t->kind, value, sizeof( t->kind ));
+		else if( i == 1 ) t->scale = Q_atof( value );
+		else if( i == 2 ) t->tall = Q_atof( value );
+		else if( i == 3 ) t->seed = (uint)strtoul( value, NULL, 10 );
+		else t->trunk = Q_atof( value );
+	}
+}
+
+// the trees of the map: from its entities, once
+static void Edit_FindTrees( void )
+{
+	char	*text = now.world->entities;
+	string	key, value, classname, prop;
+	edit_tree_t	t;
+	int	room = 0;
+
+	while(( text = COM_ParseFile( text, key, sizeof( key ))) != NULL )
+	{
+		if( key[0] == '{' )
+		{
+			classname[0] = prop[0] = '\0';
+			memset( &t, 0, sizeof( t ));
+			t.object = -1;
+			t.scale = 1.0f;
+			continue;
+		}
+		if( key[0] == '}' )
+		{
+			if( Q_strcmp( classname, TREE_CLASS ) || prop[0] || !t.kind[0] ) continue;
+			if( now.numtrees == room )
+			{
+				room = room ? room * 2 : 1024;
+				now.trees = Z_Realloc( now.trees, room * sizeof( *now.trees ));
+			}
+			if( t.object >= now.numobjects || !now.objects ) t.object = -1;
+			if( t.object >= 0 ) now.objects[t.object].tree = now.numtrees + 1;
+			now.trees[now.numtrees++] = t;
+			continue;
+		}
+		if(( text = COM_ParseFile( text, value, sizeof( value ))) == NULL ) break;
+		if( !Q_strcmp( key, "classname" )) Q_strncpy( classname, value, sizeof( classname ));
+		else if( !Q_strcmp( key, "_prop" )) Q_strncpy( prop, value, sizeof( prop ));
+		else if( !Q_strcmp( key, "_object" )) t.object = Q_atoi( value );
+		else if( !Q_strcmp( key, "tree" )) Q_strncpy( t.kind, value, sizeof( t.kind ));
+		else if( !Q_strcmp( key, "scale" )) t.scale = Q_atof( value );
+		else if( !Q_strcmp( key, "tall" )) t.tall = Q_atof( value );
+		else if( !Q_strcmp( key, "trunk" )) t.trunk = Q_atof( value );
+		else if( !Q_strcmp( key, "seed" )) t.seed = (uint)strtoul( value, NULL, 10 );
+		else if( !Q_strcmp( key, "origin" )) Q_atov( t.origin, value, 3 );
+		else if( !Q_strcmp( key, "angles" )) Q_atov( t.angles, value, 3 );
+	}
+}
+
+static qboolean Edit_IsTree( const asset_t *a )
+{
+	return a && !Q_strcmp( a->classname, TREE_CLASS );
+}
+
+// all trees as they stand now, for the renderer
+static void Edit_TellTrees( void )
+{
+	const size_t	size = ( now.numtrees + doc.numprops ) * 128 + 1;
+	char		*text, *at;
+	size_t		room = size;
+	int		i;
+
+	if( !ref.initialized || !ref.dllFuncs.RT_PlacedTrees ) return;
+	at = text = Z_Calloc( size );
+	for( i = 0; i < now.numtrees; i++ )
+	{
+		const edit_tree_t	*t = &now.trees[i];
+		vec3_t		origin, angles;
+
+		VectorCopy( t->origin, origin );
+		VectorCopy( t->angles, angles );
+		if( t->object >= 0 )
+		{
+			const edit_object_t	*is = &now.objects[t->object];
+
+			if( is->moved && is->move.gone ) continue;
+			Edit_ObjectPlace( t->object, is->moved ? &is->move : NULL, origin, angles );
+		}
+		Edit_AddTree( &at, &room, t, origin, angles[1] );
+	}
+	for( i = 0; i < doc.numprops && now.editable; i++ )
+	{
+		const asset_t	*a = Edit_Asset( &doc.props[i] );
+		edit_tree_t	t;
+		vec3_t		origin;
+
+		if( !Edit_IsTree( a ) || i == edit.moving ) continue;
+		Edit_TreeOfKeys( a->keys, doc.props[i].keys, &t );
+		Edit_PropPlace( &doc.props[i], origin );
+		Edit_AddTree( &at, &room, &t, origin, doc.props[i].turn );
+	}
+	ref.dllFuncs.RT_PlacedTrees( text );
+	Z_Free( text );
+	now.treesold = false;
+}
+
 static void Edit_Put( qboolean loading )
 {
 	static shape_face_t	faces[EDIT_MAX_FACES];
@@ -2093,6 +2235,7 @@ static void Edit_Put( qboolean loading )
 		Mesh_MovePart( mesh, i, delta );
 		SV_EditMoveZone( zone->name, mins, maxs, delta );
 		VectorCopy( doc.zones[i].offset, now.offsets[i] );
+		if( now.numtrees ) now.treesold = true;
 		if( !now.live[i] ) now.live[i] = rebuild = true;
 		for( j = 0; j < edit.numwaters; j++ )
 			if( edit.waters[j].zone == i ) VectorAdd( edit.waters[j].origin, delta, edit.waters[j].origin );
@@ -2194,6 +2337,7 @@ void MapEdit_Attach( model_t *world )
 	edit.aimface = edit.moving = edit.aimprop = edit.lastprop = edit.ghost.asset = edit.object = edit.pointed = -1;
 	Asset_NewMap();
 	if( ref.initialized && ref.dllFuncs.RT_PlacedLights ) ref.dllFuncs.RT_PlacedLights( NULL );
+	if( ref.initialized && ref.dllFuncs.RT_PlacedTrees ) ref.dllFuncs.RT_PlacedTrees( NULL );
 	if( ref.initialized && ref.dllFuncs.RT_MapPieces ) ref.dllFuncs.RT_MapPieces( NULL, 0, 0, false, false );
 	if( !layout ) return;
 
@@ -2206,6 +2350,8 @@ void MapEdit_Attach( model_t *world )
 	{
 		memset( &doc, 0, sizeof( doc ));
 		Edit_FindWaters();
+		Edit_FindTrees();
+		Edit_TellTrees();
 		return;
 	}
 	for( i = 0; i < doc.numzones; i++ )
@@ -2225,6 +2371,8 @@ void MapEdit_Attach( model_t *world )
 	Edit_FindWaters();
 	now.filetextures = world->numtextures;
 	Edit_KnowObjects();
+	Edit_FindTrees();
+	Edit_TellTrees();
 	Edit_Put( true );
 	Mod_EditPolys( world, now.layout.firstwater, now.layout.numwater + now.layout.numpart );	// the renderer does it for the others when the map starts
 	edit.saved = Edit_Write();
@@ -2320,7 +2468,8 @@ static void Edit_Done( const char *what )
 		Edit_MoveText();
 		Edit_Save();
 		if( edit.searched ) edit.searched = false, edit.numholes = 0;
-		if( ref.initialized && ref.dllFuncs.RT_MapEntities ) ref.dllFuncs.RT_MapEntities();
+		if( now.treesold ) Edit_TellTrees();	// growing them again takes a moment: not while something is dragged
+	if( ref.initialized && ref.dllFuncs.RT_MapEntities ) ref.dllFuncs.RT_MapEntities();
 	}
 	else Z_Free( edit.before );
 	edit.before = NULL;
@@ -2356,6 +2505,7 @@ static void Edit_Step( qboolean back )
 	Edit_ObjectCollision();
 	Edit_MoveText();
 	Edit_Save();
+	if( now.treesold ) Edit_TellTrees();	// growing them again takes a moment: not while something is dragged
 	if( ref.initialized && ref.dllFuncs.RT_MapEntities ) ref.dllFuncs.RT_MapEntities();
 	Edit_Say( back ? "undone: %s" : "redone: %s", what );
 }
@@ -2790,6 +2940,7 @@ static qboolean Edit_PutObject( int object, const edit_move_t *move )
 	is->move = *want;
 	is->moved = move != NULL;
 	now.textold = true;
+	if( is->tree ) now.treesold = true;
 	return !o->classname[0] && o->numfaces;
 }
 
@@ -2832,7 +2983,10 @@ static void Edit_ForgetObjects( void )
 		if( now.objects[i].flags ) Z_Free( now.objects[i].flags );
 	}
 	if( now.objects ) Z_Free( now.objects );
+	if( now.trees ) Z_Free( now.trees );
 	now.objects = NULL;
+	now.trees = NULL;
+	now.numtrees = 0;
 	now.numobjects = 0;
 }
 
@@ -2909,7 +3063,15 @@ static void Edit_ObjectBox( int object, vec3_t mins, vec3_t maxs )
 		VectorAdd( mins, origin, mins );
 		VectorAdd( maxs, origin, maxs );
 	}
-	if( !o->numfaces && !SV_EditObjectBox( object, mins, maxs ))
+	if( now.objects[object].tree )
+	{
+		const edit_tree_t	*t = &now.trees[now.objects[object].tree - 1];
+		const float	half = Q_max( Q_max( t->trunk, t->tall * 0.03f ), 8.0f );
+
+		VectorSet( mins, origin[0] - half, origin[1] - half, origin[2] );
+		VectorSet( maxs, origin[0] + half, origin[1] + half, origin[2] + Q_max( t->tall, 64.0f ) * 0.8f );
+	}
+	else if( !o->numfaces && !SV_EditObjectBox( object, mins, maxs ))
 	{
 		for( i = 0; i < 3; i++ )
 		{
@@ -2932,6 +3094,24 @@ static qboolean Edit_IsShell( const char *name )
 }
 
 // -1: nothing that one can take hold of. why: what to tell
+static qboolean Edit_RayMeets( const vec3_t start, const vec3_t end, const vec3_t mins, const vec3_t maxs, float *fraction )
+{
+	float	enter = 0.0f, leave = *fraction;
+	int	j;
+
+	for( j = 0; j < 3; j++ )
+	{
+		const float	d = fabsf( end[j] - start[j] ) < 0.0001f ? 0.0001f : end[j] - start[j];
+		const float	t0 = ( mins[j] - start[j] ) / d, t1 = ( maxs[j] - start[j] ) / d;
+
+		enter = Q_max( enter, Q_min( t0, t1 ));
+		leave = Q_min( leave, Q_max( t0, t1 ));
+	}
+	if( enter > leave || enter <= 0.0f ) return false;
+	*fraction = enter;
+	return true;
+}
+
 static int Edit_PickObject( const vec3_t start, const vec3_t direction, const char **why )
 {
 	const float	length = 131072.0f;
@@ -2953,6 +3133,16 @@ static int Edit_PickObject( const vec3_t start, const vec3_t direction, const ch
 	}
 	VectorMA( start, length, direction, end );
 	other = SV_EditPick( start, end, &fraction );
+	for( i = 0; i < now.numtrees; i++ )
+	{
+		const int	object = now.trees[i].object;
+		vec3_t	mins, maxs;
+
+		// nobody can get to most of them, so that they are no entities
+		if( object < 0 || ( now.objects[object].moved && now.objects[object].move.gone )) continue;
+		Edit_ObjectBox( object, mins, maxs );
+		if( Edit_RayMeets( start, end, mins, maxs, &fraction )) other = object;
+	}
 	if( other >= 0 && other < now.numobjects ) return other;
 	if( found < 0 ) return -1;
 	if( !now.layout.objects[found].classname[0] && Edit_IsShell( now.layout.objects[found].name ))
@@ -3186,6 +3376,21 @@ static void Edit_CopyObject( int object )
 	char		name[64], *c;
 	int		i, index;
 
+	if( now.objects[object].tree )
+	{
+		const edit_tree_t	*t = &now.trees[now.objects[object].tree - 1];
+
+		index = Asset_Find( va( "trees/%s", t->kind ));
+		if( index < 0 )
+		{
+			Edit_Say( "trees/%s is not in the folder assets", t->kind );
+			return;
+		}
+		Edit_ObjectPlace( object, now.objects[object].moved ? &now.objects[object].move : NULL, origin, angles );
+		edit.object = edit.pointed = -1;
+		Cbuf_AddText( va( "map_edit place \"trees/%s\" \"scale=%.4g;tall=%.4g;trunk=%.4g\"\n", t->kind, t->scale, t->tall, t->trunk ));
+		return;
+	}
 	if( !o->numfaces )
 	{
 		Edit_Say( "this one can not be copied, only things with a shape in the map" );
@@ -3856,6 +4061,7 @@ static void Edit_PutDown( void )
 		Edit_Done( va( "moving %s", title ));
 		return;
 	}
+	if( Edit_IsTree( a )) Asset_SetKey( edit.ghost.keys, sizeof( edit.ghost.keys ), "seed", va( "%i", COM_RandomLong( 1, 999999 )));	// each looks different
 	edit.lastprop = Edit_AddProp( a, edit.ghost.origin, edit.ghost.turn, edit.ghost.zone, edit.ghost.keys );
 	if( edit.lastprop < 0 ) return;
 	Edit_Apply();
@@ -4217,7 +4423,7 @@ static qboolean Edit_Asset_f( const char *what )
 		if( edit.ghost.asset >= 0 ) Edit_GhostOff();
 		if( !Cmd_Argv( 2 )[0] ) return true;
 		if( !a || !Edit_UseAsset( a )) Edit_Say( "%s is missing or damaged", Cmd_Argv( 2 ));
-		else Edit_StartGhost( Asset_Find( a->name ), "", 0.0f );
+		else Edit_StartGhost( Asset_Find( a->name ), Cmd_Argv( 3 ), 0.0f );
 	}
 	else if( !Q_strcmp( what, "at" ))
 	{

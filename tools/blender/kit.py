@@ -449,6 +449,59 @@ def entity(cls, at, yaw=None, name=None, **keys):
     return point(numbered(full(name or cls)), world(at), {'classname': cls, **{k: str(x) for k, x in keys.items()}}, like())
 
 
+TREES = {'pinetree': 700, 'see_derewo': 550, 'buzzer_tree': 495, 's_tree2': 550, 'hessi_zypresse': 550}        # models: about how tall they are at scale 1
+
+
+def tree(at, kind='conifer', tall=500, yaw=None, trunk=0, name=None):
+    """a tree that the renderer draws: "conifer", "broadleaf" or a model of TREES. trunk: half of the width of what one bumps into,
+    0 where nobody gets to it. Each looks different, but the same after every build"""
+    p = world(at); q = random.Random(f'{kind} {np.round(p).tolist()}'); keys = {'tree': kind, 'tall': tall, 'seed': q.randrange(1, 1 << 24)}
+    if kind in TREES: keys['scale'] = round(tall / TREES[kind], 3)
+    if trunk: keys.update(trunk=trunk, trunkheight=min(round(tall * .8), 400))
+    return entity('th_tree', at, q.uniform(0, 360) if yaw is None else yaw, name or 'tree', **keys)
+
+
+def cut_trees(lo, hi):
+    """removes the trees that stand in a box: room for something new"""
+    lo, hi = world(lo), world(hi); lo, hi = np.minimum(lo, hi), np.maximum(lo, hi); n = 0
+    for o in [o for o in OB if o.get('classname') == 'th_tree']:
+        p = G(np.array(o.matrix_world.translation))
+        if (p > lo).all() and (p < hi).all(): OB.remove(o); n += 1
+    return n
+
+
+def old_trees(lists, areas):
+    """the trees of the original maps, from trees.json"""
+    count, out = {}, {}
+    for o in [o for o in OB if o.get('classname') in ('cycler_tree', 'cycler_tree_large')]: OB.remove(o)
+    for o in OB:
+        if o.get('classname') == 'info_plants': o['only'] = 'grass'
+    for name, rows in lists.items():
+        if name not in areas: continue
+        at = np.array([t[1:4] for t in rows], float) + np.array(lib.AT[name][1], float); tall = np.array([t[6] for t in rows], float)
+        # a tree that stands behind the painted wall of its own area can stand in a room of another one
+        inside = np.zeros(len(rows), bool)
+        for other, a in areas.items():
+            if other == name: continue
+            for part in (.1, .25, .45):
+                P = at + np.array((0, 0, 1)) * (tall * part)[:, None]
+                inside |= a.air(P) & ~a.lost(P)
+        inside &= np.array([t[8] == 0 for t in rows])        # what one could bump into was wanted there
+        out[name] = int(inside.sum())
+        parent = OB[name]; back = parent.matrix_world.inverted(); where = OB[name + ' walls'].users_collection[0]
+        for i, t in enumerate(rows):
+            if inside[i]: continue
+            o = OB.new(f'{name} tree {i + 1}', None); o.empty_display_size = .3; o.parent = parent; where.objects.link(o); o.location = back @ Vector(B(at[i]))
+            o['classname'] = 'th_tree'; o['tree'] = t[0]; o['tall'] = f'{t[6]:g}'
+            if t[4]: o['angles'] = f'0 {t[4]:g} 0'
+            if t[5] != 1: o['scale'] = f'{t[5]:g}'
+            if t[7]: o['seed'] = str(t[7])
+            if t[8]: o['trunk'] = f'{t[8]:g}'; o['trunkheight'] = f'{t[9]:g}'
+            count[name] = count.get(name, 0) + 1
+    bpy.context.view_layer.update()
+    say('trees', count, 'left out, because they stand in another area:', {k: v for k, v in out.items() if v})
+
+
 def brush(cls, polys, name=None, **keys):
     keys.pop('classname', None); return new(numbered(full(name or cls)), moved(polys), like(), {'classname': cls, **{k: str(x) for k, x in keys.items()}})
 

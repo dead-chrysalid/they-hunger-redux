@@ -42,6 +42,43 @@ public:
 
 LINK_ENTITY_TO_CLASS( tree_collider, CTreeCollider )
 
+// A tree of the map: the renderer draws it, see docs/trees.md. Here it is only its trunk: a box.
+// Keys for the renderer: tree (its kind), scale, tall, seed. trunk: half of the width of the box, trunkheight
+class CTree : public CTreeCollider
+{
+public:
+	void KeyValue( KeyValueData *pkvd )
+	{
+		if( FStrEq( pkvd->szKeyName, "trunk" )) pev->fuser1 = atof( pkvd->szValue );
+		else if( FStrEq( pkvd->szKeyName, "trunkheight" )) pev->fuser2 = atof( pkvd->szValue );
+		else if( !FStrEq( pkvd->szKeyName, "tree" ) && !FStrEq( pkvd->szKeyName, "tall" ) && !FStrEq( pkvd->szKeyName, "seed" ) && !FStrEq( pkvd->szKeyName, "scale" ))
+		{
+			CBaseEntity::KeyValue( pkvd );
+			return;
+		}
+		pkvd->fHandled = TRUE;
+	}
+	void Spawn( void )
+	{
+		// most of them stand where nobody can go
+		if( pev->fuser1 <= 0.0f )
+		{
+			REMOVE_ENTITY( ENT( pev ));
+			return;
+		}
+		pev->angles = g_vecZero;
+		pev->mins = Vector( -pev->fuser1, -pev->fuser1, 0 );
+		pev->maxs = Vector( pev->fuser1, pev->fuser1, pev->fuser2 > 0.0f ? pev->fuser2 : 128.0f );
+		const Vector lo = pev->mins, hi = pev->maxs;
+		CTreeCollider::Spawn();
+		UTIL_SetSize( pev, lo, hi );
+		UTIL_SetOrigin( pev, pev->origin );
+	}
+	int ObjectCaps( void ) { return CBaseEntity::ObjectCaps() & ~FCAP_ACROSS_TRANSITION; }
+};
+
+LINK_ENTITY_TO_CLASS( th_tree, CTree )
+
 // The trees and forest edges of another map (key "map") grow here, moved and turned like this entity.
 class CInfoPlants : public CPointEntity
 {
@@ -51,6 +88,11 @@ public:
 		if( FStrEq( pkvd->szKeyName, "map" ))
 		{
 			pev->message = ALLOC_STRING( pkvd->szValue );
+			pkvd->fHandled = TRUE;
+		}
+		else if( FStrEq( pkvd->szKeyName, "only" ))	// "grass": its trees are objects of the map
+		{
+			pev->iuser1 = 1;
 			pkvd->fHandled = TRUE;
 		}
 		else
@@ -198,6 +240,8 @@ void TreeColliders_Rebuild( void )
 	const bool edited = exists;
 	while( !edited && ( pPlants = UTIL_FindEntityByClassname( pPlants, "info_plants" ) ) != NULL )
 	{
+		if( pPlants->pev->iuser1 )
+			continue;
 		const float yaw = pPlants->pev->angles.y * ( M_PI / 180.0 );
 		std::vector<TreeColliderEntry> some;
 		bool there = false;

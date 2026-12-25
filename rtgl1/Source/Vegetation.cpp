@@ -28,6 +28,8 @@
 #include <cfloat>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <map>
@@ -1798,7 +1800,7 @@ void GenerateForest( const RTGL1::VegetationConfig&             config,
                         continue;
                     }
                 }
-                band.push_back( RTGL1::BandTree{ .p = { base.x, base.y, base.z }, .h = H, .r = 0.31f * H } );
+                band.push_back( RTGL1::BandTree{ .p = { base.x, base.y, base.z }, .h = H, .r = 0.31f * H, .seed = HashU( wi * 977u + trees * 131u ), .mover = w.mover } );
                 bool modelPlaced = false;
                 if( set && row < config.forestModelRows && w.mover < 0 )
                 {
@@ -1862,7 +1864,8 @@ RTGL1::VegetationResult RTGL1::GenerateVegetation( const VegetationConfig&      
                                                                      const RgFloat3D&                    worldUp,
                                                                      const std::filesystem::path&        dataDir,
                                                                      std::span< const std::optional< TreesFile > > treesFiles,
-                                                                     const GroundGrid*                   ground )
+                                                                     const GroundGrid*                   ground,
+                                                                     std::span< const PlacedTree >       placed )
 {
     using clock      = std::chrono::steady_clock;
     const auto start = clock::now();
@@ -1917,9 +1920,18 @@ RTGL1::VegetationResult RTGL1::GenerateVegetation( const VegetationConfig&      
     uint32_t entityTrees = 0;
     auto treesOf = [ & ]( size_t r ) { return r < treesFiles.size() && treesFiles[ r ] ? &*treesFiles[ r ] : nullptr; };
     bool anyTreesFile = false;
+    std::vector< size_t > treesUntil, bandUntil; // the number of trees after each region, for the list below
     for( size_t r = 0; r < regions.size(); r++ )
     {
         const VegetationMapSettings* rs = FindMap( config, regions[ r ].map );
+        if( r > 0 )
+        {
+            treesUntil.push_back( out.placements.size() );
+        }
+        if( regions[ r ].grassOnly )
+        {
+            continue;
+        }
         if( const TreesFile* treesFile = treesOf( r ) )
         {
             anyTreesFile = true;
@@ -1940,14 +1952,70 @@ RTGL1::VegetationResult RTGL1::GenerateVegetation( const VegetationConfig&      
             GenerateTrees( config, rs, *regions[ r ].seeds, sources, out, entityTrees, lib, budget, treeStats );
         }
     }
+    treesUntil.push_back( out.placements.size() );
     uint32_t                       forestTrees = 0, bandErased = 0;
     std::vector< RTGL1::BandTree > bandTrees;
+    if( !placed.empty() )
+    {
+        const std::string* foliage = FindTexture( sources, config.forestFoliageTextures );
+        const std::string* bark    = FindTexture( sources, config.forestBarkTextures );
+        for( const PlacedTree& t : placed )
+        {
+            const V3 base{ t.p[ 0 ], t.p[ 1 ], t.p[ 2 ] };
+            if( t.kind == "conifer" )
+            {
+                AddConifer( out, base, t.tall, t.seed, foliage, bark, 0.16f, "band_" );
+                forestTrees++;
+            }
+            else if( t.kind == "broadleaf" )
+            {
+                AddBroadleaf( out, base, t.tall, t.seed, foliage, bark );
+                forestTrees++;
+            }
+            else if( PlaceTree( out, lib, config, TreePlacement{ .model = t.kind, .p = t.p, .yaw = t.yaw, .scale = t.scale }, budget ) )
+            {
+                entityTrees++;
+            }
+            else
+            {
+                treeStats.budget++;
+            }
+        }
+    }
     for( size_t r = 0; r < regions.size(); r++ )
     {
         const VegetationMapSettings* rs = FindMap( config, regions[ r ].map );
-        if( regions[ r ].seeds && config.forest && !( rs && rs->forest && !*rs->forest ) )
+        if( regions[ r ].seeds && !regions[ r ].grassOnly && config.forest && !( rs && rs->forest && !*rs->forest ) )
         {
             GenerateForest( config, rs, *regions[ r ].seeds, sources, out, forestTrees, lib, budget, forestStats, treesOf( r ), bandTrees, bandErased );
+        }
+        bandUntil.push_back( bandTrees.size() );
+    }
+
+    // for tools/trees.py, which makes objects of them
+    if( const char* path = std::getenv( "RTGL1_TREES_DUMP" ) )
+    {
+        if( FILE* f = std::fopen( path, "w" ) )
+        {
+            // the first number of a list that is larger than k
+            auto regionOf = [ & ]( const std::vector< size_t >& until, size_t k ) {
+                const size_t r = size_t( std::ranges::upper_bound( until, k ) - until.begin() );
+                return r < regions.size() ? regions[ r ].map.c_str() : "?";
+            };
+            for( const auto& t : bandTrees )
+            {
+                std::fprintf( f, "%s conifer %.3f %.3f %.3f 0 1 %.3f %u %d 0 0\n", regionOf( bandUntil, size_t( &t - bandTrees.data() ) ), t.p[ 0 ], t.p[ 1 ], t.p[ 2 ], t.h, t.seed, t.mover );
+            }
+            for( const auto& t : out.placements )
+            {
+                float tall = 0;
+                for( const auto& m : out.treeModels )
+                {
+                    tall = m.name == t.model ? m.height * t.scale : tall;
+                }
+                std::fprintf( f, "%s %s %.3f %.3f %.3f %.3f %.5f %.3f 0 -1 %.2f %.2f\n", regionOf( treesUntil, size_t( &t - out.placements.data() ) ), t.model.c_str(), t.p[ 0 ], t.p[ 1 ], t.p[ 2 ], t.yaw, t.scale, tall, t.r, t.h );
+            }
+            std::fclose( f );
         }
     }
 

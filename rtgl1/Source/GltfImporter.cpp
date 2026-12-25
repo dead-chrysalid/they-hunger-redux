@@ -873,6 +873,7 @@ struct Plants
     std::optional< VegetationSeeds >           all;   // the seeds of all regions
     std::filesystem::path                      treesPath; // for edited trees
     std::vector< std::array< float, 3 > >      erased;    // forest trees that the editor removed
+    std::vector< PlacedTree >                  placed;    // trees that are objects of the map
 };
 
 int MoverOf( const VegetationSeeds& seeds, const std::string& model )
@@ -991,7 +992,15 @@ Plants LoadPlants( const std::filesystem::path& gltf, const MapGeometry* geometr
             std::istringstream words( line );
             std::string        a, b;
             words >> a;
-            if( a.find( '*' ) != std::string::npos )
+            if( a == "tree" )
+            {
+                PlacedTree t;
+                if( words >> t.kind >> t.p[ 0 ] >> t.p[ 1 ] >> t.p[ 2 ] >> t.yaw >> t.scale >> t.tall >> t.seed )
+                {
+                    out.placed.push_back( std::move( t ) );
+                }
+            }
+            else if( a.find( '*' ) != std::string::npos )
             {
                 words >> b;
                 models[ a ] = b;
@@ -1007,10 +1016,23 @@ Plants LoadPlants( const std::filesystem::path& gltf, const MapGeometry* geometr
             std::string            map;
             std::array< float, 3 > at{};
             float                  yaw = 0;
-            words >> map >> at[ 0 ] >> at[ 1 ] >> at[ 2 ] >> yaw;
+            std::string            only;
+            words >> map >> at[ 0 ] >> at[ 1 ] >> at[ 2 ] >> yaw >> only;
 
             auto seeds = LoadSeeds( scenes, map, *cfg );
-            auto trees = ReadTreesFile( scenes / map / ( map + ".trees.json" ) );
+            auto trees = only == "grass" ? std::nullopt : ReadTreesFile( scenes / map / ( map + ".trees.json" ) );
+            if( only == "grass" )
+            {
+                if( seeds )
+                {
+                    seeds->trees.clear();
+                    seeds->forestWalls.clear();
+                }
+                else
+                {
+                    continue;
+                }
+            }
             if( !seeds && !trees )
             {
                 debug::Warning( "{}: no plants of \"{}\"", own, map );
@@ -1054,7 +1076,7 @@ Plants LoadPlants( const std::filesystem::path& gltf, const MapGeometry* geometr
             {
                 MoveTrees( *trees, yaw, at );
             }
-            if( edited )
+            if( edited && only != "grass" )
             {
                 // the editor saves all trees of a map into one file
                 const bool first = out.regions.empty();
@@ -1089,7 +1111,7 @@ Plants LoadPlants( const std::filesystem::path& gltf, const MapGeometry* geometr
                     }
                 }
             }
-            out.regions.push_back( { map, std::move( seeds ) } );
+            out.regions.push_back( { map, std::move( seeds ), only == "grass" } );
             out.trees.push_back( std::move( trees ) );
         }
     }
@@ -1848,7 +1870,8 @@ void RTGL1::GltfImporter::UploadToScene( VkCommandBuffer           cmd,
                                                RgFloat3D{ 0, 0, 1 },
                                                cfgPath.parent_path(),
                                                plants.trees,
-                                               &scene.GetGroundGrid() );
+                                               &scene.GetGroundGrid(),
+                                               plants.placed );
             if( !wallCard.vertices.empty() )
             {
                 veg.primitives.push_back( std::move( wallCard ) );
