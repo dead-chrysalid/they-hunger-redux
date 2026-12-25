@@ -19,6 +19,7 @@
 //
 
 #include "hud.h"
+#include "navdraw.h"
 #include "cl_util.h"
 #include "netadr.h"
 #include "parsemsg.h"
@@ -312,6 +313,7 @@ int DLLEXPORT HUD_Redraw( float time, int intermission )
 		return 1;
 
 	gHUD.Redraw( time, intermission );
+	NavDraw_Text();
 
 	return 1;
 }

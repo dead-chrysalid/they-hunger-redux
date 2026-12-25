@@ -282,6 +282,7 @@
     <ClCompile Include="common\mesh_trace.c" />
     <ClCompile Include="common\mesh_map.c" />
     <ClCompile Include="common\mesh_vis.c" />
+    <ClCompile Include="common\nav_build.c" />
     <ClCompile Include="common\frame_log.c" />
     <ClCompile Include="common\mesh_shape.c" />
     <ClCompile Include="common\mesh_edit.c" />

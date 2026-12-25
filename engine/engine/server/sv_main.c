@@ -16,6 +16,7 @@ GNU General Public License for more details.
 #include "common.h"
 #include "frame_log.h"
 #include "mesh_vis.h"
+#include "nav_build.h"
 #include "server.h"
 #include "world_size.h"
 #include "net_encode.h"
@@ -698,6 +699,7 @@ void Host_ServerFrame( void )
 	// clear edict flags for next frame
 	SV_PrepWorldFrame ();
 	SV_VisCheckFrame ();
+	Nav_Frame ();
 
 	// update dedicated server status line in console
 	Platform_UpdateStatusLine ();

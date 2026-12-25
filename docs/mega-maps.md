@@ -113,6 +113,8 @@ that worktree.
 A big map can have about 7,500 objects, 3,300 of them with a shape, and 220 groups of switched lamps. At one place 4,096 objects and
 8,192 pieces of geometry can be seen. Until `world.vis` is made (a minute or two after the first start) only what is near is shown.
 
+`python tools/mega.py nav <map>` finds out where monsters can walk ([navmeshes](navmesh.md)); `bake` does it, too, and so does the first start.
+
 ## Trees and forest edges
 
 The forest edges grow as they did in each single map, without the trees that were removed there in the editor. If an edge of one map

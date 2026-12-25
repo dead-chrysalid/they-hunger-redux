@@ -24,6 +24,87 @@ GNU General Public License for more details.
 
 /*
 =============
+SV_CheckSlope
+
+The same for a map from a .glb. There the middle of the feet stands on a slope and not the corner of the box, so the corners may be lower or
+higher by what the slope makes of it. The slope is that of the ground below the middle, or below the corner: one of them may be flat.
+Only an edge that is deeper than a step stays an edge.
+=============
+*/
+#define SLOPE_WALK		0.7f	// as in mesh_trace.c
+
+static float SV_SlopeRise( const vec3_t normal, const vec3_t from, const vec3_t to )
+{
+	if( normal[2] < SLOPE_WALK ) return 0.0f;
+	return -( normal[0] * ( to[0] - from[0] ) + normal[1] * ( to[1] - from[1] )) / normal[2];
+}
+
+static qboolean SV_CheckSlope( edict_t *ent, const vec3_t mins, const vec3_t maxs, int iMode )
+{
+	const qboolean	monsterClip = FBitSet( ent->v.flags, FL_MONSTERCLIP ) ? true : false;
+	const float	step = svgame.movevars.stepsize;
+	const float	reach = 0.5f * sqrt(( maxs[0] - mins[0] ) * ( maxs[0] - mins[0] ) + ( maxs[1] - mins[1] ) * ( maxs[1] - mins[1] ));	// 45 degrees
+	const float	top = Q_max( step, Q_min( step + reach, maxs[2] - mins[2] - 1.0f ));	// not above the box, there may be a ceiling
+	vec3_t		start, stop, middle, normal, size;
+	trace_t		trace;
+	int		i, bad = 0;
+
+	VectorSubtract( maxs, mins, size );
+
+	for( i = 0; i < 9; i++ )
+	{
+		// 0 the middle, 1 to 4 the corners, 5 to 8 a bit further in: a corner above a slit in the ground
+		const int		corner = ( i - 1 ) & 3;
+		const float	in = i > 4 ? 0.2f : 0.0f;
+
+		if( i > 4 && !FBitSet( bad, 1 << corner )) continue;
+		start[0] = stop[0] = !i ? ( mins[0] + maxs[0] ) * 0.5f : FBitSet( corner, 1 ) ? maxs[0] - in * size[0] : mins[0] + in * size[0];
+		start[1] = stop[1] = !i ? ( mins[1] + maxs[1] ) * 0.5f : FBitSet( corner, 2 ) ? maxs[1] - in * size[1] : mins[1] + in * size[1];
+		start[2] = mins[2] + ( i ? top : step );
+		stop[2] = mins[2] - step - ( i ? reach : 0.0f );
+		if( iMode == WALKMOVE_WORLDONLY )
+			trace = SV_MoveNoEnts( start, vec3_origin, vec3_origin, stop, MOVE_NOMONSTERS, ent );
+		else trace = SV_Move( start, vec3_origin, vec3_origin, stop, MOVE_NOMONSTERS, ent, monsterClip );
+		if( !i )
+		{
+			int	k;
+
+			for( k = 0; k < 4 && trace.fraction == 1.0f; k++ )
+			{
+				// the middle may be above a slit, too: between two steps of an open staircase
+				const float	x = !k ? 5.0f : k == 1 ? -5.0f : 0.0f, y = k == 2 ? 5.0f : k == 3 ? -5.0f : 0.0f;
+				const vec3_t	from = { start[0] + x, start[1] + y, start[2] }, to = { stop[0] + x, stop[1] + y, stop[2] };
+
+				if( iMode == WALKMOVE_WORLDONLY )
+					trace = SV_MoveNoEnts( from, vec3_origin, vec3_origin, to, MOVE_NOMONSTERS, ent );
+				else trace = SV_Move( from, vec3_origin, vec3_origin, to, MOVE_NOMONSTERS, ent, monsterClip );
+			}
+			if( trace.fraction == 1.0f ) return false;
+			VectorCopy( trace.endpos, middle );
+			VectorCopy( trace.plane.normal, normal );
+			continue;
+		}
+		if( trace.fraction < 1.0f )
+		{
+			// a corner that is higher never mattered
+			if( trace.endpos[2] >= middle[2] - step ) continue;
+			if( trace.endpos[2] >= middle[2] + SV_SlopeRise( normal, middle, trace.endpos ) - step ) continue;
+			if( trace.endpos[2] >= middle[2] + SV_SlopeRise( trace.plane.normal, middle, trace.endpos ) - step ) continue;
+		}
+		// next to a slanted wall the monster is round, and the corner of its box is behind the wall
+		VectorSet( stop, middle[0], middle[1], start[2] );
+		if( iMode == WALKMOVE_WORLDONLY )
+			trace = SV_MoveNoEnts( stop, vec3_origin, vec3_origin, start, MOVE_NOMONSTERS, ent );
+		else trace = SV_Move( stop, vec3_origin, vec3_origin, start, MOVE_NOMONSTERS, ent, monsterClip );
+		if( trace.fraction < 1.0f ) continue;
+		if( i > 4 ) return false;
+		SetBits( bad, 1 << corner );
+	}
+	return true;
+}
+
+/*
+=============
 SV_CheckBottom
 
 Returns false if any part of the bottom of the entity is off an edge that
@@ -62,6 +143,9 @@ qboolean SV_CheckBottom( edict_t *ent, int iMode )
 	}
 	return true; // we got out easy
 realcheck:
+	if( FBitSet( sv.worldmodel->flags, MODEL_MESH ))
+		return SV_CheckSlope( ent, mins, maxs, iMode );
+
 	// check it for real...
 	start[2] = mins[2];
 

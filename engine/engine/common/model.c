@@ -16,6 +16,7 @@ GNU General Public License for more details.
 #include "frame_log.h"
 #include "mod_local.h"
 #include "mesh_vis.h"
+#include "nav_build.h"
 #include "mesh_map.h"
 #include "mesh_edit.h"
 #include "sprite.h"
@@ -110,7 +111,10 @@ void Mod_FreeModel( model_t *mod )
 		return;
 
 	if( mod->type == mod_brush && FBitSet( mod->flags, MODEL_WORLD ) && FBitSet( mod->flags, MODEL_MESH ))
+	{
 		MeshVis_Stop();	// it looks at the triangles
+		Nav_Stop();
+	}
 
 	if( mod->type != mod_brush || mod->name[0] != '*' )
 	{
@@ -150,6 +154,7 @@ void Mod_Init( void )
 	Cmd_AddCommand( "modellist", Mod_Modellist_f, "display loaded models list" );
 
 	MeshVis_Init();
+	Nav_Init();
 	FrameLog_Init();
 	MapEdit_Init();
 	Cmd_AddCommand( "skel_info", Mod_SkelInfo_f, "check a .glb model and describe it" );

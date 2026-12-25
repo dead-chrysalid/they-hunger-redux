@@ -1,4 +1,5 @@
 #include "chainsaw_massacre_shared.h"
+#include "navmesh.h"
 /***
 *
 *	Copyright (c) 1996-2002, Valve LLC. All rights reserved.
@@ -327,6 +328,7 @@ void LinkUserMessages( void )
 	gmsgRosterRecoil = REG_USER_MSG( "RosterRecoil", 5 ); // weapon id + shared random seed
 	gmsgWeaponAbility = REG_USER_MSG( "WpnAbility", 2 ); // ability kind + active state
 	gmsgGuideUnlock = REG_USER_MSG( "GuideUnlock", 2 ); // guide kind + entry index
+	NavShow_LinkMessages();
 	gmsgImpactHit = REG_USER_MSG( "ImpactHit", IMPACT_MESSAGE_SIZE ); // entity, point, direction, damage, kind, blood color
 
 	gmsgStatusText = REG_USER_MSG( "StatusText", -1 );

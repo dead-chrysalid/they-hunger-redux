@@ -35,6 +35,7 @@
 #include "soundent.h"
 #include "gamerules.h"
 #include "game.h"
+#include "navmesh.h"
 
 #define MONSTER_CUT_CORNER_DIST		8 // 8 means the monster's bounding box is contained without the box of the node in WC
 
@@ -701,7 +702,7 @@ BOOL CBaseMonster::FRefreshRoute( void )
 			}
 			break;
 		case MOVEGOAL_NODE:
-			returnCode = FGetNodeRoute( m_vecMoveGoal );
+			returnCode = Nav_BuildRoute( this, m_vecMoveGoal, bits_MF_TO_NODE ) == NAV_FOUND || FGetNodeRoute( m_vecMoveGoal );
 			//if( returnCode )
 			//	RouteSimplify( NULL );
 			break;
@@ -862,8 +863,7 @@ void CBaseMonster::RouteSimplify( CBaseEntity *pTargetEnt )
 		// Don't eliminate path_corners
 		if( !ShouldSimplify( m_Route[m_iRouteIndex + i].iType ) )
 		{
-			outRoute[outCount] = m_Route[m_iRouteIndex + i];
-			outCount++;
+			outRoute[outCount] = m_Route[m_iRouteIndex + i];	// counted below. Twice left a hole of random memory in the route
 		}
 		else if( CheckLocalMove( vecStart, m_Route[m_iRouteIndex+i + 1].vecLocation, pTargetEnt, NULL ) == LOCALMOVE_VALID )
 		{
@@ -1494,6 +1494,10 @@ void CBaseMonster::AdvanceRoute( float distance )
 			if( ( m_Route[m_iRouteIndex].iType & ~bits_MF_NOT_TO_MASK ) == bits_MF_TO_PATHCORNER )
 				m_pGoalEnt = m_pGoalEnt->GetNextTarget();
 
+			// a door or an edge on a way of the navmesh
+			if( m_Route[m_iRouteIndex].iType & ( bits_MF_NAV_DOOR | bits_MF_NAV_DROP ) )
+				m_flMoveWaitFinished = Nav_AtPoint( this, m_Route[m_iRouteIndex], m_Route[m_iRouteIndex + 1] );
+			else
 			// IF both waypoints are nodes, then check for a link for a door and operate it.
 			//
 			if( ( m_Route[m_iRouteIndex].iType & bits_MF_TO_NODE ) == bits_MF_TO_NODE
@@ -1571,6 +1575,11 @@ BOOL CBaseMonster::BuildRoute( const Vector &vecGoal, int iMoveFlag, CBaseEntity
 	m_Route[0].vecLocation = vecGoal;
 	m_Route[0].iType = iMoveFlag | bits_MF_IS_GOAL;
 
+	// the navmesh of a map from Blender
+	const NavResult iNav = Nav_BuildRoute( this, vecGoal, iMoveFlag );
+	if( iNav == NAV_FOUND )
+		return TRUE;
+
 	// check simple local move
 	iLocalMove = CheckLocalMove( pev->origin, vecGoal, pTarget, &flDist );
 
@@ -1579,6 +1588,10 @@ BOOL CBaseMonster::BuildRoute( const Vector &vecGoal, int iMoveFlag, CBaseEntity
 		// monster can walk straight there!
 		return TRUE;
 	}
+
+	// the navmesh knows both places, and a wall, a locked door or a ledge between them: the nodes would only lead to it
+	if( iNav == NAV_NO_WAY )
+		return FALSE;
 
 	// try to triangulate around any obstacles.
 	else if( iLocalMove != LOCALMOVE_INVALID_DONT_TRIANGULATE && FTriangulate( pev->origin, vecGoal, flDist, pTarget, &vecApex ) )
@@ -1630,7 +1643,7 @@ void CBaseMonster::InsertWaypoint( Vector vecLocation, int afMoveFlags )
 	// path_corner or node waypoint that the monster was trying to reach. This makes sure that data necessary 
 	// to refresh the original path exists even in the new waypoints that don't correspond directy to a path_corner
 	// or node. 
-	type = afMoveFlags | ( m_Route[m_iRouteIndex].iType & ~bits_MF_NOT_TO_MASK );
+	type = afMoveFlags | ( m_Route[m_iRouteIndex].iType & ~( bits_MF_NOT_TO_MASK | bits_MF_NAV_DOOR | bits_MF_NAV_DROP ) );
 
 	for( i = ROUTE_SIZE - 1; i > 0; i-- )
 		m_Route[i] = m_Route[i - 1];
@@ -1841,7 +1854,10 @@ void CBaseMonster::Move( float flInterval )
 	}
 
 	if( m_flMoveWaitFinished > gpGlobals->time )
+	{
+		Nav_InAir( this );
 		return;
+	}
 
 // Debug, test movement code
 #if 0
@@ -1888,14 +1904,30 @@ void CBaseMonster::Move( float flInterval )
 	{
 		pTargetEnt = m_hTargetEnt;
 	}
+	else if( m_Route[m_iRouteIndex].iType & bits_MF_NAV )
+	{
+		// the way of the navmesh leads to him with every point: whoever runs into him on the way has arrived
+		if( m_Route[m_iRouteIndex].iType & bits_MF_TO_ENEMY )
+			pTargetEnt = m_hEnemy;
+		else if( m_Route[m_iRouteIndex].iType & bits_MF_TO_TARGETENT )
+			pTargetEnt = m_hTargetEnt;
+	}
 
 	// !!!BUGBUG - CheckDist should be derived from ground speed.
 	// If this fails, it should be because of some dynamic entity blocking this guy.
 	// We've already checked this path, so we should wait and time out if the entity doesn't move
 	flDist = 0;
-	if( CheckLocalMove( pev->origin, pev->origin + vecDir * flCheckDist, pTargetEnt, &flDist ) != LOCALMOVE_VALID )
+	int iLocalMove = CheckLocalMove( pev->origin, pev->origin + vecDir * flCheckDist, pTargetEnt, &flDist );
+	// the ground may rise and fall as it likes on a way of the navmesh, that the point is far above or below says nothing
+	if( iLocalMove == LOCALMOVE_INVALID_DONT_TRIANGULATE && ( m_Route[m_iRouteIndex].iType & bits_MF_NAV ) )
+		iLocalMove = LOCALMOVE_VALID;
+	if( iLocalMove != LOCALMOVE_VALID )
 	{
 		CBaseEntity *pBlocker;
+
+		// step by step where only the exact steps of the navmesh fit
+		if( Nav_Hop( this ) )
+			return;
 
 		// Can't move, stop
 		Stop();
@@ -1921,7 +1953,9 @@ void CBaseMonster::Move( float flInterval )
 		else 
 		{
 			// try to triangulate around whatever is in the way.
-			if( FTriangulate( pev->origin, m_Route[m_iRouteIndex].vecLocation, flDist, pTargetEnt, &vecApex ) )
+			// Not at once beside the exact steps of the navmesh, though
+			if( !( ( m_Route[m_iRouteIndex].iType & bits_MF_NAV ) && Nav_IsCareful( this ) && !HasMemory( bits_MEMORY_MOVE_FAILED ) )
+			   && FTriangulate( pev->origin, m_Route[m_iRouteIndex].vecLocation, flDist, pTargetEnt, &vecApex ) )
 			{
 				InsertWaypoint( vecApex, bits_MF_TO_DETOUR );
 				RouteSimplify( pTargetEnt );
@@ -1930,9 +1964,10 @@ void CBaseMonster::Move( float flInterval )
 			{
 				//ALERT( at_aiconsole, "Couldn't Triangulate\n" );
 				Stop();
+				Nav_Blocked( this, pBlocker );
 
 				// Only do this once until your route is cleared
-				if( m_moveWaitTime > 0 && !( m_afMemory & bits_MEMORY_MOVE_FAILED ) )
+				if( ( m_moveWaitTime > 0 || ( m_Route[m_iRouteIndex].iType & bits_MF_NAV ) ) && !( m_afMemory & bits_MEMORY_MOVE_FAILED ) )
 				{
 					FRefreshRoute();
 					if( FRouteClear() )
@@ -1963,6 +1998,8 @@ void CBaseMonster::Move( float flInterval )
 	// the target so that we get a nice natural turn while moving.
 	if( ShouldAdvanceRoute( flWaypointDist ) )///!!!BUGBUG- magic number
 	{
+		if( Nav_IsCareful( this ) )
+			Nav_StepOnGrid( this );
 		AdvanceRoute( flWaypointDist );
 	}
 
@@ -1990,7 +2027,7 @@ void CBaseMonster::Move( float flInterval )
 
 BOOL CBaseMonster::ShouldAdvanceRoute( float flWaypointDist )
 {
-	if( flWaypointDist <= MONSTER_CUT_CORNER_DIST )
+	if( flWaypointDist <= ( Nav_IsCareful( this ) ? 1 : MONSTER_CUT_CORNER_DIST ) )
 	{
 		// ALERT( at_console, "cut %f\n", flWaypointDist );
 		return TRUE;
@@ -2315,7 +2352,7 @@ BOOL CBaseMonster::FindCover( Vector vecThreat, Vector vecViewOffset, float flMi
 	if( !WorldGraph.m_fGraphPresent || !WorldGraph.m_fGraphPointersSet )
 	{
 		ALERT( at_aiconsole, "Graph not ready for findcover!\n" );
-		return FALSE;
+		return Nav_FindCover( this, vecThreat, vecViewOffset, flMinDist, flMaxDist );
 	}
 
 	iMyNode = WorldGraph.FindNearestNode( pev->origin, this );
@@ -2325,7 +2362,7 @@ BOOL CBaseMonster::FindCover( Vector vecThreat, Vector vecViewOffset, float flMi
 	if( iMyNode == NO_NODE )
 	{
 		ALERT( at_aiconsole, "FindCover() - %s has no nearest node!\n", STRING( pev->classname ) );
-		return FALSE;
+		return Nav_FindCover( this, vecThreat, vecViewOffset, flMinDist, flMaxDist );
 	}
 	if( iThreatNode == NO_NODE )
 	{
@@ -2381,7 +2418,7 @@ BOOL CBaseMonster::FindCover( Vector vecThreat, Vector vecViewOffset, float flMi
 			}
 		}
 	}
-	return FALSE;
+	return Nav_FindCover( this, vecThreat, vecViewOffset, flMinDist, flMaxDist );
 }
 
 //=========================================================
@@ -2419,7 +2456,7 @@ BOOL CBaseMonster::BuildNearestRoute( Vector vecThreat, Vector vecViewOffset, fl
 	if( !WorldGraph.m_fGraphPresent || !WorldGraph.m_fGraphPointersSet )
 	{
 		ALERT( at_aiconsole, "Graph not ready for BuildNearestRoute!\n" );
-		return FALSE;
+		return Nav_FindNear( this, vecThreat, vecViewOffset, flMinDist, flMaxDist );
 	}
 
 	iMyNode = WorldGraph.FindNearestNode( pev->origin, this );
@@ -2428,7 +2465,7 @@ BOOL CBaseMonster::BuildNearestRoute( Vector vecThreat, Vector vecViewOffset, fl
 	if( iMyNode == NO_NODE )
 	{
 		ALERT( at_aiconsole, "BuildNearestRoute() - %s has no nearest node!\n", STRING( pev->classname ) );
-		return FALSE;
+		return Nav_FindNear( this, vecThreat, vecViewOffset, flMinDist, flMaxDist );
 	}
 
 	vecLookersOffset = vecThreat + vecViewOffset;// calculate location of enemy's eyes
@@ -2465,7 +2502,7 @@ BOOL CBaseMonster::BuildNearestRoute( Vector vecThreat, Vector vecViewOffset, fl
 		}
 	}
 
-	return FALSE;
+	return Nav_FindNear( this, vecThreat, vecViewOffset, flMinDist, flMaxDist );
 }
 
 //=========================================================

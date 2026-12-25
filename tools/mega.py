@@ -13,6 +13,7 @@
     python tools/mega.py open finalequick                 a hidden game that stays open for `look` (run it in the background)
     python tools/mega.py look finalequick PICTURE x,y,z,yaw,pitch ... [-- console commands]      photos from there of the newest build
     python tools/mega.py plan finale [they49 | name of a place] [x0,y0,x1,y1]       a floor plan with heights and what stands there, for a sketch
+    python tools/mega.py nav finale                       where monsters can walk (world.nav), half a minute; bake does it, too
     python tools/mega.py play finale                      a game folder of its own, work/finale-try, to play it
 
 The layout is .workspace/mapsrc/<name>/layout.json in the private content repository. What is made from it lies in work/maps/<name>.
@@ -299,6 +300,9 @@ def prepare(m, box, original=None, enemies=False):
     own = os.environ.get('MEGA_VIS')            # a folder with visibility of a newer kind than the one in work/maps
     if own and box != 'bake' and (Path(own) / f'{m.name}.vis').exists():
         shutil.copy2(Path(own) / f'{m.name}.vis', folder / 'world.vis')
+    nav = m.out / 'baked/world.nav'
+    if box != 'nav' and nav.exists():           # the game itself looks whether it fits
+        shutil.copy2(nav, folder / 'world.nav')
     if original:
         f = b / f'HungerRedux/maps/{original}.bsp'
         f.write_bytes((RUNTIME / f'HungerRedux/maps/{original}.bsp').read_bytes().replace(b'trigger_camera', b'info_nothing_x'))
@@ -748,7 +752,13 @@ def bake(m):
         return False
     shutil.copy2(light, out)
     shutil.copy2(R.SANDBOX / f'{m.name}-bake/HungerRedux/maps/{m.name}/world.vis', out)
-    return True
+    return nav(m)
+
+
+def nav(m):
+    """Finds out where monsters can walk (world.nav), without a window, in about half a minute. The first start would do it too, in the background"""
+    import nav_check
+    return nav_check.make(m)
 
 
 def game_folder(maps, name, start, worlds=None):
@@ -788,6 +798,8 @@ def game_folder(maps, name, start, worlds=None):
                 shutil.copy2(other, folder / 'world.vis')
         else:
             print(f'{m.name}: no baked light for this version. Run bake first, or the first start does it in the background')
+        if (m.out / 'baked/world.nav').exists():
+            shutil.copy2(m.out / 'baked/world.nav', folder / 'world.nav')
         if (m.out / 'zones.json').exists():
             shutil.copy2(m.out / 'zones.json', looks / f'{m.name}.zones.json')
         if (m.source / f'{m.name}.trees.json').exists():
@@ -820,7 +832,7 @@ def play(m):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('what', choices=('new', 'build', 'check', 'walks', 'see', 'pairs', 'gates', 'bake', 'play', 'ladders', 'quick', 'open', 'look', 'plan'))
+    ap.add_argument('what', choices=('new', 'build', 'check', 'walks', 'see', 'pairs', 'gates', 'bake', 'nav', 'play', 'ladders', 'quick', 'open', 'look', 'plan'))
     ap.add_argument('name')
     ap.add_argument('more', nargs='*')
     a = ap.parse_args([x if not re.match(r'--?\d|--$', x) else ' ' + x for x in sys.argv[1:]])
@@ -845,7 +857,7 @@ def main():
         return pairs(m, more[0], int(more[1]) if len(more) > 1 else 12)
     if a.what == 'walks':
         return 0 if walks(m, more) else 1
-    result = {'build': build, 'check': check, 'gates': gates, 'bake': bake, 'play': play, 'ladders': lambda m: not ladders(m)}[a.what](m)
+    result = {'build': build, 'check': check, 'gates': gates, 'bake': bake, 'nav': nav, 'play': play, 'ladders': lambda m: not ladders(m)}[a.what](m)
     return 1 if result is False else 0
 
 

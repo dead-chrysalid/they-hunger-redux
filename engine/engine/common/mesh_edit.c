@@ -17,6 +17,7 @@ loading all end there. While something is edited all counts as seen, and the lig
 #include "mesh_asset.h"
 #include "mesh_trace.h"
 #include "mesh_vis.h"
+#include "nav_build.h"
 #include "gltf.h"
 
 #define EDIT_FORMAT		2	// 2: with things that are placed
@@ -2216,6 +2217,7 @@ static void Edit_Put( qboolean loading )
 	if( !loading )
 	{
 		MeshVis_Stop();	// it reads the triangles
+		Nav_Stop();
 		if( !now.editing )
 		{
 			now.editing = true;
@@ -2703,6 +2705,7 @@ static void Edit_Finish( void )
 	memset( now.live, 0, sizeof( now.live ));
 	Edit_TellRenderer( true );
 	MeshVis_Start( Mesh_ForHull( &now.world->hulls[0] ), now.world->name );
+	Nav_Again();
 	edit.serial++;
 	Edit_Say( "light and visibility are made in the background" );
 }
