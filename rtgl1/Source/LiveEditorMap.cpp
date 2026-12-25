@@ -330,7 +330,7 @@ void RTGL1::LiveEditor::MapClick()
             mapTool.prop  = s->pointed ? -1 : s->aimprop;
             if( mapTool.prop < 0 )
             {
-                MapCommand( "object pick %.4f %.4f %.4f %.6f %.6f %.6f", r[ 0 ], r[ 1 ], r[ 2 ], r[ 3 ], r[ 4 ], r[ 5 ] );
+                MapCommand( "object pick %.4f %.4f %.4f %.6f %.6f %.6f%s", r[ 0 ], r[ 1 ], r[ 2 ], r[ 3 ], r[ 4 ], r[ 5 ], ImGui::GetIO().KeyShift ? " more" : "" );
             }
             else if( s->object )
             {
@@ -1189,10 +1189,14 @@ void RTGL1::LiveEditor::DrawThingsOverlay( const RgDrawFrameInfo& drawInfo, cons
     {
         if( s.object )
         {
+            for( int i = 0; i < s.numothers; i++ )
+            {
+                Box( screen, draw, s.others[ i ].corners, COLOR_CHOSEN, 1.5f );
+            }
             Box( screen, draw, s.object->corners, COLOR_AIM, 2.5f );
             if( hint.rfind( "Click to", 0 ) != 0 )
             {
-                hint = "Arrows move it, rings turn it. Shift: small steps. R: turn, Ctrl+D: copy, Del: remove. Esc: none";
+                hint = "Arrows move it, rings turn it. Shift: small steps. Shift+click: select more. Del: remove. Esc: none";
             }
             ObjectGizmo( drawInfo, s );
         }
@@ -1415,7 +1419,14 @@ void RTGL1::LiveEditor::DrawObjectSettings( const map_edit_state_s& s )
 {
     const map_edit_object_t& o = *s.object;
 
-    ImGui::Text( "%s in %s%s", o.name, o.zone, o.gone ? " (removed)" : "" );
+    if( s.numothers )
+    {
+        ImGui::Text( "%s and %d more", o.name, s.numothers );
+    }
+    else
+    {
+        ImGui::Text( "%s in %s%s", o.name, o.zone, o.gone ? " (removed)" : "" );
+    }
     if( o.classname[ 0 ] )
     {
         ImGui::SameLine();
@@ -1450,6 +1461,12 @@ void RTGL1::LiveEditor::DrawObjectSettings( const map_edit_state_s& s )
         Tip( "Del" );
         ImGui::SameLine();
     }
+    if( ImGui::Button( "With what touches it" ) )
+    {
+        MapCommand( "object touching" );
+    }
+    Tip( "Selects everything small that stands against it, for example a desk with all that is on it. Shift+click does it one by one" );
+    ImGui::SameLine();
     ImGui::BeginDisabled( !o.changed );
     if( ImGui::Button( "Put it back" ) )
     {

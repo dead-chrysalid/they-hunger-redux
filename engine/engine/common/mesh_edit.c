@@ -29,6 +29,7 @@ loading all end there. While something is edited all counts as seen, and the lig
 #define EDIT_MAX_WATERS	256
 #define EDIT_MAX_PROPS	1024
 #define EDIT_MAX_MOVES	2048
+#define EDIT_MAX_GROUP	256
 #define EDIT_MAX_TEXTURES	1024	// of things, that the map did not have
 #define EDIT_GHOST_FACES	ASSET_MAX_FACES	// the last ones of the things: what hangs at the mouse
 #define EDIT_MAX_TAKEN	768.0f	// larger is no thing, but a room
@@ -233,6 +234,8 @@ static struct
 	vec3_t		takenmins, takenmaxs, takenorigin, takenfront;
 	qboolean		scanned;			// the window has asked for the library
 	int		object, pointed;		// or -1
+	int		group[EDIT_MAX_GROUP];	// what else is selected
+	int		numgroup;
 } edit;
 
 static void Edit_Apply( void );
@@ -3005,6 +3008,124 @@ static edit_move_t *Edit_HoldObject( int object )
 	return Edit_FindMove( o->name, doc.zones[o->zone].name );
 }
 
+// one more, or no longer
+static void Edit_GroupObject( int object, qboolean change )
+{
+	int	i;
+
+	for( i = 0; i < edit.numgroup; i++ )
+	{
+		if( edit.group[i] != object ) continue;
+		if( change ) edit.group[i] = edit.group[--edit.numgroup];
+		return;
+	}
+	if( object == edit.object )
+	{
+		if( change && edit.numgroup ) edit.object = edit.group[--edit.numgroup];
+		return;
+	}
+	if( edit.numgroup < EDIT_MAX_GROUP ) edit.group[edit.numgroup++] = object;
+}
+
+// Small things that stand against each other are often one thing: a desk, its drawers and what lies on it
+static void Edit_GroupTouching( void )
+{
+	int	i, j, k, before = -1;
+
+	while( before != edit.numgroup )
+	{
+		before = edit.numgroup;
+		for( i = -1; i < before; i++ )
+		{
+			vec3_t	mins, maxs;
+
+			Edit_ObjectBox( i < 0 ? edit.object : edit.group[i], mins, maxs );
+			for( k = 0; k < 3; k++ )
+			{
+				mins[k] -= 1.1f;
+				maxs[k] += 1.1f;
+			}
+			for( j = 0; j < now.numobjects; j++ )
+			{
+				const map_object_t	*o = &now.layout.objects[j];
+				vec3_t		m, x, size;
+
+				if( !o->numfaces || now.objects[j].move.gone || !Q_strncmp( o->classname, "trigger", 7 ) || !Q_strcmp( o->classname, "func_water" )) continue;
+				if( FBitSet( now.world->surfaces[o->firstface].flags, SURF_NODRAW )) continue;	// a barrier
+				Edit_ObjectBox( j, m, x );
+				VectorSubtract( x, m, size );
+				if( Q_max( Q_max( size[0], size[1] ), size[2] ) > 208.0f || !BoundsIntersect( m, x, mins, maxs )) continue;
+				Edit_GroupObject( j, false );
+			}
+		}
+	}
+	edit.serial++;
+	Edit_Say( edit.numgroup ? "%i more things selected" : "nothing small touches it", edit.numgroup );
+}
+
+// The numbers in doc.moves of everything that is selected, with the lamps that belong to it: those have the same middle
+static int Edit_GroupMoves( int *out, int size )
+{
+	int	i, j, k, count = 0;
+
+	for( i = -1; i < edit.numgroup; i++ )
+	{
+		const map_object_t	*o = &now.layout.objects[i < 0 ? edit.object : edit.group[i]];
+		const edit_move_t	*move = Edit_FindMove( o->name, doc.zones[o->zone].name );
+
+		for( j = 0; move && j < doc.nummoves; j++ )
+		{
+			if( &doc.moves[j] != move && ( Q_strcmp( doc.moves[j].zone, move->zone ) || !VectorCompare( doc.moves[j].pivot, move->pivot ))) continue;
+			for( k = 0; k < count && out[k] != j; k++ );
+			if( k == count && count < size ) out[count++] = j;
+		}
+	}
+	return count;
+}
+
+// one of them goes there, and the others keep their place beside it
+static void Edit_MoveGroup( const int *moves, int count, const edit_move_t *first, const vec3_t shift, const vec3_t turn )
+{
+	const edit_move_t	was = *first;
+	edit_move_t	delta;
+	matrix3x4		m0, back, m1, both;
+	vec3_t		center;
+	int		i;
+
+	// from what it was to what it will be
+	Matrix3x4_CreateFromEntity( m0, was.turn, vec3_origin, 1.0f );
+	Matrix3x4_Transpose( back, m0 );
+	Matrix3x4_CreateFromEntity( m1, turn, vec3_origin, 1.0f );
+	Matrix3x4_ConcatTransforms( both, m1, back );
+	VectorAdd( was.pivot, was.shift, center );
+	VectorAdd( center, Edit_Offset( Edit_ZoneByName( was.zone )), center );
+	memset( &delta, 0, sizeof( delta ));
+	Matrix3x4_AnglesFromMatrix( both, delta.turn );
+	for( i = 0; i < count; i++ )
+	{
+		edit_move_t	*move = &doc.moves[moves[i]];
+		const float	*offset = Edit_Offset( Edit_ZoneByName( move->zone ));
+		vec3_t		p, q;
+
+		if( move == first || ( VectorCompare( move->pivot, was.pivot ) && VectorCompare( move->shift, was.shift ) && VectorCompare( move->turn, was.turn ) && !Q_strcmp( move->zone, was.zone )))
+		{
+			VectorCopy( shift, move->shift );
+			VectorCopy( turn, move->turn );
+			continue;
+		}
+		VectorAdd( move->pivot, move->shift, p );
+		VectorAdd( p, offset, p );
+		VectorSubtract( p, center, p );
+		Matrix3x4_VectorRotate( both, p, q );
+		VectorAdd( q, center, q );
+		VectorAdd( q, shift, q );
+		VectorSubtract( q, was.shift, q );
+		VectorSubtract( q, offset, q );
+		VectorSubtract( q, move->pivot, move->shift );
+		MapEdit_MoveAngles( &delta, move->turn );
+	}
+}
+
 static void Edit_ShowObject( int object, map_edit_object_t *out )
 {
 	const map_object_t	*o = &now.layout.objects[object];
@@ -3081,9 +3202,9 @@ static void Edit_CopyObject( int object )
 static void Edit_Object_f( void )
 {
 	const char	*what = Cmd_Argv( 2 ), *why;
-	vec3_t		at, direction, pivot;
+	vec3_t		at, direction, shift, turn;
 	edit_move_t	*move;
-	int		i, object;
+	int		i, object, count, moves[EDIT_MAX_GROUP * 2];
 
 	if( !Q_strcmp( what, "pick" ) || !Q_strcmp( what, "at" ))
 	{
@@ -3094,7 +3215,15 @@ static void Edit_Object_f( void )
 			object = Edit_PickObject( at, direction, &why );
 			if( object < 0 && what[0] == 'p' ) Edit_Say( "%s", why );
 		}
-		if( what[0] == 'p' ) edit.object = object;
+		if( what[0] == 'p' )
+		{
+			if( Q_strcmp( Cmd_Argv( 9 ), "more" ) || edit.object < 0 )
+			{
+				edit.object = object;
+				edit.numgroup = 0;
+			}
+			else if( object >= 0 ) Edit_GroupObject( object, true );
+		}
 		else if( edit.pointed == object ) return;
 		edit.pointed = object;
 		edit.serial++;
@@ -3106,6 +3235,7 @@ static void Edit_Object_f( void )
 		for( i = 0; object < 0 && i < now.numobjects; i++ )
 			if( !Q_stricmp( now.layout.objects[i].name, Cmd_Argv( 3 ))) object = i;
 		edit.object = object < now.numobjects ? object : -1;
+		edit.numgroup = 0;
 		edit.serial++;
 		if( edit.object < 0 ) Con_Printf( "there is no object \"%s\"\n", Cmd_Argv( 3 ));
 		return;
@@ -3113,6 +3243,7 @@ static void Edit_Object_f( void )
 	if( !Q_strcmp( what, "none" ))
 	{
 		edit.object = edit.pointed = -1;
+		edit.numgroup = 0;
 		edit.serial++;
 		return;
 	}
@@ -3123,46 +3254,55 @@ static void Edit_Object_f( void )
 		Edit_CopyObject( object );
 		return;
 	}
+	if( !Q_strcmp( what, "touching" ))
+	{
+		Edit_GroupTouching();
+		return;
+	}
+	if( Q_strcmp( what, "reset" ) && Q_strcmp( what, "delete" ) && (( Q_strcmp( what, "shift" ) && Q_strcmp( what, "turn" )) || !Edit_ReadVector( 3, at )))
+	{
+		Con_Printf( "map_edit object: at, pick, select, touching, none, shift, turn, copy, delete, reset\n" );
+		return;
+	}
 	Edit_Begin();
-	move = Edit_HoldObject( object );
-	if( !move )
+	if( !Edit_HoldObject( object ))
 	{
 		Edit_Done( "change" );
 		return;
 	}
-	VectorCopy( move->pivot, pivot );
-	if( !Q_strcmp( what, "reset" ))
+	for( i = 0; i < edit.numgroup; i++ ) Edit_HoldObject( edit.group[i] );
+	move = Edit_FindMove( now.layout.objects[object].name, doc.zones[now.layout.objects[object].zone].name );
+	count = Edit_GroupMoves( moves, EDIT_MAX_GROUP * 2 );
+
+	if( what[0] == 'r' )
 	{
-		for( i = 0; i < doc.nummoves; i++ )
+		// from the end, so that the others keep their places
+		for( i = doc.nummoves - 1; i >= 0; i-- )
 		{
-			if( Q_strcmp( doc.moves[i].zone, doc.zones[now.layout.objects[object].zone].name ) || !VectorCompare( doc.moves[i].pivot, pivot )) continue;
+			int	j;
+
+			for( j = 0; j < count && moves[j] != i; j++ );
+			if( j == count ) continue;
 			memmove( &doc.moves[i], &doc.moves[i + 1], ( doc.nummoves - i - 1 ) * sizeof( doc.moves[0] ));
 			doc.nummoves--;
-			i--;
 		}
 		Edit_Apply();
 		Edit_Done( "put back" );
 		return;
 	}
-	if( !Q_strcmp( what, "delete" )) move->gone = true;
-	else if( !Q_strcmp( what, "shift" ) && Edit_ReadVector( 3, at )) VectorCopy( at, move->shift );
-	else if( !Q_strcmp( what, "turn" ) && Edit_ReadVector( 3, at )) VectorCopy( at, move->turn );
-	else Con_Printf( "map_edit object: at, pick, select, shift, turn, delete, reset\n" );
-	for( i = 0; i < doc.nummoves; i++ )
+	if( what[0] == 'd' )
 	{
-		edit_move_t	*with = &doc.moves[i];
-
-		if( with == move || Q_strcmp( with->zone, move->zone ) || !VectorCompare( with->pivot, pivot )) continue;
-		VectorCopy( move->shift, with->shift );
-		VectorCopy( move->turn, with->turn );
-		with->gone = move->gone;
-	}
-	Edit_Apply();
-	if( !Q_strcmp( what, "delete" ))
-	{
+		for( i = 0; i < count; i++ ) doc.moves[moves[i]].gone = true;
 		edit.object = -1;
+		edit.numgroup = 0;
+		Edit_Apply();
 		Edit_Done( "removed object" );
+		return;
 	}
+	VectorCopy( move->shift, shift );
+	VectorCopy( move->turn, turn );
+	Edit_MoveGroup( moves, count, move, what[0] == 's' ? at : shift, what[0] == 't' ? at : turn );
+	Edit_Apply();
 }
 
 static void Edit_ShowOutline( const edit_outline_t *in, const vec3_t *points, map_edit_outline_t *out )
@@ -3350,12 +3490,15 @@ const map_edit_state_t *MapEdit_State( void )
 		Edit_ShowHole( &edit.holes[i], &holes[i] );
 	Edit_ShowProps( &state );
 	{
-		static map_edit_object_t	object, pointed, *changes;
+		static map_edit_object_t	object, pointed, *changes, others[EDIT_MAX_GROUP];
 		static int		room;
 
 		state.object = state.pointed = NULL;
 		if( edit.object >= 0 && edit.object < now.numobjects ) Edit_ShowObject( edit.object, &object ), state.object = &object;
 		if( edit.pointed >= 0 && edit.pointed < now.numobjects ) Edit_ShowObject( edit.pointed, &pointed ), state.pointed = &pointed;
+		state.others = others;
+		state.numothers = state.object ? edit.numgroup : 0;
+		for( i = 0; i < state.numothers; i++ ) Edit_ShowObject( edit.group[i], &others[i] );
 		if( doc.nummoves > room )
 		{
 			room = doc.nummoves + 64;

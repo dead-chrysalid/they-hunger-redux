@@ -1131,6 +1131,7 @@ def edited_things(runtime, programs):
 OBJECTS_MAP = EDIT_MAP + '-objects'
 PILLAR = [('place', (0, 176, 37, 0)), '@wait 5', '+forward', '@wait 90', '-forward']
 CLEAR = [('place', (60, -200, 37, 0)), '@wait 5', '+forward', '@wait 90', '-forward']
+CRATE_Z = 20      # it fell down
 OBJECTS_STEPS = [
     *PILLAR, 'test_state first', 'map_edit object pick 0 176 60 1 0 0',
     'map_edit object shift 60 -376 0', 'map_edit done moved', *PILLAR, 'test_state gone_there', *CLEAR, 'test_state is_here',
@@ -1144,6 +1145,8 @@ OBJECTS_STEPS = [
     'map_edit object select "step 0"', 'map_edit object copy', '@wait 5', 'map_edit at 100 -100 60 0 0 -1 8', 'map_edit put', 'map_edit cancel',
     'echo MARK_before', 'map_edit status', 'save regress', '@wait 10', 'load regress', '@waitmap', '@wait 20', *CLEAR, 'test_state loaded',
     'restart', '@wait 5', '@waitmap', '@wait 20', 'echo MARK_after', 'map_edit status', 'echo MARK_end', *CLEAR, 'test_state again', *PILLAR, 'test_state free',
+    # the crate goes round the pillar by a quarter, then both go up
+    'map_edit object select pillar', f'map_edit object pick 20 0 {CRATE_Z} 0 1 0 more', 'map_edit object turn 0 135 0', 'map_edit object shift 60 -376 10', 'map_edit done two', 'echo MARK_two', 'map_edit status', 'echo MARK_end', 'map_edit undo',
     'map_edit object select pillar', 'map_edit object reset', *PILLAR, 'test_state back', 'echo MARK_reset', 'map_edit status', 'echo MARK_end',
 ]
 
@@ -1180,6 +1183,8 @@ def edited_objects(runtime, programs):
     check('the copy is a thing', lambda: 'copies/step_0: world' in parts['before'])
     check('a saved game has it', lambda: near('loaded', 165.4))
     check('all is the same after a restart', lambda: near('again', 165.4) and [l for l in lines('before') if 'zombie' not in l] == [l for l in lines('after') if 'zombie' not in l])
+    check('two at once', lambda: lines('two')[0] == 'west/pillar: turned 0 135 0, box 181.4 -222.6 10.0 to 226.6 -177.4 394.0'
+          and re.match(r'west/crate: .* box -?\S+ -4\d\d\.\d', lines('two')[2]) and 'west/pillar: turned 0 45 0' in parts['reset'] + parts['after'])
     check('back where it was', lambda: near('back', 112) and not any('/pillar' in l for l in lines('reset')))
     return found
 

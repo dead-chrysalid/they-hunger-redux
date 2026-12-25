@@ -129,6 +129,8 @@ typedef struct map_edit_state_s
 	int			columns, picture;	// pictures in a row, and pixels of one
 
 	const map_edit_object_t	*object;		// what is selected, or NULL
+	const map_edit_object_t	*others;		// what else is selected and moves along
+	int			numothers;
 	const map_edit_object_t	*pointed;		// what map_edit object at hit last, or NULL
 	const map_edit_object_t	*changes;		// all that were moved, turned or removed
 	int			numchanges;
