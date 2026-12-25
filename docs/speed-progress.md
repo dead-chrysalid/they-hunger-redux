@@ -146,4 +146,6 @@ Regression tests `world` (6 maps) and `play` (3 maps): no differences. Something
 | `ref/gl/gl_rmain.c`, `gl_rmisc.c` | `@seconds` in test scripts; forgets kept models with the map |
 | `rtgl1` `VulkanDevice.cpp`, `EfRain.comp`, `ASManager.cpp`, `FolderObserver` | `weather.json`, rain leaves early, grass around the player and changed files without hitches |
 | `sdk/dlls/world.cpp`, `regress.cpp`, `monsters.cpp`, `util.[ch]` | thunder; `test_route`; path search, thinking spread over frames, list of the living |
+| `rtgl1` `RTGL1.h`, `RTGL1.cpp`, `VulkanDevice.[ch]`, `ASManager.[ch]`, `VertexCollector.[ch]` | third round: nothing fatal when a buffer is full, `rgUtilGetGeometryCounts` (new function: ref_gl needs this renderer) |
+| `ref/gl/gl_opengl.c`, `gl_rmain.c`, `gl_context.c`, `gl_wounds.[ch]`, `gl_image.c`, `ref_gl.vcxproj` | third round: hooks of `gl_budget.c`, counters, full texture table |
 | `tools/mega.py`, `worlds.py` | `MEGA_VIS`; `--play NAME` |
