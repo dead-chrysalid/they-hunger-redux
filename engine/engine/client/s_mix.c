@@ -40,6 +40,7 @@ portable_samplepair_t	temppaintbuffer[(PAINTBUFFER_SIZE+1)];
 paintbuffer_t		paintbuffers[CPAINTBUFFERS];
 
 int			snd_scaletable[SND_SCALE_LEVELS][256];
+static qboolean		mix_fetch;	// the new mixer wants the samples
 
 void S_InitScaletable( void )
 {
@@ -69,6 +70,7 @@ void S_TransferPaintBuffer( int endtime )
 	pbuf = (dword *)dma.buffer;
 	snd_p = (int *)PAINTBUFFER;
 	lpaintedtime = paintedtime;
+	SND_Record( PAINTBUFFER, endtime - paintedtime );
 	sampleMask = ((dma.samples >> 1) - 1);
 
 	while( lpaintedtime < endtime )
@@ -526,7 +528,8 @@ int S_MixDataToDevice( channel_t *pChannel, int sampleCount, int outRate, int ou
 			// mix chan into all active paintbuffers
 			MIX_SetCurrentPaintbuffer( i );
 
-			S_MixChannel( pChannel, pData, outOffset, FIX_FLOAT( sampleFrac ), FIX_FLOAT( rate ), outSampleCount, timeCompress );
+			if( mix_fetch ) SND_Fetch( pSource, pData, sampleFrac, rate, outOffset, outSampleCount, use_loop );
+			else S_MixChannel( pChannel, pData, outOffset, FIX_FLOAT( sampleFrac ), FIX_FLOAT( rate ), outSampleCount, timeCompress );
 		}
 
 		MIX_SetCurrentPaintbuffer( j );
@@ -556,6 +559,51 @@ qboolean S_ShouldContinueMixing( channel_t *ch )
 	}
 
 	return !ch->pMixer.finished;
+}
+
+// is it a channel for now, or does it wait until the menu is closed?
+qboolean MIX_ChannelPlays( const channel_t *ch )
+{
+	// NOTE: background map is allow both type sounds: menu and game
+	if( !cl.background )
+	{
+		if( cls.key_dest == key_console && ch->localsound )
+		{
+			// play, playvol
+		}
+		else if(( s_listener.inmenu || s_listener.paused ) && !ch->localsound )
+		{
+			// play only local sounds, keep pause for other
+			return false;
+		}
+		else if( !s_listener.inmenu && !s_listener.active && !ch->staticsound )
+		{
+			// play only ambient sounds, keep pause for other
+			return false;
+		}
+	}
+	else if( cls.key_dest == key_console )
+		return false;	// silent mode in console
+	return true;
+}
+
+static void MIX_ChannelPitch( channel_t *ch )
+{
+	if( ch->isSentence )
+		ch->pitch = VOX_ModifyPitch( ch, ch->basePitch * 0.01f );
+	else ch->pitch = ch->basePitch * 0.01f;
+
+	ch->pitch *= ( sys_timescale.value + 1 ) / 2;
+}
+
+static void MIX_MoveMouth( channel_t *ch, wavdata_t *pSource, int sampleCount )
+{
+	if( CL_GetEntityByIndex( ch->entnum ) && ( ch->entchannel == CHAN_VOICE ))
+	{
+		if( pSource->width == 1 )
+			SND_MoveMouth8( ch, pSource, sampleCount );
+		else SND_MoveMouth16( ch, pSource, sampleCount );
+	}
 }
 
 // Mix all channels into active paintbuffers until paintbuffer is full or 'endtime' is reached.
@@ -592,26 +640,7 @@ void MIX_MixChannelsToPaintbuffer( int endtime, int rate, int outputRate )
 	{
 		if( !ch->sfx ) continue;
 
-		// NOTE: background map is allow both type sounds: menu and game
-		if( !cl.background )
-		{
-			if( cls.key_dest == key_console && ch->localsound )
-			{
-				// play, playvol
-			}
-			else if(( s_listener.inmenu || s_listener.paused ) && !ch->localsound )
-			{
-				// play only local sounds, keep pause for other
-				continue;
-			}
-			else if( !s_listener.inmenu && !s_listener.active && !ch->staticsound )
-			{
-				// play only ambient sounds, keep pause for other
-				continue;
-			}
-		}
-		else if( cls.key_dest == key_console )
-			continue;	// silent mode in console
+		if( !MIX_ChannelPlays( ch )) continue;
 
 		pSource = S_LoadSound( ch->sfx );
 
@@ -652,18 +681,8 @@ void MIX_MixChannelsToPaintbuffer( int endtime, int rate, int outputRate )
 		}
 
 		// get playback pitch
-		if( ch->isSentence )
-			ch->pitch = VOX_ModifyPitch( ch, ch->basePitch * 0.01f );
-		else ch->pitch = ch->basePitch * 0.01f;
-
-		ch->pitch *= ( sys_timescale.value + 1 ) / 2;
-
-		if( CL_GetEntityByIndex( ch->entnum ) && ( ch->entchannel == CHAN_VOICE ))
-		{
-			if( pSource->width == 1 )
-				SND_MoveMouth8( ch, pSource, sampleCount );
-			else SND_MoveMouth16( ch, pSource, sampleCount );
-		}
+		MIX_ChannelPitch( ch );
+		MIX_MoveMouth( ch, pSource, sampleCount );
 
 		// mix channel to all active paintbuffers.
 		// NOTE: must be called once per channel only - consecutive calls retrieve additional data.
@@ -1058,10 +1077,47 @@ void MIX_UpsampleAllPaintbuffers( int end, int count )
 	MIX_SetCurrentPaintbuffer( IPAINTBUFFER );
 }
 
+// for the new mixer: the next samples of a channel, through SND_Fetch. Frees the channel when it ends
+void MIX_FetchChannel( channel_t *ch, int sampleCount )
+{
+	wavdata_t	*source = ch->sfx->cache;
+
+	MIX_DeactivateAllPaintbuffers();
+	MIX_ActivatePaintbuffer( IROOMBUFFER );
+	MIX_ChannelPitch( ch );
+	// the lips counted samples of the file, not of the device
+	MIX_MoveMouth( ch, source, sampleCount * bound( SOUND_11k, source->rate, SOUND_DMA_SPEED ) / SOUND_DMA_SPEED );
+
+	mix_fetch = true;
+	if( ch->isSentence )
+		VOX_MixDataToDevice( ch, sampleCount, SOUND_DMA_SPEED, 0 );
+	else S_MixDataToDevice( ch, sampleCount, SOUND_DMA_SPEED, 0, 0 );
+	mix_fetch = false;
+	MIX_DeactivateAllPaintbuffers();
+
+	if( !S_ShouldContinueMixing( ch ))
+		S_FreeChannel( ch );
+}
+
+// for the new mixer: voices and films into the roombuffer, music into the streambuffer
+void MIX_FetchRaw( int end )
+{
+	MIX_MixStreamBuffer( end );
+	MIX_SetCurrentPaintbuffer( IROOMBUFFER );
+	MIX_MixRawSamplesBuffer( end );
+	MIX_SetCurrentPaintbuffer( IPAINTBUFFER );
+}
+
 void MIX_PaintChannels( int endtime )
 {
+	const double	start = Sys_DoubleTime();
 	int	end, count;
 
+	if( s_mixer.value )
+	{
+		SND_PaintNew( endtime );
+		return;
+	}
 	CheckNewDspPresets();
 
 	while( paintedtime < endtime )
@@ -1098,4 +1154,5 @@ void MIX_PaintChannels( int endtime )
 		S_TransferPaintBuffer( end );
 		paintedtime = end;
 	}
+	SND_TimeOld( Sys_DoubleTime() - start );
 }

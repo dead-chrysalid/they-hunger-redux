@@ -113,6 +113,7 @@ void S_FreeChannel( channel_t *ch )
 	ch->name[0] = '\0';
 	ch->use_loop = false;
 	ch->isSentence = false;
+	ch->mixstarted = false;
 	ch->mix_gain = 0.0f;
 
 	// clear mixer
@@ -1468,6 +1469,7 @@ void S_StopAllSounds( qboolean ambient )
 	}
 
 	DSP_ClearState();
+	SND_ResetNew();
 
 	// clear all the channels
 	memset( channels, 0, sizeof( channels ));
@@ -1953,6 +1955,7 @@ qboolean S_Init( void )
 	Cvar_RegisterVariable( &s_test );
 	Cvar_RegisterVariable( &s_samplecount );
 	Cvar_RegisterVariable( &s_warn_late_precache );
+	SND_InitNew();
 
 	Cmd_AddCommand( "play", S_Play_f, "playing a specified sound file" );
 	Cmd_AddCommand( "play2", S_Play2_f, "playing a group of specified sound files" ); // nehahra stuff
@@ -2011,6 +2014,7 @@ void S_Shutdown( void )
 	Cmd_RemoveCommand( "-voicerecord" );
 	Cmd_RemoveCommand( "speak" );
 	Cmd_RemoveCommand( "spk" );
+	SND_ShutdownNew();
 
 	S_StopAllSounds (false);
 	S_FreeRawChannels ();

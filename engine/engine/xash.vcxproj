@@ -234,6 +234,9 @@
     <ClCompile Include="client\s_load.c" />
     <ClCompile Include="client\s_main.c" />
     <ClCompile Include="client\s_mix.c" />
+    <ClCompile Include="client\s_mixer.c" />
+    <ClCompile Include="client\s_space.c" />
+    <ClCompile Include="client\s_room.c" />
     <ClCompile Include="client\s_mouth.c" />
     <ClCompile Include="client\s_stream.c" />
     <ClCompile Include="client\s_utils.c" />
