@@ -35,7 +35,7 @@ def own_box(name):
     return box
 
 
-def play(where, lines, box='test', timeout=100, script=None):
+def play(where, lines, box='test', timeout=100, script=None, size=(640, 360)):
     os.environ['SDL_AUDIODRIVER'] = 'dummy'             # a device that nobody hears
     big = M.R.ROOT / f'work/maps/{where}/world.glb'
     lines = [*QUIET, *lines]
@@ -50,10 +50,18 @@ def play(where, lines, box='test', timeout=100, script=None):
             (folder / f'HungerRedux/maps/{where}').mkdir(exist_ok=True)
             (folder / f'HungerRedux/maps/{where}/script.lua').write_text(script)
         forget(folder)
-        text, end = R.play_lines(folder, [f'map {where}', f'@waitmap {where}', 'notarget', 'god', '@wait 40', *lines], timeout)
+        text, end = play_lines(folder, size, [f'map {where}', f'@waitmap {where}', 'notarget', 'god', '@wait 40', *lines], timeout)
     if end != 'ok':
         print(f'{where}: {end}')
     return text, {f.stem: read(f) for f in (folder / 'HungerRedux').glob('*.wav')}
+
+
+def play_lines(box, size, lines, timeout):
+    """R.play_lines with a window of another size"""
+    (box / 'script.txt').write_text('\n'.join([*R.SETUP, *lines, 'quit']) + '\n')
+    (box / 'HungerRedux/regress.cfg').write_text(f'rt_bench_run "{(box / "script.txt").as_posix()}"\n')
+    text, end = R.launch(box, ['-windowed', '-width', str(size[0]), '-height', str(size[1]), '-dev', '1', '-log', '+exec', 'regress.cfg'], timeout)
+    return re.sub(r'\^\d', '', text), end
 
 
 def forget(folder):
