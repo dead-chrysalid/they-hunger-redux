@@ -81,6 +81,7 @@ void FrameLog_Frame( void )
 {
 	double	now;
 	int	i, k, best;
+	convar_t	*pieces;
 
 	if( !framelog_on ) return;
 	now = Sys_DoubleTime();
@@ -99,7 +100,8 @@ void FrameLog_Frame( void )
 			fprintf( fl.file, "%s %.1f; ", fl.kinds[best].name, fl.kinds[best].seconds * 1000.0 );
 			fl.kinds[best].seconds = 0.0;
 		}
-		fprintf( fl.file, ",pieces %i; %s\n", (int)Cvar_VariableValue( "r_pieces_count" ), fl.notes );	// see gl_budget.c
+		pieces = Cvar_FindVar( "r_pieces_count" );	// see gl_budget.c. Its text stays 0
+		fprintf( fl.file, ",pieces %i; %s\n", pieces ? (int)pieces->value : 0, fl.notes );
 	}
 	fl.began = now;
 	fl.part = PART_OTHER;

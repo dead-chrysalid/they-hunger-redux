@@ -47,7 +47,7 @@ At 172517 the weather is another one since the zones of `assets`: no rain. What 
 - **Cause 2:** all monsters thought in the same frame, ten times a second: 20 ms instead of 12. They are spread now, and look for others in a list of the living instead of all 8192 objects.
 - Monsters that stand somewhere dry ask for water in every 16th frame. Ragdolls at rest in places without a connection to this one are not drawn.
 - `vis_why [all | x y z]` says what is sent and why, `r_list` what drawing each object costs, `vis_check.py --why x,y,z` the same without a window.
-- **`world.vis` has version 6 now.** The files for all eleven maps are in `work/speed-vis6`; those in `work/speed-vis` are old and no longer valid.
+- **`world.vis` has version 6 now.** The files for all eleven maps were in `work/speed-vis6`, better ones are in `work/speed-vis7` (third round); those in `work/speed-vis` are old and no longer valid.
   Tested from 300 to 500 new places in each map: 0 missing in all of them. Sent at each place in episode1: 66 objects instead of 122.
 - Seen, not repaired: objects fall out of the world. In Neon's saved games three zombies and a leech, in episode2 right at the start a medkit and a dead scientist (both next to
   0 0 0) and a pushable box at 159 8269. They cost nothing any more, but they are missing somewhere. `vis_check.py` lists them ("LOST").
@@ -76,7 +76,20 @@ It is a mistake of my second round, and it cost speed at these places, too.
 **To see it coming:** `r_pieces` lists what the pieces of a frame belong to, `r_cpu_profile 1` has "pieces", "pieces left out", "piece verts", `frame_log` has the pieces of every frame,
 `r_pieces_max 1200` tries out what happens when there is little room.
 
-@NUMBERS@
+| Pieces of geometry drawn (room for 8,192) | before | now |
+| --- | --- | --- |
+| Neon's saved game | 282 | 293 |
+| a place without a room, episode1 | 9,299: the crash | gone; no such place among 7,500 |
+| -9249 -6223 -1141 in episode1, the fullest place found before | 2,119 | 213 |
+| the fullest of 1,500 places: episode1, episode2, episode3a, episode3b, finale (counted by the server) | | 1,056, 873, 692, 418, 1,081 |
+| the fullest of episode1 / episode2 / finale with killed zombies and all zombies burning | | 1,470 / 1,469 / 783 |
+| the most ever seen, 64 burning zombies in one cave | | 1,771 |
+| everything visible by force (`sv_novis 1`) | crash | 6,000 drawn, 3,400 small ones left out, no difference in the picture |
+
+Speed in Neon's three saved games: 199, 190 and 178 frames per second (second round: 184, 183, 181). Walk through episode1: 192, one frame of 20 ms (a sound that was loaded).
+Regression tests `world` (6 maps) and `play` (3 maps): no differences. Something visible was missing at 3 of 7,500 places.
+
+**Files:** `world.vis` for all eleven maps, still version 6, in `work/speed-vis7`. The old ones go on working, but some cubes have no room in them. `vis_check.py --bake` makes them for a changed map.
 
 ## Done
 
@@ -109,7 +122,7 @@ It is a mistake of my second round, and it cost speed at these places, too.
 
 ## To merge
 
-- **`world.vis` has a new format (version 6): make it again for all big maps**, or copy the ones in `work/speed-vis6` if the map has not
+- **`world.vis` has a new format (version 6): make it again for all big maps**, or copy the ones in `work/speed-vis7` if the map has not
   changed (`<map>.vis` is `maps/<map>/world.vis`; it is thrown away by itself if the triangles are others). `python tools/vis_check.py --bake [map]`,
   three to seven minutes for each map, no window. Without it the game makes one in the background at the first start, but without learning.
 - **Baked light stays as it is.** Format of the lightmaps not touched.
