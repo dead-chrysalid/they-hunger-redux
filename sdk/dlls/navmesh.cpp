@@ -925,8 +925,11 @@ NavResult Nav_BuildRoute( CBaseMonster *pMonster, const Vector &goal, int iMoveF
 }
 
 // why there is no way: for tests and for the drawing
+std::vector<EHANDLE> g_navInTheWay;
+
 const char *Nav_Why( CBaseMonster *pMonster, const Vector &goal )
 {
+	g_navInTheWay.clear();
 	static char text[256];
 	NavSize &n = g_nav.sizes[Nav_SizeOf( pMonster )];
 	const NavSpot from = Nav_FindStart( n, pMonster ), to = Nav_FindGoal( n, goal, pMonster->edict() );
@@ -952,6 +955,7 @@ const char *Nav_Why( CBaseMonster *pMonster, const Vector &goal )
 			if( o < 0 || o == last ) continue;
 			CBaseEntity *e = g_nav.objects[o].ent;
 			last = o;
+			if( e ) g_navInTheWay.push_back( g_nav.objects[o].ent );
 			snprintf( text + strlen( text ), sizeof( text ) - strlen( text ), " %s *%d%s", e ? STRING( e->pev->classname ) : "gone", g_nav.objects[o].model, o == a.on ? " (floor)" : "" );
 		}
 	}
@@ -979,7 +983,14 @@ void Nav_InAir( CBaseMonster *pMonster )
 	const int i = pMonster->m_iRouteIndex;
 	if(( v->flags & FL_ONGROUND ) || i < 1 || !( pMonster->m_Route[i - 1].iType & bits_MF_NAV_DROP )) return;
 	const Vector way = pMonster->m_Route[i].vecLocation - v->origin;
-	if( way.x * v->velocity.x + way.y * v->velocity.y < 6 * DROP_SPEED ) v->velocity.x = v->velocity.y = 0;
+	if( way.x * v->velocity.x + way.y * v->velocity.y >= 6 * DROP_SPEED ) return;
+	v->velocity.x = v->velocity.y = 0;
+	// exactly above the place below, some units beside it the body catches the edge
+	const Vector at( pMonster->m_Route[i].vecLocation.x, pMonster->m_Route[i].vecLocation.y, v->origin.z );
+	TraceResult tr;
+	if( way.Length2D() > 16 ) return;
+	TRACE_MONSTER_HULL( v->pContainingEntity, v->origin, at, dont_ignore_monsters, v->pContainingEntity, &tr );
+	if( !tr.fStartSolid && !tr.fAllSolid && tr.flFraction == 1 ) UTIL_SetOrigin( v, at );
 }
 
 float Nav_AtPoint( CBaseMonster *pMonster, const WayPoint_t &here, const WayPoint_t &next )

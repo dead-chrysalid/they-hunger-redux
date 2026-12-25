@@ -350,8 +350,15 @@ void Test_Ways_f( void )
 
 extern void ClientPutInServer( edict_t *pEntity );
 
+extern std::vector<EHANDLE> g_navInTheWay;		// after Nav_Why
+
 static struct
 {
+	int cleared = 0, tries = 0, opened = 0;		// what was in the way is broken or opened, and then it arrives
+	bool crate = false, dropped = false;
+	int crates = 0, past[2] = {};
+	EHANDLE thing;
+	Vector home;
 	bool active = false, one = false;
 	std::string kind;
 	size_t next = 0;
@@ -373,6 +380,7 @@ static void Test_Hunt_f( void )
 	random_state = CMD_ARGC() > 2 ? atoi( CMD_ARGV( 2 )) : 1;
 	hunt = {};
 	hunt.kind = CMD_ARGC() > 4 ? CMD_ARGV( 4 ) : "monster_zombie";
+	hunt.crate = CMD_ARGC() > 5 && !strcmp( CMD_ARGV( 5 ), "crate" );	// one falls on the way when it has begun to walk
 	ways = Run();
 	FindPairs( CMD_ARGC() > 1 ? atoi( CMD_ARGV( 1 )) : 40, CMD_ARGC() > 3 ? atof( CMD_ARGV( 3 )) : 900, 1 );
 	hunt.active = true;
@@ -406,6 +414,20 @@ static void Hunt_Tell( CBaseMonster *m, float time )
 		m->m_flGroundSpeed, m->HasConditions( bits_COND_TASK_FAILED ), Q_max( m->m_flMoveWaitFinished - gpGlobals->time, 0.0f ), line.c_str() );
 }
 
+// nav_who: monsters after somebody, and their ways
+static void Nav_Who_f( void )
+{
+	for( int i = gpGlobals->maxClients + 1; i < gpGlobals->maxEntities; i++ )
+	{
+		edict_t *e = INDEXENT( i );
+		CBaseEntity *p = e && !e->free && e->pvPrivateData ? CBaseEntity::Instance( e ) : NULL;
+		CBaseMonster *m = p ? p->MyMonsterPointer() : NULL;
+		if( !m || !m->IsAlive() || m->m_hEnemy == NULL ) continue;
+		Say( "TEST who: %s %d\n", STRING( m->pev->classname ), i );
+		Hunt_Tell( m, gpGlobals->time );
+	}
+}
+
 static void Hunt_Frame( void )
 {
 	edict_t *e = INDEXENT( 1 );
@@ -435,6 +457,22 @@ static void Hunt_Frame( void )
 	}
 	const float time = gpGlobals->time - hunt.began;
 	bool arrived = false;
+	if( hunt.crate && !hunt.dropped && pMonster && !pMonster->FRouteClear() )
+	{
+		// 90 units before it
+		const Vector way = pMonster->m_Route[pMonster->m_iRouteIndex].vecLocation - pMonster->pev->origin;
+		CBaseEntity *pCrate = NULL;
+		while(( pCrate = UTIL_FindEntityByClassname( pCrate, "func_pushable" )) && ( pCrate->pev->size.x > 80 || pCrate->pev->size.y > 80 || pCrate->pev->size.z < 24 )) {}
+		if( pCrate && way.Length2D() > 150 && ( pPlayer->pev->origin - pMonster->pev->origin ).Length2D() > 180 )
+		{
+			const Vector at = pMonster->pev->origin + Vector( way.x, way.y, 0 ).Normalize() * 90;
+			hunt.thing = pCrate;
+			hunt.home = pCrate->pev->origin;
+			UTIL_SetOrigin( pCrate->pev, pCrate->pev->origin + at + Vector( 0, 0, 2 ) - Vector( pCrate->Center().x, pCrate->Center().y, pCrate->pev->absmin.z ));
+			hunt.dropped = true;
+			if( hunt.mode ) hunt.crates++;
+		}
+	}
 	if( pMonster && pMonster->IsAlive() )
 	{
 		if( hunt.one && pMonster->pev->nextthink <= gpGlobals->time + gpGlobals->frametime ) Hunt_Tell( pMonster, time );
@@ -449,7 +487,13 @@ static void Hunt_Frame( void )
 		if(( pMonster->pev->origin - hunt.last ).Length() > 24 ) hunt.last = pMonster->pev->origin, hunt.moved = gpGlobals->time;
 		if( !arrived && gpGlobals->time < hunt.moved + 12 && time < 20 + ( p.to - p.from ).Length() / 15 ) return;
 	}
-	if( arrived )
+	if( hunt.tries && ( arrived || hunt.tries > 3 ))
+	{
+		hunt.opened += arrived;
+		if( !arrived ) Say( "TEST hunt %d: does not arrive after everything in the way was opened, stands at %.0f %.0f %.0f: %s\n", (int)hunt.next, pMonster ? pMonster->pev->origin.x : 0, pMonster ? pMonster->pev->origin.y : 0,
+			pMonster ? pMonster->pev->origin.z : 0, pMonster ? Nav_Why( pMonster, pPlayer->pev->origin + pPlayer->pev->mins ) : "gone" );
+	}
+	else if( arrived )
 	{
 		hunt.arrived[hunt.mode]++;
 		hunt.seconds[hunt.mode] += time;
@@ -459,6 +503,27 @@ static void Hunt_Frame( void )
 	else if( hunt.mode )
 	{
 		const Vector at = pMonster ? pMonster->pev->origin : g_vecZero;
+		if( pMonster && !strncmp( Nav_Why( pMonster, pPlayer->pev->origin + pPlayer->pev->mins ), "in the way", 10 ))
+		{
+			// again, without that
+			if( !hunt.tries++ ) hunt.cleared++;
+			const std::vector<EHANDLE> things = g_navInTheWay;
+			for( EHANDLE h : things )
+			{
+				CBaseEntity *pThing = h;
+				if( !pThing ) continue;
+				if( FClassnameIs( pThing->pev, "func_breakable" ) && !( pThing->pev->spawnflags & 1 ))
+				{
+					pThing->pev->takedamage = DAMAGE_YES;
+					pThing->TakeDamage( pPlayer->pev, pPlayer->pev, 100000, DMG_BLAST );
+				}
+				else if( FClassnameIs( pThing->pev, "func_pushable" )) UTIL_SetOrigin( pThing->pev, pThing->pev->origin + Vector( 0, 0, 200 ));
+				else if( !strncmp( STRING( pThing->pev->classname ), "func_door", 9 ) && hunt.tries == 1 && !pThing->IsLockedByMaster() ) pThing->Use( pPlayer, pPlayer, USE_ON, 1 );
+				else UTIL_Remove( pThing );
+			}
+			hunt.moved = hunt.began = gpGlobals->time;
+			return;
+		}
 		if( hunt.there[hunt.next] ) hunt.onlynodes++;
 		Say( "TEST hunt %d%s: %.0f %.0f %.0f to %.0f %.0f %.0f, ends %.0f %.0f %.0f %s, %s: %s\n", (int)hunt.next, hunt.there[hunt.next] ? " ONLY WITH NODES" : "", p.from.x, p.from.y, p.from.z,
 			p.to.x, p.to.y, p.to.z, at.x, at.y, at.z, pMonster && pMonster->m_pSchedule ? pMonster->m_pSchedule->pName : "gone",
@@ -467,14 +532,24 @@ static void Hunt_Frame( void )
 	if( hunt.monster ) UTIL_Remove( hunt.monster );
 	hunt.monster = NULL;
 	hunt.began = 0;
+	hunt.tries = 0;
+	if( hunt.dropped )
+	{
+		hunt.past[hunt.mode] += arrived;
+		if( !arrived && hunt.thing ) Say( "TEST hunt %d does not get past the crate at %.0f %.0f %.0f, %.0f wide\n", (int)hunt.next, ((CBaseEntity *)hunt.thing )->Center().x, ((CBaseEntity *)hunt.thing )->Center().y,
+			((CBaseEntity *)hunt.thing )->Center().z, ((CBaseEntity *)hunt.thing )->pev->size.x );
+		if( hunt.thing ) UTIL_SetOrigin( ((CBaseEntity *)hunt.thing )->pev, hunt.home );
+	}
+	hunt.dropped = false;
 	if( ++hunt.next < ways.pairs.size() ) return;
 	hunt.next = 0;
 	if( hunt.one ) hunt.mode = 1;
 	if( hunt.mode++ == 0 ) return;
 	hunt.active = false;
 	CVAR_SET_FLOAT( "nav_use", 1 );
-	Say( "TEST hunt %s: of %d, %d arrive with nodes in %.1f s, %d with the navmesh in %.1f s; %d with both, only with nodes %d\n", hunt.kind.c_str(), (int)ways.pairs.size(),
-		hunt.arrived[0], hunt.seconds[0] / Q_max( hunt.arrived[0], 1 ), hunt.arrived[1], hunt.seconds[1] / Q_max( hunt.arrived[1], 1 ), hunt.both, hunt.onlynodes );
+	Say( "TEST hunt %s: of %d, %d arrive with nodes in %.1f s, %d with the navmesh in %.1f s; %d with both, only with nodes %d; %d of %d more after breaking and opening what was in the way\n", hunt.kind.c_str(), (int)ways.pairs.size(),
+		hunt.arrived[0], hunt.seconds[0] / Q_max( hunt.arrived[0], 1 ), hunt.arrived[1], hunt.seconds[1] / Q_max( hunt.arrived[1], 1 ), hunt.both, hunt.onlynodes, hunt.opened, hunt.cleared );
+	if( hunt.crate ) Say( "TEST hunt: past a crate that fell on the way %d with nodes, %d with the navmesh, of %d\n", hunt.past[0], hunt.past[1], hunt.crates );
 	Say( "TEST hunt: done\n" );
 }
 
@@ -571,6 +646,7 @@ void NavTest_RegisterCommands( void )
 	g_engfuncs.pfnAddServerCommand( "nav_wait", Nav_Wait_f );
 	g_engfuncs.pfnAddServerCommand( "test_way", Test_Way_f );
 	g_engfuncs.pfnAddServerCommand( "test_hunt", Test_Hunt_f );
+	g_engfuncs.pfnAddServerCommand( "nav_who", Nav_Who_f );
 	g_engfuncs.pfnAddServerCommand( "test_hunt_one", Test_Hunt_One_f );
 	g_engfuncs.pfnAddServerCommand( "test_steps", Test_Steps_f );
 	g_engfuncs.pfnAddServerCommand( "test_ways", Test_Ways_f );
