@@ -192,3 +192,5 @@ What the two new ones should do: [map-migration-plan.md](map-migration-plan.md),
 - The limits were reset at 1:25. Still: commit after every small step and keep `docs/<task>-progress.md` current from the first hour on: goal, done, next step, how to test.
 - About 50 GB are free on the disk. Remove your own old test folders with `mega.clear`.
 - Neon and the coordinator are working on `tools/`, `rtgl1/Source/LiveEditor*` (F10), trees and `engine/ref/gl/gl_vegetation*`: tell the coordinator before you change anything big there.
+
+Live since 2026-12-25 18:40: the merged version that Neon played as `work/new-try` (ride, gorge, swamp, fire, sound, navmeshes, editor, items). What it replaced is in `work/editor/before-deploy-2026-12-25-1840`. The files that belong to it (sounds, models, `rt/data`) are in the content repository now; `tools/golive.py` copies them.

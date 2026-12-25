@@ -3,11 +3,13 @@
     python tools/golive.py whole-try [--away church valley ...]
 
 FROM (work/<name>) is a game folder made by worlds.py or mega.py that was played and approved. Its big maps, their light and texture settings and
-worlds.txt go into the content of the live game (work/lighting), the programs come from this worktree's build. --away: maps that aren't needed any more, moved to the
+worlds.txt go into the content of the live game (work/lighting), the programs come from this worktree's build. So does everything else in FROM that the
+live game does not have or has differently: sounds, models, pictures, settings of the renderer. That is also copied into repos/content, to be committed. --away: maps that aren't needed any more, moved to the
 backup. The player's settings stay as they are.
 """
 import argparse
 import datetime
+import os
 import shutil
 import subprocess
 import sys
@@ -28,6 +30,7 @@ def main():
     ap.add_argument('source')
     ap.add_argument('--away', nargs='*', default=[])
     ap.add_argument('--saves-away', action='store_true')
+    ap.add_argument('--without', nargs='*', default=[], help='maps of FROM that do not go live')
     a = ap.parse_args()
     source = R.ROOT / 'work' / a.source
     content = (RUNTIME / 'HungerRedux').resolve()
@@ -40,7 +43,7 @@ def main():
     if len(programs) < 7:
         sys.exit(f'not everything is built here, only {", ".join(programs)}. Nothing changed')
     # what was changed with F10, here and there, is kept
-    maps = [d.name for d in (source / 'HungerRedux/maps').iterdir() if (d / 'world.glb').exists()]
+    maps = [d.name for d in (source / 'HungerRedux/maps').iterdir() if (d / 'world.glb').exists() and d.name not in a.without]
     for folder in (RUNTIME, source):
         map_edits.keep_library(folder)
     for name in maps:
@@ -74,6 +77,26 @@ def main():
     library = R.ROOT / 'repos/content/HungerRedux/assets'
     if library.exists():
         put(library, content / 'assets', 'HungerRedux/assets')
+    # what belongs to the maps and is not a map
+    repository, others = R.ROOT / 'repos/content', []
+    kept = {'save', 'config.cfg', 'video.cfg', 'rt.cfg', 'userconfig.cfg', 'console_history.txt', 'maps', 'cl_dlls', 'dlls', 'logs', 'screenshots'}
+    for top, where in (('HungerRedux', content), ('rt/data', data)):
+        for folder, _, names in os.walk(source / top, followlinks=True):
+            for n in names:
+                f = Path(folder) / n
+                rel = f.relative_to(source / top)
+                if rel.parts[0] in kept or rel.parts[0] == 'scenes' or '.bak' in n:
+                    continue
+                old = where / rel
+                if old.exists() and (os.path.samefile(f, old) or f.read_bytes() == old.read_bytes()):
+                    continue
+                old.parent.mkdir(parents=True, exist_ok=True)
+                put(f, old, f'{top}/{rel.as_posix()}')
+                copy = repository / top / rel
+                copy.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(f, copy)
+                others.append(rel.as_posix())
+    print(f'{len(others)} other files')
     for m in a.away:
         put(None, content / 'maps' / m, f'HungerRedux/maps/{m}')
         put(None, looks / m, f'rt/scenes/{m}')
