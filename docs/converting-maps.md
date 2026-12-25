@@ -47,6 +47,11 @@ one counts, and at a border the two go over into each other within `blend` units
 - `mega.py build` makes the file from the layout (`tools/weather_zones.py`). To keep changes made in F10, copy the file to
   `mapsrc/<map>/zones.json`: that one is then used as it is.
 - The baked light holds the sky and the sun of each zone. Bake again after changing a sun or a border.
+- **Passages** (`links` in the file, made from the old level changes): two zones mix over `blend` units only near a passage between them,
+  fully up to 1,200 units from it and not at all from 2,000. Elsewhere there is rock between them, and nobody hears the rain next door.
+  A zone without any passage, such as one made in F10, mixes with every neighbour.
+- **Rain, wind, lightning and thunder belong to the zone.** A script only adds single flashes that are part of a scene, never a loop.
+- While light is baked, sky and sun are those of the zone whose turn it is. Rain, wind and thunder stay those of the player.
 - A `trigger_weather`, a script or the preview in F10 goes before the zones for as long as it is in force.
 
 ## Weather that changes by a trigger

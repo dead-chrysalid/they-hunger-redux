@@ -477,9 +477,15 @@ JSON_TYPE( RTGL1::WeatherZone )
     , "sun", &T::sun
     , "boxes", &T::boxes
 JSON_TYPE_END;
+JSON_TYPE( RTGL1::WeatherZoneLink )
+      "a", &T::a
+    , "b", &T::b
+    , "at", &T::at
+JSON_TYPE_END;
 JSON_TYPE( RTGL1::WeatherZonesFile )
       "version", &T::version
     , "zones", &T::zones
+    , "links", &T::links
 JSON_TYPE_END;
 JSON_TYPE( RTGL1::TreesFile )
       "trees", &T::trees

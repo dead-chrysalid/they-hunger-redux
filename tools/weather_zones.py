@@ -152,19 +152,31 @@ def place(p, boxes):
     return np.array([b[2] for b in boxes])[np.argmin(d, axis=0)]
 
 
+def links(m, facts):
+    """The passages between areas: the converter makes a trigger at each old level change. Weather mixes only near them"""
+    found = []
+    area = {a.get('map', n): n for n, a in m.layout['areas'].items()}
+    for e in facts:
+        k = e.get('keys') or {}
+        if k.get('classname') == 'trigger_weather' and not k.get('targetname') and e.get('v') and area.get(k.get('weather'), e['root']) != e['root']:
+            v = np.array(e['v'], float).reshape(-1, 3)
+            found.append({'a': e['root'], 'b': area[k['weather']], 'at': ((v.min(0) + v.max(0)) / 2).round().tolist()})
+    return found
+
+
 def zones(m):
     own = m.source / 'zones.json'
+    facts = json.loads((m.out / 'facts.json').read_text(encoding='utf-8'))
     if own.exists():
-        return json.loads(own.read_text(encoding='utf-8'))
+        return {'links': links(m, facts), **json.loads(own.read_text(encoding='utf-8'))}
     areas = list(m.layout['areas'])
     of = {n: a.get('map', n) for n, a in m.layout['areas'].items()}
-    facts = json.loads((m.out / 'facts.json').read_text(encoding='utf-8'))
     points, owner = floors(facts, areas)
     light, sky = suns([of[n] for n in areas])
     boxes = tidy(divide(points, owner, len(areas), [-FAR] * 3, [FAR] * 3), points, owner)
     right = int((place(points, boxes) == owner).sum())
     print(f'weather zones: {len(boxes)} boxes for {len(areas)} areas, {100 * right / len(points):.1f} % of the floors in the right one')
-    return {'version': 1, 'zones': [{'name': n, 'weather': of[n], 'sky': sky[of[n]], 'blend': 768, **({'sun': light[of[n]]} if of[n] in light else {}),
+    return {'version': 1, 'links': links(m, facts), 'zones': [{'name': n, 'weather': of[n], 'sky': sky[of[n]], 'blend': 768, **({'sun': light[of[n]]} if of[n] in light else {}),
                                      'boxes': [{'min': lo, 'max': hi} for lo, hi, a in boxes if areas[a] == n]} for n in areas]}
 
 

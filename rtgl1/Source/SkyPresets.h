@@ -192,6 +192,7 @@ struct SkyRuntime
     bool                            activeByMap  = false; // picked by a "map:" entry
     std::string                     zone         = {}; // the map or weather of the zone here, or that a trigger_weather asked for
     WeatherZones                    zones        = {}; // of this map
+    float                           rainKind     = 0.0f; // of the rain where the player is
     WeatherZones::Place             here         = {}; // in them
     float                           camera[ 3 ]  = {};
     bool                            zonesCount   = false; // no trigger and no preview decides

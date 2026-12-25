@@ -300,6 +300,7 @@ void RTGL1::VulkanDevice::FillUniform( RTGL1::ShGlobalUniform* gu,
         sr.effectiveValid = false;
         weatherFadeStorm  = -1.0f;
         const SkyPreset* weatherPreset = nullptr;
+        std::optional< SkyPreset > weatherHere; // of the player, when it is not the one that is drawn
         {
             auto lower = []( std::string s ) {
                 for( char& c : s )
@@ -456,6 +457,22 @@ void RTGL1::VulkanDevice::FillUniform( RTGL1::ShGlobalUniform* gu,
                 }
                 sr.zone = lookFades && lookAmount < 0.5f && sr.zonesCount ? lookFrom.name : lookTo.name;
 
+                // while light is baked, sky and sun are those of the zone whose turn it is.
+                // Rain, wind and thunder stay with the player
+                if( sr.zonesCount && lightmap->IsBaking() )
+                {
+                    if( const auto at = sr.zones.At( sr.camera ); at.from >= 0 )
+                    {
+                        const auto& zones = sr.zones.file.zones;
+                        const Found a     = resolve( { lower( zones[ at.from ].weather ), zones[ at.from ].sky } );
+                        const Found b     = resolve( { lower( zones[ at.to ].weather ), zones[ at.to ].sky } );
+                        if( a.preset >= 0 && b.preset >= 0 )
+                        {
+                            weatherHere = BlendWeather( a.values, b.values, at.amount, gu->skyColorMultiplier );
+                        }
+                    }
+                }
+
                 Found now;
                 if( params.pWeatherPreview && params.pWeatherPreview[ 0 ] )
                 {
@@ -555,7 +572,9 @@ void RTGL1::VulkanDevice::FillUniform( RTGL1::ShGlobalUniform* gu,
             }
         }
         // lightning, rain and wind follow the preset (none: clear weather)
-        weather.Update( currentFrameTime, weatherPreset, sr.strikeRequest || !!params.forceLightningStrike );
+        const SkyPreset* felt = weatherHere ? &*weatherHere : weatherPreset;
+        sr.rainKind           = felt ? felt->rainKind : 0.0f;
+        weather.Update( currentFrameTime, felt, sr.strikeRequest || !!params.forceLightningStrike );
         sr.strikeRequest = false;
         if( weatherPreset )
         {
@@ -1716,9 +1735,7 @@ void RTGL1::VulkanDevice::GetWeather( RgWeatherState* state ) const
     state->strikeCount    = weather.strikes;
     state->strikeDistance = weather.distance;
     state->strikeAge      = float( currentFrameTime - weather.strikeStart );
-    state->rainKind       = skyRuntime->effectiveValid
-                                ? uint32_t( std::clamp( int( skyRuntime->effective.rainKind + 0.5f ), 0, 2 ) )
-                                : 0u;
+    state->rainKind       = uint32_t( std::clamp( int( skyRuntime->rainKind + 0.5f ), 0, 2 ) );
 }
 
 void RTGL1::VulkanDevice::EditorGetStatus( RgEditorStatus* status ) const

@@ -40,6 +40,13 @@ struct WeatherZone
     std::vector< WeatherZoneBox >   boxes;
 };
 
+// a passage between two zones. Their weather mixes over 'blend' only near one: elsewhere there is rock between them
+struct WeatherZoneLink
+{
+    std::string            a, b; // names of zones
+    std::array< float, 3 > at = {};
+};
+
 struct WeatherZonesFile
 {
     constexpr static int Version{ 1 };
@@ -47,6 +54,7 @@ struct WeatherZonesFile
 
     int                        version = Version;
     std::vector< WeatherZone > zones;
+    std::vector< WeatherZoneLink > links; // zones that are in none of them mix with every neighbour
 };
 
 std::optional< WeatherZonesFile > ReadWeatherZonesFile( const std::filesystem::path& path );
@@ -111,6 +119,34 @@ struct WeatherZones
         return layer;
     }
 
+    // over how many units two zones go over into each other at this place
+    float Blend( int a, int b, const float* p ) const
+    {
+        const auto& zones = file.zones;
+        const float full  = std::max( std::min( zones[ a ].blend, zones[ b ].blend ), 1.0f );
+        bool        hasA = false, hasB = false;
+        float       nearest = 1e30f;
+        for( const auto& l : file.links )
+        {
+            const bool a1 = l.a == zones[ a ].name, a2 = l.b == zones[ a ].name;
+            const bool b1 = l.a == zones[ b ].name, b2 = l.b == zones[ b ].name;
+            hasA = hasA || a1 || a2;
+            hasB = hasB || b1 || b2;
+            if( ( a1 && b2 ) || ( a2 && b1 ) )
+            {
+                const float d[] = { l.at[ 0 ] - p[ 0 ], l.at[ 1 ] - p[ 1 ], l.at[ 2 ] - p[ 2 ] };
+                nearest         = std::min( nearest, std::sqrt( d[ 0 ] * d[ 0 ] + d[ 1 ] * d[ 1 ] + d[ 2 ] * d[ 2 ] ) );
+            }
+        }
+        if( !hasA || !hasB )
+        {
+            return full;
+        }
+        constexpr float open = 1200.0f, closed = 2000.0f, wall = 64.0f;
+        const float     t = std::clamp( ( closed - nearest ) / ( closed - open ), 0.0f, 1.0f );
+        return std::min( full, wall + ( full - wall ) * t );
+    }
+
     Place At( const float* p ) const
     {
         struct Near
@@ -122,7 +158,8 @@ struct WeatherZones
             x = std::clamp( x, 0.0f, 1.0f );
             return x * x * ( 3.0f - 2.0f * x );
         };
-        Near ground[ 2 ], island;
+        Near              ground, island;
+        std::vector< Near > all;
         int  islandLayer = 0;
         for( int i = 0; i < int( file.zones.size() ); i++ )
         {
@@ -142,18 +179,17 @@ struct WeatherZones
                     islandLayer = layer;
                 }
             }
-            if( mine.d < ground[ 0 ].d )
+            if( mine.d < 1e30f )
             {
-                ground[ 1 ] = ground[ 0 ];
-                ground[ 0 ] = mine;
+                all.push_back( mine );
             }
-            else if( mine.d < ground[ 1 ].d )
+            if( mine.d < ground.d )
             {
-                ground[ 1 ] = mine;
+                ground = mine;
             }
         }
         // the main one, another one, and how much of that is seen
-        int   a = ground[ 0 ].zone, b = -1;
+        int   a = ground.zone, b = -1;
         float t = 0.0f;
         if( island.zone >= 0 )
         {
@@ -161,11 +197,20 @@ struct WeatherZones
             a = island.zone;
             t = b < 0 ? 0.0f : 1.0f - smooth( 0.5f - island.d / std::max( file.zones[ a ].blend, 1.0f ) );
         }
-        else if( ground[ 1 ].zone >= 0 )
+        else
         {
-            b                 = ground[ 1 ].zone;
-            const float blend = std::max( std::min( file.zones[ a ].blend, file.zones[ b ].blend ), 1.0f );
-            t                 = smooth( 0.5f - ( ground[ 1 ].d - ground[ 0 ].d ) / ( 2.0f * blend ) );
+            for( const Near& n : all )
+            {
+                if( n.zone != a )
+                {
+                    const float share = smooth( 0.5f - ( n.d - ground.d ) / ( 2.0f * Blend( a, n.zone, p ) ) );
+                    if( share > t )
+                    {
+                        b = n.zone;
+                        t = share;
+                    }
+                }
+            }
         }
         if( t <= 0.0f || a == b )
         {
