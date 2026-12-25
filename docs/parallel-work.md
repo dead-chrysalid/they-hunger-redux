@@ -188,7 +188,7 @@ What the two new ones should do: [map-migration-plan.md](map-migration-plan.md),
 
 - **Whole game with everything that is merged:** `MEGA_VIS=<ROOT>/work/vis-merge python tools/worlds.py --play <name>-try`. Files that the live game does not have yet are in `work/maps/extra`. Set `MEGA_VIS` for all tests with big maps.
 - **At most two windows with graphics** at once (`regress.window()`); while Neon plays only one. Neon's screens went black once under the load of three windows and a bake.
-- **Downloads only after Neon's yes**, which the coordinator passes on. Until then do what does not need the library. Unpack into a new empty folder outside of the code, look at it, then take only the source files that are needed into `3rdparty`, with the licence.
-- **The weekly limit is at 96 %.** Neon resets it when it is used up and restarts everybody. So commit after every small step and keep `docs/<task>-progress.md` current from the first hour on: goal, done, next step, how to test.
+- **Downloads**: Neon has allowed OpenAL Soft 1.25.2 (sound) and Recast & Detour 1.6.0 (navmeshes), nothing else. Unpack into a new empty folder outside of the code, look at it, then take only what is needed, with the licence.
+- The limits were reset at 1:25. Still: commit after every small step and keep `docs/<task>-progress.md` current from the first hour on: goal, done, next step, how to test.
 - About 50 GB are free on the disk. Remove your own old test folders with `mega.clear`.
 - Neon and the coordinator are working on `tools/`, `rtgl1/Source/LiveEditor*` (F10), trees and `engine/ref/gl/gl_vegetation*`: tell the coordinator before you change anything big there.
