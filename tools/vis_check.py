@@ -34,7 +34,7 @@ def launch(box, args, timeout, graphics_=True, until=()):
     if getattr(local, 'bake', False):
         (box / 'HungerRedux/maps' / local.map / 'world.vis').unlink(missing_ok=True)
     (box / 'HungerRedux/regress.cfg').write_text('sv_cheats 1\nsys_ticrate 100\n' + '\n'.join(lines) + '\n')
-    return R.started_in(box, ['-dedicated', '-dev', '1', '+maxplayers', '1', '+map', local.map, '+exec', 'regress.cfg'], timeout, until)
+    return R.started_in(box, ['-dedicated', '-dev', '1', '+maxplayers', '1', '+mp_allowmonsters', '1', '+map', local.map, '+exec', 'regress.cfg'], timeout, until)
 
 
 def check(name, places, seed, bake=False, learn=0, why=()):
