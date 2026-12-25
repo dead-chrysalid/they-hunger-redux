@@ -1695,6 +1695,15 @@ void RTGL1::VulkanDevice::ProvideFire( const RgFireInfo* pInfo )
     firePass->Provide( *pInfo );
 }
 
+void RTGL1::VulkanDevice::GetGeometryCounts( RgGeometryCounts* counts ) const
+{
+    if( counts )
+    {
+        *counts = scene ? scene->GetASManager()->GetGeometryCounts( currentFrameState.GetFrameIndex() )
+                        : RgGeometryCounts{};
+    }
+}
+
 void RTGL1::VulkanDevice::GetWeather( RgWeatherState* state ) const
 {
     if( !state )

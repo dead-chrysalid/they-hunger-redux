@@ -100,6 +100,11 @@ public:
     VkBuffer GetIndexBuffer() const;
     uint32_t GetCurrentVertexCount() const;
     uint32_t GetCurrentIndexCount() const;
+    uint32_t GetCurrentGeometryCount() const { return curTransformCount; }
+    uint32_t GetLeftOutCount() const { return leftOut; }
+
+    // moving geometry: the indices of the previous frame are kept in a buffer of this size
+    static constexpr uint32_t MAX_DYNAMIC_INDEX_COUNT = 3 * MAX_DYNAMIC_VERTEX_COUNT;
 
 
     // Get primitive counts from filters. Null if corresponding filter wasn't found.
@@ -151,6 +156,11 @@ private:
 
     uint32_t GetGeometryCount( VertexCollectorFilterTypeFlags type );
     uint32_t GetAllGeometryCount() const;
+
+    const char* WhatIsFull( bool                           isStatic,
+                            VertexCollectorFilterTypeFlags geomFlags,
+                            const RgMeshPrimitiveInfo&     info );
+    void        WarnLeftOut( const char* full, bool isStatic, const RgMeshInfo& mesh );
 
 private:
     VkDevice                       device;
@@ -245,6 +255,7 @@ private:
     uint32_t curTexCoordCount_Layer1{ 0 };
     uint32_t curTexCoordCount_Layer2{ 0 };
     uint32_t curTexCoordCount_Layer3{ 0 };
+    uint32_t leftOut{ 0 };
 
     rgl::unordered_map< VertexCollectorFilterTypeFlags, std::shared_ptr< VertexCollectorFilter > >
         filters;

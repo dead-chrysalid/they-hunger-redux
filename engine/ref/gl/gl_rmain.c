@@ -15,6 +15,7 @@ GNU General Public License for more details.
 
 #include "gl_local.h"
 #include "gl_wounds.h"
+#include "gl_budget.h"
 #include "gl_fire.h"
 #include "gl_ragdoll.h"
 #include "gl_weather.h"
@@ -2907,6 +2908,7 @@ void R_EndFrame( void )
 
     PROF_BEGIN( submitStart );
     RT_SnapshotFrame();
+    R_BudgetFrame();
     RgResult r = rgDrawFrame( rg_instance, &info );
     RG_CHECK( r );
     R_WeatherAfterFrame( rg_instance, RI.vieworg );

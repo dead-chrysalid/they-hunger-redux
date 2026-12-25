@@ -3,6 +3,7 @@
 #include "gl_ragdoll.h"
 #include "gl_weather.h"
 #include "gl_wounds.h"
+#include "gl_budget.h"
 #include "gl_fire.h"
 #include "gl_liquid.h"
 #if XASH_GL4ES
@@ -2563,7 +2564,8 @@ static void FlushBatch()
 							ed && ed->layer1.pTextureName ? ed->layer1.pTextureName : "-", maxA );
 					}
 				}
-				r = rgUploadMeshPrimitive( rg_instance, &rt_batch.mesh, &rt_batch.primitive );
+				r = R_BudgetPiece( &rt_batch.mesh, &rt_batch.primitive ) ?
+					rgUploadMeshPrimitive( rg_instance, &rt_batch.mesh, &rt_batch.primitive ) : RG_RESULT_SUCCESS;
 			}
             RG_CHECK( r );
 

@@ -125,7 +125,7 @@ RTGL1::ASManager::ASManager( VkDevice                                _device,
                                    VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
                                    "Previous frame's vertex data" );
     previousDynamicIndices.Init( *allocator,
-                                 MAX_DYNAMIC_VERTEX_COUNT * sizeof( uint32_t ),
+                                 VertexCollector::MAX_DYNAMIC_INDEX_COUNT * sizeof( uint32_t ),
                                  VK_BUFFER_USAGE_TRANSFER_DST_BIT |
                                      VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
                                  VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
@@ -1203,6 +1203,22 @@ bool RTGL1::ASManager::AddMeshPrimitive( uint32_t                   frameIndex,
                                     colors,
                                     detail,
                                     geomInfoManager );
+}
+
+RgGeometryCounts RTGL1::ASManager::GetGeometryCounts( uint32_t frameIndex ) const
+{
+    const auto& moving = *collectorDynamic[ frameIndex ];
+    return RgGeometryCounts{
+        .geometries       = moving.GetCurrentGeometryCount(),
+        .geometriesMax    = MAX_BOTTOM_LEVEL_GEOMETRIES_COUNT,
+        .vertices         = moving.GetCurrentVertexCount(),
+        .verticesMax      = MAX_DYNAMIC_VERTEX_COUNT,
+        .indices          = moving.GetCurrentIndexCount(),
+        .indicesMax       = VertexCollector::MAX_DYNAMIC_INDEX_COUNT,
+        .mapGeometries    = collectorStatic->GetCurrentGeometryCount(),
+        .mapGeometriesMax = MAX_BOTTOM_LEVEL_GEOMETRIES_COUNT,
+        .leftOut          = moving.GetLeftOutCount(),
+    };
 }
 
 void RTGL1::ASManager::SubmitDynamicGeometry( DynamicGeometryToken& token,

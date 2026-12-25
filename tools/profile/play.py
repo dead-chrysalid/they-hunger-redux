@@ -10,6 +10,7 @@ no other test draws meanwhile. What it finds lands in work/maps/<map>/speed/<lab
 Times: "frame" is what one sees; "cpu" is the frame without waiting for the graphics card; "gpu" is what the card needs.
 """
 import argparse
+import contextlib
 import csv
 import os
 import re
@@ -41,6 +42,17 @@ def reports(name):
     return found
 
 
+@contextlib.contextmanager
+def all_windows(count=R.PLAY_WORKERS):
+    """All places for windows with graphics"""
+    with R.window() if count else contextlib.nullcontext():
+        if count > 1:
+            with all_windows(count - 1):
+                yield
+        else:
+            yield
+
+
 def play(m, lines, label, size=(3440, 1440), timeout=400, settings=(), saved=None):
     """Runs console lines in the map with all settings of the player. Real time, not the fixed steps of the other tests"""
     M.KEYS = re.compile(r'(?!%s)(rt|r|gl|fps)_\w+ ' % NOT.pattern)
@@ -57,7 +69,7 @@ def play(m, lines, label, size=(3440, 1440), timeout=400, settings=(), saved=Non
     R.launch = started
     R.SILENCE = 150
     try:
-        with R.window(1, 'measure'), R.window(), R.window(), R.window():      # one after another, or two of them hold some places each and wait forever
+        with R.window(1, 'measure'), all_windows():      # one after another, or two of them hold some places each and wait forever
             return M.run(m, f'speed-{label}', ['rt_lightmap_samples 512', 'hud_draw 1', *lines], size, timeout)
     finally:
         R.SETUP, R.launch = setup, launch
