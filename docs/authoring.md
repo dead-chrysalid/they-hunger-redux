@@ -52,9 +52,13 @@ A plan from above with a few lines about the idea and the way of the player. Neo
 
 See section 6 of [map-migration-plan.md](map-migration-plan.md). Every tree an object of the map with a solid trunk, placed by the kit or in F10. The forest edges are grown once by a tool and saved as such trees.
 
+## 8. The window itself, at the end
+
+Neon, 2026-12-25: "can you also organize the map editor window itself in the end, so that i only see what i need and it looks nice". One tool at a time, only the settings of what is selected, rarely used things folded away. Check with pictures.
+
 ## State
 
 | Part | |
 | --- | --- |
-| 1 | design done, code begun: loader (`moves`, `objects`), then `mesh_edit.c` (`map_edit pick/move/turn/gone`), then the window (`LiveEditorMap.cpp`, rings to turn). Small things that are part of the walls of the original maps (crates made of world brushes) can not be taken yet: they need to be cut out by a tool when the map is built |
+| 1 | works: click, arrows, rings, R, Ctrl+D, Del, put back, undo, saved by name (`moves`), test `edited_objects` in regress.py. Missing: small things that are part of the walls of the original maps |
 | 2 to 7 | not begun. Feedback of the swamp and beginning sessions comes into `docs/swamp-progress.md` and `docs/beginning-progress.md` of their branches, "Feedback for the tools" |
