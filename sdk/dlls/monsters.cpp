@@ -1644,7 +1644,7 @@ void CBaseMonster::InsertWaypoint( Vector vecLocation, int afMoveFlags )
 	// path_corner or node waypoint that the monster was trying to reach. This makes sure that data necessary 
 	// to refresh the original path exists even in the new waypoints that don't correspond directy to a path_corner
 	// or node. 
-	type = afMoveFlags | ( m_Route[m_iRouteIndex].iType & ~bits_MF_NOT_TO_MASK );
+	type = afMoveFlags | ( m_Route[m_iRouteIndex].iType & ~( bits_MF_NOT_TO_MASK | bits_MF_NAV_DOOR | bits_MF_NAV_DROP ) );
 
 	for( i = ROUTE_SIZE - 1; i > 0; i-- )
 		m_Route[i] = m_Route[i - 1];
@@ -1905,6 +1905,14 @@ void CBaseMonster::Move( float flInterval )
 	{
 		pTargetEnt = m_hTargetEnt;
 	}
+	else if( m_Route[m_iRouteIndex].iType & bits_MF_NAV )
+	{
+		// the way of the navmesh leads to him with every point: whoever runs into him on the way has arrived
+		if( m_Route[m_iRouteIndex].iType & bits_MF_TO_ENEMY )
+			pTargetEnt = m_hEnemy;
+		else if( m_Route[m_iRouteIndex].iType & bits_MF_TO_TARGETENT )
+			pTargetEnt = m_hTargetEnt;
+	}
 
 	// !!!BUGBUG - CheckDist should be derived from ground speed.
 	// If this fails, it should be because of some dynamic entity blocking this guy.
@@ -1951,10 +1959,10 @@ void CBaseMonster::Move( float flInterval )
 			{
 				//ALERT( at_aiconsole, "Couldn't Triangulate\n" );
 				Stop();
-				Nav_BeCareful( this );
+				Nav_Blocked( this, pBlocker );
 
 				// Only do this once until your route is cleared
-				if( m_moveWaitTime > 0 && !( m_afMemory & bits_MEMORY_MOVE_FAILED ) )
+				if( ( m_moveWaitTime > 0 || ( m_Route[m_iRouteIndex].iType & bits_MF_NAV ) ) && !( m_afMemory & bits_MEMORY_MOVE_FAILED ) )
 				{
 					FRefreshRoute();
 					if( FRouteClear() )

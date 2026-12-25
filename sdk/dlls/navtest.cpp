@@ -8,6 +8,8 @@
 //   Test monsters of all three sizes walk from one random place near things of the map to another, first with the nodes, then with the navmesh.
 // test_way <size> <from x y z> <to x y z>
 //   One of them, telling every step.
+// test_hunt [places] [seed] [distance] [class]
+//   Real monsters after a player who does not move, one after the other, with the nodes and with the navmesh. Without graphics it makes the player.
 //   Who arrives, how long does it take, how often do they stand still? Lines "TEST way" say what became of those that did not arrive.
 
 #include "extdll.h"
@@ -18,6 +20,7 @@
 #include "navmesh.h"
 #include "navtest.h"
 #include "animation.h"
+#include "player.h"
 
 #include <string>
 #include <vector>
@@ -294,6 +297,30 @@ bool StandNear( const std::vector<Vector> &things, float reach, int size, edict_
 	return true;
 }
 
+// two places each. size -1: all of them
+void FindPairs( size_t wanted, float distance, int size )
+{
+	const std::vector<Vector> things = Things();
+	CBaseEntity *box = CBaseEntity::Create( "info_target", things[0], g_vecZero );
+	box->pev->solid = SOLID_SLIDEBOX;
+	box->pev->movetype = MOVETYPE_STEP;
+	for( int tries = 0; ways.pairs.size() < wanted && tries < (int)wanted * 400; tries++ )
+	{
+		Pair p;
+		p.size = size >= 0 ? size : ways.pairs.size() % 5 == 3 ? 0 : ways.pairs.size() % 5 == 4 ? 2 : 1;	// most are people
+		if( !StandNear( things, 400, p.size, box->edict(), p.from )) continue;
+		const std::vector<Vector> here( 1, p.from );
+		bool found = false;
+		for( int k = 0; k < 30 && !found; k++ )
+			found = StandNear( things, 400, p.size, box->edict(), p.to ) && ( p.to - p.from ).Length() < distance && ( p.to - p.from ).Length() > 150;
+		if( !found ) for( int k = 0; k < 30 && !found; k++ )
+			found = StandNear( here, distance, p.size, box->edict(), p.to ) && ( p.to - p.from ).Length() > 150;
+		for( const Pair &q : ways.pairs ) found = found && ( p.from - q.from ).Length() > 90 && ( p.to - q.to ).Length() > 90;
+		if( found ) ways.pairs.push_back( p );
+	}
+	UTIL_Remove( box );
+}
+
 std::string ways_wait;
 bool ways_done;
 
@@ -309,33 +336,146 @@ void Test_Ways_f( void )
 	}
 	const size_t wanted = CMD_ARGC() > 1 ? atoi( CMD_ARGV( 1 )) : 200;
 	random_state = CMD_ARGC() > 2 ? atoi( CMD_ARGV( 2 )) : 1;
-	const float distance = CMD_ARGC() > 4 ? atof( CMD_ARGV( 4 )) : 1200;
 	ways = Run();
 	if( CMD_ARGC() > 3 ) ways.most = atoi( CMD_ARGV( 3 ));
-	const std::vector<Vector> things = Things();
-	CBaseEntity *box = CBaseEntity::Create( "info_target", things[0], g_vecZero );
-	box->pev->solid = SOLID_SLIDEBOX;
-	box->pev->movetype = MOVETYPE_STEP;
-	for( int tries = 0; ways.pairs.size() < wanted && tries < (int)wanted * 400; tries++ )
-	{
-		Pair p;
-		p.size = ways.pairs.size() % 5 == 3 ? 0 : ways.pairs.size() % 5 == 4 ? 2 : 1;	// most are people
-		if( !StandNear( things, 400, p.size, box->edict(), p.from )) continue;
-		const std::vector<Vector> here( 1, p.from );
-		bool found = false;
-		for( int k = 0; k < 30 && !found; k++ )
-			found = StandNear( things, 400, p.size, box->edict(), p.to ) && ( p.to - p.from ).Length() < distance && ( p.to - p.from ).Length() > 150;
-		if( !found ) for( int k = 0; k < 30 && !found; k++ )
-			found = StandNear( here, distance, p.size, box->edict(), p.to ) && ( p.to - p.from ).Length() > 150;
-		for( const Pair &q : ways.pairs ) found = found && ( p.from - q.from ).Length() > 90 && ( p.to - q.to ).Length() > 90;
-		if( found ) ways.pairs.push_back( p );
-	}
-	UTIL_Remove( box );
+	FindPairs( wanted, CMD_ARGC() > 4 ? atof( CMD_ARGV( 4 )) : 1200, -1 );
 	for( auto &a : ways.arrived ) a.assign( ways.pairs.size(), 0 );
 	ways.mode = 0;
 	CVAR_SET_FLOAT( "nav_use", 0 );
 	Say( "TEST ways: %d pairs\n", (int)ways.pairs.size() );
 }
+}
+
+// --- real monsters -----------------------------------------------------------------------------------------------------
+
+extern void ClientPutInServer( edict_t *pEntity );
+
+static struct
+{
+	bool active = false, one = false;
+	std::string kind;
+	size_t next = 0;
+	int mode = 0, arrived[2] = {}, both = 0, onlynodes = 0;
+	float seconds[2] = {}, began = 0, moved = 0;
+	Vector last;
+	std::vector<char> there;	// with the nodes
+	EHANDLE monster;
+} hunt;
+
+static void Test_Hunt_f( void )
+{
+	if( !Cheats() ) return;
+	if( !Nav_NumAreas( 1 ))
+	{
+		ways_wait = std::string( "test_hunt " ) + ( CMD_ARGC() > 1 ? CMD_ARGS() : "" );
+		return;
+	}
+	random_state = CMD_ARGC() > 2 ? atoi( CMD_ARGV( 2 )) : 1;
+	hunt = {};
+	hunt.kind = CMD_ARGC() > 4 ? CMD_ARGV( 4 ) : "monster_zombie";
+	ways = Run();
+	FindPairs( CMD_ARGC() > 1 ? atoi( CMD_ARGV( 1 )) : 40, CMD_ARGC() > 3 ? atof( CMD_ARGV( 3 )) : 900, 1 );
+	hunt.active = true;
+	hunt.there.assign( ways.pairs.size(), 0 );
+}
+
+// test_hunt_one <nav_use> <from x y z> <to x y z> [class]: tells what it does
+static void Test_Hunt_One_f( void )
+{
+	if( !Cheats() || CMD_ARGC() < 8 ) return;
+	Pair p;
+	p.size = 1;
+	p.from = Vector( atof( CMD_ARGV( 2 )), atof( CMD_ARGV( 3 )), atof( CMD_ARGV( 4 )));
+	p.to = Vector( atof( CMD_ARGV( 5 )), atof( CMD_ARGV( 6 )), atof( CMD_ARGV( 7 )));
+	hunt = {};
+	hunt.kind = CMD_ARGC() > 8 ? CMD_ARGV( 8 ) : "monster_zombie";
+	hunt.mode = atoi( CMD_ARGV( 1 ));
+	ways = Run();
+	ways.pairs.push_back( p );
+	hunt.there.assign( 1, 0 );
+	hunt.active = hunt.one = true;
+}
+
+static void Hunt_Tell( CBaseMonster *m, float time )
+{
+	std::string line;
+	for( int i = m->m_iRouteIndex; i < ROUTE_SIZE && m->m_Route[i].iType; i++ )
+		line += UTIL_VarArgs( " (%.0f %.0f %.0f %x)", m->m_Route[i].vecLocation.x, m->m_Route[i].vecLocation.y, m->m_Route[i].vecLocation.z, m->m_Route[i].iType );
+	Say( "TEST at %.2f: %.1f %.1f %.1f yaw %.0f to %.0f ground %d careful %d %s %d, activity %d of %d, speed %.0f, conditions %x, waits %.1f, route%s\n", time, m->pev->origin.x, m->pev->origin.y, m->pev->origin.z,
+		m->pev->angles.y, m->pev->ideal_yaw, ( m->pev->flags & FL_ONGROUND ) ? 1 : 0, Nav_IsCareful( m ), m->m_pSchedule ? m->m_pSchedule->pName : "-", m->m_iScheduleIndex, m->m_Activity, m->m_movementActivity,
+		m->m_flGroundSpeed, m->HasConditions( bits_COND_TASK_FAILED ), Q_max( m->m_flMoveWaitFinished - gpGlobals->time, 0.0f ), line.c_str() );
+}
+
+static void Hunt_Frame( void )
+{
+	edict_t *e = INDEXENT( 1 );
+	if( !e->pvPrivateData )
+	{
+		e = g_engfuncs.pfnCreateFakeClient( "hunted" );
+		if( !e ) { hunt.active = false; return; }
+		ClientPutInServer( e );
+		e->v.flags |= FL_FAKECLIENT;
+	}
+	e->v.flags |= FL_GODMODE | FL_NOTARGET;		// the others are to stay where they are
+	if( e->v.flags & FL_FAKECLIENT ) g_engfuncs.pfnRunPlayerMove( e, e->v.v_angle, 0, 0, 0, 0, 0, (byte)( gpGlobals->frametime * 1000 ));
+	CBaseEntity *pPlayer = CBaseEntity::Instance( e );
+	const Pair &p = ways.pairs[hunt.next];
+	CBaseMonster *pMonster = hunt.monster ? ((CBaseEntity *)hunt.monster)->MyMonsterPointer() : NULL;
+	if( !hunt.began )
+	{
+		CVAR_SET_FLOAT( "nav_use", hunt.mode );
+		UTIL_SetOrigin( &e->v, p.to + Vector( 0, 0, 37 ));
+		e->v.velocity = g_vecZero;
+		CBaseEntity *pNew = CBaseEntity::Create( (char *)hunt.kind.c_str(), p.from + Vector( 0, 0, 1 ), g_vecZero );
+		if( !pNew ) { hunt.active = false; return; }
+		hunt.monster = pNew;
+		hunt.began = hunt.moved = gpGlobals->time;
+		hunt.last = p.from;
+		return;
+	}
+	const float time = gpGlobals->time - hunt.began;
+	bool arrived = false;
+	if( pMonster && pMonster->IsAlive() )
+	{
+		if( hunt.one && pMonster->pev->nextthink <= gpGlobals->time + gpGlobals->frametime ) Hunt_Tell( pMonster, time );
+		if( time > 1 && pMonster->m_hEnemy == NULL )
+		{
+			pMonster->m_hEnemy = pPlayer;
+			pMonster->SetConditions( bits_COND_NEW_ENEMY );
+		}
+		pMonster->m_vecEnemyLKP = pPlayer->pev->origin;
+		const Vector away = pPlayer->pev->origin - pMonster->pev->origin;
+		arrived = away.Length2D() < 80 && fabs( away.z ) < 90;
+		if(( pMonster->pev->origin - hunt.last ).Length() > 24 ) hunt.last = pMonster->pev->origin, hunt.moved = gpGlobals->time;
+		if( !arrived && gpGlobals->time < hunt.moved + 12 && time < 20 + ( p.to - p.from ).Length() / 15 ) return;
+	}
+	if( arrived )
+	{
+		hunt.arrived[hunt.mode]++;
+		hunt.seconds[hunt.mode] += time;
+		if( hunt.mode && hunt.there[hunt.next] ) hunt.both++;
+		if( !hunt.mode ) hunt.there[hunt.next] = 1;
+	}
+	else if( hunt.mode )
+	{
+		const Vector at = pMonster ? pMonster->pev->origin : g_vecZero;
+		if( hunt.there[hunt.next] ) hunt.onlynodes++;
+		Say( "TEST hunt %d%s: %.0f %.0f %.0f to %.0f %.0f %.0f, ends %.0f %.0f %.0f %s, %s: %s\n", (int)hunt.next, hunt.there[hunt.next] ? " ONLY WITH NODES" : "", p.from.x, p.from.y, p.from.z,
+			p.to.x, p.to.y, p.to.z, at.x, at.y, at.z, pMonster && pMonster->m_pSchedule ? pMonster->m_pSchedule->pName : "gone",
+			pMonster && ( pMonster->pev->flags & FL_ONGROUND ) ? "stands" : "in the air", pMonster ? Nav_Why( pMonster, pPlayer->pev->origin + pPlayer->pev->mins ) : "" );
+	}
+	if( hunt.monster ) UTIL_Remove( hunt.monster );
+	hunt.monster = NULL;
+	hunt.began = 0;
+	if( ++hunt.next < ways.pairs.size() ) return;
+	hunt.next = 0;
+	if( hunt.one ) hunt.mode = 1;
+	if( hunt.mode++ == 0 ) return;
+	hunt.active = false;
+	CVAR_SET_FLOAT( "nav_use", 1 );
+	Say( "TEST hunt %s: of %d, %d arrive with nodes in %.1f s, %d with the navmesh in %.1f s; %d with both, only with nodes %d\n", hunt.kind.c_str(), (int)ways.pairs.size(),
+		hunt.arrived[0], hunt.seconds[0] / Q_max( hunt.arrived[0], 1 ), hunt.arrived[1], hunt.seconds[1] / Q_max( hunt.arrived[1], 1 ), hunt.both, hunt.onlynodes );
+	Say( "TEST hunt: done\n" );
 }
 
 void NavTest_Frame( void )
@@ -345,6 +485,7 @@ void NavTest_Frame( void )
 		SERVER_COMMAND( UTIL_VarArgs( "%s\n", ways_wait.c_str() ));
 		ways_wait.clear();
 	}
+	if( hunt.active ) Hunt_Frame();
 	if( ways.mode < 0 )
 	{
 		if( ways_done ) Say( "TEST ways: done\n" );
@@ -429,6 +570,8 @@ void NavTest_RegisterCommands( void )
 {
 	g_engfuncs.pfnAddServerCommand( "nav_wait", Nav_Wait_f );
 	g_engfuncs.pfnAddServerCommand( "test_way", Test_Way_f );
+	g_engfuncs.pfnAddServerCommand( "test_hunt", Test_Hunt_f );
+	g_engfuncs.pfnAddServerCommand( "test_hunt_one", Test_Hunt_One_f );
 	g_engfuncs.pfnAddServerCommand( "test_steps", Test_Steps_f );
 	g_engfuncs.pfnAddServerCommand( "test_ways", Test_Ways_f );
 	g_engfuncs.pfnAddServerCommand( "test_slopes", Test_Slopes_f );

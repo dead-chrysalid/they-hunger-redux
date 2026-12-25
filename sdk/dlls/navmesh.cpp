@@ -16,6 +16,7 @@
 #include "navmesh_data.h"
 
 #include <algorithm>
+#include <unordered_map>
 #include <vector>
 #include <windows.h>
 #undef min
@@ -26,6 +27,7 @@ bool g_navTell;
 Nav g_nav;
 static cvar_t nav_use = { "nav_use", "1" };
 static cvar_t nav_drops = { "nav_drops", "1" };
+static cvar_t nav_tell = { "nav_tell", "0" };	// writes down every way that was not found
 static cvar_t *nav_ready;
 
 static double Seconds()
@@ -366,8 +368,15 @@ bool Nav_IsCareful( CBaseMonster *pMonster )
 	return until > gpGlobals->time && until < gpGlobals->time + 10;
 }
 
-void Nav_BeCareful( CBaseMonster *pMonster )
+void Nav_Blocked( CBaseMonster *pMonster, CBaseEntity *pBlocker )
 {
+	if( nav_tell.value )
+	{
+		const WayPoint_t &w = pMonster->m_Route[pMonster->m_iRouteIndex];
+		ALERT( at_console, "nav: %s %d stops at %.1f %.1f %.1f, on the way to %.1f %.1f %.1f (%x), because of %s %s\n", STRING( pMonster->pev->classname ), pMonster->entindex(),
+			pMonster->pev->origin.x, pMonster->pev->origin.y, pMonster->pev->origin.z, w.vecLocation.x, w.vecLocation.y, w.vecLocation.z, w.iType,
+			pBlocker ? STRING( pBlocker->pev->classname ) : "nothing", pBlocker ? STRING( pBlocker->pev->model ) : "" );
+	}
 	carefuluntil[ENTINDEX( pMonster->edict() ) & 8191] = gpGlobals->time + 5;
 }
 
@@ -636,6 +645,142 @@ static void Nav_Corner( const NavBox &b, int area, Vector2D &at, const Vector2D 
 	at = q;
 }
 
+// --- around what stands in the way -------------------------------------------------------------------------------------
+
+struct NavStep { int area, x, y, from; float cost; char side; char kind; bool closed; };	// one place of the grid
+
+// For a monster that got stuck: the next 500 units from place to place of the grid, around everything that stands there now. Exactly those steps have
+// been tried when the file was made. False when it does not get through
+static bool Nav_Around( const NavSize &n, int size, CBaseMonster *pMonster, const NavSpot &from, const NavSpot &to, const std::vector<int> &way, std::vector<NavPoint> &points )
+{
+	const float REACH = 500;
+	const int MOST = 4000;
+	const int caps = pMonster->m_afCapability;
+	const Vector o = pMonster->pev->origin;
+
+	// where to: the goal, or the first area of the way that is far enough
+	int last = to.area;
+	Vector2D end( to.at.x, to.at.y );
+	for( int link : way )
+	{
+		const int a = n.links[link].to;
+		if( a == to.area || ( n.nodes[a].at - Vector2D( o.x, o.y )).Length() < REACH * 0.8f ) continue;
+		last = a;
+		end = n.nodes[a].at;
+		break;
+	}
+
+	static std::vector<NavBox> boxes;
+	boxes.clear();
+	CBaseEntity *things[128];
+	const float half = g_navHalf[size] - 0.5f;
+	const int count = UTIL_EntitiesInBox( things, 128, o - Vector( REACH, REACH, 200 ), o + Vector( REACH, REACH, 200 ), 0 );
+	CBaseEntity *pGoal = pMonster->m_movementGoal == MOVEGOAL_ENEMY ? (CBaseEntity *)pMonster->m_hEnemy : pMonster->m_movementGoal == MOVEGOAL_TARGETENT ? (CBaseEntity *)pMonster->m_hTargetEnt : NULL;
+	for( int i = 0; i < count; i++ )
+	{
+		const entvars_t *v = things[i]->pev;
+		if( things[i] == pMonster || things[i] == pGoal || ( v->solid != SOLID_SLIDEBOX && v->solid != SOLID_BBOX )) continue;
+		// on this floor
+		if( v->absmin.z > o.z + 100 || v->absmax.z < o.z - 60 ) continue;
+		boxes.push_back( { v->absmin.x + 1 - half, v->absmin.y + 1 - half, v->absmax.x - 1 + half, v->absmax.y - 1 + half } );
+	}
+	for( const NavMoved &m : n.moved )
+		if( o.z + 40 > m.low && o.z - 40 < m.high ) boxes.push_back( { m.box.x0 + 0.5f, m.box.y0 + 0.5f, m.box.x1 - 0.5f, m.box.y1 - 0.5f } );
+
+	static std::vector<NavStep> steps;
+	static std::unordered_map<long long, int> known;
+	static std::vector<std::pair<float, int>> heap;
+	steps.clear();
+	known.clear();
+	heap.clear();
+	const auto later = []( const std::pair<float, int> &a, const std::pair<float, int> &b ) { return a.first > b.first; };
+	const auto place = [&]( const NavStep &s ) { const NavBox b = n.Box( n.areas[s.area] ); return Vector2D( b.x0 + s.x * NAV_GRID, b.y0 + s.y * NAV_GRID ); };
+	const auto left = [&]( const Vector2D &p ) { return fabsf( p.x - end.x ) + fabsf( p.y - end.y ); };
+	const auto add = [&]( int area, int x, int y, int before, float cost, int side, int kind )
+	{
+		const long long key = (long long)area << 12 | y << 6 | x;
+		const auto was = known.find( key );
+		if( was != known.end() && ( steps[was->second].closed || steps[was->second].cost <= cost )) return;
+		const NavStep s = { area, x, y, before, cost, (char)side, (char)kind, false };
+		const Vector2D p = place( s );
+		if( was == known.end() && before >= 0 )
+		{
+			if( fabsf( p.x - o.x ) > REACH || fabsf( p.y - o.y ) > REACH ) return;
+			for( const NavBox &b : boxes )
+				if( p.x > b.x0 && p.x < b.x1 && p.y > b.y0 && p.y < b.y1 ) return;
+		}
+		int at;
+		if( was != known.end() ) steps[at = was->second] = s;
+		else
+		{
+			at = (int)steps.size();
+			known[key] = at;
+			steps.push_back( s );
+		}
+		heap.push_back( { cost + left( p ), at } );
+		std::push_heap( heap.begin(), heap.end(), later );
+	};
+
+	const NavBox first = n.Box( n.areas[from.area] );
+	const float fx = ( from.at.x - first.x0 ) / NAV_GRID, fy = ( from.at.y - first.y0 ) / NAV_GRID;
+	for( int k = 0; k < 4; k++ )
+	{
+		// from between the places to one of the next ones
+		const int x = std::min( std::max( (int)floorf( fx ) + ( k & 1 ), 0 ), n.areas[from.area].w - 1 ), y = std::min( std::max( (int)floorf( fy ) + ( k >> 1 ), 0 ), n.areas[from.area].h - 1 );
+		const Vector2D p( first.x0 + x * NAV_GRID, first.y0 + y * NAV_GRID );
+		const float away = ( p - Vector2D( o.x, o.y )).Length();
+		if( away > 1 && pMonster->CheckLocalMove( o, Vector( p.x, p.y, o.z ), NULL, NULL ) == LOCALMOVE_INVALID ) continue;
+		add( from.area, x, y, -1, away, -1, 0 );
+	}
+
+	int arrived = -1, looked = 0;
+	while( !heap.empty() && looked < MOST )
+	{
+		std::pop_heap( heap.begin(), heap.end(), later );
+		const int here = heap.back().second;
+		heap.pop_back();
+		if( steps[here].closed ) continue;
+		steps[here].closed = true;
+		looked++;
+		const NavStep s = steps[here];
+		if( s.area == last && ( last != to.area || left( place( s )) <= NAV_GRID * 1.01f )) { arrived = here; break; }
+		const nav_area_t &a = n.areas[s.area];
+		const bool indoor = Nav_CanPass( n, s.area, caps ) == PASS_DOOR;
+		for( int side = 0; side < 4; side++ )
+		{
+			const int dx = side == 0 ? 1 : side == 2 ? -1 : 0, dy = side == 1 ? 1 : side == 3 ? -1 : 0, x = s.x + dx, y = s.y + dy;
+			const float cost = s.cost + NAV_GRID + ( s.side >= 0 && s.side != side ? 4 : 0 );
+			if( x >= 0 && y >= 0 && x < a.w && y < a.h ) { add( s.area, x, y, here, cost, side, 0 ); continue; }
+			for( int i = a.firstlink; i < a.firstlink + a.numlinks; i++ )
+			{
+				const nav_link_t &l = n.links[i];
+				const int along = side & 1 ? s.x : s.y;
+				if( l.side != side || along < l.low || along > l.high || ( l.kind == NAV_DROP && !nav_drops.value )) continue;
+				const int pass = Nav_CanPass( n, l.to, caps );
+				if( pass == PASS_NO ) continue;
+				const nav_area_t &t = n.areas[l.to];
+				const int tx = std::min( std::max( a.x + s.x + dx * l.far_ - t.x, 0 ), t.w - 1 ), ty = std::min( std::max( a.y + s.y + dy * l.far_ - t.y, 0 ), t.h - 1 );
+				add( l.to, tx, ty, here, cost + ( l.kind == NAV_DROP ? 150 : 0 ), side, l.kind == NAV_DROP ? 2 : pass == PASS_DOOR && !indoor ? 1 : 0 );
+			}
+		}
+	}
+	g_navStats.around++;
+	if( arrived < 0 ) return false;
+	points.clear();
+	for( int i = arrived; i >= 0; i = steps[i].from )
+	{
+		const Vector2D p = place( steps[i] );
+		points.push_back( { p, 0, steps[i].area } );
+		if( steps[i].from < 0 || !steps[i].kind ) continue;
+		// something happens where it comes from
+		const NavStep &before = steps[steps[i].from];
+		points.push_back( { place( before ), steps[i].kind == 2 ? bits_MF_NAV_DROP : bits_MF_NAV_DOOR, before.area } );
+	}
+	std::reverse( points.begin(), points.end() );
+	if( last == to.area ) points.push_back( { Vector2D( to.at.x, to.at.y ), 0, to.area } );
+	return true;
+}
+
 static NavResult Nav_FindWay( CBaseMonster *pMonster, const Vector &goal, std::vector<NavPoint> &points, NavSpot &to )
 {
 	const int size = Nav_SizeOf( pMonster );
@@ -658,13 +803,15 @@ static NavResult Nav_FindWay( CBaseMonster *pMonster, const Vector &goal, std::v
 		return NAV_NO_WAY;
 	}
 
+	const bool careful = Nav_IsCareful( pMonster );
+	if( careful && Nav_Around( n, size, pMonster, from, to, way, points )) return NAV_FOUND;
+
 	static std::vector<Gate> gates;
 	gates.clear();
 	points.clear();
 	Vector2D begin( from.at.x, from.at.y );
 	if( !from.exact ) points.push_back( { begin, 0, from.area } );
 	int here = from.area;
-	const bool careful = Nav_IsCareful( pMonster );
 	for( int link : way )
 	{
 		const nav_link_t &l = n.links[link];
@@ -739,13 +886,19 @@ NavResult Nav_BuildRoute( CBaseMonster *pMonster, const Vector &goal, int iMoveF
 	g_navStats.seconds += took;
 	g_navStats.longest = std::max( g_navStats.longest, took );
 	( result == NAV_FOUND ? g_navStats.found : result == NAV_NO_WAY ? g_navStats.nothing : g_navStats.unknown )++;
-	if( result != NAV_FOUND ) return result;
+	if( result != NAV_FOUND )
+	{
+		if( nav_tell.value )
+			ALERT( at_console, "nav: %s %d at %.0f %.0f %.0f, to %.0f %.0f %.0f (%x): %s\n", STRING( pMonster->pev->classname ), pMonster->entindex(), pMonster->pev->origin.x, pMonster->pev->origin.y,
+				pMonster->pev->origin.z, goal.x, goal.y, goal.z, iMoveFlag, Nav_Why( pMonster, goal ));
+		return result;
+	}
 
 	const NavSize &n = g_nav.sizes[Nav_SizeOf( pMonster )];
 	WayPoint_t *route = pMonster->m_Route;
 	pMonster->m_iRouteIndex = 0;
 	int count = 0;
-	const bool careful = Nav_IsCareful( pMonster );
+	const bool careful = Nav_IsCareful( pMonster ), whole = Same( points.back().at, Vector2D( to.at.x, to.at.y ));	// or only a part of the way
 	for( size_t i = 0; i < points.size() && count < ROUTE_SIZE; i++ )
 	{
 		const NavPoint &p = points[i];
@@ -763,8 +916,8 @@ NavResult Nav_BuildRoute( CBaseMonster *pMonster, const Vector &goal, int iMoveF
 		}
 		// an edge and the ground below belong together
 		if( p.kind == bits_MF_NAV_DROP && count == ROUTE_SIZE - 1 ) break;
-		route[count].vecLocation = last ? to.at : Vector( p.at.x, p.at.y, n.Height( n.areas[p.area], p.at.x, p.at.y ));
-		route[count].iType = last ? iMoveFlag | bits_MF_NAV | bits_MF_IS_GOAL : iMoveFlag | bits_MF_NAV | bits_MF_TO_DETOUR | ( p.kind ? p.kind | bits_MF_DONT_SIMPLIFY : 0 );
+		route[count].vecLocation = last && whole ? to.at : Vector( p.at.x, p.at.y, n.Height( n.areas[p.area], p.at.x, p.at.y ));
+		route[count].iType = last && whole ? iMoveFlag | bits_MF_NAV | bits_MF_IS_GOAL : iMoveFlag | bits_MF_NAV | bits_MF_TO_DETOUR | ( p.kind ? p.kind | bits_MF_DONT_SIMPLIFY : 0 );
 		count++;
 	}
 	if( count < ROUTE_SIZE ) route[count].iType = 0;
@@ -1008,8 +1161,8 @@ static void Nav_Info_f( void )
 	snprintf( line, sizeof( line ), "nav: %s, %d %d %d areas, %d objects\n", g_nav.loaded ? "ready" : "none for this map", Nav_NumAreas( 0 ), Nav_NumAreas( 1 ), Nav_NumAreas( 2 ), (int)g_nav.objects.size() );
 	g_engfuncs.pfnServerPrint( line );
 	const NavStats &s = g_navStats;
-	snprintf( line, sizeof( line ), "nav: %d ways asked for, %d found, %d do not exist, %d unknown; %.3f ms on average, %.3f ms at most, %d areas at most\n",
-		s.searches, s.found, s.nothing, s.unknown, s.searches ? s.seconds * 1000 / s.searches : 0.0, s.longest * 1000, s.mostareas );
+	snprintf( line, sizeof( line ), "nav: %d ways asked for, %d found, %d do not exist, %d unknown, %d around something; %.3f ms on average, %.3f ms at most, %d areas at most\n",
+		s.searches, s.found, s.nothing, s.unknown, s.around, s.searches ? s.seconds * 1000 / s.searches : 0.0, s.longest * 1000, s.mostareas );
 	g_engfuncs.pfnServerPrint( line );
 	g_navStats = NavStats();
 }
@@ -1040,6 +1193,7 @@ void Nav_RegisterCommands( void )
 	g_engfuncs.pfnAddServerCommand( "nav_at", Nav_At_f );
 	CVAR_REGISTER( &nav_use );
 	CVAR_REGISTER( &nav_drops );
+	CVAR_REGISTER( &nav_tell );
 	g_engfuncs.pfnAddServerCommand( "nav_info", Nav_Info_f );
 }
 

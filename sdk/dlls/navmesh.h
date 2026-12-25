@@ -26,7 +26,7 @@ NavResult Nav_BuildRoute( CBaseMonster *pMonster, const Vector &goal, int iMoveF
 // The monster passes the point before a door, or stands at an edge. Returns when it can go on
 float Nav_AtPoint( CBaseMonster *pMonster, const WayPoint_t &here, const WayPoint_t &next );
 // it got stuck on its way
-void Nav_BeCareful( CBaseMonster *pMonster );
+void Nav_Blocked( CBaseMonster *pMonster, CBaseEntity *pBlocker );
 bool Nav_IsCareful( CBaseMonster *pMonster );
 // at a point of its way: exactly there
 void Nav_StepOnGrid( CBaseMonster *pMonster );
@@ -42,7 +42,7 @@ const char *Nav_Why( CBaseMonster *pMonster, const Vector &goal );
 // for tests
 struct NavStats
 {
-	int searches, found, nothing, unknown, areas, mostareas;
+	int searches, found, nothing, unknown, areas, mostareas, around;
 	double seconds, longest;
 };
 extern NavStats g_navStats;
