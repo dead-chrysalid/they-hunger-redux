@@ -45,4 +45,5 @@ them once (`python tools/mega.py build kitsheet`; do that again after a change i
 | Objects | `put` (solid) `show` (not solid) `thing entity brush trigger turning sound` |
 | Lamps | `light oil_lamp bulb tube yard_lamp`, with `switch='name'` a trigger turns them on and off |
 | Where | `here world stand floor_at is_free scatter` |
+| Trees | `tree` (drawn by the renderer, [trees.md](trees.md)), `cut_trees` makes room |
 | Checks | `way fine` |

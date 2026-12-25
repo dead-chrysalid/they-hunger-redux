@@ -60,5 +60,11 @@ Neon, 2026-12-25: "can you also organize the map editor window itself in the end
 
 | Part | |
 | --- | --- |
-| 1 | works: click, arrows, rings, R, Ctrl+D, Del, put back, undo, saved by name (`moves`), test `edited_objects` in regress.py. Missing: small things that are part of the walls of the original maps |
-| 2 to 7 | not begun. Feedback of the swamp and beginning sessions comes into `docs/swamp-progress.md` and `docs/beginning-progress.md` of their branches, "Feedback for the tools" |
+| 1 | done: click, arrows, rings, R, Ctrl+D, Del, put back, undo, several at once, what touches it. Saved by name (`moves`), test `edited_objects` in regress.py. Missing: small things that are part of the walls of the original maps |
+| 2 | done: `tools/map_edits.py` keeps what was changed in F10 when a map is built again |
+| 3 | done: `tools/blender/kit.py`, guide in [map-kit.md](map-kit.md) |
+| 4 | done: `mega.py quick`, `open`, `look` |
+| 5 | done: `tools/blender/checks.py`, runs at each build |
+| 6 | done: `mega.py plan` draws the floor plan for a sketch |
+| 7 | done for the trees: [trees.md](trees.md). The painted walls come with the polish of the maps |
+| 8 | done: the library or what is selected, never both. Everything rare is behind *More*. It puts the other windows aside while it is open |

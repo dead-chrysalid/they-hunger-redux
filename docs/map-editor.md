@@ -8,7 +8,7 @@ It works with maps that have a `world.glb`: from a [Blender project](joining-map
 
 ## Start
 
-1. `map valley`, then F10, then `0`: the window *Map building*.
+1. `map episode1`, then F10, then `0`: the window *Map building*. It shows the library, or what is selected. Everything rare is behind *More*. Other windows of F10 are put aside while it is open.
 2. Once for each map: **Make it editable**. The map starts again. The original file is not touched.
 
 | Key | |
@@ -24,7 +24,18 @@ It works with maps that have a `world.glb`: from a [Blender project](joining-map
 
 Everything is saved after each step. The text at the top of the picture says what a click would do.
 
+## What stands in the map
+
+Click it: a lamp, a table, a crate, a tree, a monster. Pull an arrow to move it, a ring to turn it, or type numbers.
+
+- **Shift+click** selects more, and all of them move together. *With what touches it* selects a desk with everything that is on it.
+- Ctrl+D copies it, Del removes it. *Put it back* undoes all changes of this one. *More*, *What you changed* lists them, removed ones too.
+- Walls, ground and water can not be taken, nor small things that the original map has as a part of its walls.
+- What you change stays when the map is built again from Blender (`tools/map_edits.py`): it goes by the name of the object.
+- **Trees** are such objects, too: [trees.md](trees.md). They follow when you let go.
+
 ## Things
+
 
 Lamps, furniture, boxes, doors: about 550 things from the original maps, with pictures.
 
@@ -32,21 +43,23 @@ Lamps, furniture, boxes, doors: about 550 things from the original maps, with pi
 2. R turns it. Click puts it down, and the next one hangs at the mouse. Esc stops.
 3. Click a thing that was placed: pull it by its arrows, turn, copy or delete it, or *Move with the mouse*.
 
-*Steps of* is the grid, the search looks at names, the list next to it has the categories.
+*Steps of* is the grid, the search looks at names, the words below it are the categories.
 
 - **Lamps** bring their light. The slider of a selected lamp makes it brighter or darker; 0 switches it off.
 - **What breaks, opens or can be pushed** does that here, too. *Settings of the entity* has its keys, for example
   `health`, or `targetname` for a script. Everything else is part of the map: solid, and it can not be moved in the game.
 - A thing belongs to the area it stands in, and moves with it.
 
-**Add a .glb** takes a model of yours into the library, with a picture. Put it into `HungerRedux/assets/import`, or type
+*More*, **Add your own model** takes a model of yours into the library, with a picture. Put it into `HungerRedux/assets/import`, or type
 where it is. Its front looks to -Y in Blender. Lamps in it become its light. It gets its own textures. The file is
 copied: to change the model, add it again with the same name.
 
-**Save from the map** makes a thing out of something that is already there. Click its parts (they get an outline), give it
+*More*, **Save something of the map** makes a thing out of something that is already there. Click its parts (they get an outline), give it
 a name and save. It works with things that are objects of their own, not with a piece of a wall.
 
 ## Connect
+
+This, areas and holes are in *More*.
 
 1. Point at the wall that closes a corridor. It gets a yellow outline. Click.
 2. Tab, fly to the other opening, Tab, point at it, click. The tunnel is there.
@@ -103,7 +116,6 @@ with the new version. The last version is kept as `base.bak.glb`.
 - A map has room for 256 things that break, open or can be pushed, and for 20,480 triangles of all others.
 - Things only turn around the upright axis. Moving textures stand still on them.
 - The light of a lamp stays on when somebody breaks the lamp.
-- Trees are not in the library. F10 has its own window for them.
 - Rooms from blocks and a check for problems come later.
 
 ## Files
