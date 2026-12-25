@@ -159,6 +159,7 @@ set (SVDLL_SOURCES
 	puzzle.cpp
 	swamp.cpp
 	regress.cpp
+	navtest.cpp
 	model_viewer.cpp
 	cinema.cpp
 	current.cpp

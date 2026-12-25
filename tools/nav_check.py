@@ -1,0 +1,57 @@
+"""How well do monsters find their way? Without graphics.
+
+    python tools/nav_check.py slopes [map ...]              steps on slopes that the engine refuses
+    python tools/nav_check.py run "command" [map ...]       any console command of the game
+
+The answers are printed, the whole output is work/maps/<map>/nav.log. See docs/navmesh-progress.md.
+"""
+import argparse
+import re
+import sys
+import threading
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import mega as M                # noqa: E402
+import regress as R             # noqa: E402
+
+BIG = ('episode1', 'episode2', 'episode3a', 'episode3b', 'finale')
+local = threading.local()
+
+
+def launch(box, args, timeout, graphics=True, until=()):
+    """In place of the window that mega.py would open: the server alone"""
+    (box / 'HungerRedux/regress.cfg').write_text('sv_cheats 1\nsys_ticrate 100\n' + '\n'.join(local.lines) + '\n')
+    return R.started_in(box, ['-dedicated', '-dev', '1', '+maxplayers', '1', '+map', local.map, '+exec', 'regress.cfg'], timeout, until)
+
+
+def ask(name, lines, until, timeout=600, box='nav'):
+    local.map, local.lines = name, lines
+    text, end = M.run(M.Map(name), box, [], timeout=timeout, until=until)
+    return end, text
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('what', choices=('slopes', 'run'))
+    ap.add_argument('maps', nargs='*')
+    ap.add_argument('--places', type=int, default=20000)
+    ap.add_argument('--seed', type=int, default=1)
+    ap.add_argument('--until', default='done')
+    a = ap.parse_args()
+    R.launch, R.SILENCE = launch, 900
+    maps = a.maps
+    if a.what == 'slopes':
+        lines, until = [f'vis_wait test_slopes {a.places} {a.seed}'], ('TEST slopes: done',)
+    else:
+        lines, until, maps = [f'vis_wait {c}' for c in maps[0].split(';')], (a.until,), maps[1:]
+    with ThreadPoolExecutor(3) as pool:
+        for name, (end, text) in zip(maps or BIG, pool.map(lambda n: ask(n, lines, until), maps or BIG)):
+            print(name, end)
+            for l in dict.fromkeys(l for l in text.splitlines() if l.startswith(('TEST', 'nav'))):
+                print('  ', l)
+
+
+if __name__ == '__main__':
+    main()
