@@ -1009,6 +1009,7 @@ void StartFrame( void )
 	Cinema_Frame();
 	Nav_Frame();
 	NavTest_Frame();
+	NavShow_Frame();
 	Regress_Frame();
 	CorpseCleanup_Frame();
 	//ALERT( at_console, "SV_Physics( %g, frametime %g )\n", gpGlobals->time, gpGlobals->frametime );

@@ -194,7 +194,9 @@ static int Nav_ObjectState( NavObject &o )
 	CBaseEntity *e = o.ent;
 	if( !e || e->pev->solid != SOLID_BSP || ( e->pev->flags & FL_KILLME )) return o.state = OBJECT_GONE;
 	const Vector away = e->pev->origin - Vector( o.origin[0], o.origin[1], o.origin[2] );
-	if( away.Length() < 3 && fabs( UTIL_AngleDiff( e->pev->angles.y, 0 )) + fabs( UTIL_AngleDiff( e->pev->angles.x, 0 )) + fabs( UTIL_AngleDiff( e->pev->angles.z, 0 )) < 3 )
+	float turned = 0;
+	for( int k = 0; k < 3; k++ ) turned += fabs( UTIL_AngleDiff( e->pev->angles[k], o.angles[k] ));
+	if( away.Length() < 3 && turned < 3 )
 		return o.state = OBJECT_HOME;
 	return o.state = OBJECT_MOVED;
 }
@@ -210,6 +212,25 @@ static bool Nav_CanOpen( CBaseEntity *door, int caps )
 	return ( flags & SF_DOOR_USE_ONLY ) || !( flags & SF_DOOR_NOMONSTERS );
 }
 
+// Where it is now. absmin and absmax of a turned thing are as wide as its farthest corner from the origin
+static void Nav_Bounds( const entvars_t *v, Vector &low, Vector &high )
+{
+	low = v->absmin + Vector( 1, 1, 1 );
+	high = v->absmax - Vector( 1, 1, 1 );
+	if( v->angles == g_vecZero ) return;
+	Vector forward, right, up;
+	g_engfuncs.pfnAngleVectors( v->angles, forward, right, up );
+	for( int k = 0; k < 8; k++ )
+	{
+		const Vector at = v->origin + forward * ( k & 1 ? v->maxs.x : v->mins.x ) - right * ( k & 2 ? v->maxs.y : v->mins.y ) + up * ( k & 4 ? v->maxs.z : v->mins.z );
+		for( int i = 0; i < 3; i++ )
+		{
+			low[i] = k ? std::min( low[i], at[i] ) : at[i];
+			high[i] = k ? std::max( high[i], at[i] ) : at[i];
+		}
+	}
+}
+
 // Marks the areas where something stands now that was not there when the file was made
 static void Nav_Refresh( int size )
 {
@@ -223,11 +244,12 @@ static void Nav_Refresh( int size )
 	for( NavObject &o : g_nav.objects )
 	{
 		if( Nav_ObjectState( o ) != OBJECT_MOVED ) continue;
-		const entvars_t *v = o.ent->pev;
+		Vector mins, maxs;
+		Nav_Bounds( o.ent->pev, mins, maxs );
 		NavMoved m;
-		m.box = { v->absmin.x + 1 - wide, v->absmin.y + 1 - wide, v->absmax.x - 1 + wide, v->absmax.y - 1 + wide };
-		m.low = v->absmin.z + 1 - tall;
-		m.high = v->absmax.z - 1 - 18;		// a step is no obstacle
+		m.box = { mins.x - wide, mins.y - wide, maxs.x + wide, maxs.y + wide };
+		m.low = mins.z - tall;
+		m.high = maxs.z - 18;		// a step is no obstacle
 		if( m.high <= m.low ) continue;
 		n.moved.push_back( m );
 		const float x = ( m.box.x0 + m.box.x1 ) / 2, y = ( m.box.y0 + m.box.y1 ) / 2, reach = std::max( m.box.x1 - x, m.box.y1 - y );

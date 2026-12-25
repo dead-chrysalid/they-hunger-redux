@@ -27,13 +27,16 @@ next to world.glb (shared/nav_file.h). It takes some seconds in the background, 
 #define NAV_MAX_SIDE	24	// of a rectangle
 #define NAV_UNEVEN		6.0f	// how much the ground may differ from a flat rectangle
 #define NAV_BUCKET		( NAV_GRID * 32.0f )
+#define NAV_FROM_SAVE	0x5A5A5A5Au	// for the hash of a file that was made from a saved game: things are gone there that a new game has
 #define NAV_NARROW		24	// steps through a passage that lies beside the grid
 
 typedef struct
 {
 	hull_t	hull;		// of its triangles
 	vec3_t	origin, mins, maxs;
-	qboolean	box;		// no triangles, or turned: only its box counts
+	qboolean	box;		// no triangles: only its box counts
+	qboolean	turned;
+	matrix4x4	matrix;
 	int	moves;		// its number in the file, or -1
 	int	model;
 } nav_solid_t;
@@ -74,6 +77,7 @@ static struct
 	hull_t		hull;
 	char		map[MAX_QPATH], path[MAX_QPATH];
 	qboolean		tried;		// for this map
+	qboolean		missing;		// there is no file that fits
 	nav_header_t	head;
 	nav_solid_t	*solids;
 	int		numsolids;
@@ -116,6 +120,13 @@ static void Nav_HullTrace( const hull_t *from, const vec3_t mins, const vec3_t m
 	Mesh_HullTrace( &hull, a, b, tr );
 }
 
+// as SV_ClipMoveToEntity: the way is turned, the box of the monster is not
+static void Nav_ToLocal( const nav_solid_t *s, const vec3_t at, vec3_t out )
+{
+	if( s->turned ) Matrix4x4_VectorITransform( s->matrix, at, out );
+	else VectorSubtract( at, s->origin, out );
+}
+
 static int Nav_Near( const vec3_t p, const int **list )
 {
 	const int	x = (int)floorf( p[0] / NAV_BUCKET ) - nav.low[0], y = (int)floorf( p[1] / NAV_BUCKET ) - nav.low[1];
@@ -149,14 +160,15 @@ static void Nav_Trace( const vec3_t mins, const vec3_t maxs, const vec3_t a, con
 		for( k = 0; k < 3; k++ )
 			if( Q_max( a[k], b[k] ) + maxs[k] < s->mins[k] - 1.0f || Q_min( a[k], b[k] ) + mins[k] > s->maxs[k] + 1.0f ) break;
 		if( k < 3 ) continue;
-		VectorSubtract( a, s->origin, la );
-		VectorSubtract( b, s->origin, lb );
+		Nav_ToLocal( s, a, la );
+		Nav_ToLocal( s, b, lb );
 		Nav_HullTrace( &s->hull, mins, maxs, la, lb, &tr );
 		if( tr.startsolid ) out->startsolid = true;
 		if( tr.fraction < out->fraction )
 		{
 			out->fraction = tr.fraction;
-			VectorCopy( tr.plane.normal, out->normal );
+			if( s->turned ) Matrix4x4_VectorRotate( s->matrix, tr.plane.normal, out->normal );
+			else VectorCopy( tr.plane.normal, out->normal );
 			out->solid = list[i];
 		}
 	}
@@ -171,7 +183,7 @@ static qboolean Nav_Touches( const nav_work_t *w, const nav_solid_t *s, const ve
 	for( k = 0; k < 3; k++ )
 		if( at[k] + w->maxs[k] <= s->mins[k] || at[k] + w->mins[k] >= s->maxs[k] ) return false;
 	if( s->box ) return true;
-	VectorSubtract( at, s->origin, local );
+	Nav_ToLocal( s, at, local );
 	Nav_HullTrace( &s->hull, w->mins, w->maxs, local, local, &tr );
 	return tr.startsolid;
 }
@@ -243,7 +255,20 @@ static int Nav_Find( const nav_work_t *w, int x, int y, float z )
 	int	i;
 
 	for( i = w->hash[Nav_HashOf( x, y )]; i >= 0; i = w->places[i].next )
-		if( w->places[i].x == x && w->places[i].y == y && fabsf( w->places[i].at[2] - z ) < NAV_STEP ) return i;
+		if( w->places[i].x == x && w->places[i].y == y && !w->places[i].beside && fabsf( w->places[i].at[2] - z ) < NAV_STEP ) return i;
+	return -1;
+}
+
+static int Nav_FindBeside( const nav_work_t *w, int x, int y, const vec3_t at )
+{
+	int	i;
+
+	for( i = w->hash[Nav_HashOf( x, y )]; i >= 0; i = w->places[i].next )
+	{
+		const nav_place_t	*p = &w->places[i];
+
+		if( p->x == x && p->y == y && p->beside && p->at[0] == at[0] && p->at[1] == at[1] && fabsf( p->at[2] - at[2] ) < NAV_STEP ) return i;
+	}
 	return -1;
 }
 
@@ -378,7 +403,7 @@ static void Nav_Squeeze( nav_work_t *w, int from, int side )
 		if( last < 0 || w->places[last].beside ) continue;
 		for( i = 0, before = from; i < n; i++ )
 		{
-			int	here = Nav_Find( w, x + dx * ( i + 1 ), y + dy * ( i + 1 ), way[i].at[2] );
+			int	here = Nav_FindBeside( w, x + dx * ( i + 1 ), y + dy * ( i + 1 ), way[i].at );
 
 			if( here < 0 ) here = Nav_Add( w, x + dx * ( i + 1 ), y + dy * ( i + 1 ), &way[i], true );
 			if( here < 0 ) return;
@@ -829,7 +854,22 @@ static void Nav_TakeSolids( void )
 			s->mins[k] += 1.0f;
 			s->maxs[k] -= 1.0f;
 		}
-		s->box = !mod || !VectorIsNull( ent->v.angles );
+		s->box = !mod;
+		if( mod && !VectorIsNull( ent->v.angles ))
+		{
+			// the box of a turned thing is as wide as its farthest corner from the origin: closer
+			s->turned = true;
+			Matrix4x4_CreateFromEntity( s->matrix, ent->v.angles, ent->v.origin, 1.0f );
+			ClearBounds( s->mins, s->maxs );
+			for( k = 0; k < 8; k++ )
+			{
+				const vec3_t	corner = { k & 1 ? mod->maxs[0] : mod->mins[0], k & 2 ? mod->maxs[1] : mod->mins[1], k & 4 ? mod->maxs[2] : mod->mins[2] };
+				vec3_t	at;
+
+				Matrix4x4_VectorTransform( s->matrix, corner, at );
+				AddPointToBounds( at, s->mins, s->maxs );
+			}
+		}
 		if( mod )
 		{
 			s->hull = mod->hulls[0];
@@ -843,6 +883,7 @@ static void Nav_TakeSolids( void )
 			s->moves = nav.head.numobjects++;
 			o->model = s->model;
 			VectorCopy( s->origin, o->origin );
+			VectorCopy( ent->v.angles, o->angles );
 			VectorCopy( s->mins, o->mins );
 			VectorCopy( s->maxs, o->maxs );
 		}
@@ -952,7 +993,8 @@ static void Nav_Save( void )
 	free( data );
 }
 
-static void Nav_Begin( qboolean again )
+// look: is there a file? Otherwise make one
+static void Nav_Begin( qboolean look, qboolean loaded )
 {
 	static const vec3_t	mins[NAV_SIZES] = {{ -12, -12, 0 }, { -16, -16, 0 }, { -32, -32, 0 }}, maxs[NAV_SIZES] = {{ 12, 12, 24 }, { 16, 16, 72 }, { 32, 32, 64 }};
 	static const float	drops[NAV_SIZES] = { 200, 160, 100 };
@@ -973,21 +1015,31 @@ static void Nav_Begin( qboolean again )
 	nav.head.version = NAV_VERSION;
 	nav.head.hash = Nav_ReadEntities( world ) ^ Mesh_Hash( nav.mesh );
 
-	file = again ? NULL : FS_LoadFile( nav.path, &length, true );
+	file = look ? FS_LoadFile( nav.path, &length, true ) : NULL;
 	if( file )
 	{
 		const nav_header_t	*head = (const nav_header_t *)file;
-		const qboolean	good = length > sizeof( *head ) && head->magic == NAV_MAGIC && head->version == NAV_VERSION && head->hash == nav.head.hash;
+		const qboolean	good = length > sizeof( *head ) && head->magic == NAV_MAGIC && head->version == NAV_VERSION
+			&& ( head->hash == nav.head.hash || ( loaded && head->hash == ( nav.head.hash ^ NAV_FROM_SAVE )));
 
 		Mem_Free( file );
 		if( good )
 		{
+			Con_Reportf( "%s: there after %.1f ms\n", nav.path, ( Sys_DoubleTime() - nav.started ) * 1000.0 );
 			Nav_Free();
 			nav.tried = true;
 			Cvar_SetValue( "nav_ready", nav_ready.value + 1 );
 			return;
 		}
 	}
+	if( look )
+	{
+		Con_Reportf( "%s: none for this version of the map, looked for %.1f ms\n", nav.path, ( Sys_DoubleTime() - nav.started ) * 1000.0 );
+		Nav_Free();
+		nav.missing = true;
+		return;
+	}
+	if( loaded ) nav.head.hash ^= NAV_FROM_SAVE;
 	Con_Printf( "%s: finding out where monsters can walk\n", nav.path );
 	Nav_TakeSolids();
 	for( i = 0; i < NAV_SIZES; i++ )
@@ -1004,6 +1056,7 @@ static void Nav_Begin( qboolean again )
 void Nav_Frame( void )
 {
 	static int	spawncount;
+	static qboolean	loaded;
 	int		i;
 
 	if( sv.state != ss_active || !sv.worldmodel ) return;
@@ -1012,10 +1065,15 @@ void Nav_Frame( void )
 		// another map, or the same one again
 		spawncount = svs.spawncount;
 		Nav_Again();
+		loaded = sv.loadgame;
 	}
-	// things have fallen to the ground and trains are at their first place
-	if( !nav.tried && sv.time > 1.5 ) Nav_Begin( false );
-	if( nav.finished < NAV_SIZES ) return;
+	if( nav.finished < NAV_SIZES )
+	{
+		// things have fallen to the ground and trains are at their first place after a moment
+		if( !nav.tried && !nav.missing ) Nav_Begin( true, loaded );
+		else if( !nav.tried && sv.time > 1.5 ) Nav_Begin( false, loaded );
+		return;
+	}
 	for( i = 0; i < NAV_SIZES; i++ )
 	{
 		WaitForSingleObject( nav.threads[i], INFINITE );
@@ -1032,7 +1090,7 @@ void Nav_Frame( void )
 
 static void Nav_Build_f( void )
 {
-	if( SV_Active( )) Nav_Begin( true );
+	if( SV_Active( )) Nav_Begin( false, false );
 }
 
 // nav_try <size> <x> <y> <z>: what this file thinks of one place, to compare with the game (test_steps)
@@ -1045,7 +1103,7 @@ static void Nav_Try_f( void )
 	int	i, k, on = -1;
 
 	if( Cmd_Argc() < 5 || !SV_Active() ) return;
-	Nav_Begin( true );
+	Nav_Begin( false, false );
 	for( i = 0; i < NAV_SIZES; i++ ) if( nav.threads[i] ) WaitForSingleObject( nav.threads[i], INFINITE );
 	w = nav.work[Q_atoi( Cmd_Argv( 1 )) % NAV_SIZES];
 	for( i = 0; i < 3; i++ ) p[i] = Q_atof( Cmd_Argv( 2 + i ));

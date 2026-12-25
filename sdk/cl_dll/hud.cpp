@@ -25,6 +25,7 @@
 #include "hud.h"
 #include "screen_fx.h"
 #include "weapon_fx.h"
+#include "navdraw.h"
 #include "hud_asset_manifest.h"
 #include "hud_v6_cvars.h"
 #include "guide_progress.h"
@@ -435,6 +436,7 @@ int __MsgFunc_AllowSpec( const char *pszName, int iSize, void *pbuf )
 void CHud::Init( void )
 {
 	WeaponFx_Init();
+	NavDraw_Init();
 	WaterFx_Init();
 	WeatherFx_Init();
 	FireFx_Init();

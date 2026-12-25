@@ -401,6 +401,15 @@ void NavTest_Frame( void )
 	ways.mode = -1;
 }
 
+// nav_wait [command]: when world.nav is there
+static void Nav_Wait_f( void )
+{
+	ways_wait = CMD_ARGC() > 1 ? CMD_ARGS() : "nav_wait";
+	if( CMD_ARGC() > 1 || !Nav_NumAreas( 1 )) return;
+	ways_wait.clear();
+	Say( "TEST nav: ready\n" );
+}
+
 // test_way <size> <from x y z> <to x y z>: one of them, step by step
 static void Test_Way_f( void )
 {
@@ -418,6 +427,7 @@ static void Test_Way_f( void )
 
 void NavTest_RegisterCommands( void )
 {
+	g_engfuncs.pfnAddServerCommand( "nav_wait", Nav_Wait_f );
 	g_engfuncs.pfnAddServerCommand( "test_way", Test_Way_f );
 	g_engfuncs.pfnAddServerCommand( "test_steps", Test_Steps_f );
 	g_engfuncs.pfnAddServerCommand( "test_ways", Test_Ways_f );

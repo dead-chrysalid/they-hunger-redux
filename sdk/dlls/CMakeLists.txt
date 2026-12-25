@@ -160,6 +160,7 @@ set (SVDLL_SOURCES
 	swamp.cpp
 	regress.cpp
 	navtest.cpp
+	navshow.cpp
 	navmesh.cpp
 	model_viewer.cpp
 	cinema.cpp

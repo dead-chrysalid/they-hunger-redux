@@ -16,6 +16,8 @@ enum NavResult
 void Nav_RegisterCommands( void );
 void Nav_MapStarted( void );
 void Nav_Frame( void );
+void NavShow_LinkMessages( void );
+void NavShow_Frame( void );
 
 // does it know the ground below this monster?
 bool Nav_Ready( CBaseMonster *pMonster );

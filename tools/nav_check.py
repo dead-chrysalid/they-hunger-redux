@@ -1,5 +1,6 @@
 """How well do monsters find their way? Without graphics.
 
+    python tools/nav_check.py make [map ...]                world.nav for work/maps/<map>/baked, as `mega.py nav` does
     python tools/nav_check.py slopes [map ...]              steps on slopes that the engine refuses
     python tools/nav_check.py ways [map ...]                test monsters walk to random places, with nodes and with the navmesh
     python tools/nav_check.py way "size x y z x y z" [map]  one of them, step by step
@@ -9,6 +10,7 @@ The answers are printed, the whole output is work/maps/<map>/nav.log. See docs/n
 """
 import argparse
 import re
+import shutil
 import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -34,12 +36,30 @@ def ask(name, lines, until, timeout=90, box='nav'):
     return end, text
 
 
+def make(m):
+    """world.nav of this version of the map, for the folder where the baked light is"""
+    here = R.SANDBOX / f'{m.name}-nav/HungerRedux/maps/{m.name}/world.nav'
+    before = R.launch, R.SILENCE
+    R.launch, R.SILENCE = launch, 900
+    try:
+        end, text = ask(m.name, ['nav_wait'], ('TEST nav',), 240)
+    finally:
+        R.launch, R.SILENCE = before
+    print(m.name, end, *[l for l in text.splitlines() if l.startswith('TEST nav') or 'places in' in l], sep='\n  ')
+    if 'TEST nav: ready' not in text or not here.exists():
+        return False
+    (m.out / 'baked').mkdir(parents=True, exist_ok=True)
+    shutil.copy2(here, m.out / 'baked/world.nav')
+    return True
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('what', choices=('slopes', 'ways', 'way', 'run'))
+    ap.add_argument('what', choices=('make', 'slopes', 'ways', 'way', 'run'))
     ap.add_argument('maps', nargs='*')
     ap.add_argument('--places', type=int, default=20000)
     ap.add_argument('--pairs', type=int, default=200)
+    ap.add_argument('--nodes', action='store_true', help='way: without the navmesh')
     ap.add_argument('--distance', type=int, default=1200)
     ap.add_argument('--seed', type=int, default=1)
     ap.add_argument('--until', default='TEST done')
@@ -47,8 +67,11 @@ def main():
     a = ap.parse_args()
     R.launch, R.SILENCE = launch, 900
     maps = a.maps
+    if a.what == 'make':
+        with ThreadPoolExecutor(2) as pool:         # each takes three threads
+            return 0 if all(pool.map(lambda n: make(M.Map(n)), maps or BIG)) else 1
     if a.what == 'way':
-        lines, until, maps = ['host_framerate 0.05', f'vis_wait test_way {maps[0]}'], ('TEST ways: done',), maps[1:]
+        lines, until, maps = ['host_framerate 0.05', f'nav_use {0 if a.nodes else 1}', f'vis_wait test_way {maps[0]}'], ('TEST ways: done',), maps[1:]
     elif a.what == 'slopes':
         lines, until = [f'vis_wait test_slopes {a.places} {a.seed}'], ('TEST slopes: done',)
     elif a.what == 'ways':       # twenty frames a second of the game, as fast as it goes
@@ -63,4 +86,4 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    sys.exit(main())
