@@ -17,7 +17,8 @@ Works the same with maps of triangles and with .bsp, and doors and crates count 
 #define ROOM_FAR		5000.0f	// units: an echo from there comes after three quarters of a second
 #define METER		39.37f
 #define ROOM_AGAIN		0.1f	// seconds until the next look at the same sound
-#define ROOM_LINES		40	// in a frame, more or less
+#define ROOM_LINES		160	// in a frame, more or less: half a microsecond each
+#define ROOM_CORNERS	20	// places that are tried for a way around a corner
 
 typedef struct
 {
@@ -342,6 +343,79 @@ void Room_Frame( float frametime )
 
 // ------------------------------------------------------------------------------ one sound
 
+// how much gets around a corner. The bend comes back: 0 - straight on, 1 - all the way back
+static float Room_Bend( const vec3_t from, const vec3_t corner, const vec3_t to )
+{
+	vec3_t	there, on;
+
+	VectorSubtract( corner, from, there );
+	VectorSubtract( to, corner, on );
+	VectorNormalize( there );
+	VectorNormalize( on );
+	return ( 1.0f - DotProduct( there, on )) * 0.5f;
+}
+
+static void Room_AroundCorner( float bend, float *gain, float *cutoff )
+{
+	*gain *= 0.92f - 0.45f * bend;
+	*cutoff *= powf( 2.0f, -3.4f * bend );
+}
+
+// Around two corners: from places that see the sound to places that see the ears
+static void Room_TwoCorners( room_path_t *path, const vec3_t ears, const vec3_t source, float distance, float *gain, float *cutoff )
+{
+	static const float	rise[2] = { 0.05f, 0.45f };
+	int		i, k, n;
+
+	for( i = 0; i < 12; i++ )
+	{
+		const float	angle = i * ( M_PI2_F / 8.0f ) + ( i >= 8 ? 0.3f : 0.0f );
+		float		length[3] = { 1e9f, 1e9f, 1e9f }, way;
+		int		best[3] = { -1, -1, -1 };
+		vec3_t		direction, end, at;
+
+		VectorSet( direction, cosf( angle ), sinf( angle ), rise[i >= 8] );
+		VectorNormalize( direction );
+		VectorMA( source, 1000.0f, direction, end );
+		way = Room_Line( source, end, NULL, NULL ) * 0.9f - 4.0f;
+		if( way < 40.0f ) continue;
+		VectorMA( source, way, direction, at );
+
+		for( k = 0; k < ROOM_RAYS; k++ )
+		{
+			const room_ray_t	*ray = &room.rays[k];
+			float		all;
+
+			if( !ray->valid || ray->distance < 40.0f ) continue;
+			all = VectorDistance( ears, ray->end ) + VectorDistance( ray->end, at ) + way;
+			for( n = 0; n < 3 && all >= length[n]; n++ );
+			if( n == 3 ) continue;
+			if( n < 2 )
+			{
+				memmove( &length[n + 1], &length[n], sizeof( float ) * ( 2 - n ));
+				memmove( &best[n + 1], &best[n], sizeof( int ) * ( 2 - n ));
+			}
+			length[n] = all;
+			best[n] = k;
+		}
+		for( n = 0; n < 3 && best[n] >= 0; n++ )
+		{
+			const float	*corner = room.rays[best[n]].end;
+			float		g = sqrtf( distance / Q_max( length[n], 1.0f )), c = 11000.0f;
+
+			Room_AroundCorner( Room_Bend( ears, corner, at ), &g, &c );
+			Room_AroundCorner( Room_Bend( corner, at, source ), &g, &c );
+			if( length[n] > distance * 2.5f + 600.0f || g <= *gain ) continue;
+			if( Room_Line( corner, at, NULL, NULL ) < VectorDistance( corner, at ) - 1.0f ) continue;
+			*gain = g;
+			*cutoff = Q_max( *cutoff, c );
+			path->wantaround = 0.85f;
+			VectorCopy( corner, path->wantcorner );
+			break;
+		}
+	}
+}
+
 static void Room_Look( room_path_t *path, const vec3_t source, int entity, qboolean gentle )
 {
 	const vec3_t	ears = { s_listener.origin[0], s_listener.origin[1], s_listener.origin[2] };
@@ -399,10 +473,10 @@ static void Room_Look( room_path_t *path, const vec3_t source, int entity, qbool
 
 				length[i] = ray->valid && ray->distance > 40.0f ? VectorDistance( ears, ray->end ) + VectorDistance( ray->end, source ) : 1e9f;
 			}
-			for( k = 0; k < 9; k++ )
+			for( k = 0; k <= ROOM_CORNERS; k++ )
 			{
-				vec3_t	at, there, on;
-				float	bend, detour, g, c, way;
+				vec3_t	at;
+				float	g, c;
 
 				if( !k )
 				{
@@ -421,13 +495,9 @@ static void Room_Look( room_path_t *path, const vec3_t source, int entity, qbool
 					length[best] = 1e9f;
 					VectorCopy( room.rays[best].end, at );
 				}
-				VectorSubtract( at, ears, there );
-				VectorSubtract( source, at, on );
-				way = VectorNormalizeLength( there ) + VectorNormalizeLength( on );
-				bend = ( 1.0f - DotProduct( there, on )) * 0.5f;		// 0: straight, 1: back
-				detour = distance / Q_max( way, 1.0f );
-				g = ( 0.92f - 0.45f * bend ) * sqrtf( detour );
-				c = 11000.0f * powf( 2.0f, -3.4f * bend );
+				g = sqrtf( distance / Q_max( VectorDistance( ears, at ) + VectorDistance( at, source ), 1.0f ));
+				c = 11000.0f;
+				Room_AroundCorner( Room_Bend( ears, at, source ), &g, &c );
 				if( g <= gain && c <= cutoff ) continue;
 				if( Room_Line( at, source, NULL, NULL ) < VectorDistance( at, source ) - 28.0f ) continue;
 				gain = Q_max( g, gain );
@@ -436,6 +506,8 @@ static void Room_Look( room_path_t *path, const vec3_t source, int entity, qbool
 				VectorCopy( at, path->wantcorner );
 				if( k >= 1 ) break;		// they are sorted
 			}
+			if( path->wantaround == 0.0f && ( first || room.lines < ROOM_LINES / 2 ))
+				Room_TwoCorners( path, ears, source, distance, &gain, &cutoff );
 		}
 		if( gentle )
 		{

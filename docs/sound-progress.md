@@ -27,8 +27,32 @@ The question was whether the library is the best way. It isn't, for this engine:
 
 Channels, sentences, loops, saves stay in the old code. Only the last step is new: instead of adding a channel into the paint buffer with two volumes, it is fetched as numbers and goes through the new part.
 
-## State
+## State (2026-12-25)
 
-- [ ] first full build of the folder
-- [ ] everything else
+Done and committed:
+- New mixer in the engine (`s_mixer 1`, `0` is the old one, both can be switched while it plays). Direction for headphones or loudspeakers, muffling, echo of the room, under water, limiter instead of clipping, no clicks when
+  a sound is stopped.
+- Questions to the map: 128 lines from the ears tell size, material and sky, one line about half a microsecond. For each sound ten times a second: free, through the wall, around one corner, around two.
+- `sound/sound.json`, `.ogg` for sounds and music, hot reload, first sentence of `sentences.txt`, settings in the SOUND window.
+- The buffer in front of the device is 60 ms instead of 120 ms when frames are even, it grows by itself after long frames. What was played is wiped, so a hitch is a gap and no stutter of old sound.
 
+Next: tests in the game, `work/sound-try`, list of places.
+
+## How to test
+
+- `python tools/sound/test.py`: the core alone, seconds.
+- `python tools/sound/test_game.py [old] [map] [ride]`: in the hidden, silent game.
+- By hand in the console: `s_room_info 1`, `s_channels`, `s_path x y z`, `s_play_near file forward right up`, `s_times`, `s_record name` ... `s_record`.
+
+## Decisions
+
+- Timbre: `s_smooth 0`, sounds of 11 and 22 kHz keep the rough treble they always had. `s_smooth 1` smooths it. For Neon's ears.
+- How loud a sound is over the distance stays as it was (it ends at 1000 units / attenuation): monsters and balance rely on it.
+- Loops that stand in the map (`ambient_generic`) are muffled less: many were placed inside of walls.
+- An `env_sound` changes the echo that the map gives, and only indoors, because the last one stays in force when one goes outside. With an entry under `rooms` in `sound.json` it decides alone.
+- Sounds without attenuation, menus, music, rain and wind (they play on the player) have no direction and no echo.
+
+## Changed old files
+
+`s_mix.c` (three parts became functions, hook for the new mixer), `s_main.c` (hooks, variations), `s_load.c` (`.ogg` in place of a missing `.wav`), `sound.h`, `soundlib` (`.ogg`), `common.h` (one enum), `sv_game.c` (sentence 0),
+`xash.vcxproj`, `mainui/menus/SourceMenus.cpp`. New: `s_space`, `s_room`, `s_mixer`, `s_groups`, `s_hrtf.h`, `snd_ogg.c`, `3rdparty/vorbis` (from the older checkout `openremix` on this disk, no download).

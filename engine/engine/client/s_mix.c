@@ -70,6 +70,15 @@ void S_TransferPaintBuffer( int endtime )
 	pbuf = (dword *)dma.buffer;
 	snd_p = (int *)PAINTBUFFER;
 	lpaintedtime = paintedtime;
+	if( s_reverse_channels.value )
+	{
+		for( i = 0; i < endtime - paintedtime; i++ )
+		{
+			val = PAINTBUFFER[i].left;
+			PAINTBUFFER[i].left = PAINTBUFFER[i].right;
+			PAINTBUFFER[i].right = val;
+		}
+	}
 	SND_Record( PAINTBUFFER, endtime - paintedtime );
 	sampleMask = ((dma.samples >> 1) - 1);
 

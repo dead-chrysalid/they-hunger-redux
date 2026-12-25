@@ -6,6 +6,7 @@ and change its line here. Each folder has its own licence file.
 | Folder | Source | Commit |
 | --- | --- | --- |
 | `engine/3rdparty/opus/opus` | https://github.com/xiph/opus | `997fdf54e781ae1c04dee42018f35388a04fe483` |
+| `engine/3rdparty/vorbis` | https://github.com/xiph/vorbis and https://github.com/xiph/ogg, only what decoding needs | 1.3.7 and 1.3.5 |
 | `mainui/miniutl` | https://github.com/FWGS/miniutl | `67c8c226c451f32ee3c98b94e04f8966092b70d3` |
 | `rtgl1/Source/cgltf` | https://github.com/sultim-t/cgltf | `f9567ab0f4ea441acc1a39d025834c82c0afa60b` |
 | `rtgl1/Source/fmt` | https://github.com/fmtlib/fmt | `a33701196adfad74917046096bf5a2aa0ab0bb50` |

@@ -13,6 +13,7 @@ CVAR_DEFINE_AUTO( s_mixer, "1", FCVAR_ARCHIVE|FCVAR_FILTERABLE, "1: sounds have 
 CVAR_DEFINE_AUTO( s_headphones, "1", FCVAR_ARCHIVE|FCVAR_FILTERABLE, "1: direction for headphones, 0: for loudspeakers" );
 CVAR_DEFINE_AUTO( s_room, "1", FCVAR_ARCHIVE|FCVAR_FILTERABLE, "walls muffle sounds, and rooms echo" );
 CVAR_DEFINE_AUTO( s_roomvolume, "1", FCVAR_ARCHIVE|FCVAR_FILTERABLE, "loudness of the echo of rooms" );
+CVAR_DEFINE_AUTO( s_reverse_channels, "0", FCVAR_ARCHIVE|FCVAR_FILTERABLE, "swap left and right, for headphones that are worn the wrong way around" );
 CVAR_DEFINE_AUTO( s_smooth, "0", FCVAR_ARCHIVE|FCVAR_FILTERABLE, "1: smooth out sounds with a low sample rate. They lose some of their edge" );
 
 static space_voice_t	voices[MAX_CHANNELS];
@@ -20,12 +21,20 @@ static room_path_t		paths[MAX_CHANNELS];
 static float		fetched[2][SPACE_BLOCK], mixed[2][SPACE_BLOCK];
 static float		mastervolume, musicvolume;
 static qboolean		running;
+static qboolean		late;		// the time of this block is over already: only the clocks go on
 
 static struct
 {
 	double	mix, mixmax, ask, askmax;	// seconds
 	int	frames, voices, voicesmax;
 } timing;
+
+static struct
+{
+	double	last;		// time of the last call
+	float	gap;		// the longest between two, it is forgotten slowly
+	int	cleared;		// sample until which the buffer is silent
+} ahead;
 
 static struct
 {
@@ -92,6 +101,11 @@ static float SND_WordVolume( const channel_t *ch )
 	return ch->words[ch->wordIndex].volume * 0.01f;
 }
 
+static qboolean SND_Loops( const channel_t *ch )
+{
+	return ch->use_loop && ch->sfx->cache && ch->sfx->cache->loopStart != -1;
+}
+
 // How it shall sound: loudness, treble, direction
 static void SND_Aim( int index, channel_t *ch, space_aim_t *aim )
 {
@@ -108,8 +122,8 @@ static void SND_Aim( int index, channel_t *ch, space_aim_t *aim )
 	if( ambient || ch->localsound ) return;
 	if( S_IsClient( ch->entnum ))
 	{
-		// our own steps and shots are the ones a room answers to
-		aim->send = volume;
+		// Our own steps and shots are the ones a room answers to. Rain and wind play here, too, they are all around
+		if( ch->entchannel != CHAN_STATIC || !SND_Loops( ch )) aim->send = volume;
 		return;
 	}
 	if( !ch->leftvol && !ch->rightvol )
@@ -122,7 +136,7 @@ static void SND_Aim( int index, channel_t *ch, space_aim_t *aim )
 
 	VectorSubtract( ch->origin, s_listener.origin, to );
 	distance = VectorNormalizeLength( to );
-	Room_Path( path, ch->origin, ch->entnum, ch->entchannel == CHAN_STATIC && ch->use_loop && ch->sfx->cache && ch->sfx->cache->loopStart != -1 );
+	Room_Path( path, ch->origin, ch->entnum, ch->entchannel == CHAN_STATIC && SND_Loops( ch ));
 
 	aim->gain = volume * bound( 0.0f, 1.0f - distance * ch->dist_mult, 1.0f );
 	// the echo of a distant sound is nearly as loud as that of a near one
@@ -188,8 +202,9 @@ static void SND_PaintChannel( int index, channel_t *ch, int count )
 	if( channels == 2 ) memset( fetched[1], 0, sizeof( float ) * count );
 	MIX_FetchChannel( ch, count );		// may free the channel at its end
 
-	if( aim.gain == 0.0f && aim.send == 0.0f && v->gain == 0.0f && v->send == 0.0f )
+	if( late || ( aim.gain == 0.0f && aim.send == 0.0f && v->gain == 0.0f && v->send == 0.0f ))
 	{
+		v->gain = v->send = 0.0f;
 		memset( v->past, 0, sizeof( v->past ));
 		return;
 	}
@@ -249,6 +264,7 @@ void SND_PaintNew( int endtime )
 		const float	master = S_GetMasterVolume(), music = S_GetMusicVolume();
 		const float	dmaster = ( master - mastervolume ) / count, dmusic = ( music - musicvolume ) / count;
 
+		late = end <= soundtime && !record.file;
 		Space_Begin( count );
 		for( i = 0; i < total_channels; i++ )
 			SND_PaintChannel( i, &channels[i], count );
@@ -289,6 +305,32 @@ void SND_ResetNew( void )
 	Space_Reset();
 	Room_Reset();
 	running = false;
+}
+
+// What the device has played becomes silent. When a frame takes too long, there is a gap, and not a piece of what was heard before
+static void SND_ClearPlayed( void )
+{
+	const int	mask = ( dma.samples >> 1 ) - 1;
+	int	i;
+
+	if( ahead.cleared > soundtime || soundtime - ahead.cleared > mask ) ahead.cleared = soundtime;
+	for( i = ahead.cleared; i < soundtime; i++ )
+		((int *)dma.buffer )[i & mask] = 0;
+	ahead.cleared = soundtime;
+}
+
+// How many seconds are mixed before they are heard. Less, so that shots come at once and the direction follows the
+// mouse, but enough for the longest frame of the last seconds
+float SND_Ahead( float most )
+{
+	const double	now = Sys_DoubleTime();
+	const float	gap = ahead.last > 0.0 ? (float)( now - ahead.last ) : 0.0f;
+
+	ahead.last = now;
+	if( !s_mixer.value ) return most;
+	ahead.gap = Q_max( gap, ahead.gap * expf( -gap / 3.0f ));
+	SND_ClearPlayed();
+	return bound( Q_min( 0.06f, most ), 0.03f + 2.0f * ahead.gap, most );
 }
 
 /*
@@ -370,6 +412,25 @@ static void SND_PlayAt_f( void )
 		Cmd_Argc() > 5 ? Q_atof( Cmd_Argv( 5 )) : ATTN_NORM, Cmd_Argc() > 7 ? Q_atoi( Cmd_Argv( 7 )) : PITCH_NORM, 0 );
 }
 
+static void SND_Channels_f( void )
+{
+	int	i, count = 0;
+
+	for( i = 0; i < total_channels; i++ )
+	{
+		const channel_t	*ch = &channels[i];
+		const cl_entity_t	*e;
+
+		if( !ch->sfx ) continue;
+		e = CL_GetEntityByIndex( ch->entnum );
+		Con_Printf( "CHANNEL %i %s entity %i channel %i at %.0f %.0f %.0f sample %.0f volume %i pitch %i mouth %i: gain %.3f, room %.3f, treble %.0f Hz\n", i, ch->name[0] ? ch->name : ch->sfx->name,
+			ch->entnum, ch->entchannel, ch->origin[0], ch->origin[1], ch->origin[2], ch->pMixer.sample, ch->master_vol, ch->basePitch, e ? e->mouth.mouthopen : 0,
+			voices[i].gain, voices[i].send, paths[i].known ? paths[i].cutoff : 0.0f );
+		count++;
+	}
+	Con_Printf( "CHANNELS %i\n", count );
+}
+
 static void SND_Times_f( void )
 {
 	if( timing.frames )
@@ -393,8 +454,10 @@ void SND_InitNew( void )
 	Cvar_RegisterVariable( &s_room );
 	Cvar_RegisterVariable( &s_roomvolume );
 	Cvar_RegisterVariable( &s_smooth );
+	Cvar_RegisterVariable( &s_reverse_channels );
 	Cmd_AddCommand( "s_record", SND_Record_f, "write everything that is heard to a file, for tests. Without a name: stop" );
 	Cmd_AddCommand( "s_times", SND_Times_f, "how long the mixer took since the last time" );
+	Cmd_AddCommand( "s_channels", SND_Channels_f, "every sound that plays, and how it is heard" );
 	Cmd_AddCommand( "s_play_at", SND_PlayAt_f, "a sound at a place in the map, for tests" );
 	Cmd_AddCommand( "s_play_near", SND_PlayAt_f, "a sound next to the ears, for tests" );
 	Room_Init();
@@ -406,6 +469,7 @@ void SND_ShutdownNew( void )
 	SND_RecordStop();
 	Cmd_RemoveCommand( "s_record" );
 	Cmd_RemoveCommand( "s_times" );
+	Cmd_RemoveCommand( "s_channels" );
 	Cmd_RemoveCommand( "s_play_at" );
 	Cmd_RemoveCommand( "s_play_near" );
 	Cmd_RemoveCommand( "s_room_info" );

@@ -261,6 +261,7 @@ void S_TransferPaintBuffer( int endtime );
 extern convar_t	s_mixer;
 extern convar_t	s_headphones;
 extern convar_t	s_room;
+extern convar_t	s_reverse_channels;
 void SND_InitNew( void );
 void SND_ShutdownNew( void );
 void SND_ResetNew( void );
@@ -268,6 +269,7 @@ void SND_PaintNew( int endtime );
 void SND_Fetch( wavdata_t *source, const void *data, double position, double rate, int offset, int count, qboolean loop );
 void SND_Record( const portable_samplepair_t *in, int count );
 void SND_TimeOld( double spent );
+float SND_Ahead( float most );
 
 //
 // s_groups.c
