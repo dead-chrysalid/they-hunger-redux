@@ -9,6 +9,9 @@
     python tools/mega.py pairs finale they49 [12]         the same places in the original (left) and in the mega map (right)
     python tools/mega.py gates finale                     where the original level changes are, in both maps
     python tools/mega.py bake finale                      baked light and visibility, before play: some minutes
+    python tools/mega.py quick finale they49 they50       only these areas and the new places in them, as work/maps/finalequick: in seconds
+    python tools/mega.py open finalequick                 a hidden game that stays open for `look` (run it in the background)
+    python tools/mega.py look finalequick PICTURE x,y,z,yaw,pitch ... [-- console commands]      photos from there of the newest build
     python tools/mega.py play finale                      a game folder of its own, work/finale-try, to play it
 
 The layout is .workspace/mapsrc/<name>/layout.json in the private content repository. What is made from it lies in work/maps/<name>.
@@ -47,6 +50,8 @@ class Map:
     def __init__(self, name):
         self.name, self.source, self.out = name, BM.PROJECTS / name, R.ROOT / 'work/maps' / name
         self.file = self.source / 'layout.json'
+        if name.endswith('quick') and not self.file.exists():         # made by quick(): the layout is a part of another one
+            self.source, self.file = BM.PROJECTS / name[:-5], self.out / 'layout.json'
         self.layout = json.loads(self.file.read_text(encoding='utf-8')) if self.file.exists() else None
         if self.out.exists() or self.layout:
             self.out.mkdir(parents=True, exist_ok=True)
@@ -82,6 +87,9 @@ def build(m):
             j, facts = BM.build(RUNTIME, m.maps(), apart)
             stamp.write_text(made_of)
             print('apart:', facts, *(f'\n  {w}' for w in j.warnings))
+    import assets
+    os.environ['KIT_LIBRARIES'] = os.pathsep.join(str(f) for f in sorted((R.ROOT / 'work/maps').glob('*/joined.blend'), key=lambda f: -f.stat().st_size) if f.parent != m.out)
+    os.environ['KIT_THINGS'] = str(assets.LIBRARY)
     text = BM.run('join_areas.py', m.file, RUNTIME / 'HungerRedux/maps', m.out / 'joined.blend', m.out / 'facts.json', project=apart)
     print('\n'.join(l[2:] for l in text.splitlines() if l.startswith('L ')))
     BM.export(m.out / 'joined.blend', m.out / 'world.glb')
@@ -89,6 +97,23 @@ def build(m):
     import weather_zones
     weather_zones.write(m)
     print(f'{m.out / "world.glb"}: {(m.out / "world.glb").stat().st_size / 1e6:.1f} MB, {time.time() - started:.0f} s')
+
+
+def quick(m, areas):
+    """A few areas of a map with the new places in them, to try things: a build takes seconds instead of minutes"""
+    q = Map(m.name + 'quick')
+    q.out.mkdir(parents=True, exist_ok=True)
+    if not areas and q.layout:
+        areas = list(q.layout['areas'])
+    wrong = [a for a in areas if a not in m.layout['areas']]
+    if wrong or not areas:
+        raise SystemExit(f'areas of {m.name}: {", ".join(m.layout["areas"])}')
+    keep = {n: a for n, a in m.layout['areas'].items() if n in areas}
+    q.layout = {**m.layout, 'maps': sorted({a.get('map', n) for n, a in keep.items()}, key=m.layout['maps'].index), 'areas': keep, 'move': {}, 'extra': None, 'part of': str(m.file),
+                'places': [p for p in m.layout.get('places', ()) if set(p['areas']) <= set(areas) and p.get('quick', True)]}
+    q.file.write_text(json.dumps(q.layout, indent=1), encoding='utf-8')
+    print('new places in it:', ', '.join(p['file'] for p in q.layout['places']) or 'none')
+    build(q)
 
 
 def loose(text):
@@ -216,8 +241,20 @@ def data_of(m, data):
 
 # --- the game ---------------------------------------------------------------------------------------------------------
 
-def run(m, box, lines, size=(960, 540), timeout=110, original=None, enemies=False, until=()):
-    """Loads the map and runs console lines, then quits. Returns the console output and how it ended"""
+def files_of_map(m, folder):
+    """the newest build of a map into its folder of a game"""
+    # the camera of an opening would hold the player
+    data = (m.out / 'world.glb').read_bytes().replace(b'trigger_camera', b'info_nothing_x')
+    for f in ('world.glb', 'source/base.glb'):
+        if not (folder / f).exists() or (folder / f).read_bytes() != data:
+            (folder / f).write_bytes(data)
+    map_edits.install(folder, m)
+    if (m.source / 'script.lua').exists() and not m.layout.get('part of'):          # a part has no story
+        shutil.copy2(m.source / 'script.lua', folder / 'script.lua')
+
+
+def prepare(m, box, original=None, enemies=False):
+    """a test folder with the map. Returns it and the first lines of a script"""
     tidy()
     if shutil.disk_usage(R.ROOT).free < 15e9:
         raise SystemExit('Less than 15 GB are free on the disk. Remove old folders of your map in work/regress with mega.clear(folder)')
@@ -252,12 +289,7 @@ def run(m, box, lines, size=(960, 540), timeout=110, original=None, enemies=Fals
     plays = original or m.name
     folder = b / 'HungerRedux/maps' / m.name
     (folder / 'source').mkdir(parents=True, exist_ok=True)
-    # the camera of an opening would hold the player
-    data = (m.out / 'world.glb').read_bytes().replace(b'trigger_camera', b'info_nothing_x')
-    for f in ('world.glb', 'source/base.glb'):
-        if not (folder / f).exists() or (folder / f).read_bytes() != data:
-            (folder / f).write_bytes(data)
-    map_edits.install(folder, m)
+    files_of_map(m, folder)
     vis = m.out / 'baked/world.vis'
     if box != 'bake' and vis.exists() and vis.stat().st_mtime > (m.out / 'world.glb').stat().st_mtime:      # the light is done already
         shutil.copy2(vis, folder / 'world.vis')
@@ -271,11 +303,13 @@ def run(m, box, lines, size=(960, 540), timeout=110, original=None, enemies=Fals
         f.write_bytes((RUNTIME / f'HungerRedux/maps/{original}.bsp').read_bytes().replace(b'trigger_camera', b'info_nothing_x'))
     info = b / 'HungerRedux/gameinfo.txt'
     info.write_text(re.sub(r'max_edicts\s+\d+', 'max_edicts\t8192', info.read_text()))
-    script = m.source / 'script.lua'
-    if script.exists():
-        shutil.copy2(script, folder / 'script.lua')
     settings = [l.strip() for l in (RUNTIME / 'HungerRedux/rt.cfg').read_text(errors='replace').splitlines() if KEYS.match(l) and not l.startswith(('rt_lightmap_bake', 'rt_weather_zone'))]
-    begin = [*R.SETUP, *settings, 'rt_lightmap_samples 32', 'hud_draw 0', 'volume 0', 'MP3Volume 0', f'map {plays}', f'@waitmap {plays}', 'con_notifytime 0', *([] if enemies else ['notarget']), '@wait 40']
+    return b, [*R.SETUP, *settings, 'rt_lightmap_samples 32', 'hud_draw 0', 'volume 0', 'MP3Volume 0', f'map {plays}', f'@waitmap {plays}', 'con_notifytime 0', *([] if enemies else ['notarget']), '@wait 40']
+
+
+def run(m, box, lines, size=(960, 540), timeout=110, original=None, enemies=False, until=()):
+    """Loads the map and runs console lines, then quits. Returns the console output and how it ended"""
+    b, begin = prepare(m, box, original, enemies)
     (b / 'script.txt').write_text('\n'.join([*begin, *lines, '@wait 12', 'quit']) + '\n')
     (b / 'HungerRedux/regress.cfg').write_text(f'rt_bench_run "{(b / "script.txt").as_posix()}"\n')
     text, end = R.launch(b, ['-windowed', '-width', str(size[0]), '-height', str(size[1]), '-dev', '1', '-log', '+exec', 'regress.cfg'], timeout, until=until)
@@ -316,16 +350,83 @@ def sheet(files, titles, target, columns=3, size=(632, 356)):
     print(target)
 
 
-def see(m, name, places):
+def photos(m, name, places):
     out = m.out / 'shots' / name
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
-    lines, files = ['r_drawviewmodel 0', 'god', 'noclip', '@wait 300'], []         # openings fade in
+    lines, files = [], []
     for i, p in enumerate(places):
         x, y, z, yaw, pitch = [float(v) for v in p.split(',')]
         files.append(out / f'{i:02}.png')
         lines += [f'test_place {x:g} {y:g} {z:g} {yaw:g}', f'test_look {pitch:g} {yaw:g}', '@wait 30', f'rt_bench_capture "{files[-1].as_posix()}"', '@wait 6']
-    text, end = run(m, f'see-{name}', lines)
+    return lines, files
+
+
+def open_window(m, idle=420):
+    """A hidden game that stays open and does what `look` writes. Closes when nobody needed it for some minutes"""
+    b, begin = prepare(m, 'open')
+    ask = b / 'next.txt'
+    ask.unlink(missing_ok=True)
+    wait = ['fps_max 8', f'echo READY_{time.time():.0f}', f'@next {ask.as_posix()}']
+    (b / 'script.txt').write_text('\n'.join([*begin, 'r_drawviewmodel 0', 'god', 'noclip', '@wait 100', *wait]) + '\n')
+    (b / 'HungerRedux/regress.cfg').write_text(f'rt_bench_run "{(b / "script.txt").as_posix()}"\n')
+    (b / 'used').touch()
+    over = threading.Event()
+    def close():
+        while not over.wait(5):
+            if time.time() - (b / 'used').stat().st_mtime > idle:
+                ask.write_text('quit\n')
+                return
+    threading.Thread(target=close, daemon=True).start()
+    try:
+        text, end = R.launch(b, ['-windowed', '-width', '960', '-height', '540', '-dev', '1', '-log', '+exec', 'regress.cfg'], 7200, until=('nobody ever prints this',))
+    finally:
+        over.set()
+        (b / 'used').unlink(missing_ok=True)
+    print(end)
+
+
+def look(m, name, places):
+    """photos from the open window (see open_window), after loading the newest build of the map"""
+    more = places[places.index('--') + 1:] if '--' in places else []
+    places = places[:places.index('--')] if '--' in places else places
+    b = R.SANDBOX / f'{m.name}-open'
+    for _ in range(20):         # perhaps it was started a moment ago
+        if (b / 'used').exists():
+            break
+        time.sleep(.5)
+    if not (b / 'used').exists():
+        print('no open window, this takes longer: python tools/mega.py open', m.name)
+        return see(m, name, places, more)
+    started, log, folder = time.time(), b / 'output.txt', b / 'HungerRedux/maps' / m.name
+    while 'READY' not in log.read_text(encoding='utf-8', errors='replace') and (b / 'used').exists():
+        time.sleep(.5)
+    (b / 'used').touch()
+    before = len(log.read_text(encoding='utf-8', errors='replace'))
+    loaded = b / 'loaded.txt'
+    stamp = str((m.out / 'world.glb').stat().st_mtime_ns)
+    lines, files = photos(m, name, places)
+    if not loaded.exists() or loaded.read_text() != stamp:
+        files_of_map(m, folder)
+        (folder / 'world.vis').unlink(missing_ok=True)
+        data_of(m, b / 'rt/data')
+        loaded.write_text(stamp)
+        lines = [f'map {m.name}', f'@waitmap {m.name}', 'notarget', 'god', 'noclip', '@wait 120', *lines]
+    mark = f'READY_{time.time():.2f}'
+    ask = b / 'next.txt'
+    (b / 'next.tmp').write_text('\n'.join(['fps_max 300', *lines, *more, '@wait 5', 'fps_max 8', f'echo {mark}', f'@next {ask.as_posix()}']) + '\n')
+    (b / 'next.tmp').replace(ask)
+    while mark not in (text := log.read_text(encoding='utf-8', errors='replace')[before:]) and time.time() - started < 90 and (b / 'used').exists():
+        time.sleep(.3)
+    (b / 'used').touch() if (b / 'used').exists() else None
+    print('\n'.join(l[:200] for l in text.splitlines() if re.search(r'rror|^ object|^Map:|^TEST (?!\S+ \S+ count)|script:', l) and 'Could not load' not in l)[:3000])
+    print(f'{time.time() - started:.0f} s')
+    sheet(files, [f'{i}: {p}' for i, p in enumerate(places)], m.out / f'{name}.png')
+
+
+def see(m, name, places, more=()):
+    lines, files = photos(m, name, places)
+    text, end = run(m, f'see-{name}', ['r_drawviewmodel 0', 'god', 'noclip', '@wait 300', *lines, *more])         # openings fade in
     print(end)
     sheet(files, [f'{i}: {p}' for i, p in enumerate(places)], m.out / f'{name}.png')
 
@@ -658,16 +759,22 @@ def play(m):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('what', choices=('new', 'build', 'check', 'walks', 'see', 'pairs', 'gates', 'bake', 'play', 'ladders'))
+    ap.add_argument('what', choices=('new', 'build', 'check', 'walks', 'see', 'pairs', 'gates', 'bake', 'play', 'ladders', 'quick', 'open', 'look'))
     ap.add_argument('name')
     ap.add_argument('more', nargs='*')
-    a = ap.parse_args([x if not re.match(r'-\d', x) else ' ' + x for x in sys.argv[1:]])
+    a = ap.parse_args([x if not re.match(r'--?\d|--$', x) else ' ' + x for x in sys.argv[1:]])
     m = Map(a.name)
     more = [x.strip() for x in a.more]
     if a.what == 'new':
         return new(m, more)
     if not m.layout:
         ap.error(f'there is no {m.file}')
+    if a.what == 'quick':
+        return quick(m, more)
+    if a.what == 'open':
+        return open_window(m)
+    if a.what == 'look':
+        return look(m, more[0], more[1:])
     if a.what == 'see':
         return see(m, more[0], more[1:])
     if a.what == 'pairs':

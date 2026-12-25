@@ -87,7 +87,8 @@ for n, a in A.items():
         else: say('ONLY IN', n, c, o.name, o.get('targetname', ''), '->', o.get('target', ''), ((lo + hi) / 2).round().astype(int).tolist())
 say('there twice, removed:', len(gone), sorted(o.name for o in gone))
 for o in gone: OB.remove(o)
-for n in away: OB.remove(OB[n])
+for n in away:
+    if n in OB: OB.remove(OB[n])
 # who asked for a removed one asks for its twin
 have, asks = names()
 for o, k, v in asks:
@@ -96,14 +97,32 @@ for o, k, v in asks:
         else: o[k] = alias[v]
         say('now asks for the twin:', o.name, k, v, '->', alias[v])
 
+home = os.path.dirname(os.path.abspath(layout.get('part of') or layout_file))
 extra = layout.get('extra')
 if extra:
-    file = os.path.join(os.path.dirname(os.path.abspath(layout_file)), extra)
+    file = os.path.join(home, extra)
     exec(compile(open(file, encoding='utf-8').read(), file, 'exec'), {**vars(lib), 'layout': layout, 'A': A, 'FOLDER': os.path.dirname(file)})
     bpy.context.view_layer.update()
 
+# new places: each is a script that uses the kit
+import kit, checks
+kit.LIBRARIES[:] = [f for f in os.environ.get('KIT_LIBRARIES', '').split(os.pathsep) if f]
+kit.NOW.update(folder=home, library=[d for d in os.environ.get('KIT_THINGS', '').split(os.pathsep) if d])
+lib.SIZE.update(sizes())
+old = {o.name for o in OB}
+for p in layout.get('places', ()):
+    file = os.path.join(home, p['file'])
+    kit.fetch(open(file, encoding='utf-8').read(), home)
+    exec(compile(open(file, encoding='utf-8').read(), file, 'exec'), {**vars(kit), 'layout': layout, 'A': A, 'FOLDER': home, '__name__': p['file']})
+    bpy.context.view_layer.update()
+for o in OB:
+    if o.name not in old: o['_made'] = 1
 separate()
 bpy.context.view_layer.update()
+made = {o.name for o in OB if '_made' in o}
+for n in made: del OB[n]['_made']
+if made: checks.Checks(made, kit.NOW['ways'], kit.NOW['eyes'], kit.NOW['fine']).run()
+
 have, asks = names()
 for o, k, v in asks:
     if v in before and v not in have: say('NOBODY HAS THE NAME', v, 'that', o.name, 'asks for with', k)

@@ -1747,6 +1747,8 @@ static void RT_BenchUpscaler_f( void )
 	  @wait <frames>     wait for N in-world frames
 	  @waitmap <name>    wait until map <name> is loaded and the client is active
 	  @seconds <n>       wait that long in the time of the game
+	  @next <path>       wait until that file exists, delete it and go on with its lines: a window that stays open for
+	                     the next version of a map, see tools/mega.py look
 */
 #define RT_BENCH_MAX_LINES 1024
 static struct
@@ -1758,6 +1760,7 @@ static struct
 	int      waitFrames;
 	float    waitTime;
 	char     waitMap[64];
+	char     waitScript[MAX_SYSPATH];
 	qboolean running;
 } rt_bench_script;
 
@@ -1767,22 +1770,12 @@ static void RT_BenchStop( void )
 	memset( &rt_bench_script, 0, sizeof( rt_bench_script ));
 }
 
-static void RT_BenchRun_f( void )
+static qboolean RT_BenchLoad( const char *path )
 {
-	if( gEngfuncs.Cmd_Argc() != 2 )
-	{
-		gEngfuncs.Con_Printf( "Usage: rt_bench_run <script path>\n" );
-		return;
-	}
+	FILE *f = fopen( path, "rb" );
 
+	if( !f ) return false;
 	RT_BenchStop();
-
-	FILE *f = fopen( gEngfuncs.Cmd_Argv( 1 ), "rb" );
-	if( !f )
-	{
-		gEngfuncs.Con_Printf( S_ERROR "rt_bench_run: can't open %s\n", gEngfuncs.Cmd_Argv( 1 ));
-		return;
-	}
 	fseek( f, 0, SEEK_END );
 	long size = ftell( f );
 	fseek( f, 0, SEEK_SET );
@@ -1801,6 +1794,18 @@ static void RT_BenchRun_f( void )
 	}
 	rt_bench_script.running = true;
 	gEngfuncs.Con_Printf( "rt_bench_run: %d lines\n", rt_bench_script.count );
+	return true;
+}
+
+static void RT_BenchRun_f( void )
+{
+	if( gEngfuncs.Cmd_Argc() != 2 )
+	{
+		gEngfuncs.Con_Printf( "Usage: rt_bench_run <script path>\n" );
+		return;
+	}
+	if( !RT_BenchLoad( gEngfuncs.Cmd_Argv( 1 )))
+		gEngfuncs.Con_Printf( S_ERROR "rt_bench_run: can't open %s\n", gEngfuncs.Cmd_Argv( 1 ));
 }
 
 static void RT_BenchTick( void )
@@ -1813,6 +1818,14 @@ static void RT_BenchTick( void )
 	if( inWorld && rt_bench.cameraActive )
 		rt_bench.panFrame++;
 
+	if( rt_bench_script.waitScript[0] )
+	{
+		char	path[MAX_SYSPATH];
+
+		Q_strncpy( path, rt_bench_script.waitScript, sizeof( path ));
+		if( RT_BenchLoad( path )) remove( path );
+		return;
+	}
 	if( rt_bench_script.waitMap[0] )
 	{
 		if( !inWorld || Q_stricmp( RT_BenchMapName(), rt_bench_script.waitMap ))
@@ -1843,6 +1856,11 @@ static void RT_BenchTick( void )
 		if( !Q_strncmp( line, "@seconds ", 9 ))
 		{
 			rt_bench_script.waitTime = Q_atof( line + 9 );
+			return;
+		}
+		if( !Q_strncmp( line, "@next ", 6 ))
+		{
+			Q_strncpy( rt_bench_script.waitScript, line + 6, sizeof( rt_bench_script.waitScript ));
 			return;
 		}
 		if( !Q_strncmp( line, "@waitmap ", 9 ))
