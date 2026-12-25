@@ -449,7 +449,7 @@ def entity(cls, at, yaw=None, name=None, **keys):
     return point(numbered(full(name or cls)), world(at), {'classname': cls, **{k: str(x) for k, x in keys.items()}}, like())
 
 
-TREES = {'pinetree': 700, 'see_derewo': 550, 'buzzer_tree': 495, 's_tree2': 550, 'hessi_zypresse': 550}        # models: about how tall they are at scale 1
+TREES = {'pinetree': 706, 'see_derewo': 550, 'buzzer_tree': 495, 's_tree': 463, 's_tree2': 417, 'hessi_zypresse': 223, 'hil_baum01': 512, 'hil_baum02': 512, 'normal_tree': 233}        # models: how tall they are at scale 1
 
 
 def tree(at, kind='conifer', tall=500, yaw=None, trunk=0, name=None):

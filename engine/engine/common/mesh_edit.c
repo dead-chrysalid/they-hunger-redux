@@ -3388,7 +3388,7 @@ static void Edit_CopyObject( int object )
 		}
 		Edit_ObjectPlace( object, now.objects[object].moved ? &now.objects[object].move : NULL, origin, angles );
 		edit.object = edit.pointed = -1;
-		Cbuf_AddText( va( "map_edit place \"trees/%s\" \"scale=%.4g;tall=%.4g;trunk=%.4g\"\n", t->kind, t->scale, t->tall, t->trunk ));
+		Cbuf_AddText( va( "map_edit place \"trees/%s\" \"scale=%.4g;tall=%.4g;trunk=%.4g;\"\n", t->kind, t->scale, t->tall, t->trunk ));
 		return;
 	}
 	if( !o->numfaces )
