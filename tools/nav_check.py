@@ -1,6 +1,7 @@
 """How well do monsters find their way? Without graphics.
 
     python tools/nav_check.py slopes [map ...]              steps on slopes that the engine refuses
+    python tools/nav_check.py ways [map ...]                test monsters walk to random places, with nodes and with the navmesh
     python tools/nav_check.py run "command" [map ...]       any console command of the game
 
 The answers are printed, the whole output is work/maps/<map>/nav.log. See docs/navmesh-progress.md.
@@ -34,9 +35,11 @@ def ask(name, lines, until, timeout=90, box='nav'):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('what', choices=('slopes', 'run'))
+    ap.add_argument('what', choices=('slopes', 'ways', 'run'))
     ap.add_argument('maps', nargs='*')
     ap.add_argument('--places', type=int, default=20000)
+    ap.add_argument('--pairs', type=int, default=200)
+    ap.add_argument('--distance', type=int, default=1200)
     ap.add_argument('--seed', type=int, default=1)
     ap.add_argument('--until', default='done')
     ap.add_argument('--timeout', type=int, default=90, help='seconds for each map')
@@ -45,9 +48,11 @@ def main():
     maps = a.maps
     if a.what == 'slopes':
         lines, until = [f'vis_wait test_slopes {a.places} {a.seed}'], ('TEST slopes: done',)
+    elif a.what == 'ways':       # twenty frames a second of the game, as fast as it goes
+        lines, until = ['sys_ticrate 1000', 'host_framerate 0.05', f'vis_wait test_ways {a.pairs} {a.seed} 60 {a.distance}'], ('TEST ways: done',)
     else:
         lines, until, maps = [f'vis_wait {c}' for c in maps[0].split(';')], (a.until,), maps[1:]
-    with ThreadPoolExecutor(3) as pool:
+    with ThreadPoolExecutor(5) as pool:
         for name, (end, text) in zip(maps or BIG, pool.map(lambda n: ask(n, lines, until, a.timeout), maps or BIG)):
             print(name, end)
             for l in dict.fromkeys(l for l in text.splitlines() if l.startswith(('TEST', 'nav'))):

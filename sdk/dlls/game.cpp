@@ -20,6 +20,7 @@
 #include "pickup_layout.h"
 #include "regress.h"
 #include "navtest.h"
+#include "navmesh.h"
 #include "model_viewer.h"
 #include "script.h"
 void Turret_RegisterCvars( void ); // func_tank.cpp
@@ -658,6 +659,7 @@ void GameDLLInit( void )
 	PickupLayout_RegisterCommands();
 	Regress_RegisterCommands();
 	NavTest_RegisterCommands();
+	Nav_RegisterCommands();
 	ModelViewer_RegisterCommands();
 	Script_RegisterCommands();
 	Fire_RegisterCommands();

@@ -32,6 +32,8 @@
 #include "current.h"
 #include "pickup_layout.h"
 #include "regress.h"
+#include "navmesh.h"
+#include "navtest.h"
 #include "map_fixes.h"
 #include "saverestore.h"
 #include "player.h"
@@ -946,6 +948,7 @@ void ServerActivate( edict_t *pEdictList, int edictCount, int clientMax )
 	Current_Reset();
 	Script_MapStarted();
 	Regress_MapStarted();
+	Nav_MapStarted();
 }
 
 /*
@@ -1004,6 +1007,8 @@ void StartFrame( void )
 	Script_Frame();
 	Fire_Frame();
 	Cinema_Frame();
+	Nav_Frame();
+	NavTest_Frame();
 	Regress_Frame();
 	CorpseCleanup_Frame();
 	//ALERT( at_console, "SV_Physics( %g, frametime %g )\n", gpGlobals->time, gpGlobals->frametime );

@@ -35,6 +35,7 @@
 #include "soundent.h"
 #include "gamerules.h"
 #include "game.h"
+#include "navmesh.h"
 
 #define MONSTER_CUT_CORNER_DIST		8 // 8 means the monster's bounding box is contained without the box of the node in WC
 
@@ -701,7 +702,7 @@ BOOL CBaseMonster::FRefreshRoute( void )
 			}
 			break;
 		case MOVEGOAL_NODE:
-			returnCode = FGetNodeRoute( m_vecMoveGoal );
+			returnCode = Nav_BuildRoute( this, m_vecMoveGoal, bits_MF_TO_NODE ) == NAV_FOUND || FGetNodeRoute( m_vecMoveGoal );
 			//if( returnCode )
 			//	RouteSimplify( NULL );
 			break;
@@ -1494,6 +1495,10 @@ void CBaseMonster::AdvanceRoute( float distance )
 			if( ( m_Route[m_iRouteIndex].iType & ~bits_MF_NOT_TO_MASK ) == bits_MF_TO_PATHCORNER )
 				m_pGoalEnt = m_pGoalEnt->GetNextTarget();
 
+			// a door or an edge on a way of the navmesh
+			if( m_Route[m_iRouteIndex].iType & ( bits_MF_NAV_DOOR | bits_MF_NAV_DROP ) )
+				m_flMoveWaitFinished = Nav_AtPoint( this, m_Route[m_iRouteIndex], m_Route[m_iRouteIndex + 1] );
+			else
 			// IF both waypoints are nodes, then check for a link for a door and operate it.
 			//
 			if( ( m_Route[m_iRouteIndex].iType & bits_MF_TO_NODE ) == bits_MF_TO_NODE
@@ -1570,6 +1575,10 @@ BOOL CBaseMonster::BuildRoute( const Vector &vecGoal, int iMoveFlag, CBaseEntity
 	// so we don't end up with no moveflags
 	m_Route[0].vecLocation = vecGoal;
 	m_Route[0].iType = iMoveFlag | bits_MF_IS_GOAL;
+
+	// the navmesh of a map from Blender
+	if( Nav_BuildRoute( this, vecGoal, iMoveFlag ) == NAV_FOUND )
+		return TRUE;
 
 	// check simple local move
 	iLocalMove = CheckLocalMove( pev->origin, vecGoal, pTarget, &flDist );
@@ -2315,7 +2324,7 @@ BOOL CBaseMonster::FindCover( Vector vecThreat, Vector vecViewOffset, float flMi
 	if( !WorldGraph.m_fGraphPresent || !WorldGraph.m_fGraphPointersSet )
 	{
 		ALERT( at_aiconsole, "Graph not ready for findcover!\n" );
-		return FALSE;
+		return Nav_FindCover( this, vecThreat, vecViewOffset, flMinDist, flMaxDist );
 	}
 
 	iMyNode = WorldGraph.FindNearestNode( pev->origin, this );
@@ -2325,7 +2334,7 @@ BOOL CBaseMonster::FindCover( Vector vecThreat, Vector vecViewOffset, float flMi
 	if( iMyNode == NO_NODE )
 	{
 		ALERT( at_aiconsole, "FindCover() - %s has no nearest node!\n", STRING( pev->classname ) );
-		return FALSE;
+		return Nav_FindCover( this, vecThreat, vecViewOffset, flMinDist, flMaxDist );
 	}
 	if( iThreatNode == NO_NODE )
 	{
@@ -2381,7 +2390,7 @@ BOOL CBaseMonster::FindCover( Vector vecThreat, Vector vecViewOffset, float flMi
 			}
 		}
 	}
-	return FALSE;
+	return Nav_FindCover( this, vecThreat, vecViewOffset, flMinDist, flMaxDist );
 }
 
 //=========================================================
@@ -2419,7 +2428,7 @@ BOOL CBaseMonster::BuildNearestRoute( Vector vecThreat, Vector vecViewOffset, fl
 	if( !WorldGraph.m_fGraphPresent || !WorldGraph.m_fGraphPointersSet )
 	{
 		ALERT( at_aiconsole, "Graph not ready for BuildNearestRoute!\n" );
-		return FALSE;
+		return Nav_FindNear( this, vecThreat, vecViewOffset, flMinDist, flMaxDist );
 	}
 
 	iMyNode = WorldGraph.FindNearestNode( pev->origin, this );
@@ -2428,7 +2437,7 @@ BOOL CBaseMonster::BuildNearestRoute( Vector vecThreat, Vector vecViewOffset, fl
 	if( iMyNode == NO_NODE )
 	{
 		ALERT( at_aiconsole, "BuildNearestRoute() - %s has no nearest node!\n", STRING( pev->classname ) );
-		return FALSE;
+		return Nav_FindNear( this, vecThreat, vecViewOffset, flMinDist, flMaxDist );
 	}
 
 	vecLookersOffset = vecThreat + vecViewOffset;// calculate location of enemy's eyes
@@ -2465,7 +2474,7 @@ BOOL CBaseMonster::BuildNearestRoute( Vector vecThreat, Vector vecViewOffset, fl
 		}
 	}
 
-	return FALSE;
+	return Nav_FindNear( this, vecThreat, vecViewOffset, flMinDist, flMaxDist );
 }
 
 //=========================================================
