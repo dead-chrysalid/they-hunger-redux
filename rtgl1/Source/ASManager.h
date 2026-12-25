@@ -82,6 +82,8 @@ public:
                                                               uint32_t              frameIndex );
 
 
+    RgGeometryCounts GetGeometryCounts( uint32_t frameIndex ) const;
+
     bool AddMeshPrimitive( uint32_t                   frameIndex,
                            const RgMeshInfo&          mesh,
                            const RgMeshPrimitiveInfo& primitive,

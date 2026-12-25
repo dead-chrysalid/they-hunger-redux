@@ -295,6 +295,11 @@ RgResult rgUtilGetWeather( RgInstance instance, RgWeatherState* pState )
     return Call( instance, &RTGL1::VulkanDevice::GetWeather, pState );
 }
 
+RgResult rgUtilGetGeometryCounts( RgInstance instance, RgGeometryCounts* pCounts )
+{
+    return Call( instance, &RTGL1::VulkanDevice::GetGeometryCounts, pCounts );
+}
+
 RgResult rgProvideMapGeometry( RgInstance                 instance,
                                const char*                pMapName,
                                const char*                pLookLikeMap,

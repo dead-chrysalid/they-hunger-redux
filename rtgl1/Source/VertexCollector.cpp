@@ -23,6 +23,8 @@
 #include "GeomInfoManager.h"
 #include "Utils.h"
 
+#include <chrono>
+
 #include "Generated/ShaderCommonC.h"
 
 #include <algorithm>
@@ -127,6 +129,63 @@ uint32_t AlignUpBy3( uint32_t x )
 
 }
 
+// null, or the name of the buffer that has no room for the primitive
+const char* RTGL1::VertexCollector::WhatIsFull( bool                           isStatic,
+                                                VertexCollectorFilterTypeFlags geomFlags,
+                                                const RgMeshPrimitiveInfo&     info )
+{
+    const uint64_t vertices = uint64_t( AlignUpBy3( curVertexCount ) ) + info.vertexCount;
+    const uint64_t indices  = uint64_t( AlignUpBy3( curIndexCount ) ) +
+                             ( info.pIndices != nullptr ? info.indexCount : 0 );
+
+    // static and moving geometry have own buffers, so each may have that many
+    if( curTransformCount + 1 >= MAX_BOTTOM_LEVEL_GEOMETRIES_COUNT ||
+        GetGeometryCount( geomFlags ) + 1 >=
+            VertexCollectorFilterTypeFlags_GetAmountInGlobalArray( geomFlags ) )
+    {
+        return "geometries";
+    }
+    if( vertices >= ( isStatic ? MAX_STATIC_VERTEX_COUNT : MAX_DYNAMIC_VERTEX_COUNT ) )
+    {
+        return "vertices";
+    }
+    if( indices >= ( isStatic ? uint64_t( MAX_INDEXED_PRIMITIVE_COUNT ) * 3 : MAX_DYNAMIC_INDEX_COUNT ) )
+    {
+        return "indices";
+    }
+    const std::pair< const SharedDeviceLocal< RgFloat2D >&, uint32_t > layers[] = {
+        { bufTexcoordLayer1, curTexCoordCount_Layer1 },
+        { bufTexcoordLayer2, curTexCoordCount_Layer2 },
+        { bufTexcoordLayer3, curTexCoordCount_Layer3 },
+    };
+    for( uint32_t i = 0; i < std::size( layers ); i++ )
+    {
+        const auto& [ buf, count ] = layers[ i ];
+        if( buf.IsInitialized() && GeomInfoManager::LayerExists( info, i + 1 ) &&
+            ( uint64_t( count ) + info.vertexCount ) * sizeof( RgFloat2D ) > buf.deviceLocal->GetSize() )
+        {
+            return "texture coordinates";
+        }
+    }
+    return nullptr;
+}
+
+void RTGL1::VertexCollector::WarnLeftOut( const char* full, bool isStatic, const RgMeshInfo& mesh )
+{
+    using Clock = std::chrono::steady_clock;
+    static Clock::time_point next = {};
+
+    if( Clock::now() < next )
+    {
+        return;
+    }
+    next = Clock::now() + std::chrono::seconds( 10 );
+    debug::Warning( "No room for more {} ({}): {} is left out",
+                    full,
+                    isStatic ? "map" : "moving things",
+                    Utils::SafeCstr( mesh.pMeshName ) );
+}
+
 bool RTGL1::VertexCollector::AddPrimitive( uint32_t                          frameIndex,
                                            bool                              isStatic,
                                            const RgMeshInfo&                 parentMesh,
@@ -142,20 +201,13 @@ bool RTGL1::VertexCollector::AddPrimitive( uint32_t                          fra
         VertexCollectorFilterTypeFlags_GetForGeometry( parentMesh, info, isStatic );
 
 
-    // if exceeds a limit of geometries in a group with specified geomFlags
+    // too much is no reason to stop the game: this one is left out, and nothing is changed
+    if( const char* full = WhatIsFull( isStatic, geomFlags, info ) )
     {
-        if( GetGeometryCount( geomFlags ) + 1 >=
-            VertexCollectorFilterTypeFlags_GetAmountInGlobalArray( geomFlags ) )
-        {
-            debug::Error( "Too many geometries in a group ({}-{}-{}). Limit is {}",
-                          uint32_t( geomFlags & FT::MASK_CHANGE_FREQUENCY_GROUP ),
-                          uint32_t( geomFlags & FT::MASK_PASS_THROUGH_GROUP ),
-                          uint32_t( geomFlags & FT::MASK_PRIMARY_VISIBILITY_GROUP ),
-                          VertexCollectorFilterTypeFlags_GetAmountInGlobalArray( geomFlags ) );
-            return false;
-        }
+        leftOut++;
+        WarnLeftOut( full, isStatic, parentMesh );
+        return false;
     }
-
 
 
     const uint32_t vertIndex      = AlignUpBy3( curVertexCount );
@@ -178,37 +230,7 @@ bool RTGL1::VertexCollector::AddPrimitive( uint32_t                          fra
 
 
 
-    if( isStatic )
-    {
-        if( curVertexCount >= MAX_STATIC_VERTEX_COUNT )
-        {
-            debug::Error( "Too many static vertices: the limit is {}", MAX_STATIC_VERTEX_COUNT );
-            return false;
-        }
-        assert( geomFlags & FT::CF_STATIC_NON_MOVABLE );
-    }
-    else
-    {
-        if( curVertexCount >= MAX_DYNAMIC_VERTEX_COUNT )
-        {
-            debug::Error( "Too many dynamic vertices: the limit is {}", MAX_DYNAMIC_VERTEX_COUNT );
-            return false;
-        }
-        assert( geomFlags & FT::CF_DYNAMIC );
-    }
-
-    if( curIndexCount >= MAX_INDEXED_PRIMITIVE_COUNT * 3 )
-    {
-        debug::Error( "Too many indices: the limit is {}", MAX_INDEXED_PRIMITIVE_COUNT * 3 );
-        return false;
-    }
-
-    if( geomInfoManager.GetCount( frameIndex ) + 1 >= MAX_BOTTOM_LEVEL_GEOMETRIES_COUNT )
-    {
-        debug::Error( "Too many geometry infos: the limit is {}",
-                      MAX_BOTTOM_LEVEL_GEOMETRIES_COUNT );
-        return false;
-    }
+    assert( geomFlags & ( isStatic ? FT::CF_STATIC_NON_MOVABLE : FT::CF_DYNAMIC ) );
 
 
 
@@ -376,7 +398,7 @@ std::optional< RTGL1::VertexCollector::TemplatePrimitive > RTGL1::VertexCollecto
     if( uint64_t( vertIndex ) + info.vertexCount >= MAX_STATIC_VERTEX_COUNT ||
         uint64_t( indIndex ) + info.indexCount >= uint64_t( MAX_INDEXED_PRIMITIVE_COUNT ) * 3 )
     {
-        debug::Error( "Instanced model doesn't fit into the static vertex / index buffers" );
+        debug::Warning( "Instanced model doesn't fit into the static vertex / index buffers" );
         return std::nullopt;
     }
 
@@ -514,6 +536,7 @@ void RTGL1::VertexCollector::Reset()
     curTexCoordCount_Layer1 = 0;
     curTexCoordCount_Layer2 = 0;
     curTexCoordCount_Layer3 = 0;
+    leftOut                 = 0;
 
     for( auto& f : filters )
     {

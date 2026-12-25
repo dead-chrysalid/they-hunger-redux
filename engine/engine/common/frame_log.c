@@ -5,7 +5,8 @@ frame_log.c - where the time of each single frame goes, to find hitches and what
 	frame_log mark <text>	a note in the next line
 
 A line has the time in the game, the milliseconds of the frame and of its parts, the number of objects sent to the client, the slowest
-kind of object, and what took longer than a millisecond: files, models and sounds that were loaded.
+kind of object, and the pieces of geometry that were drawn, and what took longer than a millisecond: files,
+models and sounds that were loaded.
 */
 
 #include <stdio.h>
@@ -80,6 +81,7 @@ void FrameLog_Frame( void )
 {
 	double	now;
 	int	i, k, best;
+	convar_t	*pieces;
 
 	if( !framelog_on ) return;
 	now = Sys_DoubleTime();
@@ -98,7 +100,8 @@ void FrameLog_Frame( void )
 			fprintf( fl.file, "%s %.1f; ", fl.kinds[best].name, fl.kinds[best].seconds * 1000.0 );
 			fl.kinds[best].seconds = 0.0;
 		}
-		fprintf( fl.file, ",%s\n", fl.notes );
+		pieces = Cvar_FindVar( "r_pieces_count" );	// see gl_budget.c. Its text stays 0
+		fprintf( fl.file, ",pieces %i; %s\n", pieces ? (int)pieces->value : 0, fl.notes );
 	}
 	fl.began = now;
 	fl.part = PART_OTHER;

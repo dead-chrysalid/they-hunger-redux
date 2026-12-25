@@ -18,6 +18,7 @@ GNU General Public License for more details.
 #include "sprite.h"
 #include "studio.h"
 #include "entity_types.h"
+#include "gl_distance.h"
 
 // it's a Valve default value for LoadMapSprite (probably must be power of two)
 #define MAPSPRITE_SIZE	128
@@ -904,6 +905,10 @@ void R_DrawSpriteModel( cl_entity_t *e )
 
 	if( RI.params & RP_ENVVIEW )
 		return;
+#if XASH_RAYTRACING
+	if( R_EntityTooFar( e ))
+		return;
+#endif
 
 	model = e->model;
 	psprite = (msprite_t * )model->cache.data;

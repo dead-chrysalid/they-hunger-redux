@@ -47,11 +47,79 @@ At 172517 the weather is another one since the zones of `assets`: no rain. What 
 - **Cause 2:** all monsters thought in the same frame, ten times a second: 20 ms instead of 12. They are spread now, and look for others in a list of the living instead of all 8192 objects.
 - Monsters that stand somewhere dry ask for water in every 16th frame. Ragdolls at rest in places without a connection to this one are not drawn.
 - `vis_why [all | x y z]` says what is sent and why, `r_list` what drawing each object costs, `vis_check.py --why x,y,z` the same without a window.
-- **`world.vis` has version 6 now.** The files for all eleven maps are in `work/speed-vis6`; those in `work/speed-vis` are old and no longer valid.
+- **`world.vis` has version 6 now.** The files for all eleven maps were in `work/speed-vis6`, better ones are in `work/speed-vis7` (third round); those in `work/speed-vis` are old and no longer valid.
   Tested from 300 to 500 new places in each map: 0 missing in all of them. Sent at each place in episode1: 66 objects instead of 122.
 - Seen, not repaired: objects fall out of the world. In Neon's saved games three zombies and a leech, in episode2 right at the start a medkit and a dead scientist (both next to
   0 0 0) and a pushable box at 159 8269. They cost nothing any more, but they are missing somewhere. `vis_check.py` lists them ("LOST").
 - Branch `assets` is merged into `speed` (sv_corpses, ragdolls at rest after 10 seconds, weather zones).
+
+## Third round: "Too many geometry infos: the limit is 8192" (25 December)
+
+**Cause:** nothing grows. For one frame, the whole map counted as visible. Each part of a monster with its own texture is a piece of geometry for the renderer: 27 for a zombie, 43 for a
+barney. In Neon's saved game 282 pieces are drawn; with everything visible they are 9,299, and the renderer has room for 8,192. It took its lack of room for a fatal error.
+Only episode1 (9,700 in the whole map) and episode2 (9,300) have that many; episode3a has 5,000, finale 2,700, episode3b 2,200.
+
+**When everything counted as visible:** `world.vis` divides the map into cubes with rooms. In some cubes at the edge of the map the points inside and outside made one room, and when the first
+three points were outside, all of it was thrown away. Whoever stood there was in no room, and got all objects. About 1 of 400 places on the normal way, so after some minutes somebody is there.
+It is a mistake of my second round, and it cost speed at these places, too.
+
+**Repaired:**
+
+- Points are told apart one by one when `world.vis` is made (`Vis_FindRooms`), and a cube without a room uses the nearest rooms (`Vis_RoomsNear`). The second one works with the old files, too.
+- The renderer leaves out what has no room and says so in one line; the same for vertices, indices and texture coordinates (`VertexCollector::WhatIsFull`). It checks before it changes anything: before,
+  the counters went on counting. The map and the moving things have own buffers, so each of them may have 8,192 now, not both together.
+- The buffer for the indices of the last frame was smaller than what a frame may have (2 of 9 million). More would have been written past its end. It has room for 6 million now, and that is the limit.
+- `gl_budget.c`: a frame that wants more than three quarters of the room does not get the pieces that look smallest from the eyes. Hands, player and map always stay.
+- A full texture table of ref_gl (8,192) takes the last place again, instead of an error.
+- `vis_check.py` has living monsters now (a server without a window leaves them out), and says at which place most pieces are sent ("MOST") and where everything is ("BLIND").
+
+**To see it coming:** `r_pieces` lists what the pieces of a frame belong to, `r_cpu_profile 1` has "pieces", "pieces left out", "piece verts", `frame_log` has the pieces of every frame,
+`r_pieces_max 1200` tries out what happens when there is little room.
+
+| Pieces of geometry drawn (room for 8,192) | before | now |
+| --- | --- | --- |
+| Neon's saved game | 282 | 293 |
+| a place without a room, episode1 | 9,299: the crash | gone; no such place among 7,500 |
+| -9249 -6223 -1141 in episode1, the fullest place found before | 2,119 | 213 |
+| the fullest of 1,500 places: episode1, episode2, episode3a, episode3b, finale (counted by the server) | | 1,056, 873, 692, 418, 1,081 |
+| the fullest of episode1 / episode2 / finale with killed zombies and all zombies burning | | 1,470 / 1,469 / 783 |
+| the most ever seen, 64 burning zombies in one cave | | 1,771 |
+| everything visible by force (`sv_novis 1`) | crash | 6,000 drawn, 3,400 small ones left out, no difference in the picture |
+
+Speed in Neon's three saved games: 199, 190 and 178 frames per second (second round: 184, 183, 181). Walk through episode1: 192, one frame of 20 ms (a sound that was loaded).
+Regression tests `world` (6 maps) and `play` (3 maps): no differences. Something visible was missing at 3 of 7,500 places.
+
+**Files:** `world.vis` for all eleven maps, still version 6, in `work/speed-vis7`. The old ones go on working, but some cubes have no room in them. `vis_check.py --bake` makes them for a changed map.
+
+## Distance cutoff, a fallback (25 December)
+
+Whatever the visibility says, beyond **`rt_draw_distance`** (8000 units, 0 = off) only the map is drawn. In F10 under "Rendering / Distance", saved like the other `rt_` settings. Lamps have no limit
+and nothing fades: Neon wants it simple.
+
+| What | Where it is decided |
+| --- | --- |
+| monsters, items, models, sprites, beams, trunk boxes | server, `sdk/dlls/draw_distance.cpp`, called by `AddToFullPack`: not sent. From the eyes, or from the camera of a scene, to the box |
+| corpses, loose physics objects, thrown grenades | sent, but not drawn: `ref/gl/gl_distance.c`. Their physics is in the renderer; without them being sent it would begin again when one comes back |
+| temporary entities, particles, tracers, beams of the client, flames | `gl_distance.c`, not drawn |
+| always there | map, doors, trains and everything else of the map, `env_sky`, players, `cine_actor`, monsters in a scripted sequence, what hangs on one of them (`MOVETYPE_FOLLOW`) |
+
+- What is larger than 128 units is seen from as much farther away: a thing of 512 units up to 32,000. Things that were left out come back at 95 % of the distance. A zombie at 8,000 units is about
+  15 pixels high.
+- Monsters think as before: nothing in the game asks what was sent. Sounds and saved games do not depend on it either; a demo has what was sent.
+
+| `work/speed-try`, 3440x1440, Neon's saved game | without | with 8000 |
+| --- | --- | --- |
+| pieces, normal | 295 | 295 |
+| frames per second, normal | 171 | 169 |
+| pieces, everything visible by force (`sv_novis 1`) | 9,681 wanted, `gl_budget.c` has to leave some out | about 4,300 to 4,800, nothing left out |
+| frames per second, everything visible | 32 | 50 |
+
+Eight places in episode1 with the last version: no object missing in the pictures, up to 247 of 445 pieces fewer, because the dead of a saved game were drawn wherever they lay. episode2 and finale (eight
+places each, some inside, three of episode2 behind its title) with the version before, which had the same cutoff: no object missing either. Nine corpses, cut off and back: they lie as before.
+`regress.py play`: 58 maps, no differences. **Not tried:** a scene with its own camera, the ride and the steamer with it, the setting in the F10 window.
+
+**For the merge:** `ref_gl` and the game DLL belong together: without the new game DLL only the renderer's half works, without the renderer's setting the game DLL sends everything. `rtgl1` has no changes for
+this. Trees that are objects (`th_tree`): the box of the trunk is not sent beyond the distance, that is far from any movement prediction.
 
 ## Done
 
@@ -84,7 +152,7 @@ At 172517 the weather is another one since the zones of `assets`: no rain. What 
 
 ## To merge
 
-- **`world.vis` has a new format (version 6): make it again for all big maps**, or copy the ones in `work/speed-vis6` if the map has not
+- **`world.vis` has a new format (version 6): make it again for all big maps**, or copy the ones in `work/speed-vis7` if the map has not
   changed (`<map>.vis` is `maps/<map>/world.vis`; it is thrown away by itself if the triangles are others). `python tools/vis_check.py --bake [map]`,
   three to seven minutes for each map, no window. Without it the game makes one in the background at the first start, but without learning.
 - **Baked light stays as it is.** Format of the lightmaps not touched.
@@ -108,4 +176,7 @@ At 172517 the weather is another one since the zones of `assets`: no rain. What 
 | `ref/gl/gl_rmain.c`, `gl_rmisc.c` | `@seconds` in test scripts; forgets kept models with the map |
 | `rtgl1` `VulkanDevice.cpp`, `EfRain.comp`, `ASManager.cpp`, `FolderObserver` | `weather.json`, rain leaves early, grass around the player and changed files without hitches |
 | `sdk/dlls/world.cpp`, `regress.cpp`, `monsters.cpp`, `util.[ch]` | thunder; `test_route`; path search, thinking spread over frames, list of the living |
+| `rtgl1` `RTGL1.h`, `RTGL1.cpp`, `VulkanDevice.[ch]`, `ASManager.[ch]`, `VertexCollector.[ch]` | third round: nothing fatal when a buffer is full, `rgUtilGetGeometryCounts` (new function: ref_gl needs this renderer) |
+| `ref/gl/gl_opengl.c`, `gl_rmain.c`, `gl_context.c`, `gl_wounds.[ch]`, `gl_image.c`, `ref_gl.vcxproj` | third round: hooks of `gl_budget.c`, counters, full texture table |
+| `sdk/dlls/client.cpp`, `CMakeLists.txt`; `ref/gl/gl_studio.c`, `gl_sprite.c`, `gl_beams.c`, `gl_rpart.c`, `gl_fire.c`, `gl_rt_cvars.h`, `ref_gl.vcxproj` | distance cutoff: hooks of `draw_distance.cpp` and `gl_distance.c`, one setting |
 | `tools/mega.py`, `worlds.py` | `MEGA_VIS`; `--play NAME` |

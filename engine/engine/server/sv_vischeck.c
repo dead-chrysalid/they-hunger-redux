@@ -92,6 +92,36 @@ static qboolean Check_Lost( const mesh_t *mesh, const edict_t *ent )
 	return true;
 }
 
+// How many pieces of geometry the renderer gets for it, about: gl_budget.c counts them
+static int Check_Pieces( const edict_t *ent )
+{
+	model_t		*mod = SV_ModelHandle( ent->v.modelindex );
+	const studiohdr_t	*head;
+	int		i, k, count = 0;
+
+	if( !mod ) return 0;
+	if( mod->type == mod_brush )
+	{
+		for( i = 0; i < mod->nummodelsurfaces; i++ )
+		{
+			const mtexinfo_t	*info = mod->surfaces[mod->firstmodelsurface + i].texinfo;
+
+			for( k = 0; k < i && mod->surfaces[mod->firstmodelsurface + k].texinfo->texture != info->texture; k++ );
+			count += k == i;
+		}
+		return count;
+	}
+	if( mod->type != mod_studio || !( head = Mod_StudioExtradata( mod ))) return 0;
+	for( i = 0; i < head->numbodyparts; i++ )
+	{
+		const mstudiobodyparts_t	*part = (const mstudiobodyparts_t *)((const byte *)head + head->bodypartindex ) + i;
+		const int			which = ( ent->v.body / Q_max( part->base, 1 )) % Q_max( part->nummodels, 1 );
+
+		if( part->nummodels > 0 ) count += ((const mstudiomodel_t *)((const byte *)head + part->modelindex ))[which].nummesh;
+	}
+	return count;
+}
+
 // some steps away from something, on the ground
 static qboolean Check_Place( const mesh_t *mesh, vec3_t eye )
 {
@@ -133,6 +163,8 @@ static void SV_VisCheck_f( void )
 	check_thing_t	*things;
 	int		i, k, places = 0, tries, visible = 0, missing = 0, sent = 0, number = 0, lines = 0, badplaces = 0;
 	double		started = Sys_DoubleTime();
+	int		*pieces, pieces_all = 0, most = 0, blind = 0;
+	vec3_t		most_at = { 0.0f };
 
 	if( !mesh || !MeshVis_Ready( ))
 	{
@@ -142,6 +174,7 @@ static void SV_VisCheck_f( void )
 	}
 	check_seed = Cmd_Argc() > 3 ? Q_atoi( Cmd_Argv( 3 )) : 4711;
 	things = Mem_Calloc( host.mempool, svgame.numEntities * sizeof( *things ));
+	pieces = Mem_Calloc( host.mempool, svgame.numEntities * sizeof( *pieces ));
 	for( i = 1; i < svgame.numEntities; i++ )
 	{
 		const edict_t	*ent = EDICT_NUM( i );
@@ -149,17 +182,22 @@ static void SV_VisCheck_f( void )
 		if( !SV_IsValidEdict( ent ) || i <= svs.maxclients || !ent->v.modelindex || FBitSet( ent->v.effects, EF_NODRAW ) || Check_Lost( mesh, ent )) continue;
 		Check_Points( &things[i], mesh, ent );
 		number += things[i].count > 0;
+		pieces_all += pieces[i] = Check_Pieces( ent );
 	}
 	MeshVis_Strict( true );
 	for( tries = 0; places < wanted && tries < wanted * 50; tries++ )
 	{
 		vec3_t	eye;
 		byte	*set;
-		int	bad = 0;
+		int	bad = 0, here = 0;
 
 		if( !Check_Place( mesh, eye )) continue;
 		places++;
 		set = MeshVis_Seen( eye, false );
+		if( !set )
+		{
+			if( ++blind <= 8 ) Con_Printf( "BLIND: everything is sent to eyes at %.0f %.0f %.0f, %i lines end at a front\n", eye[0], eye[1], eye[2], Mesh_FrontsAround( mesh, eye ));
+		}
 		for( i = 1; i < svgame.numEntities; i++ )
 		{
 			const edict_t	*ent = EDICT_NUM( i );
@@ -168,6 +206,7 @@ static void SV_VisCheck_f( void )
 			if( !things[i].count ) continue;
 			seen = !set || MeshVis_BoxSeen( set, i, ent->v.absmin, ent->v.absmax );
 			sent += seen;
+			if( seen ) here += pieces[i];
 			if( seen && !out ) continue;	// nothing can be wrong with it
 			for( k = 0; k < things[i].count; k++, lines++ )
 				if( Mesh_Line( mesh, eye, things[i].at[k] ) >= 1.0f ) break;
@@ -180,10 +219,17 @@ static void SV_VisCheck_f( void )
 				STRING( ent->v.model ), things[i].at[k][0], things[i].at[k][1], things[i].at[k][2], VectorDistance( eye, things[i].at[k] ));
 		}
 		badplaces += bad > 0;
+		if( set && here > most )
+		{
+			most = here;
+			VectorCopy( eye, most_at );
+		}
 	}
 	MeshVis_Strict( false );
+	Con_Printf( "MOST: %i pieces of geometry at %.0f %.0f %.0f, %i in the whole map. Everything is sent at %i places\n", most, most_at[0], most_at[1], most_at[2], pieces_all, blind );
 	Con_Printf( "vis_check: %i places, %i objects, %.0f sent at each, %.0f really visible, %i missing (%.4f%% of the visible) at %i places, %.1f s\n", places, number,
 		(float)sent / Q_max( places, 1 ), out ? (float)visible / Q_max( places, 1 ) : 0.0f, missing, out ? 100.0f * missing / Q_max( visible, 1 ) : 0.0f, badplaces, Sys_DoubleTime() - started );
+	Mem_Free( pieces );
 	Mem_Free( things );
 	if( out ) fclose( out );
 }

@@ -38,6 +38,7 @@
 	RT_CVAR_UI( rt_hybrid_light_share, "0.03", "hybrid: a light gets its own shadow ray only above this share of the pixel's light", "Rendering / Hybrid lighting", "Min light share for a shadow ray", FLOAT, 0.0f, 0.5f, 0.01f, "%.2f" ) \
 	RT_CVAR_UI( rt_hybrid_quarter_rays, "1", "hybrid: shadow / AO rays for one pixel of each 2x2 block per frame", "Rendering / Hybrid lighting", "Quarter-rate shadow rays", BOOL, 0.0f, 1.0f, 1.0f, NULL ) \
 	RT_CVAR_UI( rt_hybrid_baked_shadows, "1", "hybrid: use baked static shadow maps for static point / spot lights", "Rendering / Hybrid lighting", "Baked static shadow maps", BOOL, 0.0f, 1.0f, 1.0f, NULL ) \
+	RT_CVAR_UI( rt_draw_distance, "8000", "beyond this distance (units) only the map is drawn: no monsters, items, corpses, effects. Large things are seen from farther away. 0 = no limit", "Rendering / Distance", "Draw distance", FLOAT, 0.0f, 32000.0f, 100.0f, "%.0f u" ) \
 	RT_CVAR( rt_cull_distant_studio, "1", "skip skinning and dynamic RT upload for studio models far outside 360-degree Fat-PVS" ) \
 	RT_CVAR_UI( rt_hybrid_fill, "1", "hybrid: the untraced lights, shadowed by the traced lights' average visibility, times this", "Rendering / Hybrid lighting", "Untraced lights", FLOAT, 0.0f, 1.0f, 0.01f, "%.2f" ) \
 	RT_CVAR_UI( rt_hybrid_shadow_samples, "1", "hybrid: shadow rays per traced light, to different points of the light (soft shadows, 1-4)", "Rendering / Hybrid lighting", "Shadow samples per light", FLOAT, 1.0f, 4.0f, 1.0f, "%.0f" ) \

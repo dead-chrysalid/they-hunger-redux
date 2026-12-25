@@ -10,6 +10,7 @@ no other test draws meanwhile. What it finds lands in work/maps/<map>/speed/<lab
 Times: "frame" is what one sees; "cpu" is the frame without waiting for the graphics card; "gpu" is what the card needs.
 """
 import argparse
+import contextlib
 import csv
 import os
 import re
@@ -41,7 +42,18 @@ def reports(name):
     return found
 
 
-def play(m, lines, label, size=(3440, 1440), timeout=400, settings=(), saved=None):
+@contextlib.contextmanager
+def all_windows(count=R.PLAY_WORKERS):
+    """All places for windows with graphics"""
+    with R.window() if count else contextlib.nullcontext():
+        if count > 1:
+            with all_windows(count - 1):
+                yield
+        else:
+            yield
+
+
+def play(m, lines, label, size=(3440, 1440), timeout=400, settings=(), saved=None, alone=True):
     """Runs console lines in the map with all settings of the player. Real time, not the fixed steps of the other tests"""
     M.KEYS = re.compile(r'(?!%s)(rt|r|gl|fps)_\w+ ' % NOT.pattern)
     setup, launch = R.SETUP, R.launch
@@ -57,7 +69,7 @@ def play(m, lines, label, size=(3440, 1440), timeout=400, settings=(), saved=Non
     R.launch = started
     R.SILENCE = 150
     try:
-        with R.window(1, 'measure'), R.window(), R.window(), R.window():      # one after another, or two of them hold some places each and wait forever
+        with R.window(1, 'measure') if alone else contextlib.nullcontext(), all_windows() if alone else R.window():      # one after another, or two of them hold some places each and wait forever
             return M.run(m, f'speed-{label}', ['rt_lightmap_samples 512', 'hud_draw 1', *lines], size, timeout)
     finally:
         R.SETUP, R.launch = setup, launch
@@ -105,6 +117,7 @@ def main():
     ap.add_argument('--frames', type=int, default=300)
     ap.add_argument('--functions', type=float, default=0, help='sample the main thread for that many seconds, at the last place or on the route')
     ap.add_argument('--size', default='3440x1440')
+    ap.add_argument('--shared', action='store_true', help='next to the tests of others: for counts (r_pieces), the times mean nothing')
     a = ap.parse_args([' ' + x if re.match(r'-[\d.]', x) else x for x in sys.argv[1:]])
     m = M.Map(a.map)
     out, began = m.out / 'speed' / a.label, time.time()
@@ -143,7 +156,7 @@ def main():
     size = tuple(int(v) for v in a.size.split('x'))
     if a.functions:
         threading.Thread(target=sample, args=(R.SANDBOX / f'{m.name}-speed-{a.label}', a.functions, out / 'functions.txt', time.time()), daemon=True).start()
-    text, end = play(m, lines, a.label, size, 500, saved=a.save)
+    text, end = play(m, lines, a.label, size, 500, saved=a.save, alone=not a.shared)
     (out / 'output.txt').write_text(text, encoding='utf-8')
     print(end)
     show(m, a.label, places, began)

@@ -12,6 +12,7 @@ one volume (FirePass.cpp there).
 #include "pm_local.h"
 #include "studio.h"
 #include "gl_fire.h"
+#include "gl_distance.h"
 #include "../../../shared/fire_fx.h"
 
 #define FIRE_MAX_FLAMES	512	// what the renderer takes
@@ -119,7 +120,7 @@ static flame_t *R_FireAdd( const vec3_t origin, float radius, float height, floa
 	flame_t	*f;
 	int	i;
 
-	if( numflames >= FIRE_MAX_FLAMES || burn <= 0.01f )
+	if( numflames >= FIRE_MAX_FLAMES || burn <= 0.01f || R_PointTooFar( origin, height + radius * 2.0f ))
 		return NULL;
 	f = &flames[numflames++];
 	memset( f, 0, sizeof( *f ));
@@ -304,7 +305,7 @@ static void R_FireCells( void )
 		vec3_t			origin;
 		flame_t			*f;
 
-		if( c->burn <= 0.01f )
+		if( c->burn <= 0.01f || R_PointTooFar( c->origin, c->height + c->radius * 2.0f ))
 			continue;
 		if( !c->moving && ( !s->known || s->id != c->id || !VectorCompareEpsilon( s->origin, c->origin, 0.5f )) &&
 			looked < FIRE_TRACES_PER_FRAME )
@@ -315,7 +316,7 @@ static void R_FireCells( void )
 
 		VectorMA( c->origin, 1.0f + steep * c->radius * 0.55f, c->normal, origin );
 		f = R_FireAdd( origin, c->radius, c->height * ( c->normal[2] < -0.5f ? 0.4f : 1.0f ), c->burn, c->smoke, seed );
-		if( !f ) break;
+		if( !f ) continue;
 		if( !c->moving && s->known && s->id == c->id )
 		{
 			for( j = 0; j < 8; j++ )

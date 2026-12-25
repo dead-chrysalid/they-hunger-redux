@@ -155,6 +155,7 @@ public:
     bool EditorSubmitInput( const RgEditorInputEvent* event );
     void EditorGetStatus( RgEditorStatus* status ) const;
     void GetWeather( RgWeatherState* state ) const;
+    void GetGeometryCounts( RgGeometryCounts* counts ) const;
     std::string_view SceneMetaName() const;
     WeatherZones::Place WeatherZoneHere() const;
     void                FillWeatherZones( ShGlobalUniform& gu ) const;

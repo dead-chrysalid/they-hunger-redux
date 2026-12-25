@@ -1517,6 +1517,21 @@ typedef struct RgWeatherState
     uint32_t rainKind;      // 0 heavy, 1 soft rain, 2 drizzle
 } RgWeatherState;
 RGAPI RgResult RGCONV rgUtilGetWeather( RgInstance instance, RgWeatherState* pState );
+
+// How full the buffers for ray traced geometry are. "Moving" is what was uploaded since rgStartFrame.
+typedef struct RgGeometryCounts
+{
+    uint32_t geometries;        // moving
+    uint32_t geometriesMax;
+    uint32_t vertices;
+    uint32_t verticesMax;
+    uint32_t indices;
+    uint32_t indicesMax;
+    uint32_t mapGeometries;     // of the map, they stay
+    uint32_t mapGeometriesMax;
+    uint32_t leftOut;           // moving ones that had no room
+} RgGeometryCounts;
+RGAPI RgResult RGCONV rgUtilGetGeometryCounts( RgInstance instance, RgGeometryCounts* pCounts );
 // The geometry of a map without a scene file. It is copied, and becomes static geometry when a frame with this
 // RgStartFrameInfo::pMapName starts. From then on rgUtilIsStaticMeshLoaded is true for the mesh, and what is
 // uploaded for it every frame is ignored. Call it at each map start: the same geometry again costs nothing.

@@ -34,7 +34,7 @@ def launch(box, args, timeout, graphics_=True, until=()):
     if getattr(local, 'bake', False):
         (box / 'HungerRedux/maps' / local.map / 'world.vis').unlink(missing_ok=True)
     (box / 'HungerRedux/regress.cfg').write_text('sv_cheats 1\nsys_ticrate 100\n' + '\n'.join(lines) + '\n')
-    return R.started_in(box, ['-dedicated', '-dev', '1', '+maxplayers', '1', '+map', local.map, '+exec', 'regress.cfg'], timeout, until)
+    return R.started_in(box, ['-dedicated', '-dev', '1', '+maxplayers', '1', '+mp_allowmonsters', '1', '+map', local.map, '+exec', 'regress.cfg'], timeout, until)
 
 
 def check(name, places, seed, bake=False, learn=0, why=()):
@@ -50,7 +50,7 @@ def check(name, places, seed, bake=False, learn=0, why=()):
     if learn:
         local.lines.insert(0, f'vis_wait vis_learn {learn} {seed + 1}')
     text, end = M.run(m, 'vis', [], timeout=900, until=('vis_check:',))
-    found = list(dict.fromkeys(re.findall(r'(?:vis_check:|vis_learn:|LOST:|world\.vis:|vis_why:|eyes at|own cube|next cube) .*', text)))
+    found = list(dict.fromkeys(re.findall(r'(?:vis_check:|vis_learn:|LOST:|MOST:|BLIND:|world\.vis:|vis_why:|eyes at|own cube|next cube) .*', text)))
     local.bake = False
     if bake or learn:
         if end == 'ok':

@@ -21,6 +21,7 @@ GNU General Public License for more details.
 #include "customentity.h"
 #include "pm_local.h"
 #include "studio.h"
+#include "gl_distance.h"
 
 #define NOISE_DIVISIONS	64	// don't touch - many tripmines cause the crash when it equal 128
 
@@ -1022,6 +1023,21 @@ void R_BeamDraw( BEAM *pbeam, float frametime )
 			pbeam->segments = VectorLength( pbeam->delta ) * 0.25f + 3.0f; // one per 4 pixels
 		else pbeam->segments = VectorLength( pbeam->delta ) * 0.075f + 3.0f; // one per 16 pixels
 	}
+
+#if XASH_RAYTRACING
+	{
+		vec3_t	mins, maxs;
+
+		ClearBounds( mins, maxs );
+		AddPointToBounds( pbeam->source, mins, maxs );
+		AddPointToBounds( pbeam->target, mins, maxs );
+		if( RI.drawWorld && R_TooFar( mins, maxs ))
+		{
+			ClearBits( pbeam->flags, FBEAM_ISACTIVE );
+			return;
+		}
+	}
+#endif
 
 	if( pbeam->type == TE_BEAMPOINTS && R_BeamCull( pbeam->source, pbeam->target, 0 ))
 	{

@@ -1446,6 +1446,8 @@ static gl_texture_t *GL_TextureForName( const char *name )
 GL_AllocTexture
 ================
 */
+static void GL_DeleteTexture( gl_texture_t *tex );
+
 static gl_texture_t *GL_AllocTexture( const char *name, texFlags_t flags )
 {
 	gl_texture_t	*tex;
@@ -1458,8 +1460,15 @@ static gl_texture_t *GL_AllocTexture( const char *name, texFlags_t flags )
 	if( i == gl_numTextures )
 	{
 		if( gl_numTextures == MAX_TEXTURES )
-			gEngfuncs.Host_Error( "GL_AllocTexture: MAX_TEXTURES limit exceeds\n" );
-		gl_numTextures++;
+		{
+			// a wrong picture somewhere is better than the end of the game
+			static qboolean	said;
+
+			if( !said ) gEngfuncs.Con_Printf( S_WARN "no room for more than %i textures: %s takes the place of %s\n", MAX_TEXTURES, name, gl_textures[MAX_TEXTURES - 1].name );
+			said = true;
+			GL_DeleteTexture( &gl_textures[--i] );
+		}
+		else gl_numTextures++;
 	}
 
 	tex = &gl_textures[i];

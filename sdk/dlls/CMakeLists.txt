@@ -136,6 +136,7 @@ set (SVDLL_SOURCES
 	map_fixes.cpp
 	corpse_loot.cpp
 	corpse_cleanup.cpp
+	draw_distance.cpp
 	fire.cpp
 	molotov.cpp
 	subs.cpp
