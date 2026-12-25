@@ -37,6 +37,7 @@ The result is saved as world.vis next to world.glb, and made again when the tria
 #define VIS_ROOMS		8	// places in a cube
 #define VIS_FRONTS		3	// fewer lines of 14 that end at the front of a surface: outside of the map
 #define VIS_LATTICE		5
+#define VIS_RINGS		3	// so many cubes around one without a room
 #define VIS_LISTED		48
 #define VIS_THREADS		4	// the game goes on meanwhile
 #define VIS_MOST_THREADS	32	// without a game
@@ -892,6 +893,54 @@ static int Vis_GatherRooms( int cell, int own, const vec3_t org, int *out )
 	return cell == own ? Vis_RoomsAround( cell, org, out ) : Vis_RoomsFrom( cell, org, out, VIS_ROOMS );
 }
 
+static void Vis_AddRow( byte *set, int room )
+{
+	const byte	*row = vis.rows + (size_t)room * vis.rowbytes;
+	int		k;
+
+	for( k = 0; k < vis.rowbytes; k++ ) set[k] |= row[k];
+}
+
+// A cube without a room, where somebody stands all the same: a narrow place that no point has hit. The rooms next to it that one can look
+// into, or else the nearest ones. Without this all objects of the map were sent there, 9000 pieces of geometry
+static int Vis_RoomsNear( const vec3_t eye, int *out )
+{
+	const int	own = Vis_CellAt( eye );
+	int	c[3], at[3], d[3], ring, i, k, count = 0, nearest = -1;
+	float	best = 0.0f;
+
+	if( own < 0 ) return 0;
+	c[0] = own % vis.head.count[0];
+	c[1] = own / vis.head.count[0] % vis.head.count[1];
+	c[2] = own / vis.head.count[0] / vis.head.count[1];
+	for( ring = 1; ring <= VIS_RINGS && !count; ring++ )
+	{
+		for( d[2] = -ring; d[2] <= ring; d[2]++ )
+		for( d[1] = -ring; d[1] <= ring; d[1]++ )
+		for( d[0] = -ring; d[0] <= ring; d[0]++ )
+		{
+			int	cell;
+
+			if( Q_max( Q_max( abs( d[0] ), abs( d[1] )), abs( d[2] )) != ring ) continue;
+			for( k = 0; k < 3; k++ ) at[k] = c[k] + d[k];
+			for( k = 0; k < 3 && at[k] >= 0 && at[k] < vis.head.count[k]; k++ );
+			if( k < 3 ) continue;
+			cell = ( at[2] * vis.head.count[1] + at[1] ) * vis.head.count[0] + at[0];
+			if( count < VIS_ROOMS ) count += Vis_RoomsFrom( cell, eye, out + count, VIS_ROOMS - count );
+			for( i = vis.first[cell]; !count && i < vis.first[cell] + vis.rooms[cell]; i++ )
+			{
+				const float	away = vis.numpoints[i] ? VectorDistance( eye, vis.points[i * VIS_SAMPLES].at ) : 0.0f;
+
+				if( !vis.numpoints[i] || ( nearest >= 0 && away >= best )) continue;
+				nearest = i;
+				best = away;
+			}
+		}
+	}
+	if( !count && nearest >= 0 ) out[count++] = nearest;
+	return count;
+}
+
 static int Vis_Gather( const vec3_t org, byte *set )
 {
 	const int	own = Vis_CellAt( org );
@@ -910,10 +959,10 @@ static int Vis_Gather( const vec3_t org, byte *set )
 		for( k = 0; k < cells && before[k] != cell; k++ );
 		if( k < cells ) continue;
 		before[cells++] = cell;
-		for( j = Vis_GatherRooms( cell, own, org, rooms ) - 1; j >= 0; j--, count++ )
-			for( k = 0; k < vis.rowbytes; k++ )
-				set[k] |= vis.rows[(size_t)rooms[j] * vis.rowbytes + k];
+		for( j = Vis_GatherRooms( cell, own, org, rooms ) - 1; j >= 0; j--, count++ ) Vis_AddRow( set, rooms[j] );
 	}
+	if( !count )
+		for( j = Vis_RoomsNear( org, rooms ) - 1; j >= 0; j--, count++ ) Vis_AddRow( set, rooms[j] );
 	return count;
 }
 
@@ -1052,6 +1101,7 @@ static void Vis_Learn( const vec3_t eye, const vec3_t at, const vis_thing_t *thi
 
 	if( cell < 0 ) return;
 	numfrom = Vis_RoomsAt( cell, eye, from, VIS_ROOMS );
+	if( !numfrom ) numfrom = Vis_RoomsNear( eye, from );
 	cell = Vis_CellAt( at );
 	if( cell >= 0 ) numto = Vis_RoomsAt( cell, at, to, VIS_ROOMS );
 	if( thing )

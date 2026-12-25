@@ -50,7 +50,7 @@ def check(name, places, seed, bake=False, learn=0, why=()):
     if learn:
         local.lines.insert(0, f'vis_wait vis_learn {learn} {seed + 1}')
     text, end = M.run(m, 'vis', [], timeout=900, until=('vis_check:',))
-    found = list(dict.fromkeys(re.findall(r'(?:vis_check:|vis_learn:|LOST:|world\.vis:|vis_why:|eyes at|own cube|next cube) .*', text)))
+    found = list(dict.fromkeys(re.findall(r'(?:vis_check:|vis_learn:|LOST:|MOST:|BLIND:|world\.vis:|vis_why:|eyes at|own cube|next cube) .*', text)))
     local.bake = False
     if bake or learn:
         if end == 'ok':
