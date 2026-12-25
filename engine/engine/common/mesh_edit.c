@@ -2919,12 +2919,24 @@ static void Edit_ObjectBox( int object, vec3_t mins, vec3_t maxs )
 	}
 }
 
+// the ground and the walls of an area, by their names. See separate() in tools/blender/areas.py
+static qboolean Edit_IsShell( const char *name )
+{
+	static const char *const	ends[] = { " walls", " sky", " ground", " banks", " water", " channel", " passage" };
+	const size_t	length = Q_strlen( name );
+	int		i;
+
+	for( i = 0; i < ARRAYSIZE( ends ); i++ )
+		if( length > Q_strlen( ends[i] ) && !Q_strcmp( name + length - Q_strlen( ends[i] ), ends[i] )) return true;
+	return false;
+}
+
 // -1: nothing that one can take hold of. why: what to tell
 static int Edit_PickObject( const vec3_t start, const vec3_t direction, const char **why )
 {
 	const float	length = 131072.0f;
 	edit_aim_t	aim;
-	vec3_t		end, mins, maxs, size;
+	vec3_t		end;
 	float		fraction = 1.0f;
 	int		i, found = -1, other;
 
@@ -2943,9 +2955,7 @@ static int Edit_PickObject( const vec3_t start, const vec3_t direction, const ch
 	other = SV_EditPick( start, end, &fraction );
 	if( other >= 0 && other < now.numobjects ) return other;
 	if( found < 0 ) return -1;
-	Edit_ObjectBox( found, mins, maxs );
-	VectorSubtract( maxs, mins, size );
-	if( !now.layout.objects[found].classname[0] && VectorLength( size ) > EDIT_MAX_TAKEN )
+	if( !now.layout.objects[found].classname[0] && Edit_IsShell( now.layout.objects[found].name ))
 	{
 		*why = "this is a part of the walls";
 		return -1;

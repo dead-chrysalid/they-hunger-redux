@@ -4,7 +4,7 @@ used by join_areas.py and by the scripts of a layout. Lengths and places are tho
 Each area gives up some boxes to its neighbour. Walls are cut exactly there. Where an area is open towards a box it gave
 up and nobody continues it, the gap is closed.
 """
-import json, os
+import json, os, re
 import bpy, numpy as np
 from mathutils import Vector
 from mathutils.geometry import delaunay_2d_cdt, tessellate_polygon
@@ -367,3 +367,56 @@ def dump(areas):
         if o.type == 'MESH': r.append(dict(root=n, name=o.name, keys=keys, v=verts(o).round(2).tolist(), f=[list(p.vertices) for p in o.data.polygons], m=[o.data.materials[p.material_index].name if o.data.materials else '' for p in o.data.polygons]))
         else: r.append(dict(root=n, name=o.name, type=o.type, keys=keys, at=G(np.array(o.matrix_world.translation)).round(2).tolist()))
     return r
+
+
+# --- one thing, one object ----------------------------------------------------------------------------------------------
+FIXED = re.compile(r' (walls|sky|ground|banks|water|channel|passage.*|strip)$|^(forest wall|rock channel)')
+
+
+def separate(most=200):
+    """Scripts put all drums of a place into one object. In F10 one wants to take hold of one of them: what does not touch the rest becomes
+    an object of its own, "swamp drums 3". Only for a name in the plural: a cabin stays whole. And not when it would be hundreds of blades of grass"""
+    import bmesh
+    done = {}
+    for o in [o for o in OB if o.type == 'MESH' and o.parent and not o.get('classname') and not FIXED.search(o.name) and re.search(r'[^s]s$', o.name) and len(o.data.polygons) > 1]:
+        p, polygons = verts(o), [list(f.vertices) for f in o.data.polygons]
+        first = list(range(len(p)))
+
+        def find(i):
+            while first[i] != i:
+                first[i] = first[first[i]]; i = first[i]
+            return i
+        # the same place is the same corner
+        same = {}
+        for i, v in enumerate(np.round(p * 4).astype(int).tolist()):
+            j = same.setdefault(tuple(v), i)
+            if j != i: first[find(i)] = find(j)
+        for f in polygons:
+            for i in f[1:]: first[find(i)] = find(f[0])
+        parts = {}
+        for n, f in enumerate(polygons): parts.setdefault(find(f[0]), []).append(n)
+        parts = [(ns, p[sorted({i for n in ns for i in polygons[n]})]) for ns in parts.values()]
+        parts = [[ns, v.min(0) - .6, v.max(0) + .6] for ns, v in parts]
+        # a label on a drum, a branch of a tree: its middle is inside the box of something larger, and belongs to that
+        parts.sort(key=lambda q: -float(np.prod(q[2] - q[1])))
+        lo, hi, to = np.array([q[1] for q in parts]), np.array([q[2] for q in parts]), list(range(len(parts)))
+        for i, q in enumerate(parts):
+            c = (q[1] + q[2]) / 2
+            inside = np.flatnonzero((lo[:i] <= c).all(1) & (hi[:i] >= c).all(1))
+            if len(inside): to[i] = to[int(min(inside, key=lambda k: np.linalg.norm((lo[k] + hi[k]) / 2 - c)))]
+        whole = {}
+        for i, q in enumerate(parts):
+            w = whole.setdefault(to[i], [[], q[1], q[2]])
+            w[0] += q[0]; w[1] = np.minimum(w[1], q[1]); w[2] = np.maximum(w[2], q[2])
+        parts = list(whole.values())
+        if not 1 < len(parts) <= most: continue
+        parts.sort(key=lambda q: tuple(np.round((q[1] + q[2]) / 2).tolist()))
+        name = o.name
+        for k, (ns, _, _) in enumerate(parts):
+            c = o.copy(); c.data = o.data.copy(); c.name = f'{name} {k + 1}'
+            for col in o.users_collection: col.objects.link(c)
+            bm = bmesh.new(); bm.from_mesh(c.data); bm.faces.ensure_lookup_table(); mine = set(ns)
+            bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.index not in mine], context='FACES')
+            bm.to_mesh(c.data); bm.free()
+        OB.remove(o); done[name] = len(parts)
+    say('single things', done)

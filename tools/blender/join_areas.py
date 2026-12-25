@@ -102,6 +102,8 @@ if extra:
     exec(compile(open(file, encoding='utf-8').read(), file, 'exec'), {**vars(lib), 'layout': layout, 'A': A, 'FOLDER': os.path.dirname(file)})
     bpy.context.view_layer.update()
 
+separate()
+bpy.context.view_layer.update()
 have, asks = names()
 for o, k, v in asks:
     if v in before and v not in have: say('NOBODY HAS THE NAME', v, 'that', o.name, 'asks for with', k)
