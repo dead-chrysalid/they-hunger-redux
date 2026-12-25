@@ -170,6 +170,7 @@ void CTNT::Holster( int skiplocal )
 	m_iState = TNT_STATE_READY;
 	if( m_pPlayer )
 	{
+		ShowInHand( FALSE );
 		m_pPlayer->m_flNextAttack = UTIL_WeaponTimeBase() + 0.35f;
 		m_pPlayer->pev->viewmodel = 0;
 		if( !m_pPlayer->m_rgAmmo[PrimaryAmmoIndex()] )
@@ -212,6 +213,7 @@ void CTNT::ItemPostFrame( void )
 {
 	if( !m_pPlayer )
 		return;
+	ShowInHand( m_iState != TNT_STATE_READY );
 	const float now = UTIL_WeaponTimeBase();
 	const int ammo = m_pPlayer->m_rgAmmo[PrimaryAmmoIndex()];
 

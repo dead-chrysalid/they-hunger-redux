@@ -2318,6 +2318,40 @@ static void Edit_Apply( void )
 	Edit_CountStep( start );
 }
 
+// The window is still drawn while the next map is read, and must not look at names that are gone
+void MapEdit_Detach( void )
+{
+	Edit_ForgetObjects();
+	now.world = NULL;
+	now.editable = false;
+	now.layout.objects = NULL;
+	now.layout.numobjects = now.layout.numzones = 0;
+	edit.object = edit.pointed = edit.aimface = edit.aimprop = -1;
+	edit.numgroup = edit.numholes = 0;
+	edit.serial++;
+}
+
+qboolean MapEdit_ObjectName( int object, const char **name, const char **zone, vec3_t origin, vec3_t angles )
+{
+	if( object < 0 || object >= now.numobjects ) return false;
+	*name = now.layout.objects[object].name;
+	*zone = doc.zones[now.layout.objects[object].zone].name;
+	Edit_ObjectPlace( object, now.objects[object].moved ? &now.objects[object].move : NULL, origin, angles );
+	return true;
+}
+
+qboolean MapEdit_ObjectGone( int object )
+{
+	return now.objects[object].moved && now.objects[object].move.gone;
+}
+
+qboolean MapEdit_ZoneName( int zone, const char **name )
+{
+	if( !now.editable || zone >= doc.numzones ) return false;
+	*name = doc.zones[zone].name;
+	return true;
+}
+
 void MapEdit_Attach( model_t *world )
 {
 	const map_layout_t	*layout = Map_Layout( world->name );
@@ -3427,6 +3461,42 @@ static void Edit_CopyObject( int object )
 	Cbuf_AddText( va( "map_edit place \"%s\"\n", Asset_Get( index )->name ));
 }
 
+// "map_edit object reach [text]": can the mouse take hold of everything? Aims at each object from all around, and says what it finds instead
+static void Edit_ReachObjects( const char *only )
+{
+	int	i, j, k, reached = 0, all = 0;
+
+	for( i = 0; i < now.numobjects; i++ )
+	{
+		const map_object_t	*o = &now.layout.objects[i];
+		vec3_t	mins, maxs, middle, from, direction;
+		const char	*why = "", *instead = "";
+		qboolean	good = false;
+
+		if( now.objects[i].moved && now.objects[i].move.gone ) continue;
+		if( !o->classname[0] && Edit_IsShell( o->name )) continue;
+		if( only[0] && !Q_strstr( o->name, only ) && !Q_strstr( o->classname, only )) continue;
+		Edit_ObjectBox( i, mins, maxs );
+		VectorAverage( mins, maxs, middle );
+		all++;
+		for( j = 0; j < 26 && !good; j++ )
+		{
+			const int	n = j < 13 ? j : j + 1;	// 13 is the middle itself
+			const float	away = VectorDistance( mins, maxs ) * 0.5f + 40.0f;
+
+			VectorSet( direction, n % 3 - 1, n / 3 % 3 - 1, n / 9 - 1 );
+			VectorNormalize( direction );
+			VectorMA( middle, -away, direction, from );
+			k = Edit_PickObject( from, direction, &why );
+			good = k == i;
+			if( k >= 0 && !good ) instead = now.layout.objects[k].name;
+		}
+		if( good ) reached++;
+		else Con_Printf( "NOT REACHED %s (%s), %.0f %.0f %.0f: %s, %s\n", o->name, o->classname, middle[0], middle[1], middle[2], why, instead );
+	}
+	Con_Printf( "REACH: %d of %d objects can be clicked\n", reached, all );
+}
+
 // map_edit object ...
 static void Edit_Object_f( void )
 {
@@ -3456,6 +3526,24 @@ static void Edit_Object_f( void )
 		else if( edit.pointed == object ) return;
 		edit.pointed = object;
 		edit.serial++;
+		return;
+	}
+	if( !Q_strcmp( what, "what" ))	// for tests: what a click would find, or on what it ends
+	{
+		edit_aim_t	aim;
+
+		if( !Edit_ReadVector( 3, at ) || !Edit_ReadVector( 6, direction )) return;
+		VectorNormalize( direction );
+		object = Edit_PickObject( at, direction, &why );
+		if( object >= 0 ) Con_Printf( "WHAT %s\n", now.layout.objects[object].name );
+		else if( Edit_AimAt( at, direction, 131072.0f, &aim ) && aim.face >= 0 && Edit_ObjectOfFace( aim.face ) >= 0 )
+			Con_Printf( "WHAT - %s\n", now.layout.objects[Edit_ObjectOfFace( aim.face )].name );
+		else Con_Printf( "WHAT - %s\n", why );
+		return;
+	}
+	if( !Q_strcmp( what, "reach" ))
+	{
+		Edit_ReachObjects( Cmd_Argv( 3 ));
 		return;
 	}
 	if( !Q_strcmp( what, "select" ))

@@ -392,6 +392,8 @@ public:
 class CBasePlayerWeapon : public CBasePlayerItem
 {
 public:
+	// Something is done with it that must stay in view (lit, thrown): no sprint pose meanwhile. Holstering ends it
+	void ShowInHand( BOOL show );
 	virtual int		Save( CSave &save );
 	virtual int		Restore( CRestore &restore );
 

@@ -252,6 +252,8 @@ add_library(RayTracedGL1 SHARED
 target_include_directories(RayTracedGL1 PRIVATE "Source/KTX/include")
 # shared with the engine
 target_include_directories(RayTracedGL1 PRIVATE "../shared")
+# the table of items and weapons (inventory_shared.h)
+target_include_directories(RayTracedGL1 PRIVATE "../sdk/game_shared")
 target_include_directories(RayTracedGL1 PRIVATE "Source/KTX/include" "Source/KTX/other_include" "Source/KTX/lib/basisu/zstd")
 
 # DLSS

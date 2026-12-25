@@ -126,6 +126,8 @@ bpy.context.view_layer.update()
 made = {o.name for o in OB if '_made' in o}
 for n in made: del OB[n]['_made']
 if made: checks.Checks(made, kit.NOW['ways'], kit.NOW['eyes'], kit.NOW['fine']).run()
+furniture()
+bpy.context.view_layer.update()
 
 have, asks = names()
 for o, k, v in asks:

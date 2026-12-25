@@ -1232,6 +1232,7 @@ byte *Map_LoadFile( const char *path, fs_offset_t *length, qboolean gamedironly 
 	time = Map_FileTime( path, false );
 	if( !map_last.data || map_last.time != time || Q_stricmp( map_last.path, source ))
 	{
+		MapEdit_Detach();
 		if( map_last.data ) Z_Free( map_last.data );
 		if( map_last.layout.objects ) Z_Free( (void *)map_last.layout.objects );
 		memset( &map_last, 0, sizeof( map_last ));

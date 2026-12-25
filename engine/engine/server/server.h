@@ -698,4 +698,9 @@ const char *SV_GetLightStyle( int style );
 int SV_LightForEntity( edict_t *pEdict );
 void SV_ClearPhysEnts( void );
 
+// sv_edit.c
+struct savefile_s;
+void SV_EditSave( const SAVERESTOREDATA *table, struct savefile_s *file );
+void SV_EditLoad( const SAVERESTOREDATA *table, file_t *file );
+
 #endif//SERVER_H

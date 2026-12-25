@@ -452,10 +452,10 @@ static bool g_bSawExecPrev = false;
 static cvar_t *cl_aimpose_weapon[POSE_WEAPON_COUNT][3];
 
 // index into g_PoseWeapons for "models/weapons/view/v_<name>.mdl", or -1
-// melee weapons get the sprint pose (own settings, fixed pivot) but no aim pose;
-// V_PoseWeaponIndex returns POSE_WEAPON_COUNT + their index
-static const char *const g_PoseMelee[] = { "umbrella", "chainsaw", "knife", "knife_glass", "valvebat", "fireaxe", "pyramidaxe" };
-#define POSE_MELEE_COUNT ( sizeof( g_PoseMelee ) / sizeof( g_PoseMelee[0] ))
+// melee and thrown weapons get the sprint pose (own settings, fixed pivot) but no aim pose;
+// V_PoseWeaponIndex returns POSE_WEAPON_COUNT for them
+// Everything that is not a gun is held like that, also what is added later. Only these are not:
+static const char *const g_PoseNone[] = { "adrenaline" };
 static cvar_t *cl_sprintpose_melee[6];
 static cvar_t *cl_sprintpose_melee_pivot[3];
 
@@ -476,16 +476,16 @@ static int V_PoseWeaponIndex( const cl_entity_t *view )
 	for( int i = 0; i < (int)POSE_WEAPON_COUNT; ++i )
 	{
 		const size_t len = strlen( g_PoseWeapons[i] );
-		if( !strnicmp( name, g_PoseWeapons[i], len ) && !stricmp( name + len, ".mdl" ))
+		if( !strnicmp( name, g_PoseWeapons[i], len ) && name[len] == '.' )
 			return i;
 	}
-	for( int i = 0; i < (int)POSE_MELEE_COUNT; ++i )
+	for( const char *none : g_PoseNone )
 	{
-		const size_t len = strlen( g_PoseMelee[i] );
-		if( !strnicmp( name, g_PoseMelee[i], len ) && !stricmp( name + len, ".mdl" ))
-			return (int)POSE_WEAPON_COUNT + i;
+		const size_t len = strlen( none );
+		if( !strnicmp( name, none, len ) && name[len] == '.' )
+			return -1;
 	}
-	return -1;
+	return (int)POSE_WEAPON_COUNT;
 }
 
 static void V_RegisterWeaponPoseCvars( void )

@@ -765,6 +765,14 @@ void UTIL_PrecacheOtherWeapon( const char *szClassname )
 	REMOVE_ENTITY( pent );
 }
 
+void CBasePlayerWeapon::ShowInHand( BOOL show )
+{
+	if( show )
+		m_pPlayer->pev->iuser4 |= PM_PLAYER_STRONG_SWING;
+	else
+		m_pPlayer->pev->iuser4 &= ~PM_PLAYER_STRONG_SWING;
+}
+
 // called by worldspawn
 void W_Precache( void )
 {
@@ -806,6 +814,16 @@ void W_Precache( void )
 	UTIL_PrecacheOtherWeapon( "weapon_tommy" );
 	UTIL_PrecacheOtherWeapon( "weapon_winchester" );
 	UTIL_PrecacheOtherWeapon( "weapon_k43" );
+	// the ones above stay in this order: saved games know ammunition by its number. New weapons only need their row in the item table
+	for( int i = 1; i < INV_COUNT; ++i )
+	{
+		const InventoryItemDef &def = g_InventoryItems[i];
+		BOOL known = def.kind != INV_KIND_WEAPON;
+		for( int k = 0; k < MAX_WEAPONS && !known; ++k )
+			known = CBasePlayerItem::ItemInfoArray[k].pszName && !stricmp( CBasePlayerItem::ItemInfoArray[k].pszName, def.key );
+		if( !known )
+			UTIL_PrecacheOtherWeapon( def.key );
+	}
 
 	// Item-slot inventory and the existing map pickup classes that feed it.
 	UTIL_PrecacheOther( "item_medkit" );

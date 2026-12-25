@@ -15,6 +15,8 @@
 #include <sstream>
 #include <unordered_map>
 
+#include "inventory_shared.h"
+
 namespace RTGL1
 {
 namespace
@@ -434,19 +436,7 @@ std::string FormatFloat( float v )
 
 const std::vector< EntityCatalogItem >& GetPickupCatalog()
 {
-    static const std::vector< EntityCatalogItem > catalog = {
-        // Weapons
-        { "weapon_umbrella", "Umbrella", MapEntityCategory::Weapon },
-        { "weapon_fireaxe", "Fire Axe", MapEntityCategory::Weapon },
-        { "weapon_pyramidaxe", "Pyramid Axe", MapEntityCategory::Weapon },
-        { "weapon_colt1902", "Colt 1902", MapEntityCategory::Weapon },
-        { "weapon_luger", "Luger", MapEntityCategory::Weapon },
-        { "weapon_webley", "Webley Revolver", MapEntityCategory::Weapon },
-        { "weapon_tommy", "Tommy Gun", MapEntityCategory::Weapon },
-        { "weapon_winchester", "Winchester Shotgun", MapEntityCategory::Weapon },
-        { "weapon_k43", "K43 Rifle", MapEntityCategory::Weapon },
-        { "weapon_chainsaw", "Chainsaw", MapEntityCategory::Weapon },
-        { "weapon_tnt", "TNT / Dynamite", MapEntityCategory::Weapon },
+    static const std::vector< EntityCatalogItem > others = {
         // Ammo
         { "ammo_9mm", "9mm Clip", MapEntityCategory::Ammo },
         { "ammo_9mm_box", "9mm Box", MapEntityCategory::Ammo },
@@ -460,6 +450,24 @@ const std::vector< EntityCatalogItem >& GetPickupCatalog()
         { "item_medkit", "Medkit", MapEntityCategory::Medkit },
         { "item_battery", "Armor / Battery", MapEntityCategory::Medkit },
     };
+    // weapons and key items are in the table of the game: what is added there is here as well
+    static const std::vector< EntityCatalogItem > catalog = [] {
+        std::vector< EntityCatalogItem > all;
+        for( const InventoryItemDef& def : g_InventoryItems )
+        {
+            if( def.kind == INV_KIND_WEAPON ) all.push_back( { def.key, def.name, MapEntityCategory::Weapon } );
+        }
+        all.insert( all.end(), others.begin(), others.end() );
+        static std::vector< std::string > names; // the list only has pointers
+        names.reserve( INV_COUNT );
+        for( const InventoryItemDef& def : g_InventoryItems )
+        {
+            if( def.id == INV_NONE || def.kind != INV_KIND_KEY ) continue;
+            names.push_back( std::string( "item_" ) + def.key );
+            all.push_back( { names.back().c_str(), def.name, MapEntityCategory::Medkit } );
+        }
+        return all;
+    }();
     return catalog;
 }
 

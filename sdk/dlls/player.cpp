@@ -4405,26 +4405,21 @@ void CBasePlayer::CheatImpulseCommands( int iImpulse )
 		gEvilImpulse101 = TRUE;
 		GiveNamedItem( "item_suit" );
 		GiveNamedItem( "item_battery" );
-		GiveNamedItem( "weapon_umbrella" );
-		GiveNamedItem( "weapon_chainsaw" );
-		GiveNamedItem( "weapon_colt1902" );
-		GiveNamedItem( "weapon_luger" );
-		GiveNamedItem( "weapon_webley" );
-		GiveNamedItem( "weapon_tommy" );
-		GiveNamedItem( "weapon_winchester" );
-		GiveNamedItem( "weapon_k43" );
+		for( int item = 1; item < INV_COUNT; ++item )
+		{
+			const InventoryItemDef &def = g_InventoryItems[item];
+			if( def.kind != INV_KIND_WEAPON )
+				continue;
+			GiveNamedItem( def.key );
+			if( def.stackAmmo )
+				GiveAmmo( 5, def.stackAmmo, AMMO_CARRY_LIMIT );
+		}
 		GiveAmmo( 150, "9MM", 150 );
 		GiveAmmo( 36, ".455 WEBLEY", 36 );
 		GiveAmmo( 200, ".45 ACP", 200 );
 		GiveAmmo( 48, "12GA BUCKSHOT", 48 );
 		GiveAmmo( 50, "7.92 MAUSER", 50 );
 		GiveAmmo( 100, "FUEL", 100 );
-		GiveNamedItem( "weapon_fireaxe" );
-		GiveNamedItem( "weapon_pyramidaxe" );
-		GiveNamedItem( "weapon_tnt" );
-		GiveAmmo( 5, "TNT", AMMO_CARRY_LIMIT );
-		GiveNamedItem( "weapon_molotov" );
-		GiveAmmo( 5, "MOLOTOV", AMMO_CARRY_LIMIT );
 		GiveQuickItem( QUICK_ITEM_MEDKIT, 5 );
 
 		gEvilImpulse101 = FALSE;

@@ -7,6 +7,7 @@ sv_edit.c - the map editor and the entities of the running game. See mesh_edit.c
 #include "mod_local.h"
 #include "mesh_edit.h"
 #include "mesh_map.h"
+#include "sv_savewrite.h"
 
 // which area of the map an entity was made for. The number tells when its place in the list went to another one
 static struct
@@ -171,7 +172,7 @@ void SV_EditSetObject( edict_t *ent, int object )
 	Q_strncpy( sv_objects[object].map, sv.name, sizeof( sv_objects[object].map ));
 }
 
-// the entity of an object, if it is still there. After a saved game nobody knows
+// the entity of an object, if it is still there
 static edict_t *SV_EditObjectEntity( int object )
 {
 	if( !SV_EditIsRunning() || object < 0 || object >= EDIT_MAX_OBJECTS || !sv_objects[object].ent ) return NULL;
@@ -179,12 +180,19 @@ static edict_t *SV_EditObjectEntity( int object )
 	return SV_IsValidEdict( sv_objects[object].ent ) ? sv_objects[object].ent : NULL;
 }
 
+static void SV_EditPutObject( int object, edict_t *ent, const vec3_t delta, const float *angles, qboolean gone );
+
 void SV_EditObject( int object, const vec3_t delta, const float *angles, qboolean gone )
 {
 	edict_t		*ent = SV_EditObjectEntity( object );
+
+	if( ent ) SV_EditPutObject( object, ent, delta, angles, gone );
+}
+
+static void SV_EditPutObject( int object, edict_t *ent, const vec3_t delta, const float *angles, qboolean gone )
+{
 	MAPEDIT_SHIFT	shift;
 
-	if( !ent ) return;
 	if( gone != sv_objects[object].gone )
 	{
 		sv_objects[object].gone = gone;
@@ -225,6 +233,125 @@ qboolean SV_EditObjectBox( int object, vec3_t mins, vec3_t maxs )
 		maxs[i] = ent->v.origin[i] + ( i == 2 ? 24.0f : 12.0f );
 	}
 	return true;
+}
+
+/*
+A saved game has the entities, but not which object of the map each of them is: that is in <map>.HL5, for the editor. By name, because the
+map may have been built or changed since then. And where the object was put when the game was saved: if it was moved later, or taken away,
+its entity is brought up to date
+*/
+typedef struct
+{
+	int	index;		// in the table of the saved game
+	uint	object, zone;	// hashes of names, 0: none
+	int	prop;		// or -1
+	int	gone, effects, solid;
+	vec3_t	origin, angles;
+} edit_saved_t;
+
+#define EDIT_SAVED	0x31544445	// "EDT1"
+
+static uint SV_EditHash( const char *a, const char *b )
+{
+	uint	hash = 2166136261u;
+
+	for( ; *a; a++ ) hash = ( hash ^ (byte)*a ) * 16777619u;
+	hash = ( hash ^ '/' ) * 16777619u;
+	for( ; *b; b++ ) hash = ( hash ^ (byte)*b ) * 16777619u;
+	return hash ? hash : 1;
+}
+
+void SV_EditSave( const SAVERESTOREDATA *table, savefile_t *file )
+{
+	const int		id = EDIT_SAVED;
+	int		i, count = 0, *objects = Z_Malloc( svgame.numEntities * sizeof( int )), *props = Z_Malloc( svgame.numEntities * sizeof( int ));
+	edit_saved_t	*all = Z_Calloc( table->tableCount * sizeof( *all ) + 1 );
+
+	for( i = 0; i < svgame.numEntities; i++ ) objects[i] = props[i] = -1;
+	for( i = 0; i < MAP_MAX_SLOTS; i++ )
+	{
+		const edict_t	*ent = sv_props[i].ent;
+
+		if( ent && !Q_strcmp( sv_props[i].map, sv.name ) && SV_IsValidEdict( ent ) && sv_props[i].serial == ent->serialnumber ) props[NUM_FOR_EDICT( ent )] = i;
+	}
+	for( i = 0; i < EDIT_MAX_OBJECTS; i++ )
+	{
+		const edict_t	*ent = SV_EditObjectEntity( i );
+
+		if( ent ) objects[NUM_FOR_EDICT( ent )] = i;
+	}
+	for( i = 0; i < table->tableCount; i++ )
+	{
+		const int		n = table->pTable[i].id;
+		const edict_t	*ent;
+		edit_saved_t	*s = &all[count];
+
+		if( n <= svs.maxclients || n >= svgame.numEntities || !table->pTable[i].size ) continue;
+		ent = EDICT_NUM( n );
+		s->index = i;
+		s->object = s->zone = 0;
+		if( objects[n] >= 0 )
+		{
+			const char	*name, *zone;
+
+			if( MapEdit_ObjectName( objects[n], &name, &zone, s->origin, s->angles )) s->object = SV_EditHash( zone, name );
+			s->gone = sv_objects[objects[n]].gone;
+			s->effects = sv_objects[objects[n]].effects;
+			s->solid = sv_objects[objects[n]].solid;
+		}
+		if( !Q_strcmp( sv_zones[n].map, sv.name ) && sv_zones[n].serial == ent->serialnumber ) s->zone = SV_EditHash( "", sv_zones[n].zone );
+		s->prop = props[n];
+		if( s->object || s->zone || s->prop >= 0 ) count++;
+	}
+	SaveFile_Write( file, &id, sizeof( id ));
+	SaveFile_Write( file, &count, sizeof( count ));
+	SaveFile_Write( file, all, count * sizeof( *all ));
+	Z_Free( objects );
+	Z_Free( props );
+	Z_Free( all );
+}
+
+void SV_EditLoad( const SAVERESTOREDATA *table, file_t *file )
+{
+	int		i, j, id = 0, count = 0, numobjects = 0;
+	const char	*name, *zone;
+	uint		*names;
+	vec3_t		origin, angles, delta;
+
+	if( FS_Read( file, &id, sizeof( id )) != sizeof( id ) || id != EDIT_SAVED || FS_Read( file, &count, sizeof( count )) != sizeof( count )) return;
+	while( numobjects < EDIT_MAX_OBJECTS && MapEdit_ObjectName( numobjects, &name, &zone, origin, angles )) numobjects++;
+	names = Z_Malloc( numobjects * sizeof( uint ) + 1 );
+	for( i = 0; i < numobjects; i++ )
+	{
+		MapEdit_ObjectName( i, &name, &zone, origin, angles );
+		names[i] = SV_EditHash( zone, name );
+	}
+	for( i = 0; i < count; i++ )
+	{
+		edit_saved_t	s;
+		edict_t		*ent;
+
+		if( FS_Read( file, &s, sizeof( s )) != sizeof( s )) break;
+		if( s.index < 0 || s.index >= table->tableCount || !( ent = table->pTable[s.index].pent ) || !SV_IsValidEdict( ent )) continue;
+		for( j = 0; s.zone && MapEdit_ZoneName( j, &zone ); j++ )
+		{
+			if( SV_EditHash( "", zone ) != s.zone ) continue;
+			SV_EditSetZone( ent, zone );
+			break;
+		}
+		if( s.prop >= 0 ) SV_EditSetProp( ent, s.prop );
+		for( j = 0; s.object && j < numobjects && names[j] != s.object; j++ );
+		if( !s.object || j == numobjects ) continue;
+		SV_EditSetObject( ent, j );
+		sv_objects[j].gone = s.gone;
+		sv_objects[j].effects = s.effects;
+		sv_objects[j].solid = s.solid;
+		MapEdit_ObjectName( j, &name, &zone, origin, angles );
+		VectorSubtract( origin, s.origin, delta );
+		if( !VectorIsNull( delta ) || !VectorCompare( angles, s.angles ) || MapEdit_ObjectGone( j ) != ( s.gone != 0 ))
+			SV_EditPutObject( j, ent, delta, VectorCompare( angles, s.angles ) || SV_ModelHandle( ent->v.modelindex )->type == mod_brush ? NULL : angles, MapEdit_ObjectGone( j ));
+	}
+	Z_Free( names );
 }
 
 int SV_EditPick( const vec3_t start, const vec3_t end, float *fraction )

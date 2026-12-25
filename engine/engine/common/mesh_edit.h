@@ -65,6 +65,12 @@ void SV_EditWater( int model, const char *entity );	// NULL: remove it
 void SV_EditSetProp( struct edict_s *ent, int slot );
 void SV_EditSetObject( struct edict_s *ent, int object );	// numbers of map_layout_t.objects
 void SV_EditObject( int object, const vec3_t delta, const float *angles, qboolean gone );	// angles: NULL if it does not turn
+// which entity is which object, kept with a saved game
+
+qboolean MapEdit_ObjectName( int object, const char **name, const char **zone, vec3_t origin, vec3_t angles );	// false: there are no more
+qboolean MapEdit_ObjectGone( int object );
+qboolean MapEdit_ZoneName( int zone, const char **name );
+void MapEdit_Detach( void );	// what was known of the map is about to be freed
 int SV_EditPick( const vec3_t start, const vec3_t end, float *fraction );	// the first one that has a model or is an item, or -1
 qboolean SV_EditObjectBox( int object, vec3_t mins, vec3_t maxs );
 void SV_EditProp( int slot, int model, const char *entity );	// takes the place of what was there. NULL: remove it

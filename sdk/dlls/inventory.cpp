@@ -17,6 +17,7 @@
 #include "player.h"
 #include "pm_shared.h"
 #include "gamerules.h"
+#include "items.h"
 #include "skill.h"
 #include "shake.h"
 
@@ -440,15 +441,15 @@ BOOL CBasePlayer_GiveKeyItem( CBasePlayer *player, int item, int count )
 	return TRUE;
 }
 
-class CItemInventory : public CBaseEntity
+// Behaves like every other item (CItem): it is taken with the use key, falls to the ground, and has the outline. Without a
+// "model" it looks like models/items/<item>.glb, or .mdl
+class CItemInventory : public CItem
 {
 public:
 	void Spawn( void );
 	void Precache( void );
 	void KeyValue( KeyValueData *pkvd );
-	void EXPORT ItemTouch( CBaseEntity *pOther );
-	int ObjectCaps( void ) { return CBaseEntity::ObjectCaps() | FCAP_IMPULSE_USE; }
-	void Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE useType, float value );
+	BOOL MyTouch( CBasePlayer *pPlayer );
 	virtual int Save( CSave &save );
 	virtual int Restore( CRestore &restore );
 	static TYPEDESCRIPTION m_SaveData[];
@@ -460,8 +461,10 @@ TYPEDESCRIPTION CItemInventory::m_SaveData[] =
 {
 	DEFINE_FIELD( CItemInventory, m_iszItem, FIELD_STRING ),
 };
-IMPLEMENT_SAVERESTORE( CItemInventory, CBaseEntity )
+IMPLEMENT_SAVERESTORE( CItemInventory, CItem )
 LINK_ENTITY_TO_CLASS( item_inventory, CItemInventory )
+// item_<key>: the same, without the key "item"
+LINK_ENTITY_TO_CLASS( item_fuse, CItemInventory )
 
 void CItemInventory::KeyValue( KeyValueData *pkvd )
 {
@@ -471,11 +474,21 @@ void CItemInventory::KeyValue( KeyValueData *pkvd )
 		pkvd->fHandled = TRUE;
 	}
 	else
-		CBaseEntity::KeyValue( pkvd );
+		CItem::KeyValue( pkvd );
 }
 
 void CItemInventory::Precache( void )
 {
+	if( !pev->model && m_iszItem )
+	{
+		char path[64];
+		snprintf( path, sizeof( path ), "models/items/%s.glb", STRING( m_iszItem ));
+		int size = 0;
+		byte *data = LOAD_FILE_FOR_ME( path, &size );
+		if( data ) FREE_FILE( data );
+		else snprintf( path, sizeof( path ), "models/items/%s.mdl", STRING( m_iszItem ));
+		pev->model = ALLOC_STRING( path );
+	}
 	if( pev->model )
 		PRECACHE_MODEL( (char *)STRING( pev->model ));
 	PRECACHE_SOUND( "items/gunpickup2.wav" );
@@ -483,33 +496,26 @@ void CItemInventory::Precache( void )
 
 void CItemInventory::Spawn( void )
 {
+	if( !m_iszItem && !strncmp( STRING( pev->classname ), "item_", 5 ))
+	{
+		m_iszItem = ALLOC_STRING( STRING( pev->classname ) + 5 );
+		pev->classname = MAKE_STRING( "item_inventory" );
+	}
 	Precache();
-	pev->movetype = MOVETYPE_TOSS;
-	pev->solid = SOLID_TRIGGER;
 	if( pev->model )
 		SET_MODEL( ENT( pev ), STRING( pev->model ));
-	UTIL_SetSize( pev, Vector( -8, -8, 0 ), Vector( 8, 8, 8 ));
-	SetTouch( &CItemInventory::ItemTouch );
 	if( !FindKeyItem( STRING( m_iszItem )))
 		ALERT( at_error, "item_inventory: unknown item \"%s\"\n", STRING( m_iszItem ));
+	CItem::Spawn();
 }
 
-void CItemInventory::ItemTouch( CBaseEntity *pOther )
+BOOL CItemInventory::MyTouch( CBasePlayer *pPlayer )
 {
-	if( !pOther || !pOther->IsPlayer() || !pOther->IsAlive() )
-		return;
 	const int item = FindKeyItem( STRING( m_iszItem ));
-	if( !item || !CBasePlayer_GiveKeyItem( (CBasePlayer *)pOther, item, 1 ))
-		return;
-	EMIT_SOUND( ENT( pOther->pev ), CHAN_ITEM, "items/gunpickup2.wav", 1.0f, ATTN_NORM );
-	SUB_UseTargets( pOther, USE_TOGGLE, 0 );
-	SetTouch( NULL );
-	UTIL_Remove( this );
-}
-
-void CItemInventory::Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE useType, float value )
-{
-	ItemTouch( pActivator );
+	if( !item || !CBasePlayer_GiveKeyItem( pPlayer, item, 1 ))
+		return FALSE;
+	EMIT_SOUND( ENT( pPlayer->pev ), CHAN_ITEM, "items/gunpickup2.wav", 1.0f, ATTN_NORM );
+	return TRUE;
 }
 
 class CTriggerInventory : public CPointEntity

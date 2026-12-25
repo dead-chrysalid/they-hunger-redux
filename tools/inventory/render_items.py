@@ -6,7 +6,7 @@ render.json (paths relative to its own folder):
 {
   "meshes": "build/render",                    // OBJ files from extract_models.py
   "output": "../../../HungerRedux/gfx/inventory",
-  "icon_size": 192, "frame_size": 160, "frames": 36, "columns": 6,
+  "icon_size": 256,                            // the sheet always has the size the game reads: 32 frames of 256, 8 in a row
   "items": [ { "name": "colt1902", "mesh": "w_colt1902", "rot": [0, 0, 0], "zoom": 1.0, "metal": 0.4 } ]
 }
 
@@ -48,10 +48,8 @@ mesh_dir = os.path.normpath(os.path.join(root, cfg["meshes"]))
 out_dir = os.path.normpath(os.path.join(root, cfg["output"]))
 os.makedirs(out_dir, exist_ok=True)
 
-ICON = cfg.get("icon_size", 192)
-FRAME = cfg.get("frame_size", 160)
-FRAMES = cfg.get("frames", 36)
-COLUMNS = cfg.get("columns", 6)
+ICON = cfg.get("icon_size", 256)
+FRAME, FRAMES, COLUMNS = 256, 32, 8  # SPIN_* in sdk/cl_dll/hud_inventory.cpp. Another sheet shows pieces of several frames
 SUPERSAMPLE = 2
 
 
@@ -90,8 +88,21 @@ def add_light(name, kind, loc, energy, color, size=1.0):
 
 def import_mesh(path, metal):
     before = set(bpy.data.objects)
-    bpy.ops.wm.obj_import(filepath=path, forward_axis="Y", up_axis="Z")
-    objs = [o for o in bpy.data.objects if o not in before and o.type == "MESH"]
+    glb = path.lower().endswith(".glb")
+    if glb:
+        bpy.ops.import_scene.gltf(filepath=path)
+    else:
+        bpy.ops.wm.obj_import(filepath=path, forward_axis="Y", up_axis="Z")
+    objs = [o for o in bpy.data.objects if o not in before and o.type == "MESH" and not (glb and o.name.startswith("Icosphere"))]
+    if glb:  # as it stands in its file, without bones, and laid flat: longest side along Y, thinnest along Z
+        bpy.context.view_layer.update()
+        for o in objs:
+            m = o.matrix_world.copy()
+            o.modifiers.clear()
+            o.parent = None
+            o.data = o.data.copy()
+            o.data.transform(m)
+            o.matrix_world = Matrix()
     bpy.ops.object.select_all(action="DESELECT")
     for o in objs:
         o.select_set(True)
@@ -100,6 +111,15 @@ def import_mesh(path, metal):
         bpy.ops.object.join()
     obj = bpy.context.view_layer.objects.active
     # normalize: longest side 2 units, so lights and camera work in fixed units
+    if glb:
+        size = [max(v.co[i] for v in obj.data.vertices) - min(v.co[i] for v in obj.data.vertices) for i in range(3)]
+        thin, middle, long = sorted(range(3), key=lambda i: size[i])
+        rows = [[1.0 if c == i else 0.0 for c in range(3)] for i in (middle, long, thin)]
+        flat = Matrix(rows)
+        if flat.determinant() < 0:
+            flat[0] = -flat[0]
+        obj.data.transform(flat.to_4x4())
+        bpy.context.view_layer.update()
     dims = obj.dimensions
     obj.data.transform(Matrix.Scale(2.0 / max(dims), 4))
     # studio models are faceted per smoothing group already; keep the authored normals
@@ -257,14 +277,14 @@ def build_sheet(frame_paths, dst):
     bpy.data.images.remove(out)
 
 
-tmp = os.path.join(root, "build", "frames")
+tmp = cfg.get("frames_dir") or os.path.join(root, "build", "frames")
 os.makedirs(tmp, exist_ok=True)
 for item in cfg["items"]:
     if only and item["name"] not in only:
         continue
     name = item["name"]
     reset_scene()
-    obj = import_mesh(os.path.join(mesh_dir, item["mesh"] + ".obj"), item.get("metal", 0.35))
+    obj = import_mesh(os.path.join(mesh_dir, item["mesh"] + ("" if item["mesh"].lower().endswith(".glb") else ".obj")), item.get("metal", 0.35))
     pivot, radius, size = present(obj, item.get("rot", [0, 0, 0]))
     if "flip" in item:  # icon and turntable: e.g. [180, 0, 0] turns it right side up
         bpy.context.view_layer.update()

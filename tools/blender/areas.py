@@ -373,12 +373,15 @@ def dump(areas):
 FIXED = re.compile(r' (walls|sky|ground|banks|water|channel|passage.*|strip)$|^(forest wall|rock channel)')
 
 
-def separate(most=200):
+def separate(most=1000, small=100):
     """Scripts put all drums of a place into one object. In F10 one wants to take hold of one of them: what does not touch the rest becomes
-    an object of its own, "swamp drums 3". Only for a name in the plural: a cabin stays whole. And not when it would be hundreds of blades of grass"""
+    an object of its own, "swamp drums 3". A cabin (a name that is no plural) stays whole, only the small loose things in it (`small` units at
+    most) are taken out. And not when it would be thousands of blades of grass"""
     import bmesh
     done = {}
-    for o in [o for o in OB if o.type == 'MESH' and o.parent and not o.get('classname') and not FIXED.search(o.name) and re.search(r'[^s]s$', o.name) and len(o.data.polygons) > 1]:
+    for o in [o for o in OB if o.type == 'MESH' and o.parent and o.get('classname') in (None, 'func_illusionary') and not FIXED.search(o.name) and len(o.data.polygons) > 1]:
+        many = bool(re.search(r'[^s]s$', o.name))
+        if not many and '_made' not in o: continue
         p, polygons = verts(o), [list(f.vertices) for f in o.data.polygons]
         first = list(range(len(p)))
 
@@ -409,7 +412,12 @@ def separate(most=200):
             w = whole.setdefault(to[i], [[], q[1], q[2]])
             w[0] += q[0]; w[1] = np.minimum(w[1], q[1]); w[2] = np.maximum(w[2], q[2])
         parts = list(whole.values())
-        if not 1 < len(parts) <= most: continue
+        if not many:
+            rest = [q for q in parts if (q[2] - q[1]).max() > small]
+            parts = [q for q in parts if (q[2] - q[1]).max() <= small]
+            if not rest or not parts: continue
+        elif len(parts) < 2: continue
+        if len(parts) > most: continue
         parts.sort(key=lambda q: tuple(np.round((q[1] + q[2]) / 2).tolist()))
         name = o.name
         for k, (ns, _, _) in enumerate(parts):
@@ -418,5 +426,29 @@ def separate(most=200):
             bm = bmesh.new(); bm.from_mesh(c.data); bm.faces.ensure_lookup_table(); mine = set(ns)
             bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.index not in mine], context='FACES')
             bm.to_mesh(c.data); bm.free()
-        OB.remove(o); done[name] = len(parts)
+        if many: OB.remove(o)
+        else:
+            bm = bmesh.new(); bm.from_mesh(o.data); bm.faces.ensure_lookup_table(); mine = {n for q in parts for n in q[0]}
+            bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.index in mine], context='FACES')
+            bm.to_mesh(o.data); bm.free()
+        done[name] = len(parts)
     say('single things', done)
+
+
+def furniture():
+    """The original maps have tables and beds as a part of their walls. They become objects, too: see things.py. The name has the place in
+    the area, so that it stays the same when something else changes"""
+    import things
+    done = {}
+    for o in [o for o in OB if o.type == 'MESH' and o.parent and o.name.endswith(' walls') and 'invisible' not in o.name and not o.get('classname')]:
+        area, faces = root(o), read(o)
+        walls, found, why = things.Walls([(q.p, q.uv, q.mat) for q in faces]).split()
+        if not found: continue
+        at = np.array(AT[area][1], float) if area in AT else np.zeros(3)
+        write(o, [Poly(*f) for f in walls])
+        for fs, mat in found:
+            p = np.concatenate([f[0] for f in fs]); c = np.round((p.min(0) + p.max(0)) / 2 - at).astype(int)
+            what = re.sub(r'^(nm|rt|lab1|c\d\w*)_|[^a-z]', ' ', mat.lower()).split() or ['thing']
+            new(f'{area} {what[0]} {c[0]} {c[1]} {c[2]}', [Poly(*f) for f in fs], o)
+        done[area] = len(found)
+    say('things taken out of the walls', done)

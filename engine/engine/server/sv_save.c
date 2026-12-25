@@ -1578,6 +1578,15 @@ static SAVERESTOREDATA *SaveGameState( int changelevel )
 	SaveClientState( pSaveData, sv.name, changelevel );
 	FrameLog_Note(( step = Sys_DoubleTime( )) - began, "save", "client" );
 	began = step;
+	{
+		savefile_t	*objects = SaveFile_Open( va( DEFAULT_SAVE_DIRECTORY "%s.HL5", sv.name ));
+
+		if( objects )
+		{
+			SV_EditSave( pSaveData, objects );
+			SaveFile_Close( objects );
+		}
+	}
 #if !XASH_DEDICATED
     // *.HL? is packed into the normal save archive (including quicksave aging).
     if (!Host_IsDedicated() && svs.maxclients == 1 && ref.ragdollSaveTo)
@@ -1668,6 +1677,15 @@ static int LoadGameState( char const *level, qboolean changelevel )
         Mem_Free(remap);
     }
 #endif
+	{
+		file_t	*objects = FS_Open( va( DEFAULT_SAVE_DIRECTORY "%s.HL5", level ), "rb", true );
+
+		if( objects )
+		{
+			SV_EditLoad( pSaveData, objects );
+			FS_Close( objects );
+		}
+	}
 	SaveFinish( pSaveData );
 
 	// restore server time

@@ -1,11 +1,9 @@
 """Build the fuse: a thick glass tube with two metal caps.
 
-    python tools/inventory/make_fuse.py <HungerRedux folder> <folder for the .obj>
+    python tools/inventory/make_fuse.py <HungerRedux folder>
 
-Writes models/items/fuse.glb, and the mesh from which render_items.py makes gfx/inventory/fuse.png and fuse_spin.png:
-    blender -b -P tools/inventory/render_items.py -- <folder for the .obj>/render.json
+Writes models/items/fuse.glb. Its pictures: python tools/new_item.py icon fuse
 """
-import json
 import os
 import sys
 
@@ -65,23 +63,9 @@ def mesh():
 
 
 if __name__ == "__main__":
-    game, work = sys.argv[1:3]
+    game = sys.argv[1]
     T, U = mesh()
     rig, m = build.loose(np.zeros(3), mo.Mesh(T, U, np.zeros(len(T), int), np.ones((len(T), 3, 1))))
     os.makedirs(os.path.join(game, "models", "items"), exist_ok=True)
     glb.export(os.path.join(game, "models", "items", "fuse.glb"), "fuse", rig, {"fuse": [("fuse", m)]}, [("fuse", picture())],
                [build.still()], {"hitboxes": build.box(m)})
-    os.makedirs(work, exist_ok=True)
-    Image.fromarray(picture()).save(os.path.join(work, "fuse.png"))
-    with open(os.path.join(work, "fuse.mtl"), "w") as f:
-        f.write("newmtl tex0\nmap_Kd fuse.png\n")
-    with open(os.path.join(work, "fuse.obj"), "w") as f:              # flat, with its long side along y
-        f.write("mtllib fuse.mtl\nusemtl tex0\n")
-        for t, u in zip(T, U):
-            for (x, y, z), (s, v) in zip(t, u):
-                f.write(f"v {-y:.4f} {x:.4f} {z:.4f}\nvt {s:.4f} {1 - v:.4f}\n")
-        for i in range(len(T)):
-            f.write("f " + " ".join(f"{3 * i + k}/{3 * i + k}" for k in (1, 2, 3)) + "\n")
-    json.dump({"meshes": ".", "output": os.path.abspath(os.path.join(game, "gfx", "inventory")), "icon_size": 192, "frame_size": 160,
-               "frames": 36, "columns": 6, "items": [{"name": "fuse", "mesh": "fuse", "metal": .3, "icon_roll": -30}]},
-              open(os.path.join(work, "render.json"), "w"))
