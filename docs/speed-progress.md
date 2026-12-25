@@ -53,6 +53,31 @@ At 172517 the weather is another one since the zones of `assets`: no rain. What 
   0 0 0) and a pushable box at 159 8269. They cost nothing any more, but they are missing somewhere. `vis_check.py` lists them ("LOST").
 - Branch `assets` is merged into `speed` (sv_corpses, ragdolls at rest after 10 seconds, weather zones).
 
+## Third round: "Too many geometry infos: the limit is 8192" (25 December)
+
+**Cause:** nothing grows. For one frame, the whole map counted as visible. Each part of a monster with its own texture is a piece of geometry for the renderer: 27 for a zombie, 43 for a
+barney. In Neon's saved game 282 pieces are drawn; with everything visible they are 9,299, and the renderer has room for 8,192. It took its lack of room for a fatal error.
+Only episode1 (9,700 in the whole map) and episode2 (9,300) have that many; episode3a has 5,000, finale 2,700, episode3b 2,200.
+
+**When everything counted as visible:** `world.vis` divides the map into cubes with rooms. In some cubes at the edge of the map the points inside and outside made one room, and when the first
+three points were outside, all of it was thrown away. Whoever stood there was in no room, and got all objects. About 1 of 400 places on the normal way, so after some minutes somebody is there.
+It is a mistake of my second round, and it cost speed at these places, too.
+
+**Repaired:**
+
+- Points are told apart one by one when `world.vis` is made (`Vis_FindRooms`), and a cube without a room uses the nearest rooms (`Vis_RoomsNear`). The second one works with the old files, too.
+- The renderer leaves out what has no room and says so in one line; the same for vertices, indices and texture coordinates (`VertexCollector::WhatIsFull`). It checks before it changes anything: before,
+  the counters went on counting. The map and the moving things have own buffers, so each of them may have 8,192 now, not both together.
+- The buffer for the indices of the last frame was smaller than what a frame may have (2 of 9 million). More would have been written past its end. It has room for 6 million now, and that is the limit.
+- `gl_budget.c`: a frame that wants more than three quarters of the room does not get the pieces that look smallest from the eyes. Hands, player and map always stay.
+- A full texture table of ref_gl (8,192) takes the last place again, instead of an error.
+- `vis_check.py` has living monsters now (a server without a window leaves them out), and says at which place most pieces are sent ("MOST") and where everything is ("BLIND").
+
+**To see it coming:** `r_pieces` lists what the pieces of a frame belong to, `r_cpu_profile 1` has "pieces", "pieces left out", "piece verts", `frame_log` has the pieces of every frame,
+`r_pieces_max 1200` tries out what happens when there is little room.
+
+@NUMBERS@
+
 ## Done
 
 - `frame_log`, `tools/profile/play.py`: what every single frame spends its time on, places, a route, saved games of reports.
