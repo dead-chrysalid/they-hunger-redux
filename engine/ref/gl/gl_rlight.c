@@ -19,6 +19,7 @@ GNU General Public License for more details.
 #include "xash3d_mathlib.h"
 #include "ref_params.h"
 #include "skel.h"
+#include "gl_distance.h"
 
 /*
 =============================================================================
@@ -1225,10 +1226,14 @@ qboolean RT_IsOpenWorld( void )
     return WORLDMODEL && FBitSet( WORLDMODEL->flags, MODEL_MESH ) && g_lights.sun_exists;
 }
 
-// for the lamps of a map from Blender
-RgBool32 RT_LightMatters( const RgFloat3D* position )
+// how much of a lamp of the map counts: nothing if it lights nothing that is seen, less if it is far away
+float RT_LightMatters( const RgFloat3D* position )
 {
-    return !WORLDMODEL || !FBitSet( WORLDMODEL->flags, MODEL_MESH ) || gEngfuncs.Mod_LightMatters( RI.vieworg, position->data );
+    if( WORLDMODEL && FBitSet( WORLDMODEL->flags, MODEL_MESH ) && !gEngfuncs.Mod_LightMatters( RI.vieworg, position->data ) )
+    {
+        return 0.0f;
+    }
+    return R_LampShare( position->data );
 }
 
 void RT_UploadAllLights()

@@ -213,6 +213,7 @@
     <ClCompile Include="gl_wounds.c" />
     <ClCompile Include="gl_still.c" />
     <ClCompile Include="gl_budget.c" />
+    <ClCompile Include="gl_distance.c" />
     <ClCompile Include="gl_fire.c" />
     <ClCompile Include="gl_liquid.c" />
     <ClCompile Include="gl_weather.c" />

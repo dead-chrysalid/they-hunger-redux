@@ -20,6 +20,7 @@ GNU General Public License for more details.
 #include "triangleapi.h"
 #include "pm_local.h"
 #include "studio.h"
+#include "gl_distance.h"
 
 static float gTracerSize[11] = { 1.0f, 0.5f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f };
 static color24 gTracerColors[] =
@@ -85,7 +86,11 @@ void CL_DrawParticles( double frametime, particle_t *cl_active_particles, float 
 
 	for( p = cl_active_particles; p; p = p->next )
 	{
-		if(( p->type != pt_blob ) || ( p->packedColor == 255 ))
+		if((( p->type != pt_blob ) || ( p->packedColor == 255 ))
+#if XASH_RAYTRACING
+			&& R_DistanceShare( p->org, 0.0f ) > 0.0f
+#endif
+			)
 		{
 			size = partsize; // get initial size of particle
 
@@ -168,6 +173,9 @@ static qboolean CL_CullTracer( particle_t *p, const vec3_t start, const vec3_t e
 		}
 	}
 
+#if XASH_RAYTRACING
+	if( R_TooFar( mins, maxs )) return true;
+#endif
 	// check bbox
 	return R_CullBox( mins, maxs );
 }

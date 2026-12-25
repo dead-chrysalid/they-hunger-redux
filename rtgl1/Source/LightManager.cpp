@@ -413,14 +413,15 @@ void RTGL1::LightManager::Add( uint32_t frameIndex, const RgSphericalLightUpload
         return;
     }
 
-    if( leaveOut && info.isExportable && !info.extra.isVolumetric && !lightMatters( &info.position ) )
+    const float share = leaveOut && info.isExportable && !info.extra.isVolumetric ? lightMatters( &info.position ) : 1.0f;
+    if( share <= 0.0f )
     {
         return;
     }
 
     AddInternal( frameIndex,
                  info.uniqueID,
-                 WithLightFlags( info, EncodeAsSphereLight( info, CalculateLightStyle( info, lightstyles ) ) ) );
+                 WithLightFlags( info, EncodeAsSphereLight( info, share * CalculateLightStyle( info, lightstyles ) ) ) );
 }
 
 void RTGL1::LightManager::Add( uint32_t frameIndex, const RgPolygonalLightUploadInfo& info )
@@ -449,14 +450,15 @@ void RTGL1::LightManager::Add( uint32_t frameIndex, const RgSpotLightUploadInfo&
         return;
     }
 
-    if( leaveOut && info.isExportable && !info.extra.isVolumetric && !lightMatters( &info.position ) )
+    const float share = leaveOut && info.isExportable && !info.extra.isVolumetric ? lightMatters( &info.position ) : 1.0f;
+    if( share <= 0.0f )
     {
         return;
     }
 
     AddInternal( frameIndex,
                  info.uniqueID,
-                 WithLightFlags( info, EncodeAsSpotLight( info, CalculateLightStyle( info, lightstyles ) ) ) );
+                 WithLightFlags( info, EncodeAsSpotLight( info, share * CalculateLightStyle( info, lightstyles ) ) ) );
 }
 
 void RTGL1::LightManager::Add( uint32_t frameIndex, const RgDirectionalLightUploadInfo& info )

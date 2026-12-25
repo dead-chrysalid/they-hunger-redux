@@ -1051,7 +1051,7 @@ void GL_RemoveCommands( void )
 }
 
 
-RgBool32 RT_LightMatters( const RgFloat3D* position );
+float RT_LightMatters( const RgFloat3D* position );
 
 static void PrintMessage( const char* pMessage, RgMessageSeverityFlags severity, void* pUserData )
 {

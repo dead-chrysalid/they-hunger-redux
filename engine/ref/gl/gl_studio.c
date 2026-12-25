@@ -29,6 +29,7 @@ GNU General Public License for more details.
 #include "gl_skel.h"
 #include "gl_still.h"
 #include "gl_wounds.h"
+#include "gl_distance.h"
 #include "gl_fire.h"
 #include "gl_liquid.h"
 
@@ -5099,7 +5100,7 @@ void R_DrawStudioModel( cl_entity_t *e )
 	if( FBitSet( RI.params, RP_ENVVIEW ))
 		return;
 #if XASH_RAYTRACING
-	if( RT_IsStudioEntityCulled( e ))
+	if( RT_IsStudioEntityCulled( e ) || R_EntityTooFar( e ))
 		return;
 	// ragdolls are sent wherever they lie. At rest in a place that has nothing to do with this one they are not drawn
 	if( WORLDMODEL && FBitSet( WORLDMODEL->flags, MODEL_MESH ) && R_RagdollBounds( e, mins, maxs ) && RD_Frozen( e->index ))

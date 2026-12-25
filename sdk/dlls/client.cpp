@@ -215,6 +215,7 @@ void ClientPutInServer( edict_t *pEntity )
 	pPlayer->pev->iuser2 = 0;
 }
 
+#include "draw_distance.h"
 #if !NO_VOICEGAMEMGR
 #include "voice_gamemgr.h"
 extern CVoiceGameMgr g_VoiceGameMgr;
@@ -1348,6 +1349,7 @@ void SetupVisibility( edict_t *pViewEntity, edict_t *pClient, unsigned char **pv
 		}
 	}
 
+	DrawDistance_Eyes( org, ( pView->v.effects & EF_MERGE_VISIBILITY ) != 0 );
 	*pvs = ENGINE_SET_PVS( org );
 	*pas = ENGINE_SET_PAS( org );
 }
@@ -1402,6 +1404,15 @@ int AddToFullPack( struct entity_state_s *state, int e, edict_t *ent, edict_t *h
 				return 0;
 			}
 		}
+	}
+
+	// Too far away. The physics of corpses and loose objects is the renderer's: it doesn't draw them then
+	float share = 1.0f;
+	if( !player && ent != host && !ragdollCorpse && !physicsProp )
+	{
+		share = DrawDistance_Share( ent, e, ( hostflags & 2 ) != 0 );
+		if( share <= 0.0f )
+			return 0;
 	}
 
 	// Don't send entity to local client if the client says it's predicting the entity itself.
@@ -1530,7 +1541,7 @@ int AddToFullPack( struct entity_state_s *state, int e, edict_t *ent, edict_t *h
 	}
 
 	state->rendermode	= ent->v.rendermode;
-	state->renderamt	= (int)ent->v.renderamt; 
+	state->renderamt	= (int)( ent->v.renderamt * share );
 	state->renderfx		= ent->v.renderfx;
 	state->rendercolor.r	= (byte)ent->v.rendercolor.x;
 	state->rendercolor.g	= (byte)ent->v.rendercolor.y;
