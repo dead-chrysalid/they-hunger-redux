@@ -77,7 +77,7 @@ def main():
         with ThreadPoolExecutor(2) as pool:         # each takes three threads
             return 0 if all(pool.map(lambda n: make(M.Map(n)), maps or BIG)) else 1
     if a.what == 'way':
-        lines, until, maps = ['host_framerate 0.05', f'nav_use {0 if a.nodes else 1}', f'vis_wait nav_wait test_way {maps[0]}'], ('TEST ways: done',), maps[1:]
+        lines, until, maps = ['nav_tell 1', 'host_framerate 0.05', f'nav_use {0 if a.nodes else 1}', f'vis_wait nav_wait test_way {maps[0]}'], ('TEST ways: done',), maps[1:]
     elif a.what == 'hunter':
         lines, until, maps = ['mp_allowmonsters 1', 'nav_tell 1', 'host_framerate 0.05', f'vis_wait nav_wait test_hunt_one {0 if a.nodes else 1} {maps[0]}'], ('TEST hunt: done',), maps[1:]
     elif a.what == 'slopes':

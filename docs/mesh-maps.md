@@ -61,6 +61,9 @@ What can be seen from where is worked out in the background, too, in 10 to 30 se
 map. From then on things that nobody can see are not drawn, monsters far away sleep, and lamps in other rooms cost nothing.
 Doors count as open. `vis_test` in the console checks it, `sv_novis 1` switches it off.
 
+Where monsters can walk is found out in the same way and saved as `world.nav`: no nodes are needed. `nav_show 2` in the console
+shows it, see [navmeshes](navmesh.md).
+
 Indirect light is baked in the background when a map is loaded for the first time, and again after changes. After changes with
 F10 use **Rebake lightmap** there.
 

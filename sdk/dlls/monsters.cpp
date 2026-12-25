@@ -863,8 +863,7 @@ void CBaseMonster::RouteSimplify( CBaseEntity *pTargetEnt )
 		// Don't eliminate path_corners
 		if( !ShouldSimplify( m_Route[m_iRouteIndex + i].iType ) )
 		{
-			outRoute[outCount] = m_Route[m_iRouteIndex + i];
-			outCount++;
+			outRoute[outCount] = m_Route[m_iRouteIndex + i];	// counted below. Twice left a hole of random memory in the route
 		}
 		else if( CheckLocalMove( vecStart, m_Route[m_iRouteIndex+i + 1].vecLocation, pTargetEnt, NULL ) == LOCALMOVE_VALID )
 		{
@@ -1954,8 +1953,8 @@ void CBaseMonster::Move( float flInterval )
 		else 
 		{
 			// try to triangulate around whatever is in the way.
-			// Not beside the exact steps of the navmesh, though
-			if( !( ( m_Route[m_iRouteIndex].iType & bits_MF_NAV ) && Nav_IsCareful( this ) )
+			// Not at once beside the exact steps of the navmesh, though
+			if( !( ( m_Route[m_iRouteIndex].iType & bits_MF_NAV ) && Nav_IsCareful( this ) && !HasMemory( bits_MEMORY_MOVE_FAILED ) )
 			   && FTriangulate( pev->origin, m_Route[m_iRouteIndex].vecLocation, flDist, pTargetEnt, &vecApex ) )
 			{
 				InsertWaypoint( vecApex, bits_MF_TO_DETOUR );
