@@ -6,6 +6,8 @@
 //
 // test_ways [pairs] [seed] [at once] [distance]
 //   Test monsters of all three sizes walk from one random place near things of the map to another, first with the nodes, then with the navmesh.
+// test_way <size> <from x y z> <to x y z>
+//   One of them, telling every step.
 //   Who arrives, how long does it take, how often do they stand still? Lines "TEST way" say what became of those that did not arrive.
 
 #include "extdll.h"
@@ -172,6 +174,7 @@ struct Run
 	int mode = -1;		// 0 nodes, 1 navmesh
 	size_t next = 0;
 	int walking = 0, most = 40, told = 0;
+	bool one = false;	// tells everything
 	struct Sum { int arrived = 0, tried = 0, stood = 0; float time = 0, way = 0; } sums[2][3];
 	std::vector<char> arrived[2];
 } ways;
@@ -188,6 +191,7 @@ public:
 	void SetYawSpeed( void ) { pev->yaw_speed = 180; }
 	int ObjectCaps( void ) { return FCAP_DONT_SAVE; }
 	void MonsterThink( void );
+	void Tell( void );
 	void End( bool arrived, const char *why );
 
 	int m_pair, m_mode, m_tries;
@@ -208,9 +212,19 @@ void CNavWalker::Spawn( void )
 	m_MonsterState = MONSTERSTATE_IDLE;
 }
 
+void CNavWalker::Tell( void )
+{
+	std::string line;
+	for( int i = m_iRouteIndex; i < ROUTE_SIZE && m_Route[i].iType; i++ )
+		line += UTIL_VarArgs( " (%.0f %.0f %.0f %x)", m_Route[i].vecLocation.x, m_Route[i].vecLocation.y, m_Route[i].vecLocation.z, m_Route[i].iType );
+	Say( "TEST at %.2f: %.1f %.1f %.1f ground %d wait %.1f careful %d goal %d route%s\n", gpGlobals->time - m_began, pev->origin.x, pev->origin.y, pev->origin.z, ( pev->flags & FL_ONGROUND ) ? 1 : 0,
+		Q_max( m_flMoveWaitFinished - gpGlobals->time, 0.0f ), Nav_IsCareful( this ), m_movementGoal, line.c_str() );
+}
+
 void CNavWalker::MonsterThink( void )
 {
 	pev->nextthink = gpGlobals->time + 0.1f;
+	if( ways.one ) Tell();
 	const Pair &p = ways.pairs[m_pair];
 	const Vector away = p.to - pev->origin;
 	if( away.Length2D() < 40 && fabs( away.z ) < 40 ) { End( true, "" ); return; }
@@ -334,7 +348,7 @@ void NavTest_Frame( void )
 	if( ways.mode < 0 )
 	{
 		if( ways_done ) Say( "TEST ways: done\n" );
-		ways_done = false;
+		ways_done = g_navTell = false;
 		return;
 	}
 	while( ways.next < ways.pairs.size() && ways.walking < ways.most )
@@ -387,8 +401,24 @@ void NavTest_Frame( void )
 	ways.mode = -1;
 }
 
+// test_way <size> <from x y z> <to x y z>: one of them, step by step
+static void Test_Way_f( void )
+{
+	if( !Cheats() || CMD_ARGC() < 8 ) return;
+	Pair p;
+	p.size = atoi( CMD_ARGV( 1 ));
+	p.from = Vector( atof( CMD_ARGV( 2 )), atof( CMD_ARGV( 3 )), atof( CMD_ARGV( 4 )) + 0.5f );
+	p.to = Vector( atof( CMD_ARGV( 5 )), atof( CMD_ARGV( 6 )), atof( CMD_ARGV( 7 )) + 0.5f );
+	ways = Run();
+	ways.pairs.push_back( p );
+	ways.one = g_navTell = true;
+	ways.mode = 1;
+	for( auto &a : ways.arrived ) a.assign( 1, 0 );
+}
+
 void NavTest_RegisterCommands( void )
 {
+	g_engfuncs.pfnAddServerCommand( "test_way", Test_Way_f );
 	g_engfuncs.pfnAddServerCommand( "test_steps", Test_Steps_f );
 	g_engfuncs.pfnAddServerCommand( "test_ways", Test_Ways_f );
 	g_engfuncs.pfnAddServerCommand( "test_slopes", Test_Slopes_f );

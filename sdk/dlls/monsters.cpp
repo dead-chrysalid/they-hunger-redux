@@ -1942,6 +1942,7 @@ void CBaseMonster::Move( float flInterval )
 			{
 				//ALERT( at_aiconsole, "Couldn't Triangulate\n" );
 				Stop();
+				Nav_BeCareful( this );
 
 				// Only do this once until your route is cleared
 				if( m_moveWaitTime > 0 && !( m_afMemory & bits_MEMORY_MOVE_FAILED ) )
@@ -2002,7 +2003,7 @@ void CBaseMonster::Move( float flInterval )
 
 BOOL CBaseMonster::ShouldAdvanceRoute( float flWaypointDist )
 {
-	if( flWaypointDist <= MONSTER_CUT_CORNER_DIST )
+	if( flWaypointDist <= ( Nav_IsCareful( this ) ? 1 : MONSTER_CUT_CORNER_DIST ) )
 	{
 		// ALERT( at_console, "cut %f\n", flWaypointDist );
 		return TRUE;

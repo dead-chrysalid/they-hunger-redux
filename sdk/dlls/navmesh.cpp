@@ -22,6 +22,7 @@
 #undef max
 
 NavStats g_navStats;
+bool g_navTell;
 Nav g_nav;
 static cvar_t nav_use = { "nav_use", "1" };
 static cvar_t nav_drops = { "nav_drops", "1" };
@@ -202,7 +203,10 @@ static int Nav_ObjectState( NavObject &o )
 static bool Nav_CanOpen( CBaseEntity *door, int caps )
 {
 	const int flags = door->pev->spawnflags;
-	if( !( caps & bits_CAP_OPEN_DOORS ) || door->IsLockedByMaster() ) return false;
+	if( !( caps & bits_CAP_OPEN_DOORS )) return false;
+	// not virtual: asked as CBaseEntity it says that nothing is ever locked
+	CBaseToggle *toggle = dynamic_cast<CBaseToggle *>( door );
+	if( toggle && toggle->IsLockedByMaster() ) return false;
 	return ( flags & SF_DOOR_USE_ONLY ) || !( flags & SF_DOOR_NOMONSTERS );
 }
 
@@ -330,12 +334,56 @@ static NavSpot Nav_FindGoal( const NavSize &n, const Vector &goal, edict_t *igno
 	return s;
 }
 
+// Who got stuck although there is a way goes from place to place of the grid for a while, along the axes: exactly those steps have been tried.
+// Straight across a rectangle a corner may catch on something small
+static float carefuluntil[8192];
+
+bool Nav_IsCareful( CBaseMonster *pMonster )
+{
+	const float until = carefuluntil[ENTINDEX( pMonster->edict() ) & 8191];
+	return until > gpGlobals->time && until < gpGlobals->time + 10;
+}
+
+void Nav_BeCareful( CBaseMonster *pMonster )
+{
+	carefuluntil[ENTINDEX( pMonster->edict() ) & 8191] = gpGlobals->time + 5;
+}
+
+static float OnGrid( float v, float low, float high )
+{
+	return std::min( low + roundf(( std::max( v, low ) - low ) / NAV_GRID ) * NAV_GRID, high );
+}
+
 static NavSpot Nav_FindStart( const NavSize &n, CBaseMonster *pMonster )
 {
 	const Vector o = pMonster->pev->origin;
 	NavSpot s;
 	s.at = o;
-	s.area = n.At( o.x, o.y, o.z, 24, 24 );
+	if( Nav_IsCareful( pMonster ))
+	{
+		// the nearest place of the grid that can really be reached
+		struct Candidate { float away; int area; Vector at; };
+		std::vector<Candidate> found;
+		n.Around( o.x, o.y, 32, [&]( int i )
+		{
+			const NavBox b = n.Box( n.areas[i] );
+			for( int k = 0; k < 4; k++ )
+			{
+				const float x = OnGrid( floorf( o.x / NAV_GRID + ( k & 1 )) * NAV_GRID, b.x0, b.x1 ), y = OnGrid( floorf( o.y / NAV_GRID + ( k >> 1 )) * NAV_GRID, b.y0, b.y1 );
+				const float z = n.Height( n.areas[i], x, y ), away = Vector2D( x - o.x, y - o.y ).Length();
+				if( away < 32 && fabsf( z - o.z ) < 24 ) found.push_back( { away, i, Vector( x, y, z ) } );
+			}
+		} );
+		std::sort( found.begin(), found.end(), []( const Candidate &a, const Candidate &b ) { return a.away < b.away; } );
+		for( size_t i = 0; i < found.size() && i < 12; i++ )
+		{
+			if( found[i].away > 1 && pMonster->CheckLocalMove( o, found[i].at, NULL, NULL ) != LOCALMOVE_VALID ) continue;
+			s.area = found[i].area;
+			s.at = found[i].at;
+			return s;
+		}
+	}
+	s.area = n.At( o.x, o.y, o.z, 16, 16 );
 	if( s.area >= 0 )
 	{
 		s.exact = true;
@@ -410,7 +458,8 @@ static float Nav_Cross( const NavSide &s, const Vector2D &from, const Vector2D &
 	const float fb = s.wide ? from.y : from.x, gb = s.wide ? goal.y : goal.x;
 	const float way = ga - fa, t = fabsf( way ) > 0.01f ? ( s.other - fa ) / way : 0;
 	const float at = t > 0 && t < 1 ? fb + ( gb - fb ) * t : fb;
-	return std::min( std::max( at, s.otherlow ), s.otherhigh );
+	const float less = std::min( 8.0f, ( s.otherhigh - s.otherlow ) / 2 );
+	return std::min( std::max( at, s.otherlow + less ), s.otherhigh - less );
 }
 
 struct Failed { int size, from, to, caps; float until; };
@@ -542,16 +591,26 @@ static void Nav_AddGates( const nav_link_t &l, int from, NavSide s, std::vector<
 	}
 }
 
-static int Nav_SizeOf( const CBaseMonster *pMonster )
+static int Nav_SizeOf( CBaseMonster *pMonster )
 {
 	const Vector size = pMonster->pev->size;
 	if( size.x > 40 ) return 2;
 	return size.x <= 28 && size.z <= 24 ? 0 : 1;
 }
 
-bool Nav_Ready( const CBaseMonster *pMonster )
+bool Nav_Ready( CBaseMonster *pMonster )
 {
 	return g_nav.loaded && nav_use.value != 0 && pMonster->pev->movetype == MOVETYPE_STEP && !( pMonster->pev->flags & ( FL_FLY | FL_SWIM ));
+}
+
+// inside of one area, around one corner
+static void Nav_Corner( const NavBox &b, int area, Vector2D &at, const Vector2D &to, std::vector<NavPoint> &points )
+{
+	const Vector2D p( OnGrid( at.x, b.x0, b.x1 ), OnGrid( at.y, b.y0, b.y1 )), q( OnGrid( to.x, b.x0, b.x1 ), OnGrid( to.y, b.y0, b.y1 ));
+	points.push_back( { p, 0, area } );
+	if( p.x != q.x && p.y != q.y ) points.push_back( { Vector2D( q.x, p.y ), 0, area } );
+	points.push_back( { q, 0, area } );
+	at = q;
 }
 
 static NavResult Nav_FindWay( CBaseMonster *pMonster, const Vector &goal, std::vector<NavPoint> &points, NavSpot &to )
@@ -582,6 +641,7 @@ static NavResult Nav_FindWay( CBaseMonster *pMonster, const Vector &goal, std::v
 	Vector2D begin( from.at.x, from.at.y );
 	if( !from.exact ) points.push_back( { begin, 0, from.area } );
 	int here = from.area;
+	const bool careful = Nav_IsCareful( pMonster );
 	for( int link : way )
 	{
 		const nav_link_t &l = n.links[link];
@@ -596,7 +656,8 @@ static NavResult Nav_FindWay( CBaseMonster *pMonster, const Vector &goal, std::v
 			const float depth = s.wide ? b.x1 - b.x0 : b.y1 - b.y0;
 			const float at = s.at - ( s.other > s.at ? 1 : -1 ) * ( door ? std::min( depth, 24.0f ) : 0.0f );
 			const Vector2D p = s.wide ? Vector2D( at, across ) : Vector2D( across, at );
-			Nav_Pull( begin, p, gates, points );
+			if( careful ) Nav_Corner( b, here, begin, p, points );
+			else Nav_Pull( begin, p, gates, points );
 			points.push_back( { p, door ? bits_MF_NAV_DOOR : bits_MF_NAV_DROP, here } );
 			gates.clear();
 			begin = p;
@@ -606,10 +667,19 @@ static NavResult Nav_FindWay( CBaseMonster *pMonster, const Vector &goal, std::v
 				points.push_back( { begin, 0, l.to } );
 			}
 		}
-		if( l.kind != NAV_DROP ) Nav_AddGates( l, here, s, gates );
+		if( l.kind != NAV_DROP && careful )
+		{
+			const float low = s.wide ? begin.y : begin.x, across = OnGrid( low, s.low, s.high );
+			Nav_Corner( n.Box( n.areas[here] ), here, begin, s.wide ? Vector2D( s.at, across ) : Vector2D( across, s.at ), points );
+			const float beyond = std::min( std::max( across, s.otherlow ), s.otherhigh );
+			begin = s.wide ? Vector2D( s.other, beyond ) : Vector2D( beyond, s.other );
+			points.push_back( { begin, 0, l.to } );
+		}
+		else if( l.kind != NAV_DROP ) Nav_AddGates( l, here, s, gates );
 		here = l.to;
 	}
-	Nav_Pull( begin, Vector2D( to.at.x, to.at.y ), gates, points );
+	if( careful ) Nav_Corner( n.Box( n.areas[to.area] ), to.area, begin, Vector2D( to.at.x, to.at.y ), points );
+	else Nav_Pull( begin, Vector2D( to.at.x, to.at.y ), gates, points );
 	points.push_back( { Vector2D( to.at.x, to.at.y ), 0, to.area } );
 	return NAV_FOUND;
 }
@@ -632,13 +702,22 @@ NavResult Nav_BuildRoute( CBaseMonster *pMonster, const Vector &goal, int iMoveF
 	WayPoint_t *route = pMonster->m_Route;
 	pMonster->m_iRouteIndex = 0;
 	int count = 0;
+	const bool careful = Nav_IsCareful( pMonster );
 	for( size_t i = 0; i < points.size() && count < ROUTE_SIZE; i++ )
 	{
 		const NavPoint &p = points[i];
 		const bool last = i + 1 == points.size();
 		// two at the same place, or the monster is there already
-		if( !last && !p.kind && ( p.at - Vector2D( points[i + 1].at.x, points[i + 1].at.y )).Length() < 4 ) continue;
-		if( !last && !p.kind && count == 0 && ( p.at - Vector2D( pMonster->pev->origin.x, pMonster->pev->origin.y )).Length() < 8 ) continue;
+		if( !last && !p.kind && ( p.at - Vector2D( points[i + 1].at.x, points[i + 1].at.y )).Length() < ( careful ? 0.5f : 4 )) continue;
+		if( !last && !p.kind && count == 0 && ( p.at - Vector2D( pMonster->pev->origin.x, pMonster->pev->origin.y )).Length() < ( careful ? 1 : 8 )) continue;
+		// straight on
+		if( !last && !p.kind )
+		{
+			const Vector2D before = count ? Vector2D( route[count - 1].vecLocation.x, route[count - 1].vecLocation.y ) : Vector2D( pMonster->pev->origin.x, pMonster->pev->origin.y );
+			const Vector2D in = p.at - before, on = points[i + 1].at - p.at;
+			if( fabsf( Turn( before, p.at, points[i + 1].at )) < 0.02f * in.Length() * on.Length() && in.x * on.x + in.y * on.y > 0
+				&& !( count && ( route[count - 1].iType & bits_MF_NAV_DROP ))) continue;
+		}
 		// an edge and the ground below belong together
 		if( p.kind == bits_MF_NAV_DROP && count == ROUTE_SIZE - 1 ) break;
 		route[count].vecLocation = last ? to.at : Vector( p.at.x, p.at.y, n.Height( n.areas[p.area], p.at.x, p.at.y ));
@@ -712,18 +791,31 @@ float Nav_AtPoint( CBaseMonster *pMonster, const WayPoint_t &here, const WayPoin
 		return gpGlobals->time + over + sqrtf( 2 * std::max( -way.z, 8.0f ) / gravity ) + 0.15f;
 	}
 
-	// the doors between this point and 128 units further, and those that belong to them
-	const Vector way = next.vecLocation - here.vecLocation;
-	const Vector end = here.vecLocation + way.Normalize() * std::min( way.Length(), 128.0f ), mins = v->mins, maxs = v->maxs;
-	float until = 0;
-	for( NavObject &o : g_nav.objects )
+	// the doors on the next 128 units of the way
+	const Vector mins = v->mins, maxs = v->maxs;
+	Vector from = here.vecLocation;
+	float until = 0, left = 128;
+	for( const WayPoint_t *w = &next; w < pMonster->m_Route + ROUTE_SIZE && w->iType && left > 0; w++ )
 	{
-		if( !o.door || Nav_ObjectState( o ) != OBJECT_HOME || !Nav_CanOpen( o.ent, pMonster->m_afCapability )) continue;
-		const entvars_t *d = o.ent->pev;
-		bool cut = true;
-		for( int i = 0; i < 3 && cut; i++ )
-			cut = std::min( here.vecLocation[i], end[i] ) + mins[i] < d->absmax[i] && std::max( here.vecLocation[i], end[i] ) + maxs[i] > d->absmin[i];
-		if( cut ) until = std::max( until, pMonster->OpenDoorAndWait( o.ent->pev ));
+		const Vector way = w->vecLocation - from;
+		const float length = way.Length();
+		const Vector end = length > left ? from + way * ( left / length ) : w->vecLocation;
+		for( NavObject &o : g_nav.objects )
+		{
+			if( !o.door || Nav_ObjectState( o ) != OBJECT_HOME || !Nav_CanOpen( o.ent, pMonster->m_afCapability )) continue;
+			const entvars_t *d = o.ent->pev;
+			bool cut = true;
+			for( int i = 0; i < 3 && cut; i++ )
+				cut = std::min( from[i], end[i] ) + mins[i] < d->absmax[i] && std::max( from[i], end[i] ) + maxs[i] > d->absmin[i];
+			if( !cut ) continue;
+			until = std::max( until, pMonster->OpenDoorAndWait( o.ent->pev ));
+			if( g_navTell )
+				g_engfuncs.pfnServerPrint( UTIL_VarArgs( "TEST door *%d %s flags %d state %d, waits %.2f, nextthink %.2f ltime %.2f\n", o.model, STRING( o.ent->pev->targetname ), o.ent->pev->spawnflags,
+					o.ent->GetToggleState(), until - gpGlobals->time, o.ent->pev->nextthink, o.ent->pev->ltime ));
+			o.asked = -1;
+		}
+		left -= length;
+		from = w->vecLocation;
 	}
 	return until;
 }

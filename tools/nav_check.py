@@ -2,6 +2,7 @@
 
     python tools/nav_check.py slopes [map ...]              steps on slopes that the engine refuses
     python tools/nav_check.py ways [map ...]                test monsters walk to random places, with nodes and with the navmesh
+    python tools/nav_check.py way "size x y z x y z" [map]  one of them, step by step
     python tools/nav_check.py run "command" [map ...]       any console command of the game
 
 The answers are printed, the whole output is work/maps/<map>/nav.log. See docs/navmesh-progress.md.
@@ -35,7 +36,7 @@ def ask(name, lines, until, timeout=90, box='nav'):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('what', choices=('slopes', 'ways', 'run'))
+    ap.add_argument('what', choices=('slopes', 'ways', 'way', 'run'))
     ap.add_argument('maps', nargs='*')
     ap.add_argument('--places', type=int, default=20000)
     ap.add_argument('--pairs', type=int, default=200)
@@ -46,7 +47,9 @@ def main():
     a = ap.parse_args()
     R.launch, R.SILENCE = launch, 900
     maps = a.maps
-    if a.what == 'slopes':
+    if a.what == 'way':
+        lines, until, maps = ['host_framerate 0.05', f'vis_wait test_way {maps[0]}'], ('TEST ways: done',), maps[1:]
+    elif a.what == 'slopes':
         lines, until = [f'vis_wait test_slopes {a.places} {a.seed}'], ('TEST slopes: done',)
     elif a.what == 'ways':       # twenty frames a second of the game, as fast as it goes
         lines, until = ['sys_ticrate 1000', 'host_framerate 0.05', f'vis_wait test_ways {a.pairs} {a.seed} 60 {a.distance}'], ('TEST ways: done',)

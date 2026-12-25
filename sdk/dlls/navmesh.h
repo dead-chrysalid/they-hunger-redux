@@ -18,11 +18,14 @@ void Nav_MapStarted( void );
 void Nav_Frame( void );
 
 // does it know the ground below this monster?
-bool Nav_Ready( const CBaseMonster *pMonster );
+bool Nav_Ready( CBaseMonster *pMonster );
 // Fills the route of the monster. For moves with several points, bits_MF_NAV_DOOR and bits_MF_NAV_DROP say what happens there
 NavResult Nav_BuildRoute( CBaseMonster *pMonster, const Vector &goal, int iMoveFlag );
 // The monster passes the point before a door, or stands at an edge. Returns when it can go on
 float Nav_AtPoint( CBaseMonster *pMonster, const WayPoint_t &here, const WayPoint_t &next );
+// it got stuck on its way
+void Nav_BeCareful( CBaseMonster *pMonster );
+bool Nav_IsCareful( CBaseMonster *pMonster );
 // while it waits and falls
 void Nav_InAir( CBaseMonster *pMonster );
 // A place where the threat does not see the monster, that is nearer to the monster than to the threat. try_: the place is good, go there
@@ -39,5 +42,6 @@ struct NavStats
 	double seconds, longest;
 };
 extern NavStats g_navStats;
+extern bool g_navTell;
 bool Nav_RandomPlace( int size, const Vector &nearto, float reach, unsigned int random, Vector &out );
 int Nav_NumAreas( int size );
