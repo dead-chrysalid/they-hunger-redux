@@ -38,6 +38,20 @@ typedef struct
 	int	firstface, numfaces;
 } map_zone_t;
 
+// An object of the file: what the editor can take hold of. One without a name is not in the list
+typedef struct
+{
+	char	name[64];
+	char	classname[32];	// empty: a part of the walls
+	int	zone;		// or -1
+	int	firstface, numfaces;	// of the world, or of its model. 0: it has no shape of its own
+	int	model;		// or 0
+	int	owner;		// a lamp that hangs on another object: that one, or -1
+	vec3_t	origin;		// in the world
+	vec3_t	angles;
+	vec3_t	mins, maxs;		// around its faces, in the world
+} map_object_t;
+
 // what the faces and models of the last map are
 typedef struct
 {
@@ -49,6 +63,8 @@ typedef struct
 	int		firstprop, numprop;		// faces of the world for things that are placed
 	int		firstpart, numpart;		// the same for entities: these are not in the world
 	int		firstslot;		// their models, MAP_MAX_SLOTS
+	const map_object_t	*objects;
+	int		numobjects;
 	const byte	*bsp;			// the file, for the pictures
 } map_layout_t;
 

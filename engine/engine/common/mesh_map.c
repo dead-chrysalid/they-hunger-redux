@@ -65,6 +65,8 @@ typedef struct
 	int		numfiles;
 	const map_file_t	*from;		// the one that is read now
 	vec3_t		offset;		// where its zone is
+	const edit_move_t	*move;		// of the object that is read now, or NULL
+	lump_t		objects;		// map_object_t
 	map_layout_t	layout;
 	vec3_t		offsets[MAP_MAX_ZONES];
 	qboolean		editable;
@@ -154,6 +156,64 @@ static void Map_Transform( const map_compiler_t *c, const float m[16], const flo
 		p[i] = m[i] * in[0] + m[4 + i] * in[1] + m[8 + i] * in[2] + m[12 + i];
 	Map_Point( p, out );
 	VectorAdd( out, c->offset, out );
+	if( c->move ) MapEdit_MovePoint( c->move, c->offset, out );
+}
+
+// what the editor did with it, or with what it hangs on
+static const edit_move_t *Map_FindMove( const map_compiler_t *c, const cgltf_node *node )
+{
+	const int	zone = c->from->zones[node - c->from->gltf->nodes];
+
+	if( !c->editable || zone < 0 ) return NULL;
+	for( ; node; node = node->parent )
+	{
+		const edit_move_t	*move = node->name ? MapEdit_Move( node->name, c->layout.zones[zone].name ) : NULL;
+
+		if( move ) return move;
+	}
+	return NULL;
+}
+
+// an object for the editor. Its faces are the last ones that were added
+static void Map_AddObject( map_compiler_t *c, const cgltf_node *node, const char *classname, int model, int firstface, const vec3_t origin, const vec3_t angles )
+{
+	const cgltf_node	*owner = node->parent;
+	map_object_t	*o;
+	int		i, zone = c->from->zones[node - c->from->gltf->nodes];
+
+	if( !c->editable || !node->name || !node->name[0] || zone < 0 ) return;
+	o = Lump_Add( &c->objects, NULL, sizeof( *o ));
+	memset( o, 0, sizeof( *o ));
+	Q_strncpy( o->name, node->name, sizeof( o->name ));
+	Q_strncpy( o->classname, classname, sizeof( o->classname ));
+	o->zone = zone;
+	o->model = model;
+	o->owner = -1;
+	o->firstface = firstface;
+	o->numfaces = c->lumps[LUMP_FACES].size / sizeof( dface32_t ) - firstface;
+	VectorCopy( origin, o->origin );
+	VectorCopy( angles, o->angles );
+	if( owner && owner->name && ( owner->mesh || c->from->owners[owner - c->from->gltf->nodes] >= 0 ))
+	{
+		const map_object_t	*all = (map_object_t *)c->objects.data;
+		const int		count = c->objects.size / sizeof( *all ) - 1;
+
+		for( i = 0; i < count && o->owner < 0; i++ )
+			if( all[i].zone == zone && !Q_strcmp( all[i].name, owner->name )) o->owner = i;
+	}
+	ClearBounds( o->mins, o->maxs );
+	for( i = firstface * 3; i < ( firstface + o->numfaces ) * 3; i++ )
+	{
+		vec3_t	p;
+
+		VectorAdd((( dvertex_t *)c->lumps[LUMP_VERTEXES].data )[i].point, origin, p );
+		AddPointToBounds( p, o->mins, o->maxs );
+	}
+	if( !o->numfaces )
+	{
+		VectorCopy( origin, o->mins );
+		VectorCopy( origin, o->maxs );
+	}
 }
 
 // where something looks to, whose own front is this axis of glTF
@@ -537,7 +597,16 @@ static qboolean Map_AddWorld( map_compiler_t *c )
 
 			Map_UseFile( c, file, z );
 			for( i = 0; i < file->gltf->nodes_count; i++ )
-				if( file->owners[i] < 0 && file->zones[i] == z && file->gltf->nodes[i].mesh ) Map_AddMesh( c, &file->gltf->nodes[i], vec3_origin );
+			{
+				const cgltf_node	*node = &file->gltf->nodes[i];
+				const int		first = Map_NumFaces( c );
+
+				if( file->owners[i] >= 0 || file->zones[i] != z || !node->mesh ) continue;
+				c->move = Map_FindMove( c, node );
+				if( !c->move || !c->move->gone ) Map_AddMesh( c, node, vec3_origin );
+				c->move = NULL;
+				Map_AddObject( c, node, "", 0, first, vec3_origin, vec3_origin );
+			}
 		}
 		c->layout.zones[z].numfaces = Map_NumFaces( c ) - c->layout.zones[z].firstface;
 	}
@@ -609,7 +678,8 @@ static void Map_WriteExtras( map_compiler_t *c, const json_t *extras )
 		char	key[64], value[MAX_TOKEN];
 
 		Json_Text( extras, token, key, sizeof( key ));
-		if( Map_Value( extras, token + 1, value, sizeof( value )) && Q_strcmp( key, "solid" ))
+		if( Map_Value( extras, token + 1, value, sizeof( value )) && Q_strcmp( key, "solid" )
+			&& !( c->move && ( !Q_strcmp( key, "origin" ) || !Q_strcmp( key, "angles" ) || ( !Q_strcmp( key, "angle" ) && Q_atof( value ) >= 0.0f ))))	// see Map_WriteEntity
 			Map_WriteKey( c, key, value );
 		token = Json_Skip( extras, token + 1 );
 	}
@@ -633,6 +703,7 @@ static void Map_WriteLight( map_compiler_t *c, const cgltf_light *light, const f
 
 	// a light of glTF shines along its -Z
 	Map_Direction( m, 2, -1.0f, forward );
+	if( c->move ) MapEdit_MoveDirection( c->move, forward );
 	Map_Angles( forward, angles );
 	if( !Map_HasKey( extras, "pitch" )) Map_WriteKey( c, "pitch", va( "%.4g", -angles[0] ));
 	if( !Map_HasKey( extras, "angle" )) Map_WriteKey( c, "angle", va( "%.4g", angles[1] ));
@@ -646,20 +717,39 @@ static void Map_WriteEntity( map_compiler_t *c, int index, int *models )
 	const cgltf_node	*node = &c->from->gltf->nodes[index];
 	const json_t	*extras = &c->from->extras[index];
 	const char	*name = node->name ? node->name : "";
-	char		classname[64];
+	const int		firstface = Map_NumFaces( c );
+	char		classname[64], value[64];
 	float		m[16];
 	vec3_t		origin, forward, angles;
+	int		model = 0;
 
 	cgltf_node_transform_world( node, m );
 	Map_Point( m + 12, origin );
 	VectorAdd( origin, c->offset, origin );
+	if( Json_String( extras, 0, "origin", value, sizeof( value ))) Q_atov( origin, value, 3 );
 	Json_String( extras, 0, "classname", classname, sizeof( classname ));
+	Map_Direction( m, 2, 1.0f, forward );
+	Map_Angles( forward, angles );
+	if( Json_String( extras, 0, "angles", value, sizeof( value ))) Q_atov( angles, value, 3 );
+	else if( Map_HasKey( extras, "angle" )) VectorSet( angles, 0.0f, Json_Float( extras, 0, "angle", 0.0f ), 0.0f );
+	c->move = Map_FindMove( c, node );
+	if( c->move )
+	{
+		if( c->move->gone )
+		{
+			c->move = NULL;
+			Map_AddObject( c, node, classname[0] ? classname : "light", 0, firstface, origin, angles );
+			return;
+		}
+		MapEdit_MovePoint( c->move, c->offset, origin );
+		if( angles[1] >= 0.0f ) MapEdit_MoveAngles( c->move, angles );	// -1 and -2: up and down
+	}
 
 	Map_Write( c, "{\n" );
 	Map_WriteExtras( c, extras );
 	if( c->editable && c->from->zones[index] >= 0 ) Map_WriteKey( c, "_zone", c->layout.zones[c->from->zones[index]].name );
 	if( node->light ) Map_WriteLight( c, node->light, m, extras );
-	if( !Map_HasKey( extras, "origin" ))
+	if( c->move || !Map_HasKey( extras, "origin" ))
 		Map_WriteKey( c, "origin", va( "%.7g %.7g %.7g", origin[0], origin[1], origin[2] ));
 
 	if( *models == MAP_MAX_MODELS && node->mesh )
@@ -670,6 +760,7 @@ static void Map_WriteEntity( map_compiler_t *c, int index, int *models )
 	}
 	if( *models < MAP_MAX_MODELS && Map_AddModel( c, index, origin ))
 	{
+		model = *models;
 		Map_WriteKey( c, "model", va( "*%i", *models ));
 		( *models )++;
 		if( !Q_strcmp( classname, "func_water" ) && !Map_HasKey( extras, "skin" )) Map_WriteKey( c, "skin", "-3" );
@@ -679,12 +770,18 @@ static void Map_WriteEntity( map_compiler_t *c, int index, int *models )
 		if( !Q_strncmp( classname, "func_", 5 ) || !Q_strncmp( classname, "trigger_", 8 ))
 			if( Q_strcmp( classname, "trigger_auto" ) && Q_strcmp( classname, "trigger_relay" ) && Q_strcmp( classname, "trigger_changetarget" ) && Q_strcmp( classname, "trigger_camera" ))
 				Con_DPrintf( S_WARN "%s: \"%s\" is a %s without a mesh\n", c->path, name, classname );
-		Map_Direction( m, 2, 1.0f, forward );
-		Map_Angles( forward, angles );
-		if( !Map_HasKey( extras, "angles" ) && !Map_HasKey( extras, "angle" ) && ( fabsf( angles[0] ) > 0.01f || fabsf( angles[1] ) > 0.01f ))
+		if( !c->move && !Map_HasKey( extras, "angles" ) && !Map_HasKey( extras, "angle" ) && ( fabsf( angles[0] ) > 0.01f || fabsf( angles[1] ) > 0.01f ))
 			Map_WriteKey( c, "angles", va( "%.5g %.5g 0", angles[0], angles[1] ));
 	}
+	if( c->move )
+	{
+		if( !node->light && angles[1] >= 0.0f && ( !model || Map_HasKey( extras, "angles" ) || Map_HasKey( extras, "angle" )))
+			Map_WriteKey( c, "angles", va( "%.5g %.5g %.5g", angles[0], angles[1], angles[2] ));
+	}
+	if( c->editable && node->name && node->name[0] ) Map_WriteKey( c, "_object", va( "%i", (int)( c->objects.size / sizeof( map_object_t ))));
 	Map_Write( c, "}\n" );
+	Map_AddObject( c, node, classname[0] ? classname : "light", model, firstface, origin, angles );
+	c->move = NULL;
 }
 
 /*
@@ -1136,6 +1233,7 @@ byte *Map_LoadFile( const char *path, fs_offset_t *length, qboolean gamedironly 
 	if( !map_last.data || map_last.time != time || Q_stricmp( map_last.path, source ))
 	{
 		if( map_last.data ) Z_Free( map_last.data );
+		if( map_last.layout.objects ) Z_Free( (void *)map_last.layout.objects );
 		memset( &map_last, 0, sizeof( map_last ));
 		if( kind == 2 && !MapEdit_Load( map )) return NULL;
 
@@ -1144,6 +1242,8 @@ byte *Map_LoadFile( const char *path, fs_offset_t *length, qboolean gamedironly 
 		c->editable = kind == 2;
 		map_last.data = Map_Build( c, map, &map_last.size );
 		map_last.layout = c->layout;
+		map_last.layout.objects = (map_object_t *)c->objects.data;
+		map_last.layout.numobjects = c->objects.size / sizeof( map_object_t );
 		Z_Free( c );
 		if( !map_last.data ) return NULL;
 		Q_strncpy( map_last.path, source, sizeof( map_last.path ));

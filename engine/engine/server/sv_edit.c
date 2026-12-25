@@ -29,6 +29,17 @@ static struct
 	string	map;
 } sv_props[MAP_MAX_SLOTS];
 
+#define EDIT_MAX_OBJECTS	16384
+
+static struct
+{
+	edict_t	*ent;
+	int	serial;
+	string	map;
+	qboolean	gone;
+	int	effects, solid;		// before it was gone
+} sv_objects[EDIT_MAX_OBJECTS];
+
 typedef void (*MAPEDIT_SHIFT)( edict_t *ent, const float *delta );
 
 void SV_EditSetZone( edict_t *ent, const char *zone )
@@ -149,6 +160,101 @@ void SV_EditProp( int slot, int model, const char *entity )
 	}
 	SetBits( ent->v.effects, EF_NOINTERP );
 	SV_LinkEdict( ent, false );
+}
+
+void SV_EditSetObject( edict_t *ent, int object )
+{
+	if( object < 0 || object >= EDIT_MAX_OBJECTS ) return;
+	memset( &sv_objects[object], 0, sizeof( sv_objects[object] ));
+	sv_objects[object].ent = ent;
+	sv_objects[object].serial = ent->serialnumber;
+	Q_strncpy( sv_objects[object].map, sv.name, sizeof( sv_objects[object].map ));
+}
+
+// the entity of an object, if it is still there. After a saved game nobody knows
+static edict_t *SV_EditObjectEntity( int object )
+{
+	if( !SV_EditIsRunning() || object < 0 || object >= EDIT_MAX_OBJECTS || !sv_objects[object].ent ) return NULL;
+	if( Q_strcmp( sv_objects[object].map, sv.name ) || sv_objects[object].serial != sv_objects[object].ent->serialnumber ) return NULL;
+	return SV_IsValidEdict( sv_objects[object].ent ) ? sv_objects[object].ent : NULL;
+}
+
+void SV_EditObject( int object, const vec3_t delta, const float *angles, qboolean gone )
+{
+	edict_t		*ent = SV_EditObjectEntity( object );
+	MAPEDIT_SHIFT	shift;
+
+	if( !ent ) return;
+	if( gone != sv_objects[object].gone )
+	{
+		sv_objects[object].gone = gone;
+		if( gone )
+		{
+			sv_objects[object].effects = ent->v.effects;
+			sv_objects[object].solid = ent->v.solid;
+			ent->v.effects |= EF_NODRAW;
+			ent->v.solid = SOLID_NOT;
+		}
+		else
+		{
+			ent->v.effects = sv_objects[object].effects;
+			ent->v.solid = sv_objects[object].solid;
+		}
+	}
+	shift = (MAPEDIT_SHIFT)COM_GetProcAddress( svgame.hInstance, "MapEdit_ShiftEntity" );
+	if( shift ) shift( ent, delta );
+	else VectorAdd( ent->v.origin, delta, ent->v.origin );
+	if( angles ) VectorCopy( angles, ent->v.angles );
+	SetBits( ent->v.effects, EF_NOINTERP );
+	SV_LinkEdict( ent, false );
+}
+
+qboolean SV_EditObjectBox( int object, vec3_t mins, vec3_t maxs )
+{
+	const edict_t	*ent = SV_EditObjectEntity( object );
+	int		i;
+
+	if( !ent ) return false;
+	VectorCopy( ent->v.absmin, mins );
+	VectorCopy( ent->v.absmax, maxs );
+	for( i = 0; i < 3; i++ )
+	{
+		// something without a size of its own, a decoration for example
+		if( maxs[i] - mins[i] >= 8.0f ) continue;
+		mins[i] = ent->v.origin[i] - ( i == 2 ? 2.0f : 12.0f );
+		maxs[i] = ent->v.origin[i] + ( i == 2 ? 24.0f : 12.0f );
+	}
+	return true;
+}
+
+int SV_EditPick( const vec3_t start, const vec3_t end, float *fraction )
+{
+	int	i, j, found = -1;
+
+	if( !SV_EditIsRunning( )) return -1;
+	for( i = 0; i < EDIT_MAX_OBJECTS; i++ )
+	{
+		const edict_t	*ent = SV_EditObjectEntity( i );
+		const model_t	*mod;
+		vec3_t		mins, maxs;
+		float		enter = 0.0f, leave = *fraction;
+
+		if( !ent || sv_objects[i].gone || FBitSet( ent->v.effects, EF_NODRAW ) || ent->v.modelindex <= 1 ) continue;
+		mod = SV_ModelHandle( ent->v.modelindex );
+		if( !mod || mod->type == mod_brush || !SV_EditObjectBox( i, mins, maxs )) continue;
+		for( j = 0; j < 3; j++ )
+		{
+			const float	d = fabsf( end[j] - start[j] ) < 0.0001f ? 0.0001f : end[j] - start[j];
+			const float	t0 = ( mins[j] - start[j] ) / d, t1 = ( maxs[j] - start[j] ) / d;
+
+			enter = Q_max( enter, Q_min( t0, t1 ));
+			leave = Q_min( leave, Q_max( t0, t1 ));
+		}
+		if( enter > leave || enter <= 0.0f ) continue;
+		*fraction = enter;
+		found = i;
+	}
+	return found;
 }
 
 int SV_EditTrace( const vec3_t start, const vec3_t end, float *fraction, vec3_t normal, vec3_t origin, char *zone, size_t size )

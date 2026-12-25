@@ -28,6 +28,7 @@ loading all end there. While something is edited all counts as seen, and the lig
 #define EDIT_MAX_CAPS	256	// faces of a wall that was opened
 #define EDIT_MAX_WATERS	256
 #define EDIT_MAX_PROPS	1024
+#define EDIT_MAX_MOVES	2048
 #define EDIT_MAX_TEXTURES	1024	// of things, that the map did not have
 #define EDIT_GHOST_FACES	ASSET_MAX_FACES	// the last ones of the things: what hangs at the mouse
 #define EDIT_MAX_TAKEN	768.0f	// larger is no thing, but a room
@@ -97,7 +98,19 @@ typedef struct
 	int		numpatches;
 	edit_prop_t	props[EDIT_MAX_PROPS];
 	int		numprops;
+	edit_move_t	moves[EDIT_MAX_MOVES];
+	int		nummoves;
 } edit_doc_t;
+
+// an object of the file, as it is in the running game
+typedef struct
+{
+	vec3_t		origin, angles;	// as the file has them, in the zone
+	edit_move_t	move;		// what was done to it
+	qboolean		moved;
+	shape_face_t	*faces;		// as the file has them. Only when it was touched
+	word		*flags;
+} edit_object_t;
 
 // the faces that a thing has now. Compared as a whole, so there are no gaps in it
 typedef struct
@@ -143,6 +156,10 @@ static struct
 	int		filetextures;		// how many textures the file of the map has
 	const asset_texture_t	*pictures[EDIT_MAX_TEXTURES];	// of the others
 	int		geometry;			// counts changes
+	edit_object_t	*objects;			// as many as the layout has
+	int		numobjects;
+	qboolean		untouched[MAP_MAX_ZONES];	// the collision does not know yet what was moved there
+	qboolean		textold;			// the text of the entities, too
 } now;
 
 // what is in memory at one time, for searching
@@ -215,9 +232,25 @@ static struct
 	int		numtaken, takenmodel, takengeometry;
 	vec3_t		takenmins, takenmaxs, takenorigin, takenfront;
 	qboolean		scanned;			// the window has asked for the library
+	int		object, pointed;		// or -1
 } edit;
 
 static void Edit_Apply( void );
+typedef struct
+{
+	vec3_t	point, normal;
+	int	zone;
+	int	face;		// of the world, or -1
+	int	model;		// of an entity, or 0
+	vec3_t	origin;		// of that entity
+	float	away;
+} edit_aim_t;
+static qboolean Edit_AimAt( const vec3_t start, const vec3_t direction, float length, edit_aim_t *out );
+static qboolean Edit_ReadVector( int first, vec3_t out );
+static void Edit_ObjectPlace( int object, const edit_move_t *move, vec3_t origin, vec3_t angles );
+static void Edit_ObjectCollision( void );
+static void Edit_KnowObjects( void );
+static void Edit_ForgetObjects( void );
 static void Edit_GhostOff( void );
 
 static void Edit_CountStep( double start )
@@ -349,6 +382,15 @@ static char *Edit_Write( void )
 		if( p->keys[0] ) Text_Add( &t, ", \"keys\": \"%s\"", p->keys );
 		if( p->slot >= 0 ) Text_Add( &t, ", \"slot\": %i", p->slot );
 		Text_Add( &t, "}" );
+	}
+	if( doc.nummoves ) Text_Add( &t, "\n\t],\n\t\"moves\": [" );
+	for( i = 0; i < doc.nummoves; i++ )
+	{
+		const edit_move_t	*m = &doc.moves[i];
+
+		Text_Add( &t, "%s\n\t\t{\"object\": \"%s\", \"zone\": \"%s\", \"pivot\": [%.7g, %.7g, %.7g]", i ? "," : "", m->object, m->zone, m->pivot[0], m->pivot[1], m->pivot[2] );
+		if( m->gone ) Text_Add( &t, ", \"gone\": 1" );
+		Text_Add( &t, ", \"shift\": [%.7g, %.7g, %.7g], \"turn\": [%.6g, %.6g, %.6g]}", m->shift[0], m->shift[1], m->shift[2], m->turn[0], m->turn[1], m->turn[2] );
 	}
 	Text_Add( &t, "\n\t]\n}\n" );
 	return t.text;
@@ -485,6 +527,19 @@ static qboolean Edit_Read( const char *text )
 		Json_String( &json, token, "keys", p->keys, sizeof( p->keys ));
 		p->slot = bound( -1, (int)Json_Float( &json, token, "slot", -1.0f ), MAP_MAX_SLOTS - 1 );
 		doc.numprops++;
+	}
+	list = Json_Get( &json, 0, "moves" );
+	for( i = 0, token = list + 1; i < Json_Count( &json, list ) && doc.nummoves < EDIT_MAX_MOVES; i++, token = Json_Skip( &json, token ))
+	{
+		edit_move_t	*m = &doc.moves[doc.nummoves];
+
+		Json_String( &json, token, "object", m->object, sizeof( m->object ));
+		Json_String( &json, token, "zone", m->zone, sizeof( m->zone ));
+		Json_Vector( &json, Json_Get( &json, token, "pivot" ), m->pivot );
+		Json_Vector( &json, Json_Get( &json, token, "shift" ), m->shift );
+		Json_Vector( &json, Json_Get( &json, token, "turn" ), m->turn );
+		m->gone = Json_Float( &json, token, "gone", 0.0f ) != 0.0f;
+		if( m->object[0] ) doc.nummoves++;
 	}
 	Json_Free( &json );
 	if( !doc.numzones ) Con_Printf( S_ERROR "map.json has no zones\n" );
@@ -1476,11 +1531,12 @@ static void Edit_MoveText( void )
 
 	for( i = 0; i < doc.numzones; i++ )
 		if( !VectorCompare( now.offsets[i], now.entities[i] )) any = true;
-	if( !any ) return;
+	if( !any && !now.textold ) return;
+	now.textold = false;
 
 	while(( block = Q_strchr( in, '{' )) != NULL )
 	{
-		const char	*end = Q_strchr( block, '}' ), *zone, *origin;
+		const char	*end = Q_strchr( block, '}' ), *zone, *origin, *number;
 		size_t		room;
 
 		if( !end ) break;
@@ -1500,7 +1556,21 @@ static void Edit_MoveText( void )
 			Q_strncpy( name, zone + 9, sizeof( name ));
 			if( Q_strchr( name, '"' )) *Q_strchr( name, '"' ) = 0;
 			z = Edit_ZoneByName( name );
-			if( z >= 0 && !VectorCompare( now.offsets[z], now.entities[z] ))
+			number = Q_strstr( block, "\"_object\" \"" );
+			if( number && number < end && Q_atoi( number + 11 ) < now.numobjects )
+			{
+				const int		object = Q_atoi( number + 11 );
+				const char	*rest = Q_strchr( origin + 10, '"' );
+				vec3_t		p, angles;
+
+				Edit_ObjectPlace( object, now.objects[object].moved ? &now.objects[object].move : NULL, p, angles );
+				if( now.objects[object].moved && now.objects[object].move.gone ) VectorSet( p, 0.0f, 0.0f, -1000000.0f );	// a lamp nobody sees, until the next start
+				memcpy( t.text + t.size, block, origin - block );
+				t.size += origin - block;
+				t.size += Q_snprintf( t.text + t.size, 96, "\"origin\" \"%.7g %.7g %.7g", p[0], p[1], p[2] );
+				block = rest;
+			}
+			else if( z >= 0 && !VectorCompare( now.offsets[z], now.entities[z] ))
 			{
 				vec3_t		p;
 				const char	*rest = Q_strchr( origin + 10, '"' );
@@ -1969,6 +2039,8 @@ static void Edit_PutGhost( void )
 	Edit_CountStep( start );
 }
 
+static void Edit_PutObjects( qboolean *rebuild );
+
 static void Edit_WorldBounds( void )
 {
 	int	i;
@@ -2062,6 +2134,7 @@ static void Edit_Put( qboolean loading )
 	water |= now.numvolumes || MapEdit_NumVolumes();
 	if( water ) Edit_PutVolumes( loading );
 	props = Edit_PutProps( loading );
+	if( !loading ) Edit_PutObjects( &rebuild );
 	Edit_TellLights();
 	now.geometry++;
 	edit.serial++;
@@ -2100,6 +2173,7 @@ void MapEdit_Attach( model_t *world )
 	const map_layout_t	*layout = Map_Layout( world->name );
 	int		i;
 
+	Edit_ForgetObjects();
 	if( now.flags ) Z_Free( now.flags );
 	if( now.hidden ) Z_Free( now.hidden );
 	for( i = 0; i < edit.numundo; i++ ) Z_Free( edit.undo[i] );
@@ -2112,7 +2186,7 @@ void MapEdit_Attach( model_t *world )
 	memset( &now, 0, sizeof( now ));
 	memset( &edit, 0, sizeof( edit ));
 	edit.serial = i + 1;
-	edit.aimface = edit.moving = edit.aimprop = edit.lastprop = edit.ghost.asset = -1;
+	edit.aimface = edit.moving = edit.aimprop = edit.lastprop = edit.ghost.asset = edit.object = edit.pointed = -1;
 	Asset_NewMap();
 	if( ref.initialized && ref.dllFuncs.RT_PlacedLights ) ref.dllFuncs.RT_PlacedLights( NULL );
 	if( ref.initialized && ref.dllFuncs.RT_MapPieces ) ref.dllFuncs.RT_MapPieces( NULL, 0, 0, false, false );
@@ -2145,6 +2219,7 @@ void MapEdit_Attach( model_t *world )
 	}
 	Edit_FindWaters();
 	now.filetextures = world->numtextures;
+	Edit_KnowObjects();
 	Edit_Put( true );
 	Mod_EditPolys( world, now.layout.firstwater, now.layout.numwater + now.layout.numpart );	// the renderer does it for the others when the map starts
 	edit.saved = Edit_Write();
@@ -2222,6 +2297,7 @@ static void Edit_Done( const char *what )
 	int	i;
 
 	if( !edit.before ) return;
+	Edit_ObjectCollision();
 	if( edit.ghost.pulled )
 	{
 		edit.ghost.pulled = false;
@@ -2272,6 +2348,7 @@ static void Edit_Step( qboolean back )
 	edit.numholes = edit.numtaken = 0;
 	edit.aimprop = edit.lastprop = -1;
 	Edit_Apply();
+	Edit_ObjectCollision();
 	Edit_MoveText();
 	Edit_Save();
 	if( ref.initialized && ref.dllFuncs.RT_MapEntities ) ref.dllFuncs.RT_MapEntities();
@@ -2518,6 +2595,521 @@ static void Edit_Create( void )
 	for the editor
 ------------------------------------------------------------------------------
 */
+/*
+------------------------------------------------------------------------------
+	objects of the file that were moved, turned or removed. The list goes by their names, so that it still fits when the map
+	is made again. mesh_map.c does the same when the map is loaded; here it is done to what is in memory
+------------------------------------------------------------------------------
+*/
+static void Edit_MoveMatrix( const edit_move_t *move, matrix3x4 out )
+{
+	Matrix3x4_CreateFromEntity( out, move->turn, vec3_origin, 1.0f );
+}
+
+void MapEdit_MoveDirection( const edit_move_t *move, vec3_t direction )
+{
+	matrix3x4	m;
+	vec3_t	in;
+
+	if( VectorIsNull( move->turn )) return;
+	Edit_MoveMatrix( move, m );
+	VectorCopy( direction, in );
+	Matrix3x4_VectorRotate( m, in, direction );
+}
+
+void MapEdit_MovePoint( const edit_move_t *move, const vec3_t offset, vec3_t point )
+{
+	vec3_t	p;
+
+	VectorSubtract( point, offset, p );
+	VectorSubtract( p, move->pivot, p );
+	MapEdit_MoveDirection( move, p );
+	VectorAdd( p, move->pivot, p );
+	VectorAdd( p, move->shift, p );
+	VectorAdd( p, offset, point );
+}
+
+void MapEdit_MoveAngles( const edit_move_t *move, vec3_t angles )
+{
+	matrix3x4	turn, is, both;
+
+	if( VectorIsNull( move->turn )) return;
+	Edit_MoveMatrix( move, turn );
+	Matrix3x4_CreateFromEntity( is, angles, vec3_origin, 1.0f );
+	Matrix3x4_ConcatTransforms( both, turn, is );
+	Matrix3x4_AnglesFromMatrix( both, angles );
+}
+
+static edit_move_t *Edit_FindMove( const char *object, const char *zone )
+{
+	int	i;
+
+	for( i = 0; i < doc.nummoves; i++ )
+		if( doc.moves[i].object[0] == object[0] && !Q_strcmp( doc.moves[i].object, object ) && !Q_strcmp( doc.moves[i].zone, zone )) return &doc.moves[i];
+	return NULL;
+}
+
+const edit_move_t *MapEdit_Move( const char *object, const char *zone )
+{
+	return Edit_FindMove( object, zone );
+}
+
+// its own, or that of what it hangs on
+static const edit_move_t *Edit_ObjectMove( int object )
+{
+	int	i;
+
+	for( i = object; i >= 0; i = now.layout.objects[i].owner )
+	{
+		const map_object_t	*o = &now.layout.objects[i];
+		const edit_move_t	*move = Edit_FindMove( o->name, doc.zones[o->zone].name );
+
+		if( move ) return move;
+	}
+	return NULL;
+}
+
+// where something was before this move
+static void Edit_Unmove( const edit_move_t *move, vec3_t point, qboolean direction )
+{
+	matrix3x4	m;
+	vec3_t	p;
+
+	Edit_MoveMatrix( move, m );
+	VectorCopy( point, p );
+	if( !direction )
+	{
+		VectorSubtract( p, move->shift, p );
+		VectorSubtract( p, move->pivot, p );
+	}
+	Matrix3x4_VectorIRotate( m, p, point );
+	if( !direction ) VectorAdd( point, move->pivot, point );
+}
+
+// its triangles as the file has them: in the zone, or from its own origin when it is an entity
+static const shape_face_t *Edit_ObjectFaces( int object )
+{
+	const map_object_t	*o = &now.layout.objects[object];
+	edit_object_t	*is = &now.objects[object];
+	int		i, j, k;
+
+	if( is->faces || !o->numfaces ) return is->faces;
+	is->faces = Z_Malloc( o->numfaces * sizeof( shape_face_t ));
+	is->flags = Z_Malloc( o->numfaces * sizeof( word ));
+	for( i = 0; i < o->numfaces; i++ )
+	{
+		const int		face = o->firstface + i;
+		const mtexinfo_t	*tex = now.world->surfaces[face].texinfo;
+		shape_face_t	*f = &is->faces[i];
+
+		memset( f, 0, sizeof( *f ));
+		is->flags[i] = o->model ? tex->flags & ~TEX_SPECIAL : now.flags[face] & ~TEX_SPECIAL;
+		Edit_FacePoints( now.world, face, f->v );
+		for( j = 0; j < now.world->numtextures && now.world->textures[j] != tex->texture; j++ );
+		f->texture = j < now.world->numtextures ? j : 0;
+		for( j = 0; j < 3; j++ )
+		{
+			for( k = 0; k < 2; k++ ) f->uv[j][k] = DotProduct( f->v[j], tex->vecs[k] ) + tex->vecs[k][3];
+			if( !o->model ) VectorSubtract( f->v[j], Edit_Offset( o->zone ), f->v[j] );
+			if( is->moved ) Edit_Unmove( &is->move, f->v[j], o->model != 0 );
+		}
+	}
+	return is->faces;
+}
+
+static qboolean Edit_SameMove( const edit_move_t *a, const edit_move_t *b )
+{
+	return a->gone == b->gone && VectorCompareEpsilon( a->pivot, b->pivot, 0.001f ) && VectorCompareEpsilon( a->shift, b->shift, 0.001f )
+		&& VectorCompareEpsilon( a->turn, b->turn, 0.001f );
+}
+
+// where its origin would be now
+static void Edit_ObjectPlace( int object, const edit_move_t *move, vec3_t origin, vec3_t angles )
+{
+	const edit_object_t	*is = &now.objects[object];
+
+	VectorAdd( is->origin, Edit_Offset( now.layout.objects[object].zone ), origin );
+	VectorCopy( is->angles, angles );
+	if( !move ) return;
+	MapEdit_MovePoint( move, Edit_Offset( now.layout.objects[object].zone ), origin );
+	if( angles[1] >= 0.0f ) MapEdit_MoveAngles( move, angles );
+}
+
+// Returns whether a wall is another one now
+static qboolean Edit_PutObject( int object, const edit_move_t *move )
+{
+	static const edit_move_t	nothing;
+	const map_object_t		*o = &now.layout.objects[object];
+	edit_object_t		*is = &now.objects[object];
+	const edit_move_t		*want = move ? move : &nothing;
+	const shape_face_t		*faces;
+	vec3_t			from, to, before, angles;
+	matrix3x4			m;
+	int			i, j;
+
+	if( Edit_SameMove( want, &is->move )) return false;
+	faces = Edit_ObjectFaces( object );
+	Edit_ObjectPlace( object, is->moved ? &is->move : NULL, from, before );
+	Edit_ObjectPlace( object, move, to, angles );
+	if( faces && ( !o->model || !VectorCompareEpsilon( want->turn, is->move.turn, 0.001f )))
+	{
+		Edit_MoveMatrix( want, m );
+		for( i = 0; i < o->numfaces; i++ )
+		{
+			shape_face_t	f = faces[i];
+			int		flags = is->flags[i];
+
+			for( j = 0; j < 3; j++ )
+			{
+				if( o->model ) Matrix3x4_VectorRotate( m, faces[i].v[j], f.v[j] );
+				else
+				{
+					VectorAdd( f.v[j], Edit_Offset( o->zone ), f.v[j] );
+					if( move ) MapEdit_MovePoint( move, Edit_Offset( o->zone ), f.v[j] );
+				}
+			}
+			if( !o->model && ( want->gone || now.hidden[o->firstface + i] )) flags |= HIDDEN;
+			Edit_PutFace( o->firstface + i, &f, flags );
+		}
+		Mod_EditPolys( now.world, o->firstface, o->numfaces );
+		if( o->model )
+		{
+			const int	kept = Edit_Model( o->model )->flags;
+
+			Edit_SetModel( o->model, o->firstface, o->numfaces );
+			Edit_Model( o->model )->flags = kept;
+		}
+	}
+	VectorSubtract( to, from, to );
+	if( o->classname[0] ) SV_EditObject( object, to, o->model || VectorCompareEpsilon( before, angles, 0.001f ) ? NULL : angles, want->gone );
+	is->move = *want;
+	is->moved = move != NULL;
+	now.textold = true;
+	return !o->classname[0] && o->numfaces;
+}
+
+static void Edit_PutObjects( qboolean *rebuild )
+{
+	int	i;
+
+	if( !now.objects ) return;
+	for( i = 0; i < now.layout.numobjects; i++ )
+	{
+		const map_object_t	*o = &now.layout.objects[i];
+
+		if( !doc.nummoves && !now.objects[i].moved ) continue;
+		if( !Edit_PutObject( i, Edit_ObjectMove( i ))) continue;
+		now.untouched[o->zone] = true;	// the collision comes when it is let go
+		if( !now.live[o->zone] ) now.live[o->zone] = *rebuild = true;
+	}
+}
+
+static void Edit_ObjectCollision( void )
+{
+	int	i;
+
+	for( i = 0; i < now.layout.numzones; i++ )
+	{
+		if( !now.untouched[i] ) continue;
+		now.untouched[i] = false;
+		Mesh_RebuildPart( Mesh_ForHull( &now.world->hulls[0] ), i, now.world, now.layout.zones[i].firstface, now.layout.zones[i].numfaces );
+		now.geometry++;
+	}
+}
+
+static void Edit_ForgetObjects( void )
+{
+	int	i;
+
+	for( i = 0; now.objects && i < now.numobjects; i++ )
+	{
+		if( now.objects[i].faces ) Z_Free( now.objects[i].faces );
+		if( now.objects[i].flags ) Z_Free( now.objects[i].flags );
+	}
+	if( now.objects ) Z_Free( now.objects );
+	now.objects = NULL;
+	now.numobjects = 0;
+}
+
+// the map was loaded: what is where the file has it, and what is moved already
+static void Edit_KnowObjects( void )
+{
+	int	i;
+
+	now.numobjects = now.layout.numobjects;
+	now.objects = Z_Calloc( now.numobjects * sizeof( edit_object_t ) + 1 );
+	for( i = 0; i < now.numobjects; i++ )
+	{
+		const map_object_t	*o = &now.layout.objects[i];
+		edit_object_t	*is = &now.objects[i];
+		const edit_move_t	*move = Edit_ObjectMove( i );
+
+		VectorSubtract( o->origin, Edit_Offset( o->zone ), is->origin );
+		VectorCopy( o->angles, is->angles );
+		if( !move ) continue;
+		is->move = *move;
+		is->moved = true;
+		if( move->gone ) continue;	// nothing of it is there
+		Edit_Unmove( move, is->origin, false );
+		if( is->angles[1] >= 0.0f )
+		{
+			matrix3x4	turn, back, angles, both;
+
+			Edit_MoveMatrix( move, turn );
+			Matrix3x4_Transpose( back, turn );
+			Matrix3x4_CreateFromEntity( angles, is->angles, vec3_origin, 1.0f );
+			Matrix3x4_ConcatTransforms( both, back, angles );
+			Matrix3x4_AnglesFromMatrix( both, is->angles );
+		}
+	}
+	for( i = 0; i < doc.nummoves; i++ )
+	{
+		int	j;
+
+		for( j = 0; j < now.numobjects; j++ )
+			if( !Q_strcmp( now.layout.objects[j].name, doc.moves[i].object ) && !Q_strcmp( doc.zones[now.layout.objects[j].zone].name, doc.moves[i].zone )) break;
+		if( j == now.numobjects ) Con_Printf( S_WARN "Map: %s/%s was moved in the editor, but the map does not have it any more\n", doc.moves[i].zone, doc.moves[i].object );
+	}
+}
+
+static int Edit_ObjectOfFace( int face )
+{
+	int	i;
+
+	for( i = 0; i < now.numobjects; i++ )
+	{
+		const map_object_t	*o = &now.layout.objects[i];
+
+		if( !o->model && o->numfaces && face >= o->firstface && face < o->firstface + o->numfaces ) return i;
+	}
+	return -1;
+}
+
+// around it, as it is now
+static void Edit_ObjectBox( int object, vec3_t mins, vec3_t maxs )
+{
+	const map_object_t	*o = &now.layout.objects[object];
+	vec3_t		origin, angles;
+	int		i;
+
+	Edit_ObjectPlace( object, now.objects[object].moved ? &now.objects[object].move : NULL, origin, angles );
+	ClearBounds( mins, maxs );
+	for( i = 0; i < o->numfaces; i++ )
+	{
+		AddPointToBounds( now.world->surfaces[o->firstface + i].info->mins, mins, maxs );
+		AddPointToBounds( now.world->surfaces[o->firstface + i].info->maxs, mins, maxs );
+	}
+	if( o->numfaces && o->model )
+	{
+		VectorAdd( mins, origin, mins );
+		VectorAdd( maxs, origin, maxs );
+	}
+	if( !o->numfaces && !SV_EditObjectBox( object, mins, maxs ))
+	{
+		for( i = 0; i < 3; i++ )
+		{
+			mins[i] = origin[i] - 8.0f;
+			maxs[i] = origin[i] + 8.0f;
+		}
+	}
+}
+
+// -1: nothing that one can take hold of. why: what to tell
+static int Edit_PickObject( const vec3_t start, const vec3_t direction, const char **why )
+{
+	const float	length = 131072.0f;
+	edit_aim_t	aim;
+	vec3_t		end, mins, maxs, size;
+	float		fraction = 1.0f;
+	int		i, found = -1, other;
+
+	*why = "there is nothing to take hold of";
+	if( Edit_AimAt( start, direction, length, &aim ))
+	{
+		fraction = aim.away / length;
+		if( aim.model )
+		{
+			for( i = 0; i < now.numobjects && found < 0; i++ )
+				if( now.layout.objects[i].model == aim.model ) found = i;
+		}
+		else found = Edit_ObjectOfFace( aim.face );
+	}
+	VectorMA( start, length, direction, end );
+	other = SV_EditPick( start, end, &fraction );
+	if( other >= 0 && other < now.numobjects ) return other;
+	if( found < 0 ) return -1;
+	Edit_ObjectBox( found, mins, maxs );
+	VectorSubtract( maxs, mins, size );
+	if( !now.layout.objects[found].classname[0] && VectorLength( size ) > EDIT_MAX_TAKEN )
+	{
+		*why = "this is a part of the walls";
+		return -1;
+	}
+	return found;
+}
+
+static edit_move_t *Edit_AddMove( int object, const vec3_t pivot )
+{
+	const map_object_t	*o = &now.layout.objects[object];
+	edit_move_t	*move = Edit_FindMove( o->name, doc.zones[o->zone].name );
+
+	if( move ) return move;
+	if( doc.nummoves >= EDIT_MAX_MOVES )
+	{
+		Edit_Say( "too many objects were moved in this map" );
+		return NULL;
+	}
+	move = &doc.moves[doc.nummoves++];
+	memset( move, 0, sizeof( *move ));
+	Q_strncpy( move->object, o->name, sizeof( move->object ));
+	Q_strncpy( move->zone, doc.zones[o->zone].name, sizeof( move->zone ));
+	VectorCopy( pivot, move->pivot );
+	return move;
+}
+
+// Takes hold of it: a place in the list, also for the lamps and the glow in it
+static edit_move_t *Edit_HoldObject( int object )
+{
+	const map_object_t	*o = &now.layout.objects[object];
+	edit_move_t	*move = Edit_FindMove( o->name, doc.zones[o->zone].name );
+	vec3_t		mins, maxs, pivot;
+	int		i, j;
+
+	if( move ) return move;
+	Edit_ObjectBox( object, mins, maxs );
+	if( o->numfaces )
+	{
+		VectorAverage( mins, maxs, pivot );
+		VectorSubtract( pivot, Edit_Offset( o->zone ), pivot );
+	}
+	else VectorCopy( now.objects[object].origin, pivot );
+	if( Edit_AddMove( object, pivot ) == NULL ) return NULL;
+	for( i = 0; i < 3; i++ )
+	{
+		mins[i] -= 14.0f;
+		maxs[i] += 14.0f;
+	}
+	for( i = 0; o->numfaces && i < now.numobjects; i++ )
+	{
+		const map_object_t	*lamp = &now.layout.objects[i];
+		vec3_t		at;
+
+		if( i == object || lamp->zone != o->zone || lamp->numfaces || now.objects[i].moved ) continue;
+		if( Q_strncmp( lamp->classname, "light", 5 ) && Q_strcmp( lamp->classname, "env_sprite" ) && Q_strcmp( lamp->classname, "env_glow" )) continue;
+		if( !Q_strcmp( lamp->classname, "light_environment" )) continue;
+		for( j = lamp->owner; j >= 0 && j != object; j = now.layout.objects[j].owner );
+		if( j == object ) continue;	// it comes along anyway
+		VectorAdd( now.objects[i].origin, Edit_Offset( o->zone ), at );
+		if( BoundsIntersect( at, at, mins, maxs )) Edit_AddMove( i, pivot );
+	}
+	return Edit_FindMove( o->name, doc.zones[o->zone].name );
+}
+
+static void Edit_ShowObject( int object, map_edit_object_t *out )
+{
+	const map_object_t	*o = &now.layout.objects[object];
+	const edit_move_t	*move = Edit_FindMove( o->name, doc.zones[o->zone].name );
+	vec3_t		mins, maxs, angles;
+	int		i;
+
+	memset( out, 0, sizeof( *out ));
+	out->number = object;
+	out->name = o->name;
+	out->classname = o->classname;
+	out->zone = now.layout.zones[o->zone].name;
+	out->changed = move != NULL;
+	Edit_ObjectBox( object, mins, maxs );
+	for( i = 0; i < 8; i++ )
+		VectorSet( out->corners[i], i & 1 ? maxs[0] : mins[0], i & 2 ? maxs[1] : mins[1], i & 4 ? maxs[2] : mins[2] );
+	if( move )
+	{
+		out->gone = move->gone;
+		VectorCopy( move->shift, out->shift );
+		VectorCopy( move->turn, out->turn );
+		VectorAdd( move->pivot, move->shift, out->pivot );
+		VectorAdd( out->pivot, Edit_Offset( o->zone ), out->pivot );
+	}
+	else if( o->numfaces ) VectorAverage( mins, maxs, out->pivot );
+	else Edit_ObjectPlace( object, NULL, out->pivot, angles );
+}
+
+// map_edit object ...
+static void Edit_Object_f( void )
+{
+	const char	*what = Cmd_Argv( 2 ), *why;
+	vec3_t		at, direction, pivot;
+	edit_move_t	*move;
+	int		i, object;
+
+	if( !Q_strcmp( what, "pick" ) || !Q_strcmp( what, "at" ))
+	{
+		object = -1;
+		if( Edit_ReadVector( 3, at ) && Edit_ReadVector( 6, direction ))
+		{
+			VectorNormalize( direction );
+			object = Edit_PickObject( at, direction, &why );
+			if( object < 0 && what[0] == 'p' ) Edit_Say( "%s", why );
+		}
+		if( what[0] == 'p' ) edit.object = object;
+		else if( edit.pointed == object ) return;
+		edit.pointed = object;
+		edit.serial++;
+		return;
+	}
+	if( !Q_strcmp( what, "select" ))
+	{
+		object = Q_isdigit( Cmd_Argv( 3 )) ? Q_atoi( Cmd_Argv( 3 )) : -1;
+		for( i = 0; object < 0 && i < now.numobjects; i++ )
+			if( !Q_stricmp( now.layout.objects[i].name, Cmd_Argv( 3 ))) object = i;
+		edit.object = object < now.numobjects ? object : -1;
+		edit.serial++;
+		if( edit.object < 0 ) Con_Printf( "there is no object \"%s\"\n", Cmd_Argv( 3 ));
+		return;
+	}
+	object = edit.object;
+	if( object < 0 || object >= now.numobjects ) return;
+	Edit_Begin();
+	move = Edit_HoldObject( object );
+	if( !move )
+	{
+		Edit_Done( "change" );
+		return;
+	}
+	VectorCopy( move->pivot, pivot );
+	if( !Q_strcmp( what, "reset" ))
+	{
+		for( i = 0; i < doc.nummoves; i++ )
+		{
+			if( Q_strcmp( doc.moves[i].zone, doc.zones[now.layout.objects[object].zone].name ) || !VectorCompare( doc.moves[i].pivot, pivot )) continue;
+			memmove( &doc.moves[i], &doc.moves[i + 1], ( doc.nummoves - i - 1 ) * sizeof( doc.moves[0] ));
+			doc.nummoves--;
+			i--;
+		}
+		Edit_Apply();
+		Edit_Done( "put back" );
+		return;
+	}
+	if( !Q_strcmp( what, "delete" )) move->gone = true;
+	else if( !Q_strcmp( what, "shift" ) && Edit_ReadVector( 3, at )) VectorCopy( at, move->shift );
+	else if( !Q_strcmp( what, "turn" ) && Edit_ReadVector( 3, at )) VectorCopy( at, move->turn );
+	else Con_Printf( "map_edit object: at, pick, select, shift, turn, delete, reset\n" );
+	for( i = 0; i < doc.nummoves; i++ )
+	{
+		edit_move_t	*with = &doc.moves[i];
+
+		if( with == move || Q_strcmp( with->zone, move->zone ) || !VectorCompare( with->pivot, pivot )) continue;
+		VectorCopy( move->shift, with->shift );
+		VectorCopy( move->turn, with->turn );
+		with->gone = move->gone;
+	}
+	Edit_Apply();
+	if( !Q_strcmp( what, "delete" ))
+	{
+		edit.object = -1;
+		Edit_Done( "removed object" );
+	}
+}
+
 static void Edit_ShowOutline( const edit_outline_t *in, const vec3_t *points, map_edit_outline_t *out )
 {
 	vec3_t	mins, maxs;
@@ -2702,6 +3294,24 @@ const map_edit_state_t *MapEdit_State( void )
 	for( i = 0; i < edit.numholes; i++ )
 		Edit_ShowHole( &edit.holes[i], &holes[i] );
 	Edit_ShowProps( &state );
+	{
+		static map_edit_object_t	object, pointed, *changes;
+		static int		room;
+
+		state.object = state.pointed = NULL;
+		if( edit.object >= 0 && edit.object < now.numobjects ) Edit_ShowObject( edit.object, &object ), state.object = &object;
+		if( edit.pointed >= 0 && edit.pointed < now.numobjects ) Edit_ShowObject( edit.pointed, &pointed ), state.pointed = &pointed;
+		if( doc.nummoves > room )
+		{
+			room = doc.nummoves + 64;
+			changes = Z_Realloc( changes, room * sizeof( *changes ));
+		}
+		state.changes = changes;
+		state.numchanges = 0;
+		for( i = 0; i < now.numobjects && state.numchanges < doc.nummoves; i++ )
+			if( now.objects[i].moved && Edit_FindMove( now.layout.objects[i].name, doc.zones[now.layout.objects[i].zone].name ))
+				Edit_ShowObject( i, &changes[state.numchanges++] );
+	}
 	return &state;
 }
 
@@ -2798,15 +3408,6 @@ static int Edit_HitProp( const vec3_t start, const vec3_t direction, float *away
 	return best >= 0 ? best : box;
 }
 
-typedef struct
-{
-	vec3_t	point, normal;
-	int	zone;
-	int	face;		// of the world, or -1
-	int	model;		// of an entity, or 0
-	vec3_t	origin;		// of that entity
-	float	away;
-} edit_aim_t;
 
 // walls, and models that stand around: a book lies on a desk
 static qboolean Edit_AimAt( const vec3_t start, const vec3_t direction, float length, edit_aim_t *out )
@@ -3554,6 +4155,7 @@ static void MapEdit_f( void )
 		}
 		else Edit_Done( "change" );
 	}
+	else if( !Q_strcmp( what, "object" )) Edit_Object_f();
 	else if( !Q_strcmp( what, "holes" )) Edit_SearchHoles(), edit.serial++;
 	else if( !Q_strcmp( what, "close" ))
 	{
@@ -3607,11 +4209,11 @@ static void MapEdit_f( void )
 			Edit_Say( Map_WriteGlb( path, now.world, &layout, now.numfaces, now.numvolumes ) ? "%s is written" : "cannot write %s", path );
 		}
 	}
-	else Con_Printf( "map_edit: status, create, zone, done, aim, hover, go, choose, cancel, way, holes, close, open, assets, import, place, at, turn, put, prop, take, save, undo, redo, finish, export\n" );
+	else Con_Printf( "map_edit: status, create, zone, done, aim, hover, go, choose, cancel, way, holes, close, open, object, assets, import, place, at, turn, put, prop, take, save, undo, redo, finish, export\n" );
 }
 
 void MapEdit_Init( void )
 {
-	edit.moving = edit.aimprop = edit.lastprop = edit.ghost.asset = -1;
+	edit.moving = edit.aimprop = edit.lastprop = edit.ghost.asset = edit.object = edit.pointed = -1;
 	Cmd_AddCommand( "map_edit", MapEdit_f, "change a map from a .glb while it runs, see docs/map-editor.md" );
 }

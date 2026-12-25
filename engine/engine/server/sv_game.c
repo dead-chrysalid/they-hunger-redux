@@ -5165,6 +5165,11 @@ qboolean SV_ParseEdict( char **pfile, edict_t *ent )
 			SV_EditSetZone( ent, token );
 			continue;
 		}
+		if( !Q_strcmp( keyname, "_object" ))
+		{
+			SV_EditSetObject( ent, Q_atoi( token ));
+			continue;
+		}
 		if( !Q_strcmp( keyname, "_prop" ))
 		{
 			SV_EditSetProp( ent, Q_atoi( token ));

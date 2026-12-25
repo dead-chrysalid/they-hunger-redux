@@ -20,7 +20,22 @@ typedef struct
 	vec3_t	offset;
 } edit_zone_t;
 
+// an object of the file that somebody has moved, turned or removed. Everything is in units of its zone
+typedef struct
+{
+	char	object[64];
+	char	zone[32];
+	vec3_t	pivot;		// what it turns around: its middle when it was taken
+	vec3_t	shift;
+	vec3_t	turn;		// pitch, yaw, roll
+	qboolean	gone;
+} edit_move_t;
+
 // for mesh_map.c, which makes the map
+const edit_move_t *MapEdit_Move( const char *object, const char *zone );	// NULL: it is where the file has it
+void MapEdit_MovePoint( const edit_move_t *move, const vec3_t offset, vec3_t point );	// offset: of the zone
+void MapEdit_MoveDirection( const edit_move_t *move, vec3_t direction );
+void MapEdit_MoveAngles( const edit_move_t *move, vec3_t angles );	// of an entity
 qboolean MapEdit_Load( const char *map );
 int MapEdit_NumZones( void );
 const edit_zone_t *MapEdit_Zone( int index );
@@ -47,6 +62,10 @@ void SV_EditMoveZone( const char *zone, const vec3_t mins, const vec3_t maxs, co
 void SV_EditGo( const vec3_t origin, const float *lookat );	// the player
 void SV_EditWater( int model, const char *entity );	// NULL: remove it
 void SV_EditSetProp( struct edict_s *ent, int slot );
+void SV_EditSetObject( struct edict_s *ent, int object );	// numbers of map_layout_t.objects
+void SV_EditObject( int object, const vec3_t delta, const float *angles, qboolean gone );	// angles: NULL if it does not turn
+int SV_EditPick( const vec3_t start, const vec3_t end, float *fraction );	// the first one that has a model or is an item, or -1
+qboolean SV_EditObjectBox( int object, vec3_t mins, vec3_t maxs );
 void SV_EditProp( int slot, int model, const char *entity );	// takes the place of what was there. NULL: remove it
 // the first thing with a model from the map on this line: the number of the model, or 0. zone: may be empty
 int SV_EditTrace( const vec3_t start, const vec3_t end, float *fraction, vec3_t normal, vec3_t origin, char *zone, size_t size );

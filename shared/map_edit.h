@@ -71,6 +71,19 @@ typedef struct
 	int		lights;
 } map_edit_prop_t;
 
+// an object of the file that is selected, or that was changed
+typedef struct
+{
+	const char	*name;
+	const char	*classname;	// empty: a part of the walls
+	const char	*zone;
+	map_point_t	pivot;		// where it is now
+	map_point_t	shift, turn;	// what was done to it: pitch, yaw, roll
+	map_point_t	corners[8];
+	int		changed, gone;
+	int		number;		// for map_edit object select
+} map_edit_object_t;
+
 typedef struct map_edit_state_s
 {
 	int		serial;		// changes with everything below
@@ -114,6 +127,11 @@ typedef struct map_edit_state_s
 	const unsigned char		*pictures;		// RGBA, all in one
 	int			pictureswidth, picturesheight, picturesserial;
 	int			columns, picture;	// pictures in a row, and pixels of one
+
+	const map_edit_object_t	*object;		// what is selected, or NULL
+	const map_edit_object_t	*pointed;		// what map_edit object at hit last, or NULL
+	const map_edit_object_t	*changes;		// all that were moved, turned or removed
+	int			numchanges;
 } map_edit_state_t;
 
 #ifdef __cplusplus
