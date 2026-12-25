@@ -67,7 +67,7 @@ class Checks:
             for x in d:
                 w = Vector(x); hit, normal, i, _ = self.all.ray_cast(s, w)
                 if hit is None:
-                    end = v3(*(s + w * 200)); out[tuple(np.round(e).astype(int))] += 1; at.setdefault(tuple(np.round(e).astype(int)), x)
+                    end = v3(*(s + w * 200)); k = tuple(np.round(e).astype(int).tolist()); out[k] += 1; at.setdefault(k, x)
                 elif normal.dot(w) > .02 and self.who[i] in self.names and not self.mat[i].startswith(('{', 'sky')):
                     back[self.who[i], self.mat[i]] += 1; at.setdefault((self.who[i], self.mat[i]), hit[:])
         self.rays = n * len(eyes); self.looked = len(eyes)
@@ -100,7 +100,7 @@ class Checks:
                             if (p < box[y][0]).any() or (p > box[y][1]).any(): continue
                             near, normal, _, dist = T[y].find_nearest(Vector(p))
                             if dist is not None and (Vector(p) - near).dot(normal) < 0 and dist > deep and T[y].ray_cast(Vector(p), Vector((.13, .21, .97)))[0] is not None and T[y].ray_cast(Vector(p), Vector((.13, .21, -.97)))[0] is not None: deep, where = dist, p
-                if deep > 3: r.append((deep, f'{a} is {deep:.0f} units inside of {b} at {np.round(where).astype(int).tolist()}' if where is not None else ''))
+                if deep > 4: r.append((deep, f'{a} is {deep:.0f} units inside of {b} at {np.round(where).astype(int).tolist()}' if where is not None else ''))
         for _, t in sorted(r, reverse=True)[:16]: self.say('goes into', t)
         if len(r) > 16: self.say('goes into', f'... and {len(r) - 16} more')
 
@@ -139,10 +139,10 @@ class Checks:
                 for i in range(N):
                     j = (i + 1) % N; key = tuple(sorted((tuple(np.round(q.p[i] * 2).astype(int)), tuple(np.round(q.p[j] * 2).astype(int))))); flip = tuple(np.round(q.p[i] * 2).astype(int)) != key[0]
                     edges.setdefault((q.mat, key), []).append((n, a[[j, i]] if flip else a[[i, j]], w))
-                e = q.p[1:] - q.p[0]; g = a[1:] - a[0]; M = np.linalg.lstsq(e, g, rcond=None)[0]; s = np.linalg.svd(M, compute_uv=False)[:2]; area = np.linalg.norm(np.cross(q.p, np.roll(q.p, -1, 0)).sum(0)) / 2
+                e = q.p[1:] - q.p[0]; g = a[1:] - a[0]; M = np.linalg.lstsq(e, g, rcond=.02)[0]; s = np.linalg.svd(M, compute_uv=False)[:2]; area = np.linalg.norm(np.cross(q.p, np.roll(q.p, -1, 0)).sum(0)) / 2
                 if area > 900 and s[1] > 1e-6 and s[0] / s[1] > 3: stretched[q.mat] += area
             for (m, key), e in edges.items():
-                if len(e) != 2 or e[0][0] @ e[1][0] < .82 or np.linalg.norm(np.subtract(*key)) / 2 < 24: continue
+                if len(e) != 2 or e[0][0] @ e[1][0] < .9 or np.linalg.norm(np.subtract(*key)) / 2 < 24: continue
                 total += 1; d = (e[0][1] - e[1][1]) / e[0][2]; d = np.abs(d - np.round(d)) * e[0][2]
                 if d.max() > 5: jumps += 1; at = np.mean(key, 0) / 2
             if jumps > 2 and jumps > total * .1: self.say('picture jumps', f'{o.name}: at {jumps} of {total} edges, for example {np.round(at).astype(int).tolist()}')

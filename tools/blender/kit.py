@@ -130,6 +130,23 @@ def quad(p, mat, out, along=None, scale=1.0):
     return r
 
 
+def skin(rows, mat, look, closed=False, mats=None):
+    """a wall over rows of points (each the same number, the lowest row first). The picture goes on over all corners.
+    look: a point from which it is seen, or a function: middle of a face -> direction. mats: another material for some columns, {column: material}"""
+    R = np.array(rows, float); n, m = R.shape[:2]; w, h = size(mat); last = m if closed else m - 1; r = []
+    steps = np.linalg.norm(np.roll(R, -1, 1) - R, axis=2).mean(0)[:last]; U = np.r_[0, np.cumsum(steps)]
+    if closed and m > 2: U = U * max(1, round(U[-1] / w)) * w / U[-1]         # the end meets the beginning
+    V = np.r_[0, np.cumsum(np.linalg.norm(R[1:] - R[:-1], axis=2).mean(1))]
+    for i in range(n - 1):
+        for k in range(last):
+            j = (k + 1) % m; p = np.array([R[i, k], R[i, j], R[i + 1, j], R[i + 1, k]]); uv = np.array([(U[k], V[i]), (U[k + 1], V[i]), (U[k + 1], V[i + 1]), (U[k], V[i + 1])]); c = p.mean(0); d = look(c) if callable(look) else v3(look) - c
+            mat_ = (mats or {}).get(k, mat); a, b = size(mat_)
+            for t in (((0, 1, 2), (0, 2, 3)) if np.linalg.norm(p[0] - p[2]) < np.linalg.norm(p[1] - p[3]) else ((0, 1, 3), (1, 2, 3))):
+                q, x = p[list(t)], uv[list(t)] / (a, b); s = np.cross(q[1] - q[0], q[2] - q[0])
+                if np.linalg.norm(s) > .05: r.append(Poly(q[::-1], x[::-1], mat_) if s @ d < 0 else Poly(q, x, mat_))
+    return r
+
+
 def picture(p, mat, out):
     """the whole picture on four corners: bottom left, bottom right, top right, top left as seen from the front"""
     size(mat); p, uv = np.array(p, float), np.array([(0, 0), (1, 0), (1, 1), (0, 1)], float)
@@ -316,20 +333,19 @@ def land(rings, flat_mat, steep_mat=None, steep=.45, side=UP):
 
 
 def cliff(line, z0, z1, mat='nm_rock16', rough=26, lean=20, rows=3, seed=1, look=None, closed=False):
-    """rock along a line of (x, y), each corner with its own lean. look: a point (x, y) on the side from which it is seen. z0, z1: numbers or one for each corner"""
+    """rock along a line of (x, y), each corner with its own lean. look: a point (x, y) on the side from which it is seen; without one it is seen from the left of the line. z0, z1: numbers or one for each corner"""
     q = random.Random(seed); P = np.array(line, float)[:, :2]; N = len(P); z0, z1 = np.broadcast_to(z0, N), np.broadcast_to(z1, N); look = v3(*look[:2], 0) if look is not None else None; R = []
     for k in range(rows + 1):
         row = []
         for i, p in enumerate(P):
             d = one(P[(i + 1) % N if closed else min(i + 1, N - 1)] - P[i - 1 if closed else max(i - 1, 0)]); n = np.array((d[1], -d[0]))
-            if look is not None and n @ (look[:2] - p) > 0: n = -n
+            if look is not None and n @ (look[:2] - p) > 0: n = -n       # it leans away from there
             t = k / rows; row.append(v3(*(p + n * (lean * t + q.uniform(-rough, rough) * (0 < k) * .7) + d * q.uniform(-rough, rough) * .5 * (0 < k) * (closed or 0 < i < N - 1)), z0[i] + (z1[i] - z0[i]) * t + q.uniform(-rough, rough) * .6 * (0 < k < rows)))
         R.append(row)
-    r = []
-    for a, b in zip(R, R[1:]):
-        for i in range(N if closed else N - 1):
-            j = (i + 1) % N; m = (a[i] + b[j]) / 2; o = (look if look is not None else v3(*(m[:2] + 1), 0)) - m; o[2] = 0; r += quad([a[i], a[j], b[j], b[i]], mat, o)
-    return r
+    def side(m):
+        i = int(np.argmin(np.linalg.norm((P + np.roll(P, -1, 0))[:None if closed else -1] / 2 - m[:2], axis=1))); d = P[(i + 1) % N] - P[i]; n = v3(-d[1], d[0], 0)
+        return v3(*(look[:2] - m[:2]), 0) if look is not None else n
+    return skin(R, mat, side, closed)
 
 
 def tunnel(points, width, height, mat='nm_rock16', floor=None, rough=9, seed=1, ends=None):
@@ -340,10 +356,17 @@ def tunnel(points, width, height, mat='nm_rock16', floor=None, rough=9, seed=1, 
         d = one((P[min(i + 1, len(P) - 1)] - P[max(i - 1, 0)])[:2]); l = v3(-d[1], d[0], 0); e = i in (0, len(P) - 1); u = lambda x: 0 if e else q.uniform(-x, x); w = width / 2 + u(rough)
         R.append([p + l * w, p - l * w, p - l * (w - u(rough) - rough) + UP * (height * .72 + u(rough)), p + l * u(rough) + UP * (height + u(rough)), p + l * (w - u(rough) - rough) + UP * (height * .72 + u(rough))])
     if ends: R[0], R[-1] = ends[0] or R[0], ends[1] or R[-1]
-    r = []
+    r = []; along = 0.; w, h = size(mat)
     for a, b in zip(R, R[1:]):
-        mid = (np.mean(a, 0) + np.mean(b, 0)) / 2
-        for k in range(5): j = (k + 1) % 5; c = np.mean([a[k], b[k], b[j], a[j]], 0); r += quad([a[k], b[k], b[j], a[j]], (floor or mat) if k == 0 else mat, mid - c)
+        a, b = np.array(a), np.array(b); mid = (a.mean(0) + b.mean(0)) / 2; L = np.linalg.norm(b.mean(0) - a.mean(0)); around = np.r_[0, np.cumsum(np.linalg.norm(np.roll(R[min(1, len(R) - 1)], -1, 0) - R[min(1, len(R) - 1)], axis=1))]
+        for k in range(5):
+            j = (k + 1) % 5; p = np.array([a[k], b[k], b[j], a[j]]); m = (floor or mat) if k == 0 else mat
+            if k == 0: r += quad(p, m, UP); continue
+            uv = np.array([(along, around[k]), (along + L, around[k]), (along + L, around[k + 1]), (along, around[k + 1])]) / (w, h)
+            for t in (((0, 1, 2), (0, 2, 3)) if np.linalg.norm(p[0] - p[2]) < np.linalg.norm(p[1] - p[3]) else ((0, 1, 3), (1, 2, 3))):
+                q, x = p[list(t)], uv[list(t)]; s = np.cross(q[1] - q[0], q[2] - q[0])
+                if np.linalg.norm(s) > .05: r.append(Poly(q[::-1], x[::-1], m) if s @ (mid - q.mean(0)) < 0 else Poly(q, x, m))
+        along += L
     return r
 
 
@@ -375,8 +398,8 @@ def cut_walls(lo, hi, what=None):
 def water(outline, bottom, top, name='water', surface=None, below=None, **keys):
     """a body of water over an outline. Looks like that of the nearest old area when nothing else is said"""
     old = next((o for o in OB if o.get('classname') == 'func_water' and root(o) == NOW['area']), None) or next((o for o in OB if o.get('classname') == 'func_water'), None)
-    k = {a: x for a, x in old.items() if isinstance(x, (str, int, float)) and a != 'targetname'} if old else {'classname': 'func_water'}
-    surface = checked(surface or next(q.mat for q in read(old) if q.mat.startswith('!'))); below = checked(below or surface); P = np.array(outline, float)[:, :2]; r = []
+    k = {a: x for a, x in old.items() if isinstance(x, (str, int, float)) and a != 'targetname'} if old else {'classname': 'func_water', 'skin': '-3'}
+    surface = checked(surface or next((q.mat for q in (read(old) if old else ()) if q.mat.startswith('!')), '!nm_water3')); below = checked(below or 'aaatrigger'); P = np.array(outline, float)[:, :2]; r = []
     for t in tessellate_polygon([[Vector((*p, 0)) for p in P]]): r += face([(*P[i], top) for i in t], surface, UP) + face([(*P[i], bottom) for i in t], below, -UP)
     for i in range(len(P)):
         j = (i + 1) % len(P); w = P[j] - P[i]; o = np.array((-w[1], w[0])); o = -o if inside_line((P[i] + P[j]) / 2 + one(o) * 2, P) else o
@@ -427,7 +450,7 @@ def entity(cls, at, yaw=None, name=None, **keys):
 
 
 def brush(cls, polys, name=None, **keys):
-    return new(numbered(full(name or cls)), moved(polys), like(), {'classname': cls, **{k: str(x) for k, x in keys.items()}})
+    keys.pop('classname', None); return new(numbered(full(name or cls)), moved(polys), like(), {'classname': cls, **{k: str(x) for k, x in keys.items()}})
 
 
 def trigger(cls, lo, hi, **keys): return brush(cls, solid(np.minimum(v3(lo), v3(hi)), np.maximum(v3(lo), v3(hi)), checked('aaatrigger')), **keys)

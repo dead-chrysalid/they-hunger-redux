@@ -12,6 +12,7 @@
     python tools/mega.py quick finale they49 they50       only these areas and the new places in them, as work/maps/finalequick: in seconds
     python tools/mega.py open finalequick                 a hidden game that stays open for `look` (run it in the background)
     python tools/mega.py look finalequick PICTURE x,y,z,yaw,pitch ... [-- console commands]      photos from there of the newest build
+    python tools/mega.py plan finale [they49 | name of a place] [x0,y0,x1,y1]       a floor plan with heights and what stands there, for a sketch
     python tools/mega.py play finale                      a game folder of its own, work/finale-try, to play it
 
 The layout is .workspace/mapsrc/<name>/layout.json in the private content repository. What is made from it lies in work/maps/<name>.
@@ -431,6 +432,66 @@ def see(m, name, places, more=()):
     sheet(files, [f'{i}: {p}' for i, p in enumerate(places)], m.out / f'{name}.png')
 
 
+def plan(m, area='', part=None):
+    """A floor plan from above: floors by height, walls dark, water blue, lamps, monsters and triggers with their names. area: an original
+    map, or the beginning of names (a place made with the kit)"""
+    from PIL import Image, ImageDraw
+    all_ = [e for e in facts(m) if not area or e['root'] == area or e['name'].startswith(area)]
+    if not all_:
+        raise SystemExit(f'nothing of {area}')
+    box = [float(v) for v in part.split(',')] if part else None
+    shapes = []
+    for e in all_:
+        c = e['keys'].get('classname', '')
+        if 'v' not in e or e['name'].endswith((' sky', 'invisible walls')) or (c and not c.startswith(('func_wall', 'func_door', 'func_water', 'func_breakable', 'func_ladder', 'func_illus'))):
+            continue
+        v = np.array(e['v'])
+        for f, mat in zip(e['f'], e['m']):
+            p = v[f]
+            n = np.cross(p, np.roll(p, -1, 0)).sum(0)
+            l = np.linalg.norm(n)
+            if l > 1 and not mat.startswith(('sky', 'aaatrigger', 'null', 'clip')):
+                shapes.append((p, n / l, c))
+    P = np.concatenate([p for p, *_ in shapes])
+    if box is None:
+        box = [*np.percentile(P[:, :2], 1, axis=0), *np.percentile(P[:, :2], 99, axis=0)]
+        box = [box[0] - 60, box[1] - 60, box[2] + 60, box[3] + 60]
+    k = 1800 / max(box[2] - box[0], box[3] - box[1])
+    at = lambda q: (float((q[0] - box[0]) * k), float((box[3] - q[1]) * k))
+    picture = Image.new('RGB', (int((box[2] - box[0]) * k), int((box[3] - box[1]) * k) + 40), (24, 26, 30))
+    draw = ImageDraw.Draw(picture, 'RGBA')
+    floors = sorted((s for s in shapes if s[1][2] > .6), key=lambda s: s[0][:, 2].mean())
+    heights = np.array([s[0][:, 2].mean() for s in floors] or [0])
+    lo, hi = np.percentile(heights, 3), np.percentile(heights, 97) + 1
+    for p, n, c in floors:
+        t = float(np.clip((p[:, 2].mean() - lo) / (hi - lo), 0, 1))
+        draw.polygon([at(q) for q in p], fill=(40, 90, 170, 110) if c == 'func_water' else (int(70 + 150 * t), int(78 + 130 * t), int(70 + 90 * t), 235))
+    for p, n, c in shapes:
+        if abs(n[2]) < .3:
+            a, b = p[np.argmin(p[:, 0] * n[1] - p[:, 1] * n[0])], p[np.argmax(p[:, 0] * n[1] - p[:, 1] * n[0])]
+            draw.line([at(a), at(b)], fill=(230, 150, 60, 255) if c.startswith('func_door') else (12, 12, 14, 230), width=3 if c else 2)
+    colors = {'monster': (255, 90, 80), 'item': (120, 255, 120), 'weapon': (120, 255, 120), 'ammo': (120, 255, 120), 'info_player': (90, 200, 255)}
+    for e in all_:
+        c = e['keys'].get('classname', '')
+        light = e.get('type') == 'LIGHT'
+        color = (255, 230, 90) if light else next((x for b, x in colors.items() if c.startswith(b)), None)
+        if 'at' in e and color:
+            x, y = at(e['at'])
+            draw.ellipse([x - 4, y - 4, x + 4, y + 4], fill=color)
+            if not light:
+                draw.text((x + 6, y - 6), c.replace('monster_', ''), fill=color)
+        elif c.startswith('trigger_') and 'v' in e:
+            v = np.array(e['v'])
+            (x0, y0), (x1, y1) = at(v.min(0)), at(v.max(0))
+            draw.rectangle([x0, y1, x1, y0], outline=(200, 110, 255, 160))
+    y = picture.height - 22
+    draw.line([(20, y), (20 + 512 * k, y)], fill='white', width=3)
+    draw.text((26 + 512 * k, y - 6), f'512 units = 13 m     floors from {lo:.0f} (dark) to {hi:.0f} (light)     {box[0]:.0f},{box[1]:.0f} to {box[2]:.0f},{box[3]:.0f}', fill='white')
+    target = m.out / f'plan{"-" + area.replace(" ", "_") if area else ""}.png'
+    picture.save(target)
+    print(target)
+
+
 def pairs(m, area, count=12):
     """Photos of the same places, from where monsters walk and things lie, looking around"""
     from PIL import Image, ImageDraw
@@ -759,7 +820,7 @@ def play(m):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('what', choices=('new', 'build', 'check', 'walks', 'see', 'pairs', 'gates', 'bake', 'play', 'ladders', 'quick', 'open', 'look'))
+    ap.add_argument('what', choices=('new', 'build', 'check', 'walks', 'see', 'pairs', 'gates', 'bake', 'play', 'ladders', 'quick', 'open', 'look', 'plan'))
     ap.add_argument('name')
     ap.add_argument('more', nargs='*')
     a = ap.parse_args([x if not re.match(r'--?\d|--$', x) else ' ' + x for x in sys.argv[1:]])
@@ -769,6 +830,9 @@ def main():
         return new(m, more)
     if not m.layout:
         ap.error(f'there is no {m.file}')
+    if a.what == 'plan':
+        part = next((x for x in more if x.count(',') == 3), None)
+        return plan(m, ' '.join(x for x in more if x != part), part)
     if a.what == 'quick':
         return quick(m, more)
     if a.what == 'open':
