@@ -26,7 +26,7 @@ def launch(box, args, timeout, graphics=True, until=()):
     return R.started_in(box, ['-dedicated', '-dev', '1', '+maxplayers', '1', '+map', local.map, '+exec', 'regress.cfg'], timeout, until)
 
 
-def ask(name, lines, until, timeout=600, box='nav'):
+def ask(name, lines, until, timeout=90, box='nav'):
     local.map, local.lines = name, lines
     text, end = M.run(M.Map(name), box, [], timeout=timeout, until=until)
     return end, text
@@ -39,6 +39,7 @@ def main():
     ap.add_argument('--places', type=int, default=20000)
     ap.add_argument('--seed', type=int, default=1)
     ap.add_argument('--until', default='done')
+    ap.add_argument('--timeout', type=int, default=90, help='seconds for each map')
     a = ap.parse_args()
     R.launch, R.SILENCE = launch, 900
     maps = a.maps
@@ -47,7 +48,7 @@ def main():
     else:
         lines, until, maps = [f'vis_wait {c}' for c in maps[0].split(';')], (a.until,), maps[1:]
     with ThreadPoolExecutor(3) as pool:
-        for name, (end, text) in zip(maps or BIG, pool.map(lambda n: ask(n, lines, until), maps or BIG)):
+        for name, (end, text) in zip(maps or BIG, pool.map(lambda n: ask(n, lines, until, a.timeout), maps or BIG)):
             print(name, end)
             for l in dict.fromkeys(l for l in text.splitlines() if l.startswith(('TEST', 'nav'))):
                 print('  ', l)
