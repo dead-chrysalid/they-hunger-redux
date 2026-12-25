@@ -3033,6 +3033,50 @@ static void Edit_ShowObject( int object, map_edit_object_t *out )
 	else Edit_ObjectPlace( object, NULL, out->pivot, angles );
 }
 
+static int Edit_SaveAsset( const char *name, const char *place );
+static void Edit_TakeFace( int face );
+
+// it becomes a thing of the library, which can be placed as often as one likes
+static void Edit_CopyObject( int object )
+{
+	const map_object_t	*o = &now.layout.objects[object];
+	vec3_t		origin, angles;
+	char		name[64], *c;
+	int		i, index;
+
+	if( !o->numfaces )
+	{
+		Edit_Say( "this one can not be copied, only things with a shape in the map" );
+		return;
+	}
+	if( o->numfaces > ASSET_MAX_FACES )
+	{
+		Edit_Say( "this is too large" );
+		return;
+	}
+	edit.numtaken = 0;
+	edit.takengeometry = now.geometry;
+	edit.takenmodel = o->model;
+	VectorSet( edit.takenfront, 1.0f, 0.0f, 0.0f );
+	for( i = 0; i < o->numfaces; i++ ) Edit_TakeFace( o->firstface + i );
+	Edit_ObjectPlace( object, now.objects[object].moved ? &now.objects[object].move : NULL, origin, angles );
+	if( o->model ) VectorCopy( origin, edit.takenorigin );
+	else VectorClear( edit.takenorigin );
+	Edit_ObjectBox( object, edit.takenmins, edit.takenmaxs );
+	Q_snprintf( name, sizeof( name ), "copies/%.40s", o->name );
+	for( c = name + 7; *c; c++ )
+	{
+		*c = Q_tolower( *c );
+		if( !( *c >= 'a' && *c <= 'z' ) && !Q_isdigit( c )) *c = '_';
+	}
+	index = VectorIsNull( now.objects[object].move.turn ) ? Asset_Find( name ) : -1;	// it was copied before
+	if( index < 0 ) index = Edit_SaveAsset( name, "floor" );
+	if( index < 0 ) return;
+	edit.numtaken = 0;
+	edit.object = edit.pointed = -1;
+	Cbuf_AddText( va( "map_edit place \"%s\"\n", Asset_Get( index )->name ));
+}
+
 // map_edit object ...
 static void Edit_Object_f( void )
 {
@@ -3066,8 +3110,19 @@ static void Edit_Object_f( void )
 		if( edit.object < 0 ) Con_Printf( "there is no object \"%s\"\n", Cmd_Argv( 3 ));
 		return;
 	}
+	if( !Q_strcmp( what, "none" ))
+	{
+		edit.object = edit.pointed = -1;
+		edit.serial++;
+		return;
+	}
 	object = edit.object;
 	if( object < 0 || object >= now.numobjects ) return;
+	if( !Q_strcmp( what, "copy" ))
+	{
+		Edit_CopyObject( object );
+		return;
+	}
 	Edit_Begin();
 	move = Edit_HoldObject( object );
 	if( !move )
@@ -3334,6 +3389,14 @@ static void Edit_Print( void )
 		Con_Printf( " thing %i %s: %s at %g %g %g, turned %g, zone %s%s\n", i, s->props[i].asset, s->props[i].missing ? "missing" : s->props[i].classname,
 			s->props[i].origin[0], s->props[i].origin[1], s->props[i].origin[2], s->props[i].turn, s->props[i].zone >= 0 ? doc.zones[s->props[i].zone].name : "none",
 			s->props[i].keys[0] ? va( ", %s", s->props[i].keys ) : "" );
+	for( i = 0; i < s->numchanges; i++ )
+	{
+		const map_edit_object_t	*o = &s->changes[i];
+
+		if( o->gone ) Con_Printf( " object %s/%s: removed\n", o->zone, o->name );
+		else Con_Printf( " object %s/%s: turned %g %g %g, box %.1f %.1f %.1f to %.1f %.1f %.1f\n", o->zone, o->name, o->turn[0], o->turn[1], o->turn[2],
+			o->corners[0][0], o->corners[0][1], o->corners[0][2], o->corners[7][0], o->corners[7][1], o->corners[7][2] );
+	}
 	Con_Printf( " %i patches, %i faces added, %i faces of things, %i steps to undo\n", s->numpatches, now.numfaces, now.numpropfaces + now.numparts, edit.numundo );
 }
 
@@ -3809,7 +3872,7 @@ static void Edit_TakeFacts( asset_t *like, int quarters )
 	}
 }
 
-static void Edit_SaveAsset( const char *name, const char *place )
+static int Edit_SaveAsset( const char *name, const char *place )
 {
 	const int		on = !Q_stricmp( place, "wall" ) ? ASSET_WALL : !Q_stricmp( place, "ceiling" ) ? ASSET_CEILING : ASSET_FLOOR;
 	const map_layout_t	*layout = Map_Layout( now.world->name );
@@ -3823,7 +3886,7 @@ static void Edit_SaveAsset( const char *name, const char *place )
 	if( !edit.numtaken || edit.takengeometry != now.geometry || !layout )
 	{
 		Edit_Say( !layout ? "start the map again first" : "nothing is selected" );
-		return;
+		return -1;
 	}
 	// what was looked at becomes its front
 	if( fabsf( edit.takenfront[0] ) + fabsf( edit.takenfront[1] ) > 0.7f )
@@ -3842,6 +3905,7 @@ static void Edit_SaveAsset( const char *name, const char *place )
 	else Edit_Say( "saved as %s", Asset_Get( index )->name );
 	edit.numtaken = 0;
 	edit.serial++;
+	return index;
 }
 
 // map_edit prop ...

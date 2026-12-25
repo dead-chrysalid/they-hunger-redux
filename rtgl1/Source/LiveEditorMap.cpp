@@ -255,6 +255,10 @@ void RTGL1::LiveEditor::UpdateMapTool( const RgDrawFrameInfo& drawInfo )
         const bool things = mapTool.mode == MapTool::Things;
         MapCommand( "%s %.4f %.4f %.4f %.6f %.6f %.6f %d", openings ? "hover" : things ? "at" : "aim", now[ 0 ], now[ 1 ], now[ 2 ], now[ 3 ], now[ 4 ], now[ 5 ],
                     mapTool.snap );
+        if( things && !s->ghost && !mapTool.taking )
+        {
+            MapCommand( "object at %.4f %.4f %.4f %.6f %.6f %.6f", now[ 0 ], now[ 1 ], now[ 2 ], now[ 3 ], now[ 4 ], now[ 5 ] );
+        }
     }
 
     // handles of tunnels: their points, and the middles between them, where a new one can be made
@@ -321,7 +325,17 @@ void RTGL1::LiveEditor::MapClick()
         }
         else
         {
-            mapTool.prop = s->aimprop;
+            // what stands in the map from the beginning, or what was placed: the nearer one
+            const auto& r = mapTool.lastRay;
+            mapTool.prop  = s->pointed ? -1 : s->aimprop;
+            if( mapTool.prop < 0 )
+            {
+                MapCommand( "object pick %.4f %.4f %.4f %.6f %.6f %.6f", r[ 0 ], r[ 1 ], r[ 2 ], r[ 3 ], r[ 4 ], r[ 5 ] );
+            }
+            else if( s->object )
+            {
+                MapCommand( "object none" );
+            }
         }
     }
     else if( mapTool.mode == MapTool::Move )
@@ -382,6 +396,10 @@ bool RTGL1::LiveEditor::MapEscape()
     }
     else
     {
+        if( s->object )
+        {
+            MapCommand( "object none" );
+        }
         mapTool.prop = -1;
         mapTool.zone = mapTool.way = mapTool.point = mapTool.hole = -1;
     }
@@ -394,6 +412,10 @@ void RTGL1::LiveEditor::MapDelete()
     {
         MapCommand( "prop %d delete", mapTool.prop );
         mapTool.prop = -1;
+    }
+    else if( mapTool.mode == MapTool::Things && MapState() && MapState()->object )
+    {
+        MapCommand( "object delete" );
     }
     if( mapTool.mode != MapTool::Connect || mapTool.way < 0 )
     {
@@ -438,6 +460,147 @@ bool RTGL1::LiveEditor::MapGizmo( const RgDrawFrameInfo& drawInfo, const float* 
         out[ k ] = mapTool.dragFrom[ k ] + std::round( ( matrix[ 12 + k ] - mapTool.dragFrom[ k ] ) / snap ) * snap;
     }
     return true;
+}
+
+namespace
+{
+// pitch, yaw, roll as the engine has them, and rows of axes as ImGuizmo has them
+void AxesFromTurn( const float* turn, float* m )
+{
+    const float k  = 3.14159265f / 180.0f;
+    const float sp = std::sin( turn[ 0 ] * k ), cp = std::cos( turn[ 0 ] * k );
+    const float sy = std::sin( turn[ 1 ] * k ), cy = std::cos( turn[ 1 ] * k );
+    const float sr = std::sin( turn[ 2 ] * k ), cr = std::cos( turn[ 2 ] * k );
+    const float axes[ 3 ][ 3 ] = { { cp * cy, cp * sy, -sp },
+                                   { sr * sp * cy - cr * sy, sr * sp * sy + cr * cy, sr * cp },
+                                   { cr * sp * cy + sr * sy, cr * sp * sy - sr * cy, cr * cp } };
+    for( int i = 0; i < 3; i++ )
+    {
+        std::copy_n( axes[ i ], 3, m + i * 4 );
+        m[ i * 4 + 3 ] = 0;
+    }
+}
+
+void TurnFromAxes( const float* m, float* turn )
+{
+    const float k    = 180.0f / 3.14159265f;
+    const float flat = std::hypot( m[ 0 ], m[ 1 ] );
+    turn[ 0 ]        = std::atan2( -m[ 2 ], flat ) * k;
+    turn[ 1 ]        = flat > 0.001f ? std::atan2( m[ 1 ], m[ 0 ] ) * k : std::atan2( -m[ 4 ], m[ 5 ] ) * k;
+    turn[ 2 ]        = flat > 0.001f ? std::atan2( m[ 6 ], m[ 10 ] ) * k : 0.0f;
+}
+
+// the turn from one to the other, in steps of so many degrees. Everything turns around one axis at a time
+void SnapTurn( const float* from, float* to, float step )
+{
+    float d[ 3 ][ 3 ]{}; // rows: v' = v * d
+    for( int i = 0; i < 3; i++ )
+    {
+        for( int j = 0; j < 3; j++ )
+        {
+            for( int a = 0; a < 3; a++ )
+            {
+                d[ i ][ j ] += from[ a * 4 + i ] * to[ a * 4 + j ];
+            }
+        }
+    }
+    float       axis[ 3 ] = { d[ 1 ][ 2 ] - d[ 2 ][ 1 ], d[ 2 ][ 0 ] - d[ 0 ][ 2 ], d[ 0 ][ 1 ] - d[ 1 ][ 0 ] };
+    const float length    = std::sqrt( axis[ 0 ] * axis[ 0 ] + axis[ 1 ] * axis[ 1 ] + axis[ 2 ] * axis[ 2 ] );
+    const float trace     = d[ 0 ][ 0 ] + d[ 1 ][ 1 ] + d[ 2 ][ 2 ];
+    if( length < 0.0001f )
+    {
+        if( trace > 0 )
+        {
+            std::copy_n( from, 11, to );
+        }
+        return; // nothing, or exactly half around
+    }
+    const float k     = 3.14159265f / 180.0f;
+    const float angle = std::round( std::atan2( length, trace - 1.0f ) / k / step ) * step * k;
+    const float c = std::cos( angle ), sn = std::sin( angle );
+    for( float& a : axis )
+    {
+        a /= length;
+    }
+    for( int a = 0; a < 3; a++ )
+    {
+        const float* v   = from + a * 4;
+        const float  dot = v[ 0 ] * axis[ 0 ] + v[ 1 ] * axis[ 1 ] + v[ 2 ] * axis[ 2 ];
+        for( int i = 0; i < 3; i++ )
+        {
+            const int   j = ( i + 1 ) % 3, l = ( i + 2 ) % 3;
+            const float cross = axis[ j ] * v[ l ] - axis[ l ] * v[ j ];
+            to[ a * 4 + i ]   = v[ i ] * c + cross * sn + axis[ i ] * dot * ( 1 - c );
+        }
+    }
+}
+}
+
+// arrows to move the selected object of the map, rings to turn it
+void RTGL1::LiveEditor::ObjectGizmo( const RgDrawFrameInfo& drawInfo, const map_edit_state_s& s )
+{
+    const map_edit_object_t& o  = *s.object;
+    const ImGuiIO&           io = ImGui::GetIO();
+    float                    projection[ 16 ];
+
+    if( !mapTool.dragging )
+    {
+        AxesFromTurn( o.turn, mapTool.dragMatrix );
+        std::copy_n( o.pivot, 3, mapTool.dragMatrix + 12 );
+        mapTool.dragMatrix[ 15 ] = 1;
+        std::copy_n( mapTool.dragMatrix, 16, mapTool.dragStart );
+        std::copy_n( o.shift, 3, mapTool.dragShift );
+        std::copy_n( o.shift, 3, mapTool.dragSent );
+        std::copy_n( o.turn, 3, mapTool.dragSent + 3 );
+    }
+    Matrix::MakeProjectionMatrix( projection, io.DisplaySize.x / io.DisplaySize.y, drawInfo.fovYRadians, drawInfo.cameraNear, drawInfo.cameraFar );
+    projection[ 1 * 4 + 1 ] = -projection[ 1 * 4 + 1 ];
+    ImGuizmo::SetOrthographic( false );
+    ImGuizmo::SetDrawlist( ImGui::GetBackgroundDrawList() );
+    ImGuizmo::SetRect( 0, 0, io.DisplaySize.x, io.DisplaySize.y );
+    ImGuizmo::Manipulate( drawInfo.view, projection, ImGuizmo::TRANSLATE | ImGuizmo::ROTATE_X | ImGuizmo::ROTATE_Y | ImGuizmo::ROTATE_Z, ImGuizmo::WORLD,
+                          mapTool.dragMatrix );
+    if( !ImGuizmo::IsUsing() )
+    {
+        if( mapTool.dragging )
+        {
+            MapCommand( "done \"moving %s\"", o.name );
+        }
+        mapTool.dragging = false;
+        return;
+    }
+    mapTool.dragging = true;
+
+    float       to[ 6 ], axes[ 16 ];
+    const float snap = std::max( float( mapTool.snap ), 1.0f );
+    std::copy_n( mapTool.dragMatrix, 16, axes );
+    SnapTurn( mapTool.dragStart, axes, io.KeyShift ? 1.0f : 15.0f );
+    for( int k = 0; k < 3; k++ )
+    {
+        const float away = mapTool.dragMatrix[ 12 + k ] - mapTool.dragStart[ 12 + k ];
+        to[ k ]          = mapTool.dragShift[ k ] + ( io.KeyShift ? away : std::round( away / snap ) * snap );
+    }
+    TurnFromAxes( axes, to + 3 );
+    const auto differs = [ & ]( int first ) {
+        for( int k = first; k < first + 3; k++ )
+        {
+            if( std::abs( to[ k ] - mapTool.dragSent[ k ] ) > 0.01f )
+            {
+                return true;
+            }
+        }
+        return false;
+    };
+    if( differs( 0 ) )
+    {
+        MapCommand( "object shift %.4f %.4f %.4f", to[ 0 ], to[ 1 ], to[ 2 ] );
+        std::copy_n( to, 3, mapTool.dragSent );
+    }
+    if( differs( 3 ) )
+    {
+        MapCommand( "object turn %.4f %.4f %.4f", to[ 3 ], to[ 4 ], to[ 5 ] );
+        std::copy_n( to + 3, 3, mapTool.dragSent + 3 );
+    }
 }
 
 void RTGL1::LiveEditor::DrawMapOverlay( const RgDrawFrameInfo& drawInfo )
@@ -969,6 +1132,15 @@ void RTGL1::LiveEditor::ThingKeys( const map_edit_state_s& s )
         {
             MapCommand( "prop %d turn %d", mapTool.prop, turn );
         }
+        else if( s.object )
+        {
+            MapCommand( "object turn %.4f %.4f %.4f", s.object->turn[ 0 ], s.object->turn[ 1 ] + turn, s.object->turn[ 2 ] );
+            MapCommand( "done \"turning %s\"", s.object->name );
+        }
+    }
+    if( io.KeyCtrl && ImGui::IsKeyPressed( ImGuiKey_D, false ) && !selected && s.object && !s.ghost )
+    {
+        MapCommand( "object copy" );
     }
     if( io.KeyCtrl && ImGui::IsKeyPressed( ImGuiKey_D, false ) && selected && !s.ghost )
     {
@@ -999,17 +1171,31 @@ void RTGL1::LiveEditor::DrawThingsOverlay( const RgDrawFrameInfo& drawInfo, cons
         return;
     }
     const bool free = !io.WantCaptureMouse && !ImGuizmo::IsOver() && !ImGuizmo::IsUsing();
-    if( free && s.aimprop >= 0 && s.aimprop < s.numprops && s.aimprop != mapTool.prop )
+    if( free && s.pointed && ( !s.object || s.object->number != s.pointed->number ) )
+    {
+        Box( screen, draw, s.pointed->corners, COLOR_WAY, 1.5f );
+        hint = std::string( "Click to select: " ) + s.pointed->name;
+    }
+    else if( free && s.aimprop >= 0 && s.aimprop < s.numprops && s.aimprop != mapTool.prop )
     {
         Box( screen, draw, s.props[ s.aimprop ].corners, COLOR_WAY, 1.5f );
         hint = "Click to select this " + Title( s.props[ s.aimprop ].asset );
     }
     else
     {
-        hint = "Choose something in the window, or click a thing that was placed";
+        hint = "Click an object to move it, or choose something new in the window";
     }
     if( mapTool.prop < 0 )
     {
+        if( s.object )
+        {
+            Box( screen, draw, s.object->corners, COLOR_AIM, 2.5f );
+            if( hint.rfind( "Click to", 0 ) != 0 )
+            {
+                hint = "Arrows move it, rings turn it. Shift: small steps. R: turn, Ctrl+D: copy, Del: remove. Esc: none";
+            }
+            ObjectGizmo( drawInfo, s );
+        }
         return;
     }
     const map_edit_prop_t& p = s.props[ mapTool.prop ];
@@ -1201,10 +1387,76 @@ void RTGL1::LiveEditor::DrawThingsPanel( const map_edit_state_s& s )
     {
         DrawThingSettings( s );
     }
+    else if( s.object )
+    {
+        DrawObjectSettings( s );
+    }
     else
     {
+        // removed ones can not be clicked any more
+        if( s.numchanges && ImGui::TreeNode( "##changes", "%d objects of the map were changed", s.numchanges ) )
+        {
+            for( int i = 0; i < s.numchanges; i++ )
+            {
+                const map_edit_object_t& o = s.changes[ i ];
+                const std::string label = std::string( o.name ) + ( o.gone ? " (removed)" : "" ) + "##" + std::to_string( o.number );
+                if( ImGui::Selectable( label.c_str() ) )
+                {
+                    MapCommand( "object select %d", o.number );
+                }
+            }
+            ImGui::TreePop();
+        }
         ImGui::TextDisabled( "%d of %d shown, %d placed in this map", int( shown.size() ), s.numassets, s.numprops );
     }
+}
+
+void RTGL1::LiveEditor::DrawObjectSettings( const map_edit_state_s& s )
+{
+    const map_edit_object_t& o = *s.object;
+
+    ImGui::Text( "%s in %s%s", o.name, o.zone, o.gone ? " (removed)" : "" );
+    if( o.classname[ 0 ] )
+    {
+        ImGui::SameLine();
+        ImGui::TextDisabled( "%s", o.classname );
+    }
+    if( !o.gone )
+    {
+        float shift[ 3 ] = { o.shift[ 0 ], o.shift[ 1 ], o.shift[ 2 ] };
+        float turn[ 3 ]  = { o.turn[ 0 ], o.turn[ 1 ], o.turn[ 2 ] };
+        ImGui::SetNextItemWidth( 220 );
+        if( ImGui::InputFloat3( "moved", shift, "%.1f" ) && ImGui::IsItemDeactivatedAfterEdit() )
+        {
+            MapCommand( "object shift %.4f %.4f %.4f", shift[ 0 ], shift[ 1 ], shift[ 2 ] );
+            MapCommand( "done \"moving %s\"", o.name );
+        }
+        ImGui::SetNextItemWidth( 220 );
+        if( ImGui::InputFloat3( "turned", turn, "%.1f" ) && ImGui::IsItemDeactivatedAfterEdit() )
+        {
+            MapCommand( "object turn %.4f %.4f %.4f", turn[ 0 ], turn[ 1 ], turn[ 2 ] );
+            MapCommand( "done \"turning %s\"", o.name );
+        }
+        if( ImGui::Button( "Copy##object" ) )
+        {
+            MapCommand( "object copy" );
+        }
+        Tip( "Ctrl+D. It also becomes a thing of the library" );
+        ImGui::SameLine();
+        if( ImGui::Button( "Remove##object" ) )
+        {
+            MapCommand( "object delete" );
+        }
+        Tip( "Del" );
+        ImGui::SameLine();
+    }
+    ImGui::BeginDisabled( !o.changed );
+    if( ImGui::Button( "Put it back" ) )
+    {
+        MapCommand( "object reset" );
+    }
+    ImGui::EndDisabled();
+    Tip( "Where the map had it at first" );
 }
 
 void RTGL1::LiveEditor::DrawThingSettings( const map_edit_state_s& s )

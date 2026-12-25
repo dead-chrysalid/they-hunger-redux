@@ -248,7 +248,7 @@ private:
             int  point{ -1 };
             bool add{};     // between this point and the one before
         };
-        Mode                   mode{ Connect };
+        Mode                   mode{ Things };
         int                    snap{ 8 };
         int                    zone{ -1 };
         int                    way{ -1 };
@@ -261,6 +261,10 @@ private:
         bool                   dragging{};
         float                  dragFrom[ 3 ]{};
         float                  dragAt[ 3 ]{};
+        float                  dragMatrix[ 16 ]{};  // of an object, without snapping
+        float                  dragStart[ 16 ]{};
+        float                  dragShift[ 3 ]{};    // what was done to it before
+        float                  dragSent[ 6 ]{};
         std::array< float, 6 > lastRay{};
         int                    lastSerial{ -1 };
         int                    messages{ -1 };
@@ -301,6 +305,8 @@ private:
     bool                    MapEscape();
     void                    MapDelete();
     bool                    MapGizmo( const RgDrawFrameInfo& drawInfo, const float* at, float* out );
+    void                    ObjectGizmo( const RgDrawFrameInfo& drawInfo, const map_edit_state_s& s );
+    void                    DrawObjectSettings( const map_edit_state_s& s );
     void                    DrawMapOverlay( const RgDrawFrameInfo& drawInfo );
     void                    DrawMapPanel();
 

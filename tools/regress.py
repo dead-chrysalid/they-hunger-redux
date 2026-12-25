@@ -1025,8 +1025,8 @@ def small_library(folder):
 def edited(runtime, programs, maps):
     """A map that is changed while it runs. Needs no baseline."""
     with cf.ThreadPoolExecutor(2) as pool:
-        shapes, placed = pool.submit(edited_shapes, runtime, programs), pool.submit(edited_things, runtime, programs)
-        return {EDIT_MAP: {}}, shapes.result() + placed.result()
+        parts = [pool.submit(f, runtime, programs) for f in (edited_shapes, edited_things, edited_objects)]
+        return {EDIT_MAP: {}}, [line for p in parts for line in p.result()]
 
 
 def edit_box(name, runtime, programs):
@@ -1124,6 +1124,63 @@ def edited_things(runtime, programs):
     shutil.copy2(folder / 'world.glb', other / 'world.glb')
     text, end, q, _ = play_steps(name, THINGS_WRITTEN)
     check(f'the written map has them, too ({end})', lambda: end == 'ok' and abs(q['solid']['at'][0] - stopped) < 1 and q['again']['count'].get('func_breakable') == boxes('again'))
+    return found
+
+
+# What stands in the file itself is picked by a click, moved, turned, removed, copied
+OBJECTS_MAP = EDIT_MAP + '-objects'
+PILLAR = [('place', (0, 176, 37, 0)), '@wait 5', '+forward', '@wait 90', '-forward']
+CLEAR = [('place', (60, -200, 37, 0)), '@wait 5', '+forward', '@wait 90', '-forward']
+OBJECTS_STEPS = [
+    *PILLAR, 'test_state first', 'map_edit object pick 0 176 60 1 0 0',
+    'map_edit object shift 60 -376 0', 'map_edit done moved', *PILLAR, 'test_state gone_there', *CLEAR, 'test_state is_here',
+    'map_edit object turn 0 45 0', 'map_edit done turned', *CLEAR, 'test_state turned', 'echo MARK_pillar', 'map_edit status',
+    'map_edit undo', 'map_edit undo', '@wait 2', *PILLAR, 'test_state undone', 'map_edit redo', 'map_edit redo', '@wait 2', *CLEAR, 'test_state redone',
+    'map_edit object select "round pillar"', 'map_edit object delete', ('place', (200, 176, 37, 0)), '@wait 5', '+forward', '@wait 90', '-forward', 'test_state removed',
+    'map_edit object pick 20 0 20 0 1 0', 'map_edit object shift 0 0 100', 'map_edit object turn 0 0 90', 'map_edit done crate',
+    'map_edit object select zombie', 'map_edit object shift -100 0 0', 'map_edit object turn 0 90 0', 'map_edit done zombie',
+    'map_edit object select "hall lamp"', 'map_edit object shift 0 0 -50', 'map_edit done lamp',
+    'map_edit object select "slope 30"', 'map_edit object shift 0 0 7', 'map_edit object reset',
+    'map_edit object select "step 0"', 'map_edit object copy', '@wait 5', 'map_edit at 100 -100 60 0 0 -1 8', 'map_edit put', 'map_edit cancel',
+    'echo MARK_before', 'map_edit status', 'save regress', '@wait 10', 'load regress', '@waitmap', '@wait 20', *CLEAR, 'test_state loaded',
+    'restart', '@wait 5', '@waitmap', '@wait 20', 'echo MARK_after', 'map_edit status', 'echo MARK_end', *CLEAR, 'test_state again', *PILLAR, 'test_state free',
+    'map_edit object select pillar', 'map_edit object reset', *PILLAR, 'test_state back', 'echo MARK_reset', 'map_edit status', 'echo MARK_end',
+]
+
+
+def edited_objects(runtime, programs):
+    box, folder, play_steps = edit_box(OBJECTS_MAP, runtime, programs)
+    shutil.rmtree(box / 'HungerRedux/assets', ignore_errors=True)
+    text, end, s, parts = play_steps(OBJECTS_MAP, OBJECTS_STEPS)
+    (box / 'objects.txt').write_text(text, encoding='utf-8')
+    if end != 'ok':
+        return [f'objects: the game closed badly: {end}']
+    found = []
+
+    def check(what, test):
+        try:
+            good = test()
+        except (KeyError, IndexError, AttributeError, OSError, ValueError) as e:
+            good, what = False, f'{what} ({e!r})'
+        if not good:
+            found.append(f'objects: not true: {what}')
+
+    def lines(part):
+        return re.findall(r'^ object (.*)', parts[part], re.M)
+
+    def near(state, x):
+        return abs(s[state]['at'][0] - x) < 1
+    check('the pillar is in the way', lambda: near('first', 112))
+    check('then not any more', lambda: s['gone_there']['at'][0] > 130 and s['free']['at'][0] > 130)
+    check('it is where it was moved to', lambda: near('is_here', 172))
+    check('and turned', lambda: near('turned', 165.4) and lines('pillar') == ['west/pillar: turned 0 45 0, box 181.4 -222.6 0.0 to 226.6 -177.4 384.0'])
+    check('undo and redo', lambda: near('undone', 112) and near('redone', 165.4))
+    check('a removed one is gone', lambda: s['removed']['at'][0] > 280)
+    check('all that was changed is listed', lambda: [l.split(':')[0] for l in lines('before')] == ['west/pillar', 'west/round pillar', 'west/crate', 'west/zombie', 'west/hall lamp'])
+    check('the copy is a thing', lambda: 'copies/step_0: world' in parts['before'])
+    check('a saved game has it', lambda: near('loaded', 165.4))
+    check('all is the same after a restart', lambda: near('again', 165.4) and [l for l in lines('before') if 'zombie' not in l] == [l for l in lines('after') if 'zombie' not in l])
+    check('back where it was', lambda: near('back', 112) and not any('/pillar' in l for l in lines('reset')))
     return found
 
 
