@@ -141,7 +141,7 @@ burns them (90), `target`: an `info_target` at its foot, `footreach`: how close 
 
 ## Parts for small puzzles (`puzzle.cpp`)
 
-They work in any map. The item itself is `item_inventory` (keys `item`, `model`, `target`), which was there before; a new item is one more row
+They work in any map. The item itself is `item_inventory` (keys `item`, `model`, `target`), which was there before; a new item is made with `tools/new_item.py` (`docs/adding-items.md`), which adds one more row
 at the end of `inventory_shared.h` and two pictures in `gfx/inventory`.
 
 | Entity | Keys |

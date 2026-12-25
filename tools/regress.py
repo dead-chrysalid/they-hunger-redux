@@ -1259,6 +1259,10 @@ def main():
         with_extra = True
         print('testing the build of', programs['rt_bin/xash.dll'].parents[4].name)
 
+    if not args.checks:        # is anything missing from an item or a weapon? No window needed
+        import new_item
+        failed |= bool(new_item.check())
+
     for name in args.checks or CHECKS:
         run, compare = CHECKS[name]
         started, path = time.time(), BASELINE / f'{name}.json'

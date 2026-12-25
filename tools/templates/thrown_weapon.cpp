@@ -10,6 +10,7 @@
 #include "player.h"
 #include "gamerules.h"
 #include "soundent.h"
+#include "explode.h"
 
 namespace
 {

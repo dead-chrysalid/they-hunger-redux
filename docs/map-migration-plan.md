@@ -216,6 +216,17 @@ different files (game code; engine sound), so two people can do them at the same
 
 Both libraries have to be downloaded: ask Neon first.
 
+### 8. Small things that Neon noted
+
+From playing `new-try`, 2026-12-25. Not started.
+
+- [ ] Grass that has burnt should look charred.
+- [ ] Lights of the thing in the hand (the lighter, maybe others later) should not light up the fog.
+- [ ] Scenes that no longer work since the monsters find their way by themselves, to be repaired by hand one by one:
+  - `they6`: the cop, and the zombie he looks at through the window, both walk to the door before they should do anything. Shooting them wakes them.
+  - `they5`: the zombie that breaks through the door.
+- `they42x` shows parts of other maps. Left as it is, episode three will be reworked.
+
 ## Working without Neon
 
 - The state is written down after every finished step in `docs/map-migration-progress.md`: done, in work, next, open questions. Any
