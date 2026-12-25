@@ -36,6 +36,7 @@ The result is saved as world.vis next to world.glb, and made again when the tria
 #define VIS_ROUNDS		8
 #define VIS_ROOMS		8	// places in a cube
 #define VIS_FRONTS		3	// fewer lines of 14 that end at the front of a surface: outside of the map
+#define VIS_INSIDE		6	// at least so many: inside, for a point of a room
 #define VIS_LATTICE		5
 #define VIS_RINGS		3	// so many cubes around one without a room
 #define VIS_LISTED		48
@@ -168,7 +169,9 @@ static void Vis_FindRooms( int cell, vis_cell_t *out )
 
 		for( j = 0; j < 3; j++ )
 			p[i][j] = ( vis.head.low[j] + c[j] + ( at[j] + 0.2f + 0.6f * ( Vis_Random( &seed ) % 1000 ) * 0.001f ) / n ) * vis.head.size;
-		room[i] = Mesh_IsOpen( vis.mesh, p[i] ) ? i : -1;
+		// What is outside of the map sees half of the world. Nobody is there. Each point is asked: at the edge of the map
+		// some of a cube are outside, and one can look out through the back of a wall
+		room[i] = Mesh_IsOpen( vis.mesh, p[i] ) && Mesh_FrontsAround( vis.mesh, p[i] ) >= VIS_INSIDE ? i : -1;
 		any += room[i] >= 0;
 		size[i] = 0;
 		order[i] = i;
@@ -196,19 +199,6 @@ static void Vis_FindRooms( int cell, vis_cell_t *out )
 	}
 	for( i = 0; i < total; i++ )
 		if( room[i] >= 0 ) size[room[i]]++;
-	// What is outside of the map sees half of the world. Nobody is there
-	for( j = 0; j < total; j++ )
-	{
-		int	fronts = 0, asked = 0;
-
-		if( !size[j] ) continue;
-		for( i = 0; i < total && asked < 3; i++ )
-			if( room[i] == j ) fronts += Mesh_FrontsAround( vis.mesh, p[i] ), asked++;
-		if( fronts >= VIS_FRONTS * asked ) continue;
-		for( i = 0; i < total; i++ )
-			if( room[i] == j ) room[i] = -1;
-		size[j] = 0;
-	}
 	for( i = total - 1; i > 0; i-- )
 	{
 		j = Vis_Random( &seed ) % ( i + 1 );
@@ -296,7 +286,7 @@ static DWORD WINAPI Vis_FindPoints( void *unused )
 				p[j] = ( vis.head.low[j] + c[j] ) * vis.head.size + size * ( Vis_Random( &seed ) % 65536 ) / 65536.0f;
 			if( !Mesh_IsOpen( vis.mesh, p )) continue;
 			for( k = count - 1; k >= 0 && Mesh_Line( vis.mesh, p, points[k].at ) < 1.0f; k-- );
-			if( k < 0 ) continue;
+			if( k < 0 || Mesh_FrontsAround( vis.mesh, p ) < VIS_INSIDE ) continue;
 			VectorCopy( p, points[count].at );
 			count++;
 		}
@@ -1232,7 +1222,7 @@ static int Vis_CountRow( const byte *row )
 void MeshVis_Explain( const vec3_t eye )
 {
 	const int	own = Vis_CellAt( eye );
-	int	i, j, k, cell, rooms[VIS_ROOMS], before[8], cells = 0, count;
+	int	i, j, k, cell, rooms[VIS_ROOMS], before[8], cells = 0, count, own_rooms = 0;
 	vec3_t	p;
 
 	Con_Printf( "eyes at %.0f %.0f %.0f, %i of %i rooms seen\n", eye[0], eye[1], eye[2], Vis_CountRow( vis_set ), vis.head.numplaces );
@@ -1250,7 +1240,17 @@ void MeshVis_Explain( const vec3_t eye )
 
 			Con_Printf( "  %s cube %i, room %i of %i near %.0f %.0f %.0f sees %i\n", cell == own ? "own" : "next", cell, rooms[j] - vis.first[cell] + 1, vis.rooms[cell],
 				at[0], at[1], at[2], Vis_CountRow( vis.rows + (size_t)rooms[j] * vis.rowbytes ));
+			own_rooms++;
 		}
+	}
+	if( own_rooms ) return;
+	count = Vis_RoomsNear( eye, rooms );
+	for( j = 0; j < count; j++ )
+	{
+		const float	*at = vis.points[rooms[j] * VIS_SAMPLES].at;
+
+		Con_Printf( "  own cube has no room, near is %i at %.0f %.0f %.0f, %s, sees %i\n", rooms[j], at[0], at[1], at[2],
+			Mesh_Line( vis.mesh, eye, at ) < 1.0f ? "hidden" : "clear", Vis_CountRow( vis.rows + (size_t)rooms[j] * vis.rowbytes ));
 	}
 }
 
