@@ -681,7 +681,7 @@ static double prof_count[PROFC_COUNTERS];
 static int prof_frames;
 static double prof_next, prof_lastFrame;
 static const char *prof_names[PROF_SECTIONS] = { "frame (wall)", "renderer", "rt submit", "studio models", "  bones+ragdoll", "  skin+light", "  meshes (all)", "    wound meshes", "  wound rays", "  flinch", "decals", "ragdoll step" };
-static const char *prof_counter_names[PROFC_COUNTERS] = { "wound verts", "wound meshes", "plain meshes", "decals", "studio models" };
+static const char *prof_counter_names[PROFC_COUNTERS] = { "wound verts", "wound meshes", "plain meshes", "decals", "studio models", "pieces", "pieces left out", "piece verts" };
 
 double R_ProfNow( void )
 {
