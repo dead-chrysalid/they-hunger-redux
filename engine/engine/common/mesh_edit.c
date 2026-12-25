@@ -4352,6 +4352,19 @@ static void Edit_Prop_f( void )
 		Edit_Apply();
 		Edit_Done( va( "settings of %s", title ));
 	}
+	else if( !Q_strcmp( part, "size" ) && Edit_IsTree( a ))
+	{
+		const float	size = bound( 0.1f, Q_atof( Cmd_Argv( 4 )), 10.0f );
+		edit_tree_t	t;
+
+		Edit_TreeOfKeys( a->keys, NULL, &t );
+		Edit_Begin();
+		Asset_SetKey( prop->keys, sizeof( prop->keys ), "tall", va( "%.4g", t.tall * size ));
+		Asset_SetKey( prop->keys, sizeof( prop->keys ), "scale", va( "%.4g", t.scale * size ));
+		if( t.trunk > 0.0f ) Asset_SetKey( prop->keys, sizeof( prop->keys ), "trunk", va( "%.4g", t.trunk * size ));
+		Edit_Apply();
+		Edit_Done( va( "size of %s", title ));
+	}
 	else if( !Q_strcmp( part, "copy" ) && a )
 	{
 		// the copy hangs at the mouse

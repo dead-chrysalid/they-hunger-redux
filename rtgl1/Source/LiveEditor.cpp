@@ -688,6 +688,15 @@ RTGL1::LiveEditor::LiveEditor( std::filesystem::path _overrideFolder )
     imguiIniPath   = ( overrideFolder / "devmode_layout.ini" ).string();
     io.IniFilename = imguiIniPath.c_str();
     io.BackendPlatformName = "xash-rt-live-editor";
+    // the font of the system, larger and easier to read than the built-in one
+    if( const char* folder = std::getenv( "WINDIR" ) )
+    {
+        const std::string font = std::string( folder ) + "\\Fonts\\segoeui.ttf";
+        if( std::filesystem::exists( font ) )
+        {
+            io.Fonts->AddFontFromFileTTF( font.c_str(), 17.0f );
+        }
+    }
     // This context has no ImGui platform/renderer backend to build the atlas
     // during its NewFrame call. Build it eagerly; EnsureFontTexture uploads the
     // resulting pixels through RTGL on the first rendered editor frame.
@@ -697,12 +706,56 @@ RTGL1::LiveEditor::LiveEditor( std::filesystem::path _overrideFolder )
     ImGui::StyleColorsDark();
     {
         ImGuiStyle& style                     = ImGui::GetStyle();
-        style.Colors[ ImGuiCol_WindowBg ].w   = 1.0f;
-        style.Colors[ ImGuiCol_ChildBg ].w    = 1.0f;
-        style.Colors[ ImGuiCol_PopupBg ].w    = 1.0f;
-        style.Colors[ ImGuiCol_MenuBarBg ].w  = 1.0f;
-        style.WindowRounding                  = 2.0f;
-        style.FrameRounding                   = 2.0f;
+        const auto  gray  = []( float v ) { return ImVec4( v, v, v * 1.04f, 1.0f ); };
+        const auto  rust  = []( float v ) { return ImVec4( 0.72f * v, 0.33f * v, 0.20f * v, 1.0f ); };
+        style.Colors[ ImGuiCol_Text ]                 = ImVec4( 0.90f, 0.89f, 0.86f, 1.0f );
+        style.Colors[ ImGuiCol_TextDisabled ]         = ImVec4( 0.58f, 0.57f, 0.55f, 1.0f );
+        style.Colors[ ImGuiCol_WindowBg ]             = gray( 0.105f );
+        style.Colors[ ImGuiCol_ChildBg ]              = gray( 0.105f );
+        style.Colors[ ImGuiCol_PopupBg ]              = gray( 0.13f );
+        style.Colors[ ImGuiCol_MenuBarBg ]            = gray( 0.13f );
+        style.Colors[ ImGuiCol_Border ]               = gray( 0.24f );
+        style.Colors[ ImGuiCol_Separator ]            = gray( 0.22f );
+        style.Colors[ ImGuiCol_FrameBg ]              = gray( 0.17f );
+        style.Colors[ ImGuiCol_FrameBgHovered ]       = gray( 0.23f );
+        style.Colors[ ImGuiCol_FrameBgActive ]        = gray( 0.27f );
+        style.Colors[ ImGuiCol_Button ]               = gray( 0.22f );
+        style.Colors[ ImGuiCol_ButtonHovered ]        = gray( 0.31f );
+        style.Colors[ ImGuiCol_ButtonActive ]         = rust( 1.0f );
+        style.Colors[ ImGuiCol_Header ]               = gray( 0.20f );
+        style.Colors[ ImGuiCol_HeaderHovered ]        = gray( 0.28f );
+        style.Colors[ ImGuiCol_HeaderActive ]         = rust( 0.9f );
+        style.Colors[ ImGuiCol_TitleBg ]              = gray( 0.08f );
+        style.Colors[ ImGuiCol_TitleBgActive ]        = gray( 0.15f );
+        style.Colors[ ImGuiCol_TitleBgCollapsed ]     = gray( 0.08f );
+        style.Colors[ ImGuiCol_Tab ]                  = gray( 0.13f );
+        style.Colors[ ImGuiCol_TabHovered ]           = gray( 0.30f );
+        style.Colors[ ImGuiCol_TabActive ] = gray( 0.24f );
+        style.Colors[ ImGuiCol_TabUnfocused ] = gray( 0.11f );
+        style.Colors[ ImGuiCol_TabUnfocusedActive ] = gray( 0.18f );
+        style.Colors[ ImGuiCol_DockingPreview ] = rust( 0.8f );
+        style.Colors[ ImGuiCol_NavHighlight ] = rust( 1.0f );
+        style.Colors[ ImGuiCol_CheckMark ]            = rust( 1.3f );
+        style.Colors[ ImGuiCol_SliderGrab ]           = rust( 1.0f );
+        style.Colors[ ImGuiCol_SliderGrabActive ]     = rust( 1.3f );
+        style.Colors[ ImGuiCol_ScrollbarBg ]          = gray( 0.105f );
+        style.Colors[ ImGuiCol_ScrollbarGrab ]        = gray( 0.26f );
+        style.Colors[ ImGuiCol_ScrollbarGrabHovered ] = gray( 0.34f );
+        style.Colors[ ImGuiCol_ScrollbarGrabActive ]  = rust( 1.0f );
+        style.Colors[ ImGuiCol_ResizeGrip ]           = gray( 0.22f );
+        style.Colors[ ImGuiCol_ResizeGripHovered ]    = gray( 0.34f );
+        style.Colors[ ImGuiCol_ResizeGripActive ]     = rust( 1.0f );
+        style.Colors[ ImGuiCol_TextSelectedBg ]       = rust( 0.7f );
+        style.WindowPadding                           = ImVec2( 10, 10 );
+        style.FramePadding                            = ImVec2( 8, 4 );
+        style.ItemSpacing                             = ImVec2( 6, 6 );
+        style.WindowRounding                          = 5.0f;
+        style.ChildRounding                           = 4.0f;
+        style.PopupRounding                           = 5.0f;
+        style.FrameRounding                           = 4.0f;
+        style.GrabRounding                            = 4.0f;
+        style.ScrollbarRounding                       = 6.0f;
+        style.ScrollbarSize                           = 11.0f;
     }
 #endif
 }
@@ -2643,6 +2696,7 @@ void RTGL1::LiveEditor::LoadWindowState()
         else if( key == "debug" ) windows.debug = v;
         else if( key == "internals" ) windows.internals = v;
         else if( key == "help" ) windows.help = v;
+        else if( key == "aside" ) windows.aside = value;
     }
 }
 
@@ -2661,7 +2715,37 @@ void RTGL1::LiveEditor::SaveWindowState() const
          << "tuning " << windows.tuning << "\n"
          << "debug " << windows.debug << "\n"
          << "internals " << windows.internals << "\n"
-         << "help " << windows.help << "\n";
+         << "help " << windows.help << "\n"
+         << "aside " << windows.aside << "\n";
+}
+
+// Whoever builds a map needs only that window. The others are put aside, and come back when it is closed
+void RTGL1::LiveEditor::KeepMapWindowAlone()
+{
+    bool* const others[] = { &windows.lights,  &windows.atmosphere, &windows.look,  &windows.rendering, &windows.materials, &windows.surface,
+                             &windows.tuning,  &windows.debug,      &windows.internals, &windows.help,  &windows.trees,     &windows.entities };
+    if( windows.map == mapWindowWasOpen )
+    {
+        return;
+    }
+    for( int i = 0; i < int( std::size( others ) ); i++ )
+    {
+        if( windows.map )
+        {
+            windows.aside |= *others[ i ] ? 1 << i : 0;
+            *others[ i ] = false;
+        }
+        else if( windows.aside & ( 1 << i ) )
+        {
+            *others[ i ] = true;
+        }
+    }
+    if( !windows.map )
+    {
+        windows.aside = 0;
+    }
+    mapWindowWasOpen = windows.map;
+    SaveWindowState();
 }
 
 void RTGL1::LiveEditor::DrawMainMenuBar( SceneImportExport& sceneImportExport,
@@ -2683,7 +2767,11 @@ void RTGL1::LiveEditor::DrawMainMenuBar( SceneImportExport& sceneImportExport,
         changed |= ImGui::MenuItem( "Materials", "5", &windows.materials );
         changed |= ImGui::MenuItem( "Selected surface", "6", &windows.surface );
         changed |= ImGui::MenuItem( "Game tuning", "7", &windows.tuning );
-        changed |= ImGui::MenuItem( "Trees", nullptr, &windows.trees );
+        if( !MapState() )
+        {
+            // in a map from Blender they are things like all others
+            changed |= ImGui::MenuItem( "Trees", nullptr, &windows.trees );
+        }
         changed |= ImGui::MenuItem( "Map entities", nullptr, &windows.entities );
         changed |= ImGui::MenuItem( "Map building", "0", &windows.map );
         ImGui::Separator();
@@ -3163,6 +3251,14 @@ void RTGL1::LiveEditor::DrawDevMode( const RgDrawFrameInfo& drawInfo,
     if( !windowsLoaded )
     {
         LoadWindowState();
+        if( MapState() && !std::filesystem::exists( overrideFolder / DEVMODE_WINDOWS_FILE ) )
+        {
+            windows        = DevWindows{};
+            windows.lights = false;
+            windows.map    = true;
+            requestedTab   = WorkspaceTab::Map;
+        }
+        mapWindowWasOpen = windows.map;
     }
 
     DrawMainMenuBar( sceneImportExport, sceneMeta, textureMeta );
@@ -3186,7 +3282,7 @@ void RTGL1::LiveEditor::DrawDevMode( const RgDrawFrameInfo& drawInfo,
             ImGui::DockBuilderSplitNode( center, ImGuiDir_Left, 0.25f, nullptr, &center );
         const ImGuiID right =
             ImGui::DockBuilderSplitNode( center, ImGuiDir_Right, 0.33f, nullptr, &center );
-        for( const char* name : { "Lights", "Weather", "Materials", "Selected surface" } )
+        for( const char* name : { "Map building", "Lights", "Weather", "Materials", "Selected surface" } )
         {
             ImGui::DockBuilderDockWindow( name, left );
         }
@@ -3244,6 +3340,12 @@ void RTGL1::LiveEditor::DrawDevMode( const RgDrawFrameInfo& drawInfo,
             SaveWindowState();
         }
     }
+
+    if( MapState() )
+    {
+        windows.trees = false;
+    }
+    KeepMapWindowAlone();
 
     const float top = ImGui::GetFrameHeight() + 8.0f;
     const float W   = ImGui::GetIO().DisplaySize.x;

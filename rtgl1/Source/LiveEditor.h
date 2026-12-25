@@ -135,7 +135,9 @@ private:
         bool sky{};
         bool entities{};
         bool map{};
+        int  aside{}; // which others were open before "Map building": they come back when it is closed
     };
+    void KeepMapWindowAlone();
     std::shared_ptr< SkyRuntime > skyRuntime;
     std::string                   skyStatus;
     void                          DrawWeatherPanel( const RgDrawFrameInfo& drawInfo, Scene& scene );
@@ -290,9 +292,9 @@ private:
     MapTool                 mapTool;
     void                    ThingKeys( const map_edit_state_s& s );
     void                    DrawThingsOverlay( const RgDrawFrameInfo& drawInfo, const map_edit_state_s& s, std::string& hint );
-    void                    DrawThingsPanel( const map_edit_state_s& s );
+    void                    DrawThingsPanel( const map_edit_state_s& s, bool add );
     void                    DrawThingSettings( const map_edit_state_s& s );
-    void                    DrawNewThing( const map_edit_state_s& s );
+    void                    DrawNewThing( const map_edit_state_s& s, bool add );
     void                    EnsureThingPictures( uint32_t frameIndex, VkCommandBuffer materialCmd, TextureManager& textures );
     const map_edit_state_s* MapState() const;
     bool                    IsMapToolActive() const;
@@ -420,6 +422,7 @@ private:
     char lookSearch[ 128 ]{};
     DevWindows windows;
     bool windowsLoaded{};
+    bool mapWindowWasOpen{};
     bool defaultLayoutBuilt{};
     bool focusTuning{};
     // free part of the screen between docked windows: x0 y0 x1 y1

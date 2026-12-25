@@ -154,7 +154,7 @@ void Box( const Screen& screen, ImDrawList* draw, const float* mins, const float
     Box( screen, draw, corners, color, width );
 }
 
-constexpr const char* CATEGORIES[] = { "lamps", "furniture", "containers", "kitchen_bath", "office", "machines", "doors", "signs", "decoration", "plants", "other" };
+constexpr const char* CATEGORIES[] = { "lamps", "furniture", "containers", "kitchen_bath", "office", "machines", "doors", "signs", "decoration", "plants", "trees", "other" };
 constexpr const char* PLACES[]     = { "floor", "wall", "ceiling" };
 
 // "lamps/desk_lamp" as "desk lamp"
@@ -184,18 +184,55 @@ std::vector< std::pair< std::string, std::string > > Keys( const char* text )
     return out;
 }
 
-bool BigButton( const char* label, bool on, float width )
+// several of the same width in one line
+bool RowButton( const char* label, int count, int number, const char* tip = nullptr )
 {
-    if( on )
+    const float gap = ImGui::GetStyle().ItemSpacing.x;
+    if( number )
     {
-        ImGui::PushStyleColor( ImGuiCol_Button, ImGui::GetStyleColorVec4( ImGuiCol_ButtonActive ) );
+        ImGui::SameLine();
     }
-    const bool pressed = ImGui::Button( label, ImVec2( width, ImGui::GetFrameHeight() * 1.5f ) );
-    if( on )
+    const float wide = number == count - 1 ? ImGui::GetContentRegionAvail().x
+                                           : ( ImGui::GetContentRegionAvail().x - gap * float( count - 1 - number ) ) / float( count - number );
+    const bool pressed = ImGui::Button( label, ImVec2( wide, 0 ) );
+    if( tip )
     {
-        ImGui::PopStyleColor();
+        Tip( tip );
     }
     return pressed;
+}
+
+// what a line is about, in front of its fields
+void Label( const char* text )
+{
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextDisabled( "%s", text );
+    ImGui::SameLine( ImGui::CalcTextSize( "Turned" ).x + ImGui::GetStyle().ItemSpacing.x * 3 );
+}
+
+void Headline( const char* text )
+{
+    ImGui::SetWindowFontScale( 1.25f );
+    ImGui::TextWrapped( "%s", text );
+    ImGui::SetWindowFontScale( 1.0f );
+}
+
+// "kitchen_bath" as "kitchen, bath"
+std::string Category( const std::string& name )
+{
+    std::string title;
+    for( char ch : name )
+    {
+        title += ch == '_' ? std::string( ", " ) : std::string( 1, ch );
+    }
+    return title;
+}
+
+const char* WhatIs( const char* classname )
+{
+    return !classname[ 0 ] || !std::strcmp( classname, "world" ) ? "" : !std::strcmp( classname, "th_tree" ) ? "tree" : std::strstr( classname, "breakable" ) ? "breaks"
+         : std::strstr( classname, "pushable" ) ? "can be pushed" : std::strstr( classname, "door" ) ? "door" : std::strstr( classname, "light" ) ? "light"
+         : !std::strncmp( classname, "monster_", 8 ) ? "enemy or person" : !std::strncmp( classname, "trigger_", 8 ) ? "trigger, invisible" : "moves or does something";
 }
 }
 
@@ -837,71 +874,137 @@ void RTGL1::LiveEditor::DrawMapPanel()
         mapTool.messages = s->messages;
     }
 
-    const float quarter = ( ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x * 3 ) / 4;
-    const auto  tool  = [ & ]( const char* label, MapTool::Mode which, const char* tip ) {
-        if( BigButton( label, mapTool.mode == which, quarter ) && mapTool.mode != which )
+    const auto use = [ & ]( MapTool::Mode which ) {
+        if( s->chosen || s->ghost || mapTool.taking )
         {
-            if( s->chosen || s->ghost || mapTool.taking )
-            {
-                MapCommand( "cancel" );
-            }
-            mapTool.taking      = false;
-            mapTool.mode        = which;
-            mapTool.takeTexture = false;
-            mapTool.lastSerial  = -1;
+            MapCommand( "cancel" );
         }
-        Tip( tip );
+        if( s->object )
+        {
+            MapCommand( "object none" );
+        }
+        mapTool.taking      = false;
+        mapTool.mode        = which;
+        mapTool.takeTexture = false;
+        mapTool.lastSerial  = -1;
+        mapTool.prop        = -1;
     };
-    tool( "Things", MapTool::Things, "Place lamps, furniture, doors and more" );
-    ImGui::SameLine();
-    tool( "Move area", MapTool::Move, "Move a whole map with everything in it" );
-    ImGui::SameLine();
-    tool( "Connect", MapTool::Connect, "Make a tunnel between two openings" );
-    ImGui::SameLine();
-    tool( "Holes", MapTool::Holes, "Find and close holes in walls and water" );
 
+    // what one always needs, in one line. The rest is behind "More"
+    bool add = false;
     {
-        const float half = ( ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x ) / 2;
         ImGui::BeginDisabled( !s->undo );
-        if( ImGui::Button( s->undo ? ( std::string( "Undo: " ) + s->undo + "###mapundo" ).c_str() : "Undo###mapundo", ImVec2( half, 0 ) ) )
+        if( ImGui::Button( "Undo" ) )
         {
             MapCommand( "undo" );
         }
         ImGui::EndDisabled();
+        Tip( s->undo ? ( std::string( s->undo ) + "   Ctrl+Z" ).c_str() : "Ctrl+Z" );
         ImGui::SameLine();
         ImGui::BeginDisabled( !s->redo );
-        if( ImGui::Button( s->redo ? ( std::string( "Redo: " ) + s->redo + "###mapredo" ).c_str() : "Redo###mapredo", ImVec2( half, 0 ) ) )
+        if( ImGui::Button( "Redo" ) )
         {
             MapCommand( "redo" );
         }
         ImGui::EndDisabled();
-    }
-    ImGui::TextDisabled( "F10: walk from here, and back   Tab: fly   Ctrl+Z, Ctrl+Y" );
-    ImGui::Separator();
+        Tip( s->redo ? ( std::string( s->redo ) + "   Ctrl+Y" ).c_str() : "Ctrl+Y" );
 
-    const auto snaps = [ & ] {
-        ImGui::AlignTextToFramePadding();
-        ImGui::TextUnformatted( "Steps of" );
-        for( int step : { 1, 4, 8, 16, 64 } )
+        char label[ 32 ];
+        std::snprintf( label, sizeof( label ), "Steps of %d", mapTool.snap );
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth( ImGui::CalcTextSize( "Steps of 64" ).x + ImGui::GetFrameHeight() * 1.5f );
+        if( ImGui::BeginCombo( "##steps", label ) )
         {
-            char label[ 16 ];
-            std::snprintf( label, sizeof( label ), "%d##snap", step );
-            ImGui::SameLine();
-            if( ImGui::RadioButton( label, mapTool.snap == step ) )
+            for( int step : { 1, 4, 8, 16, 64 } )
             {
-                mapTool.snap = step;
+                std::snprintf( label, sizeof( label ), "%d units", step );
+                if( ImGui::Selectable( label, mapTool.snap == step ) )
+                {
+                    mapTool.snap = step;
+                }
             }
+            ImGui::EndCombo();
         }
-    };
+        Tip( "How far things jump when you pull them. With Shift: 1 unit" );
+
+        const float wide = ImGui::CalcTextSize( "More" ).x + ImGui::GetStyle().FramePadding.x * 2;
+        ImGui::SameLine( std::max( ImGui::GetCursorPosX(), ImGui::GetWindowContentRegionMax().x - wide ) );
+        if( ImGui::Button( "More" ) )
+        {
+            ImGui::OpenPopup( "##more" );
+        }
+        if( ImGui::BeginPopup( "##more" ) )
+        {
+            add = ImGui::MenuItem( "Add your own model (.glb)" );
+            if( ImGui::MenuItem( "Save something of the map into the library" ) )
+            {
+                use( MapTool::Things );
+                mapTool.taking = true;
+            }
+            if( ImGui::BeginMenu( "What you changed", s->numchanges > 0 ) )
+            {
+                for( int i = 0; i < s->numchanges; i++ )
+                {
+                    // removed ones can not be clicked in the map any more
+                    const map_edit_object_t& o = s->changes[ i ];
+                    if( ImGui::MenuItem( ( std::string( o.name ) + ( o.gone ? " (removed)" : "" ) + "##" + std::to_string( o.number ) ).c_str() ) )
+                    {
+                        use( MapTool::Things );
+                        MapCommand( "object select %d", o.number );
+                    }
+                }
+                ImGui::EndMenu();
+            }
+            if( ImGui::MenuItem( "Make the real light now", nullptr, false, s->changed != 0 ) )
+            {
+                MapCommand( "finish" );
+            }
+            Tip( "While you change things, the light is only a preview. This makes the real one in the background, and finds out what is "
+                 "visible from where. It also happens when the map is started the next time" );
+            ImGui::Separator();
+            ImGui::TextDisabled( "Whole maps" );
+            if( ImGui::MenuItem( "Move an area", nullptr, mapTool.mode == MapTool::Move ) )
+            {
+                use( MapTool::Move );
+            }
+            if( ImGui::MenuItem( "Connect two openings", nullptr, mapTool.mode == MapTool::Connect ) )
+            {
+                use( MapTool::Connect );
+            }
+            if( ImGui::MenuItem( "Close holes", nullptr, mapTool.mode == MapTool::Holes ) )
+            {
+                use( MapTool::Holes );
+            }
+            ImGui::EndPopup();
+        }
+    }
+    ImGui::Separator();
+    if( add )
+    {
+        mapTool.mode = MapTool::Things;
+    }
+
+    // below: one line that says how things are
+    const float below = ImGui::GetFrameHeightWithSpacing() + ImGui::GetStyle().ItemSpacing.y * 2;
+    ImGui::BeginChild( "##tool", ImVec2( 0, std::max( 200.0f, ImGui::GetContentRegionAvail().y - below ) ), false );
+    if( mapTool.mode != MapTool::Things )
+    {
+        const bool back = ImGui::Button( "Back" );
+        ImGui::SameLine();
+        Headline( mapTool.mode == MapTool::Move ? "Move an area" : mapTool.mode == MapTool::Connect ? "Connect two openings" : "Close holes" );
+        ImGui::Spacing();
+        if( back )
+        {
+            use( MapTool::Things );
+        }
+    }
 
     if( mapTool.mode == MapTool::Things )
     {
-        snaps();
-        DrawThingsPanel( *s );
+        DrawThingsPanel( *s, add );
     }
     else if( mapTool.mode == MapTool::Move )
     {
-        snaps();
         if( ImGui::BeginListBox( "##zones", ImVec2( -FLT_MIN, ImGui::GetTextLineHeightWithSpacing() * std::clamp( s->numzones, 3, 12 ) + 8 ) ) )
         {
             for( int i = 0; i < s->numzones; i++ )
@@ -971,7 +1074,6 @@ void RTGL1::LiveEditor::DrawMapPanel()
         {
             const map_edit_way_t& way = s->ways[ mapTool.way ];
             const int             w   = mapTool.way;
-            snaps();
             ImGui::TextWrapped( "Click a + on its line to make a bend, then pull the point." );
 
             bool water = way.water != 0;
@@ -1097,20 +1199,17 @@ void RTGL1::LiveEditor::DrawMapPanel()
         ImGui::EndChild();
     }
 
+    ImGui::EndChild();
     ImGui::Separator();
     if( !mapTool.message.empty() )
     {
-        ImGui::TextWrapped( "%s", mapTool.message.c_str() );
+        ImGui::TextUnformatted( mapTool.message.c_str() );
+        Tip( mapTool.message.c_str() );
     }
-    ImGui::BeginDisabled( !s->changed );
-    if( ImGui::Button( "Make light and visibility", ImVec2( -FLT_MIN, 0 ) ) )
+    else
     {
-        MapCommand( "finish" );
+        ImGui::TextDisabled( s->changed ? "Saved. The light is a preview, the real one is made at the next start" : "Saved" );
     }
-    ImGui::EndDisabled();
-    Tip( "While you change things, the light is only a preview. This makes the real one in the background. It also happens when the "
-         "map is started the next time" );
-    ImGui::TextDisabled( s->changed ? "Light: preview. Your changes are saved." : "Light: up to date. Your changes are saved." );
 }
 
 void RTGL1::LiveEditor::ThingKeys( const map_edit_state_s& s )
@@ -1245,8 +1344,34 @@ void RTGL1::LiveEditor::EnsureThingPictures( uint32_t frameIndex, VkCommandBuffe
     mapTool.oldPictures = mapTool.pictures;
 }
 
-void RTGL1::LiveEditor::DrawThingsPanel( const map_edit_state_s& s )
+void RTGL1::LiveEditor::DrawThingsPanel( const map_edit_state_s& s, bool add )
 {
+    // one thing at a time: what is selected, or the library
+    if( !s.ghost && !mapTool.taking && !add && !ImGui::IsPopupOpen( "Add a .glb" ) )
+    {
+        const bool mine = mapTool.prop >= 0 && mapTool.prop < s.numprops;
+        if( mine || s.object )
+        {
+            if( mine )
+            {
+                DrawThingSettings( s );
+            }
+            else
+            {
+                DrawObjectSettings( s );
+            }
+            ImGui::Dummy( ImVec2( 0, ImGui::GetFrameHeight() * 0.5f ) );
+            if( RowButton( "Place something new", 1, 0, "Esc: select nothing" ) )
+            {
+                mapTool.prop = -1;
+                if( s.object )
+                {
+                    MapCommand( "object none" );
+                }
+            }
+            return;
+        }
+    }
     if( !s.scanned )
     {
         if( mapTool.asked != s.serial )
@@ -1267,25 +1392,44 @@ void RTGL1::LiveEditor::DrawThingsPanel( const map_edit_state_s& s )
     {
         categories.insert( std::string( s.assets[ i ].name, std::strcspn( s.assets[ i ].name, "/" ) ) );
     }
-    const float half = ( ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x ) / 2;
-    ImGui::SetNextItemWidth( half );
-    ImGui::InputTextWithHint( "##search", "Search", mapTool.search, sizeof( mapTool.search ) );
-    ImGui::SameLine();
-    ImGui::SetNextItemWidth( half );
-    if( ImGui::BeginCombo( "##category", mapTool.category.empty() ? "everything" : mapTool.category.c_str(), ImGuiComboFlags_HeightLarge ) )
+    DrawNewThing( s, add );
+    if( mapTool.taking )
     {
-        if( ImGui::Selectable( "everything", mapTool.category.empty() ) )
-        {
-            mapTool.category.clear();
-        }
-        for( const std::string& c : categories )
-        {
-            if( ImGui::Selectable( c.c_str(), mapTool.category == c ) )
+        return;
+    }
+    ImGui::SetNextItemWidth( -FLT_MIN );
+    ImGui::InputTextWithHint( "##search", "Search the library", mapTool.search, sizeof( mapTool.search ) );
+    {
+        const ImGuiStyle& style = ImGui::GetStyle();
+        const float       right = ImGui::GetWindowContentRegionMax().x;
+        float             x     = ImGui::GetCursorPosX();
+        const float       left  = x;
+        const auto        chip  = [ & ]( const std::string& name, const std::string& title ) {
+            const float wide = ImGui::CalcTextSize( title.c_str() ).x + style.FramePadding.x * 2;
+            if( x > left && x + wide <= right )
             {
-                mapTool.category = c;
+                ImGui::SameLine( x );
             }
+            else
+            {
+                x = left;
+            }
+            x += wide + 4.0f;
+            const bool on = mapTool.category == name;
+            ImGui::PushStyleColor( ImGuiCol_Button, on ? style.Colors[ ImGuiCol_ButtonActive ] : ImVec4( 0, 0, 0, 0 ) );
+            ImGui::PushStyleVar( ImGuiStyleVar_FrameRounding, 9.0f );
+            if( ImGui::SmallButton( ( title + "##category" ).c_str() ) )
+            {
+                mapTool.category = name;
+            }
+            ImGui::PopStyleVar();
+            ImGui::PopStyleColor();
+        };
+        chip( "", "all" );
+        for( const std::string& name : categories )
+        {
+            chip( name, Category( name ) );
         }
-        ImGui::EndCombo();
     }
 
     // every word has to be in the name
@@ -1313,18 +1457,19 @@ void RTGL1::LiveEditor::DrawThingsPanel( const map_edit_state_s& s )
     }
     std::sort( shown.begin(), shown.end(), [ & ]( int a, int b ) { return std::strcmp( s.assets[ a ].name, s.assets[ b ].name ) < 0; } );
 
-    // the settings of a thing have room below, or the pictures would jump when one is clicked
-    const float below = ImGui::GetFrameHeightWithSpacing() * 9.5f;
-    if( ImGui::BeginChild( "##things", ImVec2( 0, std::max( 180.0f, ImGui::GetContentRegionAvail().y - below ) ), true ) )
+    // room for what is at the mouse, or the pictures would jump when one is clicked
+    const float below = ImGui::GetFrameHeightWithSpacing() * 2.0f + ImGui::GetStyle().ItemSpacing.y;
+    if( ImGui::BeginChild( "##things", ImVec2( 0, std::max( 180.0f, ImGui::GetContentRegionAvail().y - below ) ), false ) )
     {
         const float  gap     = 4.0f, wide = ImGui::GetContentRegionAvail().x + gap;
-        const int    columns = std::max( 1, int( wide / ( 78.0f + gap ) ) );
+        const int    columns = std::max( 1, int( wide / ( 92.0f + gap ) ) );
         const float  size    = std::floor( wide / columns ) - gap;
         const ImVec2 cell( float( s.picture ) / s.pictureswidth, float( s.picture ) / std::max( 1, s.picturesheight ) );
         const int    rows = ( int( shown.size() ) + columns - 1 ) / columns;
+        const float  text = ImGui::GetTextLineHeight() + 4.0f; // its name below the picture
 
         ImGuiListClipper clipper;
-        clipper.Begin( rows, size + gap );
+        clipper.Begin( rows, size + text + gap );
         while( clipper.Step() )
         {
             for( int row = clipper.DisplayStart; row < clipper.DisplayEnd; row++ )
@@ -1338,19 +1483,25 @@ void RTGL1::LiveEditor::DrawThingsPanel( const map_edit_state_s& s )
 
                     ImGui::SetCursorScreenPos( at );
                     ImGui::PushID( a.name );
-                    const bool pressed = ImGui::InvisibleButton( "##thing", ImVec2( size, size ) );
+                    const bool pressed = ImGui::InvisibleButton( "##thing", ImVec2( size, size + text ) );
                     const bool hovered = ImGui::IsItemHovered();
                     ImGui::PopID();
-                    ImGui::GetWindowDrawList()->AddImage( ImTextureID( mapTool.pictures.c_str() ), at, end, uv, ImVec2( uv.x + cell.x, uv.y + cell.y ) );
-                    if( hovered || ( s.ghost && !std::strcmp( s.ghost, a.name ) ) )
+                    const bool        held  = s.ghost && !std::strcmp( s.ghost, a.name );
+                    ImDrawList*       draw  = ImGui::GetWindowDrawList();
+                    const std::string title = Title( a.name );
+                    draw->AddImageRounded( ImTextureID( mapTool.pictures.c_str() ), at, end, uv, ImVec2( uv.x + cell.x, uv.y + cell.y ), IM_COL32_WHITE, 5.0f );
+                    if( hovered || held )
                     {
-                        ImGui::GetWindowDrawList()->AddRect( at, end, hovered ? COLOR_AIM : COLOR_CHOSEN, 0, 0, 2.0f );
+                        draw->AddRect( at, end, held ? COLOR_CHOSEN : COLOR_AIM, 5.0f, 0, 2.0f );
                     }
+                    const float room = ImGui::CalcTextSize( title.c_str() ).x;
+                    draw->PushClipRect( { at.x, end.y }, { end.x, end.y + text }, true );
+                    draw->AddText( { at.x + std::max( 0.0f, ( size - room ) * 0.5f ), end.y + 1.0f }, ImGui::GetColorU32( hovered || held ? ImGuiCol_Text : ImGuiCol_TextDisabled ), title.c_str() );
+                    draw->PopClipRect();
                     if( hovered )
                     {
-                        const char* what = !std::strcmp( a.classname, "world" ) ? "" : std::strstr( a.classname, "breakable" ) ? "\nbreaks" : std::strstr( a.classname, "pushable" ) ? "\ncan be pushed"
-                                         : std::strstr( a.classname, "door" ) ? "\nopens" : "\nmoves or does something";
-                        ImGui::SetTooltip( "%s\n%.0f x %.0f x %.0f units%s%s", Title( a.name ).c_str(), a.size[ 0 ], a.size[ 1 ], a.size[ 2 ], what, a.lights ? "\nwith light" : "" );
+                        const char* what = WhatIs( a.classname );
+                        ImGui::SetTooltip( "%s\n%.0f x %.0f x %.0f units%s%s%s", title.c_str(), a.size[ 0 ], a.size[ 1 ], a.size[ 2 ], what[ 0 ] ? "\n" : "", what, a.lights ? "\nwith light" : "" );
                     }
                     if( pressed )
                     {
@@ -1361,7 +1512,7 @@ void RTGL1::LiveEditor::DrawThingsPanel( const map_edit_state_s& s )
                     }
                 }
                 ImGui::SetCursorScreenPos( start );
-                ImGui::Dummy( ImVec2( size, size + gap - ImGui::GetStyle().ItemSpacing.y ) );
+                ImGui::Dummy( ImVec2( size, size + text + gap - ImGui::GetStyle().ItemSpacing.y ) );
             }
         }
         if( shown.empty() )
@@ -1371,109 +1522,76 @@ void RTGL1::LiveEditor::DrawThingsPanel( const map_edit_state_s& s )
     }
     ImGui::EndChild();
 
-    DrawNewThing( s );
-    if( s.ghost )
+    ImGui::Separator();
+    if( !s.ghost )
     {
-        ImGui::AlignTextToFramePadding();
-        ImGui::TextUnformatted( Title( s.ghost ).c_str() );
-        for( int turn : { -90, -15, 15, 90 } )
+        ImGui::TextDisabled( "%d things", int( shown.size() ) );
+        ImGui::TextDisabled( "Click one, then click in the map" );
+        return;
+    }
+    ImGui::Text( "At the mouse: %s", Title( s.ghost ).c_str() );
+    const int turns[] = { -90, -15, 15, 90 };
+    for( int i = 0; i < 4; i++ )
+    {
+        char label[ 32 ];
+        std::snprintf( label, sizeof( label ), "%+d##ghost", turns[ i ] );
+        if( RowButton( label, 5, i, "Turn it. R: a quarter, Shift+R: a little" ) )
         {
-            char label[ 32 ];
-            std::snprintf( label, sizeof( label ), "%+d##ghost", turn );
-            ImGui::SameLine();
-            if( ImGui::Button( label ) )
-            {
-                MapCommand( "turn %d", turn );
-            }
+            MapCommand( "turn %d", turns[ i ] );
         }
     }
-    else if( mapTool.prop >= 0 && mapTool.prop < s.numprops )
+    if( RowButton( "Stop", 5, 4, "Esc" ) )
     {
-        DrawThingSettings( s );
-    }
-    else if( s.object )
-    {
-        DrawObjectSettings( s );
-    }
-    else
-    {
-        // removed ones can not be clicked any more
-        if( s.numchanges && ImGui::TreeNode( "##changes", "%d objects of the map were changed", s.numchanges ) )
-        {
-            for( int i = 0; i < s.numchanges; i++ )
-            {
-                const map_edit_object_t& o = s.changes[ i ];
-                const std::string label = std::string( o.name ) + ( o.gone ? " (removed)" : "" ) + "##" + std::to_string( o.number );
-                if( ImGui::Selectable( label.c_str() ) )
-                {
-                    MapCommand( "object select %d", o.number );
-                }
-            }
-            ImGui::TreePop();
-        }
-        ImGui::TextDisabled( "%d of %d shown, %d placed in this map", int( shown.size() ), s.numassets, s.numprops );
+        MapCommand( "cancel" );
     }
 }
 
 void RTGL1::LiveEditor::DrawObjectSettings( const map_edit_state_s& s )
 {
-    const map_edit_object_t& o = *s.object;
+    const map_edit_object_t& o    = *s.object;
+    const char*              what = WhatIs( o.classname );
 
-    if( s.numothers )
-    {
-        ImGui::Text( "%s and %d more", o.name, s.numothers );
-    }
-    else
-    {
-        ImGui::Text( "%s in %s%s", o.name, o.zone, o.gone ? " (removed)" : "" );
-    }
-    if( o.classname[ 0 ] )
-    {
-        ImGui::SameLine();
-        ImGui::TextDisabled( "%s", o.classname );
-    }
+    Headline( s.numothers ? ( std::string( o.name ) + " and " + std::to_string( s.numothers ) + " more" ).c_str() : o.name );
+    ImGui::TextDisabled( "%s%s%s%s", o.zone, what[ 0 ] ? ", " : "", what, o.gone ? ", removed" : o.changed ? ", changed" : "" );
+    ImGui::Spacing();
     if( !o.gone )
     {
         float shift[ 3 ] = { o.shift[ 0 ], o.shift[ 1 ], o.shift[ 2 ] };
         float turn[ 3 ]  = { o.turn[ 0 ], o.turn[ 1 ], o.turn[ 2 ] };
-        ImGui::SetNextItemWidth( 220 );
-        if( ImGui::InputFloat3( "moved", shift, "%.1f" ) && ImGui::IsItemDeactivatedAfterEdit() )
+        Label( "Moved" );
+        ImGui::SetNextItemWidth( -FLT_MIN );
+        if( ImGui::InputFloat3( "##moved", shift, "%.1f" ) && ImGui::IsItemDeactivatedAfterEdit() )
         {
             MapCommand( "object shift %.4f %.4f %.4f", shift[ 0 ], shift[ 1 ], shift[ 2 ] );
             MapCommand( "done \"moving %s\"", o.name );
         }
-        ImGui::SetNextItemWidth( 220 );
-        if( ImGui::InputFloat3( "turned", turn, "%.1f" ) && ImGui::IsItemDeactivatedAfterEdit() )
+        Tip( "East, north, up, in units. A person is 72 units tall" );
+        Label( "Turned" );
+        ImGui::SetNextItemWidth( -FLT_MIN );
+        if( ImGui::InputFloat3( "##turned", turn, "%.1f" ) && ImGui::IsItemDeactivatedAfterEdit() )
         {
             MapCommand( "object turn %.4f %.4f %.4f", turn[ 0 ], turn[ 1 ], turn[ 2 ] );
             MapCommand( "done \"turning %s\"", o.name );
         }
-        if( ImGui::Button( "Copy##object" ) )
+        Tip( "Forward, around, to the side, in degrees" );
+        ImGui::Spacing();
+        if( RowButton( "Copy##object", 2, 0, "Ctrl+D. It also becomes a thing of the library" ) )
         {
             MapCommand( "object copy" );
         }
-        Tip( "Ctrl+D. It also becomes a thing of the library" );
-        ImGui::SameLine();
-        if( ImGui::Button( "Remove##object" ) )
+        if( RowButton( "Remove##object", 2, 1, "Del" ) )
         {
             MapCommand( "object delete" );
         }
-        Tip( "Del" );
-        ImGui::SameLine();
     }
-    if( ImGui::Button( "With what touches it" ) )
+    if( RowButton( "With what touches it", o.changed ? 2 : 1, 0, "Selects everything small that stands against it, for example a desk with all that is on it. Shift+click does it one by one" ) )
     {
         MapCommand( "object touching" );
     }
-    Tip( "Selects everything small that stands against it, for example a desk with all that is on it. Shift+click does it one by one" );
-    ImGui::SameLine();
-    ImGui::BeginDisabled( !o.changed );
-    if( ImGui::Button( "Put it back" ) )
+    if( o.changed && RowButton( "Put it back", 2, 1, "Where the map had it at first" ) )
     {
         MapCommand( "object reset" );
     }
-    ImGui::EndDisabled();
-    Tip( "Where the map had it at first" );
 }
 
 void RTGL1::LiveEditor::DrawThingSettings( const map_edit_state_s& s )
@@ -1481,43 +1599,68 @@ void RTGL1::LiveEditor::DrawThingSettings( const map_edit_state_s& s )
     const map_edit_prop_t& p = s.props[ mapTool.prop ];
     const int              n = mapTool.prop;
 
-    ImGui::Text( "%s%s%s", Title( p.asset ).c_str(), p.zone >= 0 && p.zone < s.numzones ? " in " : "", p.zone >= 0 && p.zone < s.numzones ? s.zones[ p.zone ].name : "" );
+    const bool  tree = !std::strcmp( p.classname, "th_tree" );
+    const char* what = WhatIs( p.classname );
+    Headline( Title( p.asset ).c_str() );
+    ImGui::TextDisabled( "%s%s%s, placed by you", p.zone >= 0 && p.zone < s.numzones ? s.zones[ p.zone ].name : "in no area", what[ 0 ] ? ", " : "", what );
+    ImGui::Spacing();
     if( p.missing )
     {
         ImGui::TextWrapped( "It is not in the folder assets any more, so it is not shown." );
     }
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted( "Turn" );
-    for( int turn : { -90, -15, 15, 90 } )
+    Label( "Turn" );
+    const int turns[] = { -90, -15, 15, 90 };
+    for( int i = 0; i < 4; i++ )
     {
         char label[ 32 ];
-        std::snprintf( label, sizeof( label ), "%+d##prop", turn );
-        ImGui::SameLine();
-        if( ImGui::Button( label ) )
+        std::snprintf( label, sizeof( label ), "%+d##prop", turns[ i ] );
+        if( RowButton( label, 4, i ) )
         {
-            MapCommand( "prop %d turn %d", n, turn );
+            MapCommand( "prop %d turn %d", n, turns[ i ] );
         }
     }
-    if( ImGui::Button( "Move with the mouse" ) )
+    ImGui::Spacing();
+    if( RowButton( "Move with the mouse", 3, 0 ) )
     {
         MapCommand( "prop %d carry", n );
     }
-    ImGui::SameLine();
-    if( ImGui::Button( "Copy" ) )
+    if( RowButton( "Copy", 3, 1, "Ctrl+D" ) )
     {
         MapCommand( "prop %d copy", n );
     }
-    Tip( "Ctrl+D" );
-    ImGui::SameLine();
-    if( ImGui::Button( "Delete" ) )
+    if( RowButton( "Remove", 3, 2, "Del" ) )
     {
         MapCommand( "prop %d delete", n );
         mapTool.prop = -1;
         return;
     }
-    Tip( "Del" );
+    ImGui::Spacing();
 
     const auto own = Keys( p.keys );
+    if( tree )
+    {
+        const auto number = []( const auto& keys, const char* name, float other ) {
+            for( const auto& [ key, value ] : keys )
+            {
+                other = key == name ? float( std::atof( value.c_str() ) ) : other;
+            }
+            return other;
+        };
+        const float usual = std::max( 1.0f, number( Keys( p.assetkeys ), "tall", 400.0f ) );
+        float       size  = mapTool.lamp >= 0 ? mapTool.lamp : number( own, "tall", usual ) / usual;
+        Label( "Size" );
+        ImGui::SetNextItemWidth( -FLT_MIN );
+        if( ImGui::SliderFloat( "##size", &size, 0.3f, 3.0f, "x %.2f" ) )
+        {
+            mapTool.lamp = size;
+        }
+        if( ImGui::IsItemDeactivatedAfterEdit() )
+        {
+            MapCommand( "prop %d size %.3f", n, size );
+            mapTool.lamp = -1;
+        }
+        return;
+    }
     if( p.lights )
     {
         float lamp = 1.0f;
@@ -1529,8 +1672,9 @@ void RTGL1::LiveEditor::DrawThingSettings( const map_edit_state_s& s )
             }
         }
         float shown = mapTool.lamp >= 0 ? mapTool.lamp : lamp;
+        Label( "Light" );
         ImGui::SetNextItemWidth( -FLT_MIN );
-        if( ImGui::SliderFloat( "##lamp", &shown, 0.0f, 5.0f, shown > 0 ? "light x %.2f" : "light off" ) )
+        if( ImGui::SliderFloat( "##lamp", &shown, 0.0f, 5.0f, shown > 0 ? "x %.2f" : "off" ) )
         {
             mapTool.lamp = shown;
         }
@@ -1587,7 +1731,7 @@ void RTGL1::LiveEditor::DrawThingSettings( const map_edit_state_s& s )
 }
 
 // "Add" and "Save from the map"
-void RTGL1::LiveEditor::DrawNewThing( const map_edit_state_s& s )
+void RTGL1::LiveEditor::DrawNewThing( const map_edit_state_s& s, bool add )
 {
     const auto details = [ & ] {
         ImGui::SetNextItemWidth( 220 );
@@ -1612,22 +1756,26 @@ void RTGL1::LiveEditor::DrawNewThing( const map_edit_state_s& s )
         }
     };
 
-    if( ImGui::Button( "Add a .glb" ) )
+    if( add )
     {
         MapCommand( "assets quiet" ); // what is new in the folder
         mapTool.file.clear();
         mapTool.name[ 0 ] = 0;
         ImGui::OpenPopup( "Add a .glb" );
     }
-    Tip( "Your own model, for example from Blender" );
-    ImGui::SameLine();
-    if( ImGui::Button( mapTool.taking ? "Stop##taking" : "Save from the map" ) )
+    if( mapTool.taking )
     {
-        mapTool.taking = !mapTool.taking;
-        mapTool.prop   = -1;
-        MapCommand( "cancel" );
+        const bool stop = ImGui::Button( "Back" );
+        ImGui::SameLine();
+        Headline( "Save into the library" );
+        ImGui::TextWrapped( s.taken ? "Shift+click adds more to it." : "Click something in the map. Then you can place it anywhere." );
+        ImGui::Spacing();
+        if( stop )
+        {
+            mapTool.taking = false;
+            MapCommand( "cancel" );
+        }
     }
-    Tip( "Click something in the map, then it becomes a thing that you can place anywhere" );
 
     if( mapTool.taking && s.taken )
     {
