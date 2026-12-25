@@ -13,6 +13,8 @@ The question was whether the library is the best way. It isn't, for this engine:
 - Our own is exact: the same input gives the same samples, so tests can compare numbers. No download, no DLL, no second licence.
 - What the library does better: its filters for the ears were measured on a dummy head, ours are calculated (sphere with ears and outer ears). The table is one file (`s_hrtf.h`, made by `tools/sound/hrtf.py`),
   so a measured one can replace it later, if Neon finds front and back hard to tell apart. That would be a download of about 1 MB and needs Neon's yes. **Nothing has to be downloaded now.**
+- 2026-12-25: the coordinator passed on Neon's yes to `openal-soft-1.25.2.tar.bz2` (source code, 1.1 MB, openal-soft.org). It came when our own mixer was finished, so it was **not downloaded and not used**: there is no new DLL.
+  If Neon finds front and back hard to tell apart, the ear data in that package is the first thing to look at (look at its licence, too). Data from other places is not allowed.
 
 ## Plan
 
@@ -77,7 +79,7 @@ Started once as a whole game, hidden (ride, episode one, save, load). That was a
 
 ## Open, for Neon
 
-- Is front and back clear enough? If not: a measured table instead of the calculated one, that needs a download (about 1 MB).
+- Is front and back clear enough? If not: a measured table instead of the calculated one, from the OpenAL Soft package (about 1 MB), see the decision above.
 - Is the echo too strong or too weak (`s_roomvolume`), are walls too thick?
 - `s_smooth 1`: better or too dull?
 
