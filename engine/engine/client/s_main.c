@@ -178,6 +178,40 @@ void S_UpdateSoundFade( void )
 	}
 }
 
+// does this channel play what is asked for? sound.json may have chosen another file
+static qboolean S_IsSound( const channel_t *ch, const sfx_t *sfx )
+{
+	return ch->sfx && ( ch->sfx == sfx || ch->asked == sfx );
+}
+
+static void S_AlterVolume( channel_t *ch, int vol )
+{
+	ch->master_vol = ch->ownvolume > 0.0f ? bound( 0, (int)( vol * ch->ownvolume ), 255 ) : vol;
+}
+
+static void S_AlterPitch( channel_t *ch, int pitch )
+{
+	ch->basePitch = ch->ownpitch > 0.0f ? bound( 1, (int)( pitch * ch->ownpitch + 0.5f ), 1000 ) : pitch;
+}
+
+// Takes one of the files that sound.json has for this name. Returns the file
+static sfx_t *S_ChooseSound( channel_t *ch, sfx_t *sfx, int vol, int pitch )
+{
+	sfx_t	*chosen;
+	float	loudness, change, range;
+
+	ch->asked = NULL;
+	ch->ownvolume = ch->ownpitch = 0.0f;
+	if( !SND_Choose( sfx, &chosen, &loudness, &change, &range )) return sfx;
+	ch->asked = sfx;
+	ch->ownvolume = loudness;
+	ch->ownpitch = change;
+	S_AlterVolume( ch, vol );
+	S_AlterPitch( ch, pitch );
+	if( range > 0.0f && ch->dist_mult > 0.0f ) ch->dist_mult = 1.0f / range;
+	return chosen;
+}
+
 /*
 =================
 SND_FStreamIsPlaying
@@ -274,7 +308,7 @@ channel_t *SND_PickDynamicChannel( int entnum, int channel, sfx_t *sfx, qboolean
 		{
 			channel_t	*ch = &channels[first_to_die];
 
-			if( ch->entnum == entnum && ch->entchannel == channel && ch->sfx == sfx )
+			if( ch->entnum == entnum && ch->entchannel == channel && S_IsSound( ch, sfx ))
 			{
 				if( ignore ) *ignore = true;
 				// same looping sound, same ent, same channel, don't restart the sound
@@ -310,7 +344,7 @@ channel_t *SND_PickStaticChannel( const vec3_t pos, sfx_t *sfx )
 		if( channels[i].sfx == NULL )
 			break;
 
-		if( VectorCompare( pos, channels[i].origin ) && channels[i].sfx == sfx )
+		if( VectorCompare( pos, channels[i].origin ) && S_IsSound( &channels[i], sfx ))
 			break;
 	}
 
@@ -364,10 +398,10 @@ int S_AlterChannel( int entnum, int channel, sfx_t *sfx, int vol, int pitch, int
 			if( ch->entnum == entnum && ch->entchannel == channel && ch->sfx && ch->isSentence )
 			{
 				if( flags & SND_CHANGE_PITCH )
-					ch->basePitch = pitch;
+					S_AlterPitch( ch, pitch );
 
 				if( flags & SND_CHANGE_VOL )
-					ch->master_vol = vol;
+					S_AlterVolume( ch, vol );
 
 				if( flags & SND_STOP )
 					S_FreeChannel( ch );
@@ -383,13 +417,13 @@ int S_AlterChannel( int entnum, int channel, sfx_t *sfx, int vol, int pitch, int
 	// regular sound or streaming sound
 	for( i = NUM_AMBIENTS, ch = channels + NUM_AMBIENTS; i < total_channels; i++, ch++ )
 	{
-		if( ch->entnum == entnum && ch->entchannel == channel && ch->sfx == sfx )
+		if( ch->entnum == entnum && ch->entchannel == channel && S_IsSound( ch, sfx ))
 		{
 			if( flags & SND_CHANGE_PITCH )
-				ch->basePitch = pitch;
+				S_AlterPitch( ch, pitch );
 
 			if( flags & SND_CHANGE_VOL )
-				ch->master_vol = vol;
+				S_AlterVolume( ch, vol );
 
 			if( flags & SND_STOP )
 				S_FreeChannel( ch );
@@ -568,6 +602,7 @@ static void S_StartSoundWithMixGain( const vec3_t pos, int ent, int chan, sound_
 	else
 	{
 		// regular or streamed sound fx
+		sfx = target_chan->sfx = S_ChooseSound( target_chan, sfx, vol, pitch );
 		pSource = S_LoadSound( sfx );
 		target_chan->name[0] = '\0';
 	}
@@ -707,6 +742,7 @@ void S_RestoreSound( const vec3_t pos, int ent, int chan, sound_t handle, float 
 		// regular or streamed sound fx
 		pSource = S_LoadSound( sfx );
 		target_chan->name[0] = '\0';
+		target_chan->asked = SND_AskedFor( sfx );
 	}
 
 	if( !pSource )
@@ -788,7 +824,13 @@ void S_AmbientSound( const vec3_t pos, int ent, sound_t handle, float fvol, floa
 	}
 	else
 	{
-		// load regular or stream sound
+		// load regular or stream sound. What plays already goes on
+		if( ch->sfx && ch->asked == sfx ) sfx = ch->sfx;
+		else
+		{
+			ch->dist_mult = attn / SND_CLIP_DISTANCE;
+			sfx = S_ChooseSound( ch, sfx, vol, pitch );
+		}
 		pSource = S_LoadSound( sfx );
 		ch->sfx = sfx;
 		ch->isSentence = false;
@@ -807,11 +849,16 @@ void S_AmbientSound( const vec3_t pos, int ent, sound_t handle, float fvol, floa
 	ch->staticsound = ( ent == 0 ) ? true : false;
 	ch->use_loop = (flags & SND_STOP_LOOPING) ? false : true;
 	ch->localsound = (flags & SND_LOCALSOUND) ? true : false;
-	ch->master_vol = vol;
+	if( ch->isSentence )
+	{
+		ch->asked = NULL;
+		ch->ownvolume = ch->ownpitch = 0.0f;
+		ch->dist_mult = (attn / SND_CLIP_DISTANCE);
+	}
+	S_AlterVolume( ch, vol );
 	ch->mix_gain = 1.0f;
-	ch->dist_mult = (attn / SND_CLIP_DISTANCE);
 	ch->entchannel = CHAN_STATIC;
-	ch->basePitch = pitch;
+	S_AlterPitch( ch, pitch );
 
 	SND_Spatialize( ch );
 }
@@ -1607,6 +1654,8 @@ void SND_UpdateSound( void )
 	// update any client side sound fade
 	S_UpdateSoundFade();
 
+	SND_CheckFiles();
+
 	// release raw-channels that no longer used more than 10 secs
 	S_FreeIdleRawChannels();
 
@@ -1819,14 +1868,14 @@ void S_Music_f( void )
 	else if( c == 2 )
 	{
 		string	intro, main, track;
-		const char	*ext[] = { "mp3", "wav" };
+		const char	*ext[] = { "mp3", "wav", "ogg" };
 		int	i;
 
 		Q_strncpy( track, Cmd_Argv( 1 ), sizeof( track ));
 		Q_snprintf( intro, sizeof( intro ), "%s_intro", Cmd_Argv( 1 ));
 		Q_snprintf( main, sizeof( main ), "%s_main", Cmd_Argv( 1 ));
 
-		for( i = 0; i < 2; i++ )
+		for( i = 0; i < 3; i++ )
 		{
 			const char *intro_path = va( "media/%s.%s", intro, ext[i] );
 			const char *main_path = va( "media/%s.%s", main, ext[i] );
@@ -1991,6 +2040,7 @@ qboolean S_Init( void )
 	S_StopAllSounds ( true );
 	S_InitSounds ();
 	VOX_Init ();
+	SND_InitGroups();
 
 	return true;
 }
@@ -2021,6 +2071,7 @@ void S_Shutdown( void )
 	S_FreeSounds ();
 	VOX_Shutdown ();
 	SX_Free ();
+	SND_ShutdownGroups();
 
 	SNDDMA_Shutdown ();
 	MIX_FreeAllPaintbuffers ();

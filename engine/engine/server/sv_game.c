@@ -2165,7 +2165,8 @@ int SV_BuildSoundMsg( sizebuf_t *msg, edict_t *ent, int chan, const char *sample
 		sound_idx = SV_SoundIndex( sample );
 	}
 
-	if( !sound_idx )
+	// the first sentence has the number 0, too
+	if( !sound_idx && !FBitSet( flags, SND_SENTENCE ))
 	{
 		Con_Printf( S_ERROR "SV_StartSound: %s not precached (%d)\n", sample, sound_idx );
 		return 0;

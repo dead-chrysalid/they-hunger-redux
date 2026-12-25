@@ -346,6 +346,30 @@ static void SND_Record_f( void )
 	FS_Write( record.file, header, sizeof( header ));
 }
 
+// a sound at a place: near - forward, right and up from here
+static void SND_PlayAt_f( void )
+{
+	const qboolean	beside = !Q_stricmp( Cmd_Argv( 0 ), "s_play_near" );
+	vec3_t		at, place;
+	int		i;
+
+	if( Cmd_Argc() < 5 )
+	{
+		Con_Printf( S_USAGE "%s <file> %s [attenuation] [loudness] [pitch]\n", Cmd_Argv( 0 ), beside ? "<forward> <right> <up>" : "<x> <y> <z>" );
+		return;
+	}
+	for( i = 0; i < 3; i++ ) at[i] = Q_atof( Cmd_Argv( 2 + i ));
+	if( beside )
+	{
+		VectorMA( s_listener.origin, at[0], s_listener.forward, place );
+		VectorMA( place, at[1], s_listener.right, place );
+		VectorMA( place, at[2], s_listener.up, place );
+	}
+	else VectorCopy( at, place );
+	S_StartSound( place, 0, CHAN_STATIC, S_RegisterSound( Cmd_Argv( 1 )), Cmd_Argc() > 6 ? Q_atof( Cmd_Argv( 6 )) : 1.0f,
+		Cmd_Argc() > 5 ? Q_atof( Cmd_Argv( 5 )) : ATTN_NORM, Cmd_Argc() > 7 ? Q_atoi( Cmd_Argv( 7 )) : PITCH_NORM, 0 );
+}
+
 static void SND_Times_f( void )
 {
 	if( timing.frames )
@@ -371,6 +395,8 @@ void SND_InitNew( void )
 	Cvar_RegisterVariable( &s_smooth );
 	Cmd_AddCommand( "s_record", SND_Record_f, "write everything that is heard to a file, for tests. Without a name: stop" );
 	Cmd_AddCommand( "s_times", SND_Times_f, "how long the mixer took since the last time" );
+	Cmd_AddCommand( "s_play_at", SND_PlayAt_f, "a sound at a place in the map, for tests" );
+	Cmd_AddCommand( "s_play_near", SND_PlayAt_f, "a sound next to the ears, for tests" );
 	Room_Init();
 	SND_ResetNew();
 }
@@ -380,6 +406,8 @@ void SND_ShutdownNew( void )
 	SND_RecordStop();
 	Cmd_RemoveCommand( "s_record" );
 	Cmd_RemoveCommand( "s_times" );
+	Cmd_RemoveCommand( "s_play_at" );
+	Cmd_RemoveCommand( "s_play_near" );
 	Cmd_RemoveCommand( "s_room_info" );
 	Cmd_RemoveCommand( "s_path" );
 }

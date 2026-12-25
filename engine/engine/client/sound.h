@@ -77,6 +77,7 @@ typedef struct sfx_s
 	wavdata_t		*cache;
 
 	int		servercount;
+	int		filetime;		// of the file, to load it again when it changes
 	uint		hashValue;
 	struct sfx_s	*hashNext;
 } sfx_t;
@@ -168,6 +169,8 @@ typedef struct channel_s
 	qboolean		staticsound;	// use origin instead of fetching entnum's origin
 	qboolean		localsound;	// it's a local menu sound (not looped, not paused)
 	qboolean		mixstarted;	// the new mixer has seen it
+	sfx_t		*asked;		// what the game asked for, when sound.json chose another file
+	float		ownvolume, ownpitch;	// and how this one is different, 0: not
 	mixer_t		pMixer;
 
 	// sentence mixer
@@ -266,6 +269,16 @@ void SND_Fetch( wavdata_t *source, const void *data, double position, double rat
 void SND_Record( const portable_samplepair_t *in, int count );
 void SND_TimeOld( double spent );
 
+//
+// s_groups.c
+//
+void SND_InitGroups( void );
+void SND_ShutdownGroups( void );
+qboolean SND_Choose( sfx_t *asked, sfx_t **sfx, float *loudness, float *pitch, float *range );
+sfx_t *SND_AskedFor( sfx_t *sfx );
+void SND_RegisterGroup( const char *name, int sequence, qboolean load );
+void SND_CheckFiles( void );
+
 // s_load.c
 qboolean S_TestSoundChar( const char *pch, char c );
 char *S_SkipSoundChar( const char *pch );
@@ -273,6 +286,8 @@ sfx_t *S_FindName( const char *name, int *pfInCache );
 sound_t S_RegisterSound( const char *name );
 void S_FreeSound( sfx_t *sfx );
 void S_InitSounds( void );
+wavdata_t *S_LoadSoundFile( sfx_t *sfx );
+sfx_t *S_NextLoaded( int *next );
 
 // s_dsp.c
 void SX_Init( void );

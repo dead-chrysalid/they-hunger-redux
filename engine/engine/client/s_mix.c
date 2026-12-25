@@ -674,7 +674,7 @@ void MIX_MixChannelsToPaintbuffer( int endtime, int rate, int outputRate )
 		case SOUND_11k:
 		case SOUND_22k:
 		case SOUND_44k:
-			if( rate != pSource->rate )
+			if( rate != pSource->rate && !( rate == SOUND_44k && pSource->rate > SOUND_44k ))
 				continue;
 			break;
 		default:	break;

@@ -34,6 +34,8 @@ static const loadwavfmt_t load_game[] =
 { "%s%s.%s", "wav", Sound_LoadWAV },
 { DEFAULT_SOUNDPATH "%s%s.%s", "mp3", Sound_LoadMPG },
 { "%s%s.%s", "mp3", Sound_LoadMPG },
+{ DEFAULT_SOUNDPATH "%s%s.%s", "ogg", Sound_LoadOGG },
+{ "%s%s.%s", "ogg", Sound_LoadOGG },
 { NULL, NULL, NULL }
 };
 
@@ -54,6 +56,7 @@ static const streamfmt_t stream_game[] =
 {
 { "%s%s.%s", "mp3", Stream_OpenMPG, Stream_ReadMPG, Stream_SetPosMPG, Stream_GetPosMPG, Stream_FreeMPG },
 { "%s%s.%s", "wav", Stream_OpenWAV, Stream_ReadWAV, Stream_SetPosWAV, Stream_GetPosWAV, Stream_FreeWAV },
+{ "%s%s.%s", "ogg", Stream_OpenOGG, Stream_ReadOGG, Stream_SetPosOGG, Stream_GetPosOGG, Stream_FreeOGG },
 { NULL, NULL, NULL, NULL, NULL, NULL, NULL }
 };
 

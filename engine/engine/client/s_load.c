@@ -120,6 +120,48 @@ static wavdata_t *S_CreateDefaultSound( void )
 	return sc;
 }
 
+static void S_FitRate( wavdata_t *sc )
+{
+	if( sc->rate < SOUND_11k ) // some bad sounds
+		Sound_Process( &sc, SOUND_11k, sc->width, SOUND_RESAMPLE );
+	else if( sc->rate > SOUND_11k && sc->rate < SOUND_22k ) // some bad sounds
+		Sound_Process( &sc, SOUND_22k, sc->width, SOUND_RESAMPLE );
+	else if( sc->rate > SOUND_22k && sc->rate <= SOUND_32k ) // some bad sounds
+		Sound_Process( &sc, SOUND_44k, sc->width, SOUND_RESAMPLE );
+}
+
+// NULL: there is none, or it can't be read
+wavdata_t *S_LoadSoundFile( sfx_t *sfx )
+{
+	const char	*name = sfx->name[0] == '*' ? sfx->name + 1 : sfx->name;
+	wavdata_t		*sc = FS_LoadSound( name, NULL, 0 );
+	string		ogg;
+
+	if( !sc && !Q_stricmp( COM_FileExtension( name ), "wav" ))
+	{
+		// long ones may have been made smaller
+		Q_strncpy( ogg, name, sizeof( ogg ));
+		COM_StripExtension( ogg );
+		Q_strncat( ogg, ".ogg", sizeof( ogg ));
+		if( FS_FileExists( va( DEFAULT_SOUNDPATH "%s", ogg ), false )) sc = FS_LoadSound( ogg, NULL, 0 );
+	}
+	if( sc ) S_FitRate( sc );
+	return sc;
+}
+
+// the next sound that is in memory, one after the other
+sfx_t *S_NextLoaded( int *next )
+{
+	int	i;
+
+	for( i = 0; i < 64 && s_numSfx > 1; i++ )
+	{
+		*next = *next + 1 < s_numSfx ? *next + 1 : 1;
+		if( s_knownSfx[*next].name[0] && s_knownSfx[*next].cache ) return &s_knownSfx[*next];
+	}
+	return NULL;
+}
+
 /*
 =================
 S_LoadSound
@@ -147,20 +189,11 @@ wavdata_t *S_LoadSound( sfx_t *sfx )
 			Con_Printf( S_WARN "S_LoadSound: late precache of %s\n", sfx->name );
 
 		started = Sys_DoubleTime();
-		if( sfx->name[0] == '*' )
-			sc = FS_LoadSound( sfx->name + 1, NULL, 0 );
-		else sc = FS_LoadSound( sfx->name, NULL, 0 );
+		sc = S_LoadSoundFile( sfx );
 		FrameLog_Note( Sys_DoubleTime() - started, "sound", sfx->name );
 	}
 
 	if( !sc ) sc = S_CreateDefaultSound();
-
-	if( sc->rate < SOUND_11k ) // some bad sounds
-		Sound_Process( &sc, SOUND_11k, sc->width, SOUND_RESAMPLE );
-	else if( sc->rate > SOUND_11k && sc->rate < SOUND_22k ) // some bad sounds
-		Sound_Process( &sc, SOUND_22k, sc->width, SOUND_RESAMPLE );
-	else if( sc->rate > SOUND_22k && sc->rate <= SOUND_32k ) // some bad sounds
-		Sound_Process( &sc, SOUND_44k, sc->width, SOUND_RESAMPLE );
 
 	sfx->cache = sc;
 
@@ -355,6 +388,7 @@ sound_t S_RegisterSound( const char *name )
 
 	sfx->servercount = s_registration_sequence;
 	if( !s_registering ) S_LoadSound( sfx );
+	SND_RegisterGroup( sfx->name, s_registration_sequence, !s_registering );
 
 	return sfx - s_knownSfx;
 }

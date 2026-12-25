@@ -231,7 +231,7 @@ static void Room_Sum( void )
 
 	want->decay = bound( 0.15f, 0.0358f * radius / mid * 0.8f * ( 1.0f - 0.6f * open ), 5.0f );
 	wetness = area * mid / Q_max( 1.0f - mid, 0.02f );
-	want->wet = bound( 0.05f, 0.42f * sqrtf( 50.0f / wetness ), 0.42f );
+	want->wet = bound( 0.05f, 0.32f * sqrtf( 50.0f / wetness ), 0.32f );
 	want->wet *= Q_max( 0.0f, 1.0f - 2.2f * open );
 	want->bright = bound( 0.15f, mid / high / ( 1.0f + radius / 25.0f ), 1.0f );
 	want->size = bound( 0.0f, ( radius - 1.5f ) / 7.0f, 1.0f );
@@ -259,7 +259,7 @@ static void Room_Sum( void )
 		const room_ray_t	*ray = &room.rays[i];
 		const float	meters = Q_max( ray->distance / METER, 0.3f );
 
-		value[i] = ray->valid && !ray->sky ? 0.35f * ( 1.0f - ray->high ) * ray->facing * ray->facing * powf( 3.0f / ( 3.0f + 2.0f * meters ), 0.65f ) : 0.0f;
+		value[i] = ray->valid && !ray->sky ? 0.28f * ( 1.0f - ray->high ) * ray->facing * ray->facing * powf( 3.0f / ( 3.0f + 2.0f * meters ), 0.65f ) : 0.0f;
 	}
 	for( want->numechoes = 0; want->numechoes < 12; want->numechoes++ )
 	{
@@ -507,6 +507,7 @@ static void Room_Info_f( void )
 	}
 	Con_Printf( "ROOM radius %.1f m, sky %.0f%%, walls take %.2f, type %i: echo %.2f s, loudness %.2f, treble %.2f, size %.2f, under water %.0f, %i single echoes\n",
 		room.radius, room.open * 100.0f, room.mid, room_type ? (int)room_type->value : 0, r->decay, r->wet, r->bright, r->size, r->under, r->numechoes );
+	Con_Printf( "EARS at %.0f %.0f %.0f\n", s_listener.origin[0], s_listener.origin[1], s_listener.origin[2] );
 	if( Cmd_Argc() > 1 )
 		for( i = 0; i < r->numechoes; i++ )
 			Con_Printf( "ECHO %.0f ms, %.1f dB, forward %.2f right %.2f up %.2f\n", r->echoes[i].seconds * 1000.0f, 20.0f * log10f( r->echoes[i].gain ),

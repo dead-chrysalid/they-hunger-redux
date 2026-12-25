@@ -133,5 +133,11 @@ int Stream_ReadMPG( stream_t *stream, int bytes, void *buffer );
 int Stream_SetPosMPG( stream_t *stream, int newpos );
 int Stream_GetPosMPG( stream_t *stream );
 void Stream_FreeMPG( stream_t *stream );
+qboolean Sound_LoadOGG( const char *name, const byte *buffer, fs_offset_t filesize );
+stream_t *Stream_OpenOGG( const char *filename );
+int Stream_ReadOGG( stream_t *stream, int bytes, void *buffer );
+int Stream_SetPosOGG( stream_t *stream, int newpos );
+int Stream_GetPosOGG( stream_t *stream );
+void Stream_FreeOGG( stream_t *stream );
 
 #endif//SOUNDLIB_H
