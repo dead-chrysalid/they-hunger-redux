@@ -35,7 +35,7 @@ def own_box(name):
     return box
 
 
-def play(where, lines, box='test', timeout=100):
+def play(where, lines, box='test', timeout=100, script=None):
     os.environ['SDL_AUDIODRIVER'] = 'dummy'             # a device that nobody hears
     big = M.R.ROOT / f'work/maps/{where}/world.glb'
     lines = [*QUIET, *lines]
@@ -46,6 +46,9 @@ def play(where, lines, box='test', timeout=100):
         text, end = M.run(m, f'sound{box}', lines, (640, 360), timeout)
     else:
         folder = own_box(box)
+        if script:
+            (folder / f'HungerRedux/maps/{where}').mkdir(exist_ok=True)
+            (folder / f'HungerRedux/maps/{where}/script.lua').write_text(script)
         forget(folder)
         text, end = R.play_lines(folder, [f'map {where}', f'@waitmap {where}', 'notarget', 'god', '@wait 40', *lines], timeout)
     if end != 'ok':

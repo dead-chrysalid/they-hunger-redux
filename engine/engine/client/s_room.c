@@ -530,7 +530,7 @@ static void Room_Look( room_path_t *path, const vec3_t source, int entity, qbool
 
 void Room_Path( room_path_t *path, const vec3_t source, int entity, qboolean gentle )
 {
-	const float	follow = 1.0f - expf( -Q_max( s_listener.frametime, 0.0f ) / 0.09f );
+	const float	follow = 1.0f - expf( -Q_max( s_listener.frametime, 0.0f ) / 0.14f );
 
 	if( !room.ready || !s_room.value )
 	{
@@ -604,6 +604,15 @@ static void Room_Path_f( void )
 	start = Sys_DoubleTime();
 	Room_Look( &path, source, -1, false );
 	start = Sys_DoubleTime() - start;
+	{
+		pmtrace_t		tr;
+		msurface_t	*surf;
+		const float	gone = Room_Line( s_listener.origin, source, &tr, &surf );
+
+		if( gone < VectorDistance( source, s_listener.origin ) - 1.0f )
+			Con_Printf( "PATH meets entity %i after %.0f units, %s\n", tr.ent >= 0 ? clgame.pmove->physents[tr.ent].info : -1, gone,
+				surf && surf->texinfo && surf->texinfo->texture ? surf->texinfo->texture->name : "no texture" );
+	}
 	Con_Printf( "PATH from %.0f %.0f %.0f, %.0f units: gain %.2f, treble up to %.0f Hz, around the corner %.2f at %.0f %.0f %.0f, %i lines in %.0f us\n", source[0], source[1], source[2],
 		VectorDistance( source, s_listener.origin ), path.wantgain, path.wantcutoff, path.wantaround, path.wantcorner[0], path.wantcorner[1], path.wantcorner[2], room.lines, start * 1e6 );
 }

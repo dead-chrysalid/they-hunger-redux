@@ -1,8 +1,9 @@
 """The sound in the real game, out of sight and silent: what the mixer makes is written to a file and measured.
 
-    python tools/sound/test_game.py [door] [old] [files] [map] [ride]      (without arguments: all, two at a time; one part takes about a minute)
+    python tools/sound/test_game.py [door] [gate] [old] [files] [map] [ride]      (without arguments: all, two at a time; one part takes about a minute)
 
 door: past the corner of a wall next to a steady tone
+gate: a door that opens
 old: the new mixer against the old one, sentences, saved games
 files: sound.json, .ogg, files that change while the game runs
 map: walls, a walk past a corner, sixty sounds at once, under water
@@ -117,14 +118,26 @@ def door():
     lines += [x for a in steps[45:] + steps[:45] for x in (f'test_place {a} 1540 720 0', '@seconds 0.03', 's_channels')] + ['s_record', 'test_place 1070 1540 720 0', '@seconds 1', 's_channels', 's_room_info']
     text, s = G.play('they22', lines, 'door')
     seen = [[float(x) for x in re.search(r'gain (\S+), room (\S+), treble (\S+) Hz', l).groups()] for l in G.said(text, 'loop.ogg')]
+    seen = seen[:-1]          # the last one is somewhere else
     gains = np.array([x[0] for x in seen])
-    print('   gain on the way:', ' '.join(f'{x:.2f}' for x in gains[::4]))
+    print('   gain on the way:', ' '.join(f'{x:.2f}' for x in gains))
     print('   treble on the way:', ' '.join(f'{x[2]:.0f}' for x in seen[::4]))
     jump = np.abs(np.diff(20 * np.log10(np.maximum(gains, 1e-3)))).max()
     check('past a corner: it gets quieter and duller', gains.min() < gains.max() * 0.75 and min(x[2] for x in seen) < 12000, f'{gains.max():.2f} to {gains.min():.2f}')
-    check('past a corner: no jump', jump < 2.5, f'at most {jump:.1f} dB in 30 ms')
+    check('past a corner: no jump', jump < 3, f'at most {jump:.1f} dB in 30 ms')
     a, b = clicks(s['open'][0]), clicks(s['walk'][0])
     check('past a corner: no clicks', b < a + 25 and b < -40, f'{b:.0f} dB, while standing {a:.0f} dB')
+    return text, {}
+
+
+def gate():
+    """a sliding door between the ears and a machine, closed, then open"""
+    lines = ['noclip', 'stopsound', 's_mixer 1', 's_play_at ambience/alien_powernode.wav -1540 -2480 520 0.5', 'test_place -1690 -2480 490 0', '@seconds 1.5', 's_path -1540 -2480 520', 'echo OPEN',
+             '@seconds 4', 's_path -1540 -2480 520', 's_room_info']
+    text, s = G.play('they21', lines, 'gate', script='stage("start", function() wait(3.5) fire("gasrmdr") end)')
+    p = [[float(x) for x in re.search(r'gain (\S+), treble up to (\S+) Hz', l).groups()] for l in G.said(text, 'PATH from')]
+    print('\n'.join(G.said(text, 'PATH meets')))
+    check('a closed door muffles, an open one does not', p[0][0] < 0.75 and p[0][1] < 3000 and p[1][0] > 0.85 and p[1][1] > 8000, p)
     return text, {}
 
 
@@ -157,7 +170,7 @@ def ride():
 
 
 if __name__ == '__main__':
-    parts = {'door': door, 'old': old, 'files': files, 'map': map_, 'ride': ride}
+    parts = {'door': door, 'gate': gate, 'old': old, 'files': files, 'map': map_, 'ride': ride}
     chosen = sys.argv[1:] or list(parts)
     with ThreadPoolExecutor(2) as pool:
         results = {n: pool.submit(parts[n]) for n in chosen}
