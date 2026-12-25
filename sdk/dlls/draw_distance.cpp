@@ -18,7 +18,6 @@
 
 #define DISTANCE_SIZE	128.0f	// as in gl_distance.c
 #define DISTANCE_BACK	0.95f	// what was left out comes back here, so that nothing flickers at the border
-#define DISTANCE_FADE	0.85f	// from here on sprites and beams fade
 #define MAX_ENTITIES	8192
 #define MAX_MODELS	4096
 
@@ -76,17 +75,17 @@ static BOOL AlwaysStays( edict_t *ent )
 	return monster && ( monster->m_pCine || monster->m_MonsterState == MONSTERSTATE_SCRIPT );
 }
 
-float DrawDistance_Share( edict_t *ent, int e, BOOL sky )
+BOOL DrawDistance_TooFar( edict_t *ent, int e, BOOL sky )
 {
 	if( s_limit <= 0.0f || e >= MAX_ENTITIES )
-		return 1.0f;
+		return FALSE;
 	// what hangs on something goes with it
 	if( ent->v.movetype == MOVETYPE_FOLLOW && !FNullEnt( ent->v.aiment ))
 	{
 		ent = ent->v.aiment;
 		e = ENTINDEX( ent );
 		if( e >= MAX_ENTITIES )
-			return 1.0f;
+			return FALSE;
 	}
 
 	const Vector &eyes = sky ? s_skyEyes : s_eyes;
@@ -95,28 +94,22 @@ float DrawDistance_Share( edict_t *ent, int e, BOOL sky )
 		away[i] = Q_max( 0.0f, Q_max( ent->v.absmin[i] - eyes[i], eyes[i] - ent->v.absmax[i] ));
 	const float distance = away.Length();
 	const float border = s_left[e] ? DISTANCE_BACK : 1.0f;
-	const BOOL thin = ( ent->v.flags & FL_CUSTOMENTITY ) || ent->v.rendermode != kRenderNormal;
 
-	if( distance <= s_limit * ( thin ? DISTANCE_FADE : border ))
+	if( distance <= s_limit * border )
 	{
 		s_left[e] = 0;
-		return 1.0f;
+		return FALSE;
 	}
 	float size = ( ent->v.absmax - ent->v.absmin ).Length();
 	if( !( ent->v.flags & FL_CUSTOMENTITY ))
 		size = Q_max( size, ModelSize( ent ) * ( ent->v.scale > 0.0f ? ent->v.scale : 1.0f ));
 	const float limit = s_limit * Q_max( 1.0f, size / DISTANCE_SIZE );
 
-	if( distance <= limit * ( thin ? DISTANCE_FADE : border ) || AlwaysStays( ent ))
+	if( distance <= limit * border || AlwaysStays( ent ))
 	{
 		s_left[e] = 0;
-		return 1.0f;
-	}
-	if( thin && distance < limit )
-	{
-		s_left[e] = 0;
-		return Q_max( 0.004f, ( limit - distance ) / ( limit * ( 1.0f - DISTANCE_FADE )));
+		return FALSE;
 	}
 	s_left[e] = 1;
-	return 0.0f;
+	return TRUE;
 }

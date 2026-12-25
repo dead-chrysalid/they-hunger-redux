@@ -120,8 +120,7 @@ static flame_t *R_FireAdd( const vec3_t origin, float radius, float height, floa
 	flame_t	*f;
 	int	i;
 
-	burn *= R_DistanceShare( origin, height + radius * 2.0f );
-	if( numflames >= FIRE_MAX_FLAMES || burn <= 0.01f )
+	if( numflames >= FIRE_MAX_FLAMES || burn <= 0.01f || R_PointTooFar( origin, height + radius * 2.0f ))
 		return NULL;
 	f = &flames[numflames++];
 	memset( f, 0, sizeof( *f ));
@@ -306,7 +305,7 @@ static void R_FireCells( void )
 		vec3_t			origin;
 		flame_t			*f;
 
-		if( c->burn * R_DistanceShare( c->origin, 0.0f ) <= 0.01f )
+		if( c->burn <= 0.01f || R_PointTooFar( c->origin, c->height + c->radius * 2.0f ))
 			continue;
 		if( !c->moving && ( !s->known || s->id != c->id || !VectorCompareEpsilon( s->origin, c->origin, 0.5f )) &&
 			looked < FIRE_TRACES_PER_FRAME )

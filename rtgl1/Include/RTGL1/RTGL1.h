@@ -177,7 +177,7 @@ typedef struct RgFloat4D
     float data[ 4 ];
 } RgFloat4D;
 
-typedef float ( *PFN_rgLightMatters )( const RgFloat3D* pPosition );
+typedef RgBool32 ( *PFN_rgLightMatters )( const RgFloat3D* pPosition );
 
 typedef struct RgInstanceCreateInfo
 {
@@ -207,8 +207,8 @@ typedef struct RgInstanceCreateInfo
     PFN_rgPrint                 pfnPrint;
     // Custom user data that is passed to pfnUserPrint.
     void*                       pUserPrintData;
-    // Optional. How much of a lamp at that position counts, while the indirect light comes from the lightmap:
-    // 0 if it lights nothing that the camera can see (it is left out), below 1 to fade it out with its distance.
+    // Optional. Returns false if a lamp at that position lights nothing that the camera can see: it is left out
+    // then, while the indirect light comes from the lightmap.
     PFN_rgLightMatters          pfnLightMatters;
     RgMessageSeverityFlags      allowedMessages;
 

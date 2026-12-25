@@ -88,7 +88,7 @@ void CL_DrawParticles( double frametime, particle_t *cl_active_particles, float 
 	{
 		if((( p->type != pt_blob ) || ( p->packedColor == 255 ))
 #if XASH_RAYTRACING
-			&& R_DistanceShare( p->org, 0.0f ) > 0.0f
+			&& !R_PointTooFar( p->org, 0.0f )
 #endif
 			)
 		{

@@ -93,37 +93,33 @@ Regression tests `world` (6 maps) and `play` (3 maps): no differences. Something
 
 ## Distance cutoff, a fallback (25 December)
 
-Whatever the visibility says, beyond **`rt_draw_distance`** (8000 units, 0 = off) only the map is drawn. **`rt_light_distance`** (12000, 0 = off): lamps fade out from there to half as much more.
-Both in F10, "Rendering / Distance", saved like the other `rt_` settings.
+Whatever the visibility says, beyond **`rt_draw_distance`** (8000 units, 0 = off) only the map is drawn. In F10 under "Rendering / Distance", saved like the other `rt_` settings. Lamps have no limit
+and nothing fades: Neon wants it simple.
 
 | What | Where it is decided |
 | --- | --- |
 | monsters, items, models, sprites, beams, trunk boxes | server, `sdk/dlls/draw_distance.cpp`, called by `AddToFullPack`: not sent. From the eyes, or from the camera of a scene, to the box |
 | corpses, loose physics objects, thrown grenades | sent, but not drawn: `ref/gl/gl_distance.c`. Their physics is in the renderer; without them being sent it would begin again when one comes back |
-| temporary entities, particles, tracers, beams of the client, flames | `gl_distance.c`, not drawn; flames get smaller first |
-| lamps | `LightManager::Add` asks `RT_LightMatters`, which gives a share now instead of yes or no |
+| temporary entities, particles, tracers, beams of the client, flames | `gl_distance.c`, not drawn |
 | always there | map, doors, trains and everything else of the map, `env_sky`, players, `cine_actor`, monsters in a scripted sequence, what hangs on one of them (`MOVETYPE_FOLLOW`) |
 
-- What is larger than 128 units is seen from as much farther away: a thing of 512 units up to 32,000. Things that were left out come back at 95 % of the distance. Sprites and beams fade from 85 % on.
-  Models have no fade: a half transparent model would need another way of drawing. A zombie at 8,000 units is about 15 pixels high.
-- Lamps: the largest areas are 10,000 units from corner to corner, so nothing one can see gets darker with 12,000. Only with a finished lightmap, not while one is baked; the sun and the lamps with
-  visible beams are not touched.
+- What is larger than 128 units is seen from as much farther away: a thing of 512 units up to 32,000. Things that were left out come back at 95 % of the distance. A zombie at 8,000 units is about
+  15 pixels high.
 - Monsters think as before: nothing in the game asks what was sent. Sounds and saved games do not depend on it either; a demo has what was sent.
 
 | `work/speed-try`, 3440x1440, Neon's saved game | without | with 8000 |
 | --- | --- | --- |
 | pieces, normal | 295 | 295 |
-| frames per second, normal | 171 | 170 |
-| pieces, everything visible by force (`sv_novis 1`) | 9,683 wanted, `gl_budget.c` has to leave some out | about 4,300 to 4,800, nothing left out |
-| frames per second, everything visible | 32 | 48 |
+| frames per second, normal | 171 | 169 |
+| pieces, everything visible by force (`sv_novis 1`) | 9,681 wanted, `gl_budget.c` has to leave some out | about 4,300 to 4,800, nothing left out |
+| frames per second, everything visible | 32 | 50 |
 
-24 places in episode1, episode2 and finale (some of them inside, three of episode2 behind its title): no object missing in the pictures; what differs is the colour of the sky, which goes on changing after
-a jump with or without the cutoff. In episode1 it leaves out up to 59 of 180 pieces that the visibility sends for nothing. Nine corpses, cut off and back: they lie as before. `regress.py play`: 58 maps, no
-differences. **Not tried:** a scene with its own camera, the ride and the steamer with it, the fade of sprites, the settings in the F10 window.
+Eight places in episode1 with the last version: no object missing in the pictures, up to 247 of 445 pieces fewer, because the dead of a saved game were drawn wherever they lay. episode2 and finale (eight
+places each, some inside, three of episode2 behind its title) with the version before, which had the same cutoff: no object missing either. Nine corpses, cut off and back: they lie as before.
+`regress.py play`: 58 maps, no differences. **Not tried:** a scene with its own camera, the ride and the steamer with it, the setting in the F10 window.
 
-**For the merge:** `PFN_rgLightMatters` in `RTGL1.h` returns a float now, so `ref_gl` and `RayTracedGL1` only work together, and the game DLL belongs to them (without it only the renderer's half works; without
-the renderer's setting the game DLL sends everything). Trees that are objects (`th_tree`): the box of the trunk is not sent beyond the distance, that is far from any movement prediction. If the renderer draws
-trees from its own list they stay visible.
+**For the merge:** `ref_gl` and the game DLL belong together: without the new game DLL only the renderer's half works, without the renderer's setting the game DLL sends everything. `rtgl1` has no changes for
+this. Trees that are objects (`th_tree`): the box of the trunk is not sent beyond the distance, that is far from any movement prediction.
 
 ## Done
 
@@ -182,5 +178,5 @@ trees from its own list they stay visible.
 | `sdk/dlls/world.cpp`, `regress.cpp`, `monsters.cpp`, `util.[ch]` | thunder; `test_route`; path search, thinking spread over frames, list of the living |
 | `rtgl1` `RTGL1.h`, `RTGL1.cpp`, `VulkanDevice.[ch]`, `ASManager.[ch]`, `VertexCollector.[ch]` | third round: nothing fatal when a buffer is full, `rgUtilGetGeometryCounts` (new function: ref_gl needs this renderer) |
 | `ref/gl/gl_opengl.c`, `gl_rmain.c`, `gl_context.c`, `gl_wounds.[ch]`, `gl_image.c`, `ref_gl.vcxproj` | third round: hooks of `gl_budget.c`, counters, full texture table |
-| `sdk/dlls/client.cpp`, `CMakeLists.txt`; `ref/gl/gl_studio.c`, `gl_sprite.c`, `gl_beams.c`, `gl_rpart.c`, `gl_fire.c`, `gl_rlight.c`, `gl_opengl.c`, `gl_rt_cvars.h`, `ref_gl.vcxproj`; `rtgl1` `RTGL1.h`, `LightManager.cpp` | distance cutoff: hooks of `draw_distance.cpp` and `gl_distance.c`, two settings |
+| `sdk/dlls/client.cpp`, `CMakeLists.txt`; `ref/gl/gl_studio.c`, `gl_sprite.c`, `gl_beams.c`, `gl_rpart.c`, `gl_fire.c`, `gl_rt_cvars.h`, `ref_gl.vcxproj` | distance cutoff: hooks of `draw_distance.cpp` and `gl_distance.c`, one setting |
 | `tools/mega.py`, `worlds.py` | `MEGA_VIS`; `--play NAME` |

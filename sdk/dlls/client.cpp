@@ -1407,13 +1407,8 @@ int AddToFullPack( struct entity_state_s *state, int e, edict_t *ent, edict_t *h
 	}
 
 	// Too far away. The physics of corpses and loose objects is the renderer's: it doesn't draw them then
-	float share = 1.0f;
-	if( !player && ent != host && !ragdollCorpse && !physicsProp )
-	{
-		share = DrawDistance_Share( ent, e, ( hostflags & 2 ) != 0 );
-		if( share <= 0.0f )
-			return 0;
-	}
+	if( !player && ent != host && !ragdollCorpse && !physicsProp && DrawDistance_TooFar( ent, e, ( hostflags & 2 ) != 0 ))
+		return 0;
 
 	// Don't send entity to local client if the client says it's predicting the entity itself.
 	if( ent->v.flags & FL_SKIPLOCALHOST )
@@ -1541,7 +1536,7 @@ int AddToFullPack( struct entity_state_s *state, int e, edict_t *ent, edict_t *h
 	}
 
 	state->rendermode	= ent->v.rendermode;
-	state->renderamt	= (int)( ent->v.renderamt * share );
+	state->renderamt	= (int)ent->v.renderamt; 
 	state->renderfx		= ent->v.renderfx;
 	state->rendercolor.r	= (byte)ent->v.rendercolor.x;
 	state->rendercolor.g	= (byte)ent->v.rendercolor.y;

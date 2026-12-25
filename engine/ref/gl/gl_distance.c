@@ -13,8 +13,6 @@ later, when it looks as small as the others.
 
 #define DISTANCE_SIZE	128.0f	// as in draw_distance.cpp
 #define DISTANCE_BACK	0.95f
-#define DISTANCE_FADE	0.85f
-#define LAMP_FADE		0.5f	// of rt_light_distance
 
 #define MAX_ENTITIES	8192
 
@@ -35,14 +33,11 @@ static float Distance_ToBox( const vec3_t mins, const vec3_t maxs )
 	return VectorLength( d );
 }
 
-float R_DistanceShare( const vec3_t at, float size )
+qboolean R_PointTooFar( const vec3_t at, float size )
 {
 	const float	limit = Distance_Limit( size );
-	float		share;
 
-	if( limit <= 0.0f ) return 1.0f;
-	share = ( limit - VectorDistance( at, RI.vieworg )) / ( limit * ( 1.0f - DISTANCE_FADE ));
-	return bound( 0.0f, share, 1.0f );
+	return limit > 0.0f && VectorDistance( at, RI.vieworg ) > limit;
 }
 
 qboolean R_TooFar( const vec3_t mins, const vec3_t maxs )
@@ -75,15 +70,5 @@ qboolean R_EntityTooFar( cl_entity_t *e )
 	}
 	if( body ) left[e->index] = 1;
 	return true;
-}
-
-float R_LampShare( const vec3_t at )
-{
-	const float	limit = RT_CVAR_TO_FLOAT( rt_light_distance );
-	float		share;
-
-	if( limit <= 0.0f ) return 1.0f;
-	share = 1.0f - ( VectorDistance( at, RI.vieworg ) - limit ) / ( limit * LAMP_FADE );
-	return bound( 0.0f, share, 1.0f );
 }
 #endif
