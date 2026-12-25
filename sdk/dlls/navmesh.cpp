@@ -241,9 +241,12 @@ static void Nav_Refresh( int size )
 
 enum { PASS_NO, PASS_YES, PASS_DOOR };
 
+static bool ignoreobjects;	// to find out what is in the way
+
 static int Nav_CanPass( const NavSize &n, int index, int caps )
 {
 	const nav_area_t &a = n.areas[index];
+	if( ignoreobjects ) return PASS_YES;
 	int pass = PASS_YES;
 	if( a.on >= 0 && Nav_ObjectState( g_nav.objects[a.on] ) != OBJECT_HOME ) return PASS_NO;
 	for( short in : a.in )
@@ -296,7 +299,9 @@ static NavSpot Nav_FindGoal( const NavSize &n, const Vector &goal, edict_t *igno
 	s.area = n.At( goal.x, goal.y, goal.z, 72, 24 );
 	if( s.area >= 0 )
 	{
-		s.at = goal;
+		// between two places of the grid nobody has tried to stand
+		const Vector2D p = Nearest( n.Box( n.areas[s.area] ), goal.x, goal.y );
+		s.at = Vector( p.x, p.y, goal.z );
 		s.exact = true;
 		return s;
 	}
@@ -644,7 +649,52 @@ NavResult Nav_BuildRoute( CBaseMonster *pMonster, const Vector &goal, int iMoveF
 	return NAV_FOUND;
 }
 
+// why there is no way: for tests and for the drawing
+const char *Nav_Why( CBaseMonster *pMonster, const Vector &goal )
+{
+	static char text[256];
+	NavSize &n = g_nav.sizes[Nav_SizeOf( pMonster )];
+	const NavSpot from = Nav_FindStart( n, pMonster ), to = Nav_FindGoal( n, goal, pMonster->edict() );
+	if( from.area < 0 ) return "the monster is not on known ground";
+	if( to.area < 0 ) return "the goal is not on known ground";
+	std::vector<int> way;
+	if( n.areas[from.area].part != n.areas[to.area].part ) return "no connection at all";
+	Nav_Refresh( Nav_SizeOf( pMonster ));
+	if( Nav_Search( Nav_SizeOf( pMonster ), from, to, pMonster->m_afCapability, 1e30f, way )) return "there is one";
+	ignoreobjects = true;
+	const bool found = Nav_Search( Nav_SizeOf( pMonster ), from, to, pMonster->m_afCapability, 1e30f, way );
+	ignoreobjects = false;
+	if( !found ) return "only the other way round";
+	snprintf( text, sizeof( text ), "in the way:" );
+	int last = -1;
+	for( int l : way )
+	{
+		const int area = n.links[l].to;
+		if( Nav_CanPass( n, area, pMonster->m_afCapability ) != PASS_NO ) continue;
+		const nav_area_t &a = n.areas[area];
+		for( int o : { (int)a.on, (int)a.in[0], (int)a.in[1] } )
+		{
+			if( o < 0 || o == last ) continue;
+			CBaseEntity *e = g_nav.objects[o].ent;
+			last = o;
+			snprintf( text + strlen( text ), sizeof( text ) - strlen( text ), " %s *%d%s", e ? STRING( e->pev->classname ) : "gone", g_nav.objects[o].model, o == a.on ? " (floor)" : "" );
+		}
+	}
+	return text;
+}
+
 // --- on the way --------------------------------------------------------------------------------------------------------
+
+const float DROP_SPEED = 110;
+
+void Nav_InAir( CBaseMonster *pMonster )
+{
+	entvars_t *v = pMonster->pev;
+	const int i = pMonster->m_iRouteIndex;
+	if(( v->flags & FL_ONGROUND ) || i < 1 || !( pMonster->m_Route[i - 1].iType & bits_MF_NAV_DROP )) return;
+	const Vector way = pMonster->m_Route[i].vecLocation - v->origin;
+	if( way.x * v->velocity.x + way.y * v->velocity.y < 6 * DROP_SPEED ) v->velocity.x = v->velocity.y = 0;
+}
 
 float Nav_AtPoint( CBaseMonster *pMonster, const WayPoint_t &here, const WayPoint_t &next )
 {
@@ -652,13 +702,14 @@ float Nav_AtPoint( CBaseMonster *pMonster, const WayPoint_t &here, const WayPoin
 	if( here.iType & bits_MF_NAV_DROP )
 	{
 		const Vector way = next.vecLocation - v->origin;
+		// a small hop, so that the whole body is over the edge before it falls. Nav_InAir ends it above the place below
 		const float gravity = std::max( CVAR_GET_FLOAT( "sv_gravity" ) * ( v->gravity ? v->gravity : 1.0f ), 1.0f );
-		const float time = sqrtf( 2 * std::max( -way.z, 8.0f ) / gravity );
+		const float over = way.Length2D() / DROP_SPEED, up = gravity * over / 2;
 		UTIL_SetOrigin( v, v->origin + Vector( 0, 0, 1 ));
 		v->flags &= ~FL_ONGROUND;
 		v->groundentity = NULL;
-		v->velocity = Vector( way.x, way.y, 0 ) / std::max( time, 0.15f );
-		return gpGlobals->time + time + 0.1f;
+		v->velocity = Vector( way.x, way.y, 0 ).Normalize() * DROP_SPEED + Vector( 0, 0, up );
+		return gpGlobals->time + over + sqrtf( 2 * std::max( -way.z, 8.0f ) / gravity ) + 0.15f;
 	}
 
 	// the doors between this point and 128 units further, and those that belong to them
@@ -817,8 +868,30 @@ static void Nav_Info_f( void )
 	g_navStats = NavStats();
 }
 
+// nav_at <size 0-2> <x> <y> <z>: what is known about this place
+static void Nav_At_f( void )
+{
+	if( CMD_ARGC() < 5 ) return;
+	const NavSize &n = g_nav.sizes[atoi( CMD_ARGV( 1 )) % NAV_SIZES];
+	const int i = n.At( atof( CMD_ARGV( 2 )), atof( CMD_ARGV( 3 )), atof( CMD_ARGV( 4 )), 72, 24 );
+	char line[512];
+	if( i < 0 ) { g_engfuncs.pfnServerPrint( "nav_at: nothing\n" ); return; }
+	const nav_area_t &a = n.areas[i];
+	const NavBox b = n.Box( a );
+	snprintf( line, sizeof( line ), "nav_at: area %d, %.0f %.0f to %.0f %.0f, heights %.1f %.1f %.1f %.1f, on %d in %d %d part %d%s\n", i, b.x0, b.y0, b.x1, b.y1, a.z[0], a.z[1], a.z[2], a.z[3],
+		a.on, a.in[0], a.in[1], a.part, a.pad ? ", beside the grid" : "" );
+	g_engfuncs.pfnServerPrint( line );
+	for( int k = a.firstlink; k < a.firstlink + a.numlinks; k++ )
+	{
+		const nav_link_t &l = n.links[k];
+		snprintf( line, sizeof( line ), "nav_at:   side %d places %d to %d: %s %d to area %d\n", l.side, l.low, l.high, l.kind == NAV_DROP ? "drop" : "step", l.far_, l.to );
+		g_engfuncs.pfnServerPrint( line );
+	}
+}
+
 void Nav_RegisterCommands( void )
 {
+	g_engfuncs.pfnAddServerCommand( "nav_at", Nav_At_f );
 	CVAR_REGISTER( &nav_use );
 	CVAR_REGISTER( &nav_drops );
 	g_engfuncs.pfnAddServerCommand( "nav_info", Nav_Info_f );

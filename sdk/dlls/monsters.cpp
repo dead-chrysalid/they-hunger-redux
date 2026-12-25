@@ -1850,7 +1850,10 @@ void CBaseMonster::Move( float flInterval )
 	}
 
 	if( m_flMoveWaitFinished > gpGlobals->time )
+	{
+		Nav_InAir( this );
 		return;
+	}
 
 // Debug, test movement code
 #if 0

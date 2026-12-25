@@ -41,7 +41,7 @@ def main():
     ap.add_argument('--pairs', type=int, default=200)
     ap.add_argument('--distance', type=int, default=1200)
     ap.add_argument('--seed', type=int, default=1)
-    ap.add_argument('--until', default='done')
+    ap.add_argument('--until', default='TEST done')
     ap.add_argument('--timeout', type=int, default=90, help='seconds for each map')
     a = ap.parse_args()
     R.launch, R.SILENCE = launch, 900
@@ -51,11 +51,11 @@ def main():
     elif a.what == 'ways':       # twenty frames a second of the game, as fast as it goes
         lines, until = ['sys_ticrate 1000', 'host_framerate 0.05', f'vis_wait test_ways {a.pairs} {a.seed} 60 {a.distance}'], ('TEST ways: done',)
     else:
-        lines, until, maps = [f'vis_wait {c}' for c in maps[0].split(';')], (a.until,), maps[1:]
+        lines, until, maps = [f'vis_wait {c}' for c in (maps[0] + ';test_state done').split(';')], (a.until,), maps[1:]
     with ThreadPoolExecutor(5) as pool:
         for name, (end, text) in zip(maps or BIG, pool.map(lambda n: ask(n, lines, until, a.timeout), maps or BIG)):
             print(name, end)
-            for l in dict.fromkeys(l for l in text.splitlines() if l.startswith(('TEST', 'nav'))):
+            for l in dict.fromkeys(l for l in text.splitlines() if l.startswith(('TEST', 'nav')) and not l.startswith('TEST done ')):
                 print('  ', l)
 
 

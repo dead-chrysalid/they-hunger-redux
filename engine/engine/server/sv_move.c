@@ -45,14 +45,21 @@ static qboolean SV_CheckSlope( edict_t *ent, const vec3_t mins, const vec3_t max
 	const float	step = svgame.movevars.stepsize;
 	const float	reach = 0.5f * sqrt(( maxs[0] - mins[0] ) * ( maxs[0] - mins[0] ) + ( maxs[1] - mins[1] ) * ( maxs[1] - mins[1] ));	// 45 degrees
 	const float	top = Q_max( step, Q_min( step + reach, maxs[2] - mins[2] - 1.0f ));	// not above the box, there may be a ceiling
-	vec3_t		start, stop, middle, normal;
+	vec3_t		start, stop, middle, normal, size;
 	trace_t		trace;
-	int		i;
+	int		i, bad = 0;
 
-	for( i = 0; i < 5; i++ )
+	VectorSubtract( maxs, mins, size );
+
+	for( i = 0; i < 9; i++ )
 	{
-		start[0] = stop[0] = !i ? ( mins[0] + maxs[0] ) * 0.5f : FBitSet( i - 1, 1 ) ? maxs[0] : mins[0];
-		start[1] = stop[1] = !i ? ( mins[1] + maxs[1] ) * 0.5f : FBitSet( i - 1, 2 ) ? maxs[1] : mins[1];
+		// 0 the middle, 1 to 4 the corners, 5 to 8 a bit further in: a corner above a slit in the ground
+		const int		corner = ( i - 1 ) & 3;
+		const float	in = i > 4 ? 0.2f : 0.0f;
+
+		if( i > 4 && !FBitSet( bad, 1 << corner )) continue;
+		start[0] = stop[0] = !i ? ( mins[0] + maxs[0] ) * 0.5f : FBitSet( corner, 1 ) ? maxs[0] - in * size[0] : mins[0] + in * size[0];
+		start[1] = stop[1] = !i ? ( mins[1] + maxs[1] ) * 0.5f : FBitSet( corner, 2 ) ? maxs[1] - in * size[1] : mins[1] + in * size[1];
 		start[2] = mins[2] + ( i ? top : step );
 		stop[2] = mins[2] - step - ( i ? reach : 0.0f );
 		if( iMode == WALKMOVE_WORLDONLY )
@@ -77,7 +84,9 @@ static qboolean SV_CheckSlope( edict_t *ent, const vec3_t mins, const vec3_t max
 		if( iMode == WALKMOVE_WORLDONLY )
 			trace = SV_MoveNoEnts( stop, vec3_origin, vec3_origin, start, MOVE_NOMONSTERS, ent );
 		else trace = SV_Move( stop, vec3_origin, vec3_origin, start, MOVE_NOMONSTERS, ent, monsterClip );
-		if( trace.fraction == 1.0f ) return false;
+		if( trace.fraction < 1.0f ) continue;
+		if( i > 4 ) return false;
+		SetBits( bad, 1 << corner );
 	}
 	return true;
 }

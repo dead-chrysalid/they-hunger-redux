@@ -188,13 +188,18 @@ static qboolean Nav_CheckBottom( const nav_work_t *w, const vec3_t at, int what,
 	const float	reach = w->maxs[0] * 1.4143f, top = Q_max( NAV_STEP, Q_min( NAV_STEP + reach, w->maxs[2] - 1.0f ));
 	vec3_t		start, stop, middle, normal, hit;
 	nav_trace_t	tr;
-	int		i;
+	int		i, bad = 0;
 
-	for( i = 0; i < 5; i++ )
+	for( i = 0; i < 9; i++ )
 	{
+		// 0 the middle, 1 to 4 the corners, 5 to 8 a bit further in: a corner above a slit in the ground
+		const int		corner = ( i - 1 ) & 3;
+		const float	in = i > 4 ? 0.6f : 1.0f;
+
+		if( i > 4 && !FBitSet( bad, 1 << corner )) continue;
 		VectorCopy( at, start );
-		if( i ) start[0] += FBitSet( i - 1, 1 ) ? w->maxs[0] : w->mins[0];
-		if( i ) start[1] += FBitSet( i - 1, 2 ) ? w->maxs[1] : w->mins[1];
+		if( i ) start[0] += in * ( FBitSet( corner, 1 ) ? w->maxs[0] : w->mins[0] );
+		if( i ) start[1] += in * ( FBitSet( corner, 2 ) ? w->maxs[1] : w->mins[1] );
 		VectorCopy( start, stop );
 		start[2] += i ? top : NAV_STEP;
 		stop[2] -= NAV_STEP + ( i ? reach : 0.0f );
@@ -216,7 +221,9 @@ static qboolean Nav_CheckBottom( const nav_work_t *w, const vec3_t at, int what,
 		}
 		VectorSet( stop, middle[0], middle[1], start[2] );
 		Nav_Trace( vec3_origin, vec3_origin, stop, start, what, &tr );
-		if( tr.fraction == 1.0f ) return false;
+		if( tr.fraction < 1.0f ) continue;
+		if( i > 4 ) return false;
+		SetBits( bad, 1 << corner );
 	}
 	return true;
 }
@@ -1024,8 +1031,40 @@ static void Nav_Build_f( void )
 	if( SV_Active( )) Nav_Begin( true );
 }
 
+// nav_try <size> <x> <y> <z>: what this file thinks of one place, to compare with the game (test_steps)
+static void Nav_Try_f( void )
+{
+	nav_work_t	w = { 0 };
+	nav_stand_t	s;
+	nav_trace_t	tr;
+	vec3_t	p, a, b;
+	int	i, k, on = -1;
+
+	if( Cmd_Argc() < 5 || !SV_Active() ) return;
+	Nav_Begin( true );
+	for( i = 0; i < NAV_SIZES; i++ ) if( nav.threads[i] ) WaitForSingleObject( nav.threads[i], INFINITE );
+	w = nav.work[Q_atoi( Cmd_Argv( 1 )) % NAV_SIZES];
+	for( i = 0; i < 3; i++ ) p[i] = Q_atof( Cmd_Argv( 2 + i ));
+	i = Nav_Stand( &w, p[0], p[1], p[2], NAV_STEP, NAV_STEP, &s );
+	Con_Printf( "nav_try: %s at %.2f, on %i in %i %i\n", i == STAND_YES ? "stands" : i == STAND_NOT ? "blocked" : "edge", s.at[2], s.on, s.in[0], s.in[1] );
+	Con_Printf( "nav_try: bottom fixed %i all %i\n", Nav_CheckBottom( &w, s.at, NAV_FIXED, &on ), Nav_CheckBottom( &w, s.at, NAV_FIXED|NAV_MOVES, &on ));
+	for( k = 0; k < 4; k++ )
+	{
+		VectorSet( a, s.at[0] + ( k & 1 ? w.maxs[0] : w.mins[0] ), s.at[1] + ( k & 2 ? w.maxs[1] : w.mins[1] ), s.at[2] + 40.0f );
+		VectorCopy( a, b );
+		b[2] -= 81.0f;
+		Nav_Trace( vec3_origin, vec3_origin, a, b, NAV_FIXED|NAV_MOVES, &tr );
+		Con_Printf( "nav_try: corner %.0f %.0f: solid %i fraction %.3f z %.2f by %s*%i", a[0], a[1], tr.startsolid, tr.fraction, 40.0f - 81.0f * tr.fraction,
+			tr.solid < 0 ? "map " : nav.solids[tr.solid].moves >= 0 ? "moving " : "fixed ", tr.solid < 0 ? 0 : nav.solids[tr.solid].model );
+		VectorSet( b, s.at[0], s.at[1], a[2] );
+		Nav_Trace( vec3_origin, vec3_origin, b, a, NAV_FIXED|NAV_MOVES, &tr );
+		Con_Printf( "; to the side %.3f by *%i\n", tr.fraction, tr.solid < 0 ? 0 : nav.solids[tr.solid].model );
+	}
+}
+
 void Nav_Init( void )
 {
+	Cmd_AddCommand( "nav_try", Nav_Try_f, "for tests: can a monster stand there? <size 0-2> <x> <y> <z>" );
 	Cvar_RegisterVariable( &nav_ready );
 	Cmd_AddCommand( "nav_build", Nav_Build_f, "find out again where monsters can walk in this map" );
 }

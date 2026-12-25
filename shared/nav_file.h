@@ -10,7 +10,7 @@ that size can walk straight in all directions. Positions are those of the origin
 #define NAV_FILE_H
 
 #define NAV_MAGIC		(('V'<<24)+('A'<<16)+('N'<<8)+'M')
-#define NAV_VERSION		1
+#define NAV_VERSION		2
 #define NAV_SIZES		3	// small, human, large
 #define NAV_GRID		16.0f
 

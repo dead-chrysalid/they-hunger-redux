@@ -122,6 +122,48 @@ void Test_Slopes_f( void )
 	UTIL_Remove( box );
 }
 
+// test_steps <size> <x> <y> <z> <yaw> [steps]: what the engine says to each step
+void Test_Steps_f( void )
+{
+	if( !Cheats() || CMD_ARGC() < 6 ) return;
+	const int size = atoi( CMD_ARGV( 1 ));
+	const Vector from( atof( CMD_ARGV( 2 )), atof( CMD_ARGV( 3 )), atof( CMD_ARGV( 4 )));
+	const float yaw = atof( CMD_ARGV( 5 ));
+	const Vector dir( cos( yaw * M_PI / 180 ), sin( yaw * M_PI / 180 ), 0 );
+	CBaseEntity *box = CBaseEntity::Create( "info_target", from, g_vecZero );
+	box->pev->solid = SOLID_SLIDEBOX;
+	box->pev->movetype = MOVETYPE_STEP;
+	UTIL_SetSize( box->pev, NAV_MINS[size], NAV_MAXS[size] );
+	UTIL_SetOrigin( box->pev, from );
+	const int floor = DROP_TO_FLOOR( box->edict() );
+	Say( "TEST step: floor %d at %.3f %.3f %.3f\n", floor, box->pev->origin.x, box->pev->origin.y, box->pev->origin.z );
+	for( int i = 0; i < ( CMD_ARGC() > 6 ? atoi( CMD_ARGV( 6 )) : 8 ); i++ )
+	{
+		const Vector o = box->pev->origin, to = o + dir * 16;
+		TraceResult down, line;
+		TRACE_MONSTER_HULL( box->edict(), to + Vector( 0, 0, 18 ), to - Vector( 0, 0, 18 ), dont_ignore_monsters, box->edict(), &down );
+		UTIL_TraceLine( to + Vector( 0, 0, 18 ), to - Vector( 0, 0, 18 ), dont_ignore_monsters, box->edict(), &line );
+		box->pev->flags |= FL_ONGROUND;
+		const int walked = WALK_MOVE( box->edict(), yaw, 16, WALKMOVE_CHECKONLY );
+		Say( "TEST step %d: %d, now %.2f %.2f %.2f; box from above: solid %d fraction %.3f normal %.2f %.2f %.2f %s %s; line fraction %.3f normal %.2f %s\n", i, walked,
+			box->pev->origin.x, box->pev->origin.y, box->pev->origin.z, down.fStartSolid, down.flFraction, down.vecPlaneNormal.x, down.vecPlaneNormal.y, down.vecPlaneNormal.z,
+			down.pHit ? STRING( down.pHit->v.classname ) : "-", down.pHit ? STRING( down.pHit->v.model ) : "-", line.flFraction, line.vecPlaneNormal.z, line.pHit ? STRING( line.pHit->v.model ) : "-" );
+		if( walked ) continue;
+		const Vector at = to + Vector( 0, 0, down.vecEndPos.z - to.z );
+		for( int k = 0; k < 4; k++ )
+		{
+			const Vector corner = at + Vector( k & 1 ? NAV_MAXS[size].x : NAV_MINS[size].x, k & 2 ? NAV_MAXS[size].y : NAV_MINS[size].y, 0 );
+			TraceResult tr, side;
+			UTIL_TraceLine( corner + Vector( 0, 0, 40 ), corner - Vector( 0, 0, 41 ), ignore_monsters, box->edict(), &tr );
+			UTIL_TraceLine( at + Vector( 0, 0, 40 ), corner + Vector( 0, 0, 40 ), ignore_monsters, box->edict(), &side );
+			Say( "TEST step corner %.0f %.0f: solid %d fraction %.3f z %.2f normal %.2f %s; to the side %.3f %s; contents %d\n", corner.x, corner.y, tr.fStartSolid, tr.flFraction, tr.vecEndPos.z - at.z,
+				tr.vecPlaneNormal.z, tr.pHit ? STRING( tr.pHit->v.model ) : "-", side.flFraction, side.pHit ? STRING( side.pHit->v.model ) : "-", (int)POINT_CONTENTS( corner - Vector( 0, 0, 1 )));
+		}
+		break;
+	}
+	UTIL_Remove( box );
+}
+
 struct Pair { int size; Vector from, to; };
 
 struct Run
@@ -129,7 +171,7 @@ struct Run
 	std::vector<Pair> pairs;
 	int mode = -1;		// 0 nodes, 1 navmesh
 	size_t next = 0;
-	int walking = 0, most = 40;
+	int walking = 0, most = 40, told = 0;
 	struct Sum { int arrived = 0, tried = 0, stood = 0; float time = 0, way = 0; } sums[2][3];
 	std::vector<char> arrived[2];
 } ways;
@@ -158,7 +200,7 @@ void CNavWalker::Spawn( void )
 {
 	Precache();
 	SET_MODEL( edict(), "models/headcrab.mdl" );
-	pev->solid = SOLID_SLIDEBOX;
+	pev->solid = SOLID_NOT;		// they are not in the way of each other
 	pev->movetype = MOVETYPE_STEP;
 	pev->health = 100;
 	pev->takedamage = DAMAGE_NO;
@@ -174,14 +216,26 @@ void CNavWalker::MonsterThink( void )
 	if( away.Length2D() < 40 && fabs( away.z ) < 40 ) { End( true, "" ); return; }
 	if( gpGlobals->time > m_began + 12 + ( p.to - p.from ).Length() / WALK_SPEED * 5 ) { End( false, "time is over" ); return; }
 	if(( pev->origin - m_last ).Length() > 12 ) m_last = pev->origin, m_moved = gpGlobals->time;
+	else if( FRouteClear() ) m_moved = gpGlobals->time;
 	else if( gpGlobals->time > m_moved + 1.5f && m_flMoveWaitFinished < gpGlobals->time )
 	{
 		ways.sums[m_mode][p.size].stood++;
+		if( m_mode && ways.told++ < 40 )
+		{
+			const WayPoint_t &w = m_Route[m_iRouteIndex];
+			float reached = 0;
+			const Vector dir = w.vecLocation - pev->origin;
+			gpGlobals->trace_ent = NULL;
+			const int move = CheckLocalMove( pev->origin, w.vecLocation, NULL, &reached );
+			Say( "TEST stands %d %s at %.0f %.0f %.0f, goes to %.0f %.0f %.0f type %x point %d, move %d after %.0f of %.0f, %s %s\n", m_pair, NAV_SIZES[p.size], pev->origin.x, pev->origin.y, pev->origin.z,
+				w.vecLocation.x, w.vecLocation.y, w.vecLocation.z, w.iType, m_iRouteIndex, move, reached, dir.Length2D(),
+				gpGlobals->trace_ent ? STRING( gpGlobals->trace_ent->v.classname ) : "-", gpGlobals->trace_ent ? STRING( gpGlobals->trace_ent->v.model ) : "-" );
+		}
 		m_moved = gpGlobals->time;
 	}
 	m_flGroundSpeed = WALK_SPEED;
 	pev->framerate = 1;
-	if( !FBitSet( pev->flags, FL_ONGROUND )) return;	// falls
+	if( !FBitSet( pev->flags, FL_ONGROUND )) { Nav_InAir( this ); return; }	// falls
 	if( MovementIsComplete() || FRouteClear() || HasConditions( bits_COND_TASK_FAILED ))
 	{
 		if( gpGlobals->time < m_again ) return;
@@ -201,8 +255,8 @@ void CNavWalker::End( bool arrived, const char *why )
 	const Pair &p = ways.pairs[m_pair];
 	Run::Sum &s = ways.sums[m_mode][p.size];
 	if( arrived ) s.arrived++, s.time += gpGlobals->time - m_began, s.way += ( p.to - p.from ).Length();
-	else Say( "TEST way %d %s %s: %.0f %.0f %.0f to %.0f %.0f %.0f, ends %.0f %.0f %.0f, %s\n", m_pair, m_mode ? "navmesh" : "nodes", NAV_SIZES[p.size],
-		p.from.x, p.from.y, p.from.z, p.to.x, p.to.y, p.to.z, pev->origin.x, pev->origin.y, pev->origin.z, why );
+	else Say( "TEST way %d %s %s: %.0f %.0f %.0f to %.0f %.0f %.0f, ends %.0f %.0f %.0f, %s: %s\n", m_pair, m_mode ? "navmesh" : "nodes", NAV_SIZES[p.size],
+		p.from.x, p.from.y, p.from.z, p.to.x, p.to.y, p.to.z, pev->origin.x, pev->origin.y, pev->origin.z, why, m_mode ? Nav_Why( this, p.to ) : "-" );
 	ways.arrived[m_mode][m_pair] = arrived;
 	ways.walking--;
 	UTIL_Remove( this );
@@ -227,6 +281,7 @@ bool StandNear( const std::vector<Vector> &things, float reach, int size, edict_
 }
 
 std::string ways_wait;
+bool ways_done;
 
 void Test_Ways_f( void )
 {
@@ -258,6 +313,7 @@ void Test_Ways_f( void )
 			found = StandNear( things, 400, p.size, box->edict(), p.to ) && ( p.to - p.from ).Length() < distance && ( p.to - p.from ).Length() > 150;
 		if( !found ) for( int k = 0; k < 30 && !found; k++ )
 			found = StandNear( here, distance, p.size, box->edict(), p.to ) && ( p.to - p.from ).Length() > 150;
+		for( const Pair &q : ways.pairs ) found = found && ( p.from - q.from ).Length() > 90 && ( p.to - q.to ).Length() > 90;
 		if( found ) ways.pairs.push_back( p );
 	}
 	UTIL_Remove( box );
@@ -275,7 +331,12 @@ void NavTest_Frame( void )
 		SERVER_COMMAND( UTIL_VarArgs( "%s\n", ways_wait.c_str() ));
 		ways_wait.clear();
 	}
-	if( ways.mode < 0 ) return;
+	if( ways.mode < 0 )
+	{
+		if( ways_done ) Say( "TEST ways: done\n" );
+		ways_done = false;
+		return;
+	}
 	while( ways.next < ways.pairs.size() && ways.walking < ways.most )
 	{
 		const Pair &p = ways.pairs[ways.next];
@@ -322,12 +383,13 @@ void NavTest_Frame( void )
 	}
 	Say( "TEST ways: both %d, only with nodes %d, only with the navmesh %d, none %d\n", both, onlynodes, onlynav, (int)ways.pairs.size() - both - onlynodes - onlynav );
 	SERVER_COMMAND( "nav_info\n" );
-	SERVER_COMMAND( "echo TEST ways: done\n" );
+	ways_done = true;
 	ways.mode = -1;
 }
 
 void NavTest_RegisterCommands( void )
 {
+	g_engfuncs.pfnAddServerCommand( "test_steps", Test_Steps_f );
 	g_engfuncs.pfnAddServerCommand( "test_ways", Test_Ways_f );
 	g_engfuncs.pfnAddServerCommand( "test_slopes", Test_Slopes_f );
 }

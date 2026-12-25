@@ -23,10 +23,14 @@ bool Nav_Ready( const CBaseMonster *pMonster );
 NavResult Nav_BuildRoute( CBaseMonster *pMonster, const Vector &goal, int iMoveFlag );
 // The monster passes the point before a door, or stands at an edge. Returns when it can go on
 float Nav_AtPoint( CBaseMonster *pMonster, const WayPoint_t &here, const WayPoint_t &next );
+// while it waits and falls
+void Nav_InAir( CBaseMonster *pMonster );
 // A place where the threat does not see the monster, that is nearer to the monster than to the threat. try_: the place is good, go there
 bool Nav_FindCover( CBaseMonster *pMonster, const Vector &threat, const Vector &eyes, float nearest, float farthest );
 // A place from where the threat can be seen, as near to it as possible
 bool Nav_FindNear( CBaseMonster *pMonster, const Vector &threat, const Vector &eyes, float nearest, float farthest );
+
+const char *Nav_Why( CBaseMonster *pMonster, const Vector &goal );
 
 // for tests
 struct NavStats
