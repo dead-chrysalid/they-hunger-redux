@@ -3854,7 +3854,17 @@ static uint32_t RT_BakeKey( const char *entities, uint32_t key )
 		if(( end = Q_strchr( start, '}' )) == NULL ) break;
 		light = Q_strstr( start, "\"classname\" \"light" );
 		if( !light || light > end ) continue;
-		for( ; start < end; start++ ) key = ( key ^ (byte)*start ) * 16777619u;
+		for( ; start < end; start++ )
+		{
+			// the number for the map editor is not a part of the lamp
+			if( *start == '"' && !Q_strncmp( start, "\"_object\"", 9 ))
+			{
+				start = Q_strchr( start, '\n' );
+				if( !start || start >= end ) break;
+				continue;
+			}
+			key = ( key ^ (byte)*start ) * 16777619u;
+		}
 	}
 	return key;
 }

@@ -726,7 +726,7 @@ static void Map_WriteEntity( map_compiler_t *c, int index, int *models )
 	cgltf_node_transform_world( node, m );
 	Map_Point( m + 12, origin );
 	VectorAdd( origin, c->offset, origin );
-	if( Json_String( extras, 0, "origin", value, sizeof( value ))) Q_atov( origin, value, 3 );
+	if( !node->mesh && Json_String( extras, 0, "origin", value, sizeof( value ))) Q_atov( origin, value, 3 );	// a shape is measured from its node, to the last bit: the baked light goes by that
 	Json_String( extras, 0, "classname", classname, sizeof( classname ));
 	Map_Direction( m, 2, 1.0f, forward );
 	Map_Angles( forward, angles );
