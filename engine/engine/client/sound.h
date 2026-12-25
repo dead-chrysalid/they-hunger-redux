@@ -269,7 +269,7 @@ void SND_PaintNew( int endtime );
 void SND_Fetch( wavdata_t *source, const void *data, double position, double rate, int offset, int count, qboolean loop );
 void SND_Record( const portable_samplepair_t *in, int count );
 void SND_TimeOld( double spent );
-float SND_Ahead( float most );
+uint SND_MixUntil( float most );
 
 //
 // s_groups.c

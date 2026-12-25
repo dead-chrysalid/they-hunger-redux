@@ -1585,7 +1585,7 @@ void S_UpdateChannels( void )
 	// soundtime - total samples that have been played out to hardware at dmaspeed
 	// paintedtime - total samples that have been mixed at speed
 	// endtime - target for samples in mixahead buffer at speed
-	endtime = soundtime + SND_Ahead( s_mixahead.value ) * SOUND_DMA_SPEED;
+	endtime = SND_MixUntil( s_mixahead.value );
 	samps = dma.samples >> 1;
 
 	if((int)(endtime - soundtime) > samps )

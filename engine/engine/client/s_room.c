@@ -473,7 +473,7 @@ static void Room_Look( room_path_t *path, const vec3_t source, int entity, qbool
 
 				length[i] = ray->valid && ray->distance > 40.0f ? VectorDistance( ears, ray->end ) + VectorDistance( ray->end, source ) : 1e9f;
 			}
-			for( k = 0; k <= ROOM_CORNERS; k++ )
+			for( k = 0; k <= ( room.lines < ROOM_LINES * 3 ? ROOM_CORNERS : 0 ); k++ )
 			{
 				vec3_t	at;
 				float	g, c;
@@ -506,7 +506,7 @@ static void Room_Look( room_path_t *path, const vec3_t source, int entity, qbool
 				VectorCopy( at, path->wantcorner );
 				if( k >= 1 ) break;		// they are sorted
 			}
-			if( path->wantaround == 0.0f && ( first || room.lines < ROOM_LINES / 2 ))
+			if( path->wantaround == 0.0f && room.lines < ( first ? ROOM_LINES * 2 : ROOM_LINES / 2 ))
 				Room_TwoCorners( path, ears, source, distance, &gain, &cutoff );
 		}
 		if( gentle )

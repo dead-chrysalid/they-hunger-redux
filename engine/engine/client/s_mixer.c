@@ -25,8 +25,9 @@ static qboolean		late;		// the time of this block is over already: only the cloc
 
 static struct
 {
-	double	mix, mixmax, ask, askmax;	// seconds
-	int	frames, voices, voicesmax;
+	double	mix, mixmax;	// seconds
+	double	room;		// part of mix: asking the map
+	int	frames, voices, voicesmax, slow;
 } timing;
 
 static struct
@@ -34,6 +35,8 @@ static struct
 	double	last;		// time of the last call
 	float	gap;		// the longest between two, it is forgotten slowly
 	int	cleared;		// sample until which the buffer is silent
+	int	device;		// where the device is, and since when
+	double	moved;
 } ahead;
 
 static struct
@@ -241,7 +244,7 @@ void SND_PaintNew( int endtime )
 	const double	start = Sys_DoubleTime();
 	space_room_t	now;
 	double		spent;
-	int		i, k;
+	int		i, k, blocks = 0;
 
 	if( !running )
 	{
@@ -253,6 +256,7 @@ void SND_PaintNew( int endtime )
 	timing.voices = 0;
 	Space_SetSpeakers( !s_headphones.value );
 	Room_Frame( s_listener.frametime );
+	timing.room += Sys_DoubleTime() - start;
 	now = *Room_Now();
 	now.wet *= s_roomvolume.value;
 	for( i = 0; i < now.numechoes; i++ ) now.echoes[i].gain *= s_roomvolume.value;
@@ -265,6 +269,7 @@ void SND_PaintNew( int endtime )
 		const float	dmaster = ( master - mastervolume ) / count, dmusic = ( music - musicvolume ) / count;
 
 		late = end <= soundtime && !record.file;
+		blocks++;
 		Space_Begin( count );
 		for( i = 0; i < total_channels; i++ )
 			SND_PaintChannel( i, &channels[i], count );
@@ -295,6 +300,11 @@ void SND_PaintNew( int endtime )
 	timing.mixmax = Q_max( timing.mixmax, spent );
 	timing.voicesmax = Q_max( timing.voicesmax, timing.voices );
 	timing.frames++;
+	if( spent > 0.001 )
+	{
+		timing.slow++;
+		if( s_mixer.value > 1.0f ) Con_Printf( "SLOW SOUND %.2f ms: %i blocks, %i voices\n", spent * 1000.0, blocks, timing.voices );
+	}
 }
 
 // the old mixer runs, or everything was stopped
@@ -319,18 +329,27 @@ static void SND_ClearPlayed( void )
 	ahead.cleared = soundtime;
 }
 
-// How many seconds are mixed before they are heard. Less, so that shots come at once and the direction follows the
-// mouse, but enough for the longest frame of the last seconds
-float SND_Ahead( float most )
+// Until which sample to mix. Not much more than is needed, so that shots come at once and the direction follows the mouse,
+// but enough for the longest frame of the last seconds
+uint SND_MixUntil( float most )
 {
 	const double	now = Sys_DoubleTime();
 	const float	gap = ahead.last > 0.0 ? (float)( now - ahead.last ) : 0.0f;
+	float		since;
 
 	ahead.last = now;
-	if( !s_mixer.value ) return most;
-	ahead.gap = Q_max( gap, ahead.gap * expf( -gap / 3.0f ));
+	if( !s_mixer.value ) return soundtime + most * SOUND_DMA_SPEED;
+	ahead.gap = Q_max( Q_min( gap, 0.1f ), ahead.gap * expf( -gap / 3.0f ));
 	SND_ClearPlayed();
-	return bound( Q_min( 0.06f, most ), 0.03f + 2.0f * ahead.gap, most );
+
+	// The device takes 1024 samples at once. Every frame does its part, not one of them everything
+	if( soundtime != ahead.device )
+	{
+		ahead.device = soundtime;
+		ahead.moved = now;
+	}
+	since = Q_min((float)( now - ahead.moved ) * SOUND_DMA_SPEED, 1024.0f );
+	return soundtime + bound( Q_min( 0.065f, most ), 0.05f + 1.5f * ahead.gap, most ) * SOUND_DMA_SPEED - 1024.0f + since;
 }
 
 /*
@@ -434,8 +453,8 @@ static void SND_Channels_f( void )
 static void SND_Times_f( void )
 {
 	if( timing.frames )
-		Con_Printf( "SOUND TIME mixer %s: %.3f ms a frame, at most %.3f ms, up to %i voices, %i frames\n", s_mixer.value ? "new" : "old",
-			timing.mix * 1000.0 / timing.frames, timing.mixmax * 1000.0, timing.voicesmax, timing.frames );
+		Con_Printf( "SOUND TIME mixer %s: %.3f ms a frame, at most %.3f ms, %i over 1 ms, up to %i voices, %i frames, room %.3f ms, %.0f ms ahead\n", s_mixer.value ? "new" : "old",
+			timing.mix * 1000.0 / timing.frames, timing.mixmax * 1000.0, timing.slow, timing.voicesmax, timing.frames, timing.room * 1000.0 / timing.frames, ( paintedtime - soundtime ) * 1000.0 / SOUND_DMA_SPEED );
 	memset( &timing, 0, sizeof( timing ));
 }
 

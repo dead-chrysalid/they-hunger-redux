@@ -7,7 +7,8 @@ within a block from its old to its new value, so nothing clicks.
 */
 #include <math.h>
 #include <string.h>
-#include <emmintrin.h>
+#include <immintrin.h>
+#include <intrin.h>
 #include "s_space.h"
 #include "s_hrtf.h"
 
@@ -127,11 +128,52 @@ static void Space_Ear( const float *dir, float side, float *filter, int *delay )
 	*delay = (int)( wait + 0.5f );
 }
 
+// AVX and FMA, by the processor and by Windows
+static int Space_IsWide( void )
+{
+	static int	known = -1;
+	int		r[4];
+
+	if( known < 0 )
+	{
+		__cpuid( r, 1 );
+		known = ( r[2] & ( 1 << 27 )) && ( r[2] & ( 1 << 28 )) && ( r[2] & ( 1 << 12 )) && ( _xgetbv( 0 ) & 6 ) == 6;
+	}
+	return known;
+}
+
+static int Space_ConvolveWide( float *out, const float *in, const float *filter, int count )
+{
+	int	i, k;
+
+	for( i = 0; i + 32 <= count; i += 32 )
+	{
+		__m256	a = _mm256_setzero_ps(), b = a, c = a, d = a;
+
+		for( k = 0; k < HRTF_TAPS; k++ )
+		{
+			const __m256	h = _mm256_broadcast_ss( filter + k );
+			const float	*x = in + i - k;
+
+			a = _mm256_fmadd_ps( h, _mm256_loadu_ps( x ), a );
+			b = _mm256_fmadd_ps( h, _mm256_loadu_ps( x + 8 ), b );
+			c = _mm256_fmadd_ps( h, _mm256_loadu_ps( x + 16 ), c );
+			d = _mm256_fmadd_ps( h, _mm256_loadu_ps( x + 24 ), d );
+		}
+		_mm256_storeu_ps( out + i, a );
+		_mm256_storeu_ps( out + i + 8, b );
+		_mm256_storeu_ps( out + i + 16, c );
+		_mm256_storeu_ps( out + i + 24, d );
+	}
+	_mm256_zeroupper();
+	return i;
+}
+
 static void Space_Convolve( float *out, const float *in, const float *filter, int count )
 {
 	int	i, k;
 
-	for( i = 0; i + 8 <= count; i += 8 )
+	for( i = Space_IsWide() ? Space_ConvolveWide( out, in, filter, count ) : 0; i + 8 <= count; i += 8 )
 	{
 		__m128	a = _mm_setzero_ps(), b = _mm_setzero_ps();
 
