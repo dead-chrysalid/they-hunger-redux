@@ -9,6 +9,7 @@
     python tools/mega.py pairs finale they49 [12]         the same places in the original (left) and in the mega map (right)
     python tools/mega.py gates finale                     where the original level changes are, in both maps
     python tools/mega.py bake finale                      baked light and visibility, before play: some minutes
+    python tools/mega.py nav finale                       where monsters can walk (world.nav), half a minute; bake does it, too
     python tools/mega.py play finale                      a game folder of its own, work/finale-try, to play it
 
 The layout is .workspace/mapsrc/<name>/layout.json in the private content repository. What is made from it lies in work/maps/<name>.
