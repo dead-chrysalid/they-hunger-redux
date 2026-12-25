@@ -436,7 +436,7 @@ def play(runtime, programs, maps):
 
     results, problems = {}, []
     with cf.ThreadPoolExecutor(PLAY_WORKERS) as pool:
-        for part, text, end in pool.map(lambda a: work(*a), enumerate(split(maps, sizes, PLAY_WORKERS))):
+        for part, text, end in pool.map(lambda a: work(*a), enumerate(split(maps, sizes, 1 + len(maps) // 15))):
             complaints, states, visited = trouble(text), {}, []
             for line in text.splitlines():
                 w = line.split()

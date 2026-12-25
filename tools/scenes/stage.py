@@ -92,6 +92,9 @@ def stage(runtime, box, scene, code, config=False):
         for f in (scene / part).rglob('*') if (scene / part).exists() else ():
             if f.is_file():
                 R.refresh(f, box / f.relative_to(scene))
+    for f in (scene / 'HungerRedux').glob('*.*') if (scene / 'HungerRedux').exists() else ():
+        if f.is_file():
+            R.refresh(f, box / 'HungerRedux' / f.name)
     if config:
         # cvar_editor.cfg is read last: without it an old userconfig.cfg wins
         for f in ('config.cfg', 'rt.cfg', 'video.cfg', 'userconfig.cfg', 'cvar_editor.cfg'):

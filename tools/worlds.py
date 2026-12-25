@@ -34,6 +34,8 @@ def big():
         m = M.Map(f.parent.name)
         if (m.out / 'world.glb').exists():
             found[m.name] = m
+    # copies in which only one place was worked on
+    found = {n: m for n, m in found.items() if n not in ('ep1start', 'ep1swamp', 'swampquick', 'firetest')}
     # a small one that became part of a bigger one
     return {n: m for n, m in found.items() if not any(set(m.layout['maps']) < set(o.layout['maps']) for o in found.values())}
 

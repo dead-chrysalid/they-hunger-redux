@@ -160,3 +160,13 @@ Next:
 2. Walks of episode one, all that have no fresh log or did not finish: from `they7-swamp` on, and the others whose result was lost (`mega.py walks episode1 NAME...`), one or two at a time.
 3. `regress.py` does not know `work/maps/extra`: `world` and `convert` report missing `v_molotov.mdl`/`w_molotov.mdl`. Take the folder in, run `world`, `convert`, `blender`, `play` again. `script`, `room`, `edit` were clean.
 4. The copy for Neon: `MEGA_VIS=work/vis-merge python tools/worlds.py --play all-try` (a new game begins with the ride), start it once hidden, hand it over. Then Neon plays; live and push only after that.
+
+### After the restart (1:05)
+
+- The screens went black because Windows switched them off after 15 minutes; Neon wanted that off, it is (`monitor-timeout-ac 0`).
+- `work/all-try` is made: everything merged, a new game begins with the ride. Started once hidden: ride, gorge, swamp, molotov, saving, loading, episode two. **Neon plays it since 1:03.**
+- All 36 walks of episode one pass. `regress.py`: `script`, `room`, `edit`, `world`, `convert`, `blender` without differences; `play` 46 of 58 maps without differences, the other twelve did not run
+  (script too long with two windows, fixed): they50 to they56, they6 to they9, thintro. Run those when nobody plays: `regress.py --built --maps they50,... play`.
+- Speed of the new places and of episode2, episode3b, finale: `tools/profile/play.py`, not measured yet, when nobody plays.
+- Neon asked how maps are best made. Proposed: one toolbox for building, quick previews of one section, automatic checks (clipping, stretched, one-sided, floating), F10 changes that survive a build, a sketch
+  before each new place. Not approved yet.
