@@ -392,7 +392,7 @@ static void Test_Hunt_f( void )
 	hunt.there.assign( ways.pairs.size(), 0 );
 }
 
-// test_hunt_one <nav_use> <from x y z> <to x y z> [class]: tells what it does
+// test_hunt_one <nav_use> <from x y z> <to x y z> [class] [crate]: tells what it does
 static void Test_Hunt_One_f( void )
 {
 	if( !Cheats() || CMD_ARGC() < 8 ) return;
@@ -406,6 +406,7 @@ static void Test_Hunt_One_f( void )
 	ways = Run();
 	ways.pairs.push_back( p );
 	hunt.there.assign( 1, 0 );
+	hunt.crate = CMD_ARGC() > 9 && !strcmp( CMD_ARGV( 9 ), "crate" );
 	hunt.active = hunt.one = true;
 }
 
@@ -578,6 +579,8 @@ static void Hunt_Frame( void )
 		Say( "TEST hunt %d%s: %.0f %.0f %.0f to %.0f %.0f %.0f, ends %.0f %.0f %.0f %s, %s: %s\n", (int)hunt.next, hunt.there[hunt.next] ? " ONLY WITH NODES" : "", p.from.x, p.from.y, p.from.z,
 			p.to.x, p.to.y, p.to.z, at.x, at.y, at.z, pMonster && pMonster->m_pSchedule ? pMonster->m_pSchedule->pName : "gone",
 			pMonster && ( pMonster->pev->flags & FL_ONGROUND ) ? "stands" : "in the air", pMonster ? Nav_Why( pMonster, pPlayer->pev->origin + pPlayer->pev->mins ) : "" );
+		CBaseEntity *pOther = pMonster ? (CBaseEntity *)pMonster->m_hEnemy : NULL;
+		if( pOther && pOther != pPlayer ) Say( "TEST hunt %d is after %s at %.0f %.0f %.0f instead\n", (int)hunt.next, STRING( pOther->pev->classname ), pOther->pev->origin.x, pOther->pev->origin.y, pOther->pev->origin.z );
 	}
 	if( hunt.monster ) UTIL_Remove( hunt.monster );
 	hunt.monster = NULL;

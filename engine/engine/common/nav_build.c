@@ -86,6 +86,8 @@ static struct
 	int		low[2], count[2];
 	vec3_t		*seeds;
 	int		numseeds;
+	float		( *trunks )[5];	// of trees (th_tree): place, half of the width, height
+	int		numtrunks;
 	nav_work_t	work[NAV_SIZES];
 	HANDLE		threads[NAV_SIZES];
 	volatile LONG	cancel, finished;
@@ -767,15 +769,15 @@ static uint Nav_HashString( uint hash, const char *s )
 // Places to begin at, and a number for the objects as the map has them, not as they are now
 static uint Nav_ReadEntities( const model_t *world )
 {
-	char	*data = world->entities, key[256], token[2048], class_[128], model[64], origin[128], name[128];
+	char	*data = world->entities, key[256], token[2048], class_[128], model[64], origin[128], name[128], trunk[32], trunkheight[32];
 	uint	hash = 2166136261u;
-	int	most = 0;
+	int	most = 0, mosttrunks = 0;
 
 	while(( data = COM_ParseFile( data, token, sizeof( token ))) && token[0] == '{' )
 	{
 		vec3_t	at = { 0.0f, 0.0f, 0.0f };
 
-		class_[0] = model[0] = origin[0] = name[0] = 0;
+		class_[0] = model[0] = origin[0] = name[0] = trunk[0] = trunkheight[0] = 0;
 		while(( data = COM_ParseFile( data, key, sizeof( key ))) && key[0] != '}' )
 		{
 			if( !( data = COM_ParseFile( data, token, sizeof( token )))) break;
@@ -783,9 +785,27 @@ static uint Nav_ReadEntities( const model_t *world )
 			else if( !Q_strcmp( key, "model" )) Q_strncpy( model, token, sizeof( model ));
 			else if( !Q_strcmp( key, "origin" )) Q_strncpy( origin, token, sizeof( origin ));
 			else if( !Q_strcmp( key, "targetname" )) Q_strncpy( name, token, sizeof( name ));
+			else if( !Q_strcmp( key, "trunk" )) Q_strncpy( trunk, token, sizeof( trunk ));
+			else if( !Q_strcmp( key, "trunkheight" )) Q_strncpy( trunkheight, token, sizeof( trunkheight ));
 		}
 		if( !data ) break;
 		if( origin[0] ) sscanf( origin, "%f %f %f", &at[0], &at[1], &at[2] );
+		if( !Q_strcmp( class_, "th_tree" ))
+		{
+			// Its trunk is in the way (CTree in tree_colliders.cpp). From here and not from the running game, so that the file is the same whether
+			// the game knows trees or not, and is made again when F10 has moved one. Without a trunk nobody can get there: nothing to begin at
+			if( Q_atof( trunk ) <= 0.0f ) continue;
+			if( nav.numtrunks == mosttrunks )
+			{
+				mosttrunks = mosttrunks ? mosttrunks * 2 : 1024;
+				nav.trunks = realloc( nav.trunks, mosttrunks * sizeof( *nav.trunks ));
+			}
+			VectorCopy( at, nav.trunks[nav.numtrunks] );
+			nav.trunks[nav.numtrunks][3] = Q_atof( trunk );
+			nav.trunks[nav.numtrunks++][4] = Q_atof( trunkheight ) > 0.0f ? Q_atof( trunkheight ) : 128.0f;
+			hash = Nav_HashString( Nav_HashString( Nav_HashString( Nav_HashString( hash, class_ ), origin ), trunk ), trunkheight );
+			continue;
+		}
 		if( nav.numseeds + 2 > most )
 		{
 			most = most ? most * 2 : 4096;
@@ -823,6 +843,7 @@ static uint Nav_ReadEntities( const model_t *world )
 
 static qboolean Nav_IsSolid( const edict_t *ent )
 {
+	if( !Q_strcmp( SV_ClassName( ent ), "th_tree" )) return false;	// see Nav_ReadEntities
 	if( FBitSet( ent->v.flags, FL_MONSTER|FL_CLIENT|FL_FAKECLIENT|FL_MONSTERCLIP|FL_KILLME )) return false;
 	return ent->v.solid == SOLID_BSP || ( ent->v.solid == SOLID_BBOX && ent->v.movetype == MOVETYPE_NONE )
 		|| ( ent->v.solid == SOLID_SLIDEBOX && !Q_strcmp( SV_ClassName( ent ), "tree_collider" ));
@@ -845,7 +866,7 @@ static void Nav_TakeSolids( void )
 	vec3_t	mins, maxs;
 	int	i, k, x, y, pass, *fill = NULL;
 
-	nav.solids = calloc( svgame.numEntities, sizeof( *nav.solids ));
+	nav.solids = calloc( svgame.numEntities + nav.numtrunks, sizeof( *nav.solids ));
 	nav.objects = calloc( svgame.numEntities, sizeof( *nav.objects ));
 	for( i = svs.maxclients + 1; i < svgame.numEntities; i++ )
 	{
@@ -900,6 +921,17 @@ static void Nav_TakeSolids( void )
 		}
 		nav.numsolids++;
 	}
+	for( i = 0; i < nav.numtrunks; i++ )
+	{
+		const float	*t = nav.trunks[i];
+		nav_solid_t	*s = &nav.solids[nav.numsolids++];
+
+		VectorCopy( t, s->origin );
+		VectorSet( s->mins, t[0] - t[3], t[1] - t[3], t[2] );
+		VectorSet( s->maxs, t[0] + t[3], t[1] + t[3], t[2] + t[4] );
+		s->box = true;
+		s->moves = -1;
+	}
 
 	Mesh_Bounds( nav.mesh, mins, maxs );
 	for( i = 0; i < 2; i++ )
@@ -952,6 +984,7 @@ static void Nav_Free( void )
 	free( nav.bucketfirst );
 	free( nav.bucketlist );
 	free( nav.seeds );
+	free( nav.trunks );
 	memset( &nav, 0, sizeof( nav ));
 }
 
@@ -1092,8 +1125,8 @@ void Nav_Frame( void )
 		nav.threads[i] = NULL;
 	}
 	Nav_Save();
-	Con_Printf( "%s: %i, %i and %i places in %i, %i and %i areas, %i objects, %.1f sec\n", nav.path, nav.work[0].numplaces, nav.work[1].numplaces, nav.work[2].numplaces,
-		nav.work[0].numareas, nav.work[1].numareas, nav.work[2].numareas, nav.head.numobjects, Sys_DoubleTime() - nav.started );
+	Con_Printf( "%s: %i, %i and %i places in %i, %i and %i areas, %i objects, %i trunks, %.1f sec\n", nav.path, nav.work[0].numplaces, nav.work[1].numplaces, nav.work[2].numplaces,
+		nav.work[0].numareas, nav.work[1].numareas, nav.work[2].numareas, nav.head.numobjects, nav.numtrunks, Sys_DoubleTime() - nav.started );
 	Nav_Free();
 	nav.tried = true;
 	Cvar_SetValue( "nav_ready", nav_ready.value + 1 );

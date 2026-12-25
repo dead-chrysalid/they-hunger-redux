@@ -33,35 +33,43 @@ Branch `navmesh`, worktree `work/navmesh-src`. For whoever goes on: the rules ar
 **Done on 2026-12-25, waits for Neon to play and for the merge.** How it works and all commands: [navmesh.md](navmesh.md).
 
 To try: `work/navmesh-try/StartGame.cmd` (the whole game with the five big maps and the navmesh files). In the console `nav_show 2`, then look at a
-monster; `nav_use 0` brings the nodes back to compare. Its `episode1` is the version of 00:29 with baked light, not the newer one of 02:39 without.
+monster; `nav_use 0` brings the nodes back to compare. Its big maps are those of 2026-12-25, 00:30, from `work/all-try`: the newer ones in `work/maps`
+have their trees as `th_tree`, which only the programs of `assets` know. Here one would neither see them nor bump into them.
 
 ## Results
 
-Without graphics, the same random places with nodes and with the navmesh, all five big maps. "Arrived" can never be everything: some places lie
-behind locked doors, on ledges or in closed rooms.
+Without graphics, the same random places with nodes and with the navmesh, all five big maps as they are in `work/maps` (02:26 to 02:39), **with solid
+trees**: `tree_colliders.cpp` of `assets` was put into the build for the test only. "Arrive" can never be everything: some places lie behind locked
+doors, on ledges or in closed rooms.
 
 | | episode1 | episode2 | episode3a | episode3b | finale | together |
 | --- | --- | --- | --- | --- | --- | --- |
-| 100 walkers each (20 small, 60 people, 20 large), nodes | 75 | 63 | 61 | 67 | 48 | 314 of 500 |
-| the same, navmesh | 79 | 74 | 68 | 77 | 71 | **369** |
+| 100 walkers each (20 small, 60 people, 20 large), nodes | 68 | 72 | 65 | 66 | 46 | 317 of 500 |
+| the same, navmesh | 74 | 84 | 72 | 73 | 70 | **373** |
 | arrive only with nodes | 0 | 0 | 0 | 0 | 0 | 0 |
-| 25 real zombies each after a player, nodes | 18 | 14 | 15 | 13 | 12 | 72 of 125 |
-| the same, navmesh | 20 | 17 | 19 | 18 | 20 | **94** |
-| arrive only with nodes | 0 | 0 | 0 | 0 | 0 | 0 |
-| longest search, ms (average 0.01 to 0.03) | 0.74 | 0.25 | 0.27 | 0.15 | 0.15 | |
+| 25 real zombies each after a player, nodes | 15 | 7 | 18 | 9 | 13 | 62 of 125 |
+| the same, navmesh | 18 | 11 | 22 | 14 | 15 | **80** |
+| arrive only with nodes | 0 | 0 | 0 | 1 | 1 | 2 |
+| longest search, ms (average 0.03 to 0.05) | 1.79 | 0.50 | 0.68 | 0.16 | 0.24 | |
 
-(The order of the maps inside a row is the order in which the test prints them.)
+The two that arrive only with nodes had met another monster and fought it (the test says so now: "is after ... instead"). Fights also make the numbers of
+the zombies differ by a few from one run to the next; those of the walkers hardly do.
 
-- **The swamp**, where there are hardly any nodes: 12 of 14 zombies arrive, 4 with nodes. **The part around the start of episode one**: 17 of 20 against 16;
-  one arrived only with nodes, a Barney stood in the way.
-- **A crate falls on the way** of a walking zombie: 75 of 101 get past it, 60 with nodes. The others are corridors that the crate fills.
+- **The swamp**, where there are hardly any nodes: 13 of 14 zombies arrive, 4 with nodes. **The part around the start of episode one**: 18 of 20 against 15.
+- **A crate falls on the way** of a walking zombie: 46 of 62 get past it, 34 with nodes. Of all 100
+  in this test 69 arrive against 51; two only with nodes, both fought somebody else.
+- `regress.py --built script`: no differences.
+- The next points were measured before the trees were solid, and not again:
 - **Walls broken and doors opened**: the way is used at once.
 - **Finding cover**: 298 of 400 places, 143 with nodes. With the time limit per frame reached still 250.
 - **Saved in the middle of a chase and loaded**: the zombie goes on (finale, with graphics).
 - Slopes: before, 77 % of the steps of people on slopes of 40 degrees were refused in episode one, now 1 %.
 - Headcrabs (36) and bulls (24) after a player: never worse than with nodes.
-- `regress.py --built script`: no differences.
-- Time to make the file: 4 to 25 seconds in the background, 1.4 to 6 MB each.
+- Time to make the file: 2 to 25 seconds in the background, 1.4 to 6 MB each.
+
+**What the solid trees brought to light** (the measurement before had none of the 341 trunks): a gap beside a door or a crate that is narrower than the
+grid counted as "no way", now the monster tries it as before; the detour around somebody allowed bodies to touch, the engine does not, so a zombie went to
+and fro before a Barney; the same detour gave up in large open places, because it only looks 500 units far and the goal lay farther away.
 
 **Not tested**: played by hand; the speed of the picture while the file is made for the first time; trains and lifts while monsters want to use them (they
 are only ground while they stand at their first place); squads of soldiers in a fight; the other parts of `regress.py`.
@@ -79,8 +87,18 @@ are only ground while they stand at their first place); squads of soldiers in a 
 - **Engine and game DLL belong together, and the client DLL has the drawing**: `engine` and `sdk` have to be built. No change in `rtgl1`, `mainui`, in the
   client API or in saved games.
 - **A new file per big map**: `maps/<map>/world.nav`. Without it the game makes it on the first start. `python tools/mega.py nav <map>` makes it for
-  `work/maps/<map>/baked`; those there now fit the maps of 2026-12-25, 03:00. After changes of a map: again, or leave it to the game.
+  `work/maps/<map>/baked`; those there now fit the maps there now, with solid trees. After changes of a map: again, or leave it to the game.
   `golive.py` takes it along, it copies the whole folder of a map.
+- **Trees (`th_tree`, branch `assets`)**: a trunk is a fixed obstacle. `nav_build.c` reads `trunk` and `trunkheight` from the entities of the map, not from
+  the running game, so the file is the same with programs that do not know the class, and should be made again when a tree of the map has moved. Nothing to do at the merge.
+  Not tried, because it needs both branches: trees moved in F10, and a tree that F10 puts there new. As long as it is not in the entity text of the map, the file does not know
+  it, and monsters only go around it when they bump into it. If `CTree` gets other keys or another size, `Nav_ReadEntities` has to follow.
+- **The one conflict with `assets` is `tools/mega.py`**, in two places, both sides stay:
+  the lines of the docstring (mine is the one with `nav finale`), and `choices` of `what`: all of theirs plus `'nav'`. What has merged by itself there and
+  has to stay: `nav()` with `bake` ending in `return nav(m)`, `'nav': nav` in the table of commands in `main`, and the two places that copy
+  `baked/world.nav` (`run`, `game_folder`). `mesh_edit.c` merges by itself; my part are the calls of `Nav_Stop` and `Nav_Again` beside those of `MeshVis_`.
+  If `assets` has got new places since then that start or stop `MeshVis_`, the same belongs there.
+- After the merge, once: `python tools/nav_check.py ways` (one minute, all five maps). "Only with nodes" must be 0.
 - New user message `NavWay` (server to client), registered before `ImpactHit` in `player.cpp`.
 - Old files that were changed, and why:
 

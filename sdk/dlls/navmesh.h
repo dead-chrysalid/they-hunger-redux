@@ -10,7 +10,8 @@ enum NavResult
 {
 	NAV_UNKNOWN,	// cannot say: no file for this map, a monster that flies, or a place that is not on the ground. The nodes are asked
 	NAV_FOUND,
-	NAV_NO_WAY
+	NAV_NO_WAY,
+	NAV_CLOSED		// only a door, a crate or the like is in the way: perhaps there is a gap beside it, narrower than the grid
 };
 
 void Nav_RegisterCommands( void );
