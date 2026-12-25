@@ -14,6 +14,10 @@ Branch `navmesh`, worktree `work/navmesh-src`. For whoever goes on: the rules ar
   stand, and takes steps of 16 units to all sides, as `CheckLocalMove` does. What it reaches can be reached, by definition. Places next to
   each other become rectangles (as in the bots of Counter-Strike), the search runs over those.
 - Doors and crates: each place knows which moving objects stand in it. Recast would need its tile cache for that and tiles built anew while playing.
+- On 2026-12-25, when this was finished, word came that Recast and Detour 1.6.0 may be downloaded. It was **not** downloaded: ours works in all five
+  maps, needs no foreign code or licence, and the faults that were found on the way were all of the kind above: steps between the treads of an open
+  staircase, corners over a slit, a body that catches on a ledge. Recast would not have known about any of them. The two were not measured against
+  each other. Recast would be worth another look for ground that changes its shape while playing, or for crowds that avoid each other (DetourCrowd).
 
 **Where it plugs in**
 
