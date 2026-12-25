@@ -24,6 +24,7 @@ import regress as R             # noqa: E402
 
 BIG = ('episode1', 'episode2', 'episode3a', 'episode3b', 'finale')
 local = threading.local()
+REGION = []
 
 
 def launch(box, args, timeout, graphics=True, until=()):
@@ -33,7 +34,7 @@ def launch(box, args, timeout, graphics=True, until=()):
 
 
 def ask(name, lines, until, timeout=90, box='nav'):
-    local.map, local.lines = name, lines
+    local.map, local.lines = name, [*REGION, *lines]
     text, end = M.run(M.Map(name), box, [], timeout=timeout, until=until)
     return end, text
 
@@ -64,12 +65,14 @@ def main():
     ap.add_argument('--nodes', action='store_true', help='way: without the navmesh')
     ap.add_argument('--distance', type=int, default=1200)
     ap.add_argument('--seed', type=int, default=1)
+    ap.add_argument('--region', help='only there: "x0 y0 x1 y1"')
     ap.add_argument('--kind', default='monster_zombie')
     ap.add_argument('--until', default='TEST done')
     ap.add_argument('--timeout', type=int, default=90, help='seconds for each map')
     a = ap.parse_args()
     R.launch, R.SILENCE = launch, 900
     maps = a.maps
+    REGION[:] = [f'test_region {a.region}'] if a.region else []
     if a.what == 'make':
         with ThreadPoolExecutor(2) as pool:         # each takes three threads
             return 0 if all(pool.map(lambda n: make(M.Map(n)), maps or BIG)) else 1

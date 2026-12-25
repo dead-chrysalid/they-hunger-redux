@@ -368,6 +368,11 @@ bool Nav_IsCareful( CBaseMonster *pMonster )
 	return until > gpGlobals->time && until < gpGlobals->time + 10;
 }
 
+static void Nav_BeCareful( CBaseMonster *pMonster )
+{
+	carefuluntil[ENTINDEX( pMonster->edict() ) & 8191] = gpGlobals->time + 5;
+}
+
 void Nav_Blocked( CBaseMonster *pMonster, CBaseEntity *pBlocker )
 {
 	if( nav_tell.value )
@@ -377,7 +382,7 @@ void Nav_Blocked( CBaseMonster *pMonster, CBaseEntity *pBlocker )
 			pMonster->pev->origin.x, pMonster->pev->origin.y, pMonster->pev->origin.z, w.vecLocation.x, w.vecLocation.y, w.vecLocation.z, w.iType,
 			pBlocker ? STRING( pBlocker->pev->classname ) : "nothing", pBlocker ? STRING( pBlocker->pev->model ) : "" );
 	}
-	carefuluntil[ENTINDEX( pMonster->edict() ) & 8191] = gpGlobals->time + 5;
+	Nav_BeCareful( pMonster );
 }
 
 static float OnGrid( float v, float low, float high )
@@ -494,9 +499,21 @@ static float Nav_Cross( const NavSide &s, const Vector2D &from, const Vector2D &
 	return std::min( std::max( at, s.otherlow + less ), s.otherhigh - less );
 }
 
-struct Failed { int size, from, to, caps; float until; };
-static Failed failed[64];
+// Searches that found nothing have been everywhere where one gets to, that is the expensive case. Whoever stands in one of those places does not
+// get to that goal either: twenty monsters below a player on a roof need one search
+struct Failed { int size = 0, to = -1, caps = 0; float until = 0; std::vector<unsigned char> been; };
+static Failed failed[16];
 static int failednext;
+
+// milliseconds for ways in this frame of the game
+static double spent;
+static float spentat = -1;
+static void Nav_Spend( double seconds )
+{
+	if( spentat != gpGlobals->time ) spentat = gpGlobals->time, spent = 0;
+	spent += seconds;
+	g_navStats.mostinframe = std::max( g_navStats.mostinframe, spent );
+}
 
 static bool Nav_Search( int size, const NavSpot &from, const NavSpot &to, int caps, float most, std::vector<int> &way )
 {
@@ -729,7 +746,7 @@ static bool Nav_Around( const NavSize &n, int size, CBaseMonster *pMonster, cons
 		const int x = std::min( std::max( (int)floorf( fx ) + ( k & 1 ), 0 ), n.areas[from.area].w - 1 ), y = std::min( std::max( (int)floorf( fy ) + ( k >> 1 ), 0 ), n.areas[from.area].h - 1 );
 		const Vector2D p( first.x0 + x * NAV_GRID, first.y0 + y * NAV_GRID );
 		const float away = ( p - Vector2D( o.x, o.y )).Length();
-		if( away > 1 && pMonster->CheckLocalMove( o, Vector( p.x, p.y, o.z ), NULL, NULL ) == LOCALMOVE_INVALID ) continue;
+		if( away > 1 && !WALK_MOVE( pMonster->edict(), UTIL_VecToYaw( Vector( p.x - o.x, p.y - o.y, 0 )), away, WALKMOVE_CHECKONLY )) continue;	// as Nav_Hop
 		add( from.area, x, y, -1, away, -1, 0 );
 	}
 
@@ -793,13 +810,19 @@ static NavResult Nav_FindWay( CBaseMonster *pMonster, const Vector &goal, std::v
 	if( n.areas[from.area].part != n.areas[to.area].part ) return NAV_NO_WAY;
 	const int caps = pMonster->m_afCapability;
 	for( const Failed &f : failed )
-		if( f.until > gpGlobals->time && f.until < gpGlobals->time + 3 && f.size == size && f.from == from.area && f.to == to.area && f.caps == caps ) return NAV_NO_WAY;
+		if( f.until > gpGlobals->time && f.until < gpGlobals->time + 3 && f.size == size && f.to == to.area && f.caps == caps && f.been[from.area] ) return NAV_NO_WAY;
 	Nav_Refresh( size );
 
 	static std::vector<int> way;
 	if( !Nav_Search( size, from, to, caps, 1e30f, way ))
 	{
-		failed[failednext++ & 63] = { size, from.area, to.area, caps, gpGlobals->time + 2 };
+		Failed &f = failed[failednext++ & 15];
+		f.size = size;
+		f.to = to.area;
+		f.caps = caps;
+		f.until = gpGlobals->time + 2;
+		f.been.resize( n.areas.size() );
+		for( size_t i = 0; i < f.been.size(); i++ ) f.been[i] = n.nodes[i].closed == n.stamp;
 		return NAV_NO_WAY;
 	}
 
@@ -885,6 +908,7 @@ NavResult Nav_BuildRoute( CBaseMonster *pMonster, const Vector &goal, int iMoveF
 	g_navStats.searches++;
 	g_navStats.seconds += took;
 	g_navStats.longest = std::max( g_navStats.longest, took );
+	Nav_Spend( took );
 	( result == NAV_FOUND ? g_navStats.found : result == NAV_NO_WAY ? g_navStats.nothing : g_navStats.unknown )++;
 	if( result != NAV_FOUND )
 	{
@@ -975,6 +999,28 @@ void Nav_StepOnGrid( CBaseMonster *pMonster )
 	if( !tr.fStartSolid && !tr.fAllSolid ) UTIL_SetOrigin( v, at );
 }
 
+// The steps of the file lead from place to place of the grid. Between two of them, where a monster stands after a step of 7 units, it may not fit
+bool Nav_Hop( CBaseMonster *pMonster )
+{
+	entvars_t *v = pMonster->pev;
+	const WayPoint_t &w = pMonster->m_Route[pMonster->m_iRouteIndex];
+	if( !( w.iType & bits_MF_NAV ) || !Nav_IsCareful( pMonster ) || !( v->flags & FL_ONGROUND ) || pMonster->m_flGroundSpeed < 1 ) return false;
+	const Vector way = w.vecLocation - v->origin;
+	const bool alongx = fabsf( way.x ) > fabsf( way.y );
+	const bool near_ = way.Length2D() < 23;		// onto the grid, in any direction
+	if( fabsf( alongx ? way.y : way.x ) > 1.5f && !near_ ) return false;
+	// the next place, counted from the point where it goes to: in a narrow passage they lie beside the grid
+	const float left = fabsf( alongx ? way.x : way.y );
+	if( left < 1 ) return false;
+	float step = left - NAV_GRID * ceilf(( left - 1 ) / NAV_GRID - 1 );
+	step = near_ && step >= left ? way.Length2D() : std::min( step, left );
+	if( !WALK_MOVE( v->pContainingEntity, UTIL_VecToYaw( way ), step, WALKMOVE_NORMAL )) return false;
+	Nav_BeCareful( pMonster );
+	pMonster->m_IdealActivity = pMonster->m_movementActivity;
+	pMonster->m_flMoveWaitFinished = gpGlobals->time + step / pMonster->m_flGroundSpeed - 0.05f;	// not faster than walking
+	return true;
+}
+
 const float DROP_SPEED = 110;
 
 void Nav_InAir( CBaseMonster *pMonster )
@@ -1055,8 +1101,17 @@ static void Nav_Flood( int size, const NavSpot &from, int caps, float most, std:
 		if( n.nodes[i].closed == n.stamp ) out.push_back( { i, n.nodes[i].cost } );
 }
 
+struct Spending
+{
+	const double began, before;
+	Spending( double b ) : began( b ), before( spent ) {}
+	~Spending() { const double routes = spent - before; Nav_Spend( Seconds() - began - routes ); }		// ways have been counted already
+};
+
 static bool Nav_FindPlace( CBaseMonster *pMonster, const Vector &threat, const Vector &eyes, float nearest, float farthest, bool hide )
 {
+	Nav_Spend( 0 );
+	const double began = Seconds();
 	if( !Nav_Ready( pMonster )) return false;
 	const int size = Nav_SizeOf( pMonster );
 	NavSize &n = g_nav.sizes[size];
@@ -1101,9 +1156,10 @@ static bool Nav_FindPlace( CBaseMonster *pMonster, const Vector &threat, const V
 	}
 	std::sort( places.begin(), places.end(), []( const Place &a, const Place &b ) { return a.order < b.order; } );
 	int lines = 0, tries = 0;
+	const Spending spending( began );
 	for( const Place &p : places )
 	{
-		if( ++lines > 40 || tries > 3 ) break;
+		if( ++lines > 40 || tries > 3 || ( lines > 6 && spentat == gpGlobals->time && spent + Seconds() - began > 0.002 )) break;
 		TraceResult tr;
 		UTIL_TraceLine( p.at + ( hide ? eyes : pMonster->pev->view_ofs ), threat + eyes, ignore_monsters, ignore_glass, pMonster->edict(), &tr );
 		if(( tr.flFraction != 1.0f ) != hide ) continue;
@@ -1172,8 +1228,8 @@ static void Nav_Info_f( void )
 	snprintf( line, sizeof( line ), "nav: %s, %d %d %d areas, %d objects\n", g_nav.loaded ? "ready" : "none for this map", Nav_NumAreas( 0 ), Nav_NumAreas( 1 ), Nav_NumAreas( 2 ), (int)g_nav.objects.size() );
 	g_engfuncs.pfnServerPrint( line );
 	const NavStats &s = g_navStats;
-	snprintf( line, sizeof( line ), "nav: %d ways asked for, %d found, %d do not exist, %d unknown, %d around something; %.3f ms on average, %.3f ms at most, %d areas at most\n",
-		s.searches, s.found, s.nothing, s.unknown, s.around, s.searches ? s.seconds * 1000 / s.searches : 0.0, s.longest * 1000, s.mostareas );
+	snprintf( line, sizeof( line ), "nav: %d ways asked for, %d found, %d do not exist, %d unknown, %d around something; %.3f ms on average, %.3f ms at most, %d areas at most; %.2f ms at most in a frame\n",
+		s.searches, s.found, s.nothing, s.unknown, s.around, s.searches ? s.seconds * 1000 / s.searches : 0.0, s.longest * 1000, s.mostareas, s.mostinframe * 1000 );
 	g_engfuncs.pfnServerPrint( line );
 	g_navStats = NavStats();
 }
@@ -1211,7 +1267,7 @@ void Nav_RegisterCommands( void )
 void Nav_MapStarted( void )
 {
 	Nav_Clear();
-	memset( failed, 0, sizeof( failed ));
+	for( Failed &f : failed ) f = Failed();
 	g_navStats = NavStats();
 }
 

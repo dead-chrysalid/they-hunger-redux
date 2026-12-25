@@ -28,6 +28,8 @@ float Nav_AtPoint( CBaseMonster *pMonster, const WayPoint_t &here, const WayPoin
 // it got stuck on its way
 void Nav_Blocked( CBaseMonster *pMonster, CBaseEntity *pBlocker );
 bool Nav_IsCareful( CBaseMonster *pMonster );
+// one exact step of the grid. False when that is not possible either
+bool Nav_Hop( CBaseMonster *pMonster );
 // at a point of its way: exactly there
 void Nav_StepOnGrid( CBaseMonster *pMonster );
 // while it waits and falls
@@ -43,7 +45,7 @@ const char *Nav_Why( CBaseMonster *pMonster, const Vector &goal );
 struct NavStats
 {
 	int searches, found, nothing, unknown, areas, mostareas, around;
-	double seconds, longest;
+	double seconds, longest, mostinframe;
 };
 extern NavStats g_navStats;
 extern bool g_navTell;

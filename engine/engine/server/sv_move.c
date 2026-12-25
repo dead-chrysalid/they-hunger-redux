@@ -67,6 +67,18 @@ static qboolean SV_CheckSlope( edict_t *ent, const vec3_t mins, const vec3_t max
 		else trace = SV_Move( start, vec3_origin, vec3_origin, stop, MOVE_NOMONSTERS, ent, monsterClip );
 		if( !i )
 		{
+			int	k;
+
+			for( k = 0; k < 4 && trace.fraction == 1.0f; k++ )
+			{
+				// the middle may be above a slit, too: between two steps of an open staircase
+				const float	x = !k ? 5.0f : k == 1 ? -5.0f : 0.0f, y = k == 2 ? 5.0f : k == 3 ? -5.0f : 0.0f;
+				const vec3_t	from = { start[0] + x, start[1] + y, start[2] }, to = { stop[0] + x, stop[1] + y, stop[2] };
+
+				if( iMode == WALKMOVE_WORLDONLY )
+					trace = SV_MoveNoEnts( from, vec3_origin, vec3_origin, to, MOVE_NOMONSTERS, ent );
+				else trace = SV_Move( from, vec3_origin, vec3_origin, to, MOVE_NOMONSTERS, ent, monsterClip );
+			}
 			if( trace.fraction == 1.0f ) return false;
 			VectorCopy( trace.endpos, middle );
 			VectorCopy( trace.plane.normal, normal );

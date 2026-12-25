@@ -64,6 +64,10 @@ bool GroundNear( const std::vector<Vector> &things, float reach, edict_t *ignore
 	return !tr.fStartSolid && tr.flFraction < 1;
 }
 
+// test_region <x0> <y0> <x1> <y1>: the next tests only there
+float region[4];
+bool has_region;
+
 std::vector<Vector> Things()
 {
 	std::vector<Vector> at;
@@ -71,7 +75,8 @@ std::vector<Vector> Things()
 	{
 		edict_t *e = INDEXENT( i );
 		if( !e || e->free || !e->pvPrivateData || !e->v.modelindex ) continue;
-		at.push_back(( e->v.absmin + e->v.absmax ) * 0.5f );
+		const Vector middle = ( e->v.absmin + e->v.absmax ) * 0.5f;
+		if( !has_region || ( middle.x > region[0] && middle.x < region[2] && middle.y > region[1] && middle.y < region[3] )) at.push_back( middle );
 	}
 	return at;
 }
@@ -414,6 +419,51 @@ static void Hunt_Tell( CBaseMonster *m, float time )
 		m->m_flGroundSpeed, m->HasConditions( bits_COND_TASK_FAILED ), Q_max( m->m_flMoveWaitFinished - gpGlobals->time, 0.0f ), line.c_str() );
 }
 
+static void Test_Region_f( void )
+{
+	has_region = CMD_ARGC() > 4;
+	for( int i = 0; has_region && i < 4; i++ ) region[i] = atof( CMD_ARGV( i + 1 ));
+}
+
+// test_cover [places] [seed]: finds somebody a place to hide from another, and one from where that other can be seen?
+static void Test_Cover_f( void )
+{
+	if( !Cheats() || !Nav_NumAreas( 1 )) return;
+	random_state = CMD_ARGC() > 2 ? atoi( CMD_ARGV( 2 )) : 1;
+	ways = Run();
+	FindPairs( CMD_ARGC() > 1 ? atoi( CMD_ARGV( 1 )) : 60, 900, 1 );
+	int cover[2] = {}, near_[2] = {}, hidden[2] = {};
+	double most = 0;
+	for( const Pair &p : ways.pairs )
+		for( int mode = 0; mode < 2; mode++ )
+		{
+			CVAR_SET_FLOAT( "nav_use", mode );
+			CNavWalker *w = (CNavWalker *)CBaseEntity::Create( "test_walker", p.from, g_vecZero );
+			UTIL_SetSize( w->pev, NAV_MINS[1], NAV_MAXS[1] );
+			UTIL_SetOrigin( w->pev, p.from );
+			w->pev->flags |= FL_ONGROUND;
+			w->pev->view_ofs = Vector( 0, 0, 60 );
+			const float began = g_engfuncs.pfnTime();
+			w->m_flGroundSpeed = 160;
+			if( w->FindCover( p.to, Vector( 0, 0, 60 ), 0, 784 ))
+			{
+				cover[mode]++;
+				int last = w->m_iRouteIndex;
+				while( last < ROUTE_SIZE - 1 && w->m_Route[last + 1].iType && !( w->m_Route[last].iType & bits_MF_IS_GOAL )) last++;
+				TraceResult tr;
+				UTIL_TraceLine( p.to + Vector( 0, 0, 60 ), w->m_Route[last].vecLocation + Vector( 0, 0, 60 ), ignore_monsters, w->edict(), &tr );
+				hidden[mode] += tr.flFraction < 1;
+			}
+			w->RouteClear();
+			near_[mode] += w->BuildNearestRoute( p.to, Vector( 0, 0, 60 ), 0, 1000 ) != 0;
+			if( mode ) most = Q_max( most, g_engfuncs.pfnTime() - began );
+			UTIL_Remove( w );
+		}
+	Say( "TEST cover: of %d, with nodes %d (%d really hidden), with the navmesh %d (%d really hidden); a place to see him from %d and %d; %.2f ms at most\n", (int)ways.pairs.size(),
+		cover[0], hidden[0], cover[1], hidden[1], near_[0], near_[1], most * 1000 );
+	ways = Run();
+}
+
 // nav_who: monsters after somebody, and their ways
 static void Nav_Who_f( void )
 {
@@ -646,6 +696,8 @@ void NavTest_RegisterCommands( void )
 	g_engfuncs.pfnAddServerCommand( "nav_wait", Nav_Wait_f );
 	g_engfuncs.pfnAddServerCommand( "test_way", Test_Way_f );
 	g_engfuncs.pfnAddServerCommand( "test_hunt", Test_Hunt_f );
+	g_engfuncs.pfnAddServerCommand( "test_region", Test_Region_f );
+	g_engfuncs.pfnAddServerCommand( "test_cover", Test_Cover_f );
 	g_engfuncs.pfnAddServerCommand( "nav_who", Nav_Who_f );
 	g_engfuncs.pfnAddServerCommand( "test_hunt_one", Test_Hunt_One_f );
 	g_engfuncs.pfnAddServerCommand( "test_steps", Test_Steps_f );

@@ -1926,6 +1926,10 @@ void CBaseMonster::Move( float flInterval )
 	{
 		CBaseEntity *pBlocker;
 
+		// step by step where only the exact steps of the navmesh fit
+		if( Nav_Hop( this ) )
+			return;
+
 		// Can't move, stop
 		Stop();
 
@@ -1950,7 +1954,9 @@ void CBaseMonster::Move( float flInterval )
 		else 
 		{
 			// try to triangulate around whatever is in the way.
-			if( FTriangulate( pev->origin, m_Route[m_iRouteIndex].vecLocation, flDist, pTargetEnt, &vecApex ) )
+			// Not beside the exact steps of the navmesh, though
+			if( !( ( m_Route[m_iRouteIndex].iType & bits_MF_NAV ) && Nav_IsCareful( this ) )
+			   && FTriangulate( pev->origin, m_Route[m_iRouteIndex].vecLocation, flDist, pTargetEnt, &vecApex ) )
 			{
 				InsertWaypoint( vecApex, bits_MF_TO_DETOUR );
 				RouteSimplify( pTargetEnt );
