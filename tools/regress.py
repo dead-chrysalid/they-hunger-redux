@@ -620,6 +620,7 @@ def act(label, place, *steps):
 
 FIRE = ['@wait 20', '+attack', '@wait 15', '-attack', '@wait 40']
 EFFECT_STEPS = [
+    'nav_use 0',        # else the zombie comes after the player and is not where the last action shoots
     's_trace 1', 'cl_fx_trace 1', 'script_run give("weapon_tommy")', '@wait 30', 'weapon_tommy', '@wait 60',
     *act('floor', (-200, -60, 340, 0), '@wait 100'),
     *act('crate', (20, 120, 340, 0), '@wait 100'),
